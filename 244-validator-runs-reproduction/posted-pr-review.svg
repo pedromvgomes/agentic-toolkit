@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1008" viewBox="0 0 1000 1008">
+<rect width="1000" height="1008" fill="#ffffff"/>
+<text x="24" y="30" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a">Posted PR review — with reproductions</text>
+<text x="24" y="62" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="600" xml:space="preserve">Summary comment</text>
+<rect x="24" y="74" width="952" height="140" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="74" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="95" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">agtk-review bot · reviewed · Comment</text>
+<line x1="24" y1="106" x2="976" y2="106" stroke="#d0d7de"/>
+<text x="40" y="132" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">Panel review — quick-codex</text>
+<text x="256" y="132" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve"></text>
+<rect x="40" y="142" width="52.0" height="20" rx="10" fill="#ffebe9"/>
+<text x="48" y="156" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#cf222e">1 RED</text>
+<rect x="100.0" y="142" width="66.4" height="20" rx="10" fill="#fff8c5"/>
+<text x="108.0" y="156" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">2 AMBER</text>
+<text x="40" y="188" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Reproduction</text>
+<text x="136" y="188" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">on, sandboxed (no network, no credentials).  1 reproduced · 1 not reproduced · 1 could not run</text>
+<text x="24" y="248" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="600" xml:space="preserve">Inline comments, one per outcome</text>
+<rect x="24" y="260" width="952" height="242" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="260" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="281" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">internal/cache/store.go · line 90</text>
+<rect x="25" y="293" width="950" height="28" fill="#e6ffec"/>
+<text x="40" y="312" font-family="Menlo,Consolas,monospace" font-size="12" fill="#1f2328" font-weight="400" xml:space="preserve">+   for k := range s.items { if s.expired(k) { delete(s.items, k) } }</text>
+<line x1="24" y1="322" x2="976" y2="322" stroke="#d0d7de"/>
+<text x="40" y="348" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">agtk-review</text>
+<text x="136" y="348" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">bot</text>
+<rect x="40" y="358" width="37.6" height="20" rx="10" fill="#ffebe9"/>
+<text x="48" y="372" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#cf222e">RED</text>
+<rect x="85.6" y="358" width="88.0" height="20" rx="10" fill="#ffebe9"/>
+<text x="93.6" y="372" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#cf222e">reproduced</text>
+<text x="40" y="404" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">Evict() deletes while Get() iterates the same map without the lock.</text>
+<text x="40" y="428" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Fails when</text>
+<text x="136" y="428" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">two requests hit a full cache at once → concurrent map read and map write.</text>
+<text x="40" y="452" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Validator</text>
+<text x="136" y="452" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">upheld — Get() at store.go:52 takes no lock.</text>
+<text x="40" y="476" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Reproduction</text>
+<text x="136" y="476" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">reproduced — go test -race -run TestReproEvictGet: DATA RACE store.go:90 / store.go:52</text>
+<rect x="24" y="522" width="952" height="218" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="522" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="543" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">internal/cache/store.go · line 120</text>
+<rect x="25" y="555" width="950" height="28" fill="#e6ffec"/>
+<text x="40" y="574" font-family="Menlo,Consolas,monospace" font-size="12" fill="#1f2328" font-weight="400" xml:space="preserve">+   s.mu.Lock(); defer s.mu.Unlock(); return s.file.Sync()</text>
+<line x1="24" y1="584" x2="976" y2="584" stroke="#d0d7de"/>
+<text x="40" y="610" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">agtk-review</text>
+<text x="136" y="610" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">bot</text>
+<rect x="40" y="620" width="52.0" height="20" rx="10" fill="#fff8c5"/>
+<text x="48" y="634" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">AMBER</text>
+<rect x="100.0" y="620" width="88.0" height="20" rx="10" fill="#fff8c5"/>
+<text x="108.0" y="634" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">unverified</text>
+<rect x="196.0" y="620" width="116.8" height="20" rx="10" fill="#f6f8fa"/>
+<text x="204.0" y="634" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#57606a">not reproduced</text>
+<text x="40" y="666" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">Flush() holds the write lock across the disk sync.</text>
+<text x="40" y="690" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Validator</text>
+<text x="136" y="690" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">unverified — could neither confirm nor disprove.</text>
+<text x="40" y="714" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Reproduction</text>
+<text x="136" y="714" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">not reproduced — 200 flushes, no reader waited over 5ms. This does not reject the finding.</text>
+<rect x="24" y="760" width="952" height="218" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="760" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="781" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">internal/cache/remote.go · line 44</text>
+<rect x="25" y="793" width="950" height="28" fill="#e6ffec"/>
+<text x="40" y="812" font-family="Menlo,Consolas,monospace" font-size="12" fill="#1f2328" font-weight="400" xml:space="preserve">+   s.Put(key, body, ttl)</text>
+<line x1="24" y1="822" x2="976" y2="822" stroke="#d0d7de"/>
+<text x="40" y="848" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">agtk-review</text>
+<text x="136" y="848" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">bot</text>
+<rect x="40" y="858" width="52.0" height="20" rx="10" fill="#fff8c5"/>
+<text x="48" y="872" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">AMBER</text>
+<rect x="100.0" y="858" width="109.60000000000001" height="20" rx="10" fill="#f6f8fa"/>
+<text x="108.0" y="872" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#57606a">could not run</text>
+<text x="40" y="904" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">A 503 from the origin is cached as a hit.</text>
+<text x="40" y="928" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Validator</text>
+<text x="136" y="928" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">upheld — status is not checked before Put() at remote.go:47.</text>
+<text x="40" y="952" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Reproduction</text>
+<text x="136" y="952" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">could not run — the test needs the network, which the sandbox blocks.</text>
+</svg>

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1180" viewBox="0 0 1000 1180">
+<rect width="1000" height="1180" fill="#ffffff"/>
+<text x="24" y="30" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a">PR thread reply</text>
+<text x="24" y="62" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="600" xml:space="preserve">A fix: the reply says how the failure scenario is closed</text>
+<rect x="24" y="74" width="952" height="344" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="74" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="95" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">internal/cache/store.go · line 90</text>
+<rect x="25" y="107" width="950" height="28" fill="#e6ffec"/>
+<text x="40" y="126" font-family="Menlo,Consolas,monospace" font-size="12" fill="#1f2328" font-weight="400" xml:space="preserve">+   for k := range s.items { if s.expired(k) { delete(s.items, k) } }</text>
+<line x1="24" y1="136" x2="976" y2="136" stroke="#d0d7de"/>
+<text x="40" y="162" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">agtk-review</text>
+<text x="136" y="162" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">bot</text>
+<rect x="40" y="172" width="37.6" height="20" rx="10" fill="#ffebe9"/>
+<text x="48" y="186" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#cf222e">RED</text>
+<text x="40" y="218" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">Evict() deletes while Get() iterates the same map without the lock.</text>
+<text x="40" y="242" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Fails when</text>
+<text x="136" y="242" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">two requests hit a full cache at once → fatal error: concurrent map read and map write.</text>
+<line x1="24" y1="268" x2="976" y2="268" stroke="#d0d7de"/>
+<text x="64" y="294" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">pedromvgomes</text>
+<text x="168" y="294" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">author</text>
+<text x="64" y="320" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">Fixed in 4c1e9aa.</text>
+<text x="64" y="344" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Scenario</text>
+<text x="160" y="344" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">two requests on a full cache, one evicting while the other reads.</text>
+<text x="64" y="368" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Closed by</text>
+<text x="160" y="368" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">Get() now takes s.mu.RLock() (store.go:52) and Evict() deletes under s.mu.Lock() (store.go:88).</text>
+<text x="64" y="392" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Checked by</text>
+<text x="160" y="392" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">TestConcurrentGetAndEvict, run with -race.</text>
+<text x="24" y="452" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="600" xml:space="preserve">A dispute: the marker line, then the scenario and the code that makes it impossible</text>
+<rect x="24" y="464" width="952" height="320" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="464" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="485" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">internal/cache/config.go · line 31</text>
+<rect x="25" y="497" width="950" height="28" fill="#e6ffec"/>
+<text x="40" y="516" font-family="Menlo,Consolas,monospace" font-size="12" fill="#1f2328" font-weight="400" xml:space="preserve">+   ttl, _ := strconv.Atoi(r.Header.Get("X-Cache-TTL"))</text>
+<line x1="24" y1="526" x2="976" y2="526" stroke="#d0d7de"/>
+<text x="40" y="552" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">agtk-review</text>
+<text x="136" y="552" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">bot</text>
+<rect x="40" y="562" width="52.0" height="20" rx="10" fill="#fff8c5"/>
+<text x="48" y="576" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">AMBER</text>
+<text x="40" y="608" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">TTL is parsed from the header with no upper bound.</text>
+<text x="40" y="632" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Fails when</text>
+<text x="136" y="632" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">a client sends X-Cache-TTL: 9999999999 → entry never expires.</text>
+<line x1="24" y1="658" x2="976" y2="658" stroke="#d0d7de"/>
+<text x="64" y="684" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">pedromvgomes</text>
+<text x="168" y="684" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">author</text>
+<text x="64" y="710" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">agtk: false positive: the TTL is clamped before it is stored.</text>
+<text x="64" y="734" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Scenario</text>
+<text x="160" y="734" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">a client-supplied TTL large enough that the entry never expires.</text>
+<text x="64" y="758" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Impossible</text>
+<text x="160" y="758" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">store.go:70 — ttl = min(ttl, s.maxTTL) runs on every Put(), and maxTTL defaults to 24h (config.go:12).</text>
+<text x="24" y="818" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="600" xml:space="preserve">No proof either way: no false-positive marker, and the thread is left for a person</text>
+<rect x="24" y="830" width="952" height="320" rx="6" fill="#fff" stroke="#d0d7de"/>
+<rect x="24" y="830" width="952" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="851" font-family="Menlo,Consolas,monospace" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">internal/cache/store.go · line 120</text>
+<rect x="25" y="863" width="950" height="28" fill="#e6ffec"/>
+<text x="40" y="882" font-family="Menlo,Consolas,monospace" font-size="12" fill="#1f2328" font-weight="400" xml:space="preserve">+   s.mu.Lock(); defer s.mu.Unlock(); return s.file.Sync()</text>
+<line x1="24" y1="892" x2="976" y2="892" stroke="#d0d7de"/>
+<text x="40" y="918" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">agtk-review</text>
+<text x="136" y="918" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">bot</text>
+<rect x="40" y="928" width="52.0" height="20" rx="10" fill="#fff8c5"/>
+<text x="48" y="942" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">AMBER</text>
+<rect x="100.0" y="928" width="174.4" height="20" rx="10" fill="#fff8c5"/>
+<text x="108.0" y="942" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#9a6700">unverified · filed RED</text>
+<text x="40" y="974" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">Flush() holds the write lock across the disk sync.</text>
+<text x="40" y="998" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Fails when</text>
+<text x="136" y="998" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">the disk stalls for 2s during a flush → every reader blocks for 2s.</text>
+<line x1="24" y1="1024" x2="976" y2="1024" stroke="#d0d7de"/>
+<text x="64" y="1050" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="600" xml:space="preserve">pedromvgomes</text>
+<text x="168" y="1050" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#57606a" font-weight="400" xml:space="preserve">author</text>
+<text x="64" y="1076" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">Not fixed, and not disputed: I could not find code that rules this scenario out.</text>
+<text x="64" y="1100" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#8250df" font-weight="600" xml:space="preserve">Scenario</text>
+<text x="160" y="1100" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">a slow disk sync while readers wait on the same lock.</text>
+<text x="64" y="1124" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#57606a" font-weight="600" xml:space="preserve">Left for</text>
+<text x="160" y="1124" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#1f2328" font-weight="400" xml:space="preserve">a person to decide whether a 2s reader stall is acceptable here.</text>
+</svg>
