@@ -120,7 +120,7 @@ func ParseForeignSkill(fsys fs.FS, dirName string) (Definition, error) {
 	}
 
 	s := &Skill{}
-	if len(modelled) > 0 {
+	if len(modelled) > 0 { // [lydite:exclude_from_mutation][conditional-boundary ">" -> ">=": with no modelled key the re-read decodes an empty mapping into the zero Skill, the same value the guard leaves]
 		mb, err := yaml.Marshal(modelled)
 		if err != nil {
 			return nil, newErr(entry, ErrYAMLSyntax, "re-reading modelled frontmatter: %v", err)

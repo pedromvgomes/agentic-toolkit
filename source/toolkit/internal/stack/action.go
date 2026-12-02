@@ -184,25 +184,25 @@ func expandRooted(s, root string) (string, error) {
 	case strings.HasPrefix(s, "${"+root+"}/"):
 		rest = s[len(root)+4:]
 	default:
-		return "", fmt.Errorf("%q must start with $%s/ (or ${%s}/)", s, root, root)
+		return "", fmt.Errorf("%q must start with $%s/ (or ${%s}/)", s, root, root) // [lydite:exclude_from_mutation][replace-return: the string returned beside a non-nil error is discarded by every caller, so no test can observe it]
 	}
 	if strings.Contains(rest, "$") {
-		return "", fmt.Errorf("%q contains a variable; only the leading $%s is expanded", s, root)
+		return "", fmt.Errorf("%q contains a variable; only the leading $%s is expanded", s, root) // [lydite:exclude_from_mutation][replace-return: the string returned beside a non-nil error is discarded by every caller, so no test can observe it]
 	}
 	if strings.Contains(rest, `\`) {
 		return "", fmt.Errorf("%q must use forward slashes", s)
 	}
 	if rest == "" || strings.HasPrefix(rest, "/") {
-		return "", fmt.Errorf("%q must name a relative path after $%s/", s, root)
+		return "", fmt.Errorf("%q must name a relative path after $%s/", s, root) // [lydite:exclude_from_mutation][replace-return: the string returned beside a non-nil error is discarded by every caller, so no test can observe it]
 	}
 	for _, seg := range strings.Split(rest, "/") {
 		if seg == ".." {
-			return "", fmt.Errorf("%q must not contain '..'", s)
+			return "", fmt.Errorf("%q must not contain '..'", s) // [lydite:exclude_from_mutation][replace-return: the string returned beside a non-nil error is discarded by every caller, so no test can observe it]
 		}
 	}
 	clean := path.Clean(rest)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(clean) {
-		return "", fmt.Errorf("%q does not stay inside $%s", s, root)
+		return "", fmt.Errorf("%q does not stay inside $%s", s, root) // [lydite:exclude_from_mutation][replace-return: the string returned beside a non-nil error is discarded by every caller, so no test can observe it]
 	}
 	return clean, nil
 }

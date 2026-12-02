@@ -120,3 +120,10 @@ func TestAForeignSkillWithoutNameTakesItsDirectoryName(t *testing.T) {
 		t.Errorf("name = %q", def.GetCommon().Name)
 	}
 }
+
+func TestAForeignSkillWithEmptyFrontmatterFailsOnWhatIsMissing(t *testing.T) {
+	_, err := definitions.ParseForeignSkill(skillFS("---\n---\nb\n"), "x")
+	if !definitions.IsKind(err, definitions.ErrMissingRequired) {
+		t.Fatalf("want a missing-required error, got %v", err)
+	}
+}

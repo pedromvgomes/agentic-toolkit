@@ -242,7 +242,7 @@ func TestRemoveStale_RefusesEntriesBehindAnEscapingSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+		t.Fatalf("symlink: %v", err)
 	}
 
 	oldManifest := fsops.NewManifestState()
@@ -274,7 +274,7 @@ func TestRemoveStale_FollowsSymlinksThatStayInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(real, filepath.Join(root, "via")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+		t.Fatalf("symlink: %v", err)
 	}
 
 	oldManifest := fsops.NewManifestState()
@@ -361,7 +361,7 @@ func TestBuildActionOps_RefusesSymbolicLinksInTheSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(src, "linkdir")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+		t.Fatalf("symlink: %v", err)
 	}
 	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(src, "real", "linkfile")); err != nil {
 		t.Fatal(err)
