@@ -1,0 +1,18 @@
+description: >-
+  Penpot stack — Penpot's official MCP server, addressed through PENPOT_MCP_URL, plus
+  the penpot-build-screen, penpot-foundations and penpot-anti-slop skills from
+  penpot-ai-kit (https://github.com/penpot/penpot-ai-kit), pinned to tag v0.7.0. The
+  skills' shared/ and policies/ directories are copied from the same pinned commit into
+  each skill's directory, unmodified. penpot-ai-kit is licensed CC-BY-4.0
+  (https://creativecommons.org/licenses/by/4.0/); credit to the Penpot authors.
+mcp:
+  - penpot
+skills:
+  - ref: github.com/penpot/penpot-ai-kit.git/skills/penpot-build-screen@v0.7.0
+    actions: &penpot-install
+      - copy: { from: $SOURCE/shared, to: $TARGET/shared }
+      - copy: { from: $SOURCE/policies, to: $TARGET/policies }
+  - ref: github.com/penpot/penpot-ai-kit.git/skills/penpot-foundations@v0.7.0
+    actions: *penpot-install
+  - ref: github.com/penpot/penpot-ai-kit.git/skills/penpot-anti-slop@v0.7.0
+    actions: *penpot-install

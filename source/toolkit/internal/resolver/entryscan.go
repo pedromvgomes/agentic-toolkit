@@ -102,7 +102,7 @@ func (s *traversalState) scanCategory(cat definitions.Category, dir, root string
 		seen = map[string]string{} // definition name → the file that claimed it
 	)
 	for _, f := range files {
-		w, err := s.parseFromFS(ctx.FS, f.bundleDir, f.fileName, cat, f.expectedName, ctx, root)
+		w, err := s.parseFromFS(ctx.FS, f.bundleDir, f.fileName, cat, f.expectedName, ctx, root, false)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", path.Join(f.bundleDir, f.fileName), err))
 			continue
@@ -160,6 +160,7 @@ func (s *traversalState) readContext(file, root string, ctx stackCtx) (*walkedDe
 		Scanned:    true,
 		EntryPath:  path.Base(p),
 		SourceFS:   dirFS,
+		RepoFS:     ctx.FS,
 		root:       root,
 		ctx:        ctx,
 	}, nil

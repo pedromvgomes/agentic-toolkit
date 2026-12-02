@@ -31,6 +31,11 @@ const (
 	ErrLegacyConfig    ErrorKind = "legacy_config"
 	ErrUnknownPlatform ErrorKind = "unknown_platform"
 	ErrRepoOnlyField   ErrorKind = "repo_only_field"
+	// ErrInvalidAction is an entry's action list that is malformed: an
+	// unknown action or field, a missing from/to, an unsupported variable,
+	// a path that escapes its root, or actions on a category whose rendered
+	// form is not a directory.
+	ErrInvalidAction ErrorKind = "invalid_action"
 )
 
 func (e *ParseError) Error() string {

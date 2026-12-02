@@ -1,0 +1,4 @@
+name: penpot
+description: Penpot's official MCP server, for reading and editing designs in Penpot. PENPOT_MCP_URL is either the remote server URL carrying the user's MCP key, or the local server started with `npx @penpot/mcp@stable`, which listens at http://localhost:4401/mcp (the default when the variable is unset).
+transport: http
+url: "${PENPOT_MCP_URL:-http://localhost:4401/mcp}"

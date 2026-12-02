@@ -70,12 +70,14 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   `no-attribution.yaml`), `memory.yaml` (the store, its commands and the memory-first
   instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
   commit, PR and session-link attribution; Claude-only, adoptable on its own), plus one stack
-  per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`)
+  per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
+  `penpot.yaml`, `playwright.yaml`), and `web-development.yaml`, which extends the last two
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already
   settled
-- `docs/FEATURE-FLOW.md` — the feature flow (`/plan-feature` puts the approved plan on the
-  GitHub-issue backlog; `implement-backlog-item` implements an item verified by `agtk backlog
-  verify` → review → open PR)
+- `docs/FEATURE-FLOW.md` — the feature flow (`/plan-initiative` puts an approved plan on the
+  GitHub-issue backlog as an Initiative, its Features written in full and their items as stubs;
+  `/detail-feature` details a Feature's items; `implement-backlog-item` implements an item
+  verified by `agtk backlog verify` → review → open PR)
 - `docs/releases/` — one `vX.Y.Z.md` per release. Merging a new one to `main` is the release:
   `.github/workflows/auto-release.yml` tags and `release.yml` publishes. Nobody pushes a tag (ADR
   0030); the repo-local `release` skill under `agentic/skills/` carries the procedure

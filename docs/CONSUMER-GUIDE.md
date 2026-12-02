@@ -144,6 +144,47 @@ there must be either a URL or a `./path`. An entry manifest has no
 per-category lists to resolve a bare name against; its own content is
 found by convention scanning instead (see above).
 
+### Entry actions
+
+A skill from another repository sometimes depends on files that repository keeps outside the
+skill's own directory: its references name `shared/…`, which resolves from the repo root there and
+from the skill's own directory once it is rendered. An entry in a per-category list may therefore
+be a mapping, with the same string under `ref:` and a list of **actions**:
+
+```yaml
+skills:
+  - ref: github.com/penpot/penpot-ai-kit.git/skills/penpot-build-screen@v0.7.0
+    actions:
+      - copy: { from: $SOURCE/shared,   to: $TARGET/shared }
+      - copy: { from: $SOURCE/policies, to: $TARGET/policies }
+```
+
+- **`$SOURCE`** is the root of the repository `ref` points at, at the commit the lockfile pins.
+  **`$TARGET`** is the directory the entry renders to: `.claude/skills/<name>/` on `claude` and
+  `.agents/skills/<name>/` on `codex`.
+- **Only `copy` exists.** `from` must start with `$SOURCE/` and `to` with `$TARGET/` (`${SOURCE}`
+  and `${TARGET}` are the same names). No other `$NAME` is expanded, and `..` or an absolute path
+  is refused. agtk expands these itself; they are not read from the environment, and are not the
+  `${VAR}` an MCP definition passes to the server.
+- **A copy never overwrites** a file the skill ships or another action placed.
+- **Only an entry that renders to a directory takes `actions:`**, which today means a skill.
+- A copied file is owned by the render like any other, so `agtk status` sees it and a render that
+  no longer lists it removes it.
+
+A string entry stays a string; `actions:` is for the importer who knows what the skill needs.
+Never alter a vendored skill's own files: bumping its pin is then the only change.
+
+### Frontmatter agtk does not model
+
+A skill imported by URL is parsed leniently. Its modelled fields are validated, and every other
+top-level key is a **foreign key**: `claude` renders it back unchanged, so a skill's own `hooks:`
+still runs under Claude Code, and `codex` writes only the frontmatter it documents and reports
+each key it dropped. Its `requires:` is the author's own field and is never resolved as a
+definition reference. A skill imported by URL also renders under the name it declares, which need
+not match its directory in the source repo (a skill whose own hook names its path depends on
+that). A skill in your own repo is strict as ever: an unknown key is an error, and its name must
+equal its directory's.
+
 ## Override semantics
 
 `extends:` (and an entry manifest's `stacks:`) is processed depth-first,

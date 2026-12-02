@@ -67,6 +67,80 @@ func ParseBundle(fsys fs.FS, cat Category, name string) (Definition, error) {
 	return parseBytes(entry, cat, name, raw, true)
 }
 
+// modelledSkillKeys are the top-level frontmatter keys a Skill models. In a
+// lenient parse every other key is foreign. `requires` is deliberately not
+// among them: a third party's `requires:` is its own field, not a list of
+// `category/name` definitions.
+var modelledSkillKeys = map[string]bool{
+	"name":        true,
+	"description": true,
+	"platforms":   true,
+	"tags":        true,
+	"extensions":  true,
+}
+
+// ParseForeignSkill parses a skill bundle imported from a third party's
+// repository, rooted at the bundle directory like ParseBundle.
+//
+// The modelled fields are validated exactly as ParseBundle validates them.
+// Every other top-level frontmatter key is kept in Skill.Foreign with its
+// value intact, `requires` included, so it is never resolved as a
+// definition reference. The declared `name:` is the skill's name rather
+// than something that must equal dirName: the third party chose its
+// directory and its name independently, and the rendered directory is keyed
+// by the name.
+func ParseForeignSkill(fsys fs.FS, dirName string) (Definition, error) {
+	const entry = "SKILL.md"
+	raw, err := fs.ReadFile(fsys, entry)
+	if err != nil {
+		return nil, &ParseError{Path: entry, Kind: ErrIO, Message: err.Error(), Wrapped: err}
+	}
+	fm, body, err := splitFrontmatter(entry, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	var all yaml.MapSlice
+	if len(bytes.TrimSpace(fm)) > 0 {
+		dec := yaml.NewDecoder(bytes.NewReader(fm), yaml.UseOrderedMap())
+		if err := dec.Decode(&all); err != nil {
+			line, col := extractYAMLPos(err)
+			return nil, &ParseError{Path: entry, Line: line, Column: col, Kind: ErrYAMLSyntax, Message: cleanYAMLMessage(err), Wrapped: err}
+		}
+	}
+
+	var modelled, foreign yaml.MapSlice
+	for _, item := range all {
+		key, _ := item.Key.(string)
+		if modelledSkillKeys[key] {
+			modelled = append(modelled, item)
+		} else {
+			foreign = append(foreign, item)
+		}
+	}
+
+	s := &Skill{}
+	if len(modelled) > 0 { // [lydite:exclude_from_mutation][conditional-boundary ">" -> ">=": with no modelled key the re-read decodes an empty mapping into the zero Skill, the same value the guard leaves]
+		mb, err := yaml.Marshal(modelled)
+		if err != nil {
+			return nil, newErr(entry, ErrYAMLSyntax, "re-reading modelled frontmatter: %v", err)
+		}
+		if err := strictDecode(entry, mb, s); err != nil {
+			return nil, err
+		}
+	}
+	s.Body = string(body)
+	s.Foreign = foreign
+
+	if err := validateCommon(entry, s, dirName, false); err != nil {
+		return nil, err
+	}
+	if err := s.validate(entry); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 // ParseFile parses one file-shaped definition. fsys is rooted at the
 // file's parent directory and filename is the entry-point file's basename
 // (e.g. "style.md", "transport.yaml"). Layout-agnostic: nothing about

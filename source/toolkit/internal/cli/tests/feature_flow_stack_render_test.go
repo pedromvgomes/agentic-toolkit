@@ -451,15 +451,15 @@ func TestTheImplementerDoesNotCommitItsOwnWork(t *testing.T) {
 // The command's model applies while it runs and no longer, so the split
 // between planning and implementing rests on the session default being sonnet
 // and this command raising itself to opus for its own duration.
-func TestPlanFeatureRaisesItselfToOpusOverASonnetDefault(t *testing.T) {
+func TestDetailFeatureRaisesItselfToOpusOverASonnetDefault(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/plan-feature.md"))
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
 	if err != nil {
-		t.Fatalf("plan-feature did not reach the consumer: %v", err)
+		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	if !strings.Contains(string(body), "model: opus") {
-		t.Errorf("plan-feature does not raise itself to opus:\n%s", body)
+		t.Errorf("detail-feature does not raise itself to opus:\n%s", body)
 	}
 
 	settings, err := os.ReadFile(filepath.Join(apply, ".claude/settings.json"))
@@ -473,37 +473,37 @@ func TestPlanFeatureRaisesItselfToOpusOverASonnetDefault(t *testing.T) {
 
 // Reading the codebase is the cost this command exists to avoid, and both
 // routes out of it have to render or the questions have nowhere to go.
-func TestPlanFeatureDelegatesEveryQuestionAboutTheCode(t *testing.T) {
+func TestDetailFeatureDelegatesEveryQuestionAboutTheCode(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/plan-feature.md"))
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
 	if err != nil {
-		t.Fatalf("plan-feature did not reach the consumer: %v", err)
+		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	cmd := string(body)
 	if !strings.Contains(cmd, "memory-explorer") {
-		t.Fatalf("plan-feature routes understanding questions nowhere:\n%s", cmd)
+		t.Fatalf("detail-feature routes understanding questions nowhere:\n%s", cmd)
 	}
 	if !strings.Contains(cmd, "model: haiku") {
-		t.Error("plan-feature does not pin Explore to haiku, so surveys run on whatever its default is")
+		t.Error("detail-feature does not pin Explore to haiku, so surveys run on whatever its default is")
 	}
 	if !strings.Contains(cmd, "needs synthesis is an understanding question") {
-		t.Error("plan-feature does not route a synthesising survey to the explorer, so it lands on a listing agent")
+		t.Error("detail-feature does not route a synthesising survey to the explorer, so it lands on a listing agent")
 	}
 	if _, err := os.Stat(filepath.Join(apply, ".claude/agents/memory-explorer/AGENT.md")); err != nil {
-		t.Errorf("plan-feature routes to memory-explorer, which never rendered: %v", err)
+		t.Errorf("detail-feature routes to memory-explorer, which never rendered: %v", err)
 	}
 }
 
 // A command's tool allowlist is read from `allowed-tools`. Under any other key
 // the restriction is ignored rather than rejected, and the command runs with
 // the session's whole tool set — including the file readers it must not use.
-func TestPlanFeaturesToolAllowlistArrivesUnderTheKeyClaudeReads(t *testing.T) {
+func TestDetailFeaturesToolAllowlistArrivesUnderTheKeyClaudeReads(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/plan-feature.md"))
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
 	if err != nil {
-		t.Fatalf("plan-feature did not reach the consumer: %v", err)
+		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	cmd := string(body)
 	if !strings.Contains(cmd, "allowed-tools:") {
@@ -511,7 +511,7 @@ func TestPlanFeaturesToolAllowlistArrivesUnderTheKeyClaudeReads(t *testing.T) {
 	}
 	for _, denied := range []string{"Read", "Grep", "Glob"} {
 		if strings.Contains(strings.SplitN(cmd, "---", 3)[1], denied) {
-			t.Errorf("plan-feature's allowlist grants %s, which is how it reads the codebase on opus", denied)
+			t.Errorf("detail-feature's allowlist grants %s, which is how it reads the codebase on opus", denied)
 		}
 	}
 }
@@ -519,23 +519,23 @@ func TestPlanFeaturesToolAllowlistArrivesUnderTheKeyClaudeReads(t *testing.T) {
 // The plan is challenged before anyone sees it and reviewed by something that
 // did not write it — and the reviewer cannot edit, so what comes back is
 // findings rather than a plan that arrives already approved.
-func TestPlanFeatureChallengesAndThenHasItsDraftReviewed(t *testing.T) {
+func TestDetailFeatureChallengesAndThenHasItsDraftReviewed(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/plan-feature.md"))
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
 	if err != nil {
-		t.Fatalf("plan-feature did not reach the consumer: %v", err)
+		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	cmd := string(body)
 	if !strings.Contains(cmd, "challenge") {
-		t.Error("plan-feature drafts without challenging the open decisions")
+		t.Error("detail-feature drafts without challenging the open decisions")
 	}
 	if !strings.Contains(cmd, "plan-reviewer") {
-		t.Fatalf("plan-feature presents a plan nothing reviewed:\n%s", cmd)
+		t.Fatalf("detail-feature presents a plan nothing reviewed:\n%s", cmd)
 	}
 	for _, dep := range []string{".claude/skills/challenge/SKILL.md", ".claude/agents/plan-reviewer/AGENT.md"} {
 		if _, err := os.Stat(filepath.Join(apply, dep)); err != nil {
-			t.Errorf("plan-feature depends on %s, which never rendered: %v", dep, err)
+			t.Errorf("detail-feature depends on %s, which never rendered: %v", dep, err)
 		}
 	}
 
@@ -558,49 +558,43 @@ func TestPlanFeatureChallengesAndThenHasItsDraftReviewed(t *testing.T) {
 // Planning ends at the backlog. A planning session that starts implementing
 // spends opus on the work the whole split exists to move onto sonnet, and one
 // that queues its own items vouches for the text it has just written.
-func TestPlanFeatureStopsAtTheBacklog(t *testing.T) {
+func TestDetailFeatureStopsAtTheBacklog(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/plan-feature.md"))
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
 	if err != nil {
-		t.Fatalf("plan-feature did not reach the consumer: %v", err)
+		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	cmd := string(body)
-	if !strings.Contains(cmd, "write-backlog-item") {
-		t.Fatalf("plan-feature writes no backlog item, so nothing carries the plan to the implementing session:\n%s", cmd)
+	if !strings.Contains(cmd, "detail-backlog-item") {
+		t.Fatalf("detail-feature writes no backlog item, so nothing carries the plan to the implementing session:\n%s", cmd)
 	}
-	if _, err := os.Stat(filepath.Join(apply, ".claude/skills/write-backlog-item/SKILL.md")); err != nil {
-		t.Errorf("plan-feature writes through write-backlog-item, which never rendered: %v", err)
-	}
-	if !strings.Contains(cmd, "agtk backlog labels --json") {
-		t.Error("plan-feature does not create the canonical labels the items are created with")
-	}
-	if !strings.Contains(cmd, "--force") {
-		t.Error("plan-feature does not update a label that already exists, so a re-run fails on it")
+	if _, err := os.Stat(filepath.Join(apply, ".claude/skills/detail-backlog-item/SKILL.md")); err != nil {
+		t.Errorf("detail-feature writes through detail-backlog-item, which never rendered: %v", err)
 	}
 	if strings.Contains(cmd, "gh label delete") || strings.Contains(cmd, "--remove-label") {
-		t.Errorf("plan-feature deletes or removes a label, stripping it from issues that carry it:\n%s", cmd)
+		t.Errorf("detail-feature deletes or removes a label, stripping it from issues that carry it:\n%s", cmd)
 	}
 	if !strings.Contains(cmd, "/sub_issues") {
-		t.Error("plan-feature does not look up the Feature's existing items, so a re-run duplicates them")
+		t.Error("detail-feature does not look up the Feature's existing items, so a re-run duplicates them")
 	}
 	if !strings.Contains(cmd, "/implement-backlog-item") {
-		t.Error("plan-feature does not tell the user to run /implement-backlog-item, so nothing starts the first slice")
+		t.Error("detail-feature does not tell the user to run /implement-backlog-item, so nothing starts the first slice")
 	}
 	if !strings.Contains(cmd, "Never apply `agtk:queued` yourself") {
-		t.Error("plan-feature may queue the items it has just written")
+		t.Error("detail-feature may queue the items it has just written")
 	}
 	if !strings.Contains(cmd, "Do not start implementing") {
-		t.Error("plan-feature may start implementing on opus")
+		t.Error("detail-feature may start implementing on opus")
 	}
 
 	at := strings.Index(cmd, "## 6")
 	if at < 0 {
-		t.Fatalf("plan-feature has no step 6 to say what follows approval:\n%s", cmd)
+		t.Fatalf("detail-feature has no step 6 to say what follows approval:\n%s", cmd)
 	}
 	step6 := cmd[at:]
 	if strings.Contains(step6, "handoff/") || strings.Contains(step6, "write-handoff") {
-		t.Errorf("plan-feature still writes a local handoff after approval:\n%s", step6)
+		t.Errorf("detail-feature still writes a local handoff after approval:\n%s", step6)
 	}
 }
 
@@ -611,14 +605,14 @@ func TestPlanFeatureStopsAtTheBacklog(t *testing.T) {
 func TestSubagentToolNamesCoverBothSpellings(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	cmd, err := os.ReadFile(filepath.Join(apply, ".claude/commands/plan-feature.md"))
+	cmd, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
 	if err != nil {
-		t.Fatalf("plan-feature did not reach the consumer: %v", err)
+		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	head := strings.SplitN(string(cmd), "---", 3)[1]
 	for _, name := range []string{"Agent", "Task"} {
 		if !strings.Contains(head, name) {
-			t.Errorf("plan-feature's allowlist omits %q, so it cannot delegate where that name is live", name)
+			t.Errorf("detail-feature's allowlist omits %q, so it cannot delegate where that name is live", name)
 		}
 	}
 
@@ -897,7 +891,7 @@ func TestImplementBacklogItemCommentsAndLabelsEveryUnattendedStop(t *testing.T) 
 		rows++
 		label, comment := strings.TrimSpace(cells[3]), strings.TrimSpace(cells[4])
 		switch {
-		case strings.Contains(label, "agtk:failed") || strings.Contains(label, "agtk:needs-human"):
+		case strings.Contains(label, "agtk:failed") || strings.Contains(label, "agtk:needs-human") || strings.Contains(label, "agtk:needs-info"):
 			if comment == "" || comment == "—" {
 				t.Errorf("a labelled stop says nothing in its comment: %q", line)
 			}
@@ -918,8 +912,9 @@ func TestBacklogLabelsAreCreatedOrUpdatedAndNeverDeleted(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	for _, rel := range []string{
-		".claude/commands/plan-feature.md",
-		".claude/skills/write-backlog-item/SKILL.md",
+		".claude/commands/plan-initiative.md",
+		".claude/skills/write-feature/SKILL.md",
+		".claude/skills/detail-backlog-item/SKILL.md",
 	} {
 		text := readRendered(t, apply, rel)
 		if !strings.Contains(text, "agtk backlog labels --json") {
@@ -944,8 +939,10 @@ func TestNoBacklogSkillQueuesAnItem(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	never := map[string]string{
-		".claude/commands/plan-feature.md":               "Never apply `agtk:queued` yourself",
-		".claude/skills/write-backlog-item/SKILL.md":     "**This skill never applies `agtk:queued`**",
+		".claude/commands/detail-feature.md":             "Never apply `agtk:queued` yourself",
+		".claude/commands/plan-initiative.md":            "Never apply `agtk:queued` yourself",
+		".claude/skills/write-feature/SKILL.md":          "You never apply `agtk:queued`",
+		".claude/skills/detail-backlog-item/SKILL.md":    "**This skill never applies `agtk:queued`**",
 		".claude/skills/implement-backlog-item/SKILL.md": "It never applies `agtk:queued`, to this item or any other",
 	}
 	for rel, sentence := range never {
@@ -958,15 +955,16 @@ func TestNoBacklogSkillQueuesAnItem(t *testing.T) {
 		}
 	}
 
-	writer := readRendered(t, apply, ".claude/skills/write-backlog-item/SKILL.md")
+	writer := readRendered(t, apply, ".claude/skills/detail-backlog-item/SKILL.md")
 	if !strings.Contains(writer, "--label agtk:stub --label agtk:blocked") {
-		t.Error("write-backlog-item does not mark a stub as one, so it reads as an item ready to implement")
+		t.Error("detail-backlog-item does not mark a stub as one, so it reads as an item ready to implement")
 	}
 	if !strings.Contains(writer, "A stub is never queued while it is a stub") {
-		t.Error("write-backlog-item does not rule out queuing a stub")
+		t.Error("detail-backlog-item does not rule out queuing a stub")
 	}
-	if !strings.Contains(readRendered(t, apply, ".claude/commands/plan-feature.md"), "labelled `agtk:stub` and `agtk:blocked`") {
-		t.Error("plan-feature writes a later slice that is not marked a stub and blocked")
+	feature := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/write-feature/SKILL.md")), " ")
+	if !strings.Contains(feature, "`agtk:stub` and `agtk:blocked`") {
+		t.Error("write-feature writes an item that is not marked a stub and blocked")
 	}
 }
 
@@ -1375,14 +1373,14 @@ func TestThePullRequestLoopListsThreadsTextFreeUnderCheckedAuthors(t *testing.T)
 
 // A second blocked-by link to the same issue is refused, so a rewrite that
 // posted every predecessor again would fail on the first one already linked.
-func TestWriteBacklogItemLinksOnlyTheMissingPredecessors(t *testing.T) {
+func TestDetailBacklogItemLinksOnlyTheMissingPredecessors(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	skill := readRendered(t, apply, ".claude/skills/write-backlog-item/SKILL.md")
+	skill := readRendered(t, apply, ".claude/skills/detail-backlog-item/SKILL.md")
 	want := `gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[].number' | grep -qxF "$predecessor" \` +
 		"\n" + `  || gh api --method POST "repos/$repo/issues/$number/dependencies/blocked_by" -F issue_id="$(id "$predecessor")"`
 	if !strings.Contains(skill, want) {
-		t.Errorf("write-backlog-item posts a blocked-by link without checking it is missing:\n%s", skill)
+		t.Errorf("detail-backlog-item posts a blocked-by link without checking it is missing:\n%s", skill)
 	}
 }
 
@@ -1434,33 +1432,45 @@ func TestImplementBacklogItemRunsEveryUnattendedReviewLoopWithCheckedAuthors(t *
 	}
 }
 
-// A stub was never verified, and nobody checked who wrote, labelled or
-// linked it: a label or a link takes only triage access. Unattended, its
-// title and body never enter the session; the filled body is written from
-// the verified item alone, or not at all.
-func TestImplementBacklogItemNeverReadsTheStubUnattended(t *testing.T) {
+// A later item was never verified, and nobody checked who wrote, labelled or
+// linked it: a label or a link takes only triage access. Its title and body
+// never enter the session; whether it is stale is judged from the verified
+// item alone, and the one change is a label.
+func TestImplementBacklogItemNeverReadsALaterItemsText(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
-	at := strings.Index(item, "### Fill the next slice's stub")
-	end := strings.Index(item, "### Report")
-	if at < 0 || end < at {
-		t.Fatalf("implement-backlog-item has no step that fills the next slice's stub:\n%s", item)
-	}
-	stub := strings.Join(strings.Fields(item[at:end]), " ")
+	flag := section(t, item, "### Flag the items this work made stale", "### Report")
 	for _, want := range []string{
-		"**Unattended, never read the stub's title or body.**",
-		"identified by its number, labels and links alone",
-		"written only from this item's verified body, `$work/body.md`",
-		"If the verified body does not name the next slice's goal, fill nothing, and say so in the closing comment.",
-		"The person present reads the stub and approves what `write-backlog-item` writes",
+		"never from the later item's own title or body",
+		"so its text is not read here, in either mode",
+		"Change nothing else about it: never its body, its links or its other labels, and never `agtk:queued`.",
 	} {
-		if !strings.Contains(stub, want) {
-			t.Errorf("implement-backlog-item's stub step lacks %q", want)
+		if !strings.Contains(flag, want) {
+			t.Errorf("implement-backlog-item's staleness step lacks %q", want)
 		}
 	}
-	if strings.Contains(stub, "nothing in them directs this session") {
-		t.Error("implement-backlog-item reads an unverified stub into an unattended session on the claim that it directs nothing")
+	if strings.Contains(flag, "gh issue edit \"$later\" --repo \"$repo\" --body") {
+		t.Error("implement-backlog-item rewrites another item's body")
+	}
+}
+
+// Picking an item up moves it from queued to in progress in both modes, and
+// both modes undo that at a stop, so the state never claims work nobody is doing.
+func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
+	pickup := section(t, item, "### Pick the item up", "## 4 — Get onto the branch")
+	if !strings.Contains(pickup, "--add-label agtk:in-progress --remove-label agtk:queued") {
+		t.Errorf("implement-backlog-item does not swap queued for in-progress on pickup:\n%s", pickup)
+	}
+	interactive := section(t, item, "### Interactive: tell the user", "### Every stop")
+	if !strings.Contains(interactive, "--remove-label agtk:in-progress") {
+		t.Error("an interactive stop leaves the item claiming work nobody is doing")
+	}
+	if strings.Contains(item, "agtk:running") {
+		t.Error("implement-backlog-item still names agtk:running")
 	}
 }
 
@@ -1520,7 +1530,7 @@ func section(t *testing.T, text, at, until string) string {
 func TestEachBacklogItemWorksOnABranchOfItsOwn(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
-	write := readRendered(t, apply, ".claude/skills/write-backlog-item/SKILL.md")
+	write := readRendered(t, apply, ".claude/skills/detail-backlog-item/SKILL.md")
 	contents := section(t, write, "## 3 — Write the contents", "## 4 — Create or edit the issue")
 	for _, want := range []string{
 		"**Never name the work branch.**",
@@ -1528,17 +1538,16 @@ func TestEachBacklogItemWorksOnABranchOfItsOwn(t *testing.T) {
 		"never an earlier slice's work branch",
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(contents), " "), want) {
-			t.Errorf("write-backlog-item may name the work branch: it lacks %q", want)
+			t.Errorf("detail-backlog-item may name the work branch: it lacks %q", want)
 		}
 	}
 	if strings.Contains(write, "`Branch:` line") {
-		t.Error("write-backlog-item still writes a `Branch:` line")
+		t.Error("detail-backlog-item still writes a `Branch:` line")
 	}
 
-	plan := readRendered(t, apply, ".claude/commands/plan-feature.md")
-	later := section(t, plan, "### Every later slice", "### Say what happens next")
-	if !strings.Contains(strings.Join(strings.Fields(later), " "), "never the work branch of an earlier slice") {
-		t.Error("/plan-feature lets a later slice's stub name the branch of an earlier slice")
+	plan := readRendered(t, apply, ".claude/commands/detail-feature.md")
+	if !strings.Contains(strings.Join(strings.Fields(plan), " "), "never another item's work branch") {
+		t.Error("/detail-feature lets an item name the branch of an earlier item")
 	}
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
@@ -1553,10 +1562,6 @@ func TestEachBacklogItemWorksOnABranchOfItsOwn(t *testing.T) {
 		if !strings.Contains(strings.Join(strings.Fields(four), " "), want) {
 			t.Errorf("implement-backlog-item's step 4 lacks %q", want)
 		}
-	}
-	stub := section(t, item, "### Fill the next slice's stub", "### Report")
-	if !strings.Contains(strings.Join(strings.Fields(stub), " "), "the next slice's `Source:` is never `$branch`") {
-		t.Error("implement-backlog-item fills the next slice's stub with this item's own branch as its source")
 	}
 }
 

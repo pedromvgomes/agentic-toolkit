@@ -1,0 +1,185 @@
+---
+name: write-feature
+description: |
+  Write one Feature — the GitHub issue that says, for people, what one behaviour of the product is, how it is told to be done and,
+  wherever it touches a screen, shows a mockup of every screen — and create the stubs of its backlog items. Makes the mockups in
+  Penpot (or as SVG when Penpot is not connected), shows them to the user before anything reaches GitHub, publishes them to the
+  unprotected `mockups` branch and embeds them in the body pinned to a commit. Owns the Feature's body format, its links to the
+  Initiative and its stub items, and the labels it is created with. Written by /plan-initiative after approval. Never queues anything.
+  Trigger on "write a feature", "write the feature issue", "mock up this feature", "put this feature on the backlog".
+extensions:
+  claude:
+    argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"
+---
+
+# Write feature
+
+Write one **Feature** and the stubs of its **Backlog item**s, and nothing else. Its terms are in
+`CONTEXT.md`: **Feature**, **Initiative**, **Mockup**, **Backlog item**, **Stub**.
+
+A Feature is an issue carrying `agtk:feature`, a sub-issue of an Initiative. Its body is detailed
+for people: behaviour, acceptance criteria, what is out of scope and, for every screen it touches,
+a mockup. It names no files and no tasks. A Feature is never queued, never in a state and never
+dispatched; it closes when its last item closes.
+
+Read `references/feature-template.md` before writing. It is the body's shape; this file is the
+rules.
+
+`agtk` writes nothing to GitHub: every issue, label and link here is created through `gh`, and
+every `gh` call is written out below. When no authenticated `gh` is reachable, stop and say so.
+
+## 1 — What this run needs
+
+From the caller, or by asking: the repository, the Initiative's number, the Feature's one-line
+goal, its behaviour, who it is for, its acceptance criteria, what is out of scope, the screens it
+touches (a name and what each must show), the goals of its items in landing order, and, when the
+plan orders this Feature after another, the number of that Feature's last item.
+
+When the argument names an existing Feature (`owner/repo#N`), this run edits it; otherwise it
+creates one. A Feature that touches no screen skips steps 2 and 3.
+
+```bash
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+```
+
+## 2 — Make the mockups
+
+One per screen, each showing what the plan says that screen must show, in the product's own
+terms and with its real copy where the plan has it. A mockup is a picture of a screen, not a
+design system: enough layout, states and wording to be built and checked against.
+
+**With the Penpot MCP connected,** build each screen in Penpot, one page or board per screen, and
+export each as a PNG with `export_shape`. The Penpot link to the file is the editable source.
+If more than one Penpot session is connected, ask the user which file to use rather than choosing.
+
+**Without it,** write each screen as a self-contained SVG, with every colour, font and size
+inline. Say that the mockups are SVG and not Penpot files, so that nobody expects an editable
+source.
+
+Keep the images in a scratch directory named for the Feature, one file per screen with a
+lower-case hyphenated name.
+
+**Show them to the user before anything reaches GitHub.** Open each (the PNG or SVG path, and the
+Penpot link when there is one), say what each shows, and wait for a yes. A change request loops
+back here. Nothing is pushed and no issue is written until the user has seen the pictures.
+
+## 3 — Publish them
+
+The images live on an unprotected orphan branch, `mockups`, which this skill pushes to directly:
+no pull request, since a specification session has no business opening a change to the code's
+history to record a picture. The Feature's body embeds each by a permalink pinned to a commit, so
+the picture a person verified is the picture the body keeps showing. The directory is
+`<feature number>-<slug>/` so no two Features collide; the Feature has to exist first (step 4,
+created without screens) so that its number is known.
+
+```bash
+tmp="$(mktemp -d)"
+if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
+  git fetch origin mockups
+  git worktree add --detach "$tmp" origin/mockups
+else
+  git worktree add --detach "$tmp" HEAD
+  git -C "$tmp" checkout --orphan mockups
+  git -C "$tmp" rm -rf -q .
+  git -C "$tmp" clean -fdxq
+fi
+mkdir -p "$tmp/$dir" && cp "$scratch"/*.png "$scratch"/*.svg "$tmp/$dir/" 2>/dev/null
+git -C "$tmp" add "$dir"
+git -C "$tmp" commit -m "docs(mockups): <feature title>"
+git -C "$tmp" push origin HEAD:refs/heads/mockups
+sha="$(git -C "$tmp" rev-parse HEAD)"
+git worktree remove --force "$tmp"
+```
+
+Never force-push, never delete the branch and never rewrite its history: a permalink is valid only
+while its commit stays reachable from some ref. A push the remote refuses as non-fast-forward is
+fetched, rebased and pushed again. A push refused for any other reason, such as a protected branch,
+is a **stop**: say so, and do not route the write through a pull request or any other branch.
+
+The image URL for each screen is:
+
+```
+https://github.com/<owner>/<repo>/blob/<sha>/<dir>/<file>?raw=true
+```
+
+In a private repository those images render for signed-in viewers only. Say so when the repository
+is private.
+
+## 4 — Create or edit the Feature
+
+The labels have to exist on the repository. `/plan-initiative` creates them; when one is missing,
+create the canonical set, which creates a label or updates it and never deletes one:
+
+```bash
+agtk backlog labels --json \
+  | jq -r '.[] | [.name, .color, .description] | @tsv' \
+  | while IFS=$'\t' read -r name color description; do
+      gh label create "$name" --repo "$repo" --color "$color" --description "$description" --force
+    done
+```
+
+Write the body from the template to a file and pass it with `--body-file`; a body passed inline
+with `--body` is rewritten by the shell before `gh` sees it.
+
+```bash
+body="$(mktemp)"
+# write the body into "$body", following the template; screens carry no images yet on a first pass
+url="$(gh issue create --repo "$repo" --title "<what the product does after this Feature>" \
+  --body-file "$body" --label agtk:feature)"
+feature="${url##*/}"
+```
+
+Once the mockups are published, put each permalink and the Penpot link into the body and write it
+back:
+
+```bash
+gh issue edit "$feature" --repo "$repo" --body-file "$body"
+rm -f "$body"
+```
+
+An existing Feature is edited with the same command, and its title changed only when its goal
+changed. The Feature carries no state label.
+
+## 5 — Link it, and create its stubs
+
+Links take the numeric issue **id**, not the number:
+
+```bash
+id() { gh api "repos/$repo/issues/$1" --jq .id; }
+```
+
+**The Initiative.** The Feature is a sub-issue of it. Check first; a second link to the same parent
+is refused:
+
+```bash
+gh api --paginate "repos/$repo/issues/$initiative/sub_issues" --jq '.[].number' | grep -qxF "$feature" \
+  || gh api --method POST "repos/$repo/issues/$initiative/sub_issues" -F sub_issue_id="$(id "$feature")"
+```
+
+**The stubs.** For each item goal, in landing order, invoke `detail-backlog-item` to create a stub
+(its shape B): the goal and a `Source:` line naming the branch the repository merges into, a
+sub-issue of this Feature, blocked by the stub before it and labelled `agtk:backlog-item`,
+`agtk:stub` and `agtk:blocked`. The first stub is blocked by the last item of the Feature this one
+is ordered after, when the plan names one; otherwise it has no predecessor and carries
+`agtk:backlog-item` and `agtk:stub` only.
+
+A second run on the same Feature must not duplicate its stubs. Read its sub-issues first, and reuse
+an item whose title matches a goal exactly:
+
+```bash
+gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title] | @tsv'
+```
+
+An item already carrying `agtk:queued`, `agtk:in-progress` or `agtk:in-review` is somebody's work
+in progress: leave it as it is and say what the plan now says differently.
+
+This skill never removes a link, never closes an issue and never deletes a label.
+
+## 6 — Say what happens next
+
+Output the Feature's URL and its `owner/repo#N`, then its stubs the same way, in landing order,
+and the mockups' permalinks.
+
+You never apply `agtk:queued`. The stubs cannot be queued: each holds a goal and nothing to
+implement. Say that `/detail-feature owner/repo#<feature>` detail every item of the Feature, and
+that a person queues the items once they have read their bodies.

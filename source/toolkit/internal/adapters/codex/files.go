@@ -46,11 +46,19 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 	for _, d := range plan.Definitions {
 		switch d.Category {
 		case definitions.CategorySkill:
+			for _, kv := range d.Definition.(*definitions.Skill).Foreign {
+				notes = append(notes, fmt.Sprintf("codex: skill %q: frontmatter key %q not rendered: Codex documents only name and description", d.Name, fmt.Sprint(kv.Key)))
+			}
 			built, err := wholeOps.BuildBundleOps(d, rts.ProjectRoot, ".agents/skills", "SKILL.md", renderSkill)
 			if err != nil {
 				return nil, err
 			}
 			ops = append(ops, built...)
+			copied, err := wholeOps.BuildActionOps(d, rts.ProjectRoot, ".agents/skills")
+			if err != nil {
+				return nil, err
+			}
+			ops = append(ops, copied...)
 		case definitions.CategoryRule:
 			r := d.Definition.(*definitions.Rule)
 			rules = append(rules, r)
@@ -95,6 +103,9 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 
 	reportNotes(stdout, notes)
 
+	if err := wholeOps.CheckActionOverlaps(ops); err != nil {
+		return nil, err
+	}
 	sort.Slice(ops, func(i, j int) bool { return ops[i].RelPath < ops[j].RelPath })
 	return ops, nil
 }

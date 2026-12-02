@@ -20,7 +20,8 @@ func newBacklogCmd(env *Env) *cobra.Command {
 		Long: "Reads backlog items: the open GitHub issues carrying an agtk: label.\n" +
 			"\n" +
 			"Every subcommand only reads. Labels are created on a repository by the\n" +
-			"plan-feature skill, and nothing here posts, labels or edits.",
+			"plan-initiative command and the write-feature and\n" +
+			"detail-backlog-item skills, and nothing here posts, labels or edits.",
 		// Without a RunE, cobra takes an unknown subcommand as an argument,
 		// prints help and exits 0, so a factory naming a subcommand this
 		// binary lacks would read as having succeeded.

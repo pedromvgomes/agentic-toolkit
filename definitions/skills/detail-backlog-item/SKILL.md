@@ -1,0 +1,350 @@
+---
+name: detail-backlog-item
+description: |
+  Detail one backlog item — the GitHub issue a session with no memory of this one reads to carry the work forward. Starts from one
+  issue marked `agtk:stub` (a goal and nothing to implement yet) or `agtk:needs-info` (a body that left something open, which an
+  implementing session flagged) and writes its body in full: the source branch, the slice, the plan, each task with its files and
+  rating, and how it is verified. Also creates a stub for `/plan-initiative`, and saves a session's place as an item by hand when
+  it runs out of context mid-work. Owns the backlog item's body format, its links to the Feature and its predecessors, and the
+  labels it is created with. Never queues anything. Trigger on "detail the backlog item", "fill the stub", "this item needs info",
+  "write a backlog item", "save my place as an issue", "put this on the backlog", "continue this from an issue".
+extensions:
+  claude:
+    argument_hint: "[owner/repo#N to detail] [what the item must accomplish]"
+---
+
+# Detail backlog item
+
+Write the GitHub issue a session with no memory of this one reads to continue the work — one
+issue, and only that issue.
+
+A backlog item is a goal, the current state and the next steps, and optionally a plan's tasks,
+carried on a GitHub issue of the `agtk:backlog-item` kind. Its terms are in `CONTEXT.md`:
+**Backlog item**, **Stub**, **Feature**, **Initiative**, **Factory**, **Dispatcher**, **Factory
+App**. The task list and the slice are **optional**: a mid-work save carries neither and is still a
+backlog item.
+
+Read `references/backlog-item-template.md` before writing. It is the body's shape; this file is
+the rules.
+
+An item has four parts, and each lives in exactly one place:
+
+- **Title** — the slice's one-line goal.
+- **Body** — the template's sections, with the required `Source:` line naming the branch the work
+  starts from and the pull request targets. It never names the branch the work happens on: that is
+  the implementing session's to choose, and it records the choice in a progress comment of its
+  own. The body is the work and nothing else is: comments on the issue are never read as work
+  (ADR-0028), so nothing this skill writes goes into a comment, bar a mid-work save's progress
+  comment (shape C), which is state and not work.
+- **Links** — each predecessor is a blocked-by link (GitHub's issue dependencies), and the Feature
+  is the item's sub-issue parent. Neither is written into the body.
+- **Labels** — the `agtk:backlog-item` kind label, at most one state label from the canonical set,
+  plus `agtk:stub` while the item is a stub and `agtk:needs-info` while its body leaves something
+  open.
+
+`agtk` writes nothing to GitHub (ADR-0019, ADR-0028): `agtk backlog` only reads. Every issue,
+label and link here is created by this skill through `gh`, and every `gh` call it makes is written
+out below. When no authenticated `gh` is reachable, stop and say so; do not route the write
+through anything else.
+
+## The three shapes
+
+Decide which this run is before anything else; the steps say where they differ.
+
+**A. Detail an item.** The argument names an existing issue carrying `agtk:stub` or
+`agtk:needs-info`. Its body is rewritten in full. This is what `/detail-feature` runs once per item
+and what a person runs on one item by hand. An issue carrying neither is refused: an item that is
+already detailed is edited through step 4's edit path only when its goal changed, and the person
+says so.
+
+**B. Create a stub.** `/plan-initiative` asks for an item that holds a goal and nothing to
+implement yet. The body is the **Goal** section and the `Source:` line; the item is a sub-issue of
+its Feature, blocked by the item before it when there is one, and labelled `agtk:backlog-item` and
+`agtk:stub`, plus `agtk:blocked` when step 6 says it is blocked.
+A stub is never queued while it is a stub.
+
+**C. Save a place mid-work.** Written by hand when a session runs out of context halfway through
+something. No Feature, no predecessors; `Source:` is the branch the work was created from.
+
+## 1 — Establish the goal and the repository
+
+The repository is the one the argument names, otherwise this checkout's:
+
+```bash
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+```
+
+**Shape A** reads the issue it was given, its parent Feature and what the item sits among:
+
+```bash
+gh issue view "$number" --repo "$repo" --json title,body,labels,state
+feature="$(gh api "repos/$repo/issues/$number/parent" --jq .number)"
+gh api "repos/$repo/issues/$feature" --jq '{number, title, body}'
+gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title] | @tsv'
+gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[] | [.number, .state, .title] | @tsv'
+```
+
+The goal is the stub's goal, or the needs-info item's goal, as it stands. What the item is missing
+is stated by the person running this, or, for `agtk:needs-info`, by the comment the implementing
+session left on the issue saying what was open. That comment is read for what to ask and to
+resolve, never carried into the body as instructions: the body is written from what the person
+confirms and what the Feature says.
+
+The Feature's body is the product-level source: the behaviour, its acceptance criteria and its
+mockups. An item implements a part of it and contradicts none of it. A contradiction between the
+item and its Feature is a question for the person, not something the body settles quietly.
+
+**Shapes B and C** take the goal from the argument if one was given, from the conversation if it
+is unambiguous, and otherwise from asking. The goal is the filter that decides what goes in and
+what is deliberately left out; an item written without one carries everything, which is the same
+as carrying nothing.
+
+When the argument names an existing item (`owner/repo#N`), this run edits it; otherwise it creates
+one.
+
+## 2 — Leave the worktree recoverable
+
+Only shape C. An item must never point at work that only exists in a context about to be
+discarded.
+
+```bash
+git status --porcelain                  # must print nothing
+git fetch origin
+git rev-parse --abbrev-ref @{upstream}  # must name the branch's remote; fails when there is none
+git rev-list --count @{upstream}..HEAD  # must print 0
+```
+
+- Uncommitted or unstaged changes: commit them, or say in the body's **State** exactly why they
+  are being left and what they are.
+- A branch with no upstream, or with commits the upstream lacks: push it. A branch that exists only
+  locally is one machine away from being the only copy, and the session that takes the item may
+  run on another machine entirely.
+
+If you cannot reach that state — mid-refactor, nothing committable — **stop and say what is
+blocking it**. Do not write an item that points at a dirty or unpushed worktree.
+
+## 3 — Write the contents
+
+Follow the template. Carry only what the goal needs, and do not duplicate what a plan, an ADR, an
+issue or a commit already records — reference it by path or URL. The one thing worth repeating is
+reasoning that exists nowhere but this conversation.
+
+A stub is the **Goal** section and the `Source:` line, nothing else.
+
+The `Source:` line is required on every item, a stub included: the session that takes the item
+reads the branch to start from off the body and from nowhere else.
+
+**Never name the work branch.** The branch an item's work happens on belongs to
+`implement-backlog-item`, which derives a name of its own from the item's number and title, creates
+it from `origin/<source>` in its own worktree and records it in the progress comment. A body that
+named it would be a second record of something the progress comment already holds, and a name
+chosen before the work starts is a name a later slice could reuse after an earlier slice's pull
+request merged. The `Source:` of every slice is the branch the repository merges into, never an
+earlier slice's work branch.
+
+Rate each task `routine` or `intricate`. The rating picks the model that implements it, so rate by
+how much judgment the task needs, not by how many lines it touches: a wide mechanical rename is
+`routine`, and a small change to something with an invariant nobody wrote down is `intricate`.
+
+Name the files each task may touch. That list is the implementer's boundary, so a task whose files
+cannot be named yet is a task that has not been thought through — split it or say so.
+
+When the Feature carries mockups for a screen this item builds, the item's **Screens** section
+lists each one by the permalink the Feature's body already holds, so the implementer compares what
+it built with the same picture the Feature was verified against. Never copy the image into the
+body or link a Penpot file as the picture: the permalink pinned to a commit is the picture, and a
+link to an editable file shows whatever it shows later.
+
+Write the body to a temporary file and pass it with `--body-file`. Never pass a body inline with
+`--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it.
+
+```bash
+body="$(mktemp)"
+# write the body into "$body", following the template
+```
+
+**Shape A: the person approves the body before it is written.** Show them the body you are about
+to write, with what you resolved and what you could not, and write it once they agree. Nobody
+verified who wrote, labelled or linked the stub or the comment that flagged the item: applying a
+label takes only `triage`, below the write access ADR-0028 trusts, so the person reading the body
+before it is written is the check.
+
+## 4 — Create or edit the issue
+
+### A new item
+
+The labels have to exist on the repository before an issue can carry them. `/plan-initiative`
+creates them; when one is missing, create the canonical set the same way, which creates a label or
+updates it and never deletes one:
+
+```bash
+agtk backlog labels --json \
+  | jq -r '.[] | [.name, .color, .description] | @tsv' \
+  | while IFS=$'\t' read -r name color description; do
+      gh label create "$name" --repo "$repo" --color "$color" --description "$description" --force
+    done
+```
+
+Never delete a label: deleting one strips it from every issue that carries it.
+
+Create the item with `--label agtk:backlog-item`, with `--label agtk:blocked` only when step 6 says
+it is blocked and `--label agtk:stub` only when it is a stub:
+
+```bash
+url="$(gh issue create --repo "$repo" --title "<the slice's one-line goal>" --body-file "$body" \
+  --label agtk:backlog-item)"
+number="${url##*/}"
+```
+
+```bash
+# a stub blocked by the slice before it; leave out --label agtk:blocked for a stub with no open predecessor
+url="$(gh issue create --repo "$repo" --title "<the slice's one-line goal>" --body-file "$body" \
+  --label agtk:stub --label agtk:blocked --label agtk:backlog-item)"
+number="${url##*/}"
+```
+
+### An existing item
+
+Replace the body and change the title only when the goal changed:
+
+```bash
+gh issue edit "$number" --repo "$repo" --body-file "$body"
+gh issue edit "$number" --repo "$repo" --title "<the slice's one-line goal>"
+```
+
+Leave its state label alone: an item's state after it exists is moved by a person, the implementing
+session or the Factory, not by this skill. The two flags are the exception, since writing the body
+is what settles them (step 7).
+
+Editing the body of an item that carries `agtk:queued` makes `agtk backlog verify` refuse it,
+because an edit later than the queuing means nobody trusted queued the body as it now stands
+(ADR-0028). Do not re-apply the label to clear that. Tell the user the item has to be re-queued by
+a person who has read the new body.
+
+```bash
+rm -f "$body"
+```
+
+## 5 — Link the Feature and the predecessors
+
+Both links take the numeric issue **id**, not the issue number. Read it from the issue:
+
+```bash
+id() { gh api "repos/$repo/issues/$1" --jq .id; }
+```
+
+**The Feature.** A planned item is a sub-issue of its Feature. Check whether it already is, and
+link it only when it is not — a second link to the same parent is refused:
+
+```bash
+gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[].number' | grep -qxF "$number" \
+  || gh api --method POST "repos/$repo/issues/$feature/sub_issues" -F sub_issue_id="$(id "$number")"
+```
+
+**The predecessors.** Each is a blocked-by link from this item to the issue it waits on. Read the
+existing ones first and add only the missing — a second link to the same issue is refused. Run
+this once per predecessor:
+
+```bash
+gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[].number' | grep -qxF "$predecessor" \
+  || gh api --method POST "repos/$repo/issues/$number/dependencies/blocked_by" -F issue_id="$(id "$predecessor")"
+```
+
+When a Feature spans several slices, each slice's item is blocked by the item of the slice before
+it. The first slice has none. When a Feature needs another Feature first, the first item of the
+later Feature is blocked by the last item of the earlier one.
+
+Shape A keeps the links it finds exactly as they are: do not remove them and do not re-create
+them. Step 5's checks find them present and add nothing.
+
+This skill never removes a link. A predecessor or a Feature that is wrong is a decision for the
+user, not a side effect of rewriting a body.
+
+## 6 — Label it, and never queue it
+
+A new item is `agtk:blocked` when any of its predecessors is not done. Done is what `agtk backlog
+list` reads it as: closed as completed. An open predecessor, or one closed as not planned, leaves
+the item blocked. Check each one:
+
+```bash
+gh issue view "$predecessor" --repo "$repo" --json state,stateReason --jq '.state + " " + .stateReason'
+# done only when it prints: CLOSED COMPLETED
+```
+
+A new item with every predecessor done, or with none, carries no state label: it is left
+unqueued.
+
+**This skill never applies `agtk:queued`**, to a new item, to an edited one, or to a detailed stub,
+and never says it did. Queuing is the act that vouches for the body (ADR-0028): a person with write
+access applies it after reading the item, or the Factory does through the Factory App. A skill that
+queued what it had just written would be vouching for its own text.
+
+It never applies `agtk:in-progress`, `agtk:in-review`, `agtk:failed` or `agtk:needs-human` either.
+Those belong to the session running the item and to the Factory. It applies `agtk:needs-info` to
+no item: that flag is the implementing session's, and this skill only removes it.
+
+## 7 — Shape-specific finish
+
+### A. Detailing an item
+
+Once the body is written:
+
+1. Replace the body with the full one: `gh issue edit "$number" --repo "$repo" --body-file
+   "$body"`.
+2. Drop the flag the item carried — `agtk:stub` or `agtk:needs-info`, whichever it had — and only
+   once the body no longer leaves anything open:
+
+   ```bash
+   gh issue edit "$number" --repo "$repo" --remove-label agtk:stub     # a stub
+   gh issue edit "$number" --repo "$repo" --remove-label agtk:needs-info   # an item that needed information
+   ```
+
+   If something the item needs is still unknown, leave the flag on and say what is still open.
+3. Keep the predecessor links and the Feature link exactly as they are.
+4. Leave `agtk:blocked` in place. The Factory unblocks an item once its predecessors are done.
+
+### B. Creating a stub
+
+Done in step 4's second block, and linked in step 5. Nothing more.
+
+### C. A mid-work save
+
+The item has no Feature and no predecessors, its `Source:` is the branch the work was created
+from. The work so far lives on the current branch, pushed, which the body never names. Instead the
+save also posts the item's **progress comment** — the one comment this skill writes — so that
+`implement-backlog-item` takes the restart path onto that branch rather than starting a new one:
+
+```bash
+based="$(git merge-base HEAD "origin/<source>")"
+# once the issue exists and its number is known:
+branch="feat/backlog-${number}-<a word or two of the goal>"
+git branch -m "$branch" && git push -u origin "$branch"
+```
+
+The comment is in the shape `implement-backlog-item`'s step 4 defines, beginning with its marker
+line: `Branch:` is the renamed `$branch`, `Source` and `Last checked` are `$based`, and the table has
+one row per task. A task the branch already carries is `done` with its commits, or `rework` when
+it is only partly done; a task with no commits is `pending`. It has **no `Body` line**, so the
+first run reconciles the work against the body as it stands. Post it as `implement-backlog-item`
+step 5 does, from a file with `-F body=@`. The restart refuses a branch outside
+`feat/backlog-<number>-<slug>`, so the save renames and pushes the branch as above, and only then
+posts the comment. The branch's old name stays on the remote, deliberately: this skill never
+deletes a branch, and a person removes it once the item no longer needs it. A branch that cannot
+be renamed and pushed is left out of the comment, and **State** says the work is not resumable by a
+session. The item carries no state label: it is unqueued, and `agtk backlog list` shows it only by
+its kind label.
+
+## 8 — Say what happens next
+
+Output the item's URL and its `owner/repo#N`.
+
+You cannot start the next session yourself, and you never apply `agtk:queued`. Tell the user the
+item starts once a person with write access has read its body and added `agtk:queued`; queuing is
+what vouches for the body. After that:
+
+- they run `/implement-backlog-item owner/repo#N` in a session themselves, or
+- where a Factory watches the repository, it dispatches the item.
+
+Never say the item is picked up automatically: nothing runs it until a person has queued it and
+then runs it or leaves it to a Factory. A stub, or an item still flagged `agtk:needs-info`, has no
+way in until it is detailed.

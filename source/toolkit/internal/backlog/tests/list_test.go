@@ -24,7 +24,7 @@ func list(t *testing.T, f *fakeReader) []backlog.Item {
 	return items
 }
 
-func TestListReadsEveryCanonicalLabelAndListsAnItemOnceInNumberOrder(t *testing.T) {
+func TestListReadsEveryItemLabelAndListsAnItemOnceInNumberOrder(t *testing.T) {
 	f := &fakeReader{labelled: map[string][]githubapp.Issue{
 		backlog.LabelStub:    {issue(9, "later", backlog.LabelStub, backlog.LabelBlocked)},
 		backlog.LabelBlocked: {issue(9, "later", backlog.LabelStub, backlog.LabelBlocked)},
@@ -34,10 +34,13 @@ func TestListReadsEveryCanonicalLabelAndListsAnItemOnceInNumberOrder(t *testing.
 
 	var want []string
 	for _, label := range backlog.Labels() {
+		if label.Name == backlog.LabelInitiative || label.Name == backlog.LabelFeature {
+			continue
+		}
 		want = append(want, label.Name)
 	}
 	if !slices.Equal(f.labelledReads, want) {
-		t.Errorf("labels read = %v, want every canonical label %v", f.labelledReads, want)
+		t.Errorf("labels read = %v, want every label an item carries %v", f.labelledReads, want)
 	}
 	if len(items) != 2 || items[0].Number != 4 || items[1].Number != 9 {
 		t.Fatalf("items = %+v, want #4 then #9, each once", items)
@@ -47,6 +50,22 @@ func TestListReadsEveryCanonicalLabelAndListsAnItemOnceInNumberOrder(t *testing.
 	}
 	if !items[1].Stub || !slices.Equal(items[1].States, []string{backlog.LabelBlocked}) {
 		t.Errorf("#9 = %+v, want a blocked stub", items[1])
+	}
+}
+
+func TestListSkipsInitiativesAndFeaturesAndKeepsItemsWithNoKindLabel(t *testing.T) {
+	feature := issue(3, "a feature", backlog.LabelFeature, backlog.LabelQueued)
+	initiative := issue(2, "an initiative", backlog.LabelInitiative, backlog.LabelBacklogItem)
+	f := &fakeReader{labelled: map[string][]githubapp.Issue{
+		backlog.LabelQueued:      {feature, issue(6, "no kind label", backlog.LabelQueued)},
+		backlog.LabelBacklogItem: {initiative, issue(7, "an item", backlog.LabelBacklogItem, backlog.LabelNeedsInfo)},
+	}}
+	items := list(t, f)
+	if len(items) != 2 || items[0].Number != 6 || items[1].Number != 7 {
+		t.Fatalf("items = %+v, want #6 and #7 only", items)
+	}
+	if !items[1].NeedsInfo {
+		t.Errorf("#7 = %+v, want needs_info", items[1])
 	}
 }
 
@@ -61,10 +80,10 @@ func TestListSkipsPullRequests(t *testing.T) {
 }
 
 func TestListReportsEveryStateAnItemCarries(t *testing.T) {
-	both := issue(3, "contradictory", backlog.LabelRunning, backlog.LabelQueued, "bug")
-	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {both}, backlog.LabelRunning: {both}}}
+	both := issue(3, "contradictory", backlog.LabelInProgress, backlog.LabelQueued, "bug")
+	f := &fakeReader{labelled: map[string][]githubapp.Issue{backlog.LabelQueued: {both}, backlog.LabelInProgress: {both}}}
 	items := list(t, f)
-	if want := []string{backlog.LabelQueued, backlog.LabelRunning}; !slices.Equal(items[0].States, want) {
+	if want := []string{backlog.LabelQueued, backlog.LabelInProgress}; !slices.Equal(items[0].States, want) {
 		t.Errorf("states = %v, want %v", items[0].States, want)
 	}
 }

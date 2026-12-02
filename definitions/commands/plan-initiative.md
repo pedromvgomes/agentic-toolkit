@@ -1,0 +1,204 @@
+---
+description: Plan a request into Features on opus without reading the codebase — delegate every question, challenge the open decisions, have the draft reviewed, then put the approved plan on the backlog as an Initiative whose Features are written in full, with mockups for every screen, and whose items are stubs.
+model: opus
+argument_hint: "<what to build, or an issue reference>"
+tools: [Agent, Task, Skill, Bash, TodoWrite, AskUserQuestion, ExitPlanMode, mcp__penpot]
+requires:
+  - agents/plan-reviewer
+  # The two explorers section 1 routes to. Without either, every question it
+  # forbids answering directly has nowhere else to go.
+  - agents/memory-explorer
+  - skills/challenge
+  - skills/write-feature
+  - skills/detail-backlog-item
+---
+
+Plan the request described by: $ARGUMENTS
+
+You are on opus. That is the expensive part of this flow and the only part that should be, so
+spend it on judgment and spend nothing on reading.
+
+A request becomes an **Initiative**, an issue that holds the request and the decisions spanning
+what comes of it. Each behaviour it asks for becomes a **Feature**, written in full for people:
+what it is, how it is told to be done and, wherever it touches a screen, a **Mockup** of every
+screen. Each Feature's **Backlog item**s are stubs — a goal and nothing to implement — because
+their files and tasks depend on the code as it stands when they are about to be built, which is
+`/detail-feature`'s job. The terms are in `CONTEXT.md`.
+
+A request that asks for one behaviour still has an Initiative, with one Feature. A request has
+the same shape whatever its size.
+
+## 0 — Refuse to plan in the wrong place
+
+Check the branch:
+
+```bash
+git rev-parse --abbrev-ref HEAD
+```
+
+If it is the repository's default branch, **stop**. Say that this needs a feature branch in its
+own worktree. Do not create one — where somebody's work happens is theirs to choose.
+
+## 1 — Never read the codebase yourself
+
+You do not open source files, and you do not grep. Every question about the code goes to a
+subagent, and which one depends on the kind of question:
+
+| Question | Goes to |
+|---|---|
+| Why is this built this way? What breaks if I change X? What constrains this? Has this been tried? | `memory-explorer` |
+| Where is X? What calls Z? What is in module P? | `Explore`, with `model: haiku` |
+
+Pass `model: haiku` on **every** `Explore` call. Its default is not haiku, and a survey run on
+anything dearer is the cost this arrangement exists to avoid.
+
+**A survey that needs synthesis is an understanding question.** "List the adapters" is a
+listing; "how do the adapters differ, and which would this change break" is not, whatever it
+looks like. Route the second to `memory-explorer` — it consults the memory store first, and the
+answer is one somebody has often paid for already.
+
+Do not create another explorer. These two cover it, and a third would need a rule for when it
+wins.
+
+`Bash` is here for `git` and `gh`, not for reading source. `cat`, `sed -n`, `head` and `rg` over
+the project's files are the thing this section forbids, whichever tool reaches them.
+
+## 2 — Challenge the open decisions
+
+If the request carries decisions that are not settled — what the product does, for whom, what is
+out of scope, which behaviours are separate Features — invoke the `challenge` skill and work
+through them before drafting. A plan whose decisions were never surfaced is a plan somebody has
+to relitigate while detailing it, on a model chosen for detailing.
+
+## 3 — Draft
+
+The plan says what is being asked for, split into Features, and in what order they land.
+
+- **The Initiative:** the request in the user's words, the decisions that span Features, and the
+  order the Features land in and why.
+- **Each Feature:** one behaviour of the product. Its behaviour, who it is for, its acceptance
+  criteria, what is out of scope, and the screens it touches, each with what it must show. No
+  files, no tasks, no code: that is the next level's.
+- **Each Feature's items,** as goals only, in landing order. Each is one pull request's worth and
+  landable alone: it merges, CI passes, and nothing it leaves behind is broken while the next
+  item is unwritten.
+- **Ordering across Features.** Say where one Feature needs another first. That becomes a
+  blocked-by link from the later Feature's first item to the earlier Feature's last item.
+
+A Feature that touches no screen says so; every other Feature lists its screens by name.
+
+## 4 — Have it reviewed
+
+Dispatch the `plan-reviewer` agent with the draft.
+
+It returns findings, not a rewritten plan. Among other things it checks whether the plan's
+evidence looks like it came from reading the code here rather than from delegation — which is
+the rule in section 1, checked by something that did not write the plan.
+
+## 5 — Act on the findings, then present once
+
+Decide on each finding. Fix what holds; say what you are not taking and why. A finding you
+disagree with is a fine outcome — a finding you quietly dropped is not.
+
+Present **one** final plan to the user for approval, with the decisions explicit. Not the draft,
+not the findings, and not a diff between them.
+
+## 6 — Put it on the backlog
+
+Once the user approves, the plan becomes an **Initiative** with one **Feature** per behaviour as
+its sub-issues, in landing order, and the Features' items as stubs. The Initiative is written here;
+each Feature is written through the `write-feature` skill, which owns a Feature's body, its
+mockups and its stubs, and every stub through `detail-backlog-item`.
+
+`agtk` writes nothing to GitHub: every issue, label and link below is created through `gh`. When no
+authenticated `gh` is reachable, stop and say so.
+
+### The repository and its labels
+
+The repository is the one the argument's issue belongs to, otherwise this checkout's:
+
+```bash
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+```
+
+Make sure the canonical labels exist on it. `agtk backlog labels --json` prints them as a JSON
+array of `{"name","color","description"}`; apply each one with `--force`, which creates a label or
+updates it in place:
+
+```bash
+agtk backlog labels --json \
+  | jq -r '.[] | [.name, .color, .description] | @tsv' \
+  | while IFS=$'\t' read -r name color description; do
+      gh label create "$name" --repo "$repo" --color "$color" --description "$description" --force
+    done
+```
+
+Never delete a label, and never remove one from an issue: deleting a label strips it from every
+issue that carries it, and the state an item is in belongs to a person or the Factory.
+
+### The Initiative
+
+If the argument named an issue (`#N`, `owner/repo#N`, or its URL), that issue is the Initiative and
+gets the `agtk:initiative` label; its body is written from the plan as below.
+
+```bash
+gh issue edit "$initiative" --repo "$repo" --add-label agtk:initiative
+```
+
+Otherwise create one. Its title is the request's one-line goal. Its body is the request in the
+user's words, the decisions that span Features, and the Features in landing order with why. Write
+the body to a temporary file and pass it with `--body-file`; a body passed inline with `--body` is
+rewritten by the shell before `gh` sees it:
+
+```bash
+body="$(mktemp)"
+# write the Initiative's body into "$body"
+url="$(gh issue create --repo "$repo" --title "<the request's one-line goal>" --body-file "$body" \
+  --label agtk:initiative)"
+initiative="${url##*/}"
+rm -f "$body"
+```
+
+The Initiative carries no state label and is never queued: it is never an item itself.
+
+### What already exists
+
+A second run of this command on the same Initiative must not duplicate its Features. Read the
+Initiative's sub-issues first:
+
+```bash
+gh api --paginate "repos/$repo/issues/$initiative/sub_issues" \
+  --jq '.[] | [.number, .state, .title] | @tsv'
+```
+
+A Feature whose title matches a sub-issue's title exactly already exists: reuse its number and
+create nothing for it. Pass it to `write-feature` as `owner/repo#N` only when what the plan now
+says of that Feature differs from its body, so the skill edits the Feature rather than creating
+another. A Feature whose items already carry `agtk:queued`, `agtk:in-progress` or `agtk:in-review`
+is somebody's work in progress: leave it as it is, and tell the user what the plan now says
+differently.
+
+### Every Feature, in landing order
+
+Invoke `write-feature` for each Feature, in landing order, with the Initiative's number, the
+Feature's behaviour, acceptance criteria and screens, its items' goals in order, and — when the
+plan orders it after another Feature — the number of that Feature's last item, which the first
+item of this one waits on. The skill makes the mockups, shows them to the user before anything
+reaches GitHub, creates the Feature as a sub-issue of the Initiative and creates its stubs.
+
+### Say what happens next
+
+List the Initiative, then every Feature by `owner/repo#N` in landing order with its items.
+
+Then tell the user how the work starts, and that only a person starts it. A Feature's items are
+stubs, so none can be queued yet: run `/detail-feature owner/repo#<first feature>` in a session to
+detail every item of the first Feature, and the same for each later Feature when it is wanted.
+Detailing writes bodies and queues nothing; queuing is what vouches for a body, and a person with
+write access does it after reading the items.
+
+**Never apply `agtk:queued` yourself**, to any item. Queuing is the act that vouches for an item's
+body, and a session that queued what it had just written would be vouching for its own text. Never
+say an item will be picked up on its own.
+
+Do not start detailing and do not start implementing. Not the first item, not the easy one. Each
+has a session of its own because doing it here is what this flow is arranged to prevent.

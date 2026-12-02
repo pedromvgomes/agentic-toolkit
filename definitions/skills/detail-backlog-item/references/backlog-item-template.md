@@ -27,6 +27,18 @@ A stub's body is this section and the `Source:` line, and nothing else.
 
 Omit when the Feature is one pull request, and on a mid-work save.
 
+## Screens
+
+One bullet per screen of the Feature's that this item builds: its name and the permalink the
+Feature's body already holds for its mockup.
+
+- Settings, billing tab: `https://github.com/<owner>/<repo>/blob/<sha>/<feature>/billing.png?raw=true`
+
+Never a Penpot link in place of the picture, and never a copy of the image: the permalink pinned
+to a commit is what the implementer compares its work with.
+
+Omit when the item touches no screen.
+
 ## Plan
 
 What is being built and why this shape. Reference documents by path or URL rather than

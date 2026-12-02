@@ -80,9 +80,23 @@ func TestAStubIsRefusedEvenWhenQueued(t *testing.T) {
 	mustRefuse(t, f, "", backlog.ReasonStub, backlog.Untrusted)
 }
 
+func TestAnItemNeedingInformationIsRefusedEvenWhenQueued(t *testing.T) {
+	f := trustedItem()
+	f.issue.Labels = append(f.issue.Labels, backlog.LabelNeedsInfo)
+	mustRefuse(t, f, "", backlog.ReasonNeedsInfo, backlog.Untrusted)
+}
+
+func TestAnInitiativeOrAFeatureIsRefusedEvenWhenQueued(t *testing.T) {
+	for _, kind := range []string{backlog.LabelInitiative, backlog.LabelFeature} {
+		f := trustedItem()
+		f.issue.Labels = append(f.issue.Labels, kind)
+		mustRefuse(t, f, "", backlog.ReasonNotABacklogItem, backlog.Untrusted)
+	}
+}
+
 func TestAnItemWithoutTheQueuedLabelIsRefused(t *testing.T) {
 	f := trustedItem()
-	f.issue.Labels = []string{"enhancement", backlog.LabelRunning}
+	f.issue.Labels = []string{"enhancement", backlog.LabelInProgress}
 	mustRefuse(t, f, "", backlog.ReasonNotQueued, backlog.Untrusted)
 	if f.trustReads != 0 {
 		t.Errorf("the history of an unqueued item was read %d times", f.trustReads)
@@ -374,7 +388,7 @@ func TestEveryReasonHasTheKindItsCauseImplies(t *testing.T) {
 		backlog.Reason("a-reason-nobody-named"),
 	}
 	untrusted := []backlog.Reason{
-		backlog.ReasonPullRequest, backlog.ReasonClosed, backlog.ReasonStub, backlog.ReasonNotQueued,
+		backlog.ReasonPullRequest, backlog.ReasonClosed, backlog.ReasonStub, backlog.ReasonNeedsInfo, backlog.ReasonNotABacklogItem, backlog.ReasonNotQueued,
 		backlog.ReasonNoQueuedEvent, backlog.ReasonLabelActorUntrusted, backlog.ReasonAuthorDeleted,
 		backlog.ReasonAuthorLacksWrite, backlog.ReasonEditorDeleted, backlog.ReasonEditorLacksWrite,
 		backlog.ReasonRevisionDeleted, backlog.ReasonEditedAfterQueued,

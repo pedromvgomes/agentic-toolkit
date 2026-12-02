@@ -68,6 +68,37 @@ Each entry in `extends:` and in the per-category lists (`skills`, `agents`, `rul
 
 Bare names are not permitted in `extends:` — every extends entry must be either a URL or a `./path`.
 
+### Entry mapping form and actions
+
+An entry in a per-category list may also be a mapping that carries actions to run against the directory the entry renders to. Only `skills` entries may carry actions, because only a skill renders to a directory. Block and flow YAML both work. The set of actions is closed: an unknown key, an unknown field or a missing `from`/`to` is a parse error.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `ref` | `string` | **yes** | The entry's reference, in any of the string forms: external URL, local path or bare name. |
+| `actions` | `[]Action` | no | Steps run against the directory the entry renders to. Valid only for skills. Each is a mapping with exactly one key naming the action; the only action is copy. |
+
+Each action is a mapping with exactly one key:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `copy` | `CopyAction` | no | Copies a file or directory tree from the repository the entry points at into the entry's rendered directory. Refuses to overwrite a file the skill ships or another action or entry owns. |
+
+`copy` takes:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `from` | `string` | **yes** | Source path: $SOURCE/PATH, where $SOURCE is the root of the repository the entry points at, at its locked commit (for a local entry, the repository holding the stack). No other variable is allowed and agtk expands this one itself; '..' and absolute paths are refused. |
+| `to` | `string` | **yes** | Destination path: $TARGET/PATH, where $TARGET is the entry's rendered directory on each platform (.claude/skills/NAME/ on Claude, .agents/skills/NAME/ on Codex). Same path rules as from. |
+
+```yaml
+skills:
+  - ref: github.com/owner/kit.git/skills/build@v1
+    actions:
+      - copy: { from: $SOURCE/shared, to: $TARGET/shared }
+```
+
+A skill imported by URL is parsed leniently: its modelled frontmatter fields are validated as for any skill, every other top-level key is kept as written and appears in the Claude render, and the Codex render drops each one and reports it. The imported skill's `requires:` is its own field and is never resolved as definition references. The skill's declared `name:` is the name it is keyed and rendered under, even when it differs from its directory.
+
 ### Override semantics
 
 `extends:` is processed depth-first, post-order: each imported stack's entries apply before the importing stack's own entries, so the **importing** stack always wins on `(category, name)` collisions. Sibling extends apply in declared order, so later siblings override earlier ones. The entry-point file's own entries always win last.

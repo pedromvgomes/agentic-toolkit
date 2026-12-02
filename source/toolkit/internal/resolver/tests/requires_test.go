@@ -207,16 +207,16 @@ func TestARequirementCycleSettles(t *testing.T) {
 // attributing it to the remote source.
 func TestARemoteDefinitionsRequirementResolvesInsideItsOwnSource(t *testing.T) {
 	remote := makeMapFS(map[string]string{
-		"skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
-		"agents/wrap-session-reviewer/AGENT.md": validAgentBody("Reviews a session"),
+		"agents/wrap-session-reviewer/AGENT.md": bodyRequiring("Reviews a session", "skills/wrap-session"),
+		"skills/wrap-session/SKILL.md":          validSkillBody("Wraps a session"),
 	})
 	entryFS := withEntryManifest(map[string]string{
 		"stack.yaml": stackBody(nil, map[string][]string{
-			"skills": {"github.com/o/r.git/skills/wrap-session"},
+			"agents": {"github.com/o/r.git/agents/wrap-session-reviewer"},
 		}),
-		// A same-named agent in the consumer's own tree. Resolving the remote
+		// A same-named skill in the consumer's own tree. Resolving the remote
 		// definition's requirement here would find this one.
-		"definitions/agents/wrap-session-reviewer/AGENT.md": validAgentBody("The consumer's own agent"),
+		"definitions/skills/wrap-session/SKILL.md": validSkillBody("The consumer's own skill"),
 	})
 	provider := newFakeProvider().register("github.com/o/r.git", "", remote)
 
@@ -227,15 +227,15 @@ func TestARemoteDefinitionsRequirementResolvesInsideItsOwnSource(t *testing.T) {
 
 	var pulled *resolver.PlannedDefinition
 	for i, d := range plan.Definitions {
-		if d.Category == definitions.CategoryAgent && d.Name == "wrap-session-reviewer" {
+		if d.Category == definitions.CategorySkill && d.Name == "wrap-session" {
 			pulled = &plan.Definitions[i]
 		}
 	}
 	if pulled == nil {
-		t.Fatalf("the required agent was not pulled in: %+v", plan.Definitions)
+		t.Fatalf("the required skill was not pulled in: %+v", plan.Definitions)
 	}
 	if pulled.SourceURL != "github.com/o/r.git" {
-		t.Errorf("pulled agent came from %q, want the source that declared the requirement", pulled.SourceURL)
+		t.Errorf("pulled skill came from %q, want the source that declared the requirement", pulled.SourceURL)
 	}
 	if strings.Contains(pulled.Definition.GetCommon().Description, "consumer's own") {
 		t.Error("a remote definition's requirement resolved against the consumer's own tree")

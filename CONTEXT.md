@@ -106,6 +106,22 @@ the user configured locally is there until something puts it there, and the plat
 supply an identity of its own for what the session commits. Distinct from a **Consumer**'s
 working copy on a developer machine, which keeps whatever was set up in it.
 
+**Entry action**:
+A step a stack entry asks **Render** to take beside writing the **Definition** it names, listed
+under the entry's `actions:` key. The only kind is `copy`, which places files from the entry's
+source repository, at its pinned commit, inside the directory the entry renders to — for a skill
+that needs files its source keeps outside the skill's own directory. A path names its root
+explicitly, `$SOURCE` for the source repository and `$TARGET` for the rendered directory, and no
+other name expands. The set of kinds is closed: a stack cannot make Render run code.
+_Avoid_: install, hook (a **Hook** is a lifecycle handler), transform, script
+
+**Foreign key**:
+A frontmatter key on a skill imported by URL that agtk does not model, such as a skill's own
+`hooks:` or `version:`. It belongs to the skill's author, so Render keeps it as written for a
+platform that reads it and reports it as dropped for one that does not. A skill defined in the
+consumer's own repository has none: an unknown key there is an error.
+_Avoid_: extra field, passthrough field, custom field
+
 ### Memory
 **Note**:
 One durable fact about the codebase, in one file, that cost real exploration to learn — an
@@ -674,20 +690,43 @@ _Avoid_: queue, docket, board
 
 **Backlog item**:
 A GitHub issue in the **Backlog**: the unit the **Factory** moves through its states and the
-**Dispatcher** picks up. It carries its state, its **Predecessor**s and its place under a
-**Feature**; its body carries the work — goal, **Task**s, verification. Only the body is ever
-read as work: comments on it never are.
+**Dispatcher** picks up. It carries the `agtk:backlog-item` kind label, its state, its
+**Predecessor**s and its place under a **Feature**; its body carries the work — goal, **Task**s,
+verification. Only the body is ever read as work: comments on it never are. An open issue that
+carries a state label and no kind label is read as a backlog item.
+
+Not an issue of GitHub's native type Task, which nothing reads: a toolkit that ships to
+user-owned repositories cannot rely on a type it has no way to create.
 _Avoid_: ticket, story, card, job
 
 **Stub**:
-A **Backlog item** whose body holds a goal and nothing to implement yet. Filled by the session
-that lands the **Slice** before it, and never queued while it is a stub.
+A **Backlog item** whose body holds a goal and nothing to implement yet. Carries `agtk:stub`,
+is detailed by `detail-feature` or `detail-backlog-item`, and is never queued while it is a stub.
+An item whose body is detailed but leaves something open carries `agtk:needs-info` instead, and
+is refused the same way until it is detailed again.
 _Avoid_: placeholder, skeleton
 
 **Feature**:
-The issue a plan is made for. Its **Slice**s' **Backlog item**s are its sub-issues; it is never
-one itself — never dispatched, never in a state — and it closes when its last item closes.
+One behaviour of the product, carried by an issue with the `agtk:feature` kind label and a
+sub-issue of an **Initiative**. Its body is detailed for people, not for implementers: what the
+behaviour is, how it is told to be done, and a **Mockup** of every screen it touches. Its
+**Slice**s' **Backlog item**s are its sub-issues; it is never one itself — never dispatched,
+never in a state — and it closes when its last item closes.
 _Avoid_: epic, request issue, parent issue
+
+**Initiative**:
+The issue a request is planned under, with the `agtk:initiative` kind label. Its **Feature**s are
+its sub-issues, and a request that plans one Feature still has one. Its body holds the request,
+the decisions that span Features and the order they land in. Like a Feature it is never
+dispatched and never in a state, and it closes when its last Feature closes.
+_Avoid_: epic, project, programme
+
+**Mockup**:
+The picture of one screen a **Feature** touches. Its editable source is a Penpot file, and the
+Feature's body embeds a PNG export of it from the unprotected `mockups` branch, pinned to a commit
+SHA, so the body a run is verified against holds the picture itself and not a link whose target
+can change.
+_Avoid_: wireframe, design, screenshot
 
 **Factory**:
 The loop that starts **Workflow Execution**s from their triggers without a person starting them:
