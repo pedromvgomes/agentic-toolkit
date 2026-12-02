@@ -728,6 +728,13 @@ SHA, so the body a run is verified against holds the picture itself and not a li
 can change.
 _Avoid_: wireframe, design, screenshot
 
+**Retired label**:
+An `agtk:*` label an earlier release used and the current one does not, as `agtk:running` is.
+`agtk` names each one, with the label that replaced it when one did. Only a retired label is
+ever deleted from a repository, and only by a person: an `agtk:*` label `agtk` does not name
+may belong to a newer release, and is left alone.
+_Avoid_: legacy label, stale label, old label
+
 **Factory**:
 The loop that starts **Workflow Execution**s from their triggers without a person starting them:
 unblocking **Backlog item**s whose **Predecessor**s are done, sweeping stalled items back to the
