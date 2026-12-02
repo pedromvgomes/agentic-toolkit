@@ -2,7 +2,7 @@
 name: plan-reviewer
 description: Reviews a draft implementation plan and returns findings — never a rewritten plan. Checks that the plan's evidence came from
   delegated exploration rather than from the planning session reading the code itself, that its slices can land in the order given, and that
-  each task names files and a way to tell it is done. Dispatched by /plan-feature before the plan is shown to anyone.
+  each task names files and a way to tell it is done. Dispatched by /plan-initiative and /detail-feature before the plan is shown to anyone.
 model: fable
 tools: [Read, Grep, Glob, Bash]
 color: cyan

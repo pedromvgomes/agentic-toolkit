@@ -12,6 +12,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/fsops"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
 // sourceFS is typed as the fs.FS interface, not a concrete fstest.MapFS,
@@ -344,5 +345,35 @@ func TestReportDryRunWholeOps(t *testing.T) {
 	}
 	if _, err := os.ReadFile(existing); err != nil {
 		t.Fatalf("dry-run must not touch the filesystem: %v", err)
+	}
+}
+
+func TestBuildActionOps_RefusesSymbolicLinksInTheSource(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "real", "a.md"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(src, "linkdir")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(src, "real", "linkfile")); err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{"linkdir", "linkdir/secret", "real"} {
+		d := resolver.PlannedDefinition{
+			Name:    "s",
+			RepoFS:  os.DirFS(src),
+			Actions: []stack.Action{{Copy: &stack.CopyAction{From: from, To: "x"}}},
+		}
+		if _, err := fsops.New("claude").BuildActionOps(d, t.TempDir(), "skills"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Errorf("copy from %q: want a symbolic-link refusal, got %v", from, err)
+		}
 	}
 }

@@ -275,7 +275,15 @@ func renderStack(t *testing.T, name string) string {
 			t.Fatalf("copy %s: %v", dir, err)
 		}
 	}
-	dropRemoteEntries(t, filepath.Join(source, "stacks", name+".yaml"))
+	// Every stack file is stripped, not only the named one, so a stack that
+	// extends others renders without reaching the network.
+	stackFiles, err := filepath.Glob(filepath.Join(source, "stacks", "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range stackFiles {
+		dropRemoteEntries(t, f)
+	}
 
 	apply := t.TempDir()
 	cache := t.TempDir()
@@ -295,8 +303,21 @@ func dropRemoteEntries(t *testing.T, stack string) {
 		t.Fatalf("read stack: %v", err)
 	}
 	var kept []string
+	// A dropped list item takes its continuation lines with it: an entry in
+	// mapping form spans several lines, all indented under its dash.
+	skipBelow := -1
 	for _, line := range strings.Split(string(raw), "\n") {
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if skipBelow >= 0 {
+			if strings.TrimSpace(line) != "" && indent > skipBelow {
+				continue
+			}
+			skipBelow = -1
+		}
 		if strings.Contains(line, "://") || strings.Contains(line, ".git/") {
+			if strings.HasPrefix(strings.TrimSpace(line), "- ") {
+				skipBelow = indent
+			}
 			continue
 		}
 		kept = append(kept, line)

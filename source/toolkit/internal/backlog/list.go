@@ -20,6 +20,8 @@ type Item struct {
 	States []string `json:"states"`
 	// Stub reports that the item carries agtk:stub.
 	Stub bool `json:"stub"`
+	// NeedsInfo reports that the item carries agtk:needs-info.
+	NeedsInfo bool `json:"needs_info"`
 	// Predecessors are the numbers of the issues the item is blocked by, in
 	// ascending order.
 	Predecessors []int `json:"predecessors"`
@@ -38,7 +40,8 @@ type Feature struct {
 }
 
 // List reads the open backlog items: every open issue carrying a canonical
-// label, in ascending number order. Pull requests carrying one are skipped.
+// label, in ascending number order. Pull requests carrying one are skipped,
+// and so are Initiatives and Features, which are planned and never acted on.
 //
 // GitHub's REST API filters by exact label names only, so each canonical
 // label is read on its own and an issue found under several is listed once.
@@ -48,12 +51,15 @@ type Feature struct {
 func List(ctx context.Context, reader Reader, repo string) ([]Item, error) {
 	found := map[int]githubapp.Issue{}
 	for _, label := range labels {
+		if label.Name == LabelInitiative || label.Name == LabelFeature {
+			continue
+		}
 		issues, err := reader.ReadLabelledIssues(ctx, label.Name)
 		if err != nil {
 			return nil, fmt.Errorf("reading the issues labelled %s on %s: %w", label.Name, repo, err)
 		}
 		for _, issue := range issues {
-			if issue.PullRequest {
+			if issue.PullRequest || isPlanningKind(issue.Labels) {
 				continue
 			}
 			if _, seen := found[issue.Number]; !seen {
@@ -86,6 +92,7 @@ func readItem(ctx context.Context, reader Reader, repo string, issue githubapp.I
 		Title:            issue.Title,
 		States:           []string{},
 		Stub:             slices.Contains(issue.Labels, LabelStub),
+		NeedsInfo:        slices.Contains(issue.Labels, LabelNeedsInfo),
 		Predecessors:     []int{},
 		PredecessorsDone: true,
 	}

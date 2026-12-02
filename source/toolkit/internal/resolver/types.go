@@ -138,6 +138,16 @@ type PlannedDefinition struct {
 	// For file categories there is nothing to copy; the field is still
 	// populated for uniformity.
 	SourceFS fs.FS
+
+	// RepoFS is the root of the repository the definition was read from, at
+	// its pinned commit: the tree an action's `from` is resolved in. For a
+	// definition from a stack in the consumer's own checkout it is the
+	// filesystem holding the entry manifest.
+	RepoFS fs.FS
+
+	// Actions are the copy actions the stack entry declared, in order.
+	// Only a skill entry carries any.
+	Actions []stack.Action
 }
 
 // DiagnosticKind enumerates the structured diagnostics the resolver emits.

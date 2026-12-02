@@ -11,14 +11,15 @@ import (
 
 var hexColour = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
-func TestTheLabelSetIsTheSevenCanonicalLabelsInOrder(t *testing.T) {
+func TestTheLabelSetIsTheElevenCanonicalLabelsInOrder(t *testing.T) {
 	var names []string
 	for _, label := range backlog.Labels() {
 		names = append(names, label.Name)
 	}
 	want := []string{
-		backlog.LabelStub, backlog.LabelBlocked, backlog.LabelQueued, backlog.LabelRunning,
-		backlog.LabelInReview, backlog.LabelFailed, backlog.LabelNeedsHuman,
+		backlog.LabelStub, backlog.LabelBlocked, backlog.LabelQueued, backlog.LabelInProgress,
+		backlog.LabelInReview, backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo,
+		backlog.LabelInitiative, backlog.LabelFeature, backlog.LabelBacklogItem,
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("labels = %v, want %v", names, want)

@@ -72,6 +72,8 @@ const (
 	ReasonPullRequest         Reason = "pull-request"
 	ReasonClosed              Reason = "closed"
 	ReasonStub                Reason = "stub"
+	ReasonNeedsInfo           Reason = "needs-info"
+	ReasonNotABacklogItem     Reason = "not-a-backlog-item"
 	ReasonNotQueued           Reason = "not-queued"
 	ReasonNoQueuedEvent       Reason = "no-queued-event"
 	ReasonLabelActorUntrusted Reason = "label-actor-untrusted"
@@ -88,7 +90,7 @@ const (
 // without claiming anything about the item.
 func (r Reason) Kind() Kind {
 	switch r {
-	case ReasonPullRequest, ReasonClosed, ReasonStub, ReasonNotQueued, ReasonNoQueuedEvent,
+	case ReasonPullRequest, ReasonClosed, ReasonStub, ReasonNeedsInfo, ReasonNotABacklogItem, ReasonNotQueued, ReasonNoQueuedEvent,
 		ReasonLabelActorUntrusted, ReasonAuthorDeleted, ReasonAuthorLacksWrite,
 		ReasonEditorDeleted, ReasonEditorLacksWrite, ReasonRevisionDeleted, ReasonEditedAfterQueued:
 		return Untrusted
@@ -139,6 +141,10 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 		return Verified{}, refuse(ReasonPullRequest, nil, "%s is a pull request, not an issue", item)
 	case issue.State != "open":
 		return Verified{}, refuse(ReasonClosed, nil, "%s is %q, and only an open item is acted on", item, issue.State)
+	case isPlanningKind(issue.Labels):
+		return Verified{}, refuse(ReasonNotABacklogItem, nil, "%s is an Initiative or a Feature, which is planned and never acted on", item)
+	case slices.Contains(issue.Labels, LabelNeedsInfo):
+		return Verified{}, refuse(ReasonNeedsInfo, nil, "%s carries %s: its body leaves something open", item, LabelNeedsInfo)
 	case slices.Contains(issue.Labels, LabelStub):
 		return Verified{}, refuse(ReasonStub, nil, "%s carries %s: it holds nothing to implement yet", item, LabelStub)
 	case !slices.Contains(issue.Labels, LabelQueued):

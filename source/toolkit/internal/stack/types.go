@@ -164,6 +164,14 @@ type EntryRef struct {
 	// Ref is set for RefURL when the user supplied `@<ref>`. Empty means
 	// "default branch".
 	Ref string
+
+	// Actions are the copy actions the entry's mapping form declares, in
+	// declared order. Empty for the plain string form.
+	Actions []Action
+
+	// shapeErr is a malformed mapping form, held until ParseBytes can
+	// report it with the file path and a typed error kind.
+	shapeErr *shapeError
 }
 
 // IsExternal reports whether this entry is an external URL ref.

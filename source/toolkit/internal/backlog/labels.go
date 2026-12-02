@@ -13,10 +13,16 @@ const (
 	LabelStub       = "agtk:stub"
 	LabelBlocked    = "agtk:blocked"
 	LabelQueued     = "agtk:queued"
-	LabelRunning    = "agtk:running"
+	LabelInProgress = "agtk:in-progress"
 	LabelInReview   = "agtk:in-review"
 	LabelFailed     = "agtk:failed"
 	LabelNeedsHuman = "agtk:needs-human"
+	LabelNeedsInfo  = "agtk:needs-info"
+
+	// The kind labels. Every issue the toolkit writes carries exactly one.
+	LabelInitiative  = "agtk:initiative"
+	LabelFeature     = "agtk:feature"
+	LabelBacklogItem = "agtk:backlog-item"
 )
 
 // Label is one label of the canonical set.
@@ -33,10 +39,14 @@ var labels = []Label{
 	{Name: LabelStub, Color: "cfd3d7", Description: "Holds a goal and nothing to implement yet; never queued while it is a stub"},
 	{Name: LabelBlocked, Color: "fbca04", Description: "Waiting on a predecessor that is not done"},
 	{Name: LabelQueued, Color: "0e8a16", Description: "Ready for the factory to dispatch"},
-	{Name: LabelRunning, Color: "1d76db", Description: "A session is working on it"},
+	{Name: LabelInProgress, Color: "1d76db", Description: "A session is working on it"},
 	{Name: LabelInReview, Color: "5319e7", Description: "Its pull request is open and awaiting review"},
 	{Name: LabelFailed, Color: "b60205", Description: "Its run ended without a pull request"},
 	{Name: LabelNeedsHuman, Color: "d93f0b", Description: "Stopped until a person looks at it"},
+	{Name: LabelNeedsInfo, Color: "f9d0c4", Description: "Its body leaves something open; it is detailed again before it is queued"},
+	{Name: LabelInitiative, Color: "0052cc", Description: "A request planned into Features; never dispatched"},
+	{Name: LabelFeature, Color: "006b75", Description: "One behaviour of the product, detailed for people; never dispatched"},
+	{Name: LabelBacklogItem, Color: "bfdadc", Description: "One pull request's worth of a Feature's work"},
 }
 
 // Labels returns the canonical label set. The slice is a copy, so a caller
@@ -45,6 +55,20 @@ func Labels() []Label {
 	return append([]Label(nil), labels...)
 }
 
-// stateLabels are the labels that name an item's state. agtk:stub is not
-// one: it is a flag an item carries beside its state.
-var stateLabels = []string{LabelBlocked, LabelQueued, LabelRunning, LabelInReview, LabelFailed, LabelNeedsHuman}
+// stateLabels are the labels that name an item's state. agtk:stub and
+// agtk:needs-info are not: they are flags an item carries beside its state,
+// and the kind labels say what an issue is, not where it is.
+var stateLabels = []string{LabelBlocked, LabelQueued, LabelInProgress, LabelInReview, LabelFailed, LabelNeedsHuman}
+
+// isPlanningKind reports whether an issue's labels mark it as an Initiative
+// or a Feature. Neither is ever a backlog item. An issue with no kind label
+// is read as a backlog item, so items written before the kind labels existed
+// stay on the backlog.
+func isPlanningKind(issueLabels []string) bool {
+	for _, l := range issueLabels {
+		if l == LabelInitiative || l == LabelFeature {
+			return true
+		}
+	}
+	return false
+}

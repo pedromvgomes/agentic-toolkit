@@ -6,7 +6,10 @@ package definitions
 
 //go:generate go run ../../tools/schemagen
 
-import hatua "hatua.dev/go"
+import (
+	"github.com/goccy/go-yaml"
+	hatua "hatua.dev/go"
+)
 
 // Category names a definition kind. The category is encoded both by the
 // directory it lives in (definitions/<category>/...) and by the type field
@@ -136,6 +139,15 @@ type Skill struct {
 	Common     `yaml:",inline"`
 	Extensions SkillExtensions `yaml:"extensions,omitempty" agtkdoc:"Per-platform extension blocks."`
 	Body       string          `yaml:"-"`
+
+	// Foreign holds the top-level frontmatter keys of a skill imported from
+	// a third party's repository that agtk does not model, in source order
+	// with their values intact. Only ParseForeignSkill sets it; a skill
+	// authored in a stack's own repo is parsed strictly and has none. The
+	// Claude adapter writes them back after the modelled keys; the Codex
+	// adapter documents only name and description and reports each one it
+	// drops.
+	Foreign yaml.MapSlice `yaml:"-"`
 }
 
 type SkillExtensions struct {

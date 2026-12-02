@@ -76,10 +76,22 @@ func ParseBytes(filePath string, raw []byte) (*Stack, error) {
 			continue
 		}
 		for i := range *entries {
-			parsed, err := ParseEntryRef((*entries)[i].Raw, cat)
+			entry := (*entries)[i]
+			if entry.shapeErr != nil {
+				return nil, newErr(filePath, ErrInvalidAction,
+					"%s[%d]: %v", cat.CategoryDir(), i, entry.shapeErr)
+			}
+			parsed, err := ParseEntryRef(entry.Raw, cat)
 			if err != nil {
 				return nil, newErr(filePath, ErrInvalidEntry,
 					"%s[%d]: %v", cat.CategoryDir(), i, err)
+			}
+			if len(entry.Actions) > 0 {
+				if cat != definitions.CategorySkill {
+					return nil, newErr(filePath, ErrInvalidAction,
+						"%s[%d]: %s is valid only on skills, whose rendered form is a directory", cat.CategoryDir(), i, ActionsKey)
+				}
+				parsed.Actions = entry.Actions
 			}
 			(*entries)[i] = parsed
 		}
@@ -114,15 +126,21 @@ func (s *Stack) entriesPtr(cat definitions.Category) *[]EntryRef {
 	return nil
 }
 
-// UnmarshalYAML reads each entry as a string and stashes it in EntryRef.Raw.
-// The full parse (Kind/Name/Path/URL/Ref) runs in ParseBytes after the
-// strict-decode pass so we can attach category context to errors.
+// UnmarshalYAML reads each entry as a string or as a mapping
+// `{ref: <string>, actions: [<action>...]}`, and stashes the reference in
+// EntryRef.Raw. The full parse (Kind/Name/Path/URL/Ref) and the report of a
+// malformed mapping run in ParseBytes after the strict-decode pass so we can
+// attach category context to errors.
 func (e *EntryRef) UnmarshalYAML(unmarshal func(interface{}) error) error {
-	var s string
-	if err := unmarshal(&s); err != nil {
-		return fmt.Errorf("entry must be a string: %w", err)
+	var v any
+	if err := unmarshal(&v); err != nil {
+		return fmt.Errorf("entry must be a string or a mapping: %w", err)
 	}
-	e.Raw = s
+	out, err := entryFromDecoded(v)
+	if err != nil {
+		return err
+	}
+	*e = out
 	return nil
 }
 

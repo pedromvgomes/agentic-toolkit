@@ -117,6 +117,8 @@ func (s *traversalState) buildPlan(entry *stack.EntryManifest) *Plan {
 			Scanned:    w.Scanned,
 			EntryPath:  w.EntryPath,
 			SourceFS:   w.SourceFS,
+			RepoFS:     w.RepoFS,
+			Actions:    w.Actions,
 		})
 	}
 	sort.Slice(defs, func(i, j int) bool {
@@ -197,6 +199,8 @@ type walkedDef struct {
 	Scanned    bool
 	EntryPath  string
 	SourceFS   fs.FS
+	RepoFS     fs.FS
+	Actions    []stack.Action
 
 	// root and ctx are what this definition was resolved through, kept so a
 	// `requires:` it declares can be looked up the same way its own entry
@@ -339,15 +343,25 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 // definition's requirements against the consumer's own filesystem, and
 // attribute whatever it found to a source it never came from.
 func (s *traversalState) resolveEntry(entry stack.EntryRef, cat definitions.Category, root string, ctx stackCtx) (*walkedDef, error) {
+	var (
+		w   *walkedDef
+		err error
+	)
 	switch entry.Kind {
 	case stack.RefBare:
-		return s.resolveBare(entry, cat, root, ctx)
+		w, err = s.resolveBare(entry, cat, root, ctx)
 	case stack.RefPath:
-		return s.resolvePath(entry, cat, root, ctx)
+		w, err = s.resolvePath(entry, cat, root, ctx)
 	case stack.RefURL:
-		return s.resolveURL(entry, cat, ctx)
+		w, err = s.resolveURL(entry, cat, ctx)
+	default:
+		return nil, fmt.Errorf("unsupported entry kind %v", entry.Kind)
 	}
-	return nil, fmt.Errorf("unsupported entry kind %v", entry.Kind)
+	if err != nil || w == nil {
+		return w, err
+	}
+	w.Actions = entry.Actions
+	return w, nil
 }
 
 // resolveBare looks up a bare name under <root>/<plural>/<name>... in
@@ -357,7 +371,7 @@ func (s *traversalState) resolveBare(entry stack.EntryRef, cat definitions.Categ
 	if err != nil {
 		return nil, err
 	}
-	return s.parseFromFS(ctx.FS, bundleDir, fileName, cat, entry.Name, ctx, root)
+	return s.parseFromFS(ctx.FS, bundleDir, fileName, cat, entry.Name, ctx, root, false)
 }
 
 // resolvePath resolves a ./relative entry against the stack file's
@@ -370,7 +384,7 @@ func (s *traversalState) resolvePath(entry stack.EntryRef, cat definitions.Categ
 	}
 	// A path entry names one file in the stack's own tree, so a bare name in
 	// its `requires:` resolves under that stack's convention root.
-	return s.parseFromFS(ctx.FS, bundleDir, fileName, cat, "", ctx, root)
+	return s.parseFromFS(ctx.FS, bundleDir, fileName, cat, "", ctx, root, false)
 }
 
 // resolveURL resolves an external URL entry. The URL must contain
@@ -408,7 +422,10 @@ func (s *traversalState) resolveURL(entry stack.EntryRef, cat definitions.Catego
 	// The requirement root is the directory the entry's own category sits in,
 	// so a bare name in its `requires:` resolves as its sibling inside the
 	// fetched repo rather than under a root that repo may not have.
-	return s.parseFromFS(repoFS, bundleDir, fileName, cat, "", urlCtx, rootFromEntryPath(cat, bundleDir))
+	//
+	// A skill from another repo is third-party content: its frontmatter keys
+	// agtk does not model are kept rather than refused.
+	return s.parseFromFS(repoFS, bundleDir, fileName, cat, "", urlCtx, rootFromEntryPath(cat, bundleDir), cat == definitions.CategorySkill)
 }
 
 // parseFromFS reads the entry from rootFS at (bundleDir, fileName) and
@@ -419,7 +436,11 @@ func (s *traversalState) resolveURL(entry stack.EntryRef, cat definitions.Catego
 //
 // Empty bundleDir means rootFS is already at the right level — used for
 // path-form entries that resolve to the FS root.
-func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, cat definitions.Category, expectedName string, ctx stackCtx, root string) (*walkedDef, error) {
+//
+// foreign selects the lenient skill parse for third-party content; every
+// other parse is strict. rootFS is also recorded as the definition's
+// RepoFS, the tree its actions' `from` paths are read from.
+func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, cat definitions.Category, expectedName string, ctx stackCtx, root string, foreign bool) (*walkedDef, error) {
 	dirFS := rootFS
 	if bundleDir != "" && bundleDir != "." {
 		sub, err := fs.Sub(rootFS, bundleDir)
@@ -438,7 +459,11 @@ func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, c
 		if name == "" {
 			name = path.Base(bundleDir)
 		}
-		def, err = definitions.ParseBundle(dirFS, cat, name)
+		if foreign && cat == definitions.CategorySkill {
+			def, err = definitions.ParseForeignSkill(dirFS, name)
+		} else {
+			def, err = definitions.ParseBundle(dirFS, cat, name)
+		}
 	} else {
 		def, err = definitions.ParseFile(dirFS, cat, fileName)
 	}
@@ -455,6 +480,7 @@ func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, c
 		StackName:  ctx.Identifier,
 		EntryPath:  fileName,
 		SourceFS:   dirFS,
+		RepoFS:     rootFS,
 		root:       root,
 		ctx:        ctx,
 	}, nil

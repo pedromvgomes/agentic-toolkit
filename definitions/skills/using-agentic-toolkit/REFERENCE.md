@@ -96,6 +96,21 @@ for a skill or an agent. `@ref` is optional; see the gotcha on empty refs below.
 To take a whole published stack instead, name it directly under `stacks:` — entries there are
 applied in order and later ones win.
 
+**A skill that needs files outside its own directory** (its references name `shared/…`, which
+sits at its repo root) takes a mapping entry in place of the string:
+
+```yaml
+skills:
+  - ref: github.com/penpot/penpot-ai-kit.git/skills/penpot-build-screen@v0.7.0
+    actions:
+      - copy: { from: $SOURCE/shared, to: $TARGET/shared }
+```
+
+`$SOURCE` is the source repo at its pinned commit and `$TARGET` the skill's rendered directory.
+`copy` is the only action, `..` and absolute paths are refused, and nothing is overwritten. A
+skill imported by URL keeps frontmatter keys agtk does not model (`claude` renders them back,
+`codex` reports them dropped); a skill in your own repo rejects them. Never edit a vendored skill.
+
 ## 3. Author or extend a local stack
 
 A local stack is an ordinary stack file that happens to live in this repo and is reached by
@@ -180,7 +195,7 @@ frontmatter (falling back to the filename). So a local `agentic/instructions/sty
 to replace an upstream instruction whose frontmatter says `name: house-style` does not replace
 it — the two have different names and both render. Match the upstream `name:` to override it.
 Skills and agents are not affected: their name is the bundle directory's name, and frontmatter
-must agree with it.
+must agree with it — except a skill imported by URL, which renders under the name it declares.
 
 **Source URLs are matched byte-for-byte.** The lockfile is keyed on the exact `(URL, ref)`
 strings, with no canonicalization — adding or dropping a `https://` prefix, a trailing slash or

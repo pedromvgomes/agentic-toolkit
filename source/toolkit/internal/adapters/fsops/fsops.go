@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -36,6 +37,9 @@ type WholeOp struct {
 	AbsPath string
 	// Content is the bytes to write.
 	Content []byte
+	// FromAction marks a file written by a copy action rather than by the
+	// definition's own entry or companion files.
+	FromAction bool
 }
 
 // Ops binds the shared machinery to one adapter's error-message prefix.
@@ -110,6 +114,127 @@ func (o Ops) BuildBundleOps(
 		return nil, fmt.Errorf("%s: walk bundle %s/%s: %w", o.Prefix, dirName, d.Name, werr)
 	}
 	return ops, nil
+}
+
+// BuildActionOps expands d's copy actions into one WholeOp per file, placed
+// under <root>/<dirName>/<d.Name>/ like the bundle's own files, so they are
+// tracked, drift-checked, dry-run reported and pruned the same way.
+//
+// An action's `from` is read from d.RepoFS and may name a file or a
+// directory tree. A `from` that does not exist is an error.
+func (o Ops) BuildActionOps(d resolver.PlannedDefinition, root, dirName string) ([]WholeOp, error) {
+	if len(d.Actions) == 0 {
+		return nil, nil
+	}
+	if d.RepoFS == nil {
+		return nil, fmt.Errorf("%s: %s/%s has copy actions but no source repository to read them from", o.Prefix, dirName, d.Name)
+	}
+	bundleRel := path.Join(dirName, d.Name)
+	var ops []WholeOp
+	for _, a := range d.Actions {
+		if a.Copy == nil {
+			continue
+		}
+		c := a.Copy
+		if err := refuseSymlinkPath(d.RepoFS, c.From); err != nil {
+			return nil, fmt.Errorf("%s: %s: copy from %q: %w", o.Prefix, bundleRel, c.From, err)
+		}
+		info, err := fs.Stat(d.RepoFS, c.From)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s: copy from %q: %w", o.Prefix, bundleRel, c.From, err)
+		}
+		add := func(srcPath, rel string) error {
+			raw, rerr := fs.ReadFile(d.RepoFS, srcPath)
+			if rerr != nil {
+				return rerr
+			}
+			ops = append(ops, WholeOp{
+				RelPath:    path.Join(bundleRel, rel),
+				AbsPath:    filepath.Join(root, dirName, d.Name, filepath.FromSlash(rel)),
+				Content:    raw,
+				FromAction: true,
+			})
+			return nil
+		}
+		if !info.IsDir() {
+			if err := add(c.From, c.To); err != nil {
+				return nil, fmt.Errorf("%s: %s: copy %q: %w", o.Prefix, bundleRel, c.From, err)
+			}
+			continue
+		}
+		werr := fs.WalkDir(d.RepoFS, c.From, func(p string, dirent fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if dirent.Type()&fs.ModeSymlink != 0 {
+				return fmt.Errorf("%s is a symbolic link", p)
+			}
+			if dirent.IsDir() {
+				return nil
+			}
+			return add(p, path.Join(c.To, strings.TrimPrefix(p, c.From+"/")))
+		})
+		if werr != nil {
+			return nil, fmt.Errorf("%s: %s: copy %q: %w", o.Prefix, bundleRel, c.From, werr)
+		}
+	}
+	return ops, nil
+}
+
+// refuseSymlinkPath fails when name, or any directory on the way to it, is a
+// symbolic link. A source repository is third-party content, and a link
+// inside it can point at files outside the checkout that a copy would then
+// write into the consumer's tree.
+func refuseSymlinkPath(fsys fs.FS, name string) error {
+	parts := strings.Split(name, "/")
+	for i := range parts {
+		p := strings.Join(parts[:i+1], "/")
+		info, err := fs.Lstat(fsys, p)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link", p)
+		}
+	}
+	return nil
+}
+
+// CheckActionOverlaps refuses a plan in which a file written by a copy
+// action lands on a path another op owns, or on a path that another op
+// needs as a directory (or the reverse). An action never overwrites a file
+// the skill itself ships, another action's file, or another entry's.
+func (o Ops) CheckActionOverlaps(ops []WholeOp) error {
+	owner := make(map[string]bool, len(ops)) // rel path -> from action
+	dirs := map[string]bool{}                // rel dir -> some op lives below it
+	actionDirs := map[string]bool{}          // rel dir -> some action's op lives below it
+	for _, op := range ops {
+		for d := path.Dir(op.RelPath); d != "." && d != "/"; d = path.Dir(d) {
+			dirs[d] = true
+			if op.FromAction {
+				actionDirs[d] = true
+			}
+		}
+	}
+	var errs []error
+	seen := map[string]bool{}
+	for _, op := range ops {
+		if seen[op.RelPath] {
+			if op.FromAction || owner[op.RelPath] {
+				errs = append(errs, fmt.Errorf("%s: %s is written by a copy action but is already owned by another file or action; refusing to overwrite", o.Prefix, op.RelPath))
+			}
+		}
+		seen[op.RelPath] = true
+		if op.FromAction {
+			owner[op.RelPath] = true
+		}
+	}
+	for _, op := range ops {
+		if (dirs[op.RelPath] && (op.FromAction || owner[op.RelPath])) || actionDirs[op.RelPath] {
+			errs = append(errs, fmt.Errorf("%s: %s is a file here but a directory for another file; refusing to overwrite", o.Prefix, op.RelPath))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // SingleFileOp builds the WholeOp for a one-file-per-definition category

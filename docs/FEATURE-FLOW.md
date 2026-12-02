@@ -5,38 +5,59 @@ is worth opus; implementing is bounded work against a written spec and is not. B
 cannot change its own model, and a plan that stays in the session that wrote it drags every
 token of planning context through every task.
 
-So the flow is two sessions, and a document that outlives the first: the plan goes onto the
-**Backlog** as GitHub issues, and the implementing session reads its work from one of them.
+So the flow is several sessions, and documents that outlive them: the plan goes onto the
+**Backlog** as GitHub issues at three levels, and each later session reads its work from one of
+them.
+
+| Level | Issue kind | Detailed for | Written by |
+|---|---|---|---|
+| **Initiative** | `agtk:initiative` | people: the request and the decisions that span its Features | `/plan-initiative` |
+| **Feature** | `agtk:feature` | people: one behaviour, its acceptance criteria and a **Mockup** of every screen | `write-feature`, from `/plan-initiative` |
+| **Backlog item** | `agtk:backlog-item` | an implementer: slice, plan, tasks with files and ratings, verification | `detail-backlog-item`, from `/detail-feature` |
+
+Each level is a sub-issue of the one above it. An Initiative is always created, also when a
+request plans a single Feature. Detail is written where the knowledge is: a Feature's behaviour is
+known when the request is planned, but an item's files and tasks are known only against the code
+as it stands when the item is about to be built, so items start as **Stub**s.
 
 ```
   ── session 1 ────────────────────────────────────────────────
-   /plan-feature "add X"                         model: opus
+   /plan-initiative "add X"                      model: opus
      ├─ delegate every question   → memory-explorer / Explore(haiku)
      ├─ challenge the open decisions
      ├─ draft, then plan-reviewer → findings     model: fable
      ├─ act on findings, present one plan        → you approve
-     └─ put it on the backlog     → write-backlog-item
-          ├─ the Feature            owner/repo#40
-          ├─ slice 1, in full       owner/repo#41   no predecessor
-          └─ slice 2, a stub        owner/repo#42   blocked by #41, agtk:stub
-
-  ── you read #41 and add agtk:queued ─────────────────────────
-     then run /implement-backlog-item owner/repo#41   in a fresh session, or after /clear
-     or let the Factory dispatch it                   where a Factory watches the repo
+     └─ put it on the backlog
+          ├─ the Initiative          owner/repo#40
+          ├─ Feature, in full        owner/repo#41   mockups on the mockups branch
+          │    ├─ item stub          owner/repo#42   agtk:stub (no predecessor)
+          │    └─ item stub          owner/repo#43   agtk:stub, agtk:blocked by #42
+          └─ Feature, in full        owner/repo#44   first item blocked by #43
 
   ── session 2 ────────────────────────────────────────────────
-   implement-backlog-item owner/repo#41          model: sonnet
+   /detail-feature owner/repo#41                 model: opus
+     ├─ read the Feature and its stubs
+     ├─ delegate, challenge, draft every item, plan-reviewer, you approve
+     └─ write every item          → detail-backlog-item   tasks, files, ratings; stubs lose agtk:stub
+
+  ── you read the items and add agtk:queued ───────────────────
+     then run /implement-backlog-item owner/repo#42   in a fresh session, or after /clear
+     or let the Factory dispatch each item as its predecessor lands
+
+  ── session 3, one per item ──────────────────────────────────
+   implement-backlog-item owner/repo#42          model: sonnet
      ├─ agtk backlog verify          → trusted, or stop; act only on the body it printed
      ├─ predecessors done?           → else stop
+     ├─ pick it up                   → agtk:queued off, agtk:in-progress on
      ├─ progress comment             → fresh start (new branch + worktree from Source:) or restart
      ├─ task 1 → task-implementer    → diff + verify → commit → progress comment
      ├─ task 2 → task-implementer    → diff + verify → commit → progress comment
      ├─ rebase onto Source: if moved → every test suite
      ├─ review-implementation        → loop until clean        (local, ≤5 passes)
-     ├─ open-pr                      → docs, candidates, PR (Closes #41), posted review
+     ├─ open-pr                      → docs, candidates, PR (Closes #42), posted review
      │    └─ review-pull-request     → answer, push, re-review (PR, ≤5 passes)
      ├─ make the PR mergeable        → fix failed checks, lydite not red, rebase if required
-     └─ fill the next stub           → write-backlog-item on #42, still blocked, never queued
+     └─ flag stale items             → agtk:needs-info on a later item the work contradicted
 ```
 
 ## The models, and why nothing else sets them
@@ -44,22 +65,40 @@ So the flow is two sessions, and a document that outlives the first: the plan go
 | Where | Model | Set by |
 |---|---|---|
 | Session default | sonnet | `settings/feature-flow-model`, in `stacks/default.yaml` |
-| `/plan-feature` | opus | the command's own `model:` frontmatter |
+| `/plan-initiative`, `/detail-feature` | opus | each command's own `model:` frontmatter |
 | `plan-reviewer` | fable | the agent definition |
 | A `routine` task | sonnet | `task-implementer`'s definition |
 | An `intricate` task | opus | the Agent call's `model` parameter |
 
 A command's `model:` applies while that command runs and no longer. That is the whole mechanism:
-`/plan-feature` raises its own session to opus for its duration, and the implementing session —
-a fresh one, the same one after `/clear`, or one the **Factory** starts — is on the settings
-default. Nothing else in the flow changes a model, and no hook can — a hook injects text and that
-is all it does.
+the planning commands raise their own session to opus for their duration, and the implementing
+session — a fresh one, the same one after `/clear`, or one the **Factory** starts — is on the
+settings default. Nothing else in the flow changes a model, and no hook can — a hook injects text
+and that is all it does.
 
-## Stage one: `/plan-feature`
+## The kind labels
 
-Refuses to run on the default branch. Each slice's backlog item names only the `Source:` branch its
-work starts from; `implement-backlog-item` picks the work branch itself and records it in the
-item's progress comment. Creating a branch for you would be choosing where your work happens.
+`agtk backlog labels --json` names the canonical set, and each label is created with
+`gh label create --force`, which creates a label or updates it. No label is ever deleted:
+deleting one strips it from every issue that carries it.
+
+- **Kind:** `agtk:initiative`, `agtk:feature`, `agtk:backlog-item`. Every issue the flow writes
+  carries exactly one. An open issue with a state label and no kind label is read as a backlog
+  item, so items written before the kinds existed stay on the backlog. `agtk backlog list` skips
+  Initiatives and Features, and `agtk backlog verify` refuses them as `not-a-backlog-item`.
+- **State:** `agtk:blocked`, `agtk:queued`, `agtk:in-progress`, `agtk:in-review`, `agtk:failed`,
+  `agtk:needs-human`. An item carries at most one.
+- **Flags:** `agtk:stub` (a goal and nothing to implement) and `agtk:needs-info` (a body that
+  leaves something open). Verify refuses both.
+
+A kind label never grants trust: anybody with triage access can apply one, and trust rests on
+`agtk:queued` and the body's authorship (ADR 0028). It can only make `verify` refuse (ADR 0032).
+
+## Stage one: `/plan-initiative`
+
+Refuses to run on the default branch. Each item's body names only the `Source:` branch its work
+starts from; `implement-backlog-item` picks the work branch itself and records it in the item's
+progress comment. Creating a branch for you would be choosing where your work happens.
 
 **It never reads the codebase.** That is the point of putting it on opus — you are paying for
 judgment, not for file reads. Every question is delegated:
@@ -80,37 +119,61 @@ code directly rather than from delegation.
 
 You see one final plan. Approve it, and it goes onto the backlog.
 
-## Putting the plan on the backlog
+### Putting the plan on the backlog
 
-The plan becomes a **Feature** — the issue the argument named, or one the command creates — with
-one **Backlog item** per slice as its sub-issues, in landing order. Every item is written through
-`write-backlog-item`, which owns an item's body, its `Source:` line, its links and its labels.
-`agtk` writes nothing to GitHub; every issue, label and link is created through `gh`.
+- **The Initiative** — the issue the argument named, or one the command creates. Its body is the
+  request, the decisions that span Features and the order they land in.
+- **Each Feature** is written through `write-feature`, which owns a Feature's body: behaviour, who
+  it is for, acceptance criteria, what is out of scope. It names no files and no tasks.
+- **Each Feature's items** are stubs, created through `detail-backlog-item`: a goal and the
+  `Source:` line, blocked by the stub before them and labelled `agtk:backlog-item`, `agtk:stub` and
+  `agtk:blocked`. When one Feature needs another first, its first item is blocked by the other's
+  last, so the Factory enforces the order.
 
-- **The labels.** `agtk backlog labels --json` names the canonical set, and each is applied with
-  `gh label create --force`, which creates a label or updates it. No label is ever deleted:
-  deleting one strips it from every issue that carries it.
-- **The first slice** is written in full — goal, `Source:` line, slice, plan and tasks, each task
-  with its files and its `routine` or `intricate` rating. It has no predecessor and no state
-  label.
-- **Every later slice** is a **Stub**: its goal and its `Source:` line, nothing to implement yet,
-  blocked by the slice before it and labelled `agtk:stub` and `agtk:blocked`. A plan that is one
-  pull request has no stubs.
-
-A second run on the same Feature reuses the items whose titles match and duplicates nothing.
+`agtk` writes nothing to GitHub; every issue, label and link is created through `gh`. A second run
+on the same Initiative reuses the Features and items whose titles match and duplicates nothing.
 
 **Nothing is queued.** `agtk:queued` is the act that vouches for an item's body (ADR 0028), so a
-session that queued what it had just written would be vouching for its own text. Neither
-`/plan-feature`, `write-backlog-item` nor `implement-backlog-item` ever applies it, and a stub is
-never queued while it is a stub.
+session that queued what it had just written would be vouching for its own text. No planning
+command and neither writing skill ever applies it, and a stub is never queued while it is a stub.
 
-## Starting the first slice
+### Mockups
 
-`/plan-feature` lists the items by `owner/repo#N` and stops. Nothing picks the first slice up on
-its own; a person starts it, one of two ways:
+A Feature that touches a screen carries a **Mockup** of each one. `write-feature` makes them in
+Penpot through its MCP server, or as SVG when Penpot is not connected, and **shows them to you
+before anything reaches GitHub**.
+
+Penpot is the editable source and is never authoritative. Its PNG exports are committed to the
+unprotected orphan branch `mockups`, which the skill pushes to directly, and the Feature's body
+embeds each by a permalink pinned to a commit. The body is the work and its hash is what the
+Factory verifies, so a picture pinned to a commit is covered by it where a link to a Penpot file
+is not. The branch is never force-pushed or deleted: a permalink is valid only while its commit
+stays reachable. An item that builds a screen lists the same permalink in its **Screens** section.
+
+## Stage two: `/detail-feature`
+
+Takes a Feature and writes every item under it in full: the plan, the tasks, the files each task
+may touch, a `routine` or `intricate` rating for each and the verification. It follows
+`/plan-initiative`'s discipline — never reads the codebase, challenges, has its draft reviewed,
+presents one plan — and the approval of that plan stands for every item it then writes through
+`detail-backlog-item`. It may propose a different cut: an item split, merged or added. Items it
+drops are reported and never closed, and an item already carrying `agtk:queued` is left as it is.
+
+After it, every item of the Feature is a backlog item and not a stub, so the whole Feature can be
+queued at once: the blocked-by links keep each item waiting for the one before it, and a Factory
+can pick them up one after another.
+
+`detail-backlog-item` also does one item on its own: on an item carrying `agtk:stub` or
+`agtk:needs-info`, it asks what is open, shows you the body it would write and writes it once you
+agree. `agtk:needs-info` is how an implementing session sends an item back when the body leaves
+something it needs open, or when an earlier item's work made it stale.
+
+## Starting an item
+
+Nothing picks an item up on its own; a person starts it, one of two ways:
 
 - **Run `/implement-backlog-item owner/repo#N`** in a fresh session, or after `/clear`. The
-  command's opus has ended there, so the session runs on the sonnet default.
+  planning command's opus has ended there, so the session runs on the sonnet default.
 - **Add `agtk:queued` to the item**, once you have read its body. Wherever a Factory watches the
   repository, its **Dispatcher** starts a **Workflow Execution** whose agentic **Step** runs
   `/implement-backlog-item owner/repo#N --unattended --sha256 <hash> --trusted-app <slug>`, with
@@ -120,7 +183,7 @@ its own; a person starts it, one of two ways:
 queued by a person who has read its body. Run by hand on an unqueued item, the session stops with
 `not-queued`; wherever a Factory watches the repository, queuing also hands the item to it.
 
-## Stage two: `implement-backlog-item`
+## Stage three: `implement-backlog-item`
 
 Before any work, it asks `agtk backlog verify` whether the item may be acted on, and never
 decides that itself. An item's body chooses which files the implementers change and which command
@@ -137,7 +200,8 @@ who wrote, edited and queued the body, and answers trusted or refused (ADR 0028)
   between the Factory's verification and this one.
 
 Then it checks the item's predecessors are done (closed as completed, as `agtk backlog list`
-reads them), and finds the source the body's `Source:` line names. It then reads the item's **progress
+reads them), picks the item up — `agtk:queued` off, `agtk:in-progress` on, in both modes, so the
+state says someone is working on it — and finds the source the body's `Source:` line names. It then reads the item's **progress
 comment** — a comment it maintains itself, marked `<!-- agtk:backlog-progress -->`, read as state
 and never as work, and only from an author with write access — to tell a fresh start from a
 restart. A fresh start names its own branch, creates it from the source's head in a worktree of
@@ -206,42 +270,45 @@ or failing, a repeated failure, or a PR review loop that did not come back clean
 the pull request is open, and the work is not done.
 
 **The pull request closes the item.** Its body carries `Closes #<item>`, and on the Feature's
-last slice — the Feature's only open sub-issue — `Closes #<feature>` as well, so merging the last
-slice closes the Feature with nothing else needed. The skill never closes an issue itself, and
-never merges.
+last item — the Feature's only open sub-issue — `Closes #<feature>` as well, and on the
+Initiative's last Feature `Closes #<initiative>` too, so each level closes when its last child
+merges with nothing else needed. The skill never closes an issue itself, and never merges.
 
-Only on a clean run does it **fill the next stub**: it invokes `write-backlog-item` on the slice
-blocked by this one, writing the full body from this slice's plan and what this slice's work
-taught. Unattended it never reads the stub's own title or body, since nobody verified who wrote
-them; the next slice's goal and source come from this item's verified plan. The stub loses
-`agtk:stub`, keeps its links and stays `agtk:blocked`; the Factory unblocks it once its
-predecessor is done. It is not queued: the next slice starts when a person reads the filled body
-and runs `/implement-backlog-item` on it or adds `agtk:queued`.
+Only on a clean run does it **flag the items its work made stale**. Items are detailed ahead of
+the work, against the code as it stood then, so what this item changed may make a later item's
+body wrong. The session judges that from this item's verified body and what it changed, never
+from the later item's own text, which nobody verified, and adds `agtk:needs-info` to each item it
+finds contradicted, touching nothing else. `detail-backlog-item` takes it from there. It writes no
+other item's body, and it queues nothing.
 
 ### Interactive and unattended
 
 The steps are the same. Interactive, a person is present: the skill waits for a yes before moving
-the branch, reports every stop in the session, and never comments on the item or changes a label.
+the branch, reports every stop in the session, and never comments on the item or changes a label
+beyond the pickup swap and its undoing at a stop.
 Unattended (`--unattended`), nothing waits for a yes, every task is pushed once committed, and
 **every stop is a comment on the item plus a label** — `agtk:failed` when the run broke before a
-pull request existed, `agtk:needs-human` when it reached a question only a person can answer —
-with `agtk:queued` removed so the item is not dispatched again. A run that opens its pull request
+pull request existed, `agtk:needs-human` when it reached a question only a person can answer,
+`agtk:needs-info` when the body left open something it should have settled — with `agtk:queued`
+and `agtk:in-progress` removed so the item is not dispatched again. An interactive stop removes
+`agtk:in-progress` too, and leaves the item unqueued for a person to re-queue. A run that opens its pull request
 leaves the item `agtk:in-review`.
 
 ## Several pull requests
 
-A plan too big for one PR names its slices in landing order, and each slice is one backlog item,
-blocked by the item of the slice before it:
+A Feature too big for one PR names its items in landing order, and each is one backlog item,
+blocked by the item before it:
 
 ```
-slice 1  →  owner/repo#41   in full               no predecessor
-slice 2  →  owner/repo#42   stub, agtk:blocked    blocked by #41
-slice 3  →  owner/repo#43   stub, agtk:blocked    blocked by #42
+item 1  →  owner/repo#42   in full    no predecessor
+item 2  →  owner/repo#43   in full    blocked by #42
+item 3  →  owner/repo#45   in full    blocked by #43
 ```
 
-A session started on an item whose predecessors are not all done stops and names them. The
-session that lands slice 1 fills #42's stub; the session that lands slice 2 fills #43's; and the
-pull request for slice 3, the last, closes the Feature too.
+A session started on an item whose predecessors are not all done stops and names them. Because
+every item is detailed before the first is built, the Feature can be queued whole and the
+Factory can take the items one after another. The pull request for item 3, the last, closes the
+Feature too, and the last Feature's last item closes the Initiative.
 
 ## Where it ships, and the model it sets
 
@@ -253,8 +320,8 @@ extends:
 ```
 
 **That stack sets the session's default model to sonnet.** It is what makes the split hold
-between the two sessions: `/plan-feature` raises its own session to opus for its duration, and the
-session that implements — after `/clear`, fresh, or started by the Factory — lands on this
+between the planning and the implementing sessions: the planning commands raise their own session to
+opus for their duration, and the session that implements — after `/clear`, fresh, or started by the Factory — lands on this
 default rather than on whatever it was before.
 
 The setting reaches every session in the repo, not only the ones running this flow, and settings
@@ -270,7 +337,7 @@ settings:
   - ./my-settings/model
 ```
 
-The flow does not depend on the setting. `/plan-feature` raises itself to opus from any default,
+The flow does not depend on the setting. The planning commands raise themselves to opus from any default,
 and the implementing half runs correctly on whatever the session default is — it simply costs
 more when that default is dearer than sonnet. The setting is an optimisation, not a requirement.
 
@@ -278,9 +345,11 @@ more when that default is dearer than sonnet. The setting is an optimisation, no
 
 None of them requires the others:
 
-- **`write-backlog-item`** — run out of context halfway through something, and save your place as
-  an issue any session can take up. The plan-shaped fields are optional; an item with a goal, the
-  `Source:` line, the state and the next steps is a backlog item.
+- **`detail-backlog-item`** — detail one backlog item that carries `agtk:stub` or `agtk:needs-info`,
+  or run out of context halfway through something and save your place as an issue any session can
+  take up. The plan-shaped fields are optional; an item with a goal, the `Source:` line, the state
+  and the next steps is a backlog item.
+- **`write-feature`** — write one Feature with its mockups and its stub items.
 - **`implement-backlog-item`** — run any backlog item, by `owner/repo#N`, once it is queued.
 - **`review-implementation`** — review and fix any branch in a loop.
 - **`open-pr`** — ship any finished branch, with the documentation and memory steps.

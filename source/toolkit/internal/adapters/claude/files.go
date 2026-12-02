@@ -31,6 +31,11 @@ func planWholeOwned(plan *resolver.Plan, roots scopeRoots) ([]fsops.WholeOp, err
 				return nil, err
 			}
 			ops = append(ops, built...)
+			copied, err := wholeOps.BuildActionOps(d, roots.ScopeRoot, "skills")
+			if err != nil {
+				return nil, err
+			}
+			ops = append(ops, copied...)
 		case definitions.CategoryAgent:
 			built, err := wholeOps.BuildBundleOps(d, roots.ScopeRoot, "agents", "AGENT.md", renderAgent)
 			if err != nil {
@@ -56,6 +61,9 @@ func planWholeOwned(plan *resolver.Plan, roots scopeRoots) ([]fsops.WholeOp, err
 			// a collision, never drift and never stale.
 		}
 	}
+	if err := wholeOps.CheckActionOverlaps(ops); err != nil {
+		return nil, err
+	}
 	sort.Slice(ops, func(i, j int) bool { return ops[i].RelPath < ops[j].RelPath })
 	return ops, nil
 }
@@ -77,7 +85,34 @@ func renderSkill(def definitions.Definition) ([]byte, error) {
 		out.ArgumentHint = s.Extensions.Claude.ArgumentHint
 		out.DisableModelInvocation = s.Extensions.Claude.DisableModelInvocation
 	}
-	return frontmatterPlusBody(out, s.Body)
+	if len(s.Foreign) == 0 {
+		return frontmatterPlusBody(out, s.Body)
+	}
+	// A skill imported from a third party carries frontmatter keys agtk
+	// does not model; they follow the modelled ones in their source order,
+	// unchanged, because Claude Code reads keys agtk has no field for.
+	// A foreign key spelled like a modelled one (disable-model-invocation)
+	// is dropped when the modelled value is also written, so no key appears
+	// twice.
+	var doc yaml.MapSlice
+	modelled, err := yaml.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("claude: marshal frontmatter: %w", err)
+	}
+	if err := yaml.UnmarshalWithOptions(modelled, &doc, yaml.UseOrderedMap()); err != nil {
+		return nil, fmt.Errorf("claude: marshal frontmatter: %w", err)
+	}
+	written := map[string]bool{}
+	for _, item := range doc {
+		written[fmt.Sprint(item.Key)] = true
+	}
+	for _, item := range s.Foreign {
+		if written[fmt.Sprint(item.Key)] {
+			continue
+		}
+		doc = append(doc, item)
+	}
+	return frontmatterPlusBody(doc, s.Body)
 }
 
 func renderAgent(def definitions.Definition) ([]byte, error) {

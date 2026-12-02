@@ -1,9 +1,9 @@
 name: feature-flow-model
-description: Default the session to sonnet, so the implementing half of the feature flow lands on it and only /plan-feature's own frontmatter raises a session to opus.
+description: Default the session to sonnet, so the implementing half of the feature flow lands on it and only the planning commands' own frontmatter raises a session to opus.
 platforms: [claude]
 value:
-  # A command's model applies while it runs and no longer, so /plan-feature
-  # raises a session to opus for its own duration and the session returns here
+  # A command's model applies while it runs and no longer, the planning commands
+  # raise a session to opus for its own duration and the session returns here
   # afterwards — which is what makes "plan on opus, implement on sonnet" hold
   # across the /clear the user performs between the two.
   #
@@ -16,7 +16,7 @@ value:
   # sets `model` in a settings definition of its own takes this key back, and an
   # entry manifest's own entries always win last.
   #
-  # Nothing in the flow depends on the value. /plan-feature raises itself to
+  # Nothing in the flow depends on the value. The planning commands raise themselves to
   # opus from any default, and the implementing half is correct on any of them
   # and merely dearer — this buys cost, not correctness.
   model: sonnet

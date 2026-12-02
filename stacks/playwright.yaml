@@ -1,0 +1,3 @@
+description: Playwright stack — the playwright-cli skill from github.com/microsoft/playwright-cli (Apache-2.0), pinned by tag, which teaches the agent to drive a browser through the `playwright-cli` command. agtk does not install the CLI; the developer does (`npm install -g @playwright/cli`, or Playwright 1.59+ in the project for `npx playwright cli`). The skill's `allowed-tools` reaches Claude's SKILL.md unchanged and is dropped on Codex.
+skills:
+  - github.com/microsoft/playwright-cli.git/skills/playwright-cli@v0.1.25
