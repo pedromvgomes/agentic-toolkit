@@ -126,6 +126,11 @@ while the next item is unwritten. A plan that needs a different cut — an item 
 merged, a missing one — says so. Items you add are created through `detail-backlog-item`, in the
 same order and chain as the others; items you drop are reported and never closed.
 
+Prefer fewer, larger items. Two adjacent items that touch the same files and carry no risk apart
+from each other are one item with more tasks, and the plan says so. An item is split only along a
+line a reviewer would draw — a contract change, a migration, a step a person must take, or more
+than one sitting's review — never because it has many tasks.
+
 Where an item builds a screen, its **Screens** section names the permalink the Feature's body
 holds for that mockup.
 

@@ -109,13 +109,37 @@ The plan says what is being asked for, split into Features, and in what order th
 - **Each Feature:** one behaviour of the product. Its behaviour, who it is for, its acceptance
   criteria, what is out of scope, and the screens it touches, each with what it must show. No
   files, no tasks, no code: that is the next level's.
-- **Each Feature's items,** as goals only, in landing order. Each is one pull request's worth and
-  landable alone: it merges, CI passes, and nothing it leaves behind is broken while the next
-  item is unwritten.
+- **Each Feature's items,** as goals only, in landing order. An item is the largest cut that is
+  still one pull request a reviewer can hold in a sitting, not the smallest cut that could merge.
+  It is landable alone: it merges, CI passes, and nothing it leaves behind is broken while the
+  next item is unwritten.
 - **Ordering across Features.** Say where one Feature needs another first. That becomes a
   blocked-by link from the later Feature's first item to the earlier Feature's last item.
 
 A Feature that touches no screen says so; every other Feature lists its screens by name.
+
+### Sizing items
+
+Every item costs a detailing pass, an implementer run, a review loop, a pull request and a CI run,
+and every blocked-by link makes the work behind it wait. An item earns a pull request of its own
+only when one of these holds:
+
+- it ships behaviour a user or consumer can see or depend on by itself;
+- it carries a different risk from its neighbours — a contract change, a migration, a release, a
+  step a person must take — so a reviewer wants to look at it, or revert it, apart;
+- joined to its neighbour it would be more than a reviewer can hold in a sitting.
+
+Everything else is a task inside an item: tests for the code they test, docs for the behaviour
+they describe, scaffolding, a rename or refactor only the next step needs, wiring something in
+where it is used, and one conversion per file or per command when the conversions are of one
+kind. Tasks are where small steps live; the item list is not a to-do list.
+
+A Feature has one to three items. Four or more is a prompt to ask whether two of them are one
+pull request, or whether the Feature is really two behaviours. The draft states how many items
+each Feature has and, for any with more than three, why each cut is a boundary a reviewer wants.
+
+Too coarse is wrong too: an item that mixes a contract change with unrelated refactoring, or that
+nobody could review in one sitting, is split along the line a reviewer would draw.
 
 ## 4 — Have it reviewed
 

@@ -1,7 +1,7 @@
 ---
 name: plan-reviewer
 description: Reviews a draft implementation plan and returns findings — never a rewritten plan. Checks that the plan's evidence came from
-  delegated exploration rather than from the planning session reading the code itself, that its slices can land in the order given, and that
+  delegated exploration rather than from the planning session reading the code itself, that its slices can land in the order given and are sized for a reviewer rather than as a to-do list, and that
   each task names files and a way to tell it is done. Dispatched before any plan is submitted for approval, by the plan-approval instruction and by /plan-initiative, /detail-feature and detail-backlog-item.
 model: fable
 tools: [Read, Grep, Glob, Bash]
@@ -52,6 +52,13 @@ passes, and nothing it leaves behind is broken while the next slice is unwritten
 only makes sense once a later one lands is not a slice.
 
 Check the order for work that depends on something scheduled after it.
+
+Check the size too. Every item costs a detailing pass, an implementer run, a review loop, a pull
+request and a CI run, so an item that is only a test, a doc, scaffolding, a rename or one of
+several conversions of one kind belongs inside the item that needs it. Flag a Feature with more
+than three items unless the plan says why each cut is a boundary a reviewer wants. Flag the
+opposite as well: an item that mixes a contract change with unrelated work, or that no one could
+review in one sitting.
 
 ### 3. Whether each task can be handed to someone with no context
 
