@@ -103,7 +103,7 @@ extends:                     # imported stacks — applied in declared order, la
   - ./internal/team-stack.yaml
 
 skills:                      # add definitions on top
-  - challenge                # bare → resolved under <root>/skills/challenge/SKILL.md
+  - settle-decisions         # bare → resolved under <root>/skills/settle-decisions/SKILL.md
   - ./local-skills/foo       # path → relative to this stack file's directory
   - github.com/owner/repo.git/skills/baz@ref   # external URL
 agents:    [...]

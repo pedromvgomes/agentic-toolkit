@@ -22,7 +22,7 @@ extends:
   - ./no-attribution.yaml
 skills:
   - agents-md-creator
-  - challenge
+  - settle-decisions
   - panel-code-review
   - pr-review-resolver
   - tdd-bugfix

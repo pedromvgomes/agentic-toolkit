@@ -56,7 +56,7 @@ func TestRequiresResolve(t *testing.T) {
 		for _, req := range def.GetCommon().Requires {
 			t.Run(e.Path+"->"+req, func(t *testing.T) {
 				// Canonical form is "<category-dir>/<name>", e.g.
-				// "skills/challenge" — the directory name, which is the
+				// "skills/settle-decisions" — the directory name, which is the
 				// category plus an "s".
 				dir, name, ok := strings.Cut(req, "/")
 				if !ok {

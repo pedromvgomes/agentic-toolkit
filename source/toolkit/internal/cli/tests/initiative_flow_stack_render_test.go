@@ -3,12 +3,14 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // Both planning commands raise their own session to opus, delegate every
-// question about the code, and cannot read source themselves.
+// question about the code, and cannot read source themselves: the only files
+// their allowlist reaches are the domain documents settle-decisions keeps.
 func TestPlanInitiativeAndDetailFeatureShareThePlanningDiscipline(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -20,15 +22,10 @@ func TestPlanInitiativeAndDetailFeatureShareThePlanningDiscipline(t *testing.T) 
 		if !strings.Contains(cmd, "memory-explorer") || !strings.Contains(cmd, "model: haiku") {
 			t.Errorf("%s does not delegate its questions about the code", name)
 		}
-		if !strings.Contains(cmd, "plan-reviewer") || !strings.Contains(cmd, "challenge") {
-			t.Errorf("%s presents a plan nothing challenged or reviewed", name)
+		if !strings.Contains(cmd, "plan-reviewer") || !strings.Contains(cmd, "settle-decisions") {
+			t.Errorf("%s presents a plan whose decisions nothing settled or reviewed", name)
 		}
-		head := strings.SplitN(cmd, "---", 3)[1]
-		for _, denied := range []string{"Read", "Grep", "Glob"} {
-			if strings.Contains(head, denied) {
-				t.Errorf("%s's allowlist grants %s, which is how it reads the codebase on opus", name, denied)
-			}
-		}
+		assertFileGrantsReachOnlyDomainDocuments(t, name, cmd)
 		if !strings.Contains(cmd, "Never apply `agtk:queued` yourself") {
 			t.Errorf("%s may queue the items it has written", name)
 		}
@@ -108,5 +105,168 @@ func TestDetailBacklogItemStartsFromAFlaggedItemAndRemovesOnlyTheFlag(t *testing
 		if !strings.Contains(flat, want) {
 			t.Errorf("detail-backlog-item lacks %q", want)
 		}
+	}
+}
+
+// domainDocumentPatterns are the only paths a planning command's file tools
+// may reach: the glossary, the context map, the ADRs, and the templates of the
+// skill that writes them.
+var domainDocumentPatterns = []string{
+	"**/CONTEXT.md",
+	"**/CONTEXT-MAP.md",
+	"**/docs/adr/**",
+	"**/skills/settle-decisions/**",
+}
+
+// allowedTools reads the `allowed-tools` list out of a rendered command's
+// frontmatter.
+func allowedTools(t *testing.T, cmd string) []string {
+	t.Helper()
+	parts := strings.SplitN(cmd, "---", 3)
+	if len(parts) < 3 {
+		t.Fatalf("no frontmatter:\n%s", cmd)
+	}
+	var tools []string
+	in := false
+	for _, line := range strings.Split(parts[1], "\n") {
+		switch {
+		case strings.HasPrefix(line, "allowed-tools:"):
+			in = true
+		case in && strings.HasPrefix(line, "- "):
+			tools = append(tools, strings.TrimSpace(strings.TrimPrefix(line, "- ")))
+		case in && line != "":
+			in = false
+		}
+	}
+	return tools
+}
+
+// A bare file tool, or one scoped to anything but the domain documents, is how
+// a planning command on opus reads or edits the codebase itself.
+func assertFileGrantsReachOnlyDomainDocuments(t *testing.T, name, cmd string) {
+	t.Helper()
+	tools := allowedTools(t, cmd)
+	if len(tools) == 0 {
+		t.Fatalf("%s rendered no allowlist:\n%s", name, cmd)
+	}
+	for _, tool := range tools {
+		base, scope, scoped := strings.Cut(strings.TrimSuffix(tool, ")"), "(")
+		switch base {
+		case "Grep", "Glob", "MultiEdit", "NotebookEdit":
+			t.Errorf("%s's allowlist grants %s, which is how it reads or edits the codebase on opus", name, tool)
+		case "Read", "Edit", "Write":
+			if !scoped || !slices.Contains(domainDocumentPatterns, scope) {
+				t.Errorf("%s's allowlist grants %s beyond the domain documents", name, tool)
+			}
+		}
+	}
+}
+
+// The plan reaches the user through ExitPlanMode, where their plan-review
+// hooks run, and only once it is final: settled, then reviewed, then plan
+// mode. An approval asked for in the conversation skips every such hook.
+func TestPlanningCommandsSubmitTheReviewedPlanThroughPlanMode(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for _, name := range []string{"plan-initiative", "detail-feature"} {
+		cmd := readRendered(t, apply, ".claude/commands/"+name+".md")
+		tools := allowedTools(t, cmd)
+		for _, want := range []string{"EnterPlanMode", "ExitPlanMode"} {
+			if !slices.Contains(tools, want) {
+				t.Errorf("%s's allowlist lacks %s", name, want)
+			}
+		}
+		body := strings.SplitN(cmd, "---", 3)[2]
+		flat := strings.Join(strings.Fields(body), " ")
+		settle := strings.Index(flat, "Invoke the `settle-decisions` skill on every run")
+		review := strings.Index(flat, "Dispatch the `plan-reviewer` agent")
+		enter := strings.Index(flat, "call `EnterPlanMode`")
+		if settle < 0 {
+			t.Errorf("%s lets the session skip settling its decisions", name)
+		}
+		if review < 0 || enter < 0 {
+			t.Fatalf("%s does not both review the plan and enter plan mode:\n%s", name, body)
+		}
+		if !(settle < review && review < enter) {
+			t.Errorf("%s does not settle, then review, then enter plan mode, in that order", name)
+		}
+		if !strings.Contains(flat, "Never print the plan in the conversation and ask for approval instead.") {
+			t.Errorf("%s may ask for approval in the conversation, skipping the plan-approval hooks", name)
+		}
+	}
+}
+
+// What settle-decisions writes to CONTEXT.md and the ADRs during planning
+// reaches a pull request, since no implementing session ever commits from the
+// planning branch.
+func TestPlanningKeepsTheDocumentsItChangedInAPullRequest(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for _, name := range []string{"plan-initiative", "detail-feature"} {
+		cmd := readRendered(t, apply, ".claude/commands/"+name+".md")
+		if !strings.Contains(cmd, "**Keeping the documents**") {
+			t.Errorf("%s leaves the documents it changed in its worktree", name)
+		}
+	}
+	skill := readRendered(t, apply, ".claude/skills/settle-decisions/SKILL.md")
+	flat := strings.Join(strings.Fields(skill), " ")
+	for _, want := range []string{
+		"## Keeping the documents",
+		"On the repository's default branch: commit nothing.",
+		"never `git add -A`",
+		"gh pr create --base \"$default\"",
+		"Never merge it.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("settle-decisions lacks %q", want)
+		}
+	}
+}
+
+// Detailing one item by hand gets the same treatment as a whole Feature:
+// settled, reviewed, submitted through plan mode, its documents kept.
+func TestDetailBacklogItemOnItsOwnSettlesReviewsAndSubmitsThroughPlanMode(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	skill := readRendered(t, apply, ".claude/skills/detail-backlog-item/SKILL.md")
+	flat := strings.Join(strings.Fields(skill), " ")
+	for _, want := range []string{
+		"Invoke the `settle-decisions` skill",
+		"dispatch the `plan-reviewer` agent",
+		"call `EnterPlanMode` and submit the body with `ExitPlanMode`",
+		"Never show the body in the conversation and ask for approval instead",
+		"**Keeping the documents**",
+		"do not interview, review or ask again",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("detail-backlog-item lacks %q", want)
+		}
+	}
+	for _, dep := range []string{".claude/skills/settle-decisions/SKILL.md", ".claude/agents/plan-reviewer/AGENT.md"} {
+		if _, err := os.Stat(filepath.Join(apply, dep)); err != nil {
+			t.Errorf("detail-backlog-item depends on %s, which never rendered: %v", dep, err)
+		}
+	}
+}
+
+// Every plan, whatever produced it, is settled and reviewed on fable before
+// it is submitted through ExitPlanMode.
+func TestEveryPlanIsReviewedBeforeItIsSubmitted(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	instructions := strings.Join(strings.Fields(readRendered(t, apply, "CLAUDE.md")), " ")
+	for _, want := range []string{
+		"Run the `settle-decisions` skill on the plan.",
+		"Dispatch the `plan-reviewer` agent",
+		"Submit it through `ExitPlanMode`,",
+	} {
+		if !strings.Contains(instructions, want) {
+			t.Errorf("the plan-approval instruction lacks %q", want)
+		}
+	}
+	resolver := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/SKILL.md")), " ")
+	if !strings.Contains(resolver, "dispatch the `plan-reviewer` agent") ||
+		!strings.Contains(resolver, "Submit the plan for approval through `ExitPlanMode`") {
+		t.Error("pr-review-resolver submits its plan unreviewed or outside ExitPlanMode")
 	}
 }

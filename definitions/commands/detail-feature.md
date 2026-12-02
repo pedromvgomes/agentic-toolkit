@@ -1,14 +1,33 @@
 ---
-description: Detail every backlog item of a Feature on opus without reading the codebase — delegate every question, challenge the open decisions, have the draft reviewed, then write each item's tasks, files and verification so the whole Feature is ready to queue.
+description: Detail every backlog item of a Feature on opus without reading the codebase — delegate every question, settle the open decisions, have the draft reviewed, then write each item's tasks, files and verification so the whole Feature is ready to queue.
 model: opus
 argument_hint: "<owner/repo#N of the Feature>"
-tools: [Agent, Task, Skill, Bash, TodoWrite, AskUserQuestion, ExitPlanMode]
+tools:
+  - Agent
+  - Task
+  - Skill
+  - Bash
+  - TodoWrite
+  - AskUserQuestion
+  - EnterPlanMode
+  - ExitPlanMode
+  # The domain documents `settle-decisions` keeps current, and its templates, and
+  # nothing else. Path-scoped so the grant cannot reach source files.
+  - Read(**/CONTEXT.md)
+  - Read(**/CONTEXT-MAP.md)
+  - Read(**/docs/adr/**)
+  - Read(**/skills/settle-decisions/**)
+  - Edit(**/CONTEXT.md)
+  - Edit(**/CONTEXT-MAP.md)
+  - Edit(**/docs/adr/**)
+  - Write(**/CONTEXT.md)
+  - Write(**/docs/adr/**)
 requires:
   - agents/plan-reviewer
   # The two explorers section 1 routes to. Without either, every question it
   # forbids answering directly has nowhere else to go.
   - agents/memory-explorer
-  - skills/challenge
+  - skills/settle-decisions
   - skills/detail-backlog-item
 ---
 
@@ -56,6 +75,10 @@ answer is one somebody has often paid for already.
 Do not create another explorer. These two cover it, and a third would need a rule for when it
 wins.
 
+The one exception is the domain documents the `settle-decisions` skill keeps current: `CONTEXT.md`,
+`CONTEXT-MAP.md` and the ADRs under `docs/adr/`. The allowlist lets you read and edit those and no
+other file, because a glossary and its decisions are what the interview is checked against.
+
 `Bash` is here for `git` and `gh`, not for reading source. `cat`, `sed -n`, `head` and `rg` over
 the project's files are the thing this section forbids, whichever tool reaches them.
 
@@ -78,12 +101,18 @@ Feature's body now says something it does not.
 
 Read the order from each item's blocked-by links, never from the order of the list.
 
-## 3 — Challenge the open decisions
+## 3 — Settle the open decisions
 
-If the Feature carries decisions that are not settled at the implementation level — trade-offs,
-ambiguity, unstated assumptions — invoke the `challenge` skill and work through them before
-drafting. A plan whose decisions were never surfaced is a plan somebody has to relitigate while
-implementing it, on a model chosen for implementing.
+Invoke the `settle-decisions` skill on every run, before drafting, and work through what it surfaces:
+trade-offs, ambiguity, unstated assumptions at the implementation level. Whether anything is
+open is the interview's to find out, not yours to decide beforehand — a Feature that looks settled
+is where the unstated assumptions sit. A plan whose decisions were never surfaced is a plan
+somebody has to relitigate while implementing it, on a model chosen for implementing.
+
+It explores the codebase to avoid asking; here that exploration goes through section 1's
+subagents, like every other question about the code. It updates `CONTEXT.md` and writes ADRs as
+decisions settle, as it does anywhere; section 7 puts them in a pull request once the plan is
+approved, because nothing else will.
 
 ## 4 — Draft every item
 
@@ -110,13 +139,25 @@ It returns findings, not a rewritten plan. Among other things it checks whether 
 evidence looks like it came from reading the code here rather than from delegation — which is
 the rule in section 1, checked by something that did not write the plan.
 
-## 6 — Act on the findings, then present once
+## 6 — Act on the findings, then submit it for approval
 
 Decide on each finding. Fix what holds; say what you are not taking and why. A finding you
 disagree with is a fine outcome — a finding you quietly dropped is not.
 
-Present **one** final plan to the user for approval, with the decisions explicit: every item's
-body as it would be written. Not the draft, not the findings, and not a diff between them.
+Then, and not before, call `EnterPlanMode`, and submit **one** final plan with `ExitPlanMode`: the
+decisions explicit and every item's body as it would be written. Not the draft, not the findings,
+and not a diff between them. Everything up to here — the delegation, the interview, the review —
+runs outside plan mode; plan mode is only how the finished plan reaches the approval step.
+
+`ExitPlanMode` is the approval step: whatever the user has hooked onto it — a plan-review tool such
+as Plannotator, say — runs there and nowhere else. **Never print the plan in the conversation and
+ask for approval instead.** An approval given in chat skips every one of those hooks, and the user
+cannot tell from the answer that their review tool never saw the plan.
+
+When the plan comes back rejected or annotated, revise it. A change that settles a new decision
+goes through `settle-decisions`; a change to an item's tasks, files or order goes back to `plan-reviewer`.
+Then submit it again with `ExitPlanMode`. Nothing in section 7 runs until `ExitPlanMode` is
+approved.
 
 ## 7 — Put it on the backlog
 
@@ -148,10 +189,17 @@ gh api --paginate "repos/$repo/issues/$feature/sub_issues" \
 An item whose title matches a sub-issue's already exists: pass that number rather than creating
 another.
 
+### Put the documents the interview changed in a pull request
+
+Once the items are written, open a pull request with whatever `settle-decisions` changed in `CONTEXT.md`,
+`CONTEXT-MAP.md` and `docs/adr/`, the way that skill's **Keeping the documents** section says.
+This session implements nothing, so no later pull request carries them: left in this worktree,
+they are lost with it.
+
 ### Say what happens next
 
 List every item by `owner/repo#N`, in landing order, with which were detailed and which were left
-alone and why.
+alone and why, and the documents pull request when there is one.
 
 Then tell the user how the work starts — and that only a person starts it. Each item starts once a
 person with write access has read its body and added `agtk:queued`; queuing is what vouches for

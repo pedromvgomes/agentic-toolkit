@@ -7,6 +7,9 @@ description: |
   "fix review feedback", "handle copilot review", "resolve PR findings", or when a PR URL is provided with
   intent to address its review comments. Also use when the user says "fix PR comments", "address review",
   or references open review threads they want to resolve.
+requires:
+  # Phase 3's plan is reviewed before it is submitted for approval.
+  - agents/plan-reviewer
 ---
 
 # PR Review Resolver
@@ -297,16 +300,20 @@ Once the user confirms which findings to address:
      coordinated
    - Any potential risks or side effects of the changes
 
-2. **Present the plan for approval** — show the complete plan to the user and wait for explicit approval
-   before proceeding to implementation. The user may request adjustments to the plan — iterate until
-   they're satisfied.
+2. **Have the plan reviewed** — dispatch the `plan-reviewer` agent with it, decide on each finding, fix
+   what holds and say what you are not taking and why.
+
+3. **Submit the plan for approval through `ExitPlanMode`** — never by printing it in the conversation and
+   asking. `ExitPlanMode` is where the user's plan-review tooling, such as Plannotator, is hooked in. The
+   user may request adjustments to the plan — revise it, have a changed plan reviewed again, and
+   resubmit until they're satisfied.
 
    This checkpoint exists because the cost of implementing the wrong fix is much higher than the cost
    of reviewing a plan. The user knows the codebase context that you might not — let them catch issues
    before code is written.
 
-3. **Do not proceed to implementation until the user approves the plan.** If the user requests changes
-   to the plan, update it and present the revised version for approval.
+4. **Do not proceed to implementation until the user approves the plan.** If the user requests changes
+   to the plan, update it and resubmit it through `ExitPlanMode`.
 
 ### Phase 4: Implement Approved Fixes
 

@@ -123,7 +123,7 @@ extends:
   - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
 root: ./definitions          # where bare names resolve; default is `definitions`
 skills:
-  - challenge                # bare → <root>/skills/challenge/SKILL.md in this repo
+  - settle-decisions         # bare → <root>/skills/settle-decisions/SKILL.md in this repo
   - ./local-skills/foo       # path → relative to this stack file's directory
 instructions:
   - house-style
