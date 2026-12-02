@@ -18,7 +18,9 @@ them.
 Each level is a sub-issue of the one above it. An Initiative is always created, also when a
 request plans a single Feature. Detail is written where the knowledge is: a Feature's behaviour is
 known when the request is planned, but an item's files and tasks are known only against the code
-as it stands when the item is about to be built, so items start as **Stub**s.
+as it stands when the item is about to be built, so items start as **Stub**s. An item is the
+largest cut that is still one pull request a reviewer can hold in a sitting: a Feature has one to
+three, and tests, docs, scaffolding and repeated conversions are tasks inside an item, not items.
 
 ```
   ── session 1 ────────────────────────────────────────────────
