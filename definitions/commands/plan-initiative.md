@@ -1,14 +1,34 @@
 ---
-description: Plan a request into Features on opus without reading the codebase — delegate every question, challenge the open decisions, have the draft reviewed, then put the approved plan on the backlog as an Initiative whose Features are written in full, with mockups for every screen, and whose items are stubs.
+description: Plan a request into Features on opus without reading the codebase — delegate every question, settle the open decisions, have the draft reviewed, then put the approved plan on the backlog as an Initiative whose Features are written in full, with mockups for every screen, and whose items are stubs.
 model: opus
 argument_hint: "<what to build, or an issue reference>"
-tools: [Agent, Task, Skill, Bash, TodoWrite, AskUserQuestion, ExitPlanMode, mcp__penpot]
+tools:
+  - Agent
+  - Task
+  - Skill
+  - Bash
+  - TodoWrite
+  - AskUserQuestion
+  - EnterPlanMode
+  - ExitPlanMode
+  - mcp__penpot
+  # The domain documents `settle-decisions` keeps current, and its templates, and
+  # nothing else. Path-scoped so the grant cannot reach source files.
+  - Read(**/CONTEXT.md)
+  - Read(**/CONTEXT-MAP.md)
+  - Read(**/docs/adr/**)
+  - Read(**/skills/settle-decisions/**)
+  - Edit(**/CONTEXT.md)
+  - Edit(**/CONTEXT-MAP.md)
+  - Edit(**/docs/adr/**)
+  - Write(**/CONTEXT.md)
+  - Write(**/docs/adr/**)
 requires:
   - agents/plan-reviewer
   # The two explorers section 1 routes to. Without either, every question it
   # forbids answering directly has nowhere else to go.
   - agents/memory-explorer
-  - skills/challenge
+  - skills/settle-decisions
   - skills/write-feature
   - skills/detail-backlog-item
 ---
@@ -60,15 +80,25 @@ answer is one somebody has often paid for already.
 Do not create another explorer. These two cover it, and a third would need a rule for when it
 wins.
 
+The one exception is the domain documents the `settle-decisions` skill keeps current: `CONTEXT.md`,
+`CONTEXT-MAP.md` and the ADRs under `docs/adr/`. The allowlist lets you read and edit those and no
+other file, because a glossary and its decisions are what the interview is checked against.
+
 `Bash` is here for `git` and `gh`, not for reading source. `cat`, `sed -n`, `head` and `rg` over
 the project's files are the thing this section forbids, whichever tool reaches them.
 
-## 2 — Challenge the open decisions
+## 2 — Settle the open decisions
 
-If the request carries decisions that are not settled — what the product does, for whom, what is
-out of scope, which behaviours are separate Features — invoke the `challenge` skill and work
-through them before drafting. A plan whose decisions were never surfaced is a plan somebody has
-to relitigate while detailing it, on a model chosen for detailing.
+Invoke the `settle-decisions` skill on every run, before drafting, and work through what it surfaces:
+what the product does, for whom, what is out of scope, which behaviours are separate Features.
+Whether anything is open is the interview's to find out, not yours to decide beforehand. A plan
+whose decisions were never surfaced is a plan somebody has to relitigate while detailing it, on a
+model chosen for detailing.
+
+It explores the codebase to avoid asking; here that exploration goes through section 1's
+subagents, like every other question about the code. It updates `CONTEXT.md` and writes ADRs as
+decisions settle, as it does anywhere; section 6 puts them in a pull request once the plan is
+approved, because nothing else will.
 
 ## 3 — Draft
 
@@ -119,13 +149,25 @@ It returns findings, not a rewritten plan. Among other things it checks whether 
 evidence looks like it came from reading the code here rather than from delegation — which is
 the rule in section 1, checked by something that did not write the plan.
 
-## 5 — Act on the findings, then present once
+## 5 — Act on the findings, then submit it for approval
 
 Decide on each finding. Fix what holds; say what you are not taking and why. A finding you
 disagree with is a fine outcome — a finding you quietly dropped is not.
 
-Present **one** final plan to the user for approval, with the decisions explicit. Not the draft,
-not the findings, and not a diff between them.
+Then, and not before, call `EnterPlanMode`, and submit **one** final plan with `ExitPlanMode`, the
+decisions explicit. Not the draft, not the findings, and not a diff between them. Everything up to
+here — the delegation, the interview, the review — runs outside plan mode; plan mode is only how
+the finished plan reaches the approval step.
+
+`ExitPlanMode` is the approval step: whatever the user has hooked onto it — a plan-review tool such
+as Plannotator, say — runs there and nowhere else. **Never print the plan in the conversation and
+ask for approval instead.** An approval given in chat skips every one of those hooks, and the user
+cannot tell from the answer that their review tool never saw the plan.
+
+When the plan comes back rejected or annotated, revise it. A change that settles a new decision
+goes through `settle-decisions`; a change to the Features, their items or their order goes back to
+`plan-reviewer`. Then submit it again with `ExitPlanMode`. Nothing in section 6 runs until
+`ExitPlanMode` is approved.
 
 ## 6 — Put it on the backlog
 
@@ -210,9 +252,17 @@ plan orders it after another Feature — the number of that Feature's last item,
 item of this one waits on. The skill makes the mockups, shows them to the user before anything
 reaches GitHub, creates the Feature as a sub-issue of the Initiative and creates its stubs.
 
+### Put the documents the interview changed in a pull request
+
+Once the Initiative and its Features are written, open a pull request with whatever `settle-decisions` changed in `CONTEXT.md`,
+`CONTEXT-MAP.md` and `docs/adr/`, the way that skill's **Keeping the documents** section says.
+This session implements nothing, so no later pull request carries them: left in this worktree,
+they are lost with it.
+
 ### Say what happens next
 
-List the Initiative, then every Feature by `owner/repo#N` in landing order with its items.
+List the Initiative, then every Feature by `owner/repo#N` in landing order with its items, and the
+documents pull request when there is one.
 
 Then tell the user how the work starts, and that only a person starts it. A Feature's items are
 stubs, so none can be queued yet: run `/detail-feature owner/repo#<first feature>` in a session to

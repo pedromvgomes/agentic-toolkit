@@ -26,21 +26,23 @@ three, and tests, docs, scaffolding and repeated conversions are tasks inside an
   ── session 1 ────────────────────────────────────────────────
    /plan-initiative "add X"                      model: opus
      ├─ delegate every question   → memory-explorer / Explore(haiku)
-     ├─ challenge the open decisions
+     ├─ settle the open decisions → CONTEXT.md / ADRs updated as they settle
      ├─ draft, then plan-reviewer → findings     model: fable
-     ├─ act on findings, present one plan        → you approve
-     └─ put it on the backlog
+     ├─ act on findings, then plan mode → ExitPlanMode → you approve (your plan-review hooks run here)
+     ├─ put it on the backlog
           ├─ the Initiative          owner/repo#40
           ├─ Feature, in full        owner/repo#41   mockups on the mockups branch
           │    ├─ item stub          owner/repo#42   agtk:stub (no predecessor)
           │    └─ item stub          owner/repo#43   agtk:stub, agtk:blocked by #42
           └─ Feature, in full        owner/repo#44   first item blocked by #43
+     └─ docs pull request with the changed CONTEXT.md / ADRs, when there are any
 
   ── session 2 ────────────────────────────────────────────────
    /detail-feature owner/repo#41                 model: opus
      ├─ read the Feature and its stubs
-     ├─ delegate, challenge, draft every item, plan-reviewer, you approve
-     └─ write every item          → detail-backlog-item   tasks, files, ratings; stubs lose agtk:stub
+     ├─ delegate, settle decisions, draft every item, plan-reviewer, ExitPlanMode → you approve
+     ├─ write every item          → detail-backlog-item   tasks, files, ratings; stubs lose agtk:stub
+     └─ docs pull request with the changed CONTEXT.md / ADRs, when there are any
 
   ── you read the items and add agtk:queued ───────────────────
      then run /implement-backlog-item owner/repo#42   in a fresh session, or after /clear
@@ -113,13 +115,21 @@ judgment, not for file reads. Every question is delegated:
 A survey that needs synthesis is an understanding question however it is phrased. "List the
 adapters" is a listing; "how do the adapters differ, and which would this break" is not.
 
-Then it challenges the open decisions, drafts, and hands the draft to `plan-reviewer` on fable —
+Then it settles the open decisions with `settle-decisions`, drafts, and hands the draft to `plan-reviewer` on fable —
 a model that did not write it. The reviewer returns findings and **cannot edit**: a reviewer able
 to edit returns an improved plan, and an improved plan is indistinguishable from an approved one.
 One of the things it checks is whether the plan's evidence looks like it came from reading the
 code directly rather than from delegation.
 
-You see one final plan. Approve it, and it goes onto the backlog.
+You see one final plan, and you see it through `ExitPlanMode`: the command enters plan mode only
+once the plan is final, after the review, so whatever you have hooked onto plan approval — a
+plan-review tool such as Plannotator — sees the plan you are approving. It never asks for approval
+in the conversation instead. Approve it, and it goes onto the backlog.
+
+`settle-decisions` updates `CONTEXT.md` and writes ADRs as decisions settle; the command may read
+and edit those documents and no other file. Nothing this session does is ever implemented from
+this branch, so once the plan is approved it opens a pull request with those documents alone,
+rather than leaving them in a worktree nobody will commit from.
 
 ### Putting the plan on the backlog
 
@@ -156,8 +166,9 @@ stays reachable. An item that builds a screen lists the same permalink in its **
 
 Takes a Feature and writes every item under it in full: the plan, the tasks, the files each task
 may touch, a `routine` or `intricate` rating for each and the verification. It follows
-`/plan-initiative`'s discipline — never reads the codebase, challenges, has its draft reviewed,
-presents one plan — and the approval of that plan stands for every item it then writes through
+`/plan-initiative`'s discipline — never reads the codebase, settles its decisions, has its draft
+reviewed, submits one plan through `ExitPlanMode`, opens a pull request with the documents it
+changed — and the approval of that plan stands for every item it then writes through
 `detail-backlog-item`. It may propose a different cut: an item split, merged or added. Items it
 drops are reported and never closed, and an item already carrying `agtk:queued` is left as it is.
 
@@ -166,8 +177,8 @@ queued at once: the blocked-by links keep each item waiting for the one before i
 can pick them up one after another.
 
 `detail-backlog-item` also does one item on its own: on an item carrying `agtk:stub` or
-`agtk:needs-info`, it asks what is open, shows you the body it would write and writes it once you
-agree. `agtk:needs-info` is how an implementing session sends an item back when the body leaves
+`agtk:needs-info`, it settles what is open with `settle-decisions`, has the body reviewed by
+`plan-reviewer`, submits it through `ExitPlanMode` and writes it once you approve. `agtk:needs-info` is how an implementing session sends an item back when the body leaves
 something it needs open, or when an earlier item's work made it stale.
 
 ## Starting an item

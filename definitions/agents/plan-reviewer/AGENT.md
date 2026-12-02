@@ -2,7 +2,7 @@
 name: plan-reviewer
 description: Reviews a draft implementation plan and returns findings — never a rewritten plan. Checks that the plan's evidence came from
   delegated exploration rather than from the planning session reading the code itself, that its slices can land in the order given and are sized for a reviewer rather than as a to-do list, and that
-  each task names files and a way to tell it is done. Dispatched by /plan-initiative and /detail-feature before the plan is shown to anyone.
+  each task names files and a way to tell it is done. Dispatched before any plan is submitted for approval, by the plan-approval instruction and by /plan-initiative, /detail-feature and detail-backlog-item.
 model: fable
 tools: [Read, Grep, Glob, Bash]
 color: cyan
@@ -25,7 +25,11 @@ anybody noticing it was taken.
 
 ### 1. Where the evidence came from
 
-The planning session runs on a model that is expensive to read code with, so it delegates:
+Only when the plan comes from a session that delegates its reading — `/plan-initiative`,
+`/detail-feature`, or a plan that says so. Any other session reads the code itself as a matter
+of course; skip this check and say you skipped it.
+
+Such a session runs on a model that is expensive to read code with, so it delegates:
 understanding questions go to an explorer that consults the repo's memory store, and location
 questions go to a cheap search agent. A plan built by reading the code directly costs many
 times what it should, and the plan itself is the only place that is visible.

@@ -11,6 +11,11 @@ description: |
 extensions:
   claude:
     argument_hint: "[owner/repo#N to detail] [what the item must accomplish]"
+requires:
+  # Shape A run on its own interviews, has its draft reviewed and submits it
+  # through plan mode, exactly as /detail-feature does for every item.
+  - skills/settle-decisions
+  - agents/plan-reviewer
 ---
 
 # Detail backlog item
@@ -53,7 +58,8 @@ Decide which this run is before anything else; the steps say where they differ.
 
 **A. Detail an item.** The argument names an existing issue carrying `agtk:stub` or
 `agtk:needs-info`. Its body is rewritten in full. This is what `/detail-feature` runs once per item
-and what a person runs on one item by hand. An issue carrying neither is refused: an item that is
+and what a person runs on one item by hand. The two differ only in who gets the body approved:
+step 3 says how. An issue carrying neither is refused: an item that is
 already detailed is edited through step 4's edit path only when its goal changed, and the person
 says so.
 
@@ -163,11 +169,29 @@ body="$(mktemp)"
 # write the body into "$body", following the template
 ```
 
-**Shape A: the person approves the body before it is written.** Show them the body you are about
-to write, with what you resolved and what you could not, and write it once they agree. Nobody
-verified who wrote, labelled or linked the stub or the comment that flagged the item: applying a
-label takes only `triage`, below the write access ADR-0028 trusts, so the person reading the body
-before it is written is the check.
+**Shape A: the person approves the body before it is written.** Nobody verified who wrote,
+labelled or linked the stub or the comment that flagged the item: applying a label takes only
+`triage`, below the write access ADR-0028 trusts, so the person reading the body before it is
+written is the check.
+
+- **Under `/detail-feature`,** the command has already settled the decisions in the body it hands
+  you, had it reviewed and had it approved. Write exactly that body, and do not interview, review or ask again.
+- **Run on its own,** this skill does what the command does for one item, in this order:
+  1. Invoke the `settle-decisions` skill on what the item leaves open — the goal against its Feature, and
+     for `agtk:needs-info` the questions the flagging comment raised. Run it every time: whether
+     anything is open is the interview's to find out.
+  2. Draft the body, and dispatch the `plan-reviewer` agent with it. It returns findings; decide on
+     each, fix what holds and say what you are not taking and why.
+  3. Then, and not before, call `EnterPlanMode` and submit the body with `ExitPlanMode`, with what
+     you resolved and what you could not. `ExitPlanMode` is the approval step, and whatever the
+     person hooked onto it — a plan-review tool such as Plannotator — runs there and nowhere else.
+     **Never show the body in the conversation and ask for approval instead**: that skips every
+     such hook.
+  4. When it comes back rejected or annotated, revise it and submit it again the same way. Write
+     nothing to the issue until `ExitPlanMode` is approved.
+  5. Once the body is written, open a pull request with whatever the interview changed in
+     `CONTEXT.md`, `CONTEXT-MAP.md` and `docs/adr/`, as `settle-decisions`'s **Keeping the documents**
+     section says. Under `/detail-feature` the command does this once for the whole Feature.
 
 ## 4 — Create or edit the issue
 

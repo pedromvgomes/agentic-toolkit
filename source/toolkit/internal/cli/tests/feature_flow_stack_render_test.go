@@ -509,17 +509,13 @@ func TestDetailFeaturesToolAllowlistArrivesUnderTheKeyClaudeReads(t *testing.T) 
 	if !strings.Contains(cmd, "allowed-tools:") {
 		t.Errorf("the tool allowlist did not render under `allowed-tools`:\n%s", cmd)
 	}
-	for _, denied := range []string{"Read", "Grep", "Glob"} {
-		if strings.Contains(strings.SplitN(cmd, "---", 3)[1], denied) {
-			t.Errorf("detail-feature's allowlist grants %s, which is how it reads the codebase on opus", denied)
-		}
-	}
+	assertFileGrantsReachOnlyDomainDocuments(t, "detail-feature", cmd)
 }
 
-// The plan is challenged before anyone sees it and reviewed by something that
+// The plan's decisions are settled before anyone sees it and it is reviewed by something that
 // did not write it — and the reviewer cannot edit, so what comes back is
 // findings rather than a plan that arrives already approved.
-func TestDetailFeatureChallengesAndThenHasItsDraftReviewed(t *testing.T) {
+func TestDetailFeatureSettlesItsDecisionsAndThenHasItsDraftReviewed(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	body, err := os.ReadFile(filepath.Join(apply, ".claude/commands/detail-feature.md"))
@@ -527,13 +523,13 @@ func TestDetailFeatureChallengesAndThenHasItsDraftReviewed(t *testing.T) {
 		t.Fatalf("detail-feature did not reach the consumer: %v", err)
 	}
 	cmd := string(body)
-	if !strings.Contains(cmd, "challenge") {
-		t.Error("detail-feature drafts without challenging the open decisions")
+	if !strings.Contains(cmd, "settle-decisions") {
+		t.Error("detail-feature drafts without settling the open decisions")
 	}
 	if !strings.Contains(cmd, "plan-reviewer") {
 		t.Fatalf("detail-feature presents a plan nothing reviewed:\n%s", cmd)
 	}
-	for _, dep := range []string{".claude/skills/challenge/SKILL.md", ".claude/agents/plan-reviewer/AGENT.md"} {
+	for _, dep := range []string{".claude/skills/settle-decisions/SKILL.md", ".claude/agents/plan-reviewer/AGENT.md"} {
 		if _, err := os.Stat(filepath.Join(apply, dep)); err != nil {
 			t.Errorf("detail-feature depends on %s, which never rendered: %v", dep, err)
 		}
