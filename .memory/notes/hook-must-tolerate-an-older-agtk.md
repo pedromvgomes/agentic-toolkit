@@ -5,8 +5,8 @@ description: A rendered hook that calls an agtk subcommand must probe that the s
 anchors:
   - path: definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml
     blob: 2d3e57947d13
-  - path: definitions/hooks/handoff-claude-session-start.yaml
-    blob: d5d8a261ef6f
+  - path: definitions/hooks/cloud-init-claude-session-start.yaml
+    blob: 01c3680b0eeb
 confidence: verified
 ---
 
@@ -15,10 +15,13 @@ installed. `command -v agtk` covers only an absent binary. An older binary lacki
 exits 1 with an unknown-command error, which on a `PreToolUse` hook for `Bash` would surface as a
 hook error on every Bash call.
 
-`definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml` therefore runs
+`definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml:15` therefore runs
 `agtk guard footers --help >/dev/null 2>&1 || exit 0` first (its own comment explains why), which
-also covers a missing binary (127), and only then runs the real call so its exit status
+also covers a missing binary (127), and only then runs the real call at `:16` so its exit status
 propagates (exit 2 still blocks).
 
-`definitions/hooks/handoff-claude-session-start.yaml` guards only `command -v agtk` (line 27), so
-it has the same exposure for any agtk that predates `agtk handoff list`.
+`definitions/hooks/cloud-init-claude-session-start.yaml:24` is the stricter form of the same
+rule: `agtk cloud init --help 2>&1 | grep -q -- '--render' || exit 0`. Its comment at `:20-23`
+gives the reason an exit-status probe is not enough there: a binary without `cloud init` answers
+`--help` with the parent command's help and exit 0, so the probe greps for the flag the hook
+needs. See [[help-probe-cannot-detect-a-missing-subcommand]].
