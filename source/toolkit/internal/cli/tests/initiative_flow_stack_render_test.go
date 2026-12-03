@@ -44,8 +44,7 @@ func TestPlanInitiativeWritesAnInitiativeAndItsFeaturesThroughWriteFeature(t *te
 	for _, want := range []string{
 		"--label agtk:initiative",
 		"write-feature",
-		"agtk backlog labels --json",
-		"--force",
+		`agtk backlog labels sync --repo "$repo"`,
 		"/detail-feature",
 		"A request that asks for one behaviour still has an Initiative, with one Feature.",
 		"Do not start detailing and do not start implementing.",

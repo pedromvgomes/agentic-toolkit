@@ -62,6 +62,22 @@ repo="${item%#*}"
 number="${item##*#}"
 ```
 
+Once the item is a well-formed `owner/repo#N`, sync the repository's labels, as a Bash call of its
+own, exactly as written, with nothing piped into or after it:
+
+```bash
+agtk backlog labels sync --repo "$repo"
+```
+
+It runs before anything else because the first stop below can already write a state label: an
+unattended run without `--sha256` labels the item `agtk:failed`. It creates every canonical label
+that is missing and corrects one whose colour or description differs; it deletes no label and
+edits no issue, and when the labels already match it costs one read. It writes with the same token
+every other `agtk` read here uses (ADR 0034). On a non-zero exit — no token, a token that cannot
+write labels, a write GitHub refused — report what it printed and go on: a label it could not
+create makes the call that adds it fail, and "Changing the item's state label" says what happens
+then.
+
 ## Two modes
 
 The steps are the same in both. What differs is who is told when the run stops, and whether
@@ -89,6 +105,49 @@ says next is theirs to decide. The branch is pushed by `open-pr`, as with any fi
 **Both modes** move the item from `agtk:queued` to `agtk:in-progress` when they pick it up (step
 3), so the item's state says someone is working on it, and both undo that at a stop.
 
+## Changing the item's state label
+
+Every change to this item's state label — the pickup, a stop, marking it in review — goes the same
+way. Each site below keeps its own combined command; this is what surrounds it. It applies to this
+item only: flagging another item `agtk:needs-info` at step 10 is not a state change.
+
+1. **Read the item's labels.**
+
+   ```bash
+   gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
+   ```
+
+2. **Run the site's combined call,** naming as `--remove-label` only the state labels the read
+   listed (`agtk:queued`, `agtk:in-progress`, `agtk:in-review`), and the new label as
+   `--add-label` only when the read did not list it already.
+
+3. **If the call fails,** take none of it as done: `gh` refuses the whole call when one label it
+   names does not exist on the repository, as when the sync failed or this `agtk` predates the
+   label. Remove each old state label the read listed in a call of its own, `agtk:queued` first,
+   then add the new label in a call of its own:
+
+   ```bash
+   gh issue edit "$number" --repo "$repo" --remove-label agtk:queued        # only when the read listed it
+   gh issue edit "$number" --repo "$repo" --remove-label agtk:in-progress   # only when the read listed it
+   gh issue edit "$number" --repo "$repo" --remove-label agtk:in-review     # only when the read listed it
+   gh issue edit "$number" --repo "$repo" --add-label <the new label>
+   ```
+
+   Removing the old label is what matters most: an item left `agtk:queued` while a session works
+   on it, or after one stopped, is dispatched again.
+
+4. **Report what did not happen**, in the session's output and, at an unattended stop, on the item
+   as below:
+   - a label that could not be added, naming it;
+   - an item left with no state label, which waits for a person;
+   - and, loudest of all, an item that **still carries `agtk:queued`**, which the Factory will
+     dispatch again until a person takes the label off.
+
+5. **Never add `agtk:queued`**, not even to put back a state a failed change left behind.
+
+At an unattended stop the comment is already posted when the label is written, so a report from
+step 4 goes on the item as a second comment, written and posted the same way as the stop's own.
+
 ## Stopping
 
 A stop ends the run. Nothing after it runs, and nothing is retried in the same session.
@@ -115,7 +174,8 @@ repeating it would carry it into the next reader's context as if this session ha
 authoring footer and no session link.
 
 **The label.** An item carries one state label, so the stop label goes on and every other state
-label the item carries comes off. Read what it carries first:
+label the item carries comes off, through "Changing the item's state label". Read what it carries
+first:
 
 ```bash
 gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
@@ -123,7 +183,9 @@ gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
 
 Then add the stop's label and remove each of `agtk:queued`, `agtk:in-progress` and `agtk:in-review`
 that the output listed — and only those. Removing `agtk:queued` is what keeps the Factory from
-dispatching the same item again; a person re-queues it once they have looked.
+dispatching the same item again; a person re-queues it once they have looked. When the combined
+call fails, fall back to one call per label as that procedure says, and post what it reports as a
+second comment.
 
 ```bash
 # a stop before the pull request exists, on an item carrying agtk:queued and agtk:in-progress
@@ -161,11 +223,17 @@ have posted and the label it would have applied. Never route the write through a
 
 Report the stop in the session: the step, the reason, and what the user can do next. Post no
 comment. If the item was picked up (step 3 ran), take `agtk:in-progress` off it so it does not
-claim work nobody is doing, and add no other label:
+claim work nobody is doing, and add no other label. This is "Changing the item's state label" with
+nothing to add: read the labels, remove `agtk:in-progress` only when the read listed it, and
+`agtk:queued` too when a pickup that failed halfway left it there:
 
 ```bash
 gh issue edit "$number" --repo "$repo" --remove-label agtk:in-progress
 ```
+
+When that call fails, remove each label in a call of its own, and report what the procedure says to
+report in the conversation rather than in a comment — above all an item still carrying
+`agtk:queued`.
 
 The item is left unqueued, since the pickup removed `agtk:queued` and this skill never applies it:
 a person re-queues it once the stop is dealt with, and says so in the report.
@@ -331,10 +399,12 @@ gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
 gh issue edit "$number" --repo "$repo" --add-label agtk:in-progress --remove-label agtk:queued
 ```
 
-Remove `agtk:queued` only if the output listed it, and add `agtk:in-progress` only if it was
-absent. A restart on an item already `agtk:in-progress` changes nothing. When the label cannot be
-written, the run goes on: say so in the session, since the state is for visibility and no later
-step reads it.
+This is "Changing the item's state label": remove `agtk:queued` only if the output listed it, and
+add `agtk:in-progress` only if it was absent. A restart on an item already `agtk:in-progress`
+changes nothing. When the combined call fails, remove `agtk:queued` in a call of its own and then
+add `agtk:in-progress` in another. When a label still cannot be written, the run goes on, since the
+state is for visibility and no later step reads it, but report it as the procedure says — and an
+item that still carries `agtk:queued` before anything else.
 
 ## 4 — Get onto the branch
 
@@ -523,8 +593,9 @@ Exactly one matches → it is `$pr`, its URL `$pr_url`, and the run skips to ste
 on it, then step 9. That loop takes step 8's argument rule: interactive,
 `review-pull-request <N>`; unattended, `review-pull-request <N> --checked-authors`, for the same
 reason step 8 passes `--checked-authors` to `open-pr`. Unattended, first mark the item in review,
-as step 8 does — read its labels, then add `agtk:in-review` and remove each of `agtk:queued` and
-`agtk:in-progress` the output listed:
+as step 8 does, through "Changing the item's state label" — read its labels, then add
+`agtk:in-review` and remove each of `agtk:queued` and `agtk:in-progress` the output listed, one
+call per label when the combined call fails:
 
 ```bash
 gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
@@ -779,8 +850,8 @@ itself, and a Feature with no Initiative closes only itself.
 `open-pr` stopping before the pull request exists → **stop**.
 
 **Unattended, mark the item in review** as soon as `open-pr` has returned with a pull request,
-whatever its review loop concluded. Read the labels and remove those it carries, as in
-"Stopping". The pull request is the one `open-pr` reports: it reports the URL of the pull request
+whatever its review loop concluded. Read the labels and remove those it carries, through "Changing
+the item's state label", one call per label when the combined call fails. The pull request is the one `open-pr` reports: it reports the URL of the pull request
 it opened, `https://github.com/<owner>/<repo>/pull/<N>`, and its number is the URL's last path
 segment. Take both from there, never from a lookup by branch name, which a fork's pull request
 with the same head name can answer:
@@ -940,6 +1011,10 @@ blocking `--watch` or `--fail-fast`: it holds the session on one state of the pi
 the others change underneath it. A head with no checks right after a push is the next poll's
 question; still none a poll later means no CI.
 
+The label sync in "Arguments" needs a token the same way. In such a session it has already failed
+and been reported, and the run went on past it: a state label it could not create is handled by
+"Changing the item's state label" where the item is labelled.
+
 ### The lydite verdict
 
 If the repository has a `.lydite/` directory it uses lydite, and the pull request carries a
@@ -1028,7 +1103,9 @@ gh issue edit "$later" --repo "$repo" --add-label agtk:needs-info
 ```
 
 Change nothing else about it: never its body, its links or its other labels, and never
-`agtk:queued`. `detail-backlog-item` takes it from there. When nothing contradicts anything, flag
+`agtk:queued`. This is a flag and not a state change, so it is one call and nothing more: the sync
+in "Arguments" has made sure the label exists, and an add that still fails is not a stop, only
+something the report names. `detail-backlog-item` takes it from there. When nothing contradicts anything, flag
 nothing; a flag that is not warranted costs a detailing session.
 
 The report names each flagged item and what in this work made it stale. Unattended, that goes into
@@ -1039,7 +1116,8 @@ the closing comment on this item and never onto the flagged item.
 Report the pull request, the review loop's passes and what they cost, every false-positive
 marking the agent posted, **the threads waiting for a person to resolve** (approval needs them,
 and nothing in this flow resolves a thread), every lydite referral with `/lydite clear`, and the
-the items flagged `agtk:needs-info` and why — or that the Feature is complete. The next item
+the items flagged `agtk:needs-info` and why — or that the Feature is complete — and every label
+the run could not write, above all an item that still carries `agtk:queued`. The next item
 starts when a person reads its body and runs `/implement-backlog-item owner/repo#<next>` or adds
 `agtk:queued`; nothing picks it up otherwise, and an item flagged `agtk:needs-info` has to be
 detailed again first.
@@ -1064,6 +1142,8 @@ rm -rf "$work"
 - It never applies `agtk:queued`, to this item or any other. Queuing is the act that vouches
   for a body (ADR 0028), and a session that queued would be vouching for itself.
 - It never merges, never approves, and never resolves a thread.
+- It never deletes a label. The only repository labels it writes are the ones `agtk backlog
+  labels sync` creates or corrects.
 - It never closes an issue itself. The `Closes` lines close the item, its Feature and its
   Initiative when a person merges the pull request.
 - It never edits another item's body, links or labels, bar adding `agtk:needs-info` where this

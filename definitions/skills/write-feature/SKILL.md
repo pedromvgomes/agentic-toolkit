@@ -25,8 +25,9 @@ dispatched; it closes when its last item closes.
 Read `references/feature-template.md` before writing. It is the body's shape; this file is the
 rules.
 
-`agtk` writes nothing to GitHub: every issue, label and link here is created through `gh`, and
-every `gh` call is written out below. When no authenticated `gh` is reachable, stop and say so.
+`agtk` writes only the repository's `agtk:*` labels (ADR 0034): every issue, link and label on an
+issue here is written through `gh`, and every `gh` call is written out below. When no authenticated
+`gh` is reachable, stop and say so.
 
 ## 1 — What this run needs
 
@@ -107,16 +108,16 @@ is private.
 
 ## 4 — Create or edit the Feature
 
-The labels have to exist on the repository. `/plan-initiative` creates them; when one is missing,
-create the canonical set, which creates a label or updates it and never deletes one:
+The labels have to exist on the repository before an issue can carry them. Sync them first, as a
+Bash call of its own, exactly as written, with nothing piped into or after it:
 
 ```bash
-agtk backlog labels --json \
-  | jq -r '.[] | [.name, .color, .description] | @tsv' \
-  | while IFS=$'\t' read -r name color description; do
-      gh label create "$name" --repo "$repo" --color "$color" --description "$description" --force
-    done
+agtk backlog labels sync --repo "$repo"
 ```
+
+It creates every canonical label that is missing and corrects one that differs; it deletes no
+label and edits no issue, and when the labels already match it costs one read. On a non-zero exit,
+report what it printed and go on.
 
 Write the body from the template to a file and pass it with `--body-file`; a body passed inline
 with `--body` is rewritten by the shell before `gh` sees it.
