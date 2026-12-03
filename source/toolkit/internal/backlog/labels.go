@@ -4,8 +4,10 @@
 // A backlog item's body chooses what an unattended session changes and which
 // command it runs, so Verify answers trusted only when GitHub's own record
 // shows that every hand that shaped the body has write access, a trusted
-// actor queued it, and nobody changed it after that (ADR 0028). Everything
-// here reads: nothing posts, labels or edits.
+// actor queued it, and nobody changed it after that (ADR 0028). The package
+// reads issues and never posts, labels or edits one. The one thing it writes
+// is the repository's canonical labels, which Sync creates and updates through
+// a LabelStore (ADR 0034).
 package backlog
 
 // The canonical label names.
@@ -28,22 +30,22 @@ const (
 // Label is one label of the canonical set.
 type Label struct {
 	Name string `json:"name"`
-	// Color is the label's colour as six hex digits with no leading '#',
-	// which is the form `gh label create --color` takes.
+	// Color is the label's colour as six lower-case hex digits with no
+	// leading '#', the form GitHub reports and accepts.
 	Color       string `json:"color"`
 	Description string `json:"description"`
 }
 
 // labels is the canonical set, in the order it is printed.
 var labels = []Label{
-	{Name: LabelStub, Color: "cfd3d7", Description: "Holds a goal and nothing to implement yet; never queued while it is a stub"},
+	{Name: LabelStub, Color: "57606a", Description: "Holds a goal and nothing to implement yet; never queued while it is a stub"},
 	{Name: LabelBlocked, Color: "fbca04", Description: "Waiting on a predecessor that is not done"},
 	{Name: LabelQueued, Color: "0e8a16", Description: "Ready for the factory to dispatch"},
 	{Name: LabelInProgress, Color: "1d76db", Description: "A session is working on it"},
 	{Name: LabelInReview, Color: "5319e7", Description: "Its pull request is open and awaiting review"},
 	{Name: LabelFailed, Color: "b60205", Description: "Its run ended without a pull request"},
 	{Name: LabelNeedsHuman, Color: "d93f0b", Description: "Stopped until a person looks at it"},
-	{Name: LabelNeedsInfo, Color: "f9d0c4", Description: "Its body leaves something open; it is detailed again before it is queued"},
+	{Name: LabelNeedsInfo, Color: "f9a03f", Description: "Its body leaves something open; it is detailed again before it is queued"},
 	{Name: LabelInitiative, Color: "0052cc", Description: "A request planned into Features; never dispatched"},
 	{Name: LabelFeature, Color: "006b75", Description: "One behaviour of the product, detailed for people; never dispatched"},
 	{Name: LabelBacklogItem, Color: "bfdadc", Description: "One pull request's worth of a Feature's work"},
