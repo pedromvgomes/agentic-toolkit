@@ -56,9 +56,11 @@ type Client struct {
 	tokenExpiry  time.Time
 
 	// static is a token the caller supplied, spent as it is in place of an
-	// installation token. Set only on the Client a ReadClient holds, which is
-	// never handed out: nothing outside this package can reach a Client that
-	// writes with a token that is not the App's.
+	// installation token. Set only on the Client inside a ReadClient and on
+	// the one inside a LabelClient. Neither is handed out, so nothing outside
+	// this package can reach a Client that spends a token that is not the
+	// App's. LabelClient is the only token-backed writer, and it writes labels
+	// only.
 	static string
 
 	// appLogin is this App's own bot login, resolved once and cached. Read
