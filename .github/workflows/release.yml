@@ -1,17 +1,22 @@
 # release — releases one version, or finishes a partial release.
 #
-# A release is the merge of its notes (ADR-0030): `auto-release.yml` calls this
-# workflow for the pending version, and nothing else releases one. There is no
-# tag trigger. A tag pushed with GITHUB_TOKEN starts no workflow, so a tag this
-# workflow pushes could not start the build, and a tag pushed by hand releases
-# nothing.
+# A release is the merge of its notes (ADR-0030): `auto-release.yml` dispatches
+# this workflow for the pending version, and a person dispatches it to finish a
+# tag by hand. There is no tag trigger. A tag pushed with GITHUB_TOKEN starts no
+# workflow, so a tag this workflow pushes could not start the build, and a tag
+# pushed by hand releases nothing.
+#
+# It is dispatched, never called with `uses:`. The `release` environment's
+# secret `MINISIGN_KEY` resolves empty inside a called workflow and resolves
+# inside a workflow that is run on its own (ADR-0035), so a call would fail
+# `signing-key` on every run.
 #
 # Two modes. `release` validates the commit `sha`, tests it, pushes the tag on
 # it and publishes the release with goreleaser. `finish` takes a tag that
 # already exists and publishes its release, which completes a release whose
-# publication failed; `auto-release.yml` calls it for every tag left without a
-# GitHub Release, and a `workflow_dispatch` naming the tag does the same by
-# hand. `dry_run` runs `verify` and `signing-key`, which write nothing.
+# publication failed; `auto-release.yml` dispatches it for every tag left
+# without a GitHub Release. `dry_run` runs `verify` and `signing-key`, which
+# write nothing.
 #
 # Four jobs, and the seams between them are the safety property. `verify`
 # holds a read-only token, checks out without persisting it, holds no secret
@@ -29,32 +34,22 @@
 name: release
 
 on:
-  workflow_call:
+  workflow_dispatch:
     inputs:
       version:
-        description: The version to release, vX.Y.Z.
+        description: The version to release or finish, vX.Y.Z.
         type: string
         required: true
+      mode:
+        description: "`release` tags sha and publishes it; `finish` publishes the existing tag."
+        type: choice
+        options: [release, finish]
+        required: true
       sha:
-        description: The commit to tag, on main. Required in mode `release`.
+        description: The commit to tag, 40 hex characters, on main. Required in mode `release`.
         type: string
         required: false
         default: ""
-      mode:
-        description: "`release` tags sha and publishes it; `finish` publishes the existing tag."
-        type: string
-        required: true
-      dry_run:
-        description: Run verify and signing-key alone, writing nothing.
-        type: boolean
-        required: false
-        default: false
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing tag whose release to finish, vX.Y.Z.
-        type: string
-        required: true
       dry_run:
         description: Run verify and signing-key alone, writing nothing.
         type: boolean
@@ -65,11 +60,10 @@ permissions:
   contents: read
 
 # One run per version, and never cancel one in flight: a cancelled run can leave
-# a version tagged but unpublished. Keyed by the version, so a dispatched finish
-# and a sweep never publish one tag at once. In a called workflow `github.*`
-# names the caller, so the group is built from the inputs.
+# a version tagged but unpublished. Keyed by the version, so a finish dispatched
+# by hand and a sweep never publish one tag at once.
 concurrency:
-  group: release-${{ inputs.tag || inputs.version }}
+  group: release-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -86,20 +80,20 @@ jobs:
     steps:
       # The inputs are untrusted text, so they reach the script through the
       # environment and are matched before anything uses them as a ref or a
-      # path. `mode` is required of a caller and absent from a dispatch, which
-      # is how the two are told apart: in a called workflow `github.event_name`
-      # is the caller's event.
+      # path. The environment admits `main` alone, and so does this check, so
+      # the refusal names the cause before any job is refused its deployment.
       - name: The inputs name a release
         id: resolve
         env:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_SHA: ${{ inputs.sha }}
-          INPUT_TAG: ${{ inputs.tag }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          mode="${INPUT_MODE:-finish}"
-          version="${INPUT_VERSION:-$INPUT_TAG}"
+          [[ "$REF" == "refs/heads/main" ]] || { echo "::error::${REF} is not refs/heads/main; only main is released"; exit 1; }
+          mode="$INPUT_MODE"
+          version="$INPUT_VERSION"
           re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
           [[ "$version" =~ $re ]] || { echo "::error::${version} is not a version"; exit 1; }
           case "$mode" in

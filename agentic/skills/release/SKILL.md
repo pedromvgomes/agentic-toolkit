@@ -76,23 +76,34 @@ gh run list --workflow auto-release --limit 3
 gh run watch <run-id>
 ```
 
-`auto-release.yml` plans the pending version and calls `release.yml`, whose jobs are `verify`
-(read-only; the notes exist, the tag does not, the commit is on `main`, `make check` passes),
-`signing-key` (the `release` environment, read-only; `MINISIGN_KEY` signs a probe that
+`auto-release.yml` plans the pending version and dispatches `release.yml` on `main`, then waits for
+that run, so a release is two runs: `auto-release` and the dispatched `release`, whose URL the
+`auto-release` step summary names. `release.yml` is dispatched and never called, because the
+`release` environment's secret does not resolve in a called workflow (ADR 0035). Its jobs are
+`verify` (read-only; the notes exist, the tag does not, the commit is on `main`, `make check`
+passes), `signing-key` (the `release` environment, read-only; `MINISIGN_KEY` signs a probe that
 `source/toolkit/internal/selfupdate/minisign.pub` verifies), `tag` (write; one annotated tag, no
 project code) and `release` (write, with the `release` environment; goreleaser at the tag, which
 signs `checksums.txt`).
 
-A failure rolls nothing back. A later push to `main` sweeps again and finishes what is pending or
-untagged. To finish a tag that exists without a GitHub Release at once:
+A failure rolls nothing back. A red `auto-release` run beside a green `release` run means the
+waiting job failed after the dispatch was accepted: read the dispatched run and do not release
+again. When the `release` run failed after `tag` pushed the tag, re-running the failed jobs of
+`auto-release` fails at "already tagged", so re-run the failed jobs of the dispatched `release` run,
+or re-run all jobs of `auto-release`, whose plan then finishes the tag. A later push to `main` sweeps
+again and finishes what is pending or untagged. To finish a tag that exists without a GitHub Release
+at once:
 
 ```bash
-gh workflow run release.yml -f tag=vX.Y.Z
+gh workflow run release.yml --ref main -f mode=finish -f version=vX.Y.Z
 ```
 
+To release by hand when the dispatcher itself failed, dispatch `mode=release` with the version and
+the full sha of the commit that carries its notes.
+
 To check the plan without releasing, dispatch `auto-release` on `main` with `dry_run` set. The dry
-run runs `verify` and `signing-key` and nothing that tags or publishes, so it also proves the signing
-key matches the committed public key.
+run dispatches a dry-run `release`, which runs `verify` and `signing-key` and nothing that tags or
+publishes, so it also proves the signing key matches the committed public key.
 
 ## 6 — Verify
 

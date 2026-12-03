@@ -15,7 +15,22 @@ type releaseJob struct {
 }
 
 type releaseWorkflow struct {
+	On   map[string]any        `yaml:"on"`
 	Jobs map[string]releaseJob `yaml:"jobs"`
+}
+
+type dispatcherJob struct {
+	Uses        string            `yaml:"uses"`
+	Environment any               `yaml:"environment"`
+	Secrets     any               `yaml:"secrets"`
+	Permissions map[string]string `yaml:"permissions"`
+	Steps       []struct {
+		Uses string `yaml:"uses"`
+	} `yaml:"steps"`
+}
+
+type autoReleaseWorkflow struct {
+	Jobs map[string]dispatcherJob `yaml:"jobs"`
 }
 
 type goreleaserConfig struct {
@@ -146,6 +161,77 @@ func TestReleaseWorkflow_SigningKeyRunsOnADryRun(t *testing.T) {
 	}
 	if strings.Contains(job.If, "dry_run") {
 		t.Errorf("signing-key is conditioned on dry_run: %q", job.If)
+	}
+}
+
+func loadAutoReleaseWorkflow(t *testing.T) (autoReleaseWorkflow, string) {
+	t.Helper()
+	raw := readFile(t, filepath.Join(repoRoot(t), ".github", "workflows", "auto-release.yml"))
+	var wf autoReleaseWorkflow
+	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
+		t.Fatalf("unmarshal auto-release.yml: %v", err)
+	}
+	return wf, raw
+}
+
+// A called workflow cannot read the release environment's secret, so release.yml
+// is run on its own and has no workflow_call trigger.
+func TestReleaseWorkflow_IsDispatchedAndNeverCalled(t *testing.T) {
+	wf, _ := loadReleaseWorkflow(t)
+	if _, ok := wf.On["workflow_call"]; ok {
+		t.Error("release.yml declares workflow_call: a called workflow cannot read the release environment's secret")
+	}
+	dispatch, ok := wf.On["workflow_dispatch"].(map[string]any)
+	if !ok {
+		t.Fatalf("release.yml has no workflow_dispatch trigger: %v", wf.On)
+	}
+	inputs, _ := dispatch["inputs"].(map[string]any)
+	for _, name := range []string{"version", "mode", "sha", "dry_run"} {
+		if _, ok := inputs[name]; !ok {
+			t.Errorf("release.yml workflow_dispatch has no input %q", name)
+		}
+	}
+	if _, ok := inputs["tag"]; ok {
+		t.Error("release.yml workflow_dispatch still takes a tag input")
+	}
+}
+
+func TestAutoReleaseWorkflow_DispatchesReleaseWithoutCallingIt(t *testing.T) {
+	wf, raw := loadAutoReleaseWorkflow(t)
+	for name, job := range wf.Jobs {
+		if job.Uses != "" {
+			t.Errorf("auto-release job %s calls %q with uses:", name, job.Uses)
+		}
+	}
+	for _, name := range []string{"release", "finish"} {
+		if !strings.Contains(jobSource(t, raw, name), "gh workflow run release.yml --ref main") {
+			t.Errorf("auto-release job %s does not dispatch release.yml on main", name)
+		}
+	}
+}
+
+func TestAutoReleaseWorkflow_DispatcherJobsHoldNoKeyAndNoWrite(t *testing.T) {
+	wf, raw := loadAutoReleaseWorkflow(t)
+	for _, name := range []string{"release", "finish"} {
+		job, ok := wf.Jobs[name]
+		if !ok {
+			t.Fatalf("auto-release.yml has no %s job", name)
+		}
+		if environmentName(job.Environment) != "" {
+			t.Errorf("job %s holds an environment", name)
+		}
+		if job.Secrets != nil || strings.Contains(jobSource(t, raw, name), "secrets.") {
+			t.Errorf("job %s references a secret", name)
+		}
+		if got := job.Permissions["actions"]; got != "write" {
+			t.Errorf("job %s actions permission = %q, want write", name, got)
+		}
+		if got := job.Permissions["contents"]; got != "read" {
+			t.Errorf("job %s contents permission = %q, want read", name, got)
+		}
+		if len(job.Steps) != 1 || job.Steps[0].Uses != "" {
+			t.Errorf("job %s is not a single run: step: %+v", name, job.Steps)
+		}
 	}
 }
 
