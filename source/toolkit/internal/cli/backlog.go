@@ -85,8 +85,8 @@ func parseBacklogItem(s string) (string, int, error) {
 // on a machine that holds one: the review App may hold no issue permissions on
 // the repository, and nothing a backlog command decides depends on acting as
 // it (ADR 0028, ADR 0034). Where the token came from is returned for errors to
-// name. what is the work the token is for and can what it must be able to do,
-// both as the missing-token error words them.
+// name. `what` is the work the token is for and `can` is what it must be able
+// to do, both as the missing-token error words them.
 func backlogToken(seam clientSeam, repo, what, can string) (token, source string, err error) {
 	token, source, lookupErr := seam.token()
 	if token == "" {
