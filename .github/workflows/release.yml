@@ -11,15 +11,21 @@
 # already exists and publishes its release, which completes a release whose
 # publication failed; `auto-release.yml` calls it for every tag left without a
 # GitHub Release, and a `workflow_dispatch` naming the tag does the same by
-# hand. `dry_run` runs `verify` alone.
+# hand. `dry_run` runs `verify` and `signing-key`, which write nothing.
 #
-# Three jobs, and the seams between them are the safety property. `verify`
-# holds a read-only token, checks out without persisting it, and is the only
-# job that runs the repository's tests. `tag` holds `contents: write` and runs
-# no project code: it pushes one annotated tag. `release` holds
-# `contents: write` and builds the archives, so it runs only at the tag `verify`
-# validated and tested. Everything that can fail without leaving a version
-# half-released fails in `verify`, before any job can write.
+# Four jobs, and the seams between them are the safety property. `verify`
+# holds a read-only token, checks out without persisting it, holds no secret
+# and is the only job that runs the repository's tests. `signing-key` holds the
+# `release` environment and a read-only token, and proves that the secret
+# `MINISIGN_KEY` is the key whose public half is committed at
+# source/toolkit/internal/selfupdate/minisign.pub; it runs no project code. `tag`
+# holds `contents: write`, no secret, and runs no project code: it pushes one
+# annotated tag. `release` holds `contents: write` and the `release`
+# environment, and builds the archives with goreleaser, which signs
+# `checksums.txt` while it creates the release (ADR-0034). It runs only at the
+# tag `verify` validated and tested, and its build is the one place project code
+# runs beside the key. Everything that can fail without leaving a version
+# half-released fails in `verify` or `signing-key`, before any job can write.
 name: release
 
 on:
@@ -39,7 +45,7 @@ on:
         type: string
         required: true
       dry_run:
-        description: Run verify alone, writing nothing.
+        description: Run verify and signing-key alone, writing nothing.
         type: boolean
         required: false
         default: false
@@ -50,7 +56,7 @@ on:
         type: string
         required: true
       dry_run:
-        description: Run verify alone, writing nothing.
+        description: Run verify and signing-key alone, writing nothing.
         type: boolean
         required: false
         default: false
@@ -165,9 +171,62 @@ jobs:
           .github/scripts/release/test/pending_test.sh
           make check
 
+  # The key is proved before a tag exists. The public key is read at
+  # `github.sha`, the head the run started on, and never at the release's own
+  # commit, so one public key anchors every run, a finish of an older tag
+  # included. It runs on every path, `dry_run` too.
+  signing-key:
+    name: signing-key
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      MINISIGN_VERSION: "0.12"
+      MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: source/toolkit/internal/selfupdate/minisign.pub
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Install minisign
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/minisign.tar.gz" \
+            "https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz"
+          echo "${MINISIGN_SHA256}  ${RUNNER_TEMP}/minisign.tar.gz" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "${RUNNER_TEMP}/minisign.tar.gz" -C "${RUNNER_TEMP}/bin" --strip-components=2 minisign-linux/x86_64/minisign
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
+      - name: Write the signing key
+        env:
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$MINISIGN_KEY" ]] || { echo "::error::the MINISIGN_KEY secret of the release environment is empty"; exit 1; }
+          umask 077
+          printf '%s\n' "$MINISIGN_KEY" > "${RUNNER_TEMP}/minisign.key"
+
+      - name: The key matches the committed public key
+        run: |
+          set -euo pipefail
+          printf 'probe\n' > "${RUNNER_TEMP}/probe.txt"
+          minisign -S -s "${RUNNER_TEMP}/minisign.key" -m "${RUNNER_TEMP}/probe.txt" -x "${RUNNER_TEMP}/probe.txt.minisig"
+          minisign -V -p source/toolkit/internal/selfupdate/minisign.pub -m "${RUNNER_TEMP}/probe.txt" -x "${RUNNER_TEMP}/probe.txt.minisig" \
+            || { echo "::error::MINISIGN_KEY does not match source/toolkit/internal/selfupdate/minisign.pub"; exit 1; }
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/minisign.key"
+
   tag:
     name: tag
-    needs: verify
+    needs: [verify, signing-key]
     if: needs.verify.outputs.mode == 'release' && !inputs.dry_run
     runs-on: ubuntu-latest
     permissions:
@@ -198,13 +257,23 @@ jobs:
 
   release:
     name: release
-    needs: [verify, tag]
+    needs: [verify, signing-key, tag]
     # `tag` is skipped in mode `finish`, where the tag already exists.
+    # `!cancelled()` drops the implicit success check on every need, so
+    # `signing-key` is required explicitly: a release without a proved key
+    # would fail inside goreleaser after the tag exists.
     if: >-
       !cancelled() && !inputs.dry_run
       && needs.verify.result == 'success'
+      && needs.signing-key.result == 'success'
       && (needs.tag.result == 'success' || needs.verify.outputs.mode == 'finish')
     runs-on: ubuntu-latest
+    environment: release
+    env:
+      MINISIGN_VERSION: "0.12"
+      MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
+      GORELEASER_VERSION: v2.20.3
+      GORELEASER_SHA256: a36d5d7d07a5e538e052cef2a9f93f1cd4af493cf5a3712b9177c1ebe360f0e7
     permissions:
       contents: write
     steps:
@@ -236,10 +305,40 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
         run: echo "RELEASE_NOTES=docs/releases/${VERSION}.md" >> "$GITHUB_ENV"
 
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          version: latest
-          args: release --clean --release-notes=${{ env.RELEASE_NOTES }}
+      # Both tools are pinned by digest, because goreleaser runs while the key
+      # is on disk. The pins are bumped by hand.
+      - name: Install minisign and goreleaser
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/minisign.tar.gz" \
+            "https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz"
+          echo "${MINISIGN_SHA256}  ${RUNNER_TEMP}/minisign.tar.gz" | sha256sum --check --strict
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/goreleaser.tar.gz" \
+            "https://github.com/goreleaser/goreleaser/releases/download/${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz"
+          echo "${GORELEASER_SHA256}  ${RUNNER_TEMP}/goreleaser.tar.gz" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "${RUNNER_TEMP}/minisign.tar.gz" -C "${RUNNER_TEMP}/bin" --strip-components=2 minisign-linux/x86_64/minisign
+          tar -xzf "${RUNNER_TEMP}/goreleaser.tar.gz" -C "${RUNNER_TEMP}/bin" goreleaser
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
+      # The key lives under RUNNER_TEMP, outside the work tree, so goreleaser's
+      # dirty-tree check never sees it.
+      - name: Write the signing key
+        env:
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$MINISIGN_KEY" ]] || { echo "::error::the MINISIGN_KEY secret of the release environment is empty"; exit 1; }
+          umask 077
+          printf '%s\n' "$MINISIGN_KEY" > "${RUNNER_TEMP}/minisign.key"
+          echo "MINISIGN_KEY_FILE=${RUNNER_TEMP}/minisign.key" >> "$GITHUB_ENV"
+
+      - name: Build and publish the release
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+        run: goreleaser release --clean "--release-notes=${RELEASE_NOTES}"
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/minisign.key"
