@@ -10,17 +10,24 @@ ADR 0019). Make that impossible by type — no write method, no exported handle 
 client — so a token reaching a post is a compile error rather than a runtime check someone has
 to remember to add.
 
+The one token-backed client that writes is `LabelClient`, and it writes labels only (ADR 0034):
+`CreateLabel` and `UpdateLabel`, and nothing else. A label carries no author the `ByViewer` reads
+consult. `*Client` itself has no label-write method, so a label is written through `LabelClient`
+or not at all.
+
 ## Applies to
 
-`internal/githubapp.ReadClient`, and any future client built from `GH_TOKEN`/`GITHUB_TOKEN` or
-another ambient credential. `internal/cli`'s `pullRequestReader` interface, which such a client
-must keep satisfying without also satisfying anything that posts.
+`internal/githubapp.ReadClient`, `internal/githubapp.LabelClient`, and any future client built
+from `GH_TOKEN`/`GITHUB_TOKEN` or another ambient credential. `internal/cli`'s
+`pullRequestReader` interface, which such a client must keep satisfying without also satisfying
+anything that posts.
 
 ## Example
 
-Good: `ReadClient` wraps an unexported `*Client` and exposes only `ReadPullRequest`,
-`ReadReviewThreads`, `ReadSubmittedReviews`.
+Good: `ReadClient` wraps an unexported `*Client` and exposes only `Read*` methods.
+`LabelClient` wraps an unexported `*Client` and exposes only `CreateLabel` and `UpdateLabel`.
 
-Bad: exporting the wrapped client, or adding `CreateReview`/`CreateFileComment` to `ReadClient`
-— `TestATokenClientReadsAndNothingElse` in
-`source/toolkit/internal/cli/tests/credential_surface_test.go` fails if either happens.
+Bad: exporting the wrapped client, adding `CreateReview`/`CreateFileComment` to `ReadClient`, or
+giving `LabelClient` a third method — `TestATokenClientReadsAndNothingElse` and
+`TestALabelClientWritesLabelsAndNothingElse` in
+`source/toolkit/internal/cli/tests/credential_surface_test.go` fail if any of these happens.

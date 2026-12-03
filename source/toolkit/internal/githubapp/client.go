@@ -92,18 +92,19 @@ func NewClient(cred *Credential, slug string, opts ...Option) *Client {
 	return c
 }
 
-// ReadClient reads one repository's pull requests, issues, and the checks and
-// statuses on its commits with a token the caller supplies: on a machine that
-// holds no App registration, and for issue and CI reads, which are made with a
-// token whether or not one is held.
+// ReadClient reads one repository's pull requests, issues, labels, and the
+// checks and statuses on its commits with a token the caller supplies: on a
+// machine that holds no App registration, and for issue, label and CI reads,
+// which are made with a token whether or not one is held.
 //
-// It has no method that writes, and the Client inside it is unexported, so it
-// cannot reach a call site that posts: reviewapprove.GitHub and a run's
-// CreateReview and CreateFileComment all fail to compile against it. That is a
-// property of the type rather than a check at the call, because a review
-// posted under any identity but the App's is invisible to the ByViewer reads
-// that decide which head was reviewed, which thread is a finding's, and what
-// approval may count.
+// It reads and does nothing else. It has no method that writes, and the Client
+// inside it is unexported, so it cannot reach a call site that posts:
+// reviewapprove.GitHub and a run's CreateReview and CreateFileComment all fail
+// to compile against it. That is a property of the type rather than a check at
+// the call, because a review posted under any identity but the App's is
+// invisible to the ByViewer reads that decide which head was reviewed, which
+// thread is a finding's, and what approval may count. Labels, the one thing a
+// token writes, are written only by LabelClient.
 type ReadClient struct {
 	c *Client
 }
