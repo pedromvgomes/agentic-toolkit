@@ -82,6 +82,6 @@ make install    # go install with the same ldflags
 
 ## Releases
 
-Released versions are git tags in semver form: `v0.1.0`, `v1.2.3`. A release is the merge of its notes: a pull request that adds `docs/releases/v<X.Y.Z>.md` merges to `main`, and `.github/workflows/auto-release.yml` then tags that commit and runs goreleaser, which publishes archives + `checksums.txt` to a GitHub Release whose body is the notes file. Nobody pushes a tag, and a tag pushed by hand releases nothing (ADR 0030). The `release` skill carries the procedure.
+Released versions are git tags in semver form: `v0.1.0`, `v1.2.3`. A release is the merge of its notes: a pull request that adds `docs/releases/v<X.Y.Z>.md` merges to `main`, and `.github/workflows/auto-release.yml` then dispatches `.github/workflows/release.yml`, which tags that commit and runs goreleaser, which publishes archives, `checksums.txt` and its minisign signature `checksums.txt.minisig` to a GitHub Release whose body is the notes file. Nobody pushes a tag, and a tag pushed by hand releases nothing (ADR 0030, ADR 0035). The `release` skill carries the procedure.
 
 Consumer repos pin to a tag, branch, or commit SHA — same convention GitHub Actions uses (e.g. `extends: github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@v0.1.0`).

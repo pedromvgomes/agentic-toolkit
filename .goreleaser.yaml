@@ -37,6 +37,23 @@ checksum:
   name_template: "checksums.txt"
   algorithm: sha256
 
+# The checksum file is signed with minisign while goreleaser creates the release,
+# so the signature is published with it. release.yml writes the secret key to
+# MINISIGN_KEY_FILE, outside the work tree, and the key is passwordless.
+signs:
+  - id: checksum
+    artifacts: checksum
+    cmd: minisign
+    args:
+      - "-S"
+      - "-s"
+      - "{{ .Env.MINISIGN_KEY_FILE }}"
+      - "-m"
+      - "${artifact}"
+      - "-x"
+      - "${signature}"
+    signature: "${artifact}.minisig"
+
 # Release notes: release.yml passes the merged docs/releases/v<Version>.md with
 # --release-notes. The changelog settings below apply only to a run given no
 # notes file.
