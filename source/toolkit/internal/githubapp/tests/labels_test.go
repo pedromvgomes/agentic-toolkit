@@ -148,7 +148,7 @@ func TestARepositoryWithNoLabelsReadsAsNone(t *testing.T) {
 // A list still going after the bound is refused rather than returned short:
 // the labels past it would read as missing.
 func TestALabelListThatDoesNotEndIsRefused(t *testing.T) {
-	base, _ := serveLabels(t, func(n int, _ *http.Request) (int, string) {
+	base, srv := serveLabels(t, func(n int, _ *http.Request) (int, string) {
 		return 200, labelsJSON(1+(n-1)*labelsPageLength, labelsPageLength)
 	})
 	labels, err := labelReader(t, base).ReadLabels(context.Background())
@@ -157,6 +157,31 @@ func TestALabelListThatDoesNotEndIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "did not end") {
 		t.Errorf("the refusal does not say why: %v", err)
+	}
+	if got := len(srv.recorded()); got != 40 {
+		t.Errorf("made %d requests before refusing, want 40", got)
+	}
+}
+
+// A list whose last page is the final page the read allows, and is short, is
+// complete.
+func TestAListEndingOnTheLastAllowedPageIsRead(t *testing.T) {
+	const lastPage = 40
+	base, srv := serveLabels(t, func(n int, _ *http.Request) (int, string) {
+		if n < lastPage {
+			return 200, labelsJSON(1+(n-1)*labelsPageLength, labelsPageLength)
+		}
+		return 200, labelsJSON(1+(n-1)*labelsPageLength, 2)
+	})
+	labels, err := labelReader(t, base).ReadLabels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (lastPage-1)*labelsPageLength + 2; len(labels) != want {
+		t.Errorf("read %d labels, want %d", len(labels), want)
+	}
+	if got := len(srv.recorded()); got != lastPage {
+		t.Errorf("made %d requests, want %d", got, lastPage)
 	}
 }
 

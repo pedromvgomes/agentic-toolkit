@@ -168,9 +168,9 @@ type pullRequestReader interface {
 // tokenVariables are where a token to read with is looked for, in order.
 var tokenVariables = []string{"GH_TOKEN", "GITHUB_TOKEN"}
 
-// ghTokenSource is what token() names as a token's source when gh supplied it,
+// ghLookupSource is what token() names as a token's source when gh supplied it,
 // so a message saying "the token in %s" still says where the token came from.
-const ghTokenSource = "gh auth token"
+const ghLookupSource = "gh auth token"
 
 // ghFallbackNotice is printed whenever a token comes from gh. gh answers with
 // whichever account is active, so a shell that failed to export the intended
@@ -183,7 +183,7 @@ const defaultGHTimeout = 5 * time.Second
 
 // token returns the token to read with and where it came from: the first of
 // tokenVariables that holds more than whitespace, and otherwise gh's login for
-// github.com, whose source is ghTokenSource.
+// github.com, whose source is ghLookupSource.
 //
 // Both are empty when no source answers. err is then why gh supplied nothing,
 // or nil when gh was not asked. A token from gh is announced on stderr, and
@@ -246,7 +246,7 @@ func (s clientSeam) token() (token, source string, err error) {
 		stderr = os.Stderr
 	}
 	fmt.Fprintln(stderr, ghFallbackNotice)
-	return token, ghTokenSource, nil
+	return token, ghLookupSource, nil
 }
 
 // ghAuthToken asks gh for its login's token on github.com, whatever GH_HOST or
@@ -432,7 +432,7 @@ type relayRoute struct {
 	// repo is the relay repository, and from is the variable that named it.
 	repo, from string
 	// token reaches the relay, and tokenFrom is where it came from: a
-	// variable's name, or ghTokenSource.
+	// variable's name, or ghLookupSource.
 	token, tokenFrom string
 	doer             relay.Doer
 }

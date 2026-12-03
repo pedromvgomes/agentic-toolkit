@@ -243,10 +243,32 @@ func TestAFailedCreateThenAFailedUpdateReportsBothErrors(t *testing.T) {
 	if len(res.Failed) != 1 || res.Failed[0].Name != backlog.LabelInReview {
 		t.Fatalf("Failed = %+v, want %s alone", res.Failed, backlog.LabelInReview)
 	}
+	if len(res.Updated) != 0 || len(res.Created) != 0 {
+		t.Errorf("result = %+v, want the label neither created nor updated", res)
+	}
 	for _, e := range []error{res.Failed[0].Err, err} {
 		if !errors.Is(e, backlog.ErrLabelExists) || !errors.Is(e, updateErr) {
 			t.Errorf("%v does not carry both the create's and the update's error", e)
 		}
+	}
+}
+
+func TestACreateRefusedForAnotherReasonIsFailedAndNotCountedAsUpdated(t *testing.T) {
+	createErr := errors.New("create refused")
+	store := matching(nil).without(backlog.LabelInReview)
+	store.createErr = map[string]error{backlog.LabelInReview: createErr}
+	res, err := backlog.Sync(context.Background(), store)
+	if !errors.Is(err, createErr) {
+		t.Fatalf("err = %v, want the create's error", err)
+	}
+	if len(res.Updated) != 0 || len(res.Created) != 0 {
+		t.Errorf("result = %+v, want the label neither created nor updated", res)
+	}
+	if len(res.Failed) != 1 || res.Failed[0].Name != backlog.LabelInReview {
+		t.Errorf("Failed = %+v, want %s alone", res.Failed, backlog.LabelInReview)
+	}
+	if store.writes() != 0 {
+		t.Errorf("%d writes, want none", store.writes())
 	}
 }
 

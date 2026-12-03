@@ -841,9 +841,9 @@ func TestAGhThatOutlivesItsTimeoutIsReportedAsNotAnswering(t *testing.T) {
 		stderr:    io.Discard,
 	}
 	started := time.Now()
-	token, _, err := seam.token()
-	if token != "" {
-		t.Errorf("a gh that never answered gave %q", token)
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("a gh that never answered gave %q from %q", token, source)
 	}
 	if err == nil || !strings.Contains(err.Error(), "`gh auth token` did not answer within 10ms") {
 		t.Errorf("err = %v, want one saying gh did not answer within 10ms", err)
@@ -1725,5 +1725,75 @@ func TestARunThatPostsNothingNeverRelays(t *testing.T) {
 		if len(net.calls) == 0 {
 			t.Errorf("%+v read nothing with the token", flags)
 		}
+	}
+}
+
+// stubGHOnPath puts a gh on PATH that runs script, and nothing else.
+func stubGHOnPath(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A gh that exits non-zero yields no token, and its stderr, when it wrote any,
+// rides on the error.
+func TestGhAuthTokenFailureReturnsNoTokenAndCarriesStderr(t *testing.T) {
+	tests := []struct {
+		name, script, wantInErr string
+	}{
+		{"with stderr", "echo 'not logged in' >&2; echo gho_leak; exit 1", "not logged in"},
+		{"without stderr", "echo gho_leak; exit 1", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			stubGHOnPath(t, tc.script)
+			token, err := ghAuthToken(context.Background())
+			if err == nil {
+				t.Fatal("a failing gh reported no error")
+			}
+			if token != "" {
+				t.Errorf("token = %q beside the error", token)
+			}
+			if tc.wantInErr != "" && !strings.Contains(err.Error(), tc.wantInErr) {
+				t.Errorf("err = %v, want it to carry %q", err, tc.wantInErr)
+			}
+			if tc.wantInErr == "" && strings.Contains(err.Error(), ": ") {
+				t.Errorf("err = %v, want the bare exit error with no stderr text", err)
+			}
+		})
+	}
+}
+
+// A gh that exits non-zero while the context is live is a failed gh, not a
+// timeout, and leaves neither token nor source.
+func TestAGhThatFailsQuicklyIsNotReportedAsTimingOut(t *testing.T) {
+	stubGHOnPath(t, "exit 1")
+	seam := clientSeam{getenv: environment(nil), ghToken: ghAuthToken, ghTimeout: time.Minute, stderr: io.Discard}
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("a failing gh gave %q from %q", token, source)
+	}
+	if err == nil || !strings.Contains(err.Error(), "failed") || strings.Contains(err.Error(), "did not answer") {
+		t.Errorf("err = %v, want a failure and not a timeout", err)
+	}
+}
+
+// A gh that exits cleanly with nothing on stdout leaves neither token nor
+// source.
+func TestAGhThatPrintsNoTokenLeavesNoSource(t *testing.T) {
+	seam := clientSeam{
+		getenv:  environment(nil),
+		ghToken: func(context.Context) (string, error) { return " \n", nil },
+		stderr:  io.Discard,
+	}
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("an empty gh answer gave %q from %q", token, source)
+	}
+	if err == nil || !strings.Contains(err.Error(), "printed no token") {
+		t.Errorf("err = %v, want one saying gh printed no token", err)
 	}
 }
