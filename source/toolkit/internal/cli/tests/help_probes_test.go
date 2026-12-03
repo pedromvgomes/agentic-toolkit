@@ -1,0 +1,98 @@
+package tests
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// The probes below run `--help` the way the skills and hooks that probe for a
+// capability run it. A caller treats the answer as the capability's presence,
+// so each probe pins the exact thing the caller reads.
+
+func TestCloudInitHelpNamesRender(t *testing.T) {
+	res := runBinary(t, "cloud", "init", "--help")
+	if !strings.Contains(res.Stdout+res.Stderr, "--render") {
+		t.Errorf("cloud init --help does not name --render:\n%s%s", res.Stdout, res.Stderr)
+	}
+}
+
+func TestGuardFootersHelpExitsZero(t *testing.T) {
+	if res := runBinary(t, "guard", "footers", "--help"); res.Code != 0 {
+		t.Errorf("exited %d: %s", res.Code, res.Stderr)
+	}
+}
+
+func TestBacklogVerifyHelpCarriesTheUsageLine(t *testing.T) {
+	res := runBinary(t, "backlog", "verify", "--help")
+	if !strings.Contains(res.Stdout, "agtk backlog verify owner/repo#N") {
+		t.Errorf("backlog verify --help does not carry the usage line on stdout:\n%s", res.Stdout)
+	}
+}
+
+func TestMemoryHitsFoldHelpNamesCheck(t *testing.T) {
+	res := runBinary(t, "memory", "hits", "fold", "--help")
+	if !strings.Contains(res.Stdout+res.Stderr, "--check") {
+		t.Errorf("memory hits fold --help does not name --check:\n%s%s", res.Stdout, res.Stderr)
+	}
+}
+
+// helpInvocation finds `agtk <words> --help` in prose, scripts and hooks.
+var helpInvocation = regexp.MustCompile(`agtk((?: [a-z][a-z-]*)+) --help`)
+
+// A skill or hook that probes `agtk … --help` for a capability depends on that
+// probe's answer, so each one found under definitions/ and agentic/ is listed
+// in testdata/help-probes.txt, where this file's probe tests above cover it.
+func TestEveryHelpProbeInTheDefinitionsIsListed(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "help-probes.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			listed[line] = true
+		}
+	}
+
+	repo := repoRoot(t)
+	found := map[string][]string{}
+	for _, dir := range []string{"definitions", "agentic"} {
+		err := filepath.WalkDir(filepath.Join(repo, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, m := range helpInvocation.FindAllStringSubmatch(string(body), -1) {
+				probe := strings.TrimSpace(m[1])
+				rel, _ := filepath.Rel(repo, path)
+				found[probe] = append(found[probe], filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+	if len(found) == 0 {
+		t.Fatal("no `agtk … --help` probe found under definitions/ or agentic/, so the scan looks at nothing")
+	}
+	probes := make([]string, 0, len(found))
+	for probe := range found {
+		probes = append(probes, probe)
+	}
+	sort.Strings(probes)
+	for _, probe := range probes {
+		if !listed[probe] {
+			t.Errorf("%v run `agtk %s --help`, which testdata/help-probes.txt does not list", found[probe], probe)
+		}
+	}
+}

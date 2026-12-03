@@ -1,0 +1,6 @@
+# The `agtk <command>` whose `--help` a skill or hook probes. Each is pinned in
+# help_probes_test.go.
+cloud init
+guard footers
+backlog verify
+memory hits fold

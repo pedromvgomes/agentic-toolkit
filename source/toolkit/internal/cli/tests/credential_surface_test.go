@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -592,5 +593,67 @@ func TestATokenClientReadsAndNothingElse(t *testing.T) {
 		if name := read.Method(i).Name; !strings.HasPrefix(name, "Read") {
 			t.Errorf("%s has %s, and everything a token client does is a read", read, name)
 		}
+	}
+}
+
+// libraryImportPrefix is the path prefix of the libraries that read a token or
+// a signing key from the environment on a caller's behalf.
+const libraryImportPrefix = "go.vipengele.org/"
+
+// A library that reads the environment hands its package a secret the
+// credential guards above never see, unless the package is on the list they
+// walk. So a package that imports one has to be on environmentSurface: adding
+// the import without adding the package fails here.
+//
+// While no package imports the prefix the walk finds nothing and the test
+// passes by design: it constrains an import graph that has no such edge, and
+// fails the moment one appears outside the list.
+func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
+	repo := repoRoot(t)
+
+	onSurface := map[string]bool{}
+	for _, dir := range environmentSurface {
+		onSurface[dir] = true
+	}
+	if !onSurface["source/toolkit/internal/cli"] {
+		t.Error("source/toolkit/internal/cli, the command layer, is not on environmentSurface")
+	}
+
+	fset := token.NewFileSet()
+	var offenders []string
+	err := filepath.WalkDir(filepath.Join(repo, "source/toolkit"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" || d.Name() == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if parseErr != nil {
+			return parseErr
+		}
+		for _, imp := range f.Imports {
+			importPath, unquoteErr := strconv.Unquote(imp.Path.Value)
+			if unquoteErr != nil || !strings.HasPrefix(importPath, libraryImportPrefix) {
+				continue
+			}
+			rel := filepath.ToSlash(mustRel(t, repo, path))
+			if pkg := filepath.ToSlash(filepath.Dir(rel)); !onSurface[pkg] {
+				offenders = append(offenders, rel+" imports "+importPath+" outside environmentSurface")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	if len(offenders) > 0 {
+		t.Errorf("a package that imports %s reads the environment and is not on environmentSurface: %v", libraryImportPrefix, offenders)
 	}
 }
