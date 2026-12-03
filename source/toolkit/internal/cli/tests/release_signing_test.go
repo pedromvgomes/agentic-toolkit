@@ -75,7 +75,8 @@ func environmentName(env any) string {
 	return ""
 }
 
-// jobSource returns the text of one top-level job, from its key to the next.
+// jobSource returns the text of one top-level job, from its key to the next
+// line indented by two spaces, a comment introducing the next job included.
 func jobSource(t *testing.T, raw, name string) string {
 	t.Helper()
 	start := strings.Index(raw, "\n  "+name+":\n")
@@ -86,7 +87,7 @@ func jobSource(t *testing.T, raw, name string) string {
 	lines := strings.Split(body, "\n")
 	var out []string
 	for i, l := range lines {
-		if i > 0 && len(l) > 2 && l[0] == ' ' && l[1] == ' ' && l[2] != ' ' && l[2] != '#' {
+		if i > 0 && len(l) > 2 && l[0] == ' ' && l[1] == ' ' && l[2] != ' ' {
 			break
 		}
 		out = append(out, l)
