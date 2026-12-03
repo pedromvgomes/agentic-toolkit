@@ -3,7 +3,7 @@
 #
 # A release is the merge of its notes (ADR-0030). Every push to main runs this
 # workflow, and a `workflow_dispatch` on main runs it by hand, with `dry_run` to
-# run the release's `verify` alone. Every run sweeps: it releases the version
+# run the release's `verify` and `signing-key` jobs alone. Every run sweeps: it releases the version
 # whose docs/releases/vX.Y.Z.md exists at the pushed commit and whose tag does
 # not, and it finishes every tag that has notes and no GitHub Release. A
 # failure rolls nothing back: the next push sweeps again from its own commit,
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Run the release's verify alone, writing nothing.
+        description: Run the release's verify and signing-key jobs alone, writing nothing.
         type: boolean
         required: false
         default: false
@@ -93,7 +93,7 @@ jobs:
           set -euo pipefail
           {
             echo "## Release plan"
-            if [[ "$DRY_RUN" == true ]]; then echo; echo "Dry run: the release runs verify alone."; fi
+            if [[ "$DRY_RUN" == true ]]; then echo; echo "Dry run: the release runs verify and signing-key alone."; fi
             echo
             if [[ -n "$RELEASE" ]]; then echo "- release: \`${RELEASE}\`"; else echo "- no version is pending"; fi
             if [[ "$FINISH" != "[]" ]]; then echo "- unannounced: $(jq -r 'map("`\(.version)`") | join(", ")' <<<"$FINISH")"; else echo "- no tag is unannounced"; fi
