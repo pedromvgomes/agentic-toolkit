@@ -96,14 +96,14 @@ func Sync(ctx context.Context, store LabelStore) (SyncResult, error) {
 func createLabel(ctx context.Context, store LabelStore, want Label) (updated bool, err error) {
 	createErr := store.CreateLabel(ctx, want)
 	if createErr == nil {
-		return false, nil
+		return updated, nil
 	}
 	createErr = fmt.Errorf("creating it: %w", createErr)
 	if !errors.Is(createErr, ErrLabelExists) {
-		return false, createErr
+		return updated, createErr
 	}
 	if err := store.UpdateLabel(ctx, want.Name, want); err != nil {
-		return false, errors.Join(createErr, fmt.Errorf("updating it after the create found it existing: %w", err))
+		return updated, errors.Join(createErr, fmt.Errorf("updating it after the create found it existing: %w", err))
 	}
 	return true, nil
 }
