@@ -77,8 +77,11 @@ gh run watch <run-id>
 ```
 
 `auto-release.yml` plans the pending version and calls `release.yml`, whose jobs are `verify`
-(read-only; the notes exist, the tag does not, the commit is on `main`, `make check` passes), `tag`
-(write; one annotated tag, no project code) and `release` (write; goreleaser at the tag).
+(read-only; the notes exist, the tag does not, the commit is on `main`, `make check` passes),
+`signing-key` (the `release` environment, read-only; `MINISIGN_KEY` signs a probe that
+`source/toolkit/internal/selfupdate/minisign.pub` verifies), `tag` (write; one annotated tag, no
+project code) and `release` (write, with the `release` environment; goreleaser at the tag, which
+signs `checksums.txt`).
 
 A failure rolls nothing back. A later push to `main` sweeps again and finishes what is pending or
 untagged. To finish a tag that exists without a GitHub Release at once:
@@ -87,16 +90,21 @@ untagged. To finish a tag that exists without a GitHub Release at once:
 gh workflow run release.yml -f tag=vX.Y.Z
 ```
 
-To check the plan without releasing, dispatch `auto-release` on `main` with `dry_run` set.
+To check the plan without releasing, dispatch `auto-release` on `main` with `dry_run` set. The dry
+run runs `verify` and `signing-key` and nothing that tags or publishes, so it also proves the signing
+key matches the committed public key.
 
 ## 6 — Verify
 
 ```bash
 gh release view vX.Y.Z
-gh release view vX.Y.Z --json assets --jq '.assets[].name'   # four archives and checksums.txt
+gh release view vX.Y.Z --json assets --jq '.assets[].name'   # four archives, checksums.txt and checksums.txt.minisig
 agtk update --check
+
+gh release download vX.Y.Z -p checksums.txt -p checksums.txt.minisig
+minisign -V -p source/toolkit/internal/selfupdate/minisign.pub -m checksums.txt
 ```
 
 The archives are `agtk_<version>_<os>_<arch>.tar.gz` for darwin and linux on amd64 and arm64, and
-`checksums.txt` verifies them. `agtk update` reads these releases, so it should offer the new
+`checksums.txt` verifies them and `checksums.txt.minisig` is its minisign signature. `agtk update` reads these releases, so it should offer the new
 version.
