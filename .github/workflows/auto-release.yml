@@ -3,15 +3,20 @@
 #
 # A release is the merge of its notes (ADR-0030). Every push to main runs this
 # workflow, and a `workflow_dispatch` on main runs it by hand, with `dry_run` to
-# run the release's `verify` and `signing-key` jobs alone. Every run sweeps: it releases the version
-# whose docs/releases/vX.Y.Z.md exists at the pushed commit and whose tag does
-# not, and it finishes every tag that has notes and no GitHub Release. A
+# run the release's `verify` and `signing-key` jobs alone. Every run sweeps: it
+# releases the version whose docs/releases/vX.Y.Z.md exists at the pushed
+# commit and whose tag does not, and it finishes every tag that has notes and no GitHub Release. A
 # failure rolls nothing back: the next push sweeps again from its own commit,
 # and a re-run sweeps again at the original one.
 #
-# Releases are calls to the reusable release.yml, not workflows triggered by a
-# tag: a tag pushed with GITHUB_TOKEN starts no workflow, so nothing triggered
-# by a tag this workflow pushes would ever run.
+# Releases are dispatches of release.yml, not calls to it and not workflows
+# triggered by a tag. A called workflow cannot read the `release` environment's
+# secret (ADR-0035), and a tag pushed with GITHUB_TOKEN starts no workflow, so
+# nothing triggered by a tag this workflow pushes would ever run. A dispatch
+# with GITHUB_TOKEN does start a run. The dispatcher jobs wait for that run and
+# take its verdict, so this run is red when the release is. Once the dispatch is
+# accepted the release runs on, whatever becomes of the waiting job: a red run
+# beside a green release means read the dispatched run, not release again.
 name: auto-release
 
 on:
@@ -99,36 +104,73 @@ jobs:
             if [[ "$FINISH" != "[]" ]]; then echo "- unannounced: $(jq -r 'map("`\(.version)`") | join(", ")' <<<"$FINISH")"; else echo "- no tag is unannounced"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The calling job grants `contents: write` so that release.yml's `tag` and
-  # `release` jobs can hold it; its `verify` job narrows it to read.
-  # `inputs.dry_run` is null on a push.
+  # Dispatcher jobs hold no secret, no environment, no checkout and no write
+  # to contents: `actions: write` starts the run, `checks: read` is what
+  # `gh run watch` reads. The inputs reach the script through the environment.
+  # `inputs.dry_run` is null on a push, so `false` is sent explicitly.
   release:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.release != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
-      contents: write
-    uses: ./.github/workflows/release.yml
-    with:
-      version: ${{ needs.plan.outputs.release }}
-      sha: ${{ github.sha }}
-      mode: release
-      dry_run: ${{ inputs.dry_run || false }}
+      contents: read
+      actions: write
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.release }}
+      MODE: release
+      SHA: ${{ github.sha }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - name: Dispatch the release and wait for it
+        run: |
+          set -euo pipefail
+          out="$(gh workflow run release.yml --ref main \
+            -f version="$VERSION" -f mode="$MODE" -f sha="$SHA" -f dry_run="$DRY_RUN" 2>&1)"
+          echo "$out"
+          url="$(grep -Eo "https://github\.com/[^ ]+/actions/runs/[0-9]+" <<<"$out" | tail -n 1 || true)"
+          id="${url##*/}"
+          [[ "$id" =~ ^[0-9]+$ && "$url" == "https://github.com/${GH_REPO}/actions/runs/${id}" ]] \
+            || { echo "::error::the dispatch returned no run URL for ${GH_REPO}; find the release run by hand before releasing again"; exit 1; }
+          echo "release run: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          gh run watch "$id" --interval 30 --exit-status
 
   # An unannounced tag already exists, so finishing it waits for nothing and
   # runs beside the release. It never races the release on one tag: the release
   # is a version with no tag, and release.yml's `release-<version>` concurrency
-  # group keeps a dispatched finish of the same tag apart from this one.
+  # group keeps a finish dispatched by hand apart from this one.
   finish:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.finish != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
+      actions: write
+      checks: read
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.finish) }}
-    uses: ./.github/workflows/release.yml
-    with:
-      version: ${{ matrix.version }}
-      mode: finish
-      dry_run: ${{ inputs.dry_run || false }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ matrix.version }}
+      MODE: finish
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - name: Dispatch the finish and wait for it
+        run: |
+          set -euo pipefail
+          out="$(gh workflow run release.yml --ref main \
+            -f version="$VERSION" -f mode="$MODE" -f dry_run="$DRY_RUN" 2>&1)"
+          echo "$out"
+          url="$(grep -Eo "https://github\.com/[^ ]+/actions/runs/[0-9]+" <<<"$out" | tail -n 1 || true)"
+          id="${url##*/}"
+          [[ "$id" =~ ^[0-9]+$ && "$url" == "https://github.com/${GH_REPO}/actions/runs/${id}" ]] \
+            || { echo "::error::the dispatch returned no run URL for ${GH_REPO}; find the finish run by hand before finishing again"; exit 1; }
+          echo "finish run for ${VERSION}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          gh run watch "$id" --interval 30 --exit-status
