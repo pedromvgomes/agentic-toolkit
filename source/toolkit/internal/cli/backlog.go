@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,17 +14,19 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
+	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
 
 func newBacklogCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backlog",
-		Short: "Read a repository's backlog items from its GitHub issues",
+		Short: "Read a repository's backlog items from its GitHub issues, and sync its agtk: labels",
 		Long: "Reads backlog items: the open GitHub issues carrying an agtk: label.\n" +
 			"\n" +
-			"Every subcommand only reads. Labels are created on a repository by the\n" +
-			"plan-initiative command and the write-feature and\n" +
-			"detail-backlog-item skills, and nothing here posts, labels or edits.",
+			"Every subcommand only reads, except `labels sync`, which writes the\n" +
+			"repository's agtk:* labels (ADR 0034). Nothing here posts, comments on,\n" +
+			"labels or edits an issue.",
 		// Without a RunE, cobra takes an unknown subcommand as an argument,
 		// prints help and exits 0, so a factory naming a subcommand this
 		// binary lacks would read as having succeeded.
@@ -29,7 +34,7 @@ func newBacklogCmd(env *Env) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
 	seam := clientSeam{}
-	cmd.AddCommand(newBacklogListCmd(env, seam), newBacklogVerifyCmd(env, seam), newBacklogLabelsCmd(env))
+	cmd.AddCommand(newBacklogListCmd(env, seam), newBacklogVerifyCmd(env, seam), newBacklogLabelsCmd(env, seam))
 	return cmd
 }
 
@@ -74,18 +79,28 @@ func parseBacklogItem(s string) (string, int, error) {
 	return repo, number, nil
 }
 
-// backlogReader builds the client every backlog read goes through.
-//
-// It reads with the token in GH_TOKEN, GITHUB_TOKEN or gh's login for
+// backlogToken resolves the token every backlog command reads, and labels
+// sync writes, with: the one in GH_TOKEN, GITHUB_TOKEN or gh's login for
 // github.com, and nothing else. The App registration is never consulted, even
 // on a machine that holds one: the review App may hold no issue permissions on
-// the repository, and nothing a
-// backlog read decides depends on reading as it (ADR 0028). Where the token
-// came from is returned for errors to name.
-func backlogReader(seam clientSeam, repo string) (*githubapp.ReadClient, string, error) {
+// the repository, and nothing a backlog command decides depends on acting as
+// it (ADR 0028, ADR 0034). Where the token came from is returned for errors to
+// name. what is the work the token is for and can what it must be able to do,
+// both as the missing-token error words them.
+func backlogToken(seam clientSeam, repo, what, can string) (token, source string, err error) {
 	token, source, lookupErr := seam.token()
 	if token == "" {
-		return nil, "", fmt.Errorf("no GitHub token to read %s with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its issues, or run `gh auth login`%s", repo, ghLookupNote(lookupErr)) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
+		return "", "", fmt.Errorf("no GitHub token to %s %s with: set GH_TOKEN or GITHUB_TOKEN to a token that can %s, or run `gh auth login`%s", what, repo, can, ghLookupNote(lookupErr)) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
+	}
+	return token, source, nil
+}
+
+// backlogReader builds the client every backlog read goes through, from the
+// token backlogToken resolves.
+func backlogReader(seam clientSeam, repo string) (*githubapp.ReadClient, string, error) {
+	token, source, err := backlogToken(seam, repo, "read", "read its issues")
+	if err != nil {
+		return nil, "", err
 	}
 	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
 	if err != nil {
@@ -283,15 +298,18 @@ func refuseBacklogItem(env *Env, repo string, number int, refusal *backlog.Refus
 	return fmt.Errorf("%s#%d: %s (%s): %q", repo, number, verdict, refusal.Reason, refusal.Message)
 }
 
-func newBacklogLabelsCmd(env *Env) *cobra.Command {
+func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "labels",
 		Short: "Print the canonical backlog label set: name, colour and description",
 		Long: "Prints the agtk: labels a backlog uses, in order, each with its colour as\n" +
 			"six hex digits (the form `gh label create --color` takes) and its\n" +
-			"description. Nothing is read from or written to GitHub. With --json,\n" +
-			"stdout is a JSON array of {\"name\",\"color\",\"description\"}.",
+			"description. Plain `labels` touches no repository: nothing is read from\n" +
+			"or written to GitHub. With --json, stdout is a JSON array of\n" +
+			"{\"name\",\"color\",\"description\"}.\n" +
+			"\n" +
+			"`labels sync` writes them to a repository.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			labels := backlog.Labels()
@@ -308,5 +326,132 @@ func newBacklogLabelsCmd(env *Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit a JSON array of labels")
+	cmd.AddCommand(newBacklogLabelsSyncCmd(env, seam))
 	return cmd
+}
+
+func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
+	var repoFlag string
+	cmd := &cobra.Command{
+		Use:   "sync [--repo owner/repo]",
+		Short: "Create or update the repository's canonical agtk: labels",
+		Long: "Reads the repository's labels once and creates or updates every canonical\n" +
+			"agtk: label that is missing or differs in colour or description (ADR 0034).\n" +
+			"It deletes no label and edits no issue, and every label outside the\n" +
+			"canonical set is left as it is.\n" +
+			"\n" +
+			"It writes with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+			"for github.com (`gh auth token`), and never as an App registration.\n" +
+			"Without --repo, it syncs the repository the checkout's origin names.\n" +
+			"\n" +
+			"Nothing is printed when the labels already match. Each label written is\n" +
+			"one line on stdout, `created <name>` or `updated <name>`. It goes on past\n" +
+			"a label it fails to write; each such label is one line on stderr naming\n" +
+			"it and what GitHub answered, and the command exits non-zero. A failed\n" +
+			"read writes nothing and exits non-zero.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repo, err := backlogSyncRepo(env, repoFlag)
+			if err != nil {
+				return err
+			}
+			token, source, err := backlogToken(seam, repo, "write the labels of", "write its labels")
+			if err != nil {
+				return err
+			}
+			reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
+			if err != nil {
+				return err
+			}
+			writer, err := githubapp.NewLabelClient(token, repo, seam.options()...)
+			if err != nil {
+				return err
+			}
+			res, err := backlog.Sync(cmd.Context(), labelStore{reader: reader, writer: writer})
+			// What was written is printed before any failure is reported, so a
+			// partly failed sync still says which labels it changed.
+			for _, name := range res.Created {
+				fmt.Fprintf(env.Stdout, "created %s\n", name)
+			}
+			for _, name := range res.Updated {
+				fmt.Fprintf(env.Stdout, "updated %s\n", name)
+			}
+			if err == nil {
+				return nil
+			}
+			if len(res.Failed) == 0 {
+				return fmt.Errorf("sync the labels of %s with the token in %s: %w", repo, source, err)
+			}
+			// Each message is quoted as a whole: it carries what GitHub
+			// answered, and nothing in it may start a line of its own.
+			for _, failure := range res.Failed {
+				fmt.Fprintf(env.Stderr, "failed %s: %q\n", failure.Name, failure.Err.Error())
+			}
+			return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d canonical labels on %s were not written with the token in %s",
+				len(res.Failed), len(backlog.Labels()), repo, source)}
+		},
+	}
+	cmd.Flags().StringVar(&repoFlag, "repo", "", "the repository to sync, as owner/repo; defaults to the one the checkout's origin names")
+	return cmd
+}
+
+// backlogSyncRepo is the repository --repo names, or, without it, the one the
+// checkout's origin remote names.
+func backlogSyncRepo(env *Env, repoFlag string) (string, error) {
+	if repoFlag != "" {
+		repo, err := parseBacklogRepo(repoFlag)
+		if err != nil {
+			return "", fmt.Errorf("--repo: %w", err)
+		}
+		return repo, nil
+	}
+	root, err := review.RepoRoot(env.WorkDir)
+	if err != nil {
+		return "", fmt.Errorf("no --repo, and no checkout to read one from: %w", err)
+	}
+	slug, err := gitremote.RemoteSlug(root, gitremote.DefaultRemote)
+	if err != nil {
+		return "", fmt.Errorf("no --repo, and the checkout names no repository: %w", err)
+	}
+	repo, err := parseBacklogRepo(slug.String())
+	if err != nil {
+		return "", fmt.Errorf("the checkout's %s remote: %w", gitremote.DefaultRemote, err)
+	}
+	return repo, nil
+}
+
+// labelStore is the backlog.LabelStore one repository's labels are synced
+// through: read with a token's ReadClient and written with the same token's
+// LabelClient, so the read client stays unable to write.
+type labelStore struct {
+	reader *githubapp.ReadClient
+	writer *githubapp.LabelClient
+}
+
+func (s labelStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
+	read, err := s.reader.ReadLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	labels := make([]backlog.Label, len(read))
+	for i, label := range read {
+		labels[i] = backlog.Label{Name: label.Name, Color: label.Color, Description: label.Description}
+	}
+	return labels, nil
+}
+
+// CreateLabel creates label, and wraps GitHub's already_exists refusal in
+// backlog.ErrLabelExists so Sync retries it as an update. Every other 422 is
+// a failure of its own and passes through as one.
+func (s labelStore) CreateLabel(ctx context.Context, label backlog.Label) error {
+	err := s.writer.CreateLabel(ctx, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
+	var ghErr *githubapp.Error
+	if errors.As(err, &ghErr) && ghErr.StatusCode == http.StatusUnprocessableEntity && strings.Contains(ghErr.Message, "already_exists") {
+		return fmt.Errorf("%w: %w", backlog.ErrLabelExists, err)
+	}
+	return err
+}
+
+func (s labelStore) UpdateLabel(ctx context.Context, current string, label backlog.Label) error {
+	return s.writer.UpdateLabel(ctx, current, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
 }
