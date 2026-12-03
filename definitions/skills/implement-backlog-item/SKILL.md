@@ -251,8 +251,9 @@ agtk backlog verify "$item" --json >"$work/verify.json" 2>"$work/verify.err"    
 agtk backlog verify "$item" --trusted-app "$slug" --json >"$work/verify.json" 2>"$work/verify.err"   # unattended, with --trusted-app
 ```
 
-Pass `--trusted-app` only when the run was given one. It reads with the token in `GH_TOKEN` or
-`GITHUB_TOKEN`, and only with that.
+Pass `--trusted-app` only when the run was given one. It reads with the token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for
+github.com, and only with that. When it uses `gh`'s login it prints `agtk: neither GH_TOKEN nor
+GITHUB_TOKEN is set; using gh's login for github.com` on stderr, which is not a refusal.
 
 **Exit 1 is a refusal, and any refusal stops the run.** `verify.json` names it as
 `{"repo","number","kind","reason","message"}`; when it does not parse, the command did not start,
@@ -823,7 +824,7 @@ session unable to act on what the wait found.
 The session does not poll for itself, because each poll it makes is a model turn over the whole
 conversation, and a two-hour wait at five minutes is two dozen of them. The command polls the
 same pull request on the same rules and spends no turn while it waits. It reads with the token in
-`GH_TOKEN` or `GITHUB_TOKEN` and writes nothing: it never resolves a thread, posts or approves.
+`GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for github.com, and writes nothing: it never resolves a thread, posts or approves.
 See ADR 0029.
 
 ### The clock
@@ -928,8 +929,8 @@ the check.
 
 ### Without a token
 
-A session with no `GH_TOKEN` or `GITHUB_TOKEN` — a cloud session, whose GitHub access goes
-through other tools — gets exit 6 at once. It polls for itself instead, under the same clock,
+A session where `agtk` gets no token from `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login — a
+cloud session, whose GitHub access goes through other tools — gets exit 6 at once. It polls for itself instead, under the same clock,
 guard and verdicts: every **5 minutes**, waiting between polls as a background command or with
 whatever the harness offers to wake the session later, never a long foreground sleep. Each poll
 reads, once and for the current head, the check runs and statuses (`gh pr checks <N>`, or the

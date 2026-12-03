@@ -277,7 +277,7 @@ again. Lydite green or a referral is done, red is fixed even where lydite is not
 check, and `lydite/referral` is the only check allowed to stay pending. It rebases when the
 repository requires a current branch. The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
-after a fix aimed at it stops the run. A session with no `GH_TOKEN` or `GITHUB_TOKEN`, such as a
+after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a
 cloud session, polls for itself on the same rules. Reaching the cap with anything else pending
 or failing, a repeated failure, or a PR review loop that did not come back clean stops the run:
 the pull request is open, and the work is not done.
