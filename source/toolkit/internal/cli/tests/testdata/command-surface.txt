@@ -1,0 +1,52 @@
+# One line per command path: `<path>: <flags>`. A flag written `--name/-x` also has the
+# shorthand. Flags are the command's own, not the root's persistent ones.
+# `alias <path> = <canonical path>` names a command reachable under a second name.
+backlog:
+backlog labels: --json
+backlog list: --json --repo
+backlog verify: --json --trusted-app
+cloud:
+cloud init: --render --render-root
+code-review:
+code-review approve: --pr
+code-review explain: --base --context --head --json --panel --pr
+code-review init: --dry-run --force
+code-review panels: --base --context --head --json
+code-review post: --pr
+code-review register: --app-id --dry-run --key-file --key-stdin
+code-review run: --base --context --dry-run --force --full --head --json --max-parallel --no-post --panel --pr --timeout
+code-review signals:
+completion:
+completion bash: --no-descriptions
+completion fish: --no-descriptions
+completion powershell: --no-descriptions
+completion zsh: --no-descriptions
+fetch: --cache
+guard:
+guard footers:
+help:
+init: --force/-f --stacks
+lock: --cache --frozen --json
+memory:
+memory anchor: --all --json
+memory audit: --json
+memory candidates: --json
+memory curate: --check --dry-run --json --limit --stale --timeout
+memory hits:
+memory hits fold: --check --json
+memory index: --json
+memory lint: --json
+memory search: --files --json --limit
+memory show: --json --no-hit
+memory stats: --json
+plan: --cache --json --quiet
+pr:
+pr wait: --cap --json --lydite-app --poll
+render: --cache --dry-run --force --scope
+status: --cache --json --scope
+sync: --cache --dry-run --force --scope
+update: --check --no-completion --yes
+workflow:
+workflow schema:
+workflow show: --cache --json
+alias code-review initialize = code-review register
