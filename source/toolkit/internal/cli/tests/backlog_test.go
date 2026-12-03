@@ -370,7 +370,38 @@ func TestARefusalMessageIsQuotedOnStderr(t *testing.T) {
 	}
 }
 
-func TestBacklogCommandsWithoutATokenFailNamingBothVariables(t *testing.T) {
+// With neither variable set, list reads with gh's login for github.com: the
+// stub answers only `auth token --hostname github.com`, every request carries
+// its token, and stderr says the token came from gh.
+func TestListWithNoVariableReadsWithGhsLoginAndSaysSo(t *testing.T) {
+	isolatedConfig(t)
+	stubGH(t, ghPrints("gho_stub"))
+	fake := useGitHub(t, backlogOnGitHub)
+
+	var code int
+	var stdout, stderr string
+	processStderr := captureStderr(t, func() {
+		code, stdout, stderr = runBacklog(t, "backlog", "list", "--repo", "o/r")
+	})
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s%s", code, stderr, processStderr)
+	}
+	if !strings.Contains(stdout, "#3 ") {
+		t.Errorf("list printed no items:\n%s", stdout)
+	}
+	for i, bearer := range fake.bearers {
+		if bearer != "Bearer gho_stub" {
+			t.Errorf("%s carried %q, not gh's token", fake.requests[i], bearer)
+		}
+	}
+	if strings.Count(processStderr, ghNotice) != 1 {
+		t.Errorf("stderr does not announce gh's login once:\n%s", processStderr)
+	}
+}
+
+// isolatedConfig leaves neither variable set and a gh that exits 1, so no
+// source holds a token.
+func TestBacklogCommandsWithoutATokenFailNamingEverySource(t *testing.T) {
 	isolatedConfig(t)
 	fake := useGitHub(t, trustedItem)
 
@@ -385,8 +416,10 @@ func TestBacklogCommandsWithoutATokenFailNamingBothVariables(t *testing.T) {
 		if stdout != "" {
 			t.Errorf("%v printed %q on stdout", args, stdout)
 		}
-		if !strings.Contains(stderr, "GH_TOKEN") || !strings.Contains(stderr, "GITHUB_TOKEN") {
-			t.Errorf("%v: stderr does not name GH_TOKEN and GITHUB_TOKEN:\n%s", args, stderr)
+		for _, want := range []string{"GH_TOKEN", "GITHUB_TOKEN", "gh auth login"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%v: stderr does not name %q:\n%s", args, want, stderr)
+			}
 		}
 	}
 	if len(fake.requests) != 0 {

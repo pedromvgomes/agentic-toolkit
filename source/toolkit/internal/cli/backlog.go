@@ -76,21 +76,22 @@ func parseBacklogItem(s string) (string, int, error) {
 
 // backlogReader builds the client every backlog read goes through.
 //
-// It reads with the token in GH_TOKEN or GITHUB_TOKEN and nothing else. The
-// App registration is never consulted, even on a machine that holds one: the
-// review App may hold no issue permissions on the repository, and nothing a
-// backlog read decides depends on reading as it (ADR 0028). The variable the
-// token came from is returned for errors to name.
+// It reads with the token in GH_TOKEN, GITHUB_TOKEN or gh's login for
+// github.com, and nothing else. The App registration is never consulted, even
+// on a machine that holds one: the review App may hold no issue permissions on
+// the repository, and nothing a
+// backlog read decides depends on reading as it (ADR 0028). Where the token
+// came from is returned for errors to name.
 func backlogReader(seam clientSeam, repo string) (*githubapp.ReadClient, string, error) {
-	token, variable := seam.token()
+	token, source, lookupErr := seam.token()
 	if token == "" {
-		return nil, "", fmt.Errorf("no GitHub token to read %s with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its issues", repo) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
+		return nil, "", fmt.Errorf("no GitHub token to read %s with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its issues, or run `gh auth login`%s", repo, ghLookupNote(lookupErr)) // [lydite:exclude_from_mutation][every caller returns on the error before reading the values beside it, so they are never observed]
 	}
 	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
 	if err != nil {
 		return nil, "", err
 	}
-	return reader, variable, nil
+	return reader, source, nil
 }
 
 func newBacklogListCmd(env *Env, seam clientSeam) *cobra.Command {
@@ -215,8 +216,9 @@ func newBacklogVerifyCmd(env *Env, seam clientSeam) *cobra.Command {
 			"access, and no body edit is at or after that label. Only the body is the\n" +
 			"work; no comment is read.\n" +
 			"\n" +
-			"It reads with the token in GH_TOKEN or GITHUB_TOKEN, and never as an App\n" +
-			"registration, even on a machine that holds one.\n" +
+			"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+			"for github.com (`gh auth token`), and never as an App registration, even\n" +
+			"on a machine that holds one.\n" +
 			"\n" +
 			"Trusted, it exits 0. Its text output is one line, `sha256 <hex>`, and\n" +
 			"after that line's newline the body byte for byte, with nothing appended.\n" +

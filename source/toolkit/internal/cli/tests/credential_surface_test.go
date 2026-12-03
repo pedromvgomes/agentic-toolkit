@@ -31,10 +31,10 @@ var credentialSurface = []string{
 }
 
 // environmentSurface is every package a secret passes through: the credential
-// surface, the command layer, which reads a token from GH_TOKEN or
-// GITHUB_TOKEN on a machine holding no App registration, the relay, which
-// that token dispatches, and cloud init, which reads an SSH signing key from
-// AGTK_SIGNING_KEY_B64.
+// surface, the command layer, which reads a token from GH_TOKEN, GITHUB_TOKEN
+// or `gh auth token` on a machine holding no App registration, the relay,
+// which that token dispatches, and cloud init, which reads an SSH signing key
+// from AGTK_SIGNING_KEY_B64.
 var environmentSurface = append(append([]string{}, credentialSurface...),
 	"source/toolkit/internal/cli",
 	"source/toolkit/internal/relay",

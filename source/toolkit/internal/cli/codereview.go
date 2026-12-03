@@ -21,9 +21,10 @@ import (
 // request decides, and none of the three is knowable without asking GitHub. So
 // bare `explain` is safe on the path of a hook and `explain --pr` is not: it
 // needs the App registration or, on a machine holding none, a token in
-// GH_TOKEN or GITHUB_TOKEN, and it fails without either before a panel has run
-// rather than after. Posting and approving take the registration, or, on a
-// machine holding none, a relay named by AGTK_CODE_REVIEW_RELAY.
+// GH_TOKEN or GITHUB_TOKEN or gh's login, and it fails without one before a
+// panel has run rather than after. Posting and approving take the
+// registration, or, on a machine holding none, a relay named by
+// AGTK_CODE_REVIEW_RELAY.
 //
 // `run` is the one subcommand that invokes a model, and it reaches one through
 // internal/reviewrun rather than by constructing a driver here.
@@ -176,7 +177,8 @@ func newCodeReviewExplainCmd(env *Env) *cobra.Command {
 			"--pr answers it for an open pull request, under the rules its base ref\n" +
 			"declares. That reads the pull request and fetches its head, so it needs the\n" +
 			"App registration `code-review register` writes or, on a machine holding\n" +
-			"none, a token in GH_TOKEN or GITHUB_TOKEN that can read the repository;\n" +
+			"none, a token that can read the repository, from GH_TOKEN, then\n" +
+			"GITHUB_TOKEN, then gh's login for github.com (`gh auth token`);\n" +
 			"without --pr nothing is read but this repository.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
