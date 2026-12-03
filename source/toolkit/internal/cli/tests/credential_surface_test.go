@@ -604,6 +604,10 @@ const libraryImportPrefix = "go.vipengele.org/"
 // credential guards above never see, unless the package is on the list they
 // walk. So a package that imports one has to be on environmentSurface: adding
 // the import without adding the package fails here.
+//
+// While no package imports the prefix the walk finds nothing and the test
+// passes by design: it constrains an import graph that has no such edge, and
+// fails the moment one appears outside the list.
 func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 	repo := repoRoot(t)
 
