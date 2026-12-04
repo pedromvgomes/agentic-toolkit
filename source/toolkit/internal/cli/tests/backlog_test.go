@@ -625,6 +625,47 @@ func TestLabelsJSONIsAnArrayOfNameColourDescription(t *testing.T) {
 	}
 }
 
+func TestLabelsRetiredPrintsEachNameWithItsReplacement(t *testing.T) {
+	isolatedConfig(t)
+	fake := useGitHub(t, trustedItem)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "--retired")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	var want strings.Builder
+	for _, r := range backlog.Retired() {
+		if r.ReplacedBy != nil {
+			fmt.Fprintf(&want, "%s → %s\n", r.Name, *r.ReplacedBy)
+		} else {
+			fmt.Fprintf(&want, "%s\n", r.Name)
+		}
+	}
+	if stdout != want.String() {
+		t.Errorf("labels --retired =\n%s\nwant\n%s", stdout, want.String())
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("labels --retired made requests: %v", fake.requests)
+	}
+}
+
+func TestLabelsRetiredJSONIsAnArrayOfNameAndReplacement(t *testing.T) {
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "--retired", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	var got []backlog.RetiredLabel
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not a JSON array: %v\n%s", err, stdout)
+	}
+	if fmt.Sprint(len(got)) != fmt.Sprint(len(backlog.Retired())) || len(got) == 0 {
+		t.Fatalf("labels --retired --json has %d entries, want %d", len(got), len(backlog.Retired()))
+	}
+	if got[0].Name != backlog.Retired()[0].Name {
+		t.Errorf("first entry = %q, want %q", got[0].Name, backlog.Retired()[0].Name)
+	}
+}
+
 // TestBacklogRejectsAnUnknownSubcommand: cobra takes an unknown subcommand of
 // a non-root parent as an argument, prints help and exits 0, unless the parent
 // has a RunE. A caller running a subcommand its installed agtk lacks would

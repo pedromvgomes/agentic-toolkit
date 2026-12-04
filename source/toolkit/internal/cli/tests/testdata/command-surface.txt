@@ -2,7 +2,7 @@
 # shorthand. Flags are the command's own, not the root's persistent ones.
 # `alias <path> = <canonical path>` names a command reachable under a second name.
 backlog:
-backlog labels: --json
+backlog labels: --json --retired
 backlog list: --json --repo
 backlog verify: --json --trusted-app
 cloud:

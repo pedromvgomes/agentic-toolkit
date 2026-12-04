@@ -88,6 +88,23 @@ func TestBacklogLabelsJSONShape(t *testing.T) {
 	}
 }
 
+func TestBacklogLabelsRetiredJSONShape(t *testing.T) {
+	res := runBinary(t, "backlog", "labels", "--retired", "--json")
+	if res.Code != 0 {
+		t.Fatalf("exited %d: %s", res.Code, res.Stderr)
+	}
+	var retired []map[string]any
+	if err := json.Unmarshal([]byte(res.Stdout), &retired); err != nil {
+		t.Fatalf("stdout is not a JSON list of objects: %v\n%s", err, res.Stdout)
+	}
+	if len(retired) == 0 {
+		t.Fatal("no retired labels")
+	}
+	for _, label := range retired {
+		requireKeys(t, "a retired label", label, "name", "replaced_by")
+	}
+}
+
 // workflow show --json is the one output that carries a schema of its own, and
 // the keys that schema requires are the keys the output has.
 func TestWorkflowShowJSONKeepsItsSchemaMarker(t *testing.T) {

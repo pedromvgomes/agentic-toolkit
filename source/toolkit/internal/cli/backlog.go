@@ -299,7 +299,7 @@ func refuseBacklogItem(env *Env, repo string, number int, refusal *backlog.Refus
 }
 
 func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
-	var jsonOut bool
+	var jsonOut, retired bool
 	cmd := &cobra.Command{
 		Use:   "labels",
 		Short: "Print the canonical backlog label set: name, colour and description",
@@ -309,9 +309,28 @@ func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
 			"or written to GitHub. With --json, stdout is a JSON array of\n" +
 			"{\"name\",\"color\",\"description\"}.\n" +
 			"\n" +
-			"`labels sync` writes them to a repository.",
+			"`labels sync` writes them to a repository.\n" +
+			"\n" +
+			"With --retired, prints the labels the toolkit no longer writes instead,\n" +
+			"one per line as `name → replacement`, or the name alone when nothing\n" +
+			"replaces it. With --json, stdout is a JSON array of\n" +
+			"{\"name\",\"replaced_by\"}, `[]` when there are none.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if retired {
+				list := backlog.Retired()
+				if jsonOut {
+					return writeJSON(env, list)
+				}
+				for _, r := range list {
+					if r.ReplacedBy != nil {
+						fmt.Fprintf(env.Stdout, "%s → %s\n", r.Name, *r.ReplacedBy)
+					} else {
+						fmt.Fprintln(env.Stdout, r.Name)
+					}
+				}
+				return nil
+			}
 			labels := backlog.Labels()
 			if jsonOut {
 				if labels == nil {
@@ -326,6 +345,7 @@ func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit a JSON array of labels")
+	cmd.Flags().BoolVar(&retired, "retired", false, "print the retired labels instead of the canonical set")
 	cmd.AddCommand(newBacklogLabelsSyncCmd(env, seam))
 	return cmd
 }
