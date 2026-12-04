@@ -248,6 +248,9 @@ func TestLabelsSyncFullLeavesALabelWhoseCarryOverFailsAndNamesTheIssue(t *testin
 	if !strings.Contains(stderr, "left "+running+" in place") || !strings.Contains(stderr, "#4") || !strings.Contains(stderr, "Resource not accessible") {
 		t.Errorf("stderr does not name the label, the issue and GitHub's answer:\n%s", stderr)
 	}
+	if !strings.Contains(stderr, "left "+running+" in place: its replacement was not added to #4: \"") {
+		t.Errorf("stderr does not say the replacement was not added to #4:\n%s", stderr)
+	}
 	for _, w := range writes(fake) {
 		if strings.HasPrefix(w, "DELETE ") {
 			t.Errorf("a failed carry-over went on to %s", w)
@@ -446,6 +449,12 @@ func TestLabelsSyncFullLeavesALabelWhoseDeleteFails(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "left "+running+" in place") || !strings.Contains(stderr, "Server Error") {
 		t.Errorf("stderr does not name the label and GitHub's answer:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "left "+running+" in place: \"") {
+		t.Errorf("stderr does not quote GitHub's answer straight after the label:\n%s", stderr)
+	}
+	if strings.Contains(stderr, "its replacement was not added") {
+		t.Errorf("stderr claims a replacement was not added for a failed delete:\n%s", stderr)
 	}
 	if !repo.hasLabel(running) {
 		t.Errorf("%s was removed", running)
