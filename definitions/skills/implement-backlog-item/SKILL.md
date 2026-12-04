@@ -30,7 +30,6 @@ to keep clear.
 
 The terms are in `CONTEXT.md`: **Backlog**, **Backlog item**, **Stub**, **Feature**,
 **Initiative**, **Factory**, **Dispatcher**, **Factory App**. An item's shape — title, body,
-**Initiative**, **Factory**, **Dispatcher**, **Factory App**. An item's shape — title, body,
 `Source:` line, links and labels — is owned by `detail-backlog-item`.
 
 ## Arguments
