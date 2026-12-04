@@ -242,3 +242,20 @@ func TestTheClosesCommandRefusesAnItemItCannotParse(t *testing.T) {
 		t.Errorf("err = %v, requests = %v", err, doer.asked)
 	}
 }
+
+type refusingWriter struct{}
+
+func (refusingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// A result that cannot be written is an error, not a silent success: a caller
+// reading the JSON would otherwise take no output for a clean change.
+func TestAJSONResultThatCannotBeWrittenFailsTheStateCommand(t *testing.T) {
+	var errOut bytes.Buffer
+	env := &Env{Stdin: strings.NewReader(""), Stdout: refusingWriter{}, Stderr: &errOut, WorkDir: t.TempDir()}
+	cmd := newBacklogStateCmd(env, clientSeam{doer: stateDoer(""), getenv: environment(map[string]string{"GH_TOKEN": "ghp_test"})})
+	cmd.SetArgs([]string{"acme/widgets#7", "--to", "agtk:in-progress", "--json"})
+	cmd.SetContext(context.Background())
+	if err := cmd.Execute(); err == nil {
+		t.Error("a JSON result written to a closed pipe exited zero")
+	}
+}
