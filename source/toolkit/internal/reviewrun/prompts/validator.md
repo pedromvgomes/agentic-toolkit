@@ -29,14 +29,10 @@ without it.
 
 # Do not flag
 
-These are grounds to reject whatever the scenario:
+These are outside the review's scope, and grounds to reject whatever the scenario:
 
 - Pre-existing issues on lines the change did not touch.
-- Pedantic nitpicks and subjective style.
+- Formatting and style.
 - Anything a linter would catch, unless it was run and does not.
-- Issues silenced in the code by a suppression annotation.
-- Concerns not grounded in this change's code or the repo's written rules.
-- Unless the repo's rules demand them: denial-of-service and rate limiting, memory or CPU
-  exhaustion, generic "validate this input" advice with no demonstrated impact, open redirects.
 
 Cite the code you read in your reason. A verdict that quotes nothing is not a verification.

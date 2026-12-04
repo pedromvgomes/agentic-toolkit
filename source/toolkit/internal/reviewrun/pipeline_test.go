@@ -1544,3 +1544,39 @@ func TestAnAttackerAndAnAxisReviewerCorroborateAtQuorumOne(t *testing.T) {
 		t.Errorf("corroboration is %d, want the attacker's run and the axis reviewer's", got)
 	}
 }
+
+func TestACleanReviewerAnswerKeepsItsAttacks(t *testing.T) {
+	h := newHarness(t, 1, false, false)
+	inv := &scripted{
+		limits:   map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[],"attacks":["a","b"]}`},
+	}
+
+	out := h.pipeline(t, inv)
+
+	if len(out.Reports) != 1 {
+		t.Fatalf("want one run, got %d", len(out.Reports))
+	}
+	if got := out.Reports[0].Report.Attacks; len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("the reviewer's attacks were dropped: %v", got)
+	}
+}
+
+func TestAnAnswerWithFindingsKeepsBothFindingsAndAttacks(t *testing.T) {
+	h := newHarness(t, 1, false, false)
+	answer := `{"findings":[` + findingBody("a.go", "correctness", "AMBER", "x := 1") + `],"attacks":["nil caller"]}`
+	inv := &scripted{
+		limits:   map[string]int{"claudecode": 0},
+		reviewer: []string{answer},
+	}
+
+	h.plan.Runs = h.plan.Runs[:1]
+	candidates, reports := runReviewers(context.Background(), Options{}, inv, newScheduler(4, inv.Limit), h.manifest, h.plan)
+
+	if len(candidates) != 1 {
+		t.Errorf("the finding was lost: %+v", candidates)
+	}
+	if got := reports[0].Report.Attacks; len(got) != 1 || got[0] != "nil caller" {
+		t.Errorf("the attacks were dropped: %v", got)
+	}
+}

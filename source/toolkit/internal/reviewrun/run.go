@@ -631,6 +631,9 @@ func reviewerJob(opts Options, inv invoker, runner review.Runner, planned Planne
 			out.Report = Unavailable("%v", err)
 			return out
 		}
+		// The attacks are the run's own account of what it tried. A list that
+		// cannot be read costs the account, never the findings beside it.
+		attacks, _ := decodeAttacks(raw)
 		// A reviewer whose every finding was refused has filed nothing that
 		// can be acted on, and an empty set from it would read as a reviewer
 		// that looked and found nothing — a clean review it never gave.
@@ -638,10 +641,12 @@ func reviewerJob(opts Options, inv invoker, runner review.Runner, planned Planne
 			out.Report = Unavailable("%s filed %d finding(s) and every one was refused for stating no failure scenario",
 				planned.Label, refused)
 			out.Report.Refused = refused
+			out.Report.Attacks = attacks
 			return out
 		}
 		out.Report = Answered(findings)
 		out.Report.Refused = refused
+		out.Report.Attacks = attacks
 		return out
 	}
 }

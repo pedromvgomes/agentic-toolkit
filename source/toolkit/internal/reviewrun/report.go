@@ -35,6 +35,11 @@ type Report struct {
 	// whose every finding was refused did not answer, and how many it filed
 	// is the account of why.
 	Refused int
+	// Attacks are the attacks the run says it tried, one line each, and how
+	// each ended. Carried beside the findings rather than in place of them: a
+	// run that filed nothing is a clean review only through this list, which
+	// says what was tried and why it failed.
+	Attacks []string
 
 	findings []Finding
 }

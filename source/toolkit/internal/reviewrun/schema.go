@@ -25,11 +25,21 @@ import "encoding/json"
 // breaks this is green on one provider and fatal on the other.
 
 // findingSchema is what a reviewer answers with.
+//
+// attacks is required and never null, so a reviewer that files nothing still
+// says what it tried: an empty findings list is a clean review only beside the
+// attacks that failed, and is otherwise indistinguishable from a run that did
+// not look.
 var findingSchema = json.RawMessage(`{
   "type": "object",
   "additionalProperties": false,
-  "required": ["findings"],
+  "required": ["findings", "attacks"],
   "properties": {
+    "attacks": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "Every attack tried on the change, one line each: the input, state or ordering tried, and how it ended — filed as a finding, or the code that stopped it."
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -106,6 +116,7 @@ var judgeSchema = json.RawMessage(`{
 
 // reviewerAnswer is the decoded shape of findingSchema.
 type reviewerAnswer struct {
+	Attacks  []string `json:"attacks"`
 	Findings []struct {
 		Path       string   `json:"path"`
 		StartLine  *int     `json:"start_line"`

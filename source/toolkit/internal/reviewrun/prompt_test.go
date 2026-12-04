@@ -1,8 +1,14 @@
 package reviewrun
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-driver/agentictest"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -307,5 +313,200 @@ func TestConfidenceIsDefinedForEveryReviewer(t *testing.T) {
 		if !strings.Contains(body, "# Confidence") {
 			t.Errorf("the %s reviewer is never told what confidence means", name)
 		}
+	}
+}
+
+// sent holds each built-in body's sentPrompt, which is the same for every test
+// that asks and costs a process to learn.
+var sent sync.Map
+
+// sentPrompt runs one built-in body through the production invoker against a
+// fake claudecode binary, and returns what the binary read on stdin: the
+// prompt as a provider receives it, not as this package assembled it.
+func sentPrompt(t *testing.T, name string) string {
+	t.Helper()
+	if got, ok := sent.Load(name); ok {
+		return got.(string)
+	}
+	body, err := builtinPrompt(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := (&agentictest.Fake{Stdout: `{"type":"result","subtype":"success","is_error":false,` +
+		`"session_id":"s","result":"","structured_output":{"findings":[],"attacks":[]}}`}).Build(t)
+	m := testMaterial()
+	m.Root = &Root{Code: t.TempDir(), Work: t.TempDir()}
+	runner := review.Runner{Provider: "claudecode", Model: "sonnet"}
+	req, err := request(runner, m.compose(body), findingSchema, m.Root, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (driverInvoker{binary: fake.Path()}).Invoke(context.Background(), runner, req); err != nil {
+		t.Fatalf("the %s run could not be made: %v", name, err)
+	}
+	got := fake.Stdin(t)
+	sent.Store(name, got)
+	return got
+}
+
+// reviewerPrompts are the built-in bodies that file findings.
+var reviewerPrompts = []string{"correctness", "security", "performance", "unified", "attacker"}
+
+// A Reviewer that holds back what it is not sure of files nothing the
+// Validator could have confirmed, and nobody learns it was considered. The
+// Validator carries the burden of proof, so no Reviewer and no Validator is
+// told that a false finding is the worse mistake.
+func TestNoReviewerOrValidatorIsToldToFileOnlyWhatItIsCertainOf(t *testing.T) {
+	for _, name := range append(append([]string{}, reviewerPrompts...), "validator") {
+		got := strings.ToLower(sentPrompt(t, name))
+		for _, bar := range []string{
+			"not certain", "if you are not sure", "costs more than a missed",
+			"a false finding costs", "drop the finding", "be conservative",
+			"cannot show are reachable", "high-signal findings beat volume",
+		} {
+			if strings.Contains(got, bar) {
+				t.Errorf("the %s prompt still carries a certainty bar: %q", name, bar)
+			}
+		}
+	}
+}
+
+// doNotFlag returns the bullets of a prompt's "# Do not flag" section.
+func doNotFlag(t *testing.T, name, prompt string) []string {
+	t.Helper()
+	i := strings.Index(prompt, "# Do not flag")
+	if i < 0 {
+		t.Fatalf("the %s prompt has no do-not-flag list", name)
+	}
+	section := prompt[i+len("# Do not flag"):]
+	if j := strings.Index(section, "\n#"); j >= 0 {
+		section = section[:j]
+	}
+	var bullets []string
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "- ") {
+			bullets = append(bullets, line)
+		}
+	}
+	return bullets
+}
+
+// The do-not-flag list says what is out of scope, never what is too uncertain
+// to file: an exclusion phrased as doubt is the certainty bar under another
+// heading.
+func TestTheDoNotFlagListHoldsOnlyScopeExclusions(t *testing.T) {
+	for _, name := range append(append([]string{}, reviewerPrompts...), "validator") {
+		bullets := doNotFlag(t, name, sentPrompt(t, name))
+		joined := strings.Join(bullets, "\n")
+		for _, want := range []string{"did not touch", "Formatting", "linter"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("the %s do-not-flag list omits the %q exclusion: %v", name, want, bullets)
+			}
+		}
+		if len(bullets) != 3 {
+			t.Errorf("the %s do-not-flag list holds %d entries, want the 3 scope exclusions: %v", name, len(bullets), bullets)
+		}
+	}
+}
+
+// An axis Reviewer starts from a category; the questions are what turn its
+// checklist into an attack on this change.
+func TestEveryAxisPromptCarriesAttackQuestions(t *testing.T) {
+	for _, name := range []string{"correctness", "security", "performance", "unified"} {
+		got := sentPrompt(t, name)
+		i := strings.Index(got, "Attack questions")
+		if i < 0 {
+			t.Errorf("the %s prompt carries no attack questions", name)
+			continue
+		}
+		if !strings.Contains(got[i:], "?\n") {
+			t.Errorf("the %s prompt's attack questions ask nothing", name)
+		}
+	}
+}
+
+// A finding without a failure scenario is refused, so every Reviewer is told
+// what one is before it files.
+func TestEveryReviewerPromptAsksForAFailureScenarioPerFinding(t *testing.T) {
+	for _, name := range reviewerPrompts {
+		got := sentPrompt(t, name)
+		if !strings.Contains(got, "# The failure scenario") ||
+			!strings.Contains(got, "Every finding carries a failure scenario") {
+			t.Errorf("the %s prompt does not ask for a failure scenario on every finding", name)
+		}
+	}
+}
+
+// A Reviewer that files nothing is a clean review only beside the attacks it
+// tried, so every Reviewer is told to list them.
+func TestEveryReviewerPromptAsksForTheAttacksItTried(t *testing.T) {
+	for _, name := range reviewerPrompts {
+		got := sentPrompt(t, name)
+		if !strings.Contains(got, "# Attacks") || !strings.Contains(got, "List every attack you tried") {
+			t.Errorf("the %s prompt does not ask for the attacks it tried", name)
+		}
+	}
+}
+
+// The attacker files under the category an axis Reviewer would use, so a
+// defect both reach is corroborated rather than kept as two claims.
+func TestTheAttackerFilesUnderAnAxisCategory(t *testing.T) {
+	got := sentPrompt(t, "attacker")
+	for _, want := range []string{"`correctness:<slug>`", "`security:<slug>`", "`performance:<slug>`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the attacker prompt does not name the axis category %s", want)
+		}
+	}
+}
+
+// The attacks are part of the answer's shape, not only of the prompt: a
+// provider fills a required field whatever the prompt says, and a non-null
+// array means "tried nothing" is an empty list rather than an absent one.
+func TestTheFindingSchemaRequiresAnArrayOfAttacks(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(findingSchema, &doc); err != nil {
+		t.Fatal(err)
+	}
+	required := false
+	for _, key := range doc["required"].([]any) {
+		required = required || key == "attacks"
+	}
+	if !required {
+		t.Error("findingSchema does not require attacks")
+	}
+	attacks, ok := doc["properties"].(map[string]any)["attacks"]
+	if !ok {
+		t.Fatal("findingSchema declares no attacks")
+	}
+	if types := nullableTypes(attacks); !types["array"] || types["null"] {
+		t.Errorf("attacks is typed %v; want an array that cannot be null", types)
+	}
+}
+
+func TestDecodeAttacksReadsEveryAttackAndDropsBlankOnes(t *testing.T) {
+	got, err := decodeAttacks(json.RawMessage(`{"findings":[],"attacks":["an empty list: the loop guards it","  ","a nil map: initialised in New"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "an empty list: the loop guards it" || got[1] != "a nil map: initialised in New" {
+		t.Errorf("decodeAttacks = %q", got)
+	}
+}
+
+// A provider that honours the schema loosely and omits the list has still
+// answered; its findings are not refused for it.
+func TestDecodeAttacksReadsAnOmittedListAsEmpty(t *testing.T) {
+	got, err := decodeAttacks(json.RawMessage(`{"findings":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Errorf("an omitted list decoded as %#v, want an empty one", got)
+	}
+}
+
+func TestDecodeAttacksRefusesMalformedJSON(t *testing.T) {
+	if _, err := decodeAttacks(json.RawMessage(`{"attacks":`)); err == nil {
+		t.Fatal("a malformed answer was read")
 	}
 }

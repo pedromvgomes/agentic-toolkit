@@ -262,3 +262,23 @@ func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, int, error
 	}
 	return out, refused, nil
 }
+
+// decodeAttacks reads the attacks a reviewer says it tried, for the Report
+// that carries its findings.
+//
+// Blank entries are dropped, and a list the answer omits reads as empty
+// rather than as a refusal: the schema compels the list, and a provider that
+// honours it loosely has still answered with its findings.
+func decodeAttacks(raw json.RawMessage) ([]string, error) {
+	var answer reviewerAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, fmt.Errorf("read the attacks: %w", err)
+	}
+	out := make([]string, 0, len(answer.Attacks))
+	for _, a := range answer.Attacks {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
