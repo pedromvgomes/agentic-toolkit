@@ -368,9 +368,26 @@ because only it points at a line somebody can edit.
 _Avoid_: ignore, skip, filter, exemption
 
 **Finding**:
-One issue a **Reviewer** reports: a file, a line range, a severity, and a body. The unit
-**Judge**ment is applied to and the unit that becomes an inline comment.
+One issue a **Reviewer** reports: a file, a line range, a severity, a **Failure scenario** and a
+body. A finding without a failure scenario is not accepted. The unit **Judge**ment is applied to
+and the unit that becomes an inline comment. One the **Validator** could neither confirm nor
+disprove is **unverified**: kept one severity lower and marked, and the **Judge** cannot drop,
+raise or demote it again. An unverified finding counts at its lowered severity.
 _Avoid_: issue, comment, result
+
+**Failure scenario**:
+The inputs or state that lead a change to a wrong result or a crash, stated by the **Reviewer**
+that files the **Finding** and answered by whoever disputes it. It is what the **Validator** tries
+to make impossible and what an author's reply names, so a finding cannot be dismissed by assertion.
+Not part of the **Fingerprint**.
+_Avoid_: reproduction, impact, rationale
+
+**Attacker**:
+The **Reviewer** every built-in **Panel** runs beside its axis reviewers. An axis reviewer starts
+from a category and looks for instances of it; the attacker starts from how to make the change
+fail in production and follows the failure across axes. It files each finding under the axis the
+failure belongs to, and runs once per panel whatever the **Quorum**.
+_Avoid_: red team, adversary
 
 **Judge**:
 The single run that reads every surviving **Finding**, merges near-duplicates, sets final
@@ -382,16 +399,19 @@ action that ADR 0003 makes for the **Curator**.
 _Avoid_: reducer, arbiter, referee
 
 **Quorum**:
-How many independent instances of each **Reviewer** a **Panel** runs. Agreement between them is
-the confidence signal: a **Finding** two instances reach independently is corroborated, and
+How many independent instances of each **Reviewer** a **Panel** runs, except the **Attacker**,
+which always runs one. Agreement between independent runs is the confidence signal: a **Finding**
+two runs reach independently, including an attacker and an axis reviewer, is corroborated, and
 corroboration is what spares it from demotion.
 _Avoid_: duplicates, redundancy, disputed
 
 **Validator**:
-A run handed one candidate **Finding** and its evidence and asked whether it holds. Optional per
-**Panel**, and on where a **Review** is posted: a false finding there is published and blocks
-**Approval**, rather than merely cluttering a terminal. Independent of the **Judge** by
-construction — it sees one claim, not the set — which is the whole of what it adds.
+A run handed one candidate **Finding** and its evidence that defends the change against it, and
+carries the burden of proof: it rejects the finding only by citing the code that makes its
+**Failure scenario** impossible, and a finding it can neither confirm nor disprove is **unverified**.
+Every built-in **Panel** validates, locally and on a pull request; a custom **Review manifest** may
+name a panel that does not, and its run says its findings were not checked. Independent of the
+**Judge** by construction — it sees one claim, not the set — which is the whole of what it adds.
 _Avoid_: verifier, checker, second pass
 
 **Review**:
