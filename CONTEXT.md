@@ -26,6 +26,13 @@ composes shared content into an Entry manifest, and a Stack has none of the Entr
 own fields (`root:`-convention scanning, `context:`, `memory:`, `platforms:`).
 _Avoid_: preset, profile, consumer config
 
+**Ephemeral stack**:
+A **Stack** a **Consumer** adds to a single render without naming it in its **Entry manifest**.
+It is rendered over everything else, including the **Consumer**'s own content, and is gone from
+the rendered output at the next render that does not name it again. It leaves no trace in the
+**Entry manifest** or the lockfile, so it is never part of what a colleague or CI renders.
+_Avoid_: temporary stack, one-off stack, overlay, session stack
+
 **Entry manifest**:
 The document naming a **Consumer**'s own content and composing shared content in — its own
 type, not a **Stack** (ADR 0016 reverses an earlier decision that treated them as the same
