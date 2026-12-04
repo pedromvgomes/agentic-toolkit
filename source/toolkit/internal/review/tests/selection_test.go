@@ -257,6 +257,46 @@ escalate:
 	}
 }
 
+// Depth is what a panel runs, and a solo reviewer runs once whatever the
+// quorum. A target whose reviewers × quorum would read as deeper, but whose
+// solo reviewer makes it spend the same as the default, is not a raise.
+func TestASoloReviewerIsCountedOnceWhenPanelsAreOrdered(t *testing.T) {
+	src := `
+version: 1
+reviewers:
+  correctness: {provider: claudecode, prompt: builtin:correctness}
+  security:    {provider: claudecode, prompt: builtin:security}
+  performance: {provider: claudecode, prompt: builtin:performance}
+  attacker:    {provider: claudecode, prompt: builtin:attacker}
+judge:     {provider: claudecode, prompt: builtin:judge}
+validator: {provider: claudecode, prompt: builtin:validator}
+panels:
+  axes:     {reviewers: [correctness, security, performance]}
+  attacked: {reviewers: [correctness, attacker], quorum: 2, solo: [attacker]}
+  deeper:   {reviewers: [correctness, security, attacker], quorum: 2, solo: [attacker]}
+defaults: {worktree: axes, pr: axes}
+escalate:
+  - to: attacked
+    all:
+      - changed_files: {gte: 1}
+`
+	m := mustParse(t, src)
+	if got := m.Panels["attacked"].Cost(); got != 3 {
+		t.Fatalf("attacked costs %d, want 1 reviewer × quorum 2 + 1 solo = 3", got)
+	}
+
+	sel := selectPanel(t, m, review.ContextWorktree, profile(5, 50, review.AvailableCount(0)), "")
+	if sel.Panel != "axes" {
+		t.Errorf("panel = %q, want the default to hold against a target that runs no more", sel.Panel)
+	}
+
+	m = mustParse(t, strings.Replace(src, "  - to: attacked", "  - to: deeper", 1))
+	sel = selectPanel(t, m, review.ContextWorktree, profile(5, 50, review.AvailableCount(0)), "")
+	if sel.Panel != "deeper" {
+		t.Errorf("panel = %q, want deeper, which runs 5 against the default's 3", sel.Panel)
+	}
+}
+
 // A rule a repo wrote is a protection it asked for, so a change the rule
 // cannot be read against is a refusal it needs to see.
 func TestARepoOwnRuleIsRefusedWhenItCannotBeRead(t *testing.T) {

@@ -212,9 +212,10 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 			return nil, nil, err
 		}
 		prompt := pm.material.compose(body)
-		for i := 1; i <= panel.EffectiveQuorum(); i++ {
+		instances := panel.Instances(name)
+		for i := 1; i <= instances; i++ {
 			plan.Runs = append(plan.Runs, PlannedRun{
-				Label:    instanceLabel(name, i, panel.EffectiveQuorum()),
+				Label:    instanceLabel(name, i, instances),
 				Role:     RoleReviewer,
 				Provider: runner.Provider,
 				Model:    runner.Model,
@@ -1036,10 +1037,12 @@ func assignIDs(findings []Finding) []Finding {
 	return findings
 }
 
-// instanceLabel names one run of a reviewer, numbering it only when a quorum
-// makes the number meaningful.
-func instanceLabel(name string, instance, quorum int) string {
-	if quorum <= 1 {
+// instanceLabel names one run of a reviewer, numbering it only when the
+// reviewer itself runs more than once. instances is that reviewer's own count,
+// not the panel's quorum: a solo reviewer in a quorum-2 panel runs once, and a
+// "#1" beside it would read as half of a pair whose other half never ran.
+func instanceLabel(name string, instance, instances int) string {
+	if instances <= 1 {
 		return name
 	}
 	return name + "#" + strconv.Itoa(instance)

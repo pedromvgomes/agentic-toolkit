@@ -272,6 +272,7 @@ type panelsOut struct {
 		Description string   `json:"description"`
 		Reviewers   []string `json:"reviewers"`
 		Quorum      int      `json:"quorum"`
+		Solo        []string `json:"solo"`
 		Runs        int      `json:"runs"`
 		DefaultFor  []string `json:"default_for"`
 	} `json:"panels"`
@@ -303,9 +304,10 @@ func TestCodeReviewPanelsListsTheBuiltInDefaultAndSaysSo(t *testing.T) {
 	}
 	for _, want := range []string{
 		"manifest: built-in default",
-		"quick (1 run)",
-		"standard (2 runs)",
-		"deep (3 reviewers × quorum 2 = 6 runs)",
+		"quick (2 runs)",
+		"focused (1 reviewer × quorum 2 + 1 solo = 3 runs)",
+		"standard (3 runs)",
+		"deep (3 reviewers × quorum 2 + 1 solo = 7 runs)",
 		"default for worktree",
 		"default for pr",
 		// The description is the one line that says what a panel is for,
@@ -320,6 +322,11 @@ func TestCodeReviewPanelsListsTheBuiltInDefaultAndSaysSo(t *testing.T) {
 	got := panelsJSON(t, work, "--base", "main")
 	if got.Version != 1 {
 		t.Errorf("version is %d", got.Version)
+	}
+	for _, p := range got.Panels {
+		if len(p.Solo) != 1 || !strings.HasPrefix(p.Solo[0], "attacker") {
+			t.Errorf("%s does not list its attacker as solo: %v", p.Name, p.Solo)
+		}
 	}
 	if !strings.Contains(got.Manifest, "built-in default") {
 		t.Errorf("the JSON does not say the built-in default was read: %q", got.Manifest)

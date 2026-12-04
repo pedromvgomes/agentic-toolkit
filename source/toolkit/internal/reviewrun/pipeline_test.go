@@ -1401,3 +1401,86 @@ func TestAnAnsweredValidatorRunLeavesItsFindingValidated(t *testing.T) {
 		t.Error("a finding a validator answered about is marked not validated")
 	}
 }
+
+// attackedHarness is a panel of one axis reviewer and the attacker at the
+// given quorum, with the attacker solo, planned by planFor rather than by
+// hand so the instances under test are the ones a real review would run.
+func attackedHarness(t *testing.T, quorum int) *harness {
+	t.Helper()
+	runner := func(prompt string) review.Runner {
+		return review.Runner{Provider: "claudecode", Model: "sonnet",
+			Prompt: review.PromptRef{Kind: review.PromptBuiltin, Name: prompt, Raw: "builtin:" + prompt}}
+	}
+	judge, validator := runner("judge"), runner("validator")
+	m := &review.Manifest{
+		Version:   1,
+		Reviewers: map[string]review.Runner{"correctness": runner("correctness"), "attacker": runner("attacker")},
+		Judge:     &judge,
+		Validator: &validator,
+		Panels: map[string]review.Panel{"attacked": {
+			Reviewers: []string{"correctness", "attacker"}, Quorum: quorum, Solo: []string{"attacker"},
+		}},
+		Defaults: review.Defaults{Worktree: "attacked", PR: "attacked"},
+	}
+	root := &Root{Code: t.TempDir(), Work: t.TempDir()}
+	pm := &preparedMaterial{m: m, manifestLbl: "test", root: root, material: Material{
+		ChangedFiles: []string{"a.go"},
+		Patch:        "@@ -1 +1 @@\n-old\n+new\n",
+		Root:         root,
+		Range:        "main...working tree",
+	}}
+	plan, sel, err := planFor(Options{Context: review.ContextWorktree}, pm, "")
+	if err != nil {
+		t.Fatalf("planFor: %v", err)
+	}
+	sel.Validates = true
+	return &harness{manifest: m, plan: plan, root: root, sel: sel}
+}
+
+// A solo reviewer runs once in a quorum-2 panel, and its one run carries no
+// instance number: "attacker#1" would read as half of a pair whose other
+// half never ran.
+func TestTheAttackerRunsOnceInAQuorumTwoPanelAndIsLabelledSo(t *testing.T) {
+	h := attackedHarness(t, 2)
+
+	var labels []string
+	for _, r := range h.plan.Runs {
+		labels = append(labels, r.Label)
+	}
+	if got, want := strings.Join(labels, ","), "correctness#1,correctness#2,attacker,judge"; got != want {
+		t.Errorf("planned runs %s, want %s", got, want)
+	}
+}
+
+// An attacker and an axis reviewer that describe one defect under different
+// categories arrive as two candidates; the judge's merge is where they are
+// known to be one, and the survivor counts both runs. At quorum 1 that is the
+// only corroboration a panel can produce.
+func TestAnAttackerAndAnAxisReviewerCorroborateAtQuorumOne(t *testing.T) {
+	h := attackedHarness(t, 1)
+	answers := []string{
+		findingJSONFor("a.go", "correctness:nil-dereference", "RED", "x := 1"),
+		findingJSONFor("a.go", "security:unchecked-input", "RED", "x := 1"),
+	}
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		failReviewer: func(n int) (agentic.Result, error) {
+			return agentic.Result{Structured: json.RawMessage(answers[n%2])}, nil
+		},
+		validator: []string{`{"verdict":"upheld","severity":"RED","reason":"confirmed"}`},
+		judge: `{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},` +
+			`{"id":"f2","severity":"RED","issue":"same defect","merged_into":"f1"}],"good":[]}`,
+	}
+
+	out := h.pipeline(t, inv)
+
+	if got := inv.counts[RoleReviewer]; got != 2 {
+		t.Fatalf("%d reviewer runs, want the axis reviewer and the attacker once each", got)
+	}
+	if len(out.Findings) != 1 {
+		t.Fatalf("the merge left %d findings: %+v", len(out.Findings), out.Findings)
+	}
+	if got := out.Findings[0].Corroboration; got != 2 {
+		t.Errorf("corroboration is %d, want the attacker's run and the axis reviewer's", got)
+	}
+}

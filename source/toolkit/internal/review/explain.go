@@ -104,11 +104,32 @@ func PanelShape(m *Manifest, name string) string {
 	if panel.Cost() != 1 {
 		runs = "runs"
 	}
-	if panel.EffectiveQuorum() > 1 {
-		return fmt.Sprintf(" (%d reviewers × quorum %d = %d %s)",
-			len(panel.Reviewers), panel.EffectiveQuorum(), panel.Cost(), runs)
+	if panel.EffectiveQuorum() == 1 {
+		return fmt.Sprintf(" (%d %s)", panel.Cost(), runs)
 	}
-	return fmt.Sprintf(" (%d %s)", panel.Cost(), runs)
+	// A solo reviewer runs once whatever the quorum, so the product alone
+	// would overstate what the panel spends; the sum is the equation Cost
+	// computes.
+	quorumed := 0
+	for _, name := range panel.Reviewers {
+		if !panel.IsSolo(name) {
+			quorumed++
+		}
+	}
+	solo := len(panel.Reviewers) - quorumed
+	if solo == 0 {
+		return fmt.Sprintf(" (%d %s × quorum %d = %d %s)",
+			quorumed, plural(quorumed, "reviewer"), panel.EffectiveQuorum(), panel.Cost(), runs)
+	}
+	return fmt.Sprintf(" (%d %s × quorum %d + %d solo = %d %s)",
+		quorumed, plural(quorumed, "reviewer"), panel.EffectiveQuorum(), solo, panel.Cost(), runs)
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
 }
 
 // summariseExclusions groups excluded files by reason, so a dependency bump

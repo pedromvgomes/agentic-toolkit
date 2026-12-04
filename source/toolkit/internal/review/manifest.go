@@ -138,15 +138,25 @@ type Panel struct {
 	// Description says what this panel is for, in the manifest author's own
 	// words.
 	//
-	// A panel's cost is derivable — reviewers times quorum — and says what it
+	// A panel's cost is derivable — see Cost — and says what it
 	// spends, never what it is for. A person choosing between `standard` and
 	// `deep` is choosing on the second, and a name plus a run count does not
 	// carry it. Optional: a manifest that omits it is listed by name and cost,
 	// which is what a panel that has always been obvious needs.
 	Description string   `yaml:"description,omitempty" agtkdoc:"What this panel is for, in one line. Shown when a panel is listed or chosen, because a name and a run count say what a panel spends and not what it is for."`
 	Reviewers   []string `yaml:"reviewers" agtkdoc:"required;Names from the manifest's reviewers map. A panel that names one this manifest does not declare cannot staff itself, and is refused."`
-	Quorum      int      `yaml:"quorum,omitempty" agtkdoc:"How many independent instances of each reviewer to run. Agreement between them is the confidence signal. Defaults to 1."`
-	Validate    *bool    `yaml:"validate,omitempty" agtkdoc:"Whether findings are put to the validator. Unset leaves it to the context, and a context that posts validates regardless: a false finding on a PR is published and blocks approval."`
+	Quorum      int      `yaml:"quorum,omitempty" agtkdoc:"How many independent instances of each reviewer to run, except those named in solo. Agreement between them is the confidence signal. Defaults to 1."`
+
+	// Solo names the reviewers that run one instance whatever the quorum.
+	//
+	// The attacker is the reason. It files each finding under the axis the
+	// failure belongs to, so its corroboration comes from the axis reviewers
+	// beside it rather than from a second copy of itself, and doubling it
+	// would double what the panel spends without adding a vote of a
+	// different kind. Keeping it at one run is also what keeps the panels'
+	// relative cost, and with it every escalation, the order it was.
+	Solo     []string `yaml:"solo,omitempty" agtkdoc:"Names from this panel's reviewers that run one instance whatever the quorum. A name the panel does not list is refused. A finding a solo reviewer shares with another reviewer is still corroborated."`
+	Validate *bool    `yaml:"validate,omitempty" agtkdoc:"Whether findings are put to the validator. Unset leaves it to the context, and a context that posts validates regardless: a false finding on a PR is published and blocks approval."`
 
 	// Judge and Validator override the manifest's own, for reviews this panel
 	// produces.
@@ -187,7 +197,7 @@ type Panel struct {
 	// (Providers). "On a different provider" is not this field's own
 	// convention to keep; a fallback that shares a provider would repeat
 	// the identical block the moment it was actually needed.
-	Fallback string `yaml:"fallback,omitempty" agtkdoc:"Panel to retry, on a different provider, when every run this panel made that did not answer was blocked (a provider declining to serve the credential — spent quota or a rejected token) or found its provider missing (its CLI is not installed). A run that started and then failed does not count. Tried once; a manifest naming its panels' own twins on each provider is the usual shape. Refused if it costs less than this panel (fewer reviewers times quorum), or if it shares any provider with this panel — the block or missing provider would only recur."`
+	Fallback string `yaml:"fallback,omitempty" agtkdoc:"Panel to retry, on a different provider, when every run this panel made that did not answer was blocked (a provider declining to serve the credential — spent quota or a rejected token) or found its provider missing (its CLI is not installed). A run that started and then failed does not count. Tried once; a manifest naming its panels' own twins on each provider is the usual shape. Refused if it costs less than this panel (fewer runs: one per solo reviewer, quorum for every other), or if it shares any provider with this panel — the block or missing provider would only recur."`
 }
 
 // EffectiveJudge is the judge that reconciles a review the named panel
@@ -236,6 +246,45 @@ func (m *Manifest) Providers(panel string) map[string]bool {
 		out[v.Provider] = true
 	}
 	return out
+}
+
+// Cost is how many model runs a panel's reviewers spend: one per solo
+// reviewer, and one per quorum instance for every other.
+//
+// It is also the panel ordering. "Rules only raise" needs a total order over
+// panels, and panels carry only names — so the order is what a panel actually
+// spends, which is the thing "deeper" already meant. A declared rank would be
+// a second thing to keep true, and a manifest whose `deep` panel is cheaper
+// than its `standard` one would then be ordered by an adjective rather than by
+// what it does.
+func (p Panel) Cost() int {
+	solo := 0
+	for _, name := range p.Reviewers {
+		if p.IsSolo(name) {
+			solo++
+		}
+	}
+	return (len(p.Reviewers)-solo)*p.EffectiveQuorum() + solo
+}
+
+// IsSolo reports whether the named reviewer runs one instance in this panel
+// whatever its quorum.
+func (p Panel) IsSolo(name string) bool {
+	for _, s := range p.Solo {
+		if s == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Instances is how many runs of the named reviewer this panel makes: one for
+// a solo reviewer, the quorum for every other.
+func (p Panel) Instances(name string) int {
+	if p.IsSolo(name) {
+		return 1
+	}
+	return p.EffectiveQuorum()
 }
 
 // EffectiveQuorum is Quorum, or 1 when the panel does not set one.

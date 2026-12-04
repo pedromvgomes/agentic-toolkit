@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -110,6 +111,16 @@ func (m *Manifest) validate(filePath string) error {
 					reviewer, strings.Join(sortedMapKeys(m.Reviewers), ", "))
 			}
 		}
+		// A solo name the panel does not list would be a reviewer the author
+		// believes runs once and that does not run at all — or, misspelt, one
+		// that silently runs at full quorum.
+		for i, solo := range panel.Solo {
+			if !slices.Contains(panel.Reviewers, solo) {
+				return fieldErr(filePath, fmt.Sprintf("%s.solo[%d]", field, i), ErrUnknownName,
+					"%q is not a reviewer this panel lists; listed: %s",
+					solo, strings.Join(panel.Reviewers, ", "))
+			}
+		}
 		if panel.Quorum < 0 {
 			return fieldErr(filePath, field+".quorum", ErrInvalidPanel,
 				"a quorum of %d runs nothing; omit it for one instance of each reviewer", panel.Quorum)
@@ -144,6 +155,8 @@ func (m *Manifest) validate(filePath string) error {
 			// the retry would run, answer, and look like the review the rule
 			// asked for while spending a fraction of it. Equal cost is the
 			// floor, not the ceiling — a panel may fall back to a deeper one.
+			// Cost counts a solo reviewer once, so a fallback that moves a
+			// reviewer into solo is shallower by exactly the runs it drops.
 			if fallback.Cost() < panel.Cost() {
 				return fieldErr(filePath, field+".fallback", ErrInvalidPanel,
 					"%q costs less than this panel (%d run(s) vs %d); a fallback shallower than the panel it replaces would silently give up whatever escalation raised to it",

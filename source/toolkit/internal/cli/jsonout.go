@@ -589,7 +589,10 @@ type panelJSON struct {
 	Description string   `json:"description"`
 	Reviewers   []string `json:"reviewers"`
 	Quorum      int      `json:"quorum"`
-	Runs        int      `json:"runs"`
+	// Solo names the reviewers that run once whatever the quorum, so Runs
+	// is not Reviewers × Quorum whenever it is non-empty.
+	Solo []string `json:"solo"`
+	Runs int      `json:"runs"`
 	// DefaultFor names the contexts that start from this panel.
 	DefaultFor []string `json:"default_for"`
 }
@@ -621,11 +624,16 @@ func panelToJSON(m *review.Manifest, name string) panelJSON {
 	if reviewers == nil {
 		reviewers = []string{}
 	}
+	solo := panel.Solo
+	if solo == nil {
+		solo = []string{}
+	}
 	return panelJSON{
 		Name:        name,
 		Description: panel.Description,
 		Reviewers:   reviewers,
 		Quorum:      panel.EffectiveQuorum(),
+		Solo:        solo,
 		Runs:        panel.Cost(),
 		DefaultFor:  defaultFor(m, name),
 	}

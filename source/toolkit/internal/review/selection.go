@@ -6,17 +6,6 @@ import (
 	"strings"
 )
 
-// Cost is how many model runs a panel spends: one per reviewer per quorum
-// instance.
-//
-// It is also the panel ordering. "Rules only raise" needs a total order over
-// panels, and panels carry only names — so the order is what a panel actually
-// spends, which is the thing "deeper" already meant. A declared rank would be
-// a second thing to keep true, and a manifest whose `deep` panel is cheaper
-// than its `standard` one would then be ordered by an adjective rather than by
-// what it does.
-func (p Panel) Cost() int { return len(p.Reviewers) * p.EffectiveQuorum() }
-
 // deeper reports whether panel a is a raise over panel b.
 //
 // Ties are not raises. Two panels that spend the same are the same depth, and

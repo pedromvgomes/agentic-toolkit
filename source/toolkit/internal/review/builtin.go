@@ -26,6 +26,7 @@ var BuiltinPrompts = []string{
 	"correctness",
 	"security",
 	"performance",
+	"attacker",
 	"judge",
 	"validator",
 }

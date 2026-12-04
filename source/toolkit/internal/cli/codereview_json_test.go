@@ -143,11 +143,12 @@ func explainFixture(t *testing.T) (*review.Manifest, *review.Selection) {
 	m, err := review.ParseBytes("manifest.yaml", []byte(`version: 1
 reviewers:
   correctness: {provider: claudecode, prompt: builtin:correctness}
+  attacker:    {provider: claudecode, prompt: builtin:attacker}
 judge:     {provider: claudecode, prompt: builtin:judge}
 validator: {provider: claudecode, prompt: builtin:validator}
 panels:
   quick: {reviewers: [correctness]}
-  deep:  {reviewers: [correctness], quorum: 3, validate: true}
+  deep:  {reviewers: [correctness, attacker], quorum: 3, solo: [attacker], validate: true}
 defaults: {worktree: quick, pr: quick}
 escalate:
   - to: deep
@@ -217,7 +218,9 @@ func TestExplainJSONEmitsNullForAnUnavailableCount(t *testing.T) {
 }
 
 // The panel listing carries what a caller chooses on: the description, the
-// cost broken into its factors, and which contexts start from it.
+// cost broken into its factors — the solo reviewers among them, since runs is
+// not reviewers × quorum once a panel has any — and which contexts start
+// from it.
 func TestPanelsJSONCarriesWhatAPanelIsForAndWhatItSpends(t *testing.T) {
 	m, _ := explainFixture(t)
 	out := panelsJSON("manifest.yaml", review.ContextPR, m)
@@ -229,13 +232,21 @@ func TestPanelsJSONCarriesWhatAPanelIsForAndWhatItSpends(t *testing.T) {
 		t.Fatalf("panels are not listed shallowest first: %+v", out.Panels)
 	}
 	deep := out.Panels[1]
-	if deep.Quorum != 3 || deep.Runs != 3 || len(deep.Reviewers) != 1 || deep.Reviewers[0] != "correctness" {
+	if deep.Quorum != 3 || deep.Runs != 4 || strings.Join(deep.Reviewers, ",") != "correctness,attacker" ||
+		strings.Join(deep.Solo, ",") != "attacker" {
 		t.Errorf("deep's cost is misreported: %+v", deep)
 	}
 	if len(deep.DefaultFor) != 0 {
 		t.Errorf("deep is nobody's default: %+v", deep.DefaultFor)
 	}
 	quick := out.Panels[0]
+	raw, err := json.Marshal(quick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"solo":[]`) {
+		t.Errorf("a panel with no solo reviewer does not emit an empty list: %s", raw)
+	}
 	if len(quick.DefaultFor) != 2 || quick.DefaultFor[0] != "worktree" || quick.DefaultFor[1] != "pr" {
 		t.Errorf("quick's defaults are misreported: %+v", quick.DefaultFor)
 	}

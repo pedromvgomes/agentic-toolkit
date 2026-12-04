@@ -20,60 +20,76 @@ reviewers:
   correctness:   {provider: claudecode, model: sonnet, prompt: builtin:correctness}
   security:      {provider: claudecode, model: opus,   prompt: builtin:security}
   performance:   {provider: claudecode, model: sonnet, prompt: builtin:performance}
+  attacker:      {provider: claudecode, model: opus,   prompt: builtin:attacker}
 
   unified-codex:       {provider: codex, model: sol,   prompt: builtin:unified}
   unified-extra-codex: {provider: codex, model: astra, prompt: builtin:unified}
   correctness-codex:   {provider: codex, model: sol,   prompt: builtin:correctness}
   security-codex:      {provider: codex, model: astra, prompt: builtin:security}
   performance-codex:   {provider: codex, model: sol,   prompt: builtin:performance}
+  attacker-codex:      {provider: codex, model: astra, prompt: builtin:attacker}
 
 judge:     {provider: claudecode, model: opus,   prompt: builtin:judge}
 validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
 
 # The codex panels judge and validate on codex, so a pull request is read and
 # reconciled without the model that already reviewed it locally.
+#
+# Every panel runs one attacker beside its axis reviewers, named in `solo` so
+# it runs once whatever the quorum. It files each finding under the axis the
+# failure belongs to, so a defect it and an axis reviewer both reach is
+# corroborated, and a panel's cost rises by one run, which leaves the panels'
+# order and every rule below as they were.
 panels:
   quick:
     description: One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.
-    reviewers: [unified]
+    reviewers: [unified, attacker]
+    solo: [attacker]
     fallback: quick-codex
   focused:
     description: One strong reviewer over all three axes, run twice. A small change carrying a risky signal.
-    reviewers: [unified-extra]
+    reviewers: [unified-extra, attacker]
+    solo: [attacker]
     quorum: 2
     fallback: focused-codex
   standard:
     description: Correctness and security on Claude, each with its own scope.
-    reviewers: [correctness, security]
+    reviewers: [correctness, security, attacker]
+    solo: [attacker]
     fallback: standard-codex
   deep:
     description: Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.
-    reviewers: [correctness, security, performance]
+    reviewers: [correctness, security, performance, attacker]
+    solo: [attacker]
     quorum: 2
     fallback: deep-codex
 
   quick-codex:
     description: One codex reviewer over all three axes.
-    reviewers: [unified-codex]
+    reviewers: [unified-codex, attacker-codex]
+    solo: [attacker-codex]
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: quick
   focused-codex:
     description: One strong codex reviewer over all three axes, run twice. The second model's read of a small change carrying a risky signal.
-    reviewers: [unified-extra-codex]
+    reviewers: [unified-extra-codex, attacker-codex]
+    solo: [attacker-codex]
     quorum: 2
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: focused
   standard-codex:
     description: Correctness and security on codex, each with its own scope. The second model's first look at the change.
-    reviewers: [correctness-codex, security-codex]
+    reviewers: [correctness-codex, security-codex, attacker-codex]
+    solo: [attacker-codex]
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: standard
   deep-codex:
     description: Every axis on codex, run twice, so agreement between independent instances is the confidence signal.
-    reviewers: [correctness-codex, security-codex, performance-codex]
+    reviewers: [correctness-codex, security-codex, performance-codex, attacker-codex]
+    solo: [attacker-codex]
     quorum: 2
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
