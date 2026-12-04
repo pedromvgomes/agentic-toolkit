@@ -337,3 +337,117 @@ func TestPlainLabelsSyncNeverDeletesARetiredLabel(t *testing.T) {
 		t.Errorf("plain sync touched %s", running)
 	}
 }
+
+// The plan is printed whole, one line per change in the order they are made:
+// a missing canonical label is created, a stale one updated, one spelled in
+// another case updated under its canonical name, and the retired label's open
+// items each gain its replacement before it is deleted.
+func TestLabelsSyncFullPrintsThePlanLineByLine(t *testing.T) {
+	withToken(t)
+	repo := retiringRepo()
+	stale := canonicalLabel(backlog.LabelBlocked)
+	stale.Description = "out of date"
+	shouted := canonicalLabel(backlog.LabelFailed)
+	shouted.Name = strings.ToUpper(backlog.LabelFailed)
+	repo.labels = append(canonicalExcept(backlog.LabelQueued, backlog.LabelBlocked, backlog.LabelFailed),
+		stale, shouted, backlog.Label{Name: running, Color: "0e8a16"})
+	fake := useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runAtTerminal(t, "n\n", fullSync...)
+	if code != 1 {
+		t.Errorf("a declined run exited %d, want 1; stderr:\n%s", code, stderr)
+	}
+	want := "agtk backlog labels sync --full will change o/r:\n" +
+		"  update " + backlog.LabelBlocked + "\n" +
+		"  create " + backlog.LabelQueued + "\n" +
+		"  update " + backlog.LabelFailed + " (renaming " + shouted.Name + ")\n" +
+		"  retire " + running + ", replaced by " + backlog.LabelInProgress + ":\n" +
+		"    add " + backlog.LabelInProgress + ` to issue #3 "first \"one\""` + "\n" +
+		"    add " + backlog.LabelInProgress + ` to pull request #4 "second"` + "\n" +
+		"    then delete " + running + "\n" +
+		"    closed issues and pull requests carrying " + running + " lose it when it is deleted\n" +
+		"    a Factory that still applies " + running + " by name fails once it is deleted\n" +
+		"Proceed? [y/N] "
+	if stdout != want {
+		t.Errorf("stdout =\n%s\nwant\n%s", stdout, want)
+	}
+	if got := writes(fake); len(got) != 0 {
+		t.Errorf("a declined run wrote %v", got)
+	}
+}
+
+// A retired label no open item carries is still planned for deletion, and the
+// plan says no item carries it rather than listing none silently.
+func TestLabelsSyncFullPlanSaysWhenNoOpenItemCarriesARetiredLabel(t *testing.T) {
+	withToken(t)
+	repo := retiringRepo()
+	repo.issues = []*labelledIssue{{number: 5, title: "done", closed: true, labels: []string{running}}}
+	useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runAtTerminal(t, "n\n", fullSync...)
+	if code != 1 {
+		t.Errorf("a declined run exited %d, want 1; stderr:\n%s", code, stderr)
+	}
+	want := "agtk backlog labels sync --full will change o/r:\n" +
+		"  retire " + running + ", replaced by " + backlog.LabelInProgress + ":\n" +
+		"    no open issue or pull request carries it\n" +
+		"    then delete " + running + "\n" +
+		"    closed issues and pull requests carrying " + running + " lose it when it is deleted\n" +
+		"    a Factory that still applies " + running + " by name fails once it is deleted\n" +
+		"Proceed? [y/N] "
+	if stdout != want {
+		t.Errorf("stdout =\n%s\nwant\n%s", stdout, want)
+	}
+}
+
+// GitHub answering the delete with 404 means the label is already gone, which
+// is what the delete was for: the run counts it deleted and succeeds.
+func TestLabelsSyncFullCountsADeleteAnsweredNotFoundAsDeleted(t *testing.T) {
+	withToken(t)
+	repo := retiringRepo()
+	repo.refuse = func(r *http.Request, name string) (int, string, bool) {
+		if r.Method == http.MethodDelete && name == running {
+			return 404, `{"message":"Not Found"}`, true
+		}
+		return 0, "", false
+	}
+	useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runAtTerminal(t, "y\n", fullSync...)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s\nstdout:\n%s", code, stderr, stdout)
+	}
+	if !strings.Contains(stdout, "deleted "+running+"\n") {
+		t.Errorf("the summary does not list %s as deleted:\n%s", running, stdout)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing", stderr)
+	}
+}
+
+// Any other failed delete leaves the label in place and fails the run.
+func TestLabelsSyncFullLeavesALabelWhoseDeleteFails(t *testing.T) {
+	withToken(t)
+	repo := retiringRepo()
+	repo.refuse = func(r *http.Request, name string) (int, string, bool) {
+		if r.Method == http.MethodDelete && name == running {
+			return 500, `{"message":"Server Error"}`, true
+		}
+		return 0, "", false
+	}
+	useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runAtTerminal(t, "y\n", fullSync...)
+	if code != 1 {
+		t.Errorf("exit %d, want 1; stderr:\n%s", code, stderr)
+	}
+	if strings.Contains(stdout, "deleted "+running) {
+		t.Errorf("the summary lists %s as deleted:\n%s", running, stdout)
+	}
+	if !strings.Contains(stderr, "left "+running+" in place") || !strings.Contains(stderr, "Server Error") {
+		t.Errorf("stderr does not name the label and GitHub's answer:\n%s", stderr)
+	}
+	if !repo.hasLabel(running) {
+		t.Errorf("%s was removed", running)
+	}
+}

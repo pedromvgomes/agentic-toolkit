@@ -221,6 +221,25 @@ func TestARetiredLabelWithNoReplacementIsDeletedWithNoItemEdits(t *testing.T) {
 	}
 }
 
+// A retired label with a replacement but no open item carrying it is deleted
+// and carries nothing over, so the result lists no carry-over for it.
+func TestARetiredLabelNoItemCarriesIsDeletedWithNoCarryOver(t *testing.T) {
+	store := repoWith(nil, running)
+	res, err := backlog.Retire(context.Background(), store, retiredRunning())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"read labels", "read items " + running, "delete " + running}; !slices.Equal(store.calls, want) {
+		t.Errorf("calls = %q, want %q", store.calls, want)
+	}
+	if res.CarriedOver != nil {
+		t.Errorf("carried over = %+v, want none", res.CarriedOver)
+	}
+	if !slices.Equal(res.Deleted, []string{running}) || len(res.Failed) != 0 {
+		t.Errorf("result = %+v, want %s deleted and nothing failed", res, running)
+	}
+}
+
 func TestARetiredLabelTheRepositoryLacksIsSkipped(t *testing.T) {
 	store := repoWith(nil)
 	plan, err := backlog.Plan(context.Background(), store, retiredRunning())
