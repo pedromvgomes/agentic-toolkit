@@ -453,3 +453,13 @@ func TestARemovalNamingNoLabelOrNoIssueNeverReachesTheNetwork(t *testing.T) {
 		t.Errorf("%d requests were made", n)
 	}
 }
+
+func TestTheFirstIssueOfARepositoryMayBeUnlabelled(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `[]` })
+	if err := labelWriter(t, base).RemoveLabelFromIssue(context.Background(), 1, "agtk:in-review"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(srv.recorded()); n != 1 {
+		t.Errorf("%d requests were made", n)
+	}
+}
