@@ -45,8 +45,9 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
 - `source/toolkit/internal/` — CLI implementation (private packages): `resolver`, `lockfile`,
   `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `review`/`reviewrun`/`reviewpost`/
   `reviewapprove` (code-review flow), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
-  list|verify|labels`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
-  `labels sync --full` also deletes retired labels (ADR-0034); decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
+  list|verify|labels|state|closes`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
+  `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
+  `agtk:*` state label; `closes` prints an item's `Closes` lines; decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
   threads until one verdict, with an exit code per verdict; reads with a token only, writes
   nothing; ADR-0029), `relay` (dispatches a registered repository's own GitHub Actions workflow to
   post or approve on behalf of a machine holding no App registration; never imports `githubapp`),
@@ -98,6 +99,8 @@ stack lists is never opened and never reported: adding the file is not adding th
 - Run `make check` before considering a change to Go code done
 - Look up unfamiliar domain terms in [CONTEXT.md](CONTEXT.md) rather than guessing a synonym
 - Check `docs/adr/` before revisiting a decision that already has one
+- Keep a skill's `SKILL.md` under the size budget in `source/toolkit/internal/cli/tests/skill_size_budget_test.go`;
+  text only a conditional branch needs goes in the skill's `references/`, read where it applies
 - Add a stack-render test under `source/toolkit/internal/cli/tests/` when a stack's rendered output changes
 - Update `docs/CONSUMER-GUIDE.md` and `definitions/skills/using-agentic-toolkit/REFERENCE.md`
   together when changing entry-manifest/stack semantics — the two describe the same
