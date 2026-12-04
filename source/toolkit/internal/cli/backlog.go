@@ -527,23 +527,34 @@ func printLabelsPlan(env *Env, repo string, changes []backlog.LabelChange, plan 
 	}
 	for _, r := range plan {
 		if r.ReplacedBy == nil {
-			fmt.Fprintf(env.Stdout, "  delete %s, which is retired and replaced by nothing\n", r.Name)
+			fmt.Fprintf(env.Stdout, "  delete %s, which is retired and replaced by nothing:\n", r.Name)
+			printLabelledItems(env, r.Items, func(kind string, item backlog.LabelledItem) {
+				fmt.Fprintf(env.Stdout, "    %s #%d %q loses %s with nothing in its place\n", kind, item.Number, item.Title, r.Name)
+			})
 		} else {
 			fmt.Fprintf(env.Stdout, "  retire %s, replaced by %s:\n", r.Name, *r.ReplacedBy)
-			if len(r.Items) == 0 {
-				fmt.Fprintln(env.Stdout, "    no open issue or pull request carries it")
-			}
-			for _, item := range r.Items {
-				kind := "issue"
-				if item.PullRequest {
-					kind = "pull request"
-				}
+			printLabelledItems(env, r.Items, func(kind string, item backlog.LabelledItem) {
 				fmt.Fprintf(env.Stdout, "    add %s to %s #%d %q\n", *r.ReplacedBy, kind, item.Number, item.Title)
-			}
+			})
 			fmt.Fprintf(env.Stdout, "    then delete %s\n", r.Name)
 		}
 		fmt.Fprintf(env.Stdout, "    closed issues and pull requests carrying %s lose it when it is deleted\n", r.Name)
-		fmt.Fprintf(env.Stdout, "    a Factory that still applies %s by name fails to once it is deleted\n", r.Name)
+		fmt.Fprintf(env.Stdout, "    a Factory that still applies %s by name fails once it is deleted\n", r.Name)
+	}
+}
+
+// printLabelledItems calls line with the kind, issue or pull request, of each
+// open item, and says so when there is none.
+func printLabelledItems(env *Env, items []backlog.LabelledItem, line func(kind string, item backlog.LabelledItem)) {
+	if len(items) == 0 {
+		fmt.Fprintln(env.Stdout, "    no open issue or pull request carries it")
+	}
+	for _, item := range items {
+		kind := "issue"
+		if item.PullRequest {
+			kind = "pull request"
+		}
+		line(kind, item)
 	}
 }
 
