@@ -181,6 +181,16 @@ and key-writing block. Whether the setup script re-runs per session is not verif
 and the 0600 file `~/.ssh/agtk_signing_key`), so the key should be signing-only and rotated; see
 [ADR 0027](../../../docs/adr/0027-cloud-init-signs-with-the-users-own-key-when-one-is-supplied.md) and the fuller description in `docs/CONSUMER-GUIDE.md`.
 
+## 3d. Retire a label
+
+`agtk backlog labels sync` creates and corrects the canonical `agtk:*` labels and deletes none. To
+clear a **Retired label**, list them with `agtk backlog labels --retired`, then run `agtk backlog
+labels sync --full` at a terminal: it prints a plan, asks for confirmation, moves every open issue
+and pull request to the replacement label and deletes the retired one (ADR 0034). It refuses when
+stdin is not a terminal, which stops every ordinary non-interactive run; the harness's permission
+prompt is the backstop for a command wrapped to look interactive. A closed issue carrying the
+retired label loses it, and a Factory that still applies the retired label by name fails afterwards.
+
 ## 4. Gotchas
 
 **Your own scanned content wins every collision.** The entry manifest's `stacks:` are walked

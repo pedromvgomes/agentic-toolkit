@@ -94,6 +94,13 @@ type Env struct {
 	// non-terminal stdout, so tests inject a recorder to observe which
 	// commands start a check at all.
 	StartUpdateCheck func(env *Env) <-chan updatecheck.UpdateInfo
+
+	// StdinIsTerminal, when non-nil, answers whether Stdin is a terminal a
+	// person types at. When nil, it is one only when Stdin is the process's
+	// own standard input and that is a terminal, so a buffer never is. A
+	// command that asks a person to confirm a deletion refuses without one;
+	// tests inject an answer to present a terminal or not.
+	StdinIsTerminal func() bool
 }
 
 // annotationSkipUpdateCheck, set on a command's Annotations, keeps the
@@ -254,6 +261,19 @@ func stdoutIsTerminal(env *Env) bool {
 		return false
 	}
 	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+// stdinIsTerminal returns env.StdinIsTerminal's answer when it is set, and
+// otherwise true only when env.Stdin is the process's real stdin AND that
+// stdin is a terminal.
+func stdinIsTerminal(env *Env) bool {
+	if env.StdinIsTerminal != nil {
+		return env.StdinIsTerminal()
+	}
+	if env.Stdin != os.Stdin {
+		return false
+	}
+	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
 // Execute runs the CLI with the process's standard streams and cwd.

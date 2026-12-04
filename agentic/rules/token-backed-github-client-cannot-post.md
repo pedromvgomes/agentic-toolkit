@@ -11,9 +11,12 @@ client — so a token reaching a post is a compile error rather than a runtime c
 to remember to add.
 
 The one token-backed client that writes is `LabelClient`, and it writes labels only (ADR 0034):
-`CreateLabel` and `UpdateLabel`, and nothing else. A label carries no author the `ByViewer` reads
-consult. `*Client` itself has no label-write method, so a label is written through `LabelClient`
-or not at all.
+creating, updating and deleting a label (`CreateLabel`, `UpdateLabel`, `DeleteLabel`) and
+labelling an issue (`AddLabelToIssue`), and nothing else. A label carries no author the
+`ByViewer` reads consult. `AddLabelToIssue` refuses `agtk:queued` before sending anything: the
+trust check judges who queued an item by who applied that label (ADR 0028), so no code path of
+agtk may apply it. `*Client` itself has no label-write method, so a label is written through
+`LabelClient` or not at all.
 
 ## Applies to
 
@@ -25,9 +28,10 @@ anything that posts.
 ## Example
 
 Good: `ReadClient` wraps an unexported `*Client` and exposes only `Read*` methods.
-`LabelClient` wraps an unexported `*Client` and exposes only `CreateLabel` and `UpdateLabel`.
+`LabelClient` wraps an unexported `*Client` and exposes only `CreateLabel`, `UpdateLabel`,
+`DeleteLabel` and `AddLabelToIssue`.
 
 Bad: exporting the wrapped client, adding `CreateReview`/`CreateFileComment` to `ReadClient`, or
-giving `LabelClient` a third method — `TestATokenClientReadsAndNothingElse` and
+giving `LabelClient` a fifth method — `TestATokenClientReadsAndNothingElse` and
 `TestALabelClientWritesLabelsAndNothingElse` in
 `source/toolkit/internal/cli/tests/credential_surface_test.go` fail if any of these happens.

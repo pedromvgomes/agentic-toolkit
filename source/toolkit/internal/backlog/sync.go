@@ -58,10 +58,9 @@ func Sync(ctx context.Context, store LabelStore) (SyncResult, error) {
 		return SyncResult{}, fmt.Errorf("reading the repository's labels: %w", err)
 	}
 	var res SyncResult
-	for _, want := range labels {
-		have, found := findLabel(existing, want.Name)
-		switch {
-		case !found:
+	for _, change := range Diff(existing) {
+		want := change.Label
+		if change.Current == "" {
 			updated, err := createLabel(ctx, store, want)
 			switch {
 			case err != nil:
@@ -71,12 +70,12 @@ func Sync(ctx context.Context, store LabelStore) (SyncResult, error) {
 			default:
 				res.Created = append(res.Created, want.Name)
 			}
-		case !sameLabel(have, want):
-			if err := store.UpdateLabel(ctx, have.Name, want); err != nil {
-				res.Failed = append(res.Failed, LabelFailure{Name: want.Name, Err: fmt.Errorf("updating %s: %w", have.Name, err)})
-			} else {
-				res.Updated = append(res.Updated, want.Name)
-			}
+			continue
+		}
+		if err := store.UpdateLabel(ctx, change.Current, want); err != nil {
+			res.Failed = append(res.Failed, LabelFailure{Name: want.Name, Err: fmt.Errorf("updating %s: %w", change.Current, err)})
+		} else {
+			res.Updated = append(res.Updated, want.Name)
 		}
 	}
 	if len(res.Failed) == 0 {
@@ -87,6 +86,33 @@ func Sync(ctx context.Context, store LabelStore) (SyncResult, error) {
 		errs = append(errs, fmt.Errorf("label %s: %w", f.Name, f.Err))
 	}
 	return res, fmt.Errorf("%d of %d canonical labels were not written: %w", len(res.Failed), len(labels), errors.Join(errs...))
+}
+
+// LabelChange is one canonical label a sync writes.
+type LabelChange struct {
+	// Current is the name the repository has the label under, and empty when
+	// it has none and the label is created.
+	Current string `json:"current"`
+	// Label is the canonical label as it is written.
+	Label Label `json:"label"`
+}
+
+// Diff returns the canonical labels a sync of a repository holding existing
+// creates or updates, in the canonical order, and reads and writes nothing.
+// Sync writes exactly these, so what Diff reports and what Sync does cannot
+// disagree; matching follows Sync's rules.
+func Diff(existing []Label) []LabelChange {
+	var changes []LabelChange
+	for _, want := range labels {
+		have, found := findLabel(existing, want.Name)
+		switch {
+		case !found:
+			changes = append(changes, LabelChange{Label: want})
+		case !sameLabel(have, want):
+			changes = append(changes, LabelChange{Current: have.Name, Label: want})
+		}
+	}
+	return changes
 }
 
 // createLabel creates want, and reports whether it updated an existing label

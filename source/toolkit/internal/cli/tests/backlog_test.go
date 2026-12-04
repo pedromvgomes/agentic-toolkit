@@ -410,8 +410,11 @@ func TestBacklogCommandsWithoutATokenFailNamingEverySource(t *testing.T) {
 		{"backlog", "verify", "o/r#7"},
 		{"backlog", "list", "--repo", "o/r"},
 		{"backlog", "labels", "sync", "--repo", "o/r"},
+		{"backlog", "labels", "sync", "--repo", "o/r", "--full"},
 	} {
-		code, stdout, stderr := runBacklog(t, args...)
+		// --full refuses a stdin that is no terminal before it looks for a
+		// token, so it is given one here.
+		code, stdout, stderr := runAtTerminal(t, "", args...)
 		if code == 0 {
 			t.Errorf("%v exited 0 with no token", args)
 		}
@@ -625,6 +628,47 @@ func TestLabelsJSONIsAnArrayOfNameColourDescription(t *testing.T) {
 	}
 }
 
+func TestLabelsRetiredPrintsEachNameWithItsReplacement(t *testing.T) {
+	isolatedConfig(t)
+	fake := useGitHub(t, trustedItem)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "--retired")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	var want strings.Builder
+	for _, r := range backlog.Retired() {
+		if r.ReplacedBy != nil {
+			fmt.Fprintf(&want, "%s → %s\n", r.Name, *r.ReplacedBy)
+		} else {
+			fmt.Fprintf(&want, "%s\n", r.Name)
+		}
+	}
+	if stdout != want.String() {
+		t.Errorf("labels --retired =\n%s\nwant\n%s", stdout, want.String())
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("labels --retired made requests: %v", fake.requests)
+	}
+}
+
+func TestLabelsRetiredJSONIsAnArrayOfNameAndReplacement(t *testing.T) {
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "--retired", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	var got []backlog.RetiredLabel
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not a JSON array: %v\n%s", err, stdout)
+	}
+	if fmt.Sprint(len(got)) != fmt.Sprint(len(backlog.Retired())) || len(got) == 0 {
+		t.Fatalf("labels --retired --json has %d entries, want %d", len(got), len(backlog.Retired()))
+	}
+	if got[0].Name != backlog.Retired()[0].Name {
+		t.Errorf("first entry = %q, want %q", got[0].Name, backlog.Retired()[0].Name)
+	}
+}
+
 // TestBacklogRejectsAnUnknownSubcommand: cobra takes an unknown subcommand of
 // a non-root parent as an argument, prints help and exits 0, unless the parent
 // has a RunE. A caller running a subcommand its installed agtk lacks would
@@ -642,17 +686,30 @@ func TestBacklogRejectsAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
-// labelsOnGitHub is a repository holding labels, which answers the label
-// read, create and update agtk backlog labels sync makes. refuse, when it
-// returns a status, answers a write in place of the repository.
+// labelsOnGitHub is a repository holding labels and issues, which answers the
+// label read, create, update and delete agtk backlog labels sync makes, the
+// read of the open issues carrying a label, paged, and the adding of a label
+// to an issue. refuse, when it returns a status, answers a write in place of
+// the repository; name is the label the write names.
 type labelsOnGitHub struct {
 	repo   string
 	labels []backlog.Label
+	issues []*labelledIssue
 	refuse func(r *http.Request, name string) (int, string, bool)
+}
+
+// labelledIssue is one issue or pull request of a labelsOnGitHub.
+type labelledIssue struct {
+	number      int
+	title       string
+	closed      bool
+	pullRequest bool
+	labels      []string
 }
 
 func (l *labelsOnGitHub) handle(r *http.Request) (int, string) {
 	base := "/repos/" + l.repo + "/labels"
+	issues := "/repos/" + l.repo + "/issues"
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == base:
 		if r.URL.Query().Get("page") != "1" {
@@ -660,6 +717,8 @@ func (l *labelsOnGitHub) handle(r *http.Request) (int, string) {
 		}
 		raw, _ := json.Marshal(l.labels)
 		return 200, string(raw)
+	case r.Method == http.MethodGet && r.URL.Path == issues:
+		return 200, l.labelledPage(r)
 	case r.Method == http.MethodPost && r.URL.Path == base:
 		var label backlog.Label
 		_ = json.NewDecoder(r.Body).Decode(&label)
@@ -690,8 +749,81 @@ func (l *labelsOnGitHub) handle(r *http.Request) (int, string) {
 			}
 		}
 		return 404, `{"message":"Not Found"}`
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, base+"/"):
+		name := strings.TrimPrefix(r.URL.Path, base+"/")
+		if l.refuse != nil {
+			if status, body, ok := l.refuse(r, name); ok {
+				return status, body
+			}
+		}
+		i := slices.IndexFunc(l.labels, func(label backlog.Label) bool { return label.Name == name })
+		if i < 0 {
+			return 404, `{"message":"Not Found"}`
+		}
+		l.labels = slices.Delete(l.labels, i, i+1)
+		for _, issue := range l.issues {
+			issue.labels = slices.DeleteFunc(issue.labels, func(label string) bool { return label == name })
+		}
+		return 204, ""
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, issues+"/") && strings.HasSuffix(r.URL.Path, "/labels"):
+		number := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, issues+"/"), "/labels")
+		var body struct {
+			Labels []string `json:"labels"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if len(body.Labels) != 1 {
+			return 422, `{"message":"want one label"}`
+		}
+		if l.refuse != nil {
+			if status, body, ok := l.refuse(r, body.Labels[0]); ok {
+				return status, body
+			}
+		}
+		for _, issue := range l.issues {
+			if fmt.Sprint(issue.number) == number {
+				if !slices.Contains(issue.labels, body.Labels[0]) {
+					issue.labels = append(issue.labels, body.Labels[0])
+				}
+				return 200, "[]"
+			}
+		}
+		return 404, `{"message":"Not Found"}`
 	}
 	return 404, `{"message":"Not Found"}`
+}
+
+// labelledPage answers one page of the read of the open issues carrying the
+// label the request names, served at the page size the request asks for.
+func (l *labelsOnGitHub) labelledPage(r *http.Request) string {
+	query := r.URL.Query()
+	var matching []map[string]any
+	for _, issue := range l.issues {
+		if issue.closed || query.Get("state") != "open" || !slices.Contains(issue.labels, query.Get("labels")) {
+			continue
+		}
+		named := make([]map[string]string, 0, len(issue.labels))
+		for _, label := range issue.labels {
+			named = append(named, map[string]string{"name": label})
+		}
+		payload := map[string]any{
+			"number": issue.number, "title": issue.title, "state": "open",
+			"user": map[string]string{"login": "alice"}, "labels": named,
+		}
+		if issue.pullRequest {
+			payload["pull_request"] = map[string]any{}
+		}
+		matching = append(matching, payload)
+	}
+	var page, perPage int
+	_, _ = fmt.Sscan(query.Get("page"), &page)
+	_, _ = fmt.Sscan(query.Get("per_page"), &perPage)
+	if page < 1 || perPage < 1 {
+		return "[]"
+	}
+	from := min((page-1)*perPage, len(matching))
+	to := min(from+perPage, len(matching))
+	raw, _ := json.Marshal(append([]map[string]any{}, matching[from:to]...))
+	return string(raw)
 }
 
 // canonicalExcept is the canonical set with the labels named in drop left

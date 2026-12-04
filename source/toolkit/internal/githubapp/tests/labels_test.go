@@ -308,3 +308,87 @@ func TestALabelClientRefusesAnEmptyToken(t *testing.T) {
 		}
 	}
 }
+
+// The label is addressed by its name, escaped as one path segment, so a name
+// carrying a slash or a space deletes that label and no other path.
+func TestALabelIsDeletedByItsEscapedName(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 204, `` })
+	if err := labelWriter(t, base).DeleteLabel(context.Background(), "agtk: running/old"); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.recorded()
+	if len(reqs) != 1 {
+		t.Fatalf("made %d requests to delete one label", len(reqs))
+	}
+	if reqs[0].method != http.MethodDelete || reqs[0].path != labelsPath+"/agtk:%20running%2Fold" {
+		t.Errorf("deleted a label with %s %s", reqs[0].method, reqs[0].path)
+	}
+	if reqs[0].auth != "Bearer ghp_writer" {
+		t.Errorf("deleted a label with %q, not the token the client was built with", reqs[0].auth)
+	}
+}
+
+func TestALabelIsAddedToAnIssueOneAtATime(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `[]` })
+	if err := labelWriter(t, base).AddLabelToIssue(context.Background(), 42, "agtk:in-progress"); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.recorded()
+	if len(reqs) != 1 {
+		t.Fatalf("made %d requests to label one issue", len(reqs))
+	}
+	if reqs[0].method != http.MethodPost || reqs[0].path != "/repos/acme/widgets/issues/42/labels" {
+		t.Errorf("labelled an issue with %s %s", reqs[0].method, reqs[0].path)
+	}
+	if reqs[0].auth != "Bearer ghp_writer" {
+		t.Errorf("labelled an issue with %q, not the token the client was built with", reqs[0].auth)
+	}
+	want := map[string]any{"labels": []any{"agtk:in-progress"}}
+	if got := decodeBody(t, reqs[0].body); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("sent %v, want %v", got, want)
+	}
+}
+
+// The trust check judges who queued an item by who applied agtk:queued, so
+// the label client never applies it, in any spelling GitHub would match.
+func TestAnIssueIsNeverQueuedThroughTheLabelClient(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `[]` })
+	c := labelWriter(t, base)
+	for _, label := range []string{"agtk:queued", "AGTK:Queued", " agtk:queued "} {
+		if err := c.AddLabelToIssue(context.Background(), 42, label); err == nil {
+			t.Errorf("%q was applied to an issue", label)
+		}
+	}
+	if n := len(srv.recorded()); n != 0 {
+		t.Errorf("%d requests were made", n)
+	}
+}
+
+func TestARefusedLabelDeleteIsAnError(t *testing.T) {
+	base, _ := serveLabels(t, func(int, *http.Request) (int, string) { return 404, `{"message":"Not Found"}` })
+	err := labelWriter(t, base).DeleteLabel(context.Background(), "agtk:gone")
+	var apiErr *githubapp.Error
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound || apiErr.Method != http.MethodDelete {
+		t.Fatalf("a refused delete is %v", err)
+	}
+}
+
+// A delete naming no label, or an issue label with no label or no issue, is
+// refused before anything is sent.
+func TestADeleteOrIssueLabelWithNoNameNeverReachesTheNetwork(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `{}` })
+	c := labelWriter(t, base)
+	ctx := context.Background()
+	if err := c.DeleteLabel(ctx, " "); err == nil {
+		t.Error("a delete naming no label was sent")
+	}
+	if err := c.AddLabelToIssue(ctx, 42, ""); err == nil {
+		t.Error("an issue was labelled with nothing")
+	}
+	if err := c.AddLabelToIssue(ctx, 0, "agtk:in-progress"); err == nil {
+		t.Error("issue 0 was labelled")
+	}
+	if n := len(srv.recorded()); n != 0 {
+		t.Errorf("%d requests were made", n)
+	}
+}

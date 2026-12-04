@@ -659,12 +659,13 @@ func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 	}
 }
 
-// A repository's labels are the one thing a token writes (ADR 0034), so each
-// label event names whoever ran the sync. A label carries no author the
-// ByViewer reads consult, so writing one under that identity leaves the review
-// bookkeeping as it was.
+// A repository's labels, and which of them an issue carries, are the one thing
+// a token writes (ADR 0034), so each label event names whoever holds the
+// token. A label carries no author the ByViewer reads consult, so writing one
+// under that identity leaves the review bookkeeping as it was.
 //
-// The client that writes them writes labels and nothing else. A third method
+// The client that writes them creates, updates and deletes labels and labels
+// an issue, and does nothing else. A fifth method
 // on it, a field that hands out the Client inside it, or a label write on
 // *Client itself — reachable with the App's installation token, or from a
 // ReadClient's wrapped Client — would each widen what a token can change past
@@ -674,13 +675,15 @@ func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
 	if label.Implements(reflect.TypeFor[reviewapprove.GitHub]()) {
 		t.Errorf("%s satisfies reviewapprove.GitHub, so a token could approve a pull request", label)
 	}
-	want := map[string]bool{"CreateLabel": true, "UpdateLabel": true}
+	want := map[string]bool{
+		"CreateLabel": true, "UpdateLabel": true, "DeleteLabel": true, "AddLabelToIssue": true,
+	}
 	got := map[string]bool{}
 	for i := range label.NumMethod() {
 		got[label.Method(i).Name] = true
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("%s has methods %v; a label client creates and updates labels and does nothing else", label, got)
+		t.Errorf("%s has methods %v; a label client creates, updates and deletes labels and labels an issue, and does nothing else", label, got)
 	}
 	for i := range label.Elem().NumField() {
 		field := label.Elem().Field(i)
@@ -692,7 +695,7 @@ func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
 		}
 	}
 	client := reflect.TypeFor[*githubapp.Client]()
-	for _, name := range []string{"CreateLabel", "UpdateLabel"} {
+	for _, name := range []string{"CreateLabel", "UpdateLabel", "DeleteLabel", "AddLabelToIssue"} {
 		if _, ok := client.MethodByName(name); ok {
 			t.Errorf("%s has %s, so a label is written outside the client that exists to write it", client, name)
 		}
