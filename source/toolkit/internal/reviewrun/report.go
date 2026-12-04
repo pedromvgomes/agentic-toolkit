@@ -129,8 +129,17 @@ type Review struct {
 	// category it may not decide, so a run that exercised the carve-out says
 	// so rather than presenting the set as the judge's own.
 	ReattachedIDs []string
+	// ReattachedUnverifiedIDs are unverified findings the judge neither kept
+	// nor merged into a finding it kept, which agtk put back as they stood.
+	// The judge may merge an unverified finding but never drop it.
+	ReattachedUnverifiedIDs []string
 	// DroppedByValidator counts candidate findings a validator rejected.
 	DroppedByValidator int
+	// Rejected are the candidate findings a validator rejected, each carrying
+	// the verdict whose reason is the validator's disproof. Kept rather than
+	// only counted, so a reader can check the disproof against the failure
+	// scenario it answers.
+	Rejected []Finding
 	// Threads is what the pull request already carried, or why that could not
 	// be read. A local review reads none, and says so the same way.
 	Threads Threads

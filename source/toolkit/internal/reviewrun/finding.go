@@ -77,6 +77,18 @@ type Finding struct {
 	Corroboration int `json:"corroboration"`
 	// Verdict is what a validator made of it, and is empty when none ran.
 	Verdict *Verdict `json:"verdict,omitempty"`
+	// NotValidated means a validator was asked about this finding and gave no
+	// usable answer. The finding stands, because a run that never answered is
+	// not a rejection, and says that nothing checked it. A finding on a panel
+	// that does not validate, and a prompt-injection finding, are never asked
+	// and never carry it.
+	NotValidated bool `json:"not_validated,omitempty"`
+
+	// runs are the reviewer instances that reached this finding, by their
+	// index within one review. A judge's merge unions them, so a survivor's
+	// Corroboration still counts distinct runs when one instance filed both
+	// halves of a merge.
+	runs []int
 }
 
 // CategoryPromptInjection marks a finding that quotes text in the reviewed
@@ -87,9 +99,10 @@ type Finding struct {
 // regardless of the configured severity floor, and a defence that converts an
 // injected instruction into a blocked approval is worth nothing if the stages
 // between the reviewer and the report can drop it — which, absent a carve-out,
-// is exactly what they are told to do: a validator asked to reject what it
-// cannot independently verify, and a judge told that dropping is the common
-// case.
+// is exactly what they are told to do: a validator asked to reject a finding
+// whose failure scenario the code makes impossible, which an injected
+// instruction has none of, and a judge told that dropping is the common case.
+// It is never validated, never lowered as unverified and never dropped.
 //
 // The quote is the whole of the verification. There is no code defect to
 // confirm, so the ordinary bars do not apply to it — and no failure scenario
@@ -114,16 +127,51 @@ type Verdict struct {
 }
 
 // Validator verdicts.
+//
+// A validator rejects only by citing the code that makes the failure scenario
+// impossible. A finding it can neither confirm nor disprove is unverified,
+// which keeps it one severity lower rather than dropping it: the findings
+// hardest to prove are races and rare inputs, and dropping them loses exactly
+// those.
 const (
 	VerdictUpheld     = "upheld"
 	VerdictRejected   = "rejected"
 	VerdictDowngraded = "downgraded"
+	VerdictUnverified = "unverified"
 )
+
+// knownVerdict reports whether v is one of the validator verdicts.
+func knownVerdict(v string) bool {
+	switch v {
+	case VerdictUpheld, VerdictRejected, VerdictDowngraded, VerdictUnverified:
+		return true
+	}
+	return false
+}
 
 // Upheld reports whether a finding survives validation. A finding nobody
 // validated survives: the absence of a validator is not a rejection.
 func (f Finding) Upheld() bool {
 	return f.Verdict == nil || f.Verdict.Verdict != VerdictRejected
+}
+
+// Unverified reports whether a validator could neither confirm nor disprove
+// this finding. Its severity is already one step lower than the one it was
+// filed at, and the judge may reword it or merge it into a finding it names,
+// but never drop it, raise it or lower it again.
+func (f Finding) Unverified() bool {
+	return f.Verdict != nil && f.Verdict.Verdict == VerdictUnverified
+}
+
+// lowered is the severity one step below s. GREEN is the bottom of the ladder
+// and stays GREEN, and a severity off the ladder is returned as it is rather
+// than guessed at.
+func lowered(s Severity) Severity {
+	r := s.Rank()
+	if r+1 >= len(Severities) {
+		return s
+	}
+	return Severities[r+1]
 }
 
 // HasLine reports whether this finding can become an inline comment. GitHub
@@ -223,9 +271,49 @@ func corroborate(instances [][]Finding) []Finding {
 		g := groups[id]
 		f := g.finding
 		f.Corroboration = len(g.instances)
+		f.runs = make([]int, 0, len(g.instances))
+		for i := range g.instances {
+			f.runs = append(f.runs, i)
+		}
+		sort.Ints(f.runs)
 		out = append(out, f)
 	}
 	return out
+}
+
+// absorb folds a finding the judge merged into this one.
+//
+// The merged finding's runs count toward this one's corroboration: an attacker
+// and an axis reviewer that describe one defect under different categories
+// have still reached it independently, and the merge is the only place that
+// is known. Counted over distinct runs where both carry them, so one instance
+// that filed both halves corroborates nothing.
+//
+// A merged unverified finding also lends its severity when it is the more
+// serious one. The judge may not lower an unverified finding, and a merge into
+// a milder survivor would otherwise do exactly that.
+func (f *Finding) absorb(merged Finding) {
+	if len(f.runs) > 0 && len(merged.runs) > 0 {
+		union := map[int]bool{}
+		for _, r := range f.runs {
+			union[r] = true
+		}
+		for _, r := range merged.runs {
+			union[r] = true
+		}
+		runs := make([]int, 0, len(union))
+		for r := range union {
+			runs = append(runs, r)
+		}
+		sort.Ints(runs)
+		f.runs = runs
+		f.Corroboration = len(runs)
+	} else {
+		f.Corroboration += merged.Corroboration
+	}
+	if merged.Unverified() && merged.Severity.Rank() < f.Severity.Rank() {
+		f.Severity = merged.Severity
+	}
 }
 
 // sortFindings puts a set in the order a report reads it: most serious first,

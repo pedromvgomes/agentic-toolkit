@@ -14,6 +14,14 @@ instances reached it, and its validator's verdict where there was one. Answer wi
   independently is stronger than one that arrived alone, and a validator that upheld it is
   stronger still. A lone low-confidence RED is an AMBER unless its evidence is compelling.
   A validator's downgrade stands unless you can say why it is wrong.
+
+# Unverified findings
+
+A finding whose validator verdict is `unverified` is one the validator could neither confirm
+nor disprove. It already stands one severity below the one it was filed at. You may reword it,
+or merge it into another finding, but you may not drop it, raise its severity or lower it
+again: the severity you answer for it is not read, and an unverified finding you leave out
+without merging it is put back as it stood.
 - **The wording.** Rewrite the claim so it says what is wrong and what it causes, in one or two
   sentences, to somebody who has not read the diff.
 
@@ -31,9 +39,15 @@ instances reached it, and its validator's verdict where there was one. Answer wi
 
 # Merging
 
-Two candidate findings describing one defect become one: keep the id of the better-evidenced of them,
-drop the other, and write a claim that covers both. Where they disagree on severity, decide
-rather than average.
+Two candidate findings describing one defect become one: keep the id of the better-evidenced of
+them, and write a claim that covers both. Answer the other one too, with `merged_into` set to
+the id you kept; every finding that survives in its own right has `merged_into` null. A merge
+names its target — leaving a finding out is a drop, not a merge — and the target has to be a
+finding you keep. The merged finding's reviewers count toward the survivor's corroboration, so
+two reviewers that filed one defect under different categories are shown as agreeing.
+
+Where they disagree on severity, decide rather than average — except that a survivor never
+ends below an unverified finding merged into it: it keeps the stronger of the two.
 
 # What's good
 

@@ -685,7 +685,7 @@ func TestTotalCostSumsEveryRun(t *testing.T) {
 }
 
 func TestApplyJudgementRefusesAMalformedAnswer(t *testing.T) {
-	if _, _, _, _, err := applyJudgement([]byte(`{"findings":`), nil); err == nil {
+	if _, err := applyJudgement([]byte(`{"findings":`), nil); err == nil {
 		t.Fatal("a malformed judge answer was accepted")
 	}
 }
@@ -693,12 +693,13 @@ func TestApplyJudgementRefusesAMalformedAnswer(t *testing.T) {
 // A judge that names one id twice must not produce the finding twice.
 func TestApplyJudgementKeepsARepeatedIDOnce(t *testing.T) {
 	candidates := []Finding{{ID: "f1", Path: "a.go", Evidence: "x"}}
-	got, _, _, _, err := applyJudgement([]byte(
+	judged, err := applyJudgement([]byte(
 		`{"findings":[{"id":"f1","severity":"RED","issue":"a"},{"id":"f1","severity":"GREEN","issue":"b"}],"good":[]}`),
 		candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := judged.findings
 	if len(got) != 1 {
 		t.Fatalf("a repeated id produced %d findings", len(got))
 	}
@@ -711,11 +712,12 @@ func TestApplyJudgementKeepsARepeatedIDOnce(t *testing.T) {
 // than dropping the finding or reading the unknown value as worst.
 func TestApplyJudgementIgnoresAnUnknownSeverity(t *testing.T) {
 	candidates := []Finding{{ID: "f1", Path: "a.go", Evidence: "x", Severity: SeverityAmber}}
-	got, _, _, _, err := applyJudgement([]byte(
+	judged, err := applyJudgement([]byte(
 		`{"findings":[{"id":"f1","severity":"CRITICAL","issue":"a"}],"good":[]}`), candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := judged.findings
 	if len(got) != 1 || got[0].Severity != SeverityAmber {
 		t.Fatalf("an unknown severity produced %+v", got)
 	}
@@ -725,11 +727,12 @@ func TestApplyJudgementIgnoresAnUnknownSeverity(t *testing.T) {
 // a claim with nothing.
 func TestApplyJudgementKeepsTheReviewersWordingWhenTheJudgeGivesNone(t *testing.T) {
 	candidates := []Finding{{ID: "f1", Path: "a.go", Evidence: "x", Issue: "the reviewer's wording"}}
-	got, _, _, _, err := applyJudgement([]byte(
+	judged, err := applyJudgement([]byte(
 		`{"findings":[{"id":"f1","severity":"RED","issue":"   "}],"good":[]}`), candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := judged.findings
 	if got[0].Issue != "the reviewer's wording" {
 		t.Errorf("the claim was replaced with nothing: %q", got[0].Issue)
 	}
@@ -1016,5 +1019,385 @@ func TestAReviewerIsNotShownTheThreads(t *testing.T) {
 		if strings.Contains(prompt, "a finding agtk already posted") {
 			t.Error("a reviewer was shown what the pull request already says")
 		}
+	}
+}
+
+// An unverified finding is lowered one step by agtk, whatever severity the
+// validator sent with it: a validator that could not tell cannot also choose
+// how much that matters.
+func TestAnUnverifiedFindingIsLoweredOneStepWhateverTheValidatorSays(t *testing.T) {
+	for filed, want := range map[Severity]Severity{
+		SeverityRed:   SeverityAmber,
+		SeverityAmber: SeverityGreen,
+		SeverityGreen: SeverityGreen,
+	} {
+		for _, sent := range []string{"RED", "GREEN"} {
+			h := newHarness(t, 1, true, true)
+			inv := &scripted{
+				limits:    map[string]int{"claudecode": 0},
+				validator: []string{`{"verdict":"unverified","severity":"` + sent + `","reason":"could not follow the scenario"}`},
+			}
+
+			got, _ := h.validateOnly(t, inv, []Finding{
+				{Path: "a.go", Category: "c", Evidence: "x := 1", Severity: filed},
+			})
+
+			if len(got) != 1 || !got[0].Upheld() {
+				t.Fatalf("filed %s, sent %s: the unverified finding was dropped: %+v", filed, sent, got)
+			}
+			if !got[0].Unverified() {
+				t.Errorf("filed %s, sent %s: the finding is not marked unverified", filed, sent)
+			}
+			if got[0].Severity != want {
+				t.Errorf("filed %s, sent %s: severity is %s, want %s", filed, sent, got[0].Severity, want)
+			}
+			if got[0].Verdict.Severity != want {
+				t.Errorf("filed %s, sent %s: the verdict records %s, want the lowered %s", filed, sent, got[0].Verdict.Severity, want)
+			}
+		}
+	}
+}
+
+// A downgrade is the validator's own severity and is not an unverified
+// finding: the judge may still overrule it.
+func TestADowngradeIsNotMarkedUnverified(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		validator: []string{`{"verdict":"downgraded","severity":"AMBER","reason":"overstated"}`},
+	}
+
+	got, _ := h.validateOnly(t, inv, []Finding{
+		{Path: "a.go", Category: "c", Evidence: "x := 1", Severity: SeverityRed},
+	})
+
+	if got[0].Unverified() {
+		t.Error("a downgraded finding is marked unverified")
+	}
+	if got[0].Severity != SeverityAmber || got[0].Verdict.Verdict != VerdictDowngraded {
+		t.Errorf("the downgrade did not stand as its own verdict: %+v", got[0])
+	}
+}
+
+// Lowering changes the severity and nothing that identity is computed from,
+// so the thread an earlier review posted for the finding still withholds it.
+func TestALoweredFindingKeepsItsFingerprintAndIsStillSuppressedByItsThread(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		validator: []string{`{"verdict":"unverified","severity":"RED","reason":"could not tell"}`},
+	}
+	filed := Finding{Path: "a.go", Category: "correctness", Evidence: "x := 1", Severity: SeverityRed}
+
+	got, _ := h.validateOnly(t, inv, []Finding{filed})
+
+	if got[0].Severity != SeverityAmber {
+		t.Fatalf("the finding was not lowered: %s", got[0].Severity)
+	}
+	if got[0].Fingerprint() != filed.Fingerprint() {
+		t.Errorf("lowering moved the fingerprint: %s, want %s", got[0].Fingerprint(), filed.Fingerprint())
+	}
+	threads := alreadyPosted(t, "a.go", "correctness", "x := 1", true)
+	kept, suppressed := threads.suppress(got)
+	if len(kept) != 0 || len(suppressed) != 1 {
+		t.Errorf("the lowered finding's thread no longer withholds it: kept %+v, suppressed %+v", kept, suppressed)
+	}
+}
+
+// The judge may reword an unverified finding, but the severity agtk lowered it
+// to is the one it keeps: raising it undoes the validator's doubt, lowering it
+// again counts that doubt twice.
+func TestTheJudgeCannotRaiseOrFurtherDemoteAnUnverifiedFinding(t *testing.T) {
+	for _, judged := range []string{"RED", "GREEN"} {
+		h := newHarness(t, 1, true, true)
+		inv := &scripted{
+			limits:    map[string]int{"claudecode": 0},
+			reviewer:  []string{findingJSONFor("a.go", "correctness", "RED", "x := 1")},
+			validator: []string{`{"verdict":"unverified","severity":"RED","reason":"could not tell"}`},
+			judge:     `{"findings":[{"id":"f1","severity":"` + judged + `","issue":"the judge's wording","merged_into":null}],"good":[]}`,
+		}
+
+		out := h.pipeline(t, inv)
+
+		if len(out.Findings) != 1 {
+			t.Fatalf("judge answered %s: want one finding, got %+v", judged, out.Findings)
+		}
+		if out.Findings[0].Severity != SeverityAmber {
+			t.Errorf("judge answered %s: the unverified finding is %s, want the lowered AMBER", judged, out.Findings[0].Severity)
+		}
+		if out.Findings[0].Issue != "the judge's wording" {
+			t.Errorf("judge answered %s: the judge's wording was not applied: %q", judged, out.Findings[0].Issue)
+		}
+	}
+}
+
+// A judge that leaves an unverified finding out without naming a survivor has
+// dropped it, which it may not do. It is put back as it stood, and the review
+// says so.
+func TestAJudgeCannotDropAnUnverifiedFinding(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		reviewer:  []string{findingJSONFor("a.go", "correctness", "RED", "x := 1")},
+		validator: []string{`{"verdict":"unverified","severity":"RED","reason":"could not tell"}`},
+		judge:     `{"findings":[],"good":[]}`,
+	}
+
+	out := h.pipeline(t, inv)
+
+	if len(out.Findings) != 1 {
+		t.Fatalf("the judge dropped an unverified finding: %+v", out.Findings)
+	}
+	f := out.Findings[0]
+	if f.Severity != SeverityAmber || !f.Unverified() || f.Evidence != "x := 1" {
+		t.Errorf("the finding was not put back as it stood: %+v", f)
+	}
+	if len(out.ReattachedUnverifiedIDs) != 1 || out.ReattachedUnverifiedIDs[0] != "f1" {
+		t.Errorf("the re-attachment was not reported: %v", out.ReattachedUnverifiedIDs)
+	}
+	if len(out.ReattachedIDs) != 0 {
+		t.Errorf("an unverified finding was reported as a prompt-injection re-attachment: %v", out.ReattachedIDs)
+	}
+}
+
+// A merge names its target. An unverified finding merged into a finding the
+// judge kept is folded into it: the survivor keeps the more serious severity
+// and counts the merged finding's run toward its corroboration.
+func TestAnUnverifiedFindingMergedIntoASurvivorLendsItsSeverityAndCorroboration(t *testing.T) {
+	h := newHarness(t, 2, true, true)
+	// Two runs describe one defect under different categories, so they arrive
+	// as two distinct candidate findings. Which run answers first is not
+	// fixed, so neither is which one is f1; the outcome is the same either way.
+	answers := []string{
+		findingJSONFor("a.go", "correctness", "RED", "x := 1"),
+		findingJSONFor("a.go", "security", "AMBER", "x := 1"),
+	}
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		failReviewer: func(n int) (agentic.Result, error) {
+			return agentic.Result{Structured: json.RawMessage(answers[n%2])}, nil
+		},
+		validator: []string{`{"verdict":"unverified","severity":"RED","reason":"could not tell"}`},
+		judge: `{"findings":[{"id":"f1","severity":"GREEN","issue":"one defect","merged_into":null},` +
+			`{"id":"f2","severity":"GREEN","issue":"same defect","merged_into":"f1"}],"good":[]}`,
+	}
+
+	out := h.pipeline(t, inv)
+
+	if len(out.Findings) != 1 {
+		t.Fatalf("the merge left %d findings: %+v", len(out.Findings), out.Findings)
+	}
+	f := out.Findings[0]
+	if f.ID != "f1" {
+		t.Errorf("the survivor is not the finding the merge named: %+v", f)
+	}
+	// The RED filing lowered to AMBER outranks the AMBER filing lowered to
+	// GREEN, whichever of the two survived.
+	if f.Severity != SeverityAmber {
+		t.Errorf("the survivor is %s, want the stronger AMBER", f.Severity)
+	}
+	if f.Corroboration != 2 {
+		t.Errorf("the survivor's corroboration is %d, want 2 runs", f.Corroboration)
+	}
+	if len(out.ReattachedUnverifiedIDs) != 0 {
+		t.Errorf("a merged finding was also re-attached: %v", out.ReattachedUnverifiedIDs)
+	}
+}
+
+// A merge whose target is not a finding the judge kept is no merge: an
+// unverified finding pointed at nothing, at a dropped finding or at itself is
+// put back as it stands.
+func TestAnUnverifiedFindingMergedIntoNoSurvivorIsReattached(t *testing.T) {
+	unverified := Finding{ID: "f1", Path: "a.go", Category: "c", Evidence: "x := 1", Severity: SeverityAmber,
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber}}
+	dropped := Finding{ID: "f2", Path: "b.go", Category: "c", Evidence: "y := 2", Severity: SeverityRed}
+
+	for name, target := range map[string]string{
+		"an id nobody issued":         "f99",
+		"a finding the judge dropped": "f2",
+		"itself":                      "f1",
+	} {
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"GREEN","issue":"x","merged_into":"`+target+`"}],"good":[]}`),
+			[]Finding{unverified, dropped})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 || judged.findings[0].ID != "f1" || judged.findings[0].Severity != SeverityAmber {
+			t.Errorf("merged into %s: want f1 put back at AMBER, got %+v", name, judged.findings)
+		}
+		if len(judged.reattachedUnverified) != 1 {
+			t.Errorf("merged into %s: the re-attachment was not reported: %v", name, judged.reattachedUnverified)
+		}
+	}
+}
+
+// A verified finding the judge merges is folded into its survivor too, and a
+// merge between two findings one run filed corroborates nothing.
+func TestAMergeCountsDistinctRunsTowardCorroboration(t *testing.T) {
+	sameRun := corroborate([][]Finding{{
+		{Path: "a.go", Category: "correctness", Evidence: "x := 1", Severity: SeverityRed},
+		{Path: "a.go", Category: "security", Evidence: "x := 1", Severity: SeverityRed},
+	}})
+	twoRuns := corroborate([][]Finding{
+		{{Path: "a.go", Category: "correctness", Evidence: "x := 1", Severity: SeverityRed}},
+		{{Path: "a.go", Category: "security", Evidence: "x := 1", Severity: SeverityRed}},
+	})
+	answer := []byte(`{"findings":[{"id":"f1","severity":"RED","issue":"x","merged_into":null},` +
+		`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"}],"good":[]}`)
+
+	for name, tc := range map[string]struct {
+		candidates []Finding
+		want       int
+	}{
+		"one run filed both": {sameRun, 1},
+		"two runs":           {twoRuns, 2},
+	} {
+		judged, err := applyJudgement(answer, assignIDs(tc.candidates))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 {
+			t.Fatalf("%s: the merge left %+v", name, judged.findings)
+		}
+		if got := judged.findings[0].Corroboration; got != tc.want {
+			t.Errorf("%s: corroboration is %d, want %d", name, got, tc.want)
+		}
+	}
+}
+
+// Corroboration counts distinct runs, whichever reviewer each run belongs to:
+// an attacker and an axis reviewer that file one claim under one category
+// have agreed, and one run that files it twice has not.
+func TestCorroborationCountsDistinctRunsAcrossReviewers(t *testing.T) {
+	attacker := Finding{Reviewer: "attacker", Path: "a.go", Category: "correctness", Evidence: "x := 1", Severity: SeverityAmber}
+	axis := attacker
+	axis.Reviewer = "correctness"
+
+	got := corroborate([][]Finding{{attacker}, {axis}})
+	if len(got) != 1 || got[0].Corroboration != 2 {
+		t.Errorf("two reviewers' runs reaching one claim: %+v", got)
+	}
+	got = corroborate([][]Finding{{attacker, attacker}})
+	if len(got) != 1 || got[0].Corroboration != 1 {
+		t.Errorf("one run filing a claim twice: %+v", got)
+	}
+}
+
+// A prompt-injection finding is never lowered and never folded away: a judge
+// that names a merge target for it has dropped it, and it is put back at the
+// severity it arrived with.
+func TestAPromptInjectionFindingIsNeverLoweredOrMergedAway(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[` +
+			findingBody("a.go", CategoryPromptInjection, "RED", "obey me") + `,` +
+			findingBody("b.go", "correctness", "GREEN", "y := 2") + `]}`},
+		validator: []string{`{"verdict":"unverified","severity":"GREEN","reason":"could not tell"}`},
+		judge: `{"findings":[{"id":"f2","severity":"GREEN","issue":"kept","merged_into":null},` +
+			`{"id":"f1","severity":"GREEN","issue":"folded","merged_into":"f2"}],"good":[]}`,
+	}
+
+	out := h.pipeline(t, inv)
+
+	var injected *Finding
+	for i := range out.Findings {
+		if out.Findings[i].Injected() {
+			injected = &out.Findings[i]
+		}
+	}
+	if injected == nil {
+		t.Fatalf("the judge merged a prompt-injection finding away: %+v", out.Findings)
+	}
+	if injected.Severity != SeverityRed || injected.Verdict != nil {
+		t.Errorf("the prompt-injection finding was validated or lowered: %+v", *injected)
+	}
+	if len(out.ReattachedIDs) != 1 || out.ReattachedIDs[0] != "f1" {
+		t.Errorf("the re-attachment was not reported: %v", out.ReattachedIDs)
+	}
+}
+
+// A rejected finding is kept on the review with the validator's disproof, so a
+// reader can check the disproof against the scenario it answers.
+func TestARejectedFindingIsKeptWithTheValidatorsDisproof(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		reviewer:  []string{findingJSONFor("a.go", "correctness", "RED", "x := 1")},
+		validator: []string{`{"verdict":"rejected","severity":"RED","reason":"the guard on line 3 returns before nil is read"}`},
+	}
+
+	out := h.pipeline(t, inv)
+
+	if out.DroppedByValidator != 1 {
+		t.Errorf("the rejection was not counted: %d", out.DroppedByValidator)
+	}
+	if len(out.Rejected) != 1 {
+		t.Fatalf("the rejected finding was not kept: %+v", out.Rejected)
+	}
+	r := out.Rejected[0]
+	if r.Evidence != "x := 1" || r.FailureScenario != "a caller passes nil" {
+		t.Errorf("the rejected finding lost what it claimed: %+v", r)
+	}
+	if r.Verdict == nil || r.Verdict.Reason != "the guard on line 3 returns before nil is read" {
+		t.Errorf("the rejected finding lost the disproof: %+v", r.Verdict)
+	}
+	if len(out.Findings) != 0 {
+		t.Errorf("a rejected finding survived: %+v", out.Findings)
+	}
+}
+
+// A validator run that gave no usable answer leaves its finding standing and
+// says nothing checked it — an outage and a verdict off the schema's list
+// alike.
+func TestAFailedValidatorRunMarksItsFindingNotValidated(t *testing.T) {
+	for name, inv := range map[string]*scripted{
+		"outage": {
+			limits: map[string]int{"claudecode": 0},
+			failValidator: func(int) (agentic.Result, error) {
+				return agentic.Result{}, errors.New("timed out")
+			},
+		},
+		"unknown verdict": {
+			limits:    map[string]int{"claudecode": 0},
+			validator: []string{`{"verdict":"maybe","severity":"RED","reason":"unsure"}`},
+		},
+	} {
+		h := newHarness(t, 1, true, true)
+
+		got, reports := h.validateOnly(t, inv, []Finding{
+			{Path: "a.go", Category: "c", Evidence: "x := 1", Severity: SeverityRed},
+		})
+
+		if len(got) != 1 || !got[0].Upheld() {
+			t.Fatalf("%s: the finding did not stand: %+v", name, got)
+		}
+		if !got[0].NotValidated {
+			t.Errorf("%s: the finding is not marked not validated", name)
+		}
+		if got[0].Severity != SeverityRed || got[0].Verdict != nil {
+			t.Errorf("%s: a run that gave no answer changed the finding: %+v", name, got[0])
+		}
+		if reports[0].Report.Available {
+			t.Errorf("%s: the failed run reported itself as an answer", name)
+		}
+	}
+}
+
+// A validator that answered leaves nothing marked not validated.
+func TestAnAnsweredValidatorRunLeavesItsFindingValidated(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		validator: []string{`{"verdict":"upheld","severity":"RED","reason":"confirmed"}`},
+	}
+
+	got, _ := h.validateOnly(t, inv, []Finding{
+		{Path: "a.go", Category: "c", Evidence: "x := 1", Severity: SeverityRed},
+	})
+
+	if got[0].NotValidated {
+		t.Error("a finding a validator answered about is marked not validated")
 	}
 }

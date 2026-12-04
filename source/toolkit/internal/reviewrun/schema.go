@@ -55,14 +55,18 @@ var findingSchema = json.RawMessage(`{
 
 // validatorSchema is what a validator answers with. It sees one finding, so it
 // returns one verdict and never a set.
+//
+// severity is required on every verdict, and read only on a downgrade. An
+// unverified finding is lowered one step by agtk, not by the validator, so a
+// validator cannot turn "I could not tell" into whatever severity it likes.
 var validatorSchema = json.RawMessage(`{
   "type": "object",
   "additionalProperties": false,
   "required": ["verdict", "severity", "reason"],
   "properties": {
-    "verdict":  {"type": "string", "enum": ["upheld", "rejected", "downgraded"]},
-    "severity": {"type": "string", "enum": ["RED", "AMBER", "GREEN"]},
-    "reason":   {"type": "string", "description": "Why, in one or two sentences, citing the code."}
+    "verdict":  {"type": "string", "enum": ["upheld", "rejected", "downgraded", "unverified"]},
+    "severity": {"type": "string", "enum": ["RED", "AMBER", "GREEN"], "description": "The severity the finding deserves. Read only when the verdict is downgraded."},
+    "reason":   {"type": "string", "description": "Why, in one or two sentences, citing the code. For rejected, the code that makes the failure scenario impossible."}
   }
 }`)
 
@@ -82,12 +86,13 @@ var judgeSchema = json.RawMessage(`{
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "severity", "issue", "suggestion"],
+        "required": ["id", "severity", "issue", "suggestion", "merged_into"],
         "properties": {
-          "id":         {"type": "string", "description": "The id this finding was given in the input set. Never invent one."},
-          "severity":   {"type": "string", "enum": ["RED", "AMBER", "GREEN"]},
-          "issue":      {"type": "string", "description": "The final wording of the claim."},
-          "suggestion": {"type": ["string", "null"], "description": "What to do about it, or null when there is nothing to suggest."}
+          "id":          {"type": "string", "description": "The id this finding was given in the input set. Never invent one."},
+          "severity":    {"type": "string", "enum": ["RED", "AMBER", "GREEN"]},
+          "issue":       {"type": "string", "description": "The final wording of the claim."},
+          "suggestion":  {"type": ["string", "null"], "description": "What to do about it, or null when there is nothing to suggest."},
+          "merged_into": {"type": ["string", "null"], "description": "The id of the surviving finding this one is merged into, or null when this finding survives in its own right. A merged finding does not survive on its own."}
         }
       }
     },
@@ -125,6 +130,9 @@ type judgeAnswer struct {
 		Severity   Severity `json:"severity"`
 		Issue      string   `json:"issue"`
 		Suggestion string   `json:"suggestion"`
+		// MergedInto names the surviving finding this one is folded into, and
+		// is empty when this one survives in its own right.
+		MergedInto string `json:"merged_into"`
 	} `json:"findings"`
 	Good []string `json:"good"`
 }
