@@ -1,29 +1,15 @@
 name: skill-permissions
-description: Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, and the one write the backlog skills make through agtk, syncing the repository's agtk:* labels) so they run without permission prompts. The memory store's own grants ship with the memory stack.
+description: |
+  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the one write the backlog skills make through agtk, syncing the repository's agtk:* labels) so they run without permission prompts.
+  The memory store's own grants ship with the memory stack.
 platforms: [claude]
 value:
   permissions:
     allow:
-      # The code-review subcommands that start no model. `run` is absent
-      # because it costs money, and `approve` because a person types that one.
-      #
-      # A prefix rule cannot exclude one flag, so `explain*` grants
-      # `explain --pr` too — which reads the pull request over the API and
-      # fetches its head, under this machine's App registration. That is
-      # deliberate rather than overlooked: it is the command the skill runs on
-      # every pull-request review, it starts no model and spends nothing, and
-      # the expensive step it precedes is `run --pr`, which is not pre-approved
-      # and asks. A grant whose comment claimed these touch no network would be
-      # the real hazard.
       - "Bash(agtk code-review panels*)"
       - "Bash(agtk code-review explain*)"
       - "Bash(agtk code-review signals*)"
       - "Bash(gh pr view *)"
-      # The label sync every backlog skill runs, as a call of its own, before
-      # it writes an agtk:* label. It writes to GitHub: it creates or corrects
-      # the repository's canonical agtk:* labels with the caller's token, and
-      # deletes none. The prefix matches every flag `sync` takes, on purpose,
-      # so a mode that deletes retired labels is kept from a model by the
-      # confirmation it asks for on a terminal and refuses without one, not by
-      # this rule (ADR 0034). Adding such a mode means checking this grant.
       - "Bash(agtk backlog labels sync*)"
+      - "Bash(gh issue edit *)"
+      - "Bash(gh issue comment *)"
