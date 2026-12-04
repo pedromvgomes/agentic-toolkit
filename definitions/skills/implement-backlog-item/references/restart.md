@@ -76,14 +76,10 @@ Exactly one matches → it is `$pr`, its URL `$pr_url`, and the run skips to ste
 on it, then step 9. That loop takes step 8's argument rule: interactive,
 `review-pull-request <N>`; unattended, `review-pull-request <N> --checked-authors`, for the same
 reason step 8 passes `--checked-authors` to `open-pr`. Unattended, first mark the item in review,
-as step 8 does, through "Changing the item's state label" — read its labels, then add
-`agtk:in-review` and remove each of `agtk:queued` and `agtk:in-progress` the output listed, one
-call per label when the combined call fails:
+as step 8 does, through "Changing the item's state label":
 
 ```bash
-gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
-gh issue edit "$number" --repo "$repo" --add-label agtk:in-review \
-  --remove-label agtk:queued --remove-label agtk:in-progress
+agtk backlog state "$item" --to agtk:in-review
 ```
 
 The loop's outcomes are step 8's: anything but clean → **stop**, and an **unchecked thread** is

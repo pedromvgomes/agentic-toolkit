@@ -1,15 +1,11 @@
 ---
 name: merge-dependabot
 description: |
-  Clear and merge the dependabot pull requests a repository's daily `dependabot-auto-merge` job leaves
-  open: bumps above `max_bump`, pull requests with failing checks, pull requests that touch GitHub
-  Actions workflow files, and pull requests held only by `lydite/referral`. It skips every pull request
-  gt merges on its own, gets the rest green by committing fixes onto the dependabot branch itself, posts
-  `/lydite clear`, and merges under the repository's own rules — never with `--admin`. It asks a person
-  for an approving review through a pull request comment only in a named set of cases. Runs interactive,
-  `--unattended`, or `--dry-run` (the triage table and nothing else). Trigger on "merge the dependabot
-  PRs", "clear the dependabot backlog", "get the dependabot PRs green", "why are the dependabot PRs
-  still open", "merge-dependabot owner/repo".
+  Clear and merge the dependabot pull requests a repository's `dependabot-auto-merge` job leaves open: bumps above `max_bump`,
+  failing checks, workflow-file changes, and pull requests held only by `lydite/referral`. Skips every pull request gt merges on its own,
+  fixes the rest on the dependabot branch, posts `/lydite clear`, and merges under the repository's own rules, never with `--admin`.
+  Runs interactive, `--unattended`, or `--dry-run`. Trigger on "merge the dependabot PRs", "clear the dependabot backlog",
+  "merge-dependabot owner/repo".
 requires:
   - instructions/git
   - skills/tdd-bugfix

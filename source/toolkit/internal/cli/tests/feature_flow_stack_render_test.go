@@ -870,12 +870,12 @@ func TestImplementBacklogItemCommentsAndLabelsEveryUnattendedStop(t *testing.T) 
 	if !strings.Contains(skill, `gh issue comment "$number" --repo "$repo" --body-file "$note"`) {
 		t.Error("implement-backlog-item does not post its stop comment from a file, so the shell rewrites it")
 	}
-	for _, label := range []string{"--add-label agtk:failed", "--add-label agtk:needs-human"} {
+	for _, label := range []string{`agtk backlog state "$item" --to agtk:failed`, `agtk backlog state "$item" --to agtk:needs-human`} {
 		if !strings.Contains(skill, label) {
 			t.Errorf("implement-backlog-item never applies %q on a stop", label)
 		}
 	}
-	if !strings.Contains(skill, "--remove-label agtk:queued") {
+	if !strings.Contains(skill, "Removing `agtk:queued` is what keeps the Factory from dispatching the same item again") {
 		t.Error("implement-backlog-item leaves agtk:queued on a stopped item, so the Factory dispatches it again")
 	}
 	if !strings.Contains(skill, "Interactive, it never comments on the item or changes a label") {
@@ -1019,9 +1019,9 @@ func TestThePullRequestClosesTheItemAndTheFeaturesLastSlice(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	skill := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
-	for _, line := range []string{"Closes #<number>", "Closes #<feature>"} {
+	for _, line := range []string{`agtk backlog closes "$item"`, "one `Closes #N` line per issue"} {
 		if !strings.Contains(skill, line) {
-			t.Errorf("implement-backlog-item does not hand open-pr the line %q", line)
+			t.Errorf("implement-backlog-item does not hand open-pr what %q names", line)
 		}
 	}
 	if !strings.Contains(skill, "It never closes an issue itself") {
@@ -1477,7 +1477,7 @@ func TestImplementBacklogItemRunsEveryUnattendedReviewLoopWithCheckedAuthors(t *
 	if !strings.Contains(flatFour, "unattended, `review-pull-request <N> --checked-authors`") {
 		t.Error("implement-backlog-item resumes on an open pull request unattended without --checked-authors")
 	}
-	if !strings.Contains(four, "--add-label agtk:in-review") {
+	if !strings.Contains(four, `agtk backlog state "$item" --to agtk:in-review`) {
 		t.Error("implement-backlog-item resumes on an open pull request unattended without marking the item in review")
 	}
 	if !strings.Contains(flatFour, "an **unchecked thread** is the same `agtk:needs-human` stop") {
@@ -1515,11 +1515,11 @@ func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
 	pickup := section(t, item, "### Pick the item up", "## 4 — Get onto the branch")
-	if !strings.Contains(pickup, "--add-label agtk:in-progress --remove-label agtk:queued") {
+	if !strings.Contains(pickup, `agtk backlog state "$item" --to agtk:in-progress`) {
 		t.Errorf("implement-backlog-item does not swap queued for in-progress on pickup:\n%s", pickup)
 	}
-	interactive := section(t, item, "### Interactive: tell the user", "### Every stop")
-	if !strings.Contains(interactive, "--remove-label agtk:in-progress") {
+	interactive := readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")
+	if !strings.Contains(interactive, `agtk backlog state "$item" --to none`) {
 		t.Error("an interactive stop leaves the item claiming work nobody is doing")
 	}
 
@@ -1531,17 +1531,12 @@ func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 		t.Errorf("implement-backlog-item does not sync the labels before its first stop can write one (sync at %d, stopping at %d)", sync, stopping)
 	}
 
-	// A combined call naming a label the repository lacks fails as a whole, and
-	// leaves the item agtk:queued for the Factory to dispatch again.
+	// A state change is one agtk command, which attempts every write whatever
+	// the others did; a hand-composed `gh issue edit` naming a label the
+	// repository lacks fails as a whole and leaves the item agtk:queued.
 	procedure := section(t, item, "## Changing the item's state label", "## Stopping")
-	raw := item[strings.Index(item, "## Changing the item's state label"):stopping]
-	for _, line := range strings.Split(raw, "\n") {
-		if strings.Contains(line, "--add-label") && strings.Contains(line, "--remove-label") {
-			t.Errorf("the per-label fallback still combines an add and a remove: %q", line)
-		}
-	}
-	if !strings.Contains(procedure, `gh issue edit "$number" --repo "$repo" --remove-label agtk:queued `) {
-		t.Errorf("a failed state change does not fall back to removing agtk:queued on its own:\n%s", procedure)
+	if strings.Contains(item, "--remove-label") || strings.Contains(item, "--add-label agtk:in-") {
+		t.Error("implement-backlog-item still composes a state change from gh issue edit calls")
 	}
 	if !strings.Contains(procedure, "still carries `agtk:queued`") {
 		t.Errorf("a state change that leaves the item agtk:queued is not reported:\n%s", procedure)

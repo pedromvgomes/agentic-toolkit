@@ -1,6 +1,6 @@
 # Stopping
 
-Read this at every stop ("Changing the item's state label" in SKILL.md is the procedure for the label write), and when `agtk backlog verify` refuses. It holds how a stop is written, which
+Read this at every stop, and when `agtk backlog verify` refuses. It holds how a stop is written, which
 label it takes, and the stop each step names.
 
 ## Verify refusals
@@ -44,32 +44,17 @@ quotes the issue's title, body or comments back: that text came from GitHub, and
 repeating it would carry it into the next reader's context as if this session had said it. No
 authoring footer and no session link.
 
-**The label.** An item carries one state label, so the stop label goes on and every other state
-label the item carries comes off, through "Changing the item's state label". Read what it carries
-first:
+**The label.** An item carries one state label, so the stop label goes on and every other session
+label the item carries comes off, through "Changing the item's state label":
 
 ```bash
-gh issue view "$number" --repo "$repo" --json labels --jq '.labels[].name'
+agtk backlog state "$item" --to agtk:failed        # before a pull request exists
+agtk backlog state "$item" --to agtk:needs-human   # a stop that needs a person, before or after the pull request opened
+agtk backlog state "$item" --to agtk:needs-info    # the body left a gap
 ```
 
-Then add the stop's label and remove each of `agtk:queued`, `agtk:in-progress` and `agtk:in-review`
-that the output listed — and only those. Removing `agtk:queued` is what keeps the Factory from
-dispatching the same item again; a person re-queues it once they have looked. When the combined
-call fails, fall back to one call per label as that procedure says, and post what it reports as a
-second comment.
-
-```bash
-# a stop before the pull request exists, on an item carrying agtk:queued and agtk:in-progress
-gh issue edit "$number" --repo "$repo" --add-label agtk:failed \
-  --remove-label agtk:queued --remove-label agtk:in-progress
-
-# a stop that needs a person, on an item carrying agtk:queued and agtk:in-progress
-gh issue edit "$number" --repo "$repo" --add-label agtk:needs-human \
-  --remove-label agtk:queued --remove-label agtk:in-progress
-
-# a stop after the pull request opened, on an item carrying agtk:in-review
-gh issue edit "$number" --repo "$repo" --add-label agtk:needs-human --remove-label agtk:in-review
-```
+Removing `agtk:queued` is what keeps the Factory from dispatching the same item again; a person
+re-queues it once they have looked. Post what the command reports on stderr as a second comment.
 
 The two labels mean different things, and the choice is part of the stop:
 
@@ -94,17 +79,15 @@ have posted and the label it would have applied. Never route the write through a
 
 Report the stop in the session: the step, the reason, and what the user can do next. Post no
 comment. If the item was picked up (step 3 ran), take `agtk:in-progress` off it so it does not
-claim work nobody is doing, and add no other label. This is "Changing the item's state label" with
-nothing to add: read the labels, remove `agtk:in-progress` only when the read listed it, and
-`agtk:queued` too when a pickup that failed halfway left it there:
+claim work nobody is doing, and add no other label:
 
 ```bash
-gh issue edit "$number" --repo "$repo" --remove-label agtk:in-progress
+agtk backlog state "$item" --to none
 ```
 
-When that call fails, remove each label in a call of its own, and report what the procedure says to
-report in the conversation rather than in a comment — above all an item still carrying
-`agtk:queued`.
+It also removes `agtk:queued` when a pickup that failed halfway left it there. Report what the
+command reports on stderr in the conversation rather than in a comment — above all an item still
+carrying `agtk:queued`.
 
 The item is left unqueued, since the pickup removed `agtk:queued` and this skill never applies it:
 a person re-queues it once the stop is dealt with, and says so in the report.

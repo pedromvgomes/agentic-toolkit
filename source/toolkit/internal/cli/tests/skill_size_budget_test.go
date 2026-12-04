@@ -15,7 +15,7 @@ const skillBodyBudget = 24 * 1024
 // skillBodyExceptions are the skills whose body is allowed to exceed the
 // default budget, each with its own ceiling. A ceiling only ever goes down.
 var skillBodyExceptions = map[string]int{
-	"implement-backlog-item": 42 * 1024,
+	"implement-backlog-item": 40 * 1024,
 }
 
 func TestNoSkillBodyExceedsItsSizeBudget(t *testing.T) {

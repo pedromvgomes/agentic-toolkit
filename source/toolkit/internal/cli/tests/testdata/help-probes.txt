@@ -3,4 +3,6 @@
 cloud init
 guard footers
 backlog verify
+backlog state
+backlog closes
 memory hits fold

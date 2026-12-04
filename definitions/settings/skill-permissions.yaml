@@ -1,6 +1,6 @@
 name: skill-permissions
 description: |
-  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the one write the backlog skills make through agtk, syncing the repository's agtk:* labels) so they run without permission prompts.
+  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the label writes the backlog skills make through agtk: syncing the repository's agtk:* labels and moving an item between state labels) so they run without permission prompts.
   The memory store's own grants ship with the memory stack.
 platforms: [claude]
 value:
@@ -11,5 +11,7 @@ value:
       - "Bash(agtk code-review signals*)"
       - "Bash(gh pr view *)"
       - "Bash(agtk backlog labels sync*)"
+      - "Bash(agtk backlog state *)"
+      - "Bash(agtk backlog closes *)"
       - "Bash(gh issue edit *)"
       - "Bash(gh issue comment *)"

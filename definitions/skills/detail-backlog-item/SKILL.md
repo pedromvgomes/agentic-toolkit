@@ -1,13 +1,11 @@
 ---
 name: detail-backlog-item
 description: |
-  Detail one backlog item — the GitHub issue a session with no memory of this one reads to carry the work forward. Starts from one
-  issue marked `agtk:stub` (a goal and nothing to implement yet) or `agtk:needs-info` (a body that left something open, which an
-  implementing session flagged) and writes its body in full: the source branch, the slice, the plan, each task with its files and
-  rating, and how it is verified. Also creates a stub for `/plan-initiative`, and saves a session's place as an item by hand when
-  it runs out of context mid-work. Owns the backlog item's body format, its links to the Feature and its predecessors, and the
-  labels it is created with. Never queues anything. Trigger on "detail the backlog item", "fill the stub", "this item needs info",
-  "write a backlog item", "save my place as an issue", "put this on the backlog", "continue this from an issue".
+  Detail one backlog item, the GitHub issue a session with no memory of this one reads to carry the work forward. Takes an issue
+  marked `agtk:stub` or `agtk:needs-info` and writes its body in full: source branch, slice, plan, each task with its files and rating,
+  and how it is verified. Also creates a stub for `/plan-initiative` and saves a session's place as an item when it runs out of context.
+  Owns the item's body format, its links and its labels; never queues anything. Trigger on "detail the backlog item", "fill the
+  stub", "this item needs info", "write a backlog item", "save my place as an issue".
 extensions:
   claude:
     argument_hint: "[owner/repo#N to detail] [what the item must accomplish]"
