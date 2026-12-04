@@ -309,3 +309,116 @@ func TestThePlanNamesTheDefaultModelExplicitly(t *testing.T) {
 		t.Errorf("an unset model renders as blank:\n%s", b.String())
 	}
 }
+
+// A finding is read beside the failure it claims and the code it quotes, so a
+// reader can check one against the other, and beside what a validator made of
+// it.
+func TestAFindingRendersItsScenarioEvidenceAndVerdict(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{
+			Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Category: "correctness",
+			Issue: "off by one", FailureScenario: "an empty slice reaches the loop",
+			Evidence: "for i := 0; i <= n; i++ {\n\tuse(x[i])", Reviewer: "correctness",
+			Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "x[n] is read past the end"},
+		}},
+	})
+	for _, want := range []string{
+		"fails when: an empty slice reaches the loop",
+		"| for i := 0; i <= n; i++ {",
+		"| \tuse(x[i])",
+		"validator upheld: x[n] is read past the end",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the finding omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// An unverified finding counts one severity lower than it was filed at, and a
+// reader weighing it needs both.
+func TestAnUnverifiedFindingIsMarkedWithTheSeverityItWasFiledAt(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{
+			Severity: SeverityAmber, FiledSeverity: SeverityRed, Path: "a.go", StartLine: ptr(4),
+			Category: "concurrency", Issue: "racy counter", FailureScenario: "two requests at once",
+			Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber, Reason: "no lock is visible either way"},
+		}},
+	})
+	for _, want := range []string{"AMBER", "[unverified, filed RED]", "validator unverified: no lock is visible either way"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the unverified finding omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// A rejection stands only on the code it cites, so the rejected finding is
+// listed beside its disproof rather than only counted.
+func TestARejectedFindingIsListedWithItsDisproof(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true, DroppedByValidator: 1,
+		Rejected: []Finding{{
+			Severity: SeverityRed, Path: "b.go", StartLine: ptr(9), Category: "correctness",
+			Issue: "nil dereference", FailureScenario: "a request with no user",
+			Verdict: &Verdict{Verdict: VerdictRejected, Reason: "auth.go:12 refuses a request with no user"},
+		}},
+	})
+	for _, want := range []string{
+		"Rejected by a validator (1)", "b.go:9", "nil dereference",
+		"fails when: a request with no user", "disproof: auth.go:12 refuses a request with no user",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the rejected finding omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// A reviewer that filed nothing gave a clean review only through the attacks
+// it says it tried, and one that names none is said to.
+func TestAReviewerThatFoundNothingListsTheAttacksItTried(t *testing.T) {
+	clean := Answered(nil)
+	clean.Attacks = []string{"an empty body: rejected by the decoder", "a replayed token: expiry checked"}
+	out := render(&Review{
+		Available: true, Panel: "standard", Validated: true,
+		Reports: []RunReport{
+			{Label: "attacker", Role: RoleReviewer, Report: clean},
+			{Label: "security", Role: RoleReviewer, Report: Answered(nil)},
+		},
+	})
+	for _, want := range []string{
+		"Attacks tried by the reviewers that reported nothing",
+		"attacker:", "- an empty body: rejected by the decoder", "- a replayed token: expiry checked",
+		"security: named none",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the attacks omit %q:\n%s", want, out)
+		}
+	}
+}
+
+// Findings nothing tried to disprove read exactly like upheld ones unless the
+// report says so.
+func TestAnUncheckedReviewSaysItsFindingsWereNotChecked(t *testing.T) {
+	findings := []Finding{{Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Issue: "one"}}
+	if out := render(&Review{Available: true, Panel: "custom", Findings: findings}); !strings.Contains(out, "not checked") {
+		t.Errorf("an unvalidated review does not say its findings were not checked:\n%s", out)
+	}
+	if out := render(&Review{Available: true, Panel: "deep", Validated: true, Findings: findings}); strings.Contains(out, "not checked") {
+		t.Errorf("a validated review says its findings were not checked:\n%s", out)
+	}
+}
+
+// A finding refused for stating no failure scenario is counted where the run
+// is accounted for.
+func TestTheRefusedCountIsReported(t *testing.T) {
+	refused := Answered(nil)
+	refused.Refused = 3
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Reports: []RunReport{{Label: "correctness", Role: RoleReviewer, Report: refused}},
+	})
+	if !strings.Contains(out, "3 refused for stating no failure scenario") {
+		t.Errorf("the refused count is not reported:\n%s", out)
+	}
+}

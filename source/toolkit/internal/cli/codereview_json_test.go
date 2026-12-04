@@ -129,10 +129,94 @@ func TestReviewJSONEmitsEmptyListsRatherThanNull(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"findings", "runs"} {
+	for _, key := range []string{"findings", "runs", "rejected"} {
 		if decoded[key] == nil {
 			t.Errorf("%q is null rather than an empty list", key)
 		}
+	}
+}
+
+// The adversarial fields are additive: the scenario, the verdict and its
+// reason, the unverified mark with the severity filed at, the rejected
+// findings with their disproof, the attacks, the refused count and whether
+// anything checked the findings. dropped_by_validator stays beside the list.
+func TestReviewJSONCarriesTheScenarioVerdictsRejectionsAndAttacks(t *testing.T) {
+	unverified := reviewrun.Finding{
+		ID: "f1", Reviewer: "attacker", Path: "a.go", StartLine: line(4), EndLine: line(4),
+		Category: "concurrency", Severity: reviewrun.SeverityAmber, FiledSeverity: reviewrun.SeverityRed,
+		Issue: "racy counter", FailureScenario: "two requests at once", Evidence: "n++",
+		Verdict: &reviewrun.Verdict{Verdict: reviewrun.VerdictUnverified, Severity: reviewrun.SeverityAmber, Reason: "no lock either way"},
+	}
+	rejected := reviewrun.Finding{
+		ID: "f2", Reviewer: "correctness", Path: "b.go", StartLine: line(9), EndLine: line(9),
+		Category: "correctness", Severity: reviewrun.SeverityRed,
+		Issue: "nil dereference", FailureScenario: "a request with no user", Evidence: "u.Name",
+		Verdict: &reviewrun.Verdict{Verdict: reviewrun.VerdictRejected, Reason: "auth.go:12 refuses it"},
+	}
+	clean := reviewrun.Answered(nil)
+	clean.Attacks = []string{"an empty body: rejected by the decoder"}
+	clean.Refused = 2
+	out := reviewJSON(&reviewrun.Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings:                []reviewrun.Finding{unverified},
+		Rejected:                []reviewrun.Finding{rejected},
+		DroppedByValidator:      1,
+		ReattachedUnverifiedIDs: []string{"f1"},
+		Reports: []reviewrun.RunReport{
+			{Label: "security", Role: reviewrun.RoleReviewer, Provider: "claudecode", Report: clean},
+		},
+	})
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"validated": true, "refused": float64(2), "dropped_by_validator": float64(1), "version": float64(jsonVersion),
+	} {
+		if decoded[key] != want {
+			t.Errorf("%s = %v, want %v", key, decoded[key], want)
+		}
+	}
+	if ids, _ := decoded["reattached_unverified_ids"].([]any); len(ids) != 1 || ids[0] != "f1" {
+		t.Errorf("reattached_unverified_ids = %v", decoded["reattached_unverified_ids"])
+	}
+
+	finding := decoded["findings"].([]any)[0].(map[string]any)
+	for key, want := range map[string]any{
+		"failure_scenario": "two requests at once", "verdict": reviewrun.VerdictUnverified,
+		"verdict_reason": "no lock either way", "unverified": true,
+		"severity": "AMBER", "filed_severity": "RED",
+	} {
+		if finding[key] != want {
+			t.Errorf("finding %s = %v, want %v", key, finding[key], want)
+		}
+	}
+
+	list, _ := decoded["rejected"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("rejected = %v, want one entry", decoded["rejected"])
+	}
+	entry := list[0].(map[string]any)
+	for key, want := range map[string]any{
+		"id": "f2", "failure_scenario": "a request with no user",
+		"disproof": "auth.go:12 refuses it", "verdict": reviewrun.VerdictRejected, "unverified": false,
+	} {
+		if entry[key] != want {
+			t.Errorf("rejected %s = %v, want %v", key, entry[key], want)
+		}
+	}
+
+	run := decoded["runs"].([]any)[0].(map[string]any)
+	if attacks, _ := run["attacks"].([]any); len(attacks) != 1 || attacks[0] != "an empty body: rejected by the decoder" {
+		t.Errorf("run attacks = %v", run["attacks"])
+	}
+	if run["refused"] != float64(2) {
+		t.Errorf("run refused = %v, want 2", run["refused"])
 	}
 }
 

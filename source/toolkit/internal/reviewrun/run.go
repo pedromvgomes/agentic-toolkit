@@ -757,6 +757,7 @@ func runValidators(ctx context.Context, opts Options, inv invoker, sched *schedu
 			// One step lower, decided by agtk. Whatever severity the
 			// validator sent beside "I could not tell" is replaced, so the
 			// verdict records the severity the finding now carries.
+			out[c].FiledSeverity = out[c].Severity
 			out[c].Severity = lowered(out[c].Severity)
 			v.Severity = out[c].Severity
 		}

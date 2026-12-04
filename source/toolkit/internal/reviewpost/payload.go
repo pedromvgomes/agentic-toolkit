@@ -201,17 +201,64 @@ func spanIsAdded(path string, start, end int, added AddedLines) bool {
 }
 
 // CommentBody renders one finding as the markdown of an inline comment.
+//
+// The failure scenario is stated beside the claim, because it is what a reply
+// dismissing the finding has to answer: a finding is not disproved by
+// assertion.
 func CommentBody(f reviewrun.Finding) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s — %s**\n\n%s\n", f.Severity, f.Category, prose(f.Issue))
-	if s := prose(f.Suggestion); s != "" {
-		fmt.Fprintf(&b, "\n%s\n", s)
-	}
+	fmt.Fprintf(&b, "%s\n\n%s\n", findingHeading(f), prose(f.Issue))
+	writeDetail(&b, f)
 	fmt.Fprintf(&b, "\n%s\n", attribution(f))
 	// Last, and on its own line: a marker inside a paragraph is still
 	// invisible, but a reader diffing raw bodies should find it in one place.
 	fmt.Fprintf(&b, "\n%s\n", FingerprintMarker(f.Fingerprint()))
 	return b.String()
+}
+
+// findingHeading renders a finding's severity and category. An unverified finding is
+// marked and names the severity it was filed at: it counts one step lower, and
+// a reader weighing it needs both.
+func findingHeading(f reviewrun.Finding) string {
+	h := fmt.Sprintf("**%s — %s**", f.Severity, f.Category)
+	if f.Unverified() {
+		h += " · _unverified"
+		if f.FiledSeverity != "" {
+			h += fmt.Sprintf(", filed at %s", f.FiledSeverity)
+		}
+		h += "_"
+	}
+	return h
+}
+
+// writeDetail renders what follows a finding's claim: the failure scenario,
+// the suggestion and the validator's verdict. Every one of them is a model's
+// own words and passes through prose.
+func writeDetail(b *strings.Builder, f reviewrun.Finding) {
+	if s := prose(f.FailureScenario); s != "" {
+		fmt.Fprintf(b, "\n**Fails when:** %s\n", s)
+	}
+	if s := prose(f.Suggestion); s != "" {
+		fmt.Fprintf(b, "\n%s\n", s)
+	}
+	if v := verdict(f); v != "" {
+		fmt.Fprintf(b, "\n**Validator:** %s\n", v)
+	}
+}
+
+// verdict says what a validator made of a finding, with its reason, and is
+// empty when no validator was asked.
+func verdict(f reviewrun.Finding) string {
+	switch {
+	case f.Verdict != nil && f.Verdict.Verdict != "":
+		if r := prose(f.Verdict.Reason); r != "" {
+			return f.Verdict.Verdict + " — " + r
+		}
+		return f.Verdict.Verdict
+	case f.NotValidated:
+		return "did not answer, so nothing checked this finding"
+	}
+	return ""
 }
 
 // prose renders a finding's own words, with nothing in them able to open an
@@ -228,16 +275,13 @@ func prose(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), "<!--", "&lt;!--")
 }
 
-// attribution says who reported a finding and what happened to it on the way
-// here, so a reader can weigh a claim one reviewer made alone against one
-// three reached independently.
+// attribution says who reported a finding and how many reached it, so a reader
+// can weigh a claim one reviewer made alone against one three reached
+// independently.
 func attribution(f reviewrun.Finding) string {
 	parts := []string{"reported by " + f.Reviewer}
 	if f.Corroboration > 1 {
 		parts = append(parts, fmt.Sprintf("%d instances agreed", f.Corroboration))
-	}
-	if f.Verdict != nil && f.Verdict.Verdict != "" {
-		parts = append(parts, "validator "+f.Verdict.Verdict)
 	}
 	return "<sub>" + strings.Join(parts, " · ") + "</sub>"
 }

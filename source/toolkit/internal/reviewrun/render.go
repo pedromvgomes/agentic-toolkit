@@ -25,6 +25,11 @@ func Render(w io.Writer, r *Review) {
 		return
 	}
 
+	if !r.Validated {
+		fmt.Fprintln(w, "These findings were not checked: this panel does not validate, or no validator run answered.")
+		fmt.Fprintln(w)
+	}
+
 	n := 0
 	for _, sev := range Severities {
 		group := findingsAt(r.Findings, sev)
@@ -44,6 +49,8 @@ func Render(w io.Writer, r *Review) {
 		fmt.Fprintln(w)
 	}
 
+	renderRejected(w, r.Rejected)
+
 	if len(r.Good) > 0 {
 		fmt.Fprintln(w, "What's good")
 		for _, g := range r.Good {
@@ -57,20 +64,90 @@ func Render(w io.Writer, r *Review) {
 }
 
 // renderFinding writes one numbered row.
+//
+// The failure scenario and the quoted code sit beside the claim, so a reader
+// can check one against the other without opening the file. An unverified
+// finding is marked and names the severity it was filed at: it counts one step
+// lower, and a reader weighing it needs both.
 func renderFinding(w io.Writer, n int, f Finding) {
-	fmt.Fprintf(w, "  %2d. %s  %s\n", n, location(f), f.Category)
-	fmt.Fprintf(w, "      %s\n", f.Issue)
+	head := fmt.Sprintf("  %2d. %s  %s", n, location(f), f.Category)
+	if f.Unverified() {
+		head += "  [unverified"
+		if f.FiledSeverity != "" {
+			head += ", filed " + string(f.FiledSeverity)
+		}
+		head += "]"
+	}
+	fmt.Fprintln(w, head)
+	writeIndented(w, "      ", "", f.Issue)
+	if f.FailureScenario != "" {
+		writeIndented(w, "      ", "fails when: ", f.FailureScenario)
+	}
+	if e := strings.TrimRight(f.Evidence, "\n"); strings.TrimSpace(e) != "" {
+		fmt.Fprintln(w, "      evidence:")
+		for _, line := range strings.Split(e, "\n") {
+			fmt.Fprintf(w, "        | %s\n", line)
+		}
+	}
 	if f.Suggestion != "" {
-		fmt.Fprintf(w, "      fix: %s\n", f.Suggestion)
+		writeIndented(w, "      ", "fix: ", f.Suggestion)
+	}
+	if v := verdictLine(f); v != "" {
+		writeIndented(w, "      ", "", v)
 	}
 	detail := fmt.Sprintf("      — %s", f.Reviewer)
 	if f.Corroboration > 1 {
 		detail += fmt.Sprintf(", %d instances agreed", f.Corroboration)
 	}
-	if f.Verdict != nil {
-		detail += ", validator " + f.Verdict.Verdict
-	}
 	fmt.Fprintln(w, detail)
+}
+
+// verdictLine says what a validator made of a finding, with its reason, and is
+// empty when no validator was asked.
+func verdictLine(f Finding) string {
+	switch {
+	case f.Verdict != nil && f.Verdict.Reason != "":
+		return fmt.Sprintf("validator %s: %s", f.Verdict.Verdict, f.Verdict.Reason)
+	case f.Verdict != nil:
+		return "validator " + f.Verdict.Verdict
+	case f.NotValidated:
+		return "validator did not answer, so nothing checked this finding"
+	}
+	return ""
+}
+
+// renderRejected lists the findings a validator rejected, each beside the
+// disproof that rejected it.
+//
+// Listed rather than counted: a rejection stands only on the code it cites, and
+// a reader can check that citation against the failure scenario it answers.
+func renderRejected(w io.Writer, rejected []Finding) {
+	if len(rejected) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "Rejected by a validator (%d):\n", len(rejected))
+	for _, f := range rejected {
+		fmt.Fprintf(w, "  - %s  %s  %s\n", location(f), f.Category, f.Severity)
+		writeIndented(w, "      ", "", f.Issue)
+		if f.FailureScenario != "" {
+			writeIndented(w, "      ", "fails when: ", f.FailureScenario)
+		}
+		if f.Verdict != nil && f.Verdict.Reason != "" {
+			writeIndented(w, "      ", "disproof: ", f.Verdict.Reason)
+		}
+	}
+	fmt.Fprintln(w)
+}
+
+// writeIndented writes label and text under indent, holding every line of a
+// multi-line text at the same indent so it stays inside the row it belongs to.
+func writeIndented(w io.Writer, indent, label, text string) {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	fmt.Fprintf(w, "%s%s%s\n", indent, label, lines[0])
+	pad := indent + strings.Repeat(" ", len([]rune(label)))
+	for _, line := range lines[1:] {
+		fmt.Fprintf(w, "%s%s\n", pad, line)
+	}
 }
 
 // renderRuns reports what ran, what did not answer, and who had no opinion.
@@ -92,10 +169,15 @@ func renderRuns(w io.Writer, r *Review) {
 			names = append(names, run.Label)
 		}
 		fmt.Fprintf(w, "Ran and reported nothing: %s\n\n", strings.Join(names, ", "))
+		renderAttacks(w, silent)
 	}
 	if len(r.ReattachedIDs) > 0 {
 		fmt.Fprintf(w, "The judge dropped %d prompt-injection finding(s); they were put back, because that category is not the judge's to drop: %s\n\n",
 			len(r.ReattachedIDs), strings.Join(r.ReattachedIDs, ", "))
+	}
+	if len(r.ReattachedUnverifiedIDs) > 0 {
+		fmt.Fprintf(w, "The judge dropped %d unverified finding(s) without naming a finding it merged them into; they were put back as they stood: %s\n\n",
+			len(r.ReattachedUnverifiedIDs), strings.Join(r.ReattachedUnverifiedIDs, ", "))
 	}
 	if len(r.DiscardedIDs) > 0 {
 		fmt.Fprintf(w, "The judge returned %d id(s) this review did not issue, and they were discarded: %s\n\n",
@@ -109,6 +191,26 @@ func renderRuns(w io.Writer, r *Review) {
 		fmt.Fprintln(w)
 	}
 	renderThreads(w, r)
+}
+
+// renderAttacks lists what each reviewer that reported nothing says it tried.
+//
+// A reviewer that files nothing gave a clean review only through this list. One
+// that names no attack is said to, because an empty list and a run that never
+// looked print the same nothing.
+func renderAttacks(w io.Writer, silent []RunReport) {
+	fmt.Fprintln(w, "Attacks tried by the reviewers that reported nothing:")
+	for _, run := range silent {
+		if len(run.Report.Attacks) == 0 {
+			fmt.Fprintf(w, "  %s: named none\n", run.Label)
+			continue
+		}
+		fmt.Fprintf(w, "  %s:\n", run.Label)
+		for _, a := range run.Report.Attacks {
+			writeIndented(w, "    ", "- ", a)
+		}
+	}
+	fmt.Fprintln(w)
 }
 
 // renderThreads says what the pull request already carried and what that

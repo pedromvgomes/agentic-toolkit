@@ -39,11 +39,13 @@ func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string
 	}
 
 	writeSummaryLine(&b, r, place)
+	writeUnchecked(&b, r)
 	writeFindingList(&b, "Findings with nowhere to answer", place.Unattachable,
 		"Each names a path this pull request does not change, or no path at all. GitHub refuses a "+
 			"comment there, so there is no thread to answer on and these block nothing — a gate with "+
 			"no remedy is a deadlock rather than a control.")
 	writeDeadlock(&b, place)
+	writeRejected(&b, r.Rejected)
 
 	if len(r.Good) > 0 {
 		b.WriteString("### What's good\n\n")
@@ -127,6 +129,66 @@ func writeSummaryLine(b *strings.Builder, r *reviewrun.Review, place Placement) 
 	}
 	fmt.Fprintf(b, "%s. %d posted as inline comments, %d against a whole file.\n\n",
 		strings.Join(parts, ", "), len(place.Inline), len(place.FileLevel))
+	unverified := 0
+	for _, f := range r.Findings {
+		if f.Unverified() {
+			unverified++
+		}
+	}
+	if unverified > 0 {
+		fmt.Fprintf(b, "%d of these %s unverified: a validator could neither confirm nor disprove %s, "+
+			"so %s one severity below the one it was filed at.\n\n",
+			unverified, plural(unverified, "is", "are"), plural(unverified, "it", "them"),
+			plural(unverified, "it counts", "each counts"))
+	}
+}
+
+// plural picks the word that agrees with n.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// writeUnchecked says that nothing tried to disprove the findings, when
+// nothing did.
+//
+// A finding a validator never saw reads exactly like one it upheld, and only
+// the second has survived an attempt to disprove it.
+func writeUnchecked(b *strings.Builder, r *reviewrun.Review) {
+	if r.Validated {
+		return
+	}
+	b.WriteString("**These findings were not checked.** This panel does not validate, or no validator run " +
+		"answered, so nothing tried to disprove them.\n\n")
+}
+
+// writeRejected lists the findings a validator rejected, each beside the
+// disproof that rejected it.
+//
+// Listed rather than counted: a rejection stands only on the code it cites,
+// and a reader can check that citation against the failure scenario it
+// answers. Every field is a model's own words and passes through prose.
+func writeRejected(b *strings.Builder, rejected []reviewrun.Finding) {
+	if len(rejected) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "### Rejected by a validator (%d)\n\n"+
+		"Each was rejected by citing the code that makes its failure scenario impossible. None is posted "+
+		"or blocks anything.\n\n", len(rejected))
+	for _, f := range rejected {
+		fmt.Fprintf(b, "**%s — %s** · `%s`\n\n%s\n", f.Severity, f.Category, location(f), prose(f.Issue))
+		if s := prose(f.FailureScenario); s != "" {
+			fmt.Fprintf(b, "\n**Fails when:** %s\n", s)
+		}
+		if f.Verdict != nil {
+			if d := prose(f.Verdict.Reason); d != "" {
+				fmt.Fprintf(b, "\n**Disproof:** %s\n", d)
+			}
+		}
+		fmt.Fprintf(b, "\n%s\n\n", attribution(f))
+	}
 }
 
 // writeFindingList renders the findings that could not be inline comments.
@@ -136,11 +198,8 @@ func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.F
 	}
 	fmt.Fprintf(b, "### %s\n\n%s\n\n", heading, why)
 	for _, f := range findings {
-		fmt.Fprintf(b, "**%s — %s** · `%s`\n\n%s\n",
-			f.Severity, f.Category, location(f), prose(f.Issue))
-		if s := prose(f.Suggestion); s != "" {
-			fmt.Fprintf(b, "\n%s\n", s)
-		}
+		fmt.Fprintf(b, "%s · `%s`\n\n%s\n", findingHeading(f), location(f), prose(f.Issue))
+		writeDetail(b, f)
 		if e := strings.TrimSpace(f.Evidence); e != "" {
 			fmt.Fprintf(b, "\n%s\n%s\n%s\n", fence(e), e, fence(e))
 		}
@@ -209,6 +268,7 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review) {
 			names = append(names, "`"+run.Label+"`")
 		}
 		fmt.Fprintf(b, "Ran and reported nothing: %s\n\n", strings.Join(names, ", "))
+		writeAttacks(b, silent)
 	}
 	if len(r.MissingConventions) > 0 {
 		fmt.Fprintf(b, "Convention documents the manifest names that the base ref does not hold: %s\n\n",
@@ -219,6 +279,26 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review) {
 			len(r.Skipped))
 	}
 	writeThreads(b, r)
+}
+
+// writeAttacks lists what each reviewer that reported nothing says it tried.
+//
+// A reviewer that files nothing gave a clean review only through this list.
+// One that names no attack is said to, because an empty list and a run that
+// never looked post the same nothing. Each attack is a model's own words, kept
+// to one line so it stays inside its bullet, and passes through prose.
+func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport) {
+	for _, run := range silent {
+		if len(run.Report.Attacks) == 0 {
+			fmt.Fprintf(b, "`%s` named no attack it tried.\n\n", run.Label)
+			continue
+		}
+		fmt.Fprintf(b, "Attacks `%s` tried:\n\n", run.Label)
+		for _, a := range run.Report.Attacks {
+			fmt.Fprintf(b, "- %s\n", prose(strings.Join(strings.Fields(a), " ")))
+		}
+		b.WriteString("\n")
+	}
 }
 
 // writeThreads states what this pull request already carried and what that

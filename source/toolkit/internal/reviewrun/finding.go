@@ -55,6 +55,11 @@ type Finding struct {
 	Category string `json:"category"`
 	// Severity is the reviewer's own reading, which the judge may change.
 	Severity Severity `json:"severity"`
+	// FiledSeverity is the severity an unverified finding was filed at,
+	// before agtk lowered it one step, and is empty on every other finding. A
+	// reader weighing an unverified finding needs both: the one it counts at
+	// and the one its reviewer claimed.
+	FiledSeverity Severity `json:"filed_severity,omitempty"`
 	// Confidence is how sure the reviewer is.
 	Confidence string `json:"confidence"`
 	// Issue is the claim, in prose.
