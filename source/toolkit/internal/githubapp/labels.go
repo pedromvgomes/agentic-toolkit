@@ -64,8 +64,8 @@ func (r *ReadClient) ReadLabels(ctx context.Context) ([]Label, error) {
 	return r.c.ReadLabels(ctx)
 }
 
-// LabelClient creates and updates one repository's labels with a token the
-// caller supplies, and does nothing else.
+// LabelClient creates, updates and deletes one repository's labels, and
+// labels its issues, with a token the caller supplies, and does nothing else.
 //
 // It is the one client built from a token that writes, and what it writes is
 // a label: it has no method that reads, comments, reviews or approves, and the
@@ -74,9 +74,16 @@ func (r *ReadClient) ReadLabels(ctx context.Context) ([]Label, error) {
 // carries no author that the ByViewer reads consult, so writing one under the
 // caller's identity leaves which head was reviewed, which thread is a
 // finding's and what approval may count exactly as they were.
+//
+// It never applies queuedLabel: see AddLabelToIssue.
 type LabelClient struct {
 	c *Client
 }
+
+// queuedLabel is the label that queues an issue for an unattended session.
+// backlog.LabelQueued names the same label; this package cannot import backlog,
+// which imports it.
+const queuedLabel = "agtk:queued"
 
 // NewLabelClient builds a client that writes slug's labels with token.
 func NewLabelClient(token, slug string, opts ...Option) (*LabelClient, error) {
@@ -118,4 +125,40 @@ func (l *LabelClient) UpdateLabel(ctx context.Context, currentName string, label
 	}{label.Name, label.Color, label.Description}
 	path := fmt.Sprintf("/repos/%s/labels/%s", l.c.slug, url.PathEscape(currentName))
 	return l.c.call(ctx, http.MethodPatch, path, body, nil)
+}
+
+// DeleteLabel deletes the label named name from the repository, and with it
+// every issue's use of it.
+func (l *LabelClient) DeleteLabel(ctx context.Context, name string) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("no label named to delete")
+	}
+	path := fmt.Sprintf("/repos/%s/labels/%s", l.c.slug, url.PathEscape(name))
+	return l.c.call(ctx, http.MethodDelete, path, nil, nil)
+}
+
+// AddLabelToIssue applies label to issue number, keeping the labels it
+// already carries.
+//
+// queuedLabel is refused before anything is sent, in any case: GitHub matches
+// label names without regard to case. The trust check judges who queued an
+// item by who applied that label (ADR 0028), so a queue applied here would
+// name the caller's token as the one who queued it, and no path through agtk
+// may do that on anyone's behalf.
+func (l *LabelClient) AddLabelToIssue(ctx context.Context, number int, label string) error {
+	if number <= 0 {
+		return fmt.Errorf("no issue numbered %d to label", number)
+	}
+	name := strings.TrimSpace(label)
+	if name == "" {
+		return fmt.Errorf("no label named to apply to issue #%d", number)
+	}
+	if strings.EqualFold(name, queuedLabel) {
+		return fmt.Errorf("agtk never applies %s: who queued an item is what the trust check judges", queuedLabel)
+	}
+	body := struct {
+		Labels []string `json:"labels"`
+	}{[]string{name}}
+	path := fmt.Sprintf("/repos/%s/issues/%d/labels", l.c.slug, number)
+	return l.c.call(ctx, http.MethodPost, path, body, nil)
 }
