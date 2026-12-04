@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -739,10 +740,139 @@ func TestTheReadTokenComesFromGHTokenThenGitHubToken(t *testing.T) {
 		{map[string]string{"GITHUB_TOKEN": "github"}, "github", "GITHUB_TOKEN"},
 		{map[string]string{}, "", ""},
 	} {
-		token, variable := clientSeam{getenv: environment(tc.vars)}.token()
-		if token != tc.token || variable != tc.variable {
-			t.Errorf("%v gave %q from %q, want %q from %q", tc.vars, token, variable, tc.token, tc.variable)
+		token, variable, err := clientSeam{getenv: environment(tc.vars)}.token()
+		if token != tc.token || variable != tc.variable || err != nil {
+			t.Errorf("%v gave %q from %q (%v), want %q from %q", tc.vars, token, variable, err, tc.token, tc.variable)
 		}
+	}
+}
+
+// ghAsked is a ghToken that answers with token and records that it was asked.
+func ghAsked(token string, asked *int) func(context.Context) (string, error) {
+	return func(context.Context) (string, error) {
+		*asked++
+		return token, nil
+	}
+}
+
+// A token in the environment is the one read with, and gh is never asked: it
+// would answer as whichever account is active, which the exported token is
+// there to override.
+func TestAnEnvironmentTokenWinsAndGhIsNotAsked(t *testing.T) {
+	asked := 0
+	var stderr bytes.Buffer
+	seam := clientSeam{
+		getenv:  environment(map[string]string{"GITHUB_TOKEN": "ghs_env"}),
+		ghToken: ghAsked("gho_login", &asked),
+		stderr:  &stderr,
+	}
+	token, source, err := seam.token()
+	if token != "ghs_env" || source != "GITHUB_TOKEN" || err != nil {
+		t.Errorf("token() = %q from %q (%v), want ghs_env from GITHUB_TOKEN", token, source, err)
+	}
+	if asked != 0 {
+		t.Errorf("gh was asked %d time(s) with a token in the environment", asked)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("an environment token was announced: %q", stderr.String())
+	}
+}
+
+// With neither variable set, gh's login is the token, its source reads as the
+// command it came from, and the fallback is announced once on stderr.
+func TestWithNoEnvironmentTokenGhsLoginIsReadWithAndAnnounced(t *testing.T) {
+	asked := 0
+	var stderr bytes.Buffer
+	seam := clientSeam{
+		getenv:  environment(map[string]string{"GH_TOKEN": "  "}),
+		ghToken: ghAsked("gho_login\n", &asked),
+		stderr:  &stderr,
+	}
+	token, source, err := seam.token()
+	if token != "gho_login" || source != "gh auth token" || err != nil {
+		t.Errorf("token() = %q from %q (%v), want gho_login from gh auth token", token, source, err)
+	}
+	if asked != 1 {
+		t.Errorf("gh was asked %d time(s), want 1", asked)
+	}
+	want := "agtk: neither GH_TOKEN nor GITHUB_TOKEN is set; using gh's login for github.com\n"
+	if stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
+	}
+}
+
+// An injected environment with no ghToken has no fallback, so a test that
+// injects one never reaches the gh of the machine running it. A gh on PATH
+// that records being run proves it was not.
+func TestAnInjectedEnvironmentWithNoGhTokenNeverRunsGh(t *testing.T) {
+	bin := t.TempDir()
+	ran := filepath.Join(bin, "ran")
+	script := "#!/bin/sh\ntouch '" + ran + "'\necho gho_real\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var stderr bytes.Buffer
+	token, source, err := clientSeam{getenv: environment(nil), stderr: &stderr}.token()
+	if token != "" || source != "" || err != nil {
+		t.Errorf("token() = %q from %q (%v), want nothing", token, source, err)
+	}
+	if _, statErr := os.Stat(ran); statErr == nil {
+		t.Error("an injected environment ran gh")
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing", stderr.String())
+	}
+}
+
+// A gh that does not answer in time is its own failure, not a missing login,
+// and the wait ends at the timeout rather than when gh does.
+func TestAGhThatOutlivesItsTimeoutIsReportedAsNotAnswering(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	seam := clientSeam{
+		getenv: environment(nil),
+		ghToken: func(context.Context) (string, error) {
+			<-release
+			return "gho_late", nil
+		},
+		ghTimeout: 10 * time.Millisecond,
+		stderr:    io.Discard,
+	}
+	started := time.Now()
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("a gh that never answered gave %q from %q", token, source)
+	}
+	if err == nil || !strings.Contains(err.Error(), "`gh auth token` did not answer within 10ms") {
+		t.Errorf("err = %v, want one saying gh did not answer within 10ms", err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Errorf("the wait took %s, past its 10ms timeout", elapsed)
+	}
+}
+
+// A gh that refuses — logged out, or not installed — leaves no token, and why
+// is carried for the refusal to name.
+func TestAGhThatFailsLeavesNoTokenAndSaysWhy(t *testing.T) {
+	var stderr bytes.Buffer
+	seam := clientSeam{
+		getenv: environment(nil),
+		ghToken: func(context.Context) (string, error) {
+			return "", errors.New("no oauth token found for github.com")
+		},
+		stderr: &stderr,
+	}
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("a failing gh gave %q from %q", token, source)
+	}
+	if err == nil || !strings.Contains(err.Error(), "no oauth token found") || strings.Contains(err.Error(), "did not answer") {
+		t.Errorf("err = %v, want gh's own refusal", err)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("a failing gh was announced: %q", stderr.String())
 	}
 }
 
@@ -928,12 +1058,13 @@ func TestATokenThatCannotSeeTheRepositoryIsNotReportedAsAMissingRegistration(t *
 }
 
 // A zero-value clientSeam is what production code builds: getenv reads the
-// real environment, and options carries no transport override, so both
-// fall through to what a live process actually has.
+// real environment, which falls back to gh's login when it holds no token,
+// and options carries no transport override, so each falls through to what a
+// live process actually has.
 func TestAZeroValueClientSeamReadsTheRealEnvironmentAndTransport(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "ghp_from_the_real_environment")
-	token, variable := (clientSeam{}).token()
+	token, variable, _ := (clientSeam{}).token()
 	if token != "ghp_from_the_real_environment" || variable != "GITHUB_TOKEN" {
 		t.Errorf("a zero-value seam read %q from %q, want ghp_from_the_real_environment from GITHUB_TOKEN", token, variable)
 	}
@@ -1594,5 +1725,75 @@ func TestARunThatPostsNothingNeverRelays(t *testing.T) {
 		if len(net.calls) == 0 {
 			t.Errorf("%+v read nothing with the token", flags)
 		}
+	}
+}
+
+// stubGHOnPath puts a gh on PATH that runs script, and nothing else.
+func stubGHOnPath(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A gh that exits non-zero yields no token, and its stderr, when it wrote any,
+// rides on the error.
+func TestGhAuthTokenFailureReturnsNoTokenAndCarriesStderr(t *testing.T) {
+	tests := []struct {
+		name, script, wantInErr string
+	}{
+		{"with stderr", "echo 'not logged in' >&2; echo gho_leak; exit 1", "not logged in"},
+		{"without stderr", "echo gho_leak; exit 1", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			stubGHOnPath(t, tc.script)
+			token, err := ghAuthToken(context.Background())
+			if err == nil {
+				t.Fatal("a failing gh reported no error")
+			}
+			if token != "" {
+				t.Errorf("token = %q beside the error", token)
+			}
+			if tc.wantInErr != "" && !strings.Contains(err.Error(), tc.wantInErr) {
+				t.Errorf("err = %v, want it to carry %q", err, tc.wantInErr)
+			}
+			if tc.wantInErr == "" && strings.Contains(err.Error(), ": ") {
+				t.Errorf("err = %v, want the bare exit error with no stderr text", err)
+			}
+		})
+	}
+}
+
+// A gh that exits non-zero while the context is live is a failed gh, not a
+// timeout, and leaves neither token nor source.
+func TestAGhThatFailsQuicklyIsNotReportedAsTimingOut(t *testing.T) {
+	stubGHOnPath(t, "exit 1")
+	seam := clientSeam{getenv: environment(nil), ghToken: ghAuthToken, ghTimeout: time.Minute, stderr: io.Discard}
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("a failing gh gave %q from %q", token, source)
+	}
+	if err == nil || !strings.Contains(err.Error(), "failed") || strings.Contains(err.Error(), "did not answer") {
+		t.Errorf("err = %v, want a failure and not a timeout", err)
+	}
+}
+
+// A gh that exits cleanly with nothing on stdout leaves neither token nor
+// source.
+func TestAGhThatPrintsNoTokenLeavesNoSource(t *testing.T) {
+	seam := clientSeam{
+		getenv:  environment(nil),
+		ghToken: func(context.Context) (string, error) { return " \n", nil },
+		stderr:  io.Discard,
+	}
+	token, source, err := seam.token()
+	if token != "" || source != "" {
+		t.Errorf("an empty gh answer gave %q from %q", token, source)
+	}
+	if err == nil || !strings.Contains(err.Error(), "printed no token") {
+		t.Errorf("err = %v, want one saying gh printed no token", err)
 	}
 }

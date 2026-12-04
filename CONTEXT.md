@@ -502,7 +502,7 @@ The GitHub App id and private key one machine holds, in agtk's own config direct
 on a **Relay**'s, since a relay posts through a registration of its own rather than around this
 requirement. A read that only needs to see GitHub state, such as `explain --pr` or `run --pr`
 with `--dry-run`/`--no-post`, needs neither: on a machine holding no registration at all it falls
-back to a token in `GH_TOKEN` or `GITHUB_TOKEN`, while a broken or half-written registration
+back to a token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for github.com, while a broken or half-written registration
 still refuses rather than being read around, or relayed around — the same rule both follow.
 Registered once per machine rather than once per repository, and never written into a
 repository — a fork, a clone or a leaked secret scan has nothing to find. The key is readable by
@@ -528,7 +528,7 @@ the App and starts no model. Either way this process waits on the run it dispatc
 only whether it succeeded and where — never what it posted, which stays on the pull request and
 in a log this process never reads.
 
-The token that dispatches either (`GH_TOKEN` or `GITHUB_TOKEN`, the same variables a read falls
+The token that dispatches either (`GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, the same sources a read falls
 back to) reaches only the relay repository — triggering and reading its own Actions runs, and
 for `run --pr` carrying the computed review in the dispatch's own input — and never the
 repository under review; the relay's own GitHub Actions workflow is what reaches that

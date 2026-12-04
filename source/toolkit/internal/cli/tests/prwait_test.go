@@ -375,7 +375,9 @@ func TestPRWaitExitsCouldNotReadAfterThreeFailedPolls(t *testing.T) {
 	}
 }
 
-func TestPRWaitWithoutATokenExitsCouldNotReadNamingBothVariables(t *testing.T) {
+// isolatedConfig leaves neither variable set and a gh that exits 1, so no
+// source holds a token.
+func TestPRWaitWithoutATokenExitsCouldNotReadNamingEverySource(t *testing.T) {
 	isolatedConfig(t)
 	fake := useGitHub(t, cleanPR().handle)
 
@@ -383,8 +385,10 @@ func TestPRWaitWithoutATokenExitsCouldNotReadNamingBothVariables(t *testing.T) {
 	if code != prwait.ExitCouldNotRead {
 		t.Errorf("exit %d, want %d", code, prwait.ExitCouldNotRead)
 	}
-	if !strings.Contains(stderr, "GH_TOKEN") || !strings.Contains(stderr, "GITHUB_TOKEN") {
-		t.Errorf("stderr does not name GH_TOKEN and GITHUB_TOKEN:\n%s", stderr)
+	for _, want := range []string{"GH_TOKEN", "GITHUB_TOKEN", "gh auth login"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not name %q:\n%s", want, stderr)
+		}
 	}
 	if len(fake.requests) != 0 {
 		t.Errorf("requests made with no token: %v", fake.requests)

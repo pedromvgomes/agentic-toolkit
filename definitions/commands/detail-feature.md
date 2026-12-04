@@ -170,8 +170,9 @@ Once the user approves, every item is written through the `detail-backlog-item` 
 an item's body, its links and its labels; this section decides which bodies exist and in what
 order, and nothing more.
 
-`agtk` writes nothing to GitHub: every issue, label and link below is created through `gh`. When no
-authenticated `gh` is reachable, stop and say so.
+`agtk` writes only the repository's `agtk:*` labels (ADR 0034), and `detail-backlog-item` syncs them
+before it writes an item: every issue, link and label on an issue below is written through `gh`.
+When no authenticated `gh` is reachable, stop and say so.
 
 For each stub or flagged item, in landing order, invoke `detail-backlog-item` on its
 `owner/repo#N`, handing it the body the user approved. The approval of the plan stands as the

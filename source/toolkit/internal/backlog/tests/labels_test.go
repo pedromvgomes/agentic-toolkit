@@ -31,7 +31,7 @@ func TestTheLabelSetIsTheElevenCanonicalLabelsInOrder(t *testing.T) {
 	}
 }
 
-// gh label create --color takes six hex digits and refuses a leading '#'.
+// Sync writes each colour as GitHub accepts it: six hex digits, no leading '#'.
 func TestEveryLabelHasAHexColourAndAOneLineDescription(t *testing.T) {
 	for _, label := range backlog.Labels() {
 		if !hexColour.MatchString(label.Color) {
@@ -43,6 +43,15 @@ func TestEveryLabelHasAHexColourAndAOneLineDescription(t *testing.T) {
 		// GitHub refuses a label description longer than 100 characters.
 		if len([]rune(label.Description)) > 100 {
 			t.Errorf("%s description is %d characters, more than GitHub accepts", label.Name, len([]rune(label.Description)))
+		}
+	}
+}
+
+func TestTheStubAndNeedsInfoLabelsCarryTheirColours(t *testing.T) {
+	want := map[string]string{backlog.LabelStub: "57606a", backlog.LabelNeedsInfo: "f9a03f"}
+	for _, label := range backlog.Labels() {
+		if colour, ok := want[label.Name]; ok && label.Color != colour {
+			t.Errorf("%s colour = %q, want %q", label.Name, label.Color, colour)
 		}
 	}
 }

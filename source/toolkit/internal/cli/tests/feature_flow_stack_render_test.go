@@ -901,30 +901,36 @@ func TestImplementBacklogItemCommentsAndLabelsEveryUnattendedStop(t *testing.T) 
 	}
 }
 
-// Deleting a label strips it from every issue that carries it, so the skills
-// that make sure the canonical set exists create or update it and nothing
-// more.
+// Every skill that writes an agtk:* label syncs the canonical set first, with
+// the one bare command the pre-approval matches. A label loop of its own can
+// delete or drift from the set agtk knows, and a pipe or a prefix on the sync
+// stops an unattended run on a permission prompt (ADR 0034).
 func TestBacklogLabelsAreCreatedOrUpdatedAndNeverDeleted(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
+	const sync = `agtk backlog labels sync --repo "$repo"`
 	for _, rel := range []string{
 		".claude/commands/plan-initiative.md",
 		".claude/skills/write-feature/SKILL.md",
 		".claude/skills/detail-backlog-item/SKILL.md",
+		".claude/skills/implement-backlog-item/SKILL.md",
 	} {
 		text := readRendered(t, apply, rel)
-		if !strings.Contains(text, "agtk backlog labels --json") {
-			t.Errorf("%s does not take the canonical labels from agtk", rel)
+		bare := false
+		for _, line := range strings.Split(text, "\n") {
+			if strings.TrimSpace(line) == sync {
+				bare = true
+				break
+			}
 		}
-		if !strings.Contains(text, "gh label create") || !strings.Contains(text, "--force") {
-			t.Errorf("%s does not create-or-update each label, so a re-run fails on one that exists", rel)
+		if !bare {
+			t.Errorf("%s does not sync the labels as a bare line of its own, so the pre-approval does not match it", rel)
 		}
-		if strings.Contains(text, "gh label delete") {
-			t.Errorf("%s deletes a label, stripping it from every issue that carries it", rel)
+		for _, banned := range []string{"gh label create", "gh label delete", "agtk backlog labels --json |"} {
+			if strings.Contains(text, banned) {
+				t.Errorf("%s writes labels with %q instead of syncing them", rel, banned)
+			}
 		}
-	}
-	if strings.Contains(readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md"), "gh label delete") {
-		t.Error("implement-backlog-item deletes a label, stripping it from every issue that carries it")
 	}
 }
 
@@ -1464,6 +1470,30 @@ func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 	interactive := section(t, item, "### Interactive: tell the user", "### Every stop")
 	if !strings.Contains(interactive, "--remove-label agtk:in-progress") {
 		t.Error("an interactive stop leaves the item claiming work nobody is doing")
+	}
+
+	// The first stop can label the item agtk:failed, so the labels it names
+	// have to exist before it.
+	sync := strings.Index(item, `agtk backlog labels sync --repo "$repo"`)
+	stopping := strings.Index(item, "## Stopping")
+	if sync < 0 || stopping < 0 || sync > stopping {
+		t.Errorf("implement-backlog-item does not sync the labels before its first stop can write one (sync at %d, stopping at %d)", sync, stopping)
+	}
+
+	// A combined call naming a label the repository lacks fails as a whole, and
+	// leaves the item agtk:queued for the Factory to dispatch again.
+	procedure := section(t, item, "## Changing the item's state label", "## Stopping")
+	raw := item[strings.Index(item, "## Changing the item's state label"):stopping]
+	for _, line := range strings.Split(raw, "\n") {
+		if strings.Contains(line, "--add-label") && strings.Contains(line, "--remove-label") {
+			t.Errorf("the per-label fallback still combines an add and a remove: %q", line)
+		}
+	}
+	if !strings.Contains(procedure, `gh issue edit "$number" --repo "$repo" --remove-label agtk:queued `) {
+		t.Errorf("a failed state change does not fall back to removing agtk:queued on its own:\n%s", procedure)
+	}
+	if !strings.Contains(procedure, "still carries `agtk:queued`") {
+		t.Errorf("a state change that leaves the item agtk:queued is not reported:\n%s", procedure)
 	}
 	if strings.Contains(item, "agtk:running") {
 		t.Error("implement-backlog-item still names agtk:running")

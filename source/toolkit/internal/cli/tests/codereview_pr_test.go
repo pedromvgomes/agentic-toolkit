@@ -6,7 +6,10 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +57,10 @@ func keyPEM(t *testing.T) string {
 // GH_TOKEN or AGTK_CODE_REVIEW_RELAY the operator's own shell exports would
 // make a test that expects a plain refusal instead read a token or dispatch a
 // real relay.
+//
+// The same holds for gh, which a zero-value seam asks for a token when neither
+// variable holds one: a gh that exits 1 shadows the operator's own on PATH, so
+// a test reads as nobody unless it puts a gh of its own there with stubGH.
 func isolatedConfig(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -61,7 +68,123 @@ func isolatedConfig(t *testing.T) string {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("AGTK_CODE_REVIEW_RELAY", "")
+	stubGH(t, "exit 1")
 	return filepath.Join(dir, "agentic-toolkit")
+}
+
+// stubGH puts a gh running script ahead of everything else on PATH for the
+// life of the test. The rest of PATH stays, so git still resolves.
+//
+// The stub is run once here, unbounded, before any command under test runs
+// it. macOS assesses an executable the first time it runs, which takes a
+// fraction of a second when idle and can outlast the command's five-second
+// wait for gh under a full parallel test run.
+func stubGH(t *testing.T, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	gh := filepath.Join(bin, "gh")
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = exec.Command(gh, "auth", "token", "--hostname", "github.com").Run()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// captureStderr runs fn and returns what it wrote to this process's own
+// standard error, which is where a zero-value seam announces a token taken
+// from gh.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stderr
+	os.Stderr = w
+	read := make(chan string)
+	go func() {
+		raw, _ := io.ReadAll(r)
+		read <- string(raw)
+	}()
+	defer func() { os.Stderr = previous }()
+	fn()
+	os.Stderr = previous
+	_ = w.Close()
+	return <-read
+}
+
+// ghNotice is what a command prints on stderr when it reads with gh's login.
+const ghNotice = "agtk: neither GH_TOKEN nor GITHUB_TOKEN is set; using gh's login for github.com"
+
+// ghPrints is a stub gh that answers `gh auth token --hostname github.com`
+// with token, and fails on any other arguments.
+func ghPrints(token string) string {
+	return `[ "$*" = "auth token --hostname github.com" ] || { echo "unexpected arguments: $*" >&2; exit 2; }` + "\necho " + token
+}
+
+// `code-review explain --pr` on a machine holding no registration reads with
+// gh's login when neither variable is set, and says so.
+func TestExplainPRReadsWithGhsLoginWhenNoVariableIsSet(t *testing.T) {
+	isolatedConfig(t)
+	stubGH(t, ghPrints("gho_stub"))
+	fake := useGitHub(t, func(r *http.Request) (int, string) { return 404, `{"message":"Not Found"}` })
+	work := gitProject(t, nil)
+	runGit(t, work, "remote", "add", "origin", "git@github.com:acme/widgets.git")
+
+	var err error
+	stderr := captureStderr(t, func() {
+		_, _, err = runCLI(t, work, "code-review", "explain", "--pr", "7")
+	})
+	if err == nil || !strings.Contains(err.Error(), "with the token in gh auth token") {
+		t.Errorf("explain --pr = %v, want the read refused naming gh auth token as the token's source", err)
+	}
+	if len(fake.bearers) == 0 {
+		t.Fatal("explain --pr never reached GitHub")
+	}
+	for i, bearer := range fake.bearers {
+		if bearer != "Bearer gho_stub" {
+			t.Errorf("%s carried %q, not gh's token", fake.requests[i], bearer)
+		}
+	}
+	if strings.Count(stderr, ghNotice) != 1 {
+		t.Errorf("stderr does not announce gh's login once:\n%s", stderr)
+	}
+}
+
+// A post handed to a relay reaches the relay with gh's login when neither
+// variable is set, and a run that both reads the pull request and dispatches
+// asks gh once and announces it once.
+func TestARelayedPostReachesTheRelayWithGhsLogin(t *testing.T) {
+	for _, args := range [][]string{
+		{"code-review", "approve", "--pr", "7"},
+		{"code-review", "run", "--pr", "7"},
+	} {
+		isolatedConfig(t)
+		t.Setenv("AGTK_CODE_REVIEW_RELAY", "acme/relay")
+		stubGH(t, ghPrints("gho_stub"))
+		fake := useGitHub(t, func(r *http.Request) (int, string) { return 404, `{"message":"Not Found"}` })
+		work := gitProject(t, nil)
+		runGit(t, work, "remote", "add", "origin", "git@github.com:acme/widgets.git")
+
+		var err error
+		stderr := captureStderr(t, func() {
+			_, _, err = runCLI(t, work, args...)
+		})
+		if err == nil || !strings.Contains(err.Error(), "gh auth token") {
+			t.Errorf("%v = %v, want a failure naming gh auth token as the token's source", args, err)
+		}
+		if len(fake.bearers) == 0 {
+			t.Fatalf("%v never reached GitHub", args)
+		}
+		for i, bearer := range fake.bearers {
+			if bearer != "Bearer gho_stub" {
+				t.Errorf("%v: %s carried %q, not gh's token", args, fake.requests[i], bearer)
+			}
+		}
+		if strings.Count(stderr, ghNotice) != 1 {
+			t.Errorf("%v: stderr does not announce gh's login once:\n%s", args, stderr)
+		}
+	}
 }
 
 // The registration is once per machine, and the command that makes it has to

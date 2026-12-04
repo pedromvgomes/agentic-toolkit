@@ -47,9 +47,10 @@ An item has four parts, and each lives in exactly one place:
   plus `agtk:stub` while the item is a stub and `agtk:needs-info` while its body leaves something
   open.
 
-`agtk` writes nothing to GitHub (ADR-0019, ADR-0028): `agtk backlog` only reads. Every issue,
-label and link here is created by this skill through `gh`, and every `gh` call it makes is written
-out below. When no authenticated `gh` is reachable, stop and say so; do not route the write
+`agtk` writes only the repository's `agtk:*` labels (ADR-0019, ADR-0028, ADR-0034): `agtk backlog
+labels sync` creates or corrects them, and every other `agtk backlog` command reads. Every issue,
+link and label on an issue here is written by this skill through `gh`, and every `gh` call it makes
+is written out below. When no authenticated `gh` is reachable, stop and say so; do not route the write
 through anything else.
 
 ## The three shapes
@@ -197,17 +198,16 @@ written is the check.
 
 ### A new item
 
-The labels have to exist on the repository before an issue can carry them. `/plan-initiative`
-creates them; when one is missing, create the canonical set the same way, which creates a label or
-updates it and never deletes one:
+The labels have to exist on the repository before an issue can carry them. Sync them first, as a
+Bash call of its own, exactly as written, with nothing piped into or after it:
 
 ```bash
-agtk backlog labels --json \
-  | jq -r '.[] | [.name, .color, .description] | @tsv' \
-  | while IFS=$'\t' read -r name color description; do
-      gh label create "$name" --repo "$repo" --color "$color" --description "$description" --force
-    done
+agtk backlog labels sync --repo "$repo"
 ```
+
+It creates every canonical label that is missing and corrects one that differs; it deletes no
+label and edits no issue, and when the labels already match it costs one read. On a non-zero exit,
+report what it printed and go on.
 
 Never delete a label: deleting one strips it from every issue that carries it.
 

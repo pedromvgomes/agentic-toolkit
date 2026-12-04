@@ -31,10 +31,10 @@ var credentialSurface = []string{
 }
 
 // environmentSurface is every package a secret passes through: the credential
-// surface, the command layer, which reads a token from GH_TOKEN or
-// GITHUB_TOKEN on a machine holding no App registration, the relay, which
-// that token dispatches, and cloud init, which reads an SSH signing key from
-// AGTK_SIGNING_KEY_B64.
+// surface, the command layer, which reads a token from GH_TOKEN, GITHUB_TOKEN
+// or `gh auth token` on a machine holding no App registration, the relay,
+// which that token dispatches, and cloud init, which reads an SSH signing key
+// from AGTK_SIGNING_KEY_B64.
 var environmentSurface = append(append([]string{}, credentialSurface...),
 	"source/toolkit/internal/cli",
 	"source/toolkit/internal/relay",
@@ -577,10 +577,11 @@ func TestNothingInTheBinaryWritesToARepository(t *testing.T) {
 // a review posted under it is invisible to the reads that decide which head was
 // reviewed, which thread is a finding's and what approval may count.
 //
-// So the client a token builds reads and does nothing else. The compiler
-// already refuses it at every call site that posts; this keeps a write method
-// from being added to it, which would make that refusal a matter of nobody
-// calling it.
+// So the read client a token builds reads and does nothing else; labels, the
+// one thing a token writes, are written only by LabelClient. The compiler
+// already refuses the read client at every call site that posts; this keeps a
+// write method from being added to it, which would make that refusal a matter
+// of nobody calling it.
 func TestATokenClientReadsAndNothingElse(t *testing.T) {
 	read := reflect.TypeFor[*githubapp.ReadClient]()
 	if read.Implements(reflect.TypeFor[reviewapprove.GitHub]()) {
@@ -655,5 +656,45 @@ func TestEveryPackageImportingALibraryIsOnTheEnvironmentSurface(t *testing.T) {
 	}
 	if len(offenders) > 0 {
 		t.Errorf("a package that imports %s reads the environment and is not on environmentSurface: %v", libraryImportPrefix, offenders)
+	}
+}
+
+// A repository's labels are the one thing a token writes (ADR 0034), so each
+// label event names whoever ran the sync. A label carries no author the
+// ByViewer reads consult, so writing one under that identity leaves the review
+// bookkeeping as it was.
+//
+// The client that writes them writes labels and nothing else. A third method
+// on it, a field that hands out the Client inside it, or a label write on
+// *Client itself — reachable with the App's installation token, or from a
+// ReadClient's wrapped Client — would each widen what a token can change past
+// what this guard was written to allow.
+func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
+	label := reflect.TypeFor[*githubapp.LabelClient]()
+	if label.Implements(reflect.TypeFor[reviewapprove.GitHub]()) {
+		t.Errorf("%s satisfies reviewapprove.GitHub, so a token could approve a pull request", label)
+	}
+	want := map[string]bool{"CreateLabel": true, "UpdateLabel": true}
+	got := map[string]bool{}
+	for i := range label.NumMethod() {
+		got[label.Method(i).Name] = true
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s has methods %v; a label client creates and updates labels and does nothing else", label, got)
+	}
+	for i := range label.Elem().NumField() {
+		field := label.Elem().Field(i)
+		if field.IsExported() {
+			t.Errorf("%s exports its field %s, so a caller could reach what it wraps", label, field.Name)
+		}
+		if field.Anonymous {
+			t.Errorf("%s embeds %s, so the embedded type's methods are promoted onto it", label, field.Type)
+		}
+	}
+	client := reflect.TypeFor[*githubapp.Client]()
+	for _, name := range []string{"CreateLabel", "UpdateLabel"} {
+		if _, ok := client.MethodByName(name); ok {
+			t.Errorf("%s has %s, so a label is written outside the client that exists to write it", client, name)
+		}
 	}
 }

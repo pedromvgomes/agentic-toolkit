@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -132,7 +134,8 @@ func (t *pullRequestTarget) diffBase() string {
 // one for the driver: resolving a pull request is the step that reads GitHub,
 // fetches the head and works out where a comment may land, and none of it
 // needs a real App or a real network to be exercised. The zero value is the
-// real thing.
+// real thing: this machine's registration, the network, this process's
+// environment and, when that holds no token, gh's login for github.com.
 type clientSeam struct {
 	// dir is the registration directory, or "" for this machine's own.
 	dir string
@@ -141,6 +144,17 @@ type clientSeam struct {
 	// getenv reads the environment a token is looked for in, or is nil for
 	// this process's own.
 	getenv func(string) string
+	// ghToken asks gh for its login's token when the environment holds none.
+	// Nil means `gh auth token --hostname github.com` when getenv is nil too,
+	// and no fallback at all when getenv is injected: an injected environment
+	// is a test's, and a test that reached the developer's own gh would read
+	// as whoever is logged in on the machine running it.
+	ghToken func(ctx context.Context) (string, error)
+	// ghTimeout bounds the wait for ghToken, or is zero for defaultGHTimeout.
+	ghTimeout time.Duration
+	// stderr is where a token taken from gh is announced, or nil for this
+	// process's own standard error.
+	stderr io.Writer
 }
 
 // pullRequestReader is what reading a pull request takes, and nothing that
@@ -154,19 +168,112 @@ type pullRequestReader interface {
 // tokenVariables are where a token to read with is looked for, in order.
 var tokenVariables = []string{"GH_TOKEN", "GITHUB_TOKEN"}
 
-// token returns the first of tokenVariables that holds more than whitespace,
-// and the name of the variable it came from. Both are empty when none does.
-func (s clientSeam) token() (token, variable string) {
-	getenv := s.getenv
+// ghLookupSource is what token() names as a token's source when gh supplied it,
+// so a message saying "the token in %s" still says where the token came from.
+const ghLookupSource = "gh auth token"
+
+// ghFallbackNotice is printed whenever a token comes from gh. gh answers with
+// whichever account is active, so a shell that failed to export the intended
+// user's token shows it at once rather than acting silently as somebody else.
+const ghFallbackNotice = "agtk: neither GH_TOKEN nor GITHUB_TOKEN is set; using gh's login for github.com"
+
+// defaultGHTimeout bounds the wait for gh. A gh that stops answering would
+// otherwise hang an unattended run.
+const defaultGHTimeout = 5 * time.Second
+
+// token returns the token to read with and where it came from: the first of
+// tokenVariables that holds more than whitespace, and otherwise gh's login for
+// github.com, whose source is ghLookupSource.
+//
+// Both are empty when no source answers. err is then why gh supplied nothing,
+// or nil when gh was not asked. A token from gh is announced on stderr, and
+// stays in this process's memory: it is never put into an environment.
+func (s clientSeam) token() (token, source string, err error) {
+	getenv, lookup := s.getenv, s.ghToken
 	if getenv == nil {
 		getenv = os.Getenv
+		if lookup == nil {
+			lookup = ghAuthToken
+		}
 	}
 	for _, name := range tokenVariables {
 		if value := strings.TrimSpace(getenv(name)); value != "" {
-			return value, name
+			return value, name, nil
 		}
 	}
-	return "", ""
+	if lookup == nil {
+		return "", "", nil
+	}
+
+	timeout := s.ghTimeout
+	if timeout <= 0 {
+		timeout = defaultGHTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	type answer struct {
+		token string
+		err   error
+	}
+	// The lookup runs beside the deadline rather than being trusted to honour
+	// it, so the wait is bounded whatever the lookup does with its context.
+	answered := make(chan answer, 1)
+	go func() {
+		token, err := lookup(ctx)
+		answered <- answer{token, err}
+	}()
+	notAnswered := fmt.Errorf("`gh auth token` did not answer within %s", timeout)
+	var got answer
+	select {
+	case got = <-answered:
+	case <-ctx.Done():
+		return "", "", notAnswered
+	}
+	if got.err != nil {
+		// A gh killed at the deadline fails like one that refused, and is
+		// the timeout rather than a missing login.
+		if ctx.Err() != nil {
+			return "", "", notAnswered
+		}
+		return "", "", fmt.Errorf("`gh auth token --hostname github.com` failed: %w", got.err)
+	}
+	token = strings.TrimSpace(got.token)
+	if token == "" {
+		return "", "", errors.New("`gh auth token --hostname github.com` printed no token")
+	}
+	stderr := s.stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	fmt.Fprintln(stderr, ghFallbackNotice)
+	return token, ghLookupSource, nil
+}
+
+// ghAuthToken asks gh for its login's token on github.com, whatever GH_HOST or
+// gh's own default host says, and with no --user, so the active account
+// answers. The command inherits this process's environment unchanged.
+func ghAuthToken(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
+	}
+	return string(out), nil
+}
+
+// ghLookupNote is why gh supplied no token, for the end of a refusal, or ""
+// when gh was not asked.
+func ghLookupNote(err error) string {
+	if err == nil {
+		return ""
+	}
+	return " (" + err.Error() + ")"
 }
 
 // relayVariable names the relay repository a posting command on a machine
@@ -260,10 +367,10 @@ func readAsApp(ctx context.Context, root string, number int, slug gitremote.Slug
 // readPullRequest resolves a pull request for a command that posts nothing.
 //
 // It reads as the App when this machine is registered, and otherwise with a
-// token from GH_TOKEN or GITHUB_TOKEN. Only a machine holding no registration
-// at all falls back: one holding a broken or half-written registration is
-// refused with what fixes it, because reading under another identity would
-// hide the breakage until the first command that posts.
+// token from GH_TOKEN, GITHUB_TOKEN or gh's login. Only a machine holding no
+// registration at all falls back: one holding a broken or half-written
+// registration is refused with what fixes it, because reading under another
+// identity would hide the breakage until the first command that posts.
 func readPullRequest(ctx context.Context, root string, number int, seam clientSeam) (*pullRequestTarget, error) {
 	slug, err := gitremote.RemoteSlug(root, gitremote.DefaultRemote)
 	if err != nil {
@@ -276,10 +383,20 @@ func readPullRequest(ctx context.Context, root string, number int, seam clientSe
 	if !githubapp.Unregistered(err) {
 		return nil, err
 	}
-	token, variable := seam.token()
+	token, source, lookupErr := seam.token()
 	if token == "" {
-		return nil, fmt.Errorf("%w, or set GH_TOKEN or GITHUB_TOKEN to a token that can read %s", err, slug)
+		return nil, fmt.Errorf("%w, or set GH_TOKEN or GITHUB_TOKEN to a token that can read %s, or run `gh auth login`%s",
+			err, slug, ghLookupNote(lookupErr))
 	}
+	return readWithToken(ctx, root, number, slug, token, source, seam)
+}
+
+// readWithToken reads a pull request with a token, which the target then
+// reads through and never posts through. source is where the token came from,
+// for an error to name.
+func readWithToken(ctx context.Context, root string, number int, slug gitremote.Slug, token, source string,
+	seam clientSeam,
+) (*pullRequestTarget, error) {
 	reader, err := githubapp.NewReadClient(token, slug.String(), seam.options()...)
 	if err != nil {
 		return nil, err
@@ -291,7 +408,7 @@ func readPullRequest(ctx context.Context, root string, number int, seam clientSe
 		// without access read alike. Naming the token is what lets somebody
 		// tell them apart.
 		return nil, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
-			slug, number, variable, err)
+			slug, number, source, err)
 	}
 	t, err := anchorPullRequest(root, number, slug, pr)
 	if err != nil {
@@ -314,7 +431,8 @@ type relayRoute struct {
 	slug gitremote.Slug
 	// repo is the relay repository, and from is the variable that named it.
 	repo, from string
-	// token reaches the relay, and tokenFrom is the variable it came from.
+	// token reaches the relay, and tokenFrom is where it came from: a
+	// variable's name, or ghLookupSource.
 	token, tokenFrom string
 	doer             relay.Doer
 }
@@ -354,10 +472,10 @@ func routeToRelay(root string, asJSON bool, seam clientSeam, refusal error) (*re
 		return nil, fmt.Errorf("%w; %s names %s, but a relayed review reports only how the relay's run ended, "+
 			"which is not the review --json describes: drop --json to relay it", refusal, relayFrom, relayRepo)
 	}
-	token, tokenFrom := seam.token()
+	token, tokenFrom, lookupErr := seam.token()
 	if token == "" {
-		return nil, fmt.Errorf("%w; %s names %s, but neither GH_TOKEN nor GITHUB_TOKEN holds a token to reach it with",
-			refusal, relayFrom, relayRepo)
+		return nil, fmt.Errorf("%w; %s names %s, but there is no token to reach it with: set GH_TOKEN or GITHUB_TOKEN, or run `gh auth login`%s",
+			refusal, relayFrom, relayRepo, ghLookupNote(lookupErr))
 	}
 	return &relayRoute{
 		slug: slug, repo: relayRepo, from: relayFrom,
@@ -429,9 +547,12 @@ func relayOrRefuse(ctx context.Context, env *Env, root string, number int, actio
 // A registered machine reads and posts as the App, and the route is nil. On a
 // machine holding no registration at all, the relay relayVariable names posts
 // in its place. Every refusal routeToRelay makes comes before anything is
-// read; the pull request is then read with the token, as a run that posts
-// nothing reads it, and the panel runs here. The target's client is nil, so
-// nothing on this machine can post, and the route is what does.
+// read; the pull request is then read with the route's own token, as a run
+// that posts nothing reads it, and the panel runs here. The target's client is
+// nil, so nothing on this machine can post, and the route is what does.
+//
+// The read reuses the route's token rather than resolving another, so a token
+// taken from gh is asked for and announced once per run.
 func resolveToPost(ctx context.Context, root string, number int, flags runFlags, seam clientSeam) (*pullRequestTarget, *relayRoute, error) {
 	t, err := resolvePullRequest(ctx, root, number, seam)
 	if err == nil {
@@ -441,7 +562,7 @@ func resolveToPost(ctx context.Context, root string, number int, flags runFlags,
 	if err != nil {
 		return nil, nil, err
 	}
-	t, err = readPullRequest(ctx, root, number, seam)
+	t, err = readWithToken(ctx, root, number, route.slug, route.token, route.tokenFrom, seam)
 	if err != nil {
 		return nil, nil, err
 	}

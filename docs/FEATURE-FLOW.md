@@ -82,9 +82,19 @@ and that is all it does.
 
 ## The kind labels
 
-`agtk backlog labels --json` names the canonical set, and each label is created with
-`gh label create --force`, which creates a label or updates it. No label is ever deleted:
-deleting one strips it from every issue that carries it.
+`agtk backlog labels --json` names the canonical set, and `agtk backlog labels sync --repo
+owner/repo` writes it to a repository: it creates every canonical label that is missing and
+corrects one whose colour or description differs, and it deletes no label and edits no issue
+(ADR 0034). Every skill that writes an `agtk:*` label runs it first — `/plan-initiative`,
+`write-feature`, `detail-backlog-item` and `implement-backlog-item` — so a repository gets a new
+canonical label the next time any of them writes one, not on its next planning run.
+
+The sync writes with a token that can write labels, taken from `GH_TOKEN`, then `GITHUB_TOKEN`,
+then `gh`'s stored login for github.com. A sync that fails, for want of a token or of the right to
+write labels, is reported by the skill that ran it and is not fatal to it.
+
+No skill ever deletes a label: deleting one strips it from every issue that carries it. A label
+the canonical set has retired is deleted only by a person (ADR 0034).
 
 - **Kind:** `agtk:initiative`, `agtk:feature`, `agtk:backlog-item`. Every issue the flow writes
   carries exactly one. An open issue with a state label and no kind label is read as a backlog
@@ -142,7 +152,8 @@ rather than leaving them in a worktree nobody will commit from.
   `agtk:blocked`. When one Feature needs another first, its first item is blocked by the other's
   last, so the Factory enforces the order.
 
-`agtk` writes nothing to GitHub; every issue, label and link is created through `gh`. A second run
+`agtk` writes only the repository's `agtk:*` labels, through the sync above; every issue, link and
+label on an issue is written through `gh`. A second run
 on the same Initiative reuses the Features and items whose titles match and duplicates nothing.
 
 **Nothing is queued.** `agtk:queued` is the act that vouches for an item's body (ADR 0028), so a
@@ -277,7 +288,7 @@ again. Lydite green or a referral is done, red is fixed even where lydite is not
 check, and `lydite/referral` is the only check allowed to stay pending. It rebases when the
 repository requires a current branch. The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
-after a fix aimed at it stops the run. A session with no `GH_TOKEN` or `GITHUB_TOKEN`, such as a
+after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a
 cloud session, polls for itself on the same rules. Reaching the cap with anything else pending
 or failing, a repeated failure, or a PR review loop that did not come back clean stops the run:
 the pull request is open, and the work is not done.

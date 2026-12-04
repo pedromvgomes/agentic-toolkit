@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -370,13 +371,45 @@ func TestARefusalMessageIsQuotedOnStderr(t *testing.T) {
 	}
 }
 
-func TestBacklogCommandsWithoutATokenFailNamingBothVariables(t *testing.T) {
+// With neither variable set, list reads with gh's login for github.com: the
+// stub answers only `auth token --hostname github.com`, every request carries
+// its token, and stderr says the token came from gh.
+func TestListWithNoVariableReadsWithGhsLoginAndSaysSo(t *testing.T) {
+	isolatedConfig(t)
+	stubGH(t, ghPrints("gho_stub"))
+	fake := useGitHub(t, backlogOnGitHub)
+
+	var code int
+	var stdout, stderr string
+	processStderr := captureStderr(t, func() {
+		code, stdout, stderr = runBacklog(t, "backlog", "list", "--repo", "o/r")
+	})
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s%s", code, stderr, processStderr)
+	}
+	if !strings.Contains(stdout, "#3 ") {
+		t.Errorf("list printed no items:\n%s", stdout)
+	}
+	for i, bearer := range fake.bearers {
+		if bearer != "Bearer gho_stub" {
+			t.Errorf("%s carried %q, not gh's token", fake.requests[i], bearer)
+		}
+	}
+	if strings.Count(processStderr, ghNotice) != 1 {
+		t.Errorf("stderr does not announce gh's login once:\n%s", processStderr)
+	}
+}
+
+// isolatedConfig leaves neither variable set and a gh that exits 1, so no
+// source holds a token.
+func TestBacklogCommandsWithoutATokenFailNamingEverySource(t *testing.T) {
 	isolatedConfig(t)
 	fake := useGitHub(t, trustedItem)
 
 	for _, args := range [][]string{
 		{"backlog", "verify", "o/r#7"},
 		{"backlog", "list", "--repo", "o/r"},
+		{"backlog", "labels", "sync", "--repo", "o/r"},
 	} {
 		code, stdout, stderr := runBacklog(t, args...)
 		if code == 0 {
@@ -385,8 +418,10 @@ func TestBacklogCommandsWithoutATokenFailNamingBothVariables(t *testing.T) {
 		if stdout != "" {
 			t.Errorf("%v printed %q on stdout", args, stdout)
 		}
-		if !strings.Contains(stderr, "GH_TOKEN") || !strings.Contains(stderr, "GITHUB_TOKEN") {
-			t.Errorf("%v: stderr does not name GH_TOKEN and GITHUB_TOKEN:\n%s", args, stderr)
+		for _, want := range []string{"GH_TOKEN", "GITHUB_TOKEN", "gh auth login"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%v: stderr does not name %q:\n%s", args, want, stderr)
+			}
 		}
 	}
 	if len(fake.requests) != 0 {
@@ -604,5 +639,290 @@ func TestBacklogRejectsAnUnknownSubcommand(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "nosuchcommand") {
 		t.Errorf("stderr does not name the subcommand:\n%s", stderr)
+	}
+}
+
+// labelsOnGitHub is a repository holding labels, which answers the label
+// read, create and update agtk backlog labels sync makes. refuse, when it
+// returns a status, answers a write in place of the repository.
+type labelsOnGitHub struct {
+	repo   string
+	labels []backlog.Label
+	refuse func(r *http.Request, name string) (int, string, bool)
+}
+
+func (l *labelsOnGitHub) handle(r *http.Request) (int, string) {
+	base := "/repos/" + l.repo + "/labels"
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == base:
+		if r.URL.Query().Get("page") != "1" {
+			return 200, "[]"
+		}
+		raw, _ := json.Marshal(l.labels)
+		return 200, string(raw)
+	case r.Method == http.MethodPost && r.URL.Path == base:
+		var label backlog.Label
+		_ = json.NewDecoder(r.Body).Decode(&label)
+		if l.refuse != nil {
+			if status, body, ok := l.refuse(r, label.Name); ok {
+				return status, body
+			}
+		}
+		l.labels = append(l.labels, label)
+		return 201, "{}"
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, base+"/"):
+		current := strings.TrimPrefix(r.URL.Path, base+"/")
+		var body struct {
+			NewName     string `json:"new_name"`
+			Color       string `json:"color"`
+			Description string `json:"description"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if l.refuse != nil {
+			if status, body, ok := l.refuse(r, current); ok {
+				return status, body
+			}
+		}
+		for i := range l.labels {
+			if l.labels[i].Name == current {
+				l.labels[i] = backlog.Label{Name: body.NewName, Color: body.Color, Description: body.Description}
+				return 200, "{}"
+			}
+		}
+		return 404, `{"message":"Not Found"}`
+	}
+	return 404, `{"message":"Not Found"}`
+}
+
+// canonicalExcept is the canonical set with the labels named in drop left
+// out.
+func canonicalExcept(drop ...string) []backlog.Label {
+	var out []backlog.Label
+	for _, label := range backlog.Labels() {
+		if !slices.Contains(drop, label.Name) {
+			out = append(out, label)
+		}
+	}
+	return out
+}
+
+// canonicalLabel is the canonical label named name.
+func canonicalLabel(name string) backlog.Label {
+	labels := backlog.Labels()
+	return labels[slices.IndexFunc(labels, func(l backlog.Label) bool { return l.Name == name })]
+}
+
+// writes are the requests fake received that write a label.
+func writes(fake *fakeGitHub) []string {
+	var out []string
+	for _, request := range fake.requests {
+		if !strings.HasPrefix(request, "GET ") {
+			out = append(out, request)
+		}
+	}
+	return out
+}
+
+func TestLabelsSyncCreatesEveryMissingLabelOnTheRepoItNames(t *testing.T) {
+	withToken(t)
+	repo := &labelsOnGitHub{repo: "o/r"}
+	fake := useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "sync", "--repo", "o/r")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	var want strings.Builder
+	for _, label := range backlog.Labels() {
+		fmt.Fprintf(&want, "created %s\n", label.Name)
+	}
+	if stdout != want.String() {
+		t.Errorf("sync printed\n%s\nwant\n%s", stdout, want.String())
+	}
+	if fmt.Sprint(repo.labels) != fmt.Sprint(backlog.Labels()) {
+		t.Errorf("the repository holds %v, want the canonical set", repo.labels)
+	}
+	for i, bearer := range fake.bearers {
+		if bearer != "Bearer the-token" {
+			t.Errorf("%s carried %q, not GH_TOKEN's token", fake.requests[i], bearer)
+		}
+	}
+}
+
+func TestLabelsSyncWithoutRepoSyncsTheRepoTheCheckoutsOriginNames(t *testing.T) {
+	withToken(t)
+	repo := &labelsOnGitHub{repo: "acme/widgets", labels: canonicalExcept(backlog.LabelQueued)}
+	fake := useGitHub(t, repo.handle)
+	work := gitProject(t, nil)
+	runGit(t, work, "remote", "add", "origin", "git@github.com:acme/widgets.git")
+
+	stdout, stderr, err := runCLI(t, work, "backlog", "labels", "sync")
+	if err != nil {
+		t.Fatalf("sync: %v\n%s", err, stderr)
+	}
+	if stdout != "created "+backlog.LabelQueued+"\n" {
+		t.Errorf("sync printed %q", stdout)
+	}
+	if got := writes(fake); len(got) != 1 || got[0] != "POST /repos/acme/widgets/labels" {
+		t.Errorf("writes = %v, want one create on acme/widgets", got)
+	}
+}
+
+func TestLabelsSyncOnAMatchingRepoPrintsNothingAndOnlyReads(t *testing.T) {
+	withToken(t)
+	repo := &labelsOnGitHub{repo: "o/r", labels: append(backlog.Labels(), backlog.Label{Name: "bug", Color: "d73a4a"})}
+	fake := useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "sync", "--repo", "o/r")
+	if code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("sync of a matching repository = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if len(fake.requests) != 1 || !strings.HasPrefix(fake.requests[0], "GET /repos/o/r/labels?") {
+		t.Errorf("requests = %v, want the one label read", fake.requests)
+	}
+}
+
+// A create refused because the name is taken means the read missed a label
+// that exists, so the label is written as an update instead.
+func TestLabelsSyncUpdatesALabelWhoseCreateFindsItExisting(t *testing.T) {
+	withToken(t)
+	repo := &labelsOnGitHub{repo: "o/r", labels: canonicalExcept(backlog.LabelQueued)}
+	repo.refuse = func(r *http.Request, name string) (int, string, bool) {
+		if r.Method != http.MethodPost {
+			return 0, "", false
+		}
+		// The read missed it: it is there for the update to find.
+		repo.labels = append(repo.labels, backlog.Label{Name: name, Color: "000000"})
+		return 422, `{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}]}`, true
+	}
+	fake := useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "sync", "--repo", "o/r")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	if stdout != "updated "+backlog.LabelQueued+"\n" {
+		t.Errorf("sync printed %q", stdout)
+	}
+	want := []string{"POST /repos/o/r/labels", "PATCH /repos/o/r/labels/" + backlog.LabelQueued}
+	if got := writes(fake); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("writes = %v, want %v", got, want)
+	}
+	if want := append(canonicalExcept(backlog.LabelQueued), canonicalLabel(backlog.LabelQueued)); fmt.Sprint(repo.labels) != fmt.Sprint(want) {
+		t.Errorf("the repository holds %v", repo.labels)
+	}
+}
+
+// Any 422 but already_exists is a failure of its own, never retried as an
+// update.
+func TestLabelsSyncReportsAValidationFailureAsAFailure(t *testing.T) {
+	withToken(t)
+	repo := &labelsOnGitHub{repo: "o/r", labels: canonicalExcept(backlog.LabelQueued)}
+	repo.refuse = func(r *http.Request, name string) (int, string, bool) {
+		return 422, `{"message":"Validation Failed","errors":[{"resource":"Label","code":"invalid","field":"color"}]}`, true
+	}
+	fake := useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "sync", "--repo", "o/r")
+	if code == 0 {
+		t.Errorf("a refused create exited 0")
+	}
+	if stdout != "" {
+		t.Errorf("sync printed %q for a label it did not write", stdout)
+	}
+	if !strings.Contains(stderr, "failed "+backlog.LabelQueued+": ") || !strings.Contains(stderr, "Validation Failed") {
+		t.Errorf("stderr does not name the label and GitHub's message:\n%s", stderr)
+	}
+	if got := writes(fake); len(got) != 1 || got[0] != "POST /repos/o/r/labels" {
+		t.Errorf("writes = %v, want the one refused create", got)
+	}
+}
+
+// A sync goes on past a label it fails to write: what it wrote is on stdout,
+// one stderr line names each failure, and it exits non-zero.
+func TestAPartlyFailedLabelsSyncReportsWhatItWroteAndEveryFailure(t *testing.T) {
+	withToken(t)
+	stale := canonicalLabel(backlog.LabelBlocked)
+	stale.Description = "out of date"
+	failing := canonicalExcept(backlog.LabelQueued, backlog.LabelStub, backlog.LabelBlocked, backlog.LabelFailed)
+	failing = append(failing, stale, backlog.Label{Name: backlog.LabelFailed, Color: "ffffff"})
+	repo := &labelsOnGitHub{repo: "o/r", labels: failing}
+	repo.refuse = func(r *http.Request, name string) (int, string, bool) {
+		if name == backlog.LabelStub || name == backlog.LabelFailed {
+			return 403, `{"message":"Resource not accessible by personal access token"}`, true
+		}
+		return 0, "", false
+	}
+	useGitHub(t, repo.handle)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "sync", "--repo", "o/r")
+	if code == 0 {
+		t.Errorf("a partly failed sync exited 0")
+	}
+	if want := "created " + backlog.LabelQueued + "\nupdated " + backlog.LabelBlocked + "\n"; !sameLines(stdout, want) {
+		t.Errorf("stdout =\n%s\nwant the lines of\n%s", stdout, want)
+	}
+	for _, name := range []string{backlog.LabelStub, backlog.LabelFailed} {
+		lines := 0
+		for _, line := range strings.Split(stderr, "\n") {
+			if strings.HasPrefix(line, "failed "+name+": ") {
+				lines++
+				if !strings.Contains(line, "Resource not accessible by personal access token") {
+					t.Errorf("the failure of %s does not carry GitHub's message: %s", name, line)
+				}
+			}
+		}
+		if lines != 1 {
+			t.Errorf("stderr names %s on %d lines, want 1:\n%s", name, lines, stderr)
+		}
+	}
+	if strings.Count(stderr, "Resource not accessible") != 2 {
+		t.Errorf("the failures are reported more than once:\n%s", stderr)
+	}
+}
+
+// sameLines reports whether got and want hold the same lines in any order.
+func sameLines(got, want string) bool {
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	slices.Sort(g)
+	slices.Sort(w)
+	return slices.Equal(g, w)
+}
+
+func TestAFailedLabelReadWritesNothingAndExitsNonZero(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, func(r *http.Request) (int, string) {
+		if r.Method == http.MethodGet {
+			return 403, `{"message":"Resource not accessible by personal access token"}`
+		}
+		return 201, "{}"
+	})
+
+	code, stdout, stderr := runBacklog(t, "backlog", "labels", "sync", "--repo", "o/r")
+	if code == 0 {
+		t.Errorf("a failed read exited 0")
+	}
+	if stdout != "" {
+		t.Errorf("a failed read printed %q", stdout)
+	}
+	if !strings.Contains(stderr, "o/r") {
+		t.Errorf("stderr does not name the repository:\n%s", stderr)
+	}
+	if got := writes(fake); len(got) != 0 {
+		t.Errorf("a failed read went on to write: %v", got)
+	}
+}
+
+func TestLabelsSyncRefusesAMalformedRepo(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, trustedItem)
+
+	for _, repo := range []string{"o", "o/", "/r", "o/r/x", "o/r#1"} {
+		if code, _, _ := runBacklog(t, "backlog", "labels", "sync", "--repo", repo); code == 0 {
+			t.Errorf("sync --repo %q exited 0", repo)
+		}
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("requests made for a malformed repo: %v", fake.requests)
 	}
 }

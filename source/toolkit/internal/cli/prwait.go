@@ -103,8 +103,9 @@ func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
 			"outdated or not; a thread whose latest author is a deleted account is\n" +
 			"waiting. Answered threads are counted and never hold the wait.\n" +
 			"\n" +
-			"It reads with the token in GH_TOKEN or GITHUB_TOKEN, and never as an App\n" +
-			"registration, even on a machine that holds one.\n" +
+			"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+			"for github.com (`gh auth token`), and never as an App registration, even\n" +
+			"on a machine that holds one.\n" +
 			"\n" +
 			"Exit codes:\n" +
 			"  0  clean: every check run passed (success, neutral or skipped), every\n" +
@@ -145,9 +146,10 @@ func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
 			if strings.TrimSpace(lyditeApp) == "" {
 				return fmt.Errorf("--lydite-app must name a GitHub App slug")
 			}
-			token, _ := seam.token()
+			token, _, lookupErr := seam.token()
 			if token == "" {
-				err := fmt.Errorf("no GitHub token to read %s#%d with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its pull requests and checks", repo, number)
+				err := fmt.Errorf("no GitHub token to read %s#%d with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its pull requests and checks, or run `gh auth login`%s",
+					repo, number, ghLookupNote(lookupErr))
 				if jsonOut {
 					if jerr := writeJSON(env, prWaitJSON{
 						Verdict: prwait.CouldNotRead, Failing: []prwait.Item{}, Pending: []prwait.Item{},

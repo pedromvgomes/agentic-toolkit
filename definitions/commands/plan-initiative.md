@@ -176,8 +176,8 @@ its sub-issues, in landing order, and the Features' items as stubs. The Initiati
 each Feature is written through the `write-feature` skill, which owns a Feature's body, its
 mockups and its stubs, and every stub through `detail-backlog-item`.
 
-`agtk` writes nothing to GitHub: every issue, label and link below is created through `gh`. When no
-authenticated `gh` is reachable, stop and say so.
+`agtk` writes only the repository's `agtk:*` labels (ADR 0034): every issue, link and label on an
+issue below is written through `gh`. When no authenticated `gh` is reachable, stop and say so.
 
 ### The repository and its labels
 
@@ -187,17 +187,17 @@ The repository is the one the argument's issue belongs to, otherwise this checko
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 ```
 
-Make sure the canonical labels exist on it. `agtk backlog labels --json` prints them as a JSON
-array of `{"name","color","description"}`; apply each one with `--force`, which creates a label or
-updates it in place:
+Make sure the canonical labels exist on it before any issue is written. Run this as a Bash call of
+its own, exactly as written, with nothing piped into or after it:
 
 ```bash
-agtk backlog labels --json \
-  | jq -r '.[] | [.name, .color, .description] | @tsv' \
-  | while IFS=$'\t' read -r name color description; do
-      gh label create "$name" --repo "$repo" --color "$color" --description "$description" --force
-    done
+agtk backlog labels sync --repo "$repo"
 ```
+
+It creates every canonical label that is missing and corrects one whose colour or description
+differs; it deletes no label and edits no issue. It prints nothing when the labels already match.
+On a non-zero exit, report what it printed and go on: a label it could not write makes the `gh`
+call that applies that label fail, and that failure is reported where it happens.
 
 Never delete a label, and never remove one from an issue: deleting a label strips it from every
 issue that carries it, and the state an item is in belongs to a person or the Factory.

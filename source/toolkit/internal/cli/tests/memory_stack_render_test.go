@@ -73,6 +73,7 @@ func TestExtendingTheMemoryStackKeepsEveryDefaultGrant(t *testing.T) {
 		"Bash(agtk code-review explain*)",
 		"Bash(agtk code-review signals*)",
 		"Bash(gh pr view *)",
+		"Bash(agtk backlog labels sync*)",
 	} {
 		if !hasRule(allow, want) {
 			t.Errorf("the default stack lost %q when memory moved into its own stack:\n%v", want, allow)

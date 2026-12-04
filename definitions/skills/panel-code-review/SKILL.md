@@ -99,7 +99,8 @@ that fired — then continue without asking. The user is being told what they ar
 not asked to approve it.
 
 `explain --pr` reads GitHub. On a machine holding no App registration it falls back to a token
-in `GH_TOKEN` or `GITHUB_TOKEN`, so it can still succeed without one. If it fails, say that
+in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for github.com, so it can still
+succeed without one. If it fails, say that
 `agtk code-review register` registers this machine, and stop — it would have failed the same
 way after a panel had run.
 
