@@ -538,7 +538,12 @@ such check.
 `agtk backlog labels --retired` lists each one with its replacement, and `agtk backlog labels sync
 --full`, run at a terminal, prints a plan, asks for confirmation, moves every open issue and pull
 request to the replacement label, then deletes the retired label (ADR 0034). It refuses when stdin
-is not a terminal, and no skill runs it. A closed issue carrying the retired label loses it, and a
+is not a terminal, and no skill runs it. The terminal check and the confirmation refuse every
+ordinary non-interactive run (a skill, a script, CI, a Factory session) and make deleting a
+deliberate act at a keyboard; they do not stop a determined wrapper that supplies a pseudo-terminal
+and the `y`. The harness's permission prompt is the backstop: `Bash(agtk backlog labels sync*)`
+does not match a command wrapped in another program, so in default permission mode that prompt
+still catches it. A closed issue carrying the retired label loses it, and a
 Factory that still applies the retired label by name fails once it is deleted.
 
 ## Cloud sessions

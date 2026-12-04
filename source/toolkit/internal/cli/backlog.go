@@ -387,8 +387,11 @@ func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
 			"no retired label is carried over or deleted.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// The confirmation is what keeps a deletion a person's act (ADR
-			// 0034), so without a terminal to ask on nothing is read or written.
+			// The terminal check and the confirmation make a deletion a deliberate
+			// act at a keyboard (ADR 0034): every ordinary non-interactive run is
+			// refused before anything is read or written. A wrapper supplying a
+			// pseudo-terminal and the `y` passes both; the harness's permission
+			// prompt is the backstop for that.
 			if full && !stdinIsTerminal(env) {
 				return errors.New("--full deletes labels only after a person confirms it at a terminal, and standard input is not one: run it from a terminal, or run plain `sync`, which deletes nothing")
 			}

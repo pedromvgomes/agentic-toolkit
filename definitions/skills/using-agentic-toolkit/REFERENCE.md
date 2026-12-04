@@ -187,7 +187,8 @@ and the 0600 file `~/.ssh/agtk_signing_key`), so the key should be signing-only 
 clear a **Retired label**, list them with `agtk backlog labels --retired`, then run `agtk backlog
 labels sync --full` at a terminal: it prints a plan, asks for confirmation, moves every open issue
 and pull request to the replacement label and deletes the retired one (ADR 0034). It refuses when
-stdin is not a terminal, so no skill or agent can run it for a person. A closed issue carrying the
+stdin is not a terminal, which stops every ordinary non-interactive run; the harness's permission
+prompt is the backstop for a command wrapped to look interactive. A closed issue carrying the
 retired label loses it, and a Factory that still applies the retired label by name fails afterwards.
 
 ## 4. Gotchas
