@@ -3,6 +3,7 @@
 # `alias <path> = <canonical path>` names a command reachable under a second name.
 backlog:
 backlog labels: --json --retired
+backlog labels sync: --full --repo
 backlog list: --json --repo
 backlog verify: --json --trusted-app
 cloud:

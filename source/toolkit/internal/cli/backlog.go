@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -25,8 +26,9 @@ func newBacklogCmd(env *Env) *cobra.Command {
 		Long: "Reads backlog items: the open GitHub issues carrying an agtk: label.\n" +
 			"\n" +
 			"Every subcommand only reads, except `labels sync`, which writes the\n" +
-			"repository's agtk:* labels (ADR 0034). Nothing here posts, comments on,\n" +
-			"labels or edits an issue.",
+			"repository's agtk:* labels and, with --full, adds a retired label's\n" +
+			"replacement to the open issues carrying it (ADR 0034). Nothing here\n" +
+			"posts, comments on or edits an issue.",
 		// Without a RunE, cobra takes an unknown subcommand as an argument,
 		// prints help and exits 0, so a factory naming a subcommand this
 		// binary lacks would read as having succeeded.
@@ -351,14 +353,17 @@ func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
 }
 
 func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
-	var repoFlag string
+	var (
+		repoFlag string
+		full     bool
+	)
 	cmd := &cobra.Command{
-		Use:   "sync [--repo owner/repo]",
-		Short: "Create or update the repository's canonical agtk: labels",
+		Use:   "sync [--repo owner/repo] [--full]",
+		Short: "Create or update the repository's canonical agtk: labels, and with --full retire the retired ones",
 		Long: "Reads the repository's labels once and creates or updates every canonical\n" +
 			"agtk: label that is missing or differs in colour or description (ADR 0034).\n" +
-			"It deletes no label and edits no issue, and every label outside the\n" +
-			"canonical set is left as it is.\n" +
+			"Plain `sync` deletes no label and edits no issue, and every label outside\n" +
+			"the canonical set is left as it is.\n" +
 			"\n" +
 			"It writes with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 			"for github.com (`gh auth token`), and never as an App registration.\n" +
@@ -368,9 +373,25 @@ func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
 			"one line on stdout, `created <name>` or `updated <name>`. It goes on past\n" +
 			"a label it fails to write; each such label is one line on stderr naming\n" +
 			"it and what GitHub answered, and the command exits non-zero. A failed\n" +
-			"read writes nothing and exits non-zero.",
+			"read writes nothing and exits non-zero.\n" +
+			"\n" +
+			"With --full, it also retires each retired label the repository has\n" +
+			"(`agtk backlog labels --retired`): it adds the label's replacement to\n" +
+			"every open issue and pull request carrying it, then deletes it, and with\n" +
+			"it every closed issue's use of it. A retired label is deleted only once\n" +
+			"every carry-over to its replacement has succeeded, and no other label is\n" +
+			"ever deleted. Before writing anything it prints every change it will make\n" +
+			"and asks for confirmation on the terminal; only `y` or `yes` goes on, and\n" +
+			"no flag skips the question. When standard input is not a terminal it\n" +
+			"refuses before reading anything. When a canonical label fails to write,\n" +
+			"no retired label is carried over or deleted.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// The confirmation is what keeps a deletion a person's act (ADR
+			// 0034), so without a terminal to ask on nothing is read or written.
+			if full && !stdinIsTerminal(env) {
+				return errors.New("--full deletes labels only after a person confirms it at a terminal, and standard input is not one: run it from a terminal, or run plain `sync`, which deletes nothing")
+			}
 			repo, err := backlogSyncRepo(env, repoFlag)
 			if err != nil {
 				return err
@@ -387,32 +408,165 @@ func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if full {
+				return syncLabelsFull(cmd.Context(), env, repo, source, reader, writer)
+			}
 			res, err := backlog.Sync(cmd.Context(), labelStore{reader: reader, writer: writer})
-			// What was written is printed before any failure is reported, so a
-			// partly failed sync still says which labels it changed.
-			for _, name := range res.Created {
-				fmt.Fprintf(env.Stdout, "created %s\n", name)
-			}
-			for _, name := range res.Updated {
-				fmt.Fprintf(env.Stdout, "updated %s\n", name)
-			}
-			if err == nil {
-				return nil
-			}
-			if len(res.Failed) == 0 {
-				return fmt.Errorf("sync the labels of %s with the token in %s: %w", repo, source, err)
-			}
-			// Each message is quoted as a whole: it carries what GitHub
-			// answered, and nothing in it may start a line of its own.
-			for _, failure := range res.Failed {
-				fmt.Fprintf(env.Stderr, "failed %s: %q\n", failure.Name, failure.Err.Error())
-			}
-			return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d canonical labels on %s were not written with the token in %s",
-				len(res.Failed), len(backlog.Labels()), repo, source)}
+			return reportLabelsSync(env, repo, source, res, err, "")
 		},
 	}
 	cmd.Flags().StringVar(&repoFlag, "repo", "", "the repository to sync, as owner/repo; defaults to the one the checkout's origin names")
+	cmd.Flags().BoolVar(&full, "full", false, "also carry each retired label's open items over to its replacement and delete it, after confirmation at a terminal")
 	return cmd
+}
+
+// reportLabelsSync prints what a sync wrote and returns the error that makes
+// the command exit non-zero when it failed. What was written is printed before
+// any failure is reported, so a partly failed sync still says which labels it
+// changed. after, when set, is appended to the error a failed write ends with.
+func reportLabelsSync(env *Env, repo, source string, res backlog.SyncResult, err error, after string) error {
+	for _, name := range res.Created {
+		fmt.Fprintf(env.Stdout, "created %s\n", name)
+	}
+	for _, name := range res.Updated {
+		fmt.Fprintf(env.Stdout, "updated %s\n", name)
+	}
+	if err == nil {
+		return nil
+	}
+	if len(res.Failed) == 0 {
+		return fmt.Errorf("sync the labels of %s with the token in %s%s: %w", repo, source, after, err)
+	}
+	// Each message is quoted as a whole: it carries what GitHub
+	// answered, and nothing in it may start a line of its own.
+	for _, failure := range res.Failed {
+		fmt.Fprintf(env.Stderr, "failed %s: %q\n", failure.Name, failure.Err.Error())
+	}
+	return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d canonical labels on %s were not written with the token in %s%s",
+		len(res.Failed), len(backlog.Labels()), repo, source, after)}
+}
+
+// syncLabelsFull is `sync --full` once the terminal check has passed: it
+// plans, prints the plan, asks, and on a yes syncs the canonical labels and
+// then retires the retired ones.
+//
+// The plan is read once, up front, for the person to judge; Sync and Retire
+// each read again when they write, so an item labelled between the plan and
+// the answer is carried over too rather than stripped by the delete.
+func syncLabelsFull(ctx context.Context, env *Env, repo, source string, reader *githubapp.ReadClient, writer *githubapp.LabelClient) error {
+	store := retireStore{reader: reader, writer: writer}
+	existing, err := store.ReadLabels(ctx)
+	if err != nil {
+		return fmt.Errorf("read the labels of %s with the token in %s: %w", repo, source, err)
+	}
+	changes := backlog.Diff(existing)
+	plan, err := backlog.Plan(ctx, plannedLabels{labels: existing, store: store}, backlog.Retired())
+	if err != nil {
+		return fmt.Errorf("plan the retired labels of %s with the token in %s: %w", repo, source, err)
+	}
+	if len(changes) == 0 && len(plan) == 0 {
+		fmt.Fprintf(env.Stdout, "nothing to change on %s\n", repo)
+		return nil
+	}
+	printLabelsPlan(env, repo, changes, plan)
+	if !confirmed(env) {
+		return &exitCodeError{code: 1, err: fmt.Errorf("not confirmed: nothing was changed on %s", repo)}
+	}
+
+	res, err := backlog.Sync(ctx, labelStore{reader: reader, writer: writer})
+	if err != nil {
+		return reportLabelsSync(env, repo, source, res, err, "; no retired label was carried over or deleted")
+	}
+	if err := reportLabelsSync(env, repo, source, res, nil, ""); err != nil {
+		return err
+	}
+
+	retired, err := backlog.Retire(ctx, store, backlog.Retired())
+	// What was carried over and deleted is printed before any failure is
+	// reported, so a partly failed run still says what it changed.
+	for _, carried := range retired.CarriedOver {
+		for _, number := range carried.Items {
+			fmt.Fprintf(env.Stdout, "carried over #%d: added %s in place of %s\n", number, carried.ReplacedBy, carried.Label)
+		}
+	}
+	for _, name := range retired.Deleted {
+		fmt.Fprintf(env.Stdout, "deleted %s\n", name)
+	}
+	if err == nil {
+		return nil
+	}
+	if len(retired.Failed) == 0 {
+		return fmt.Errorf("retire the labels of %s with the token in %s: %w", repo, source, err)
+	}
+	// Each message is quoted as a whole, as a failed sync's is.
+	for _, failure := range retired.Failed {
+		if len(failure.Items) == 0 {
+			fmt.Fprintf(env.Stderr, "left %s in place: %q\n", failure.Label, failure.Err.Error())
+			continue
+		}
+		fmt.Fprintf(env.Stderr, "left %s in place: its replacement was not added to %s: %q\n", failure.Label, issueNumbers(failure.Items), failure.Err.Error())
+	}
+	return &exitCodeError{code: 1, err: fmt.Errorf("%d retired labels on %s were left in place with the token in %s",
+		len(retired.Failed), repo, source)}
+}
+
+// printLabelsPlan writes every change a --full sync makes, in the order it
+// makes them. A title is printed with %q: anybody who can open an issue
+// writes one, and a newline in it would otherwise print a line of its own.
+func printLabelsPlan(env *Env, repo string, changes []backlog.LabelChange, plan []backlog.Retirement) {
+	fmt.Fprintf(env.Stdout, "agtk backlog labels sync --full will change %s:\n", repo)
+	for _, change := range changes {
+		switch {
+		case change.Current == "":
+			fmt.Fprintf(env.Stdout, "  create %s\n", change.Label.Name)
+		case change.Current != change.Label.Name:
+			fmt.Fprintf(env.Stdout, "  update %s (renaming %s)\n", change.Label.Name, change.Current)
+		default:
+			fmt.Fprintf(env.Stdout, "  update %s\n", change.Label.Name)
+		}
+	}
+	for _, r := range plan {
+		if r.ReplacedBy == nil {
+			fmt.Fprintf(env.Stdout, "  delete %s, which is retired and replaced by nothing\n", r.Name)
+		} else {
+			fmt.Fprintf(env.Stdout, "  retire %s, replaced by %s:\n", r.Name, *r.ReplacedBy)
+			if len(r.Items) == 0 {
+				fmt.Fprintln(env.Stdout, "    no open issue or pull request carries it")
+			}
+			for _, item := range r.Items {
+				kind := "issue"
+				if item.PullRequest {
+					kind = "pull request"
+				}
+				fmt.Fprintf(env.Stdout, "    add %s to %s #%d %q\n", *r.ReplacedBy, kind, item.Number, item.Title)
+			}
+			fmt.Fprintf(env.Stdout, "    then delete %s\n", r.Name)
+		}
+		fmt.Fprintf(env.Stdout, "    closed issues and pull requests carrying %s lose it when it is deleted\n", r.Name)
+		fmt.Fprintf(env.Stdout, "    a Factory that still applies %s by name fails to once it is deleted\n", r.Name)
+	}
+}
+
+// confirmed asks on stdout and reads one line from stdin. Only `y` or `yes`,
+// in any case, is a yes; an empty line, end of input and a failed read are
+// all a no.
+func confirmed(env *Env) bool {
+	fmt.Fprint(env.Stdout, "Proceed? [y/N] ")
+	line, err := bufio.NewReader(env.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes"
+}
+
+// issueNumbers writes numbers as `#3, #5`.
+func issueNumbers(numbers []int) string {
+	out := make([]string, len(numbers))
+	for i, n := range numbers {
+		out[i] = "#" + strconv.Itoa(n)
+	}
+	return strings.Join(out, ", ")
 }
 
 // backlogSyncRepo is the repository --repo names, or, without it, the one the
@@ -449,7 +603,13 @@ type labelStore struct {
 }
 
 func (s labelStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
-	read, err := s.reader.ReadLabels(ctx)
+	return readRepoLabels(ctx, s.reader)
+}
+
+// readRepoLabels reads every label the repository defines, as backlog spells
+// a label.
+func readRepoLabels(ctx context.Context, reader *githubapp.ReadClient) ([]backlog.Label, error) {
+	read, err := reader.ReadLabels(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -474,4 +634,60 @@ func (s labelStore) CreateLabel(ctx context.Context, label backlog.Label) error 
 
 func (s labelStore) UpdateLabel(ctx context.Context, current string, label backlog.Label) error {
 	return s.writer.UpdateLabel(ctx, current, githubapp.Label{Name: label.Name, Color: label.Color, Description: label.Description})
+}
+
+// retireStore is the backlog.RetireStore a --full sync retires labels
+// through: read with a token's ReadClient and written with the same token's
+// LabelClient. It is a type of its own so labelStore, which plain sync writes
+// through, has no path to a delete.
+type retireStore struct {
+	reader *githubapp.ReadClient
+	writer *githubapp.LabelClient
+}
+
+func (s retireStore) ReadLabels(ctx context.Context) ([]backlog.Label, error) {
+	return readRepoLabels(ctx, s.reader)
+}
+
+func (s retireStore) ReadLabelledItems(ctx context.Context, label string) ([]backlog.LabelledItem, error) {
+	issues, err := s.reader.ReadLabelledIssues(ctx, label)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]backlog.LabelledItem, len(issues))
+	for i, issue := range issues {
+		items[i] = backlog.LabelledItem{Number: issue.Number, Title: issue.Title, PullRequest: issue.PullRequest}
+	}
+	return items, nil
+}
+
+func (s retireStore) AddLabel(ctx context.Context, number int, label string) error {
+	return s.writer.AddLabelToIssue(ctx, number, label)
+}
+
+// DeleteLabel deletes the label named name, and wraps GitHub's 404 in
+// backlog.ErrLabelNotFound so Retire counts a label already gone as deleted.
+func (s retireStore) DeleteLabel(ctx context.Context, name string) error {
+	err := s.writer.DeleteLabel(ctx, name)
+	var ghErr *githubapp.Error
+	if errors.As(err, &ghErr) && ghErr.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w: %w", backlog.ErrLabelNotFound, err)
+	}
+	return err
+}
+
+// plannedLabels is the backlog.RetireReader a --full sync plans with: the
+// labels already read for the canonical diff, so the plan and the diff the
+// person confirms describe the same read, and the store's item reads.
+type plannedLabels struct {
+	labels []backlog.Label
+	store  retireStore
+}
+
+func (p plannedLabels) ReadLabels(context.Context) ([]backlog.Label, error) {
+	return p.labels, nil
+}
+
+func (p plannedLabels) ReadLabelledItems(ctx context.Context, label string) ([]backlog.LabelledItem, error) {
+	return p.store.ReadLabelledItems(ctx, label)
 }
