@@ -93,8 +93,14 @@ The sync writes with a token that can write labels, taken from `GH_TOKEN`, then 
 then `gh`'s stored login for github.com. A sync that fails, for want of a token or of the right to
 write labels, is reported by the skill that ran it and is not fatal to it.
 
-No skill ever deletes a label: deleting one strips it from every issue that carries it. A label
-the canonical set has retired is deleted only by a person (ADR 0034).
+Only a person deletes a **Retired label**, at a terminal (ADR 0034). `agtk backlog labels
+--retired` lists each one with the label that replaced it (`--retired --json` prints
+`[{name, replaced_by}]`). `agtk backlog labels sync --full` prints a plan of every write, asks for
+confirmation, runs the plain sync, adds the replacement label to every open issue and pull request
+carrying a retired label, then deletes the retired label; a closed issue carrying it loses it. It
+refuses when stdin is not a terminal and no flag skips the confirmation. No skill runs `--full`:
+`Bash(agtk backlog labels sync*)` pre-approves it, and the terminal check is what keeps a model
+from deleting a label. A Factory still applying a retired label by name fails once it is deleted.
 
 - **Kind:** `agtk:initiative`, `agtk:feature`, `agtk:backlog-item`. Every issue the flow writes
   carries exactly one. An open issue with a state label and no kind label is read as a backlog

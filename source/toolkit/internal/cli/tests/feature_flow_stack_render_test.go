@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -930,6 +931,33 @@ func TestBacklogLabelsAreCreatedOrUpdatedAndNeverDeleted(t *testing.T) {
 			if strings.Contains(text, banned) {
 				t.Errorf("%s writes labels with %q instead of syncing them", rel, banned)
 			}
+		}
+	}
+}
+
+// Deleting a retired label strips it from every issue that carries it, so only
+// a person at a terminal runs `labels sync --full` (ADR 0034). A skill or
+// command that ran it would put that decision in a model's hands.
+func TestNoRenderedSkillOrCommandRunsAFullLabelSync(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for _, dir := range []string{".claude/skills", ".claude/commands"} {
+		root := filepath.Join(apply, dir)
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || (dir == ".claude/skills" && d.Name() != "SKILL.md") {
+				return err
+			}
+			b, rerr := os.ReadFile(path)
+			if rerr != nil {
+				return rerr
+			}
+			if strings.Contains(string(b), "labels sync --full") {
+				t.Errorf("%s runs `labels sync --full`, which only a person at a terminal may", path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walking %s: %v", root, err)
 		}
 	}
 }
