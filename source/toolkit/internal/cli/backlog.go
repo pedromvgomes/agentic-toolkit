@@ -27,8 +27,9 @@ func newBacklogCmd(env *Env) *cobra.Command {
 			"\n" +
 			"Every subcommand only reads, except `labels sync`, which writes the\n" +
 			"repository's agtk:* labels and, with --full, adds a retired label's\n" +
-			"replacement to the open issues carrying it (ADR 0034). Nothing here\n" +
-			"posts, comments on or edits an issue.",
+			"replacement to the open issues carrying it, and `state`, which moves one\n" +
+			"item between state labels (ADR 0034). Nothing here posts, comments on or\n" +
+			"edits an issue's body.",
 		// Without a RunE, cobra takes an unknown subcommand as an argument,
 		// prints help and exits 0, so a factory naming a subcommand this
 		// binary lacks would read as having succeeded.
@@ -36,7 +37,7 @@ func newBacklogCmd(env *Env) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
 	seam := clientSeam{}
-	cmd.AddCommand(newBacklogListCmd(env, seam), newBacklogVerifyCmd(env, seam), newBacklogLabelsCmd(env, seam))
+	cmd.AddCommand(newBacklogListCmd(env, seam), newBacklogVerifyCmd(env, seam), newBacklogLabelsCmd(env, seam), newBacklogStateCmd(env, seam), newBacklogClosesCmd(env, seam))
 	return cmd
 }
 

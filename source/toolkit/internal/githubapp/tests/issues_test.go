@@ -215,6 +215,51 @@ func TestPredecessorsAreReadPastTheFirstPageWithTheirStateReasons(t *testing.T) 
 	}
 }
 
+const subIssuesPath = "/repos/acme/widgets/issues/12/sub_issues"
+
+func TestSubIssuesAreReadPastTheFirstPageWithTheirStates(t *testing.T) {
+	first := "[" + issueJSON(1, "closed", "completed")
+	for i := 2; i <= issuesPageLength; i++ {
+		first += "," + issueJSON(i, "open", "")
+	}
+	first += "]"
+	c, net := readClient(t,
+		get(subIssuesPath, 200, first),
+		get(subIssuesPath, 200, "["+issueJSON(99, "open", "")+"]"))
+	issues, err := c.ReadSubIssues(context.Background(), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net.done()
+	if len(issues) != issuesPageLength+1 {
+		t.Fatalf("read %d sub-issues, want both pages", len(issues))
+	}
+	if issues[0].State != "closed" || issues[len(issues)-1].State != "open" || issues[len(issues)-1].Number != 99 {
+		t.Errorf("states read as %q and %q", issues[0].State, issues[len(issues)-1].State)
+	}
+	if net.seen[1].URL.Query().Get("page") != "2" {
+		t.Errorf("the second call asked for %s", net.seen[1].URL.RawQuery)
+	}
+}
+
+func TestASubIssueReadOfNoIssueNeverReachesTheNetwork(t *testing.T) {
+	c, net := readClient(t)
+	if _, err := c.ReadSubIssues(context.Background(), 0); err == nil {
+		t.Error("ReadSubIssues accepted 0")
+	}
+	net.done()
+}
+
+// Issue 1 is the first issue a repository has, and is read.
+func TestTheFirstIssueOfARepositoryHasItsSubIssuesRead(t *testing.T) {
+	c, net := readClient(t, get("/repos/acme/widgets/issues/1/sub_issues", 200, "["+issueJSON(2, "open", "")+"]"))
+	issues, err := c.ReadSubIssues(context.Background(), 1)
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("issues = %v err = %v", issues, err)
+	}
+	net.done()
+}
+
 // A list that never ends is refused rather than returned short.
 func TestAListThatNeverEndsIsRefused(t *testing.T) {
 	var script []exchange

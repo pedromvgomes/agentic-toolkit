@@ -1,0 +1,116 @@
+# Restart and reconciliation
+
+Read this when the item has a trusted progress comment (step 4), and again at step 5 when the
+body changed.
+
+## A restart
+
+Read the table and the branch off the comment, then check each claim against git, as the run
+trusts nothing it cannot see:
+
+```bash
+branch="$(sed -nE 's/^Branch: `([^`]+)`$/\1/p' "$work/progress.md" | head -n1)"
+git check-ref-format --branch "$branch"
+[[ "$branch" =~ ^feat/backlog-${number}-[a-z0-9-]+$ && "$branch" != "$source" ]]   # anything else → stop
+git fetch origin
+```
+
+A comment decides which remote branch this run commits to, rebases and force-pushes, so the name
+must be one a fresh start of this item would have derived. A name outside that pattern, or the
+source itself, is **stop** (`agtk:needs-human`) however trusted its author: the branch of
+another item, or the repository's own, is never this item's.
+
+- The branch exists on neither the local repository nor the remote → **stop**: the commits the
+  comment lists are not reachable.
+- Where is it checked out? `git worktree list --porcelain` names a worktree holding it → `cd`
+  there. The branch only on the remote → `git worktree add -b "$branch" <path> "origin/$branch"`,
+  placed as in a fresh start. The current checkout is already on it → stay. Never switch the
+  branch of a checkout that is on something else.
+- Bring it level with the remote: `git merge --ff-only "origin/$branch"`. A local copy that
+  diverged refuses → **stop**.
+- Every commit the table lists must be an ancestor of `HEAD`
+  (`git merge-base --is-ancestor <commit> HEAD`). A listed commit that is not → **stop**: the
+  comment and the branch disagree, and which one is right is a person's call.
+- Commits on the branch past the source that the table does not list (a run that committed and
+  stopped before updating the comment) are matched to a task by subject, by the files
+  `git show --stat <commit>` names against each task's boundary, and by the body's **State**
+  section. `git log --reverse --first-parent --format='%h %s' "origin/$source..HEAD"` lists them;
+  `--first-parent` keeps a merged-in commit off the list. Where the match is not clear — a commit
+  spanning two tasks, a task half-done, commits the body does not account for — **stop**: the
+  resumption point is a person's call. Interactive, show the match and wait for a yes.
+
+**Has the body changed?** Compare the comment's `Body` hash with the hash step 2 verified:
+
+```bash
+recorded="$(sed -nE 's/^Body: `([0-9a-f]{64})`$/\1/p' "$work/progress.md" | head -n1)"
+verified="$(jq -r .sha256 "$work/verify.json")"
+[ "$recorded" = "$verified" ] || body_changed=1
+```
+
+A missing or different hash sets `body_changed`. The verified body is trusted, so a difference
+means a person with write access edited it and queued it again since this item's work was last
+reconciled with it, and the work on the branch was written against a body that no longer stands.
+Step 5 reconciles before any task runs, and the open-pull-request check below is skipped until it
+has: a pull request open on work its item's body no longer describes is not ready to converge.
+
+Restart from the first task whose status is `pending`, `in progress` or `rework`. A task marked `in progress` with
+uncommitted changes in the tree is read through `git diff`, and the implementer is sent the task
+again with it.
+
+If every task is `done` or `dropped` and `body_changed` is unset, check for a pull request already open from the branch into the source,
+from this repository:
+
+```bash
+gh pr list --repo "$repo" --head "$branch" --state open \
+  --json number,url,isCrossRepository,headRepositoryOwner,baseRefName \
+  | jq -r --arg base "$source" \
+      '.[] | select(.isCrossRepository == false and .baseRefName == $base) | "\(.number) \(.url)"'
+```
+
+`--head` matches a branch name alone, and the name is public — it is in the progress comment — so
+a fork can open a pull request whose head carries the same name. Only a pull request with
+`isCrossRepository == false` and `baseRefName` equal to `$source` is this item's; every other one
+the list returns is ignored, never reviewed, waited on, labelled or linked.
+
+Exactly one matches → it is `$pr`, its URL `$pr_url`, and the run skips to step 8's review loop
+on it, then step 9. That loop takes step 8's argument rule: interactive,
+`review-pull-request <N>`; unattended, `review-pull-request <N> --checked-authors`, for the same
+reason step 8 passes `--checked-authors` to `open-pr`. Unattended, first mark the item in review,
+as step 8 does, through "Changing the item's state label":
+
+```bash
+agtk backlog state "$item" --to agtk:in-review
+```
+
+The loop's outcomes are step 8's: anything but clean → **stop**, and an **unchecked thread** is
+the same `agtk:needs-human` stop, linking each thread and never quoting its text.
+
+None, with every task `done` or `dropped` → go on to step 7, which a restart that stopped before the review
+re-enters. More than one → **stop** (`agtk:needs-human`, linking each), and interactive, list
+them and ask which one is the item's: which to continue is a person's call.
+
+## A changed body is reconciled first
+
+When step 4 set `body_changed`, the table is rebuilt against the new body before anything else
+runs. The old body is not available, so the table's task descriptions and the files each task's
+commits touched (`git show --stat <commit>`) stand for what the work was written against:
+
+- A task of the new body that matches a table row by description and file boundary keeps its
+  status and commits.
+- A task that is new, or whose description or files differ from its row, is `pending` — or
+  `rework` when it already has commits, in which case the next implementer is sent the task with
+  what the new body says differently.
+- A row the new body no longer has is marked `dropped`. Its commits stay listed in its row and on the branch, and the
+  closing report names them for a person to decide on.
+- The branch's diff against `origin/$source` is read against the new body's **Goal** and
+  **Plan**. What no longer fits becomes a further task, appended to the table with the files it
+  touches, rated `routine` unless the change needs judgement.
+
+Where the match between the rows and the new body is not clear, or the branch contradicts the new
+goal, **stop**: which work survives an edit is a person's call. Interactive, show the rebuilt table
+and wait for a yes.
+
+Only then write the table with `Body` at the verified hash, as the one write, and go on. A run
+that stops partway leaves the old hash, so the next restart reconciles again rather than
+believing it is current. The open-pull-request check of step 4 now applies if every task is `done` or `dropped`,
+and it is run here before step 7.

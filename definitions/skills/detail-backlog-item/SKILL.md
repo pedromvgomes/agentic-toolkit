@@ -1,13 +1,11 @@
 ---
 name: detail-backlog-item
 description: |
-  Detail one backlog item — the GitHub issue a session with no memory of this one reads to carry the work forward. Starts from one
-  issue marked `agtk:stub` (a goal and nothing to implement yet) or `agtk:needs-info` (a body that left something open, which an
-  implementing session flagged) and writes its body in full: the source branch, the slice, the plan, each task with its files and
-  rating, and how it is verified. Also creates a stub for `/plan-initiative`, and saves a session's place as an item by hand when
-  it runs out of context mid-work. Owns the backlog item's body format, its links to the Feature and its predecessors, and the
-  labels it is created with. Never queues anything. Trigger on "detail the backlog item", "fill the stub", "this item needs info",
-  "write a backlog item", "save my place as an issue", "put this on the backlog", "continue this from an issue".
+  Detail one backlog item, the GitHub issue a session with no memory of this one reads to carry the work forward. Takes an issue
+  marked `agtk:stub` or `agtk:needs-info` and writes its body in full: source branch, slice, plan, each task with its files and rating,
+  and how it is verified. Also creates a stub for `/plan-initiative` and saves a session's place as an item when it runs out of context.
+  Owns the item's body format, its links and its labels; never queues anything. Trigger on "detail the backlog item", "fill the
+  stub", "this item needs info", "write a backlog item", "save my place as an issue".
 extensions:
   claude:
     argument_hint: "[owner/repo#N to detail] [what the item must accomplish]"
@@ -112,23 +110,10 @@ one.
 ## 2 — Leave the worktree recoverable
 
 Only shape C. An item must never point at work that only exists in a context about to be
-discarded.
-
-```bash
-git status --porcelain                  # must print nothing
-git fetch origin
-git rev-parse --abbrev-ref @{upstream}  # must name the branch's remote; fails when there is none
-git rev-list --count @{upstream}..HEAD  # must print 0
-```
-
-- Uncommitted or unstaged changes: commit them, or say in the body's **State** exactly why they
-  are being left and what they are.
-- A branch with no upstream, or with commits the upstream lacks: push it. A branch that exists only
-  locally is one machine away from being the only copy, and the session that takes the item may
-  run on another machine entirely.
-
-If you cannot reach that state — mid-refactor, nothing committable — **stop and say what is
-blocking it**. Do not write an item that points at a dirty or unpushed worktree.
+discarded: **do not write an item that points at a dirty or unpushed worktree**, and when that
+state cannot be reached, stop and say what is blocking it. Shape C reads
+`references/mid-work-save.md`, "Leave the worktree recoverable", for the checks and what to do
+about each, before writing anything.
 
 ## 3 — Write the contents
 
@@ -333,30 +318,10 @@ Done in step 4's second block, and linked in step 5. Nothing more.
 
 ### C. A mid-work save
 
-The item has no Feature and no predecessors, its `Source:` is the branch the work was created
-from. The work so far lives on the current branch, pushed, which the body never names. Instead the
-save also posts the item's **progress comment** — the one comment this skill writes — so that
-`implement-backlog-item` takes the restart path onto that branch rather than starting a new one:
-
-```bash
-based="$(git merge-base HEAD "origin/<source>")"
-# once the issue exists and its number is known:
-branch="feat/backlog-${number}-<a word or two of the goal>"
-git branch -m "$branch" && git push -u origin "$branch"
-```
-
-The comment is in the shape `implement-backlog-item`'s step 4 defines, beginning with its marker
-line: `Branch:` is the renamed `$branch`, `Source` and `Last checked` are `$based`, and the table has
-one row per task. A task the branch already carries is `done` with its commits, or `rework` when
-it is only partly done; a task with no commits is `pending`. It has **no `Body` line**, so the
-first run reconciles the work against the body as it stands. Post it as `implement-backlog-item`
-step 5 does, from a file with `-F body=@`. The restart refuses a branch outside
-`feat/backlog-<number>-<slug>`, so the save renames and pushes the branch as above, and only then
-posts the comment. The branch's old name stays on the remote, deliberately: this skill never
-deletes a branch, and a person removes it once the item no longer needs it. A branch that cannot
-be renamed and pushed is left out of the comment, and **State** says the work is not resumable by a
-session. The item carries no state label: it is unqueued, and `agtk backlog list` shows it only by
-its kind label.
+The save posts the item's **progress comment** — the one comment this skill writes — after renaming
+and pushing the branch. Read `references/mid-work-save.md`, "The progress comment", for the rename,
+the comment's shape and how to post it. This skill never deletes a branch, and the item carries no
+state label: it is unqueued.
 
 ## 8 — Say what happens next
 

@@ -34,6 +34,20 @@ func TestBacklogVerifyHelpCarriesTheUsageLine(t *testing.T) {
 	}
 }
 
+func TestBacklogStateHelpCarriesTheUsageLine(t *testing.T) {
+	res := runBinary(t, "backlog", "state", "--help")
+	if !strings.Contains(res.Stdout, "agtk backlog state owner/repo#N") {
+		t.Errorf("backlog state --help does not carry the usage line on stdout:\n%s", res.Stdout)
+	}
+}
+
+func TestBacklogClosesHelpCarriesTheUsageLine(t *testing.T) {
+	res := runBinary(t, "backlog", "closes", "--help")
+	if !strings.Contains(res.Stdout, "agtk backlog closes owner/repo#N") {
+		t.Errorf("backlog closes --help does not carry the usage line on stdout:\n%s", res.Stdout)
+	}
+}
+
 func TestMemoryHitsFoldHelpNamesCheck(t *testing.T) {
 	res := runBinary(t, "memory", "hits", "fold", "--help")
 	if !strings.Contains(res.Stdout+res.Stderr, "--check") {

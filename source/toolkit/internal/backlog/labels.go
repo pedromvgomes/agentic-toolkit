@@ -5,8 +5,10 @@
 // command it runs, so Verify answers trusted only when GitHub's own record
 // shows that every hand that shaped the body has write access, a trusted
 // actor queued it, and nobody changed it after that (ADR 0028). The package
-// never posts to an issue, edits its body, or applies or removes agtk:queued.
-// What it writes is labels (ADR 0034): Sync creates and updates the canonical
+// never posts to an issue, edits its body, or applies agtk:queued; it removes
+// agtk:queued only when a session takes an item up or stops on it.
+// What it writes is labels (ADR 0034): SetState moves an item between state
+// labels, Sync creates and updates the canonical
 // labels through a LabelStore, and Retire, which a person runs, adds each
 // retired label's replacement to the open items carrying it and deletes the
 // retired label through a RetireStore.

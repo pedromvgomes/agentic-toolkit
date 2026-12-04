@@ -1,12 +1,11 @@
 ---
 name: write-feature
 description: |
-  Write one Feature — the GitHub issue that says, for people, what one behaviour of the product is, how it is told to be done and,
-  wherever it touches a screen, shows a mockup of every screen — and create the stubs of its backlog items. Makes the mockups in
-  Penpot (or as SVG when Penpot is not connected), shows them to the user before anything reaches GitHub, publishes them to the
-  unprotected `mockups` branch and embeds them in the body pinned to a commit. Owns the Feature's body format, its links to the
-  Initiative and its stub items, and the labels it is created with. Written by /plan-initiative after approval. Never queues anything.
-  Trigger on "write a feature", "write the feature issue", "mock up this feature", "put this feature on the backlog".
+  Write one Feature, the GitHub issue that says for people what one behaviour of the product is and, wherever it touches a screen,
+  shows a mockup of every screen, and create the stubs of its backlog items. Makes the mockups in Penpot (or SVG), shows them to the
+  user before anything reaches GitHub, and embeds them pinned to a commit on the `mockups` branch. Owns the Feature's body format,
+  links and labels; written by /plan-initiative after approval; never queues anything. Trigger on "write a feature", "mock up this
+  feature", "put this feature on the backlog".
 extensions:
   claude:
     argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"

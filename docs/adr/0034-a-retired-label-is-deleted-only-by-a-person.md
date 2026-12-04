@@ -1,9 +1,10 @@
 # A retired label is deleted only by a person
 
-Narrows `docs/adr/0028-a-backlog-item-is-trusted-by-who-wrote-it.md` in two places: `agtk` writes
-one thing to GitHub, a repository's `agtk:*` labels, and its rule that no label is ever deleted
-admits one exception, a **Retired label** deleted by a person at a terminal. `agtk` still writes no
-issue body, no comment and no state label a trust check judges.
+Narrows `docs/adr/0028-a-backlog-item-is-trusted-by-who-wrote-it.md` in three places: `agtk` writes
+one thing to GitHub, labels, which are a repository's `agtk:*` labels and the state labels of one
+issue; its rule that no label is ever deleted admits one exception, a **Retired label** deleted by a
+person at a terminal; and a state change may remove `agtk:queued` from an item. `agtk` still writes
+no issue body and no comment, and never applies `agtk:queued`, the one label a trust check judges.
 
 The canonical label set changes between releases: `docs/adr/0032-the-backlog-has-three-levels-told-apart-by-labels.md`
 replaced `agtk:running` with `agtk:in-progress`. Only the skills that create issues made sure the
@@ -38,13 +39,29 @@ of their own that can do nothing but label writes; the read client stays unable 
 **`sync` never adds or removes `agtk:queued`.** The trust check judges who queued an item, and a
 carry-over only ever adds a retired label's replacement.
 
-**A state change still removes `agtk:queued` when the label it adds is missing.**
-`implement-backlog-item` syncs before its first label write, which can be a stop that comes before
-the pickup. When a combined `--add-label --remove-label` call still fails because the label to add
-does not exist (the sync failed, or the local `agtk` predates the label), it removes the old label
-alone and then tries to add the new one. An item with no state label is reported and waits for a
-person; an item left `agtk:queued` while a session works on it, or after one stopped, is dispatched
-again.
+**`agtk backlog state owner/repo#N --to <label|none>` owns an item's state change,** and every skill
+that moves an item between states runs it instead of composing `gh issue edit` calls. It reads the
+item's labels, removes each of `agtk:queued`, `agtk:in-progress` and `agtk:in-review` the item
+carries except the target, in that order, and then adds the target when the item lacks it. The
+target is `agtk:in-progress`, `agtk:in-review`, `agtk:failed`, `agtk:needs-human` or
+`agtk:needs-info`, or `none` to remove and add nothing. It writes with the caller's token through
+`LabelClient`, which gains one method, `RemoveLabelFromIssue`; a label the issue does not carry is
+not an error.
+
+- **It never applies `agtk:queued`,** as a target or otherwise. `AddLabelToIssue` still refuses it.
+  It removes `agtk:queued` because withdrawing a queuing vouches for nothing, and an item left
+  queued while a session works on it, or after one stopped, is dispatched again.
+- **Removals come first, one call per label, each attempted whatever the others did.** A failed write
+  is recorded and the rest still run, so a label that does not exist on the repository (the sync
+  failed, or the local `agtk` predates the label) cannot leave `agtk:queued` on the item as one
+  combined call did. The command exits non-zero naming each failure, says on stderr when the item
+  still carries `agtk:queued` or ends with no state label, and prints the same as JSON with `--json`.
+- **It writes labels and nothing else.** The comment a stop leaves on the item stays the session's,
+  posted with `gh`.
+
+**`agtk backlog closes owner/repo#N` names the issues a pull request closes.** It reads, and writes
+nothing: the item, its Feature when the item is the Feature's last open sub-issue, and that
+Feature's Initiative when the Feature is the Initiative's last open one.
 
 **`agtk` names the retired labels.** `agtk backlog labels --retired --json` prints each retired label
 with its replacement, or none. The list is data in the binary beside the canonical set.
@@ -81,8 +98,18 @@ then stand between a skill and a delete but its text.
 needs App credentials on every machine that syncs, and the backlog code is kept away from App keys
 on purpose.
 
+**Leave the state change to the skill, composing `gh issue edit` calls.** Rejected: it is
+deterministic work a model repeats from prose in every session that moves an item, the fallback for
+a missing label is five steps of text carried in context on every run, and a model that misreads one
+step leaves an item queued.
+
 ## Consequences
 
+- `LabelClient` has five methods: it creates, updates and deletes a repository label, and applies and
+  removes a label on one issue. `TestALabelClientWritesLabelsAndNothingElse` pins the five.
+- A skill that moves an item to a state needs an `agtk` that has `backlog state`, and checks the
+  usage line of `agtk backlog state --help` the way it checks `backlog verify`.
+- `Bash(agtk backlog state*)` can be pre-approved: it never applies `agtk:queued`.
 - A repository missing a canonical label gets it the next time any label-writing skill runs, not
   only on its next planning run.
 - `agtk` needs a token that can write labels wherever a skill syncs. A read-only token makes `sync`

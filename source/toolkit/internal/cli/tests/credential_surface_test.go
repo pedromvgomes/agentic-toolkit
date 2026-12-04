@@ -676,14 +676,14 @@ func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
 		t.Errorf("%s satisfies reviewapprove.GitHub, so a token could approve a pull request", label)
 	}
 	want := map[string]bool{
-		"CreateLabel": true, "UpdateLabel": true, "DeleteLabel": true, "AddLabelToIssue": true,
+		"CreateLabel": true, "UpdateLabel": true, "DeleteLabel": true, "AddLabelToIssue": true, "RemoveLabelFromIssue": true,
 	}
 	got := map[string]bool{}
 	for i := range label.NumMethod() {
 		got[label.Method(i).Name] = true
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("%s has methods %v; a label client creates, updates and deletes labels and labels an issue, and does nothing else", label, got)
+		t.Errorf("%s has methods %v; a label client creates, updates and deletes labels and labels and unlabels an issue, and does nothing else", label, got)
 	}
 	for i := range label.Elem().NumField() {
 		field := label.Elem().Field(i)
@@ -695,7 +695,7 @@ func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
 		}
 	}
 	client := reflect.TypeFor[*githubapp.Client]()
-	for _, name := range []string{"CreateLabel", "UpdateLabel", "DeleteLabel", "AddLabelToIssue"} {
+	for _, name := range []string{"CreateLabel", "UpdateLabel", "DeleteLabel", "AddLabelToIssue", "RemoveLabelFromIssue"} {
 		if _, ok := client.MethodByName(name); ok {
 			t.Errorf("%s has %s, so a label is written outside the client that exists to write it", client, name)
 		}

@@ -175,6 +175,16 @@ func (c *Client) ReadPredecessors(ctx context.Context, number int) ([]Issue, err
 		fmt.Sprintf("the issues blocking %s#%d", c.slug, number))
 }
 
+// ReadSubIssues reads every sub-issue of the numbered issue, open or closed,
+// each with its state.
+func (c *Client) ReadSubIssues(ctx context.Context, number int) ([]Issue, error) {
+	if number < 1 {
+		return nil, fmt.Errorf("%d is not an issue number", number)
+	}
+	return c.readIssuePages(ctx, fmt.Sprintf("/repos/%s/issues/%d/sub_issues", c.slug, number), url.Values{},
+		fmt.Sprintf("the sub-issues of %s#%d", c.slug, number))
+}
+
 // readIssuePages reads a paged list of issues to its end.
 //
 // The whole list or an error. A page shorter than issuesPerPage is the last,
@@ -281,4 +291,9 @@ func (r *ReadClient) ReadParent(ctx context.Context, number int) (Issue, bool, e
 // this client, and reports found false, with no error, on a 404.
 func (r *ReadClient) ReadParentOfVisibleIssue(ctx context.Context, number int) (Issue, bool, error) {
 	return r.c.ReadParentOfVisibleIssue(ctx, number)
+}
+
+// ReadSubIssues reads every sub-issue of the numbered issue.
+func (r *ReadClient) ReadSubIssues(ctx context.Context, number int) ([]Issue, error) {
+	return r.c.ReadSubIssues(ctx, number)
 }

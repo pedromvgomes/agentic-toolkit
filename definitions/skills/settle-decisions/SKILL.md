@@ -1,12 +1,6 @@
 ---
 name: settle-decisions
-description: Settle every decision a plan or design leaves open — stress-test it against the existing domain model, sharpen terminology, and update
-             documentation (CONTEXT.md, ADRs) inline as decisions crystallise. Done through relentless one-question-at-a-time interviewing until
-             shared understanding is reached.
-             MUST be used before presenting any plan for user approval (i.e. before calling ExitPlanMode in plan mode), and whenever the
-             user says "challenge this", asks to stress-test a design, or wants to be challenged on a proposal. Walk down each branch of the decision tree,
-             resolving dependencies between decisions one-by-one, with a recommended answer for each question. Use proactively whenever a plan has
-             multiple ambiguous decisions, trade-offs, or unstated assumptions — do not wait for the user to ask.
+description: Settle every decision a plan or design leaves open by interviewing the user one question at a time, with a recommended answer for each, stress-testing against the domain model and updating CONTEXT.md and ADRs inline. MUST be used before presenting any plan for approval (before ExitPlanMode), and whenever the user says "challenge this" or asks to stress-test a design. Use proactively when a plan has ambiguous decisions, trade-offs or unstated assumptions.
 ---
 
 # Settle decisions

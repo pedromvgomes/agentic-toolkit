@@ -65,7 +65,7 @@ func (r *ReadClient) ReadLabels(ctx context.Context) ([]Label, error) {
 }
 
 // LabelClient creates, updates and deletes one repository's labels, and
-// labels its issues, with a token the caller supplies, and does nothing else.
+// labels and unlabels its issues, with a token the caller supplies, and does nothing else.
 //
 // It is the one client built from a token that writes, and what it writes is
 // a label: it has no method that reads, comments, reviews or approves, and the
@@ -161,4 +161,28 @@ func (l *LabelClient) AddLabelToIssue(ctx context.Context, number int, label str
 	}{[]string{name}}
 	path := fmt.Sprintf("/repos/%s/issues/%d/labels", l.c.slug, number)
 	return l.c.call(ctx, http.MethodPost, path, body, nil)
+}
+
+// RemoveLabelFromIssue removes label from issue number, keeping every other
+// label it carries. A label the issue does not carry is not an error: the
+// issue is as the caller wanted it.
+//
+// Removing queuedLabel is allowed. It withdraws a queuing and vouches for
+// nothing, and a session that picked an item up or stopped on it must take it
+// off, or the item is dispatched again.
+func (l *LabelClient) RemoveLabelFromIssue(ctx context.Context, number int, label string) error {
+	if number <= 0 {
+		return fmt.Errorf("no issue numbered %d to unlabel", number)
+	}
+	name := strings.TrimSpace(label)
+	if name == "" {
+		return fmt.Errorf("no label named to remove from issue #%d", number)
+	}
+	path := fmt.Sprintf("/repos/%s/issues/%d/labels/%s", l.c.slug, number, url.PathEscape(name))
+	err := l.c.call(ctx, http.MethodDelete, path, nil, nil)
+	var apiErr *Error
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	return err
 }
