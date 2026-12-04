@@ -1,5 +1,5 @@
 name: skill-permissions
-description: Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls) so they run without permission prompts. The memory store's own grants ship with the memory stack.
+description: Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, and the issue edits and comments the backlog skills make) so they run without permission prompts. The memory store's own grants ship with the memory stack.
 platforms: [claude]
 value:
   permissions:
@@ -19,3 +19,14 @@ value:
       - "Bash(agtk code-review explain*)"
       - "Bash(agtk code-review signals*)"
       - "Bash(gh pr view *)"
+      # The backlog skills write to issues through these two: a body, a title
+      # or a label with `gh issue edit`, a progress comment with `gh issue
+      # comment`. A prefix rule cannot exclude one flag, so `edit *` also
+      # grants `--add-assignee` and the like, and `-R` reaches any repository
+      # the signed-in `gh` user can write to. That is accepted: whether an
+      # item may be acted on is decided by `agtk backlog verify` reading who
+      # labelled it, never by whether this prompt was answered. Creating an
+      # issue, deleting a label and the `gh api` calls that link sub-issues and
+      # predecessors are not pre-approved and still ask.
+      - "Bash(gh issue edit *)"
+      - "Bash(gh issue comment *)"
