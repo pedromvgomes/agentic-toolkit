@@ -392,3 +392,64 @@ func TestADeleteOrIssueLabelWithNoNameNeverReachesTheNetwork(t *testing.T) {
 		t.Errorf("%d requests were made", n)
 	}
 }
+
+func TestALabelIsRemovedFromAnIssueWithTheCallersToken(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `[]` })
+	if err := labelWriter(t, base).RemoveLabelFromIssue(context.Background(), 42, "agtk:in-progress"); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.recorded()
+	if len(reqs) != 1 {
+		t.Fatalf("made %d requests to unlabel one issue", len(reqs))
+	}
+	if reqs[0].method != http.MethodDelete || reqs[0].path != "/repos/acme/widgets/issues/42/labels/agtk:in-progress" {
+		t.Errorf("unlabelled an issue with %s %s", reqs[0].method, reqs[0].path)
+	}
+	if reqs[0].auth != "Bearer ghp_writer" {
+		t.Errorf("unlabelled an issue with %q, not the token the client was built with", reqs[0].auth)
+	}
+}
+
+// Taking agtk:queued off withdraws a queuing and vouches for nothing, so it is
+// sent like any other label.
+func TestQueuedMayBeRemovedFromAnIssue(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `[]` })
+	if err := labelWriter(t, base).RemoveLabelFromIssue(context.Background(), 42, "agtk:queued"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(srv.recorded()); n != 1 {
+		t.Errorf("%d requests were made to remove agtk:queued", n)
+	}
+}
+
+// A label the issue does not carry leaves it as the caller wanted it.
+func TestRemovingALabelAnIssueDoesNotCarryIsNotAnError(t *testing.T) {
+	base, _ := serveLabels(t, func(int, *http.Request) (int, string) { return 404, `{"message":"Label does not exist"}` })
+	if err := labelWriter(t, base).RemoveLabelFromIssue(context.Background(), 42, "agtk:in-review"); err != nil {
+		t.Errorf("an absent label was an error: %v", err)
+	}
+}
+
+func TestARefusedLabelRemovalIsAnError(t *testing.T) {
+	base, _ := serveLabels(t, func(int, *http.Request) (int, string) { return 403, `{"message":"Forbidden"}` })
+	err := labelWriter(t, base).RemoveLabelFromIssue(context.Background(), 42, "agtk:in-review")
+	var apiErr *githubapp.Error
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+		t.Fatalf("a refused removal is %v", err)
+	}
+}
+
+func TestARemovalNamingNoLabelOrNoIssueNeverReachesTheNetwork(t *testing.T) {
+	base, srv := serveLabels(t, func(int, *http.Request) (int, string) { return 200, `{}` })
+	c := labelWriter(t, base)
+	ctx := context.Background()
+	if err := c.RemoveLabelFromIssue(ctx, 42, " "); err == nil {
+		t.Error("a removal naming no label was sent")
+	}
+	if err := c.RemoveLabelFromIssue(ctx, 0, "agtk:in-progress"); err == nil {
+		t.Error("issue 0 was unlabelled")
+	}
+	if n := len(srv.recorded()); n != 0 {
+		t.Errorf("%d requests were made", n)
+	}
+}
