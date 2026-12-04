@@ -66,7 +66,7 @@ func (s *Selection) Explain(m *Manifest, p *Profile) string {
 	if s.Validates {
 		fmt.Fprintf(&b, "validate: yes — %s\n", s.ValidationReason())
 	} else {
-		fmt.Fprintf(&b, "validate: no\n")
+		fmt.Fprintf(&b, "validate: no — this panel's findings are not checked by a validator\n")
 	}
 
 	if excluded := p.ExcludedFiles(); len(excluded) > 0 {

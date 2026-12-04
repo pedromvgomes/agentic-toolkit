@@ -642,7 +642,18 @@ func TestCodeReviewExplainJSONAgreesWithTheProse(t *testing.T) {
 // Empty lists rather than null, so a consumer iterating them does not have to
 // special-case the change that fired nothing.
 func TestCodeReviewExplainJSONEmitsEmptyListsRatherThanNull(t *testing.T) {
-	work := gitProject(t, map[string]string{"main.go": "package main\n"})
+	work := gitProject(t, map[string]string{
+		".agentic-toolkit/code-review/manifest.yaml": `version: 1
+reviewers:
+  correctness: {provider: claudecode, prompt: builtin:correctness}
+judge:     {provider: claudecode, prompt: builtin:judge}
+validator: {provider: claudecode, prompt: builtin:validator}
+panels:
+  only: {reviewers: [correctness]}
+defaults: {worktree: only, pr: only}
+`,
+		"main.go": "package main\n",
+	})
 
 	_, raw := explainJSON(t, work, "--base", "main")
 	var decoded map[string]any

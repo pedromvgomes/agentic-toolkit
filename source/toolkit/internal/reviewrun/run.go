@@ -91,6 +91,11 @@ type Plan struct {
 	// MissingConventions are documents the manifest named that the base ref
 	// does not hold.
 	MissingConventions []string
+	// Validator is the run each distinct candidate finding would be put to,
+	// and is nil when the panel's findings are not validated. Its Prompt is
+	// empty: the finding it is asked about is not known until the reviewers
+	// answer.
+	Validator *PlannedRun
 }
 
 // PlannedRun is one run a review would make.
@@ -204,6 +209,14 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 	judgeBody, err := runnerBody(opts.Dir, opts.Base, pm.m.Dir, *judge)
 	if err != nil {
 		return nil, nil, err
+	}
+	if validator := pm.m.EffectiveValidator(sel.Panel); sel.Validates && validator != nil {
+		plan.Validator = &PlannedRun{
+			Label:    "validator",
+			Role:     RoleValidator,
+			Provider: validator.Provider,
+			Model:    validator.Model,
+		}
 	}
 	for _, name := range panel.Reviewers {
 		runner := pm.m.Reviewers[name]
@@ -483,6 +496,7 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 		var validatorReports []RunReport
 		candidates, validatorReports = runValidators(ctx, opts, inv, sched, m.Dir, *validator, material, candidates)
 		out.Reports = append(out.Reports, validatorReports...)
+		out.Validated = validated(candidates)
 	}
 
 	kept := make([]Finding, 0, len(candidates))
@@ -630,6 +644,24 @@ func reviewerJob(opts Options, inv invoker, runner review.Runner, planned Planne
 		out.Report.Refused = refused
 		return out
 	}
+}
+
+// validated reports whether a validator checked the candidate findings: at
+// least one holds a verdict, or none could be put to one. A run whose
+// validators all failed to answer checked nothing, and says so by returning
+// false rather than looking as though the findings had been through one.
+func validated(candidates []Finding) bool {
+	askable := false
+	for _, f := range candidates {
+		if f.Injected() {
+			continue
+		}
+		askable = true
+		if f.Verdict != nil {
+			return true
+		}
+	}
+	return !askable
 }
 
 // runValidators puts each distinct candidate finding to a validator.

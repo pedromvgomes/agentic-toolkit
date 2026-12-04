@@ -45,22 +45,26 @@ panels:
     description: One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.
     reviewers: [unified, attacker]
     solo: [attacker]
+    validate: true
     fallback: quick-codex
   focused:
     description: One strong reviewer over all three axes, run twice. A small change carrying a risky signal.
     reviewers: [unified-extra, attacker]
     solo: [attacker]
+    validate: true
     quorum: 2
     fallback: focused-codex
   standard:
     description: Correctness and security on Claude, each with its own scope.
     reviewers: [correctness, security, attacker]
     solo: [attacker]
+    validate: true
     fallback: standard-codex
   deep:
     description: Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.
     reviewers: [correctness, security, performance, attacker]
     solo: [attacker]
+    validate: true
     quorum: 2
     fallback: deep-codex
 
@@ -68,6 +72,7 @@ panels:
     description: One codex reviewer over all three axes.
     reviewers: [unified-codex, attacker-codex]
     solo: [attacker-codex]
+    validate: true
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: quick
@@ -75,6 +80,7 @@ panels:
     description: One strong codex reviewer over all three axes, run twice. The second model's read of a small change carrying a risky signal.
     reviewers: [unified-extra-codex, attacker-codex]
     solo: [attacker-codex]
+    validate: true
     quorum: 2
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
@@ -83,6 +89,7 @@ panels:
     description: Correctness and security on codex, each with its own scope. The second model's first look at the change.
     reviewers: [correctness-codex, security-codex, attacker-codex]
     solo: [attacker-codex]
+    validate: true
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: standard
@@ -90,6 +97,7 @@ panels:
     description: Every axis on codex, run twice, so agreement between independent instances is the confidence signal.
     reviewers: [correctness-codex, security-codex, performance-codex, attacker-codex]
     solo: [attacker-codex]
+    validate: true
     quorum: 2
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}

@@ -1402,6 +1402,66 @@ func TestAnAnsweredValidatorRunLeavesItsFindingValidated(t *testing.T) {
 	}
 }
 
+// Review.Validated is true when a validator answered for a finding.
+func TestAReviewIsValidatedWhenItsValidatorAnswers(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		reviewer:  []string{findingJSONFor("a.go", "correctness", "RED", "x := 1")},
+		validator: []string{`{"verdict":"upheld","severity":"RED","reason":"confirmed"}`},
+	}
+
+	if out := h.pipeline(t, inv); !out.Validated {
+		t.Error("a review whose validator answered is not marked validated")
+	}
+}
+
+// A panel that does not validate never put its findings to a validator, so its
+// review does not claim they were checked.
+func TestAReviewOfAPanelThatDoesNotValidateIsNotValidated(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	h.sel.Validates = false
+	inv := &scripted{
+		limits:   map[string]int{"claudecode": 0},
+		reviewer: []string{findingJSONFor("a.go", "correctness", "RED", "x := 1")},
+	}
+
+	if out := h.pipeline(t, inv); out.Validated {
+		t.Error("a review that ran no validator is marked validated")
+	}
+}
+
+// A validating panel whose every validator run failed checked nothing, and its
+// review says so.
+func TestAReviewWhoseValidatorRunsAllFailedIsNotValidated(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:   map[string]int{"claudecode": 0},
+		reviewer: []string{findingJSONFor("a.go", "correctness", "RED", "x := 1")},
+		failValidator: func(int) (agentic.Result, error) {
+			return agentic.Result{}, errors.New("timed out")
+		},
+	}
+
+	if out := h.pipeline(t, inv); out.Validated {
+		t.Error("a review whose validators all failed is marked validated")
+	}
+}
+
+// A validating panel with no finding to put to a validator has nothing
+// unchecked, so its review is validated.
+func TestAValidatingPanelWithNoFindingsIsValidated(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	inv := &scripted{
+		limits:   map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[]}`},
+	}
+
+	if out := h.pipeline(t, inv); !out.Validated {
+		t.Error("a review with nothing to validate is marked not validated")
+	}
+}
+
 // attackedHarness is a panel of one axis reviewer and the attacker at the
 // given quorum, with the attacker solo, planned by planFor rather than by
 // hand so the instances under test are the ones a real review would run.

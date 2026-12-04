@@ -203,7 +203,15 @@ func RenderPlan(w io.Writer, p *Plan) {
 			strings.Join(p.MissingConventions, ", "))
 	}
 	fmt.Fprintf(w, "\n%d run(s) would be made, and nothing was spent:\n", len(p.Runs))
-	fmt.Fprintf(w, "One validator run is added per distinct candidate finding, which is not known until the reviewers answer.\n\n")
+	if v := p.Validator; v != nil {
+		model := v.Model
+		if model == "" {
+			model = "the CLI's own default"
+		}
+		fmt.Fprintf(w, "Up to one validator run (%s, %s) is added per distinct candidate finding, which is not known until the reviewers answer.\n\n", v.Provider, model)
+	} else {
+		fmt.Fprintf(w, "This panel does not validate, so its findings are not checked by a validator.\n\n")
+	}
 	for _, run := range p.Runs {
 		model := run.Model
 		if model == "" {

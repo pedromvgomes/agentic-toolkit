@@ -133,6 +133,12 @@ type Review struct {
 	// nor merged into a finding it kept, which agtk put back as they stood.
 	// The judge may merge an unverified finding but never drop it.
 	ReattachedUnverifiedIDs []string
+	// Validated is true only when a validator ran and answered for the
+	// candidate findings, or when there was nothing to put to one. False means
+	// the findings below were not checked, whether the panel does not validate
+	// or every validator run failed to answer, and a report that presents them
+	// has to say so.
+	Validated bool
 	// DroppedByValidator counts candidate findings a validator rejected.
 	DroppedByValidator int
 	// Rejected are the candidate findings a validator rejected, each carrying
