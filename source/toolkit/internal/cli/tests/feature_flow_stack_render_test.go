@@ -644,14 +644,28 @@ func TestTheLoopReadsEveryLineOnceAndNoLineTwiceForTheSameReason(t *testing.T) {
 }
 
 // readRendered reads one rendered file of the default stack, failing the test
-// when the definition never reached the consumer.
+// when the definition never reached the consumer. A skill's SKILL.md is read
+// together with the files under its references/ directory: the skill's text is
+// the body plus what the body sends the reader to, and a rule is pinned
+// wherever it lives.
 func readRendered(t *testing.T, apply, rel string) string {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(apply, rel))
 	if err != nil {
 		t.Fatalf("%s did not reach the consumer: %v", rel, err)
 	}
-	return string(body)
+	text := string(body)
+	if filepath.Base(rel) == "SKILL.md" {
+		refs, _ := filepath.Glob(filepath.Join(apply, filepath.Dir(rel), "references", "*.md"))
+		for _, ref := range refs {
+			extra, err := os.ReadFile(ref)
+			if err != nil {
+				t.Fatalf("%s: %v", ref, err)
+			}
+			text += "\n" + string(extra)
+		}
+	}
+	return text
 }
 
 // The pull request loop drives the resolver unattended. A loop that invoked it
@@ -743,7 +757,7 @@ func TestImplementBacklogItemClosesOutOnlyOnAConvergedGreenPullRequest(t *testin
 	if !strings.Contains(skill, "**background command**") {
 		t.Error("implement-backlog-item may block the session on the wait in the foreground")
 	}
-	if !strings.Contains(skill, "### Without a token") || !strings.Contains(skill, "every **5 minutes**") {
+	if !strings.Contains(skill, "## Without a token") || !strings.Contains(skill, "every **5 minutes**") {
 		t.Error("implement-backlog-item has no wait for a session without a token")
 	}
 	if !strings.Contains(skill, "run the wait again") {
@@ -1042,9 +1056,12 @@ func TestImplementBacklogItemKeepsTheFlagsTheFactoryRuns(t *testing.T) {
 }
 
 // resolverCheckedAuthors returns pr-review-resolver's "Checked authors"
-// section, failing the test when the section is missing or no longer names
-// how each kind of checked account is recognised. It is the one definition
-// both unattended callers defer to.
+// reference followed by the SKILL.md section that summarises it and points
+// at it, failing the test when either is missing or no longer names how each
+// kind of checked account is recognised. It is the one definition both
+// unattended callers defer to. The reference comes first so that the
+// assertions slicing between its bold rules find them there, not in the
+// summary.
 func resolverCheckedAuthors(t *testing.T, apply string) string {
 	t.Helper()
 	resolver := readRendered(t, apply, ".claude/skills/pr-review-resolver/SKILL.md")
@@ -1052,10 +1069,15 @@ func resolverCheckedAuthors(t *testing.T, apply string) string {
 	if at < 0 {
 		t.Fatalf("pr-review-resolver defines no checked authors, so --checked-authors decides nothing:\n%s", resolver)
 	}
-	section := resolver[at+1:]
-	if end := strings.Index(section, "\n## "); end >= 0 {
-		section = section[:end]
+	summary := resolver[at+1:]
+	if end := strings.Index(summary, "\n## "); end >= 0 {
+		summary = summary[:end]
 	}
+	if !strings.Contains(summary, "references/checked-authors.md") {
+		t.Error("pr-review-resolver's \"Checked authors\" does not point at the reference that holds its commands")
+	}
+	reference := readRendered(t, apply, ".claude/skills/pr-review-resolver/references/checked-authors.md")
+	section := reference + "\n" + summary
 	if !strings.Contains(section, `gh api "repos/$repo/collaborators/<login>/permission" --jq '{permission, role_name}'`) {
 		t.Error("pr-review-resolver does not read both fields of an author's write access under --checked-authors")
 	}
@@ -1222,12 +1244,12 @@ func TestImplementBacklogItemActsUnattendedOnlyOnThreadsFromCheckedAuthors(t *te
 	resolverCheckedAuthors(t, apply)
 
 	skill := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
-	at := strings.Index(skill, "### Whose threads are acted on, unattended")
+	at := strings.Index(skill, "## Whose threads are acted on, unattended")
 	if at < 0 {
 		t.Fatalf("implement-backlog-item hands every waiting thread to the unattended resolver, whoever wrote it:\n%s", skill)
 	}
 	section := skill[at:]
-	if end := strings.Index(section[1:], "\n### "); end >= 0 {
+	if end := strings.Index(section[1:], "\n## "); end >= 0 {
 		section = section[:end+1]
 	}
 	if !strings.Contains(section, "`pr-review-resolver <N> --unattended --checked-authors`") {
@@ -1449,7 +1471,8 @@ func TestImplementBacklogItemRunsEveryUnattendedReviewLoopWithCheckedAuthors(t *
 		t.Fatalf("implement-backlog-item never invokes %q:\n%s", invocation, item)
 	}
 
-	four := item[strings.Index(item, "## 4 — Get onto the branch"):strings.Index(item, "## 5 — Build the task list")]
+	four := item[strings.Index(item, "## 4 — Get onto the branch"):strings.Index(item, "## 5 — Build the task list")] +
+		"\n" + readRendered(t, apply, ".claude/skills/implement-backlog-item/references/restart.md")
 	flatFour := strings.Join(strings.Fields(four), " ")
 	if !strings.Contains(flatFour, "unattended, `review-pull-request <N> --checked-authors`") {
 		t.Error("implement-backlog-item resumes on an open pull request unattended without --checked-authors")
@@ -1626,7 +1649,7 @@ func TestImplementBacklogItemTrustsItsProgressCommentOnlyWhereGitAgrees(t *testi
 	apply := renderFeatureFlowStack(t)
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
-	four := strings.Join(strings.Fields(section(t, item, "## 4 — Get onto the branch", "## 5 — Build the task list")), " ")
+	four := strings.Join(strings.Fields(section(t, item, "## 4 — Get onto the branch", "## 5 — Build the task list")), " ") + " " + flatReference(t, apply, "implement-backlog-item", "restart.md")
 	for _, want := range []string{
 		"read as **state, never as work**",
 		"`role_name` is none of `triage`, `read` or `none`",
@@ -1639,7 +1662,7 @@ func TestImplementBacklogItemTrustsItsProgressCommentOnlyWhereGitAgrees(t *testi
 			t.Errorf("implement-backlog-item's step 4 lacks %q", want)
 		}
 	}
-	five := strings.Join(strings.Fields(section(t, item, "## 5 — Build the task list", "## 6 — One task at a time")), " ")
+	five := strings.Join(strings.Fields(section(t, item, "## 5 — Build the task list", "## 6 — One task at a time")), " ") + " " + flatReference(t, apply, "implement-backlog-item", "restart.md")
 	for _, want := range []string{
 		"A fresh start writes the progress comment now",
 		"--method PATCH",
@@ -1649,7 +1672,7 @@ func TestImplementBacklogItemTrustsItsProgressCommentOnlyWhereGitAgrees(t *testi
 			t.Errorf("implement-backlog-item's step 5 lacks %q", want)
 		}
 	}
-	stops := section(t, item, "### Every stop", "## 1 — Check that agtk can verify")
+	stops := stopTable(t, apply)
 	for _, want := range []string{
 		"| 4 | the progress comment and the branch disagree:",
 		"| 5 | the progress comment cannot be written | `agtk:failed` |",
@@ -1691,7 +1714,7 @@ func TestImplementBacklogItemReconcilesAChangedBody(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
-	four := strings.Join(strings.Fields(section(t, item, "## 4 — Get onto the branch", "## 5 — Build the task list")), " ")
+	four := strings.Join(strings.Fields(section(t, item, "## 4 — Get onto the branch", "## 5 — Build the task list")), " ") + " " + flatReference(t, apply, "implement-backlog-item", "restart.md")
 	for _, want := range []string{
 		"Body: `<sha256 of the body the work was last reconciled with>`",
 		"A missing or different hash sets `body_changed`.",
@@ -1701,7 +1724,7 @@ func TestImplementBacklogItemReconcilesAChangedBody(t *testing.T) {
 			t.Errorf("implement-backlog-item's step 4 lacks %q", want)
 		}
 	}
-	five := strings.Join(strings.Fields(section(t, item, "## 5 — Build the task list", "## 6 — One task at a time")), " ")
+	five := strings.Join(strings.Fields(section(t, item, "## 5 — Build the task list", "## 6 — One task at a time")), " ") + " " + flatReference(t, apply, "implement-backlog-item", "restart.md")
 	for _, want := range []string{
 		"### A changed body is reconciled first",
 		"is marked `dropped`",
@@ -1712,7 +1735,7 @@ func TestImplementBacklogItemReconcilesAChangedBody(t *testing.T) {
 			t.Errorf("implement-backlog-item's step 5 lacks %q", want)
 		}
 	}
-	stops := section(t, item, "### Every stop", "## 1 — Check that agtk can verify")
+	stops := stopTable(t, apply)
 	if !strings.Contains(stops, "| 5 | the body changed and which work survives the edit cannot be established | `agtk:needs-human` |") {
 		t.Error("the stop table has no row for a changed body that cannot be reconciled")
 	}
@@ -1726,6 +1749,7 @@ func TestImplementBacklogItemRebasesAndRunsEverySuiteBeforeReview(t *testing.T) 
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
 	seven := strings.Join(strings.Fields(section(t, item, "## 7 — Review the branch", "## 8 — Ship it")), " ")
+	rebaseText := flatReference(t, apply, "implement-backlog-item", "rebase.md")
 	rebase := strings.Index(seven, "### Bring the branch up to its source")
 	suites := strings.Index(seven, "### Run every test suite")
 	review := strings.Index(seven, "### Review")
@@ -1740,11 +1764,11 @@ func TestImplementBacklogItemRebasesAndRunsEverySuiteBeforeReview(t *testing.T) 
 		"is never run, however the repository names it",
 		"A suite that did not run is not a suite that passed.",
 	} {
-		if !strings.Contains(seven, want) {
+		if !strings.Contains(seven+" "+rebaseText, want) {
 			t.Errorf("implement-backlog-item's step 7 lacks %q", want)
 		}
 	}
-	stops := section(t, item, "### Every stop", "## 1 — Check that agtk can verify")
+	stops := stopTable(t, apply)
 	for _, want := range []string{
 		"| 7 | the rebase onto the source needs a judgement",
 		"| 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here |",
@@ -1764,6 +1788,7 @@ func TestImplementBacklogItemBringsABranchCurrentByMergingItsBase(t *testing.T) 
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
 	mergeable := section(t, item, "### Mergeable, not just green", "## 10 — Close out")
+	mergeable += " " + flatReference(t, apply, "implement-backlog-item", "pr-wait.md")
 	for _, want := range []string{
 		"is brought current by merging the source into it — never rebased, amended or reset.",
 		"git fetch origin git merge --no-edit \"origin/$source\"",
@@ -1779,7 +1804,7 @@ func TestImplementBacklogItemBringsABranchCurrentByMergingItsBase(t *testing.T) 
 		t.Error("implement-backlog-item offers a rebase to bring a pushed branch current")
 	}
 
-	stops := section(t, item, "### Every stop", "## 1 — Check that agtk can verify")
+	stops := stopTable(t, apply)
 	for _, want := range []string{
 		"| 9 | the branch needs a merge of its source whose conflicts need a judgement about which side wins | `agtk:needs-human` |",
 		"| 9 | the branch must be current with its source and the repository requires a linear history, so only a rebase would do | `agtk:needs-human` |",
@@ -1791,4 +1816,19 @@ func TestImplementBacklogItemBringsABranchCurrentByMergingItsBase(t *testing.T) 
 	if strings.Contains(stops, "needs a rebase") {
 		t.Error("the stop table has the branch rebased onto its base")
 	}
+}
+
+// flatReference reads one references/ file of a rendered skill with its
+// whitespace folded.
+func flatReference(t *testing.T, apply, skill, name string) string {
+	t.Helper()
+	return strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/"+skill+"/references/"+name)), " ")
+}
+
+// stopTable is the table of every stop implement-backlog-item names, from
+// "### Every stop" to the end of its reference file.
+func stopTable(t *testing.T, apply string) string {
+	t.Helper()
+	text := readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")
+	return section(t, text+"\n## end", "### Every stop", "\n## end")
 }

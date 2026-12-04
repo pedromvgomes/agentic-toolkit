@@ -2,7 +2,8 @@
 
 Four rules `SKILL.md` names and does not define. `SKILL.md` says when each one is consulted; this
 file says what each one is. Variables (`$repo`, `$n`, `$me`, `$base`, `$branch`, `$sha`, `$work`,
-`$mb`) mean what `SKILL.md` binds them to; `$sha` is the pull request's current head.
+`$mb`) mean what `SKILL.md` and the files under `references/` bind them to; `$sha` is the pull
+request's current head.
 
 ## 1. The human-case table
 
@@ -68,7 +69,7 @@ not exempt, however test-like or generated it looks:
   `*_spec.rb`. A path is never a test for living in a `test/`, `tests/`, `spec/`, `testdata/` or
   `__tests__/` directory: `conftest.py`, fixtures, helpers and scripts there run in CI and are as
   much code as any other file. A helper is not a test because only tests call it.
-- **A lockfile**: a path the transitive-diff loop matches as a lockfile. A manifest — `go.mod`,
+- **A lockfile**: a path the transitive-diff loop in `references/evaluate.md` matches as a lockfile. A manifest — `go.mod`,
   `package.json`, `Cargo.toml`, `pyproject.toml`, `Gemfile` — is not a lockfile, even when the
   tool that regenerated the lockfile rewrote it.
 - **A generated file**: a file whose committed content at `$sha` carries its generator's marker —
@@ -135,7 +136,7 @@ Any other push — a fix commit, a merge that resolved a conflict, dependabot's 
 force-push by anyone — voids the approval, and a new one on the new head is needed. Holding under
 this rule is this skill's judgement only: a ruleset that dismisses stale reviews or requires
 last-push approval still decides for itself whether GitHub merges, and a merge it refuses for want
-of a review is read as `SKILL.md` section 7 says.
+of a review is read as `references/merge.md` § "A refused merge" says.
 
 ## 3. The request marker
 
