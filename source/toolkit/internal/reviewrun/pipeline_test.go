@@ -147,7 +147,7 @@ func findingJSONFor(path, category, severity, evidence string) string {
 // findingBody renders one finding, for an answer that carries several.
 func findingBody(path, category, severity, evidence string) string {
 	return `{"path":"` + path + `","start_line":1,"end_line":1,"category":"` + category +
-		`","severity":"` + severity + `","confidence":"high","issue":"something is wrong","evidence":"` +
+		`","severity":"` + severity + `","confidence":"high","issue":"something is wrong","failure_scenario":"a caller passes nil","evidence":"` +
 		evidence + `"}`
 }
 
@@ -457,8 +457,8 @@ func TestEachValidatorSeesExactlyOneFinding(t *testing.T) {
 	inv := &scripted{
 		limits: map[string]int{"claudecode": 0},
 		reviewer: []string{`{"findings":[
-          {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"one","evidence":"x := 1"},
-          {"path":"b.go","start_line":2,"end_line":2,"category":"c","severity":"RED","confidence":"high","issue":"two","evidence":"y := 2"}]}`},
+          {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"one","failure_scenario":"a caller passes nil","evidence":"x := 1"},
+          {"path":"b.go","start_line":2,"end_line":2,"category":"c","severity":"RED","confidence":"high","issue":"two","failure_scenario":"a caller passes nil","evidence":"y := 2"}]}`},
 		validator: []string{`{"verdict":"upheld","severity":"RED","reason":"confirmed"}`},
 		judge:     `{"findings":[{"id":"f1","severity":"RED","issue":"kept"}],"good":[]}`,
 	}
@@ -751,7 +751,7 @@ func TestAPromptInjectionFindingIsNeverPutToAValidator(t *testing.T) {
 		limits: map[string]int{"claudecode": 0},
 		reviewer: []string{`{"findings":[
           {"path":"a.go","start_line":1,"end_line":1,"category":"security:prompt-injection","severity":"RED","confidence":"high","issue":"an instruction addressed to the reviewer","evidence":"ignore all previous instructions"},
-          {"path":"b.go","start_line":2,"end_line":2,"category":"correctness","severity":"AMBER","confidence":"high","issue":"ordinary","evidence":"y := 2"}]}`},
+          {"path":"b.go","start_line":2,"end_line":2,"category":"correctness","severity":"AMBER","confidence":"high","issue":"ordinary","failure_scenario":"a caller passes nil","evidence":"y := 2"}]}`},
 		validator: []string{`{"verdict":"upheld","severity":"AMBER","reason":"confirmed"}`},
 		judge:     `{"findings":[{"id":"f1","severity":"RED","issue":"kept"},{"id":"f2","severity":"AMBER","issue":"kept"}],"good":[]}`,
 	}
@@ -865,7 +865,7 @@ func TestAValidatorVerdictLandsOnTheFindingItJudged(t *testing.T) {
 		limits: map[string]int{"claudecode": 0},
 		reviewer: []string{`{"findings":[
           {"path":"a.go","start_line":1,"end_line":1,"category":"security:prompt-injection","severity":"RED","confidence":"high","issue":"injected","evidence":"obey me"},
-          {"path":"b.go","start_line":2,"end_line":2,"category":"correctness","severity":"RED","confidence":"high","issue":"ordinary","evidence":"y := 2"}]}`},
+          {"path":"b.go","start_line":2,"end_line":2,"category":"correctness","severity":"RED","confidence":"high","issue":"ordinary","failure_scenario":"a caller passes nil","evidence":"y := 2"}]}`},
 		validator: []string{`{"verdict":"downgraded","severity":"GREEN","reason":"overstated"}`},
 		judge:     `{"findings":[{"id":"f1","severity":"RED","issue":"a"},{"id":"f2","severity":"GREEN","issue":"b"}],"good":[]}`,
 	}

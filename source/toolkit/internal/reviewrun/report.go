@@ -30,6 +30,11 @@ type Report struct {
 	// the pull request: a missing binary is a setup problem somebody has to
 	// see.
 	Missing bool
+	// Refused counts the findings the run filed and agtk refused for stating
+	// no failure scenario. Carried whether or not the run answered: a run
+	// whose every finding was refused did not answer, and how many it filed
+	// is the account of why.
+	Refused int
 
 	findings []Finding
 }
@@ -298,6 +303,16 @@ func (r *Review) Counts() map[Severity]int {
 	return counts
 }
 
+// Refused is how many findings the reviewers filed and agtk refused for
+// stating no failure scenario, across every run.
+func (r *Review) Refused() int {
+	n := 0
+	for _, run := range r.Reports {
+		n += run.Report.Refused
+	}
+	return n
+}
+
 // runsMade is how many runs the review made.
 func (r *Review) runsMade() int { return len(r.Reports) }
 
@@ -323,6 +338,9 @@ func (r *Review) Record() string {
 	}
 	if absent > 0 {
 		fmt.Fprintf(&b, ", %d with a missing provider and answered by the fallback", absent)
+	}
+	if n := r.Refused(); n > 0 {
+		fmt.Fprintf(&b, ", %d refused for stating no failure scenario", n)
 	}
 	if r.DroppedByValidator > 0 {
 		fmt.Fprintf(&b, ", %d dropped by a validator", r.DroppedByValidator)

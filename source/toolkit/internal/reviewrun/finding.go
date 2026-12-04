@@ -59,6 +59,12 @@ type Finding struct {
 	Confidence string `json:"confidence"`
 	// Issue is the claim, in prose.
 	Issue string `json:"issue"`
+	// FailureScenario is the inputs or state that lead the change to a wrong
+	// result or a crash. It is what a validator has to show cannot occur to
+	// reject the finding, and what an author's reply has to answer. Prose, so
+	// it is outside identity: two runs describing one defect word it
+	// differently, and hashing it would orphan every thread already posted.
+	FailureScenario string `json:"failure_scenario"`
 	// Evidence is the quoted code. It is what identity is computed from, so
 	// it is carried forward byte for byte and never re-emitted by a later
 	// run.
@@ -86,7 +92,8 @@ type Finding struct {
 // case.
 //
 // The quote is the whole of the verification. There is no code defect to
-// confirm, so the ordinary bars do not apply to it.
+// confirm, so the ordinary bars do not apply to it — and no failure scenario
+// to state, so it is exempt from that requirement too.
 const CategoryPromptInjection = "security:prompt-injection"
 
 // Injected reports whether this finding is one the pipeline may not drop.

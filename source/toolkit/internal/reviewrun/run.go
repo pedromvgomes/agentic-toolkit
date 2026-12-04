@@ -609,12 +609,22 @@ func reviewerJob(opts Options, inv invoker, runner review.Runner, planned Planne
 			out.Report = report
 			return out
 		}
-		findings, err := decodeFindings(raw, reviewerOf(planned.Label))
+		findings, refused, err := decodeFindings(raw, reviewerOf(planned.Label))
 		if err != nil {
 			out.Report = Unavailable("%v", err)
 			return out
 		}
+		// A reviewer whose every finding was refused has filed nothing that
+		// can be acted on, and an empty set from it would read as a reviewer
+		// that looked and found nothing — a clean review it never gave.
+		if len(findings) == 0 && refused > 0 {
+			out.Report = Unavailable("%s filed %d finding(s) and every one was refused for stating no failure scenario",
+				planned.Label, refused)
+			out.Report.Refused = refused
+			return out
+		}
 		out.Report = Answered(findings)
+		out.Report.Refused = refused
 		return out
 	}
 }
@@ -903,6 +913,9 @@ func renderCandidateFinding(f Finding, withID bool) string {
 		}
 	}
 	fmt.Fprintf(&b, "- issue: %s\n", f.Issue)
+	if f.FailureScenario != "" {
+		fmt.Fprintf(&b, "- failure scenario: %s\n", f.FailureScenario)
+	}
 	writeFenced(&b, "- evidence:\n\n", "", f.Evidence)
 	if f.Suggestion != "" {
 		fmt.Fprintf(&b, "- suggested: %s\n", f.Suggestion)

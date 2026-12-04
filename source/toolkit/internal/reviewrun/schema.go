@@ -35,7 +35,7 @@ var findingSchema = json.RawMessage(`{
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "start_line", "end_line", "category", "severity", "confidence", "issue", "evidence", "suggestion"],
+        "required": ["path", "start_line", "end_line", "category", "severity", "confidence", "issue", "failure_scenario", "evidence", "suggestion"],
         "properties": {
           "path":       {"type": "string", "description": "File the finding is in, relative to the repository root."},
           "start_line": {"type": ["integer", "null"], "description": "First line of the region, or null for a claim with no line."},
@@ -44,6 +44,7 @@ var findingSchema = json.RawMessage(`{
           "severity":   {"type": "string", "enum": ["RED", "AMBER", "GREEN"]},
           "confidence": {"type": "string", "enum": ["high", "medium", "low"], "description": "How firm the diagnosis is, given the finding is worth filing at all: high when the failure follows from the code as written, medium when one step rests on an unconfirmed reading, low when the mechanism has a gap. Not a second severity."},
           "issue":      {"type": "string", "description": "The claim: what is wrong and what it causes."},
+          "failure_scenario": {"type": "string", "description": "The inputs or state that lead this code to a wrong result or a crash, concrete enough that whoever disputes the finding has to show they cannot occur. A finding without one is not accepted."},
           "evidence":   {"type": "string", "description": "The offending line or lines, quoted verbatim from the file."},
           "suggestion": {"type": ["string", "null"], "description": "What to do about it, or null when there is nothing to suggest."}
         }
@@ -108,8 +109,12 @@ type reviewerAnswer struct {
 		Severity   Severity `json:"severity"`
 		Confidence string   `json:"confidence"`
 		Issue      string   `json:"issue"`
-		Evidence   string   `json:"evidence"`
-		Suggestion string   `json:"suggestion"`
+		// FailureScenario is required by the schema and still checked on
+		// decode: a provider that honours the schema loosely can send it
+		// empty.
+		FailureScenario string `json:"failure_scenario"`
+		Evidence        string `json:"evidence"`
+		Suggestion      string `json:"suggestion"`
 	} `json:"findings"`
 }
 
