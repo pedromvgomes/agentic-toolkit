@@ -186,8 +186,12 @@ Once the plan is approved:
    For a comment that was intentionally **not** fixed, reply with a polite explanation of why
    the team chose not to address it. If the thread was opened by `agtk code-review` and the
    user agreed the finding is not a defect, start the reply with a line
-   `agtk: false positive: <reason>`. `agtk code-review approve` reads that line, and without
-   it the finding keeps blocking approval.
+   `agtk: false positive: <reason>`, followed by the scenario and the code that makes it
+   impossible. `agtk code-review approve` reads that line, and without it the finding keeps
+   blocking approval. A finding you can neither fix nor refute gets a reply saying so with no
+   marker, and its thread is left for a person. A fix reply says how the scenario is closed, what
+   now prevents it and what checks it. `references/responding.md` has each reply's shape. Reply on
+   every thread and resolve none.
 
    **A thread finding is answered on its thread**, against the root comment's `databaseId`
    from Phase 1:

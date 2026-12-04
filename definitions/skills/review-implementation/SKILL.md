@@ -29,7 +29,9 @@ tested one (ADR 0011). Everything it knows about a pass, it learns from what
 
 ## What counts as a defect
 
-RED and AMBER. `CONTEXT.md` defines both as defects differing in the strength of the claim
+RED and AMBER, each read at the severity the finding shows: an `unverified` finding is already
+lowered one step, and counts there, so an unverified AMBER is GREEN and does not keep the loop
+running. `CONTEXT.md` defines both as defects differing in the strength of the claim
 rather than in what they oblige, so the loop treats them alike. GREEN is a remark and never
 keeps the loop running — a branch whose only findings are GREEN is done.
 
@@ -96,7 +98,9 @@ nothing having happened.
 ## Reporting
 
 One line per pass — the pass number, the panel that ran, how many RED and AMBER survived, and
-what it cost — then the outcome. The per-pass cost comes from the engine's own record; do not
+what it cost — then, under it, one line per finding the pass fixed saying how its `Fails when:`
+scenario was closed: the change that makes it impossible, and the test or check that would fail
+if it returned. A fix that cannot say so has not closed the scenario. Then the outcome. The per-pass cost comes from the engine's own record; do not
 estimate it.
 
 End with the total spent across every pass. A loop is the one place where the cost of a review

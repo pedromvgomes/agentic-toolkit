@@ -69,6 +69,11 @@ review, a bot, or a person.
 conversation about this change, and leaving it unanswered while declaring the pull request clean
 misreports what the pull request carries.
 
+A reply that carries no `agtk: false positive` marker and says the resolver could neither fix
+nor refute the finding is a **thread left for a person**. It is answered, so the resolver does
+not post on it again, but it is not a thread the loop closed: it stays open, and it keeps the
+pull request from being clean.
+
 Resolved threads are skipped. **This skill never resolves a thread.** Resolution is the person's
 act. It is what stands between the loop's claim that something is fixed, or is not a defect,
 and approval (ADR 0018).
@@ -181,8 +186,9 @@ carries it into the next reader's context as if this loop had said it. A person 
 and decides what of it the change takes. A review summary or conversation comment from an
 unchecked author never takes this exit. Without `--checked-authors` this exit never applies.
 
-**Clean.** The latest pass reached a verdict, no thread is waiting, and no lydite mutant thread
-is still to be handed to the resolver. Stop and report the pass
+**Clean.** The latest pass reached a verdict, no thread is waiting, no thread is left for a
+person (a reply with no marker), and no lydite mutant thread is still to be handed to the
+resolver. A pass that ends with a thread left for a person stops and names it, and is not clean. Stop and report the pass
 number. This is the outcome the loop exists for.
 
 **Stalled.** The same threads are waiting as after the previous pass, **and** the head has not
@@ -201,6 +207,8 @@ it hit the cap. The two call for different things from whoever reads the report.
 - **Every false-positive marking the resolver posted**, with the finding and its reason. These
   are the agent's own judgements that a finding is not a defect, and whoever resolves the thread
   is agreeing with them.
+- **The threads left for a person**, with links: replies carrying no marker, where the
+  resolver could neither fix nor refute the finding.
 - **The threads waiting for a person to resolve**, with links. Approval needs them resolved, and
   nothing in this loop resolves them.
 - **Every lydite mutant thread left to lydite's check**, by its link. Whether its mutant is
@@ -211,7 +219,7 @@ it hit the cap. The two call for different things from whoever reads the report.
 
 ## When the loop does not end clean
 
-Stalled, capped, no-verdict and unchecked-thread are **failures to converge**. The pull request is open, and it is
+Stalled, capped, no-verdict, unchecked-thread and left-for-a-person are **failures to converge**. The pull request is open, and it is
 not ready. Name what is still waiting, with its file and line, and stop. Do not tell a caller
 that the pull request is done. `implement-backlog-item` treats anything but clean as a halt, and
 leaves its backlog item where it is so the work can be picked up again.
