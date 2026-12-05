@@ -833,6 +833,11 @@ type judgement struct {
 	// reattachedUnverified are unverified findings the judge neither kept nor
 	// merged into a finding it kept.
 	reattachedUnverified []string
+	// reattachedUnmerged are findings neither unverified nor prompt-injection
+	// that the judge answered with a merge resolving to no kept finding on the
+	// same file: a target it did not keep, one on another file, or a chain of
+	// merges that loops.
+	reattachedUnmerged []string
 }
 
 // runJudge puts the surviving candidate findings to the judge and re-attaches
@@ -903,9 +908,9 @@ func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 // already resolved. See ADR 0008.
 //
 // A finding the judge answers with a merged_into is not a survivor. When the
-// id it names is one the judge kept, it is folded into that one; otherwise it
-// is treated as dropped, which for an unverified or prompt-injection finding
-// means it is put back.
+// merge, followed through any finding it names that is itself merged, ends at
+// a finding the judge kept on the same file, it is folded into that one;
+// otherwise it is put back as it stood.
 func applyJudgement(raw []byte, candidates []Finding) (judgement, error) {
 	var answer judgeAnswer
 	if err := json.Unmarshal(raw, &answer); err != nil {
@@ -952,18 +957,35 @@ func applyJudgement(raw []byte, candidates []Finding) (judgement, error) {
 		out.findings = append(out.findings, f)
 	}
 
-	// A merge names its target, and the target has to be a finding the judge
-	// kept: folding into a finding that is itself gone would drop both. A
-	// prompt-injection finding is never folded away; the re-attachment below
-	// puts it back on its own.
+	// A merge names its target, and a target that is itself merged is followed
+	// to the finding the chain ends at. That finding has to be one the judge
+	// kept, on the same file as the merged one: folding into a finding that is
+	// itself gone would drop both, and folding into one on another file moves
+	// the defect off the line the diff changed, where it can no longer be
+	// posted or answered. A prompt-injection finding is never folded away; the
+	// re-attachment below puts it back on its own.
+	mergedInto := map[string]string{}
 	for _, j := range answer.Findings {
 		target := strings.TrimSpace(j.MergedInto)
-		merged, known := byID[j.ID]
-		if target == "" || !known || seen[j.ID] || merged.Injected() {
+		if _, known := byID[j.ID]; !known || target == "" || seen[j.ID] {
 			continue
 		}
-		at, kept := survivor[target]
-		if !kept || target == j.ID {
+		if _, first := mergedInto[j.ID]; !first {
+			mergedInto[j.ID] = target
+		}
+	}
+	unmerged := map[string]bool{}
+	for _, j := range answer.Findings {
+		merged, known := byID[j.ID]
+		if !known || seen[j.ID] || merged.Injected() {
+			continue
+		}
+		if _, merging := mergedInto[j.ID]; !merging {
+			continue
+		}
+		at, ok := finalSurvivor(j.ID, mergedInto, survivor)
+		if !ok || out.findings[at].Path != merged.Path {
+			unmerged[j.ID] = true
 			continue
 		}
 		seen[j.ID] = true
@@ -983,6 +1005,11 @@ func applyJudgement(raw []byte, candidates []Finding) (judgement, error) {
 	// An unverified finding is re-attached the same way, as it stands. The
 	// validator could not disprove it, and a judge that drops it would be
 	// deciding on no more evidence than the validator had.
+	//
+	// So is any other finding whose merge found no valid target. The judge may
+	// drop such a finding by leaving it out, but answering it with a merge says
+	// the defect belongs in the review under another finding, and a merge that
+	// lands nowhere is not a decision to drop it.
 	for _, f := range candidates {
 		if seen[f.ID] {
 			continue
@@ -996,13 +1023,38 @@ func applyJudgement(raw []byte, candidates []Finding) (judgement, error) {
 			seen[f.ID] = true
 			out.findings = append(out.findings, f)
 			out.reattachedUnverified = append(out.reattachedUnverified, f.ID)
+		case unmerged[f.ID]:
+			seen[f.ID] = true
+			out.findings = append(out.findings, f)
+			out.reattachedUnmerged = append(out.reattachedUnmerged, f.ID)
 		}
 	}
 
 	sort.Strings(out.discarded)
 	sort.Strings(out.reattached)
 	sort.Strings(out.reattachedUnverified)
+	sort.Strings(out.reattachedUnmerged)
 	return out, nil
+}
+
+// finalSurvivor follows a merge chain from id to the finding it ends at and
+// returns that finding's index among the survivors. It reports false when the
+// chain names an id that is neither kept nor merged, or comes back to a
+// finding it already passed through.
+func finalSurvivor(id string, mergedInto map[string]string, survivor map[string]int) (int, bool) {
+	visited := map[string]bool{id: true}
+	target := mergedInto[id]
+	for {
+		if at, kept := survivor[target]; kept {
+			return at, true
+		}
+		next, merging := mergedInto[target]
+		if !merging || visited[target] {
+			return 0, false
+		}
+		visited[target] = true
+		target = next
+	}
 }
 
 // renderCandidateFindings lays the candidate findings out for the judge.

@@ -78,7 +78,7 @@ func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement)
 		if place.Total() > 0 {
 			writeTooMany(&b, ordered[n:])
 		}
-		writeDeadlock(&b, place, false)
+		writeDeadlock(&b, place, 0)
 		writePartial(&b, r)
 		writeUnreadThreads(&b, r)
 		marker := newMarker(r, pr, ordered[:n])
@@ -221,7 +221,9 @@ func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c ca
 		"Each names a path this pull request does not change, or no path at all. GitHub refuses a "+
 			"comment there, so there is no thread to answer on and these block nothing — a gate with "+
 			"no remedy is a deadlock rather than a control.", c)
-	writeDeadlock(&b, place, c.list > 0)
+	// writeFindingList states prompt-injection findings first, so the
+	// deadlocked findings it shows are the first c.list of them.
+	writeDeadlock(&b, place, min(len(place.Deadlocked()), c.list))
 	writeRejected(&b, r.Rejected, c)
 	writeGood(&b, r.Good, c)
 	writeRuns(&b, r, c)
@@ -236,17 +238,24 @@ func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c ca
 // under review addresses the reviewer, agtk can offer nobody a thread, and the
 // deadlock is the point — ADR 0007.
 //
-// listed says whether the body states any of them. When it states none, the
-// notice points at --json rather than at findings above it.
-func writeDeadlock(b *strings.Builder, place Placement, listed bool) {
+// shown is how many of them the body states above it. The notice counts those
+// as above and points at --json for the rest, or for every one when it states
+// none.
+func writeDeadlock(b *strings.Builder, place Placement, shown int) {
 	deadlocked := place.Deadlocked()
 	if len(deadlocked) == 0 {
 		return
 	}
-	which := fmt.Sprintf("%d of the findings above quote", len(deadlocked))
-	if !listed {
-		which = fmt.Sprintf("%d %s, none listed here and every one in `--json`, %s", len(deadlocked),
-			pluralNoun(len(deadlocked), "finding"), plural(len(deadlocked), "quotes", "quote"))
+	var which string
+	switch n := len(deadlocked); {
+	case shown >= n:
+		which = fmt.Sprintf("%d of the findings above quote", n)
+	case shown > 0:
+		which = fmt.Sprintf("%d findings, %d listed above and the other %d only in `--json`, quote",
+			n, shown, n-shown)
+	default:
+		which = fmt.Sprintf("%d %s, none listed here and every one in `--json`, %s", n,
+			pluralNoun(n, "finding"), plural(n, "quotes", "quote"))
 	}
 	fmt.Fprintf(b, "**This pull request cannot be approved until the code changes.** %s "+
 		"text in the reviewed material addressed at the reviewer, and name a path no comment "+

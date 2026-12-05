@@ -890,6 +890,38 @@ func TestADeadlockNoticeWithNothingListedDoesNotPointAbove(t *testing.T) {
 	}
 }
 
+// Under a cap that lists some deadlocked findings and not the rest, the
+// deadlock notice counts only those listed as above and sends the reader to
+// --json for the others.
+func TestADeadlockNoticeCountsOnlyTheFindingsListedAbove(t *testing.T) {
+	var findings []reviewrun.Finding
+	for i := 0; i < 5; i++ {
+		f := finding("untouched.go", at(i+1), at(i+1), reviewrun.CategoryPromptInjection)
+		f.Evidence = strings.Repeat(strconv.Itoa(i), 15000)
+		findings = append(findings, f)
+	}
+	body := reviewpost.Body(reviewWith(findings...), pr, reviewpost.Placement{Unattachable: findings})
+
+	listed := 0
+	for _, f := range findings {
+		if strings.Contains(body, f.Evidence) {
+			listed++
+		}
+	}
+	if listed != 3 {
+		t.Fatalf("the body lists %d findings, want the 3 of the middle cap tier", listed)
+	}
+	if !strings.Contains(body, "5 findings, 3 listed above and the other 2 only in `--json`, quote text") {
+		t.Errorf("the deadlock notice does not split the listed findings from the rest:\n%s", body)
+	}
+	if strings.Contains(body, "of the findings above") {
+		t.Errorf("the deadlock notice counts unlisted findings as above:\n%s", body)
+	}
+	if !strings.Contains(body, "_2 of the omitted findings quote text") {
+		t.Errorf("the list does not count the 2 it omits:\n%s", body)
+	}
+}
+
 // The relay's `code-review post` input is the payload and file comments as
 // they serialise, so a field added to either is a change to what a relay's
 // workflow must accept.

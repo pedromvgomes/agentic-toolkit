@@ -43,8 +43,11 @@ Two candidate findings describing one defect become one: keep the id of the bett
 them, and write a claim that covers both. Answer the other one too, with `merged_into` set to
 the id you kept; every finding that survives in its own right has `merged_into` null. A merge
 names its target — leaving a finding out is a drop, not a merge — and the target has to be a
-finding you keep. The merged finding's reviewers count toward the survivor's corroboration, so
-two reviewers that filed one defect under different categories are shown as agreeing.
+finding you keep on the same file. A merge whose target is itself merged is followed to the
+finding that chain ends at. A merge that ends at no finding you keep, at one on another file, or
+back at a finding it already passed through is not applied: the finding is put back as it stood. The merged finding's reviewers count toward the survivor's
+corroboration, so two reviewers that filed one defect under different categories are shown as
+agreeing.
 
 Where they disagree on severity, decide rather than average — except that a survivor never
 ends below an unverified finding merged into it: it keeps the stronger of the two.

@@ -110,9 +110,11 @@ type doubt struct {
 	// unverified findings merged into it: the floor the survivor stands at
 	// while it stays unverified.
 	at Severity
-	// own and filed are the survivor's own unverified verdict and filed
-	// severity, restored whenever no confirmation settles it.
-	own   Verdict
+	// own is the survivor's own unverified verdict, restored whenever no
+	// confirmation settles it.
+	own Verdict
+	// filed is the filed severity of the finding that set at, so the
+	// survivor's severity is always its filed severity lowered one step.
 	filed Severity
 	// confirm is the most serious confirmed merged finding's verdict, its
 	// Severity that finding's severity, or nil while none has merged.
@@ -325,7 +327,8 @@ func corroborate(instances [][]Finding) []Finding {
 //
 // A survivor that started unverified had its severity set by nobody but the
 // validator's doubt, so its merges settle it. It stands at the most serious of
-// its own and its merged unverified findings' severities. The most serious
+// its own and its merged unverified findings' severities, and reports as filed
+// the filed severity of whichever finding set that floor. The most serious
 // confirmed finding merged into it confirms it only when that finding is at
 // least as serious as that floor: then the defect is no longer in doubt, and
 // the survivor takes that finding's severity and verdict and stops counting as
@@ -366,8 +369,14 @@ func (f *Finding) absorb(merged Finding) {
 	}
 	switch {
 	case merged.Unverified():
-		if merged.Severity.Rank() < d.at.Rank() {
+		// The floor and the filed severity move together, so the survivor
+		// always reads as one step below the severity it says it was filed at.
+		// A tie on the floor goes to the more serious filed severity, which
+		// keeps the pair the same whatever order the merges arrive in.
+		r, at := merged.Severity.Rank(), d.at.Rank()
+		if r < at || (r == at && merged.FiledSeverity.Rank() < d.filed.Rank()) {
 			d.at = merged.Severity
+			d.filed = merged.FiledSeverity
 		}
 	case merged.confirmed():
 		if d.confirm == nil || outranks(merged, *d.confirm) {

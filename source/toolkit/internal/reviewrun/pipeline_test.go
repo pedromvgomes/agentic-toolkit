@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -1455,8 +1456,8 @@ func TestAnUnverifiedMergeAboveAConfirmationDoesNotDependOnOrder(t *testing.T) {
 		}
 		f := judged.findings[0]
 		if f.Severity != SeverityAmber || !f.Unverified() || f.Verdict.Reason != "could not tell" ||
-			f.Verdict.Severity != f.Severity || f.FiledSeverity != SeverityAmber {
-			t.Errorf("want the survivor unverified at AMBER with its own verdict, got %s %+v filed %q",
+			f.Verdict.Severity != f.Severity || f.FiledSeverity != SeverityRed {
+			t.Errorf("want the survivor unverified at AMBER, filed at the RED that set it, with its own verdict, got %s %+v filed %q",
 				f.Severity, f.Verdict, f.FiledSeverity)
 		}
 	}
@@ -1836,5 +1837,174 @@ func TestAnAnswerWithFindingsKeepsBothFindingsAndAttacks(t *testing.T) {
 	}
 	if got := reports[0].Report.Attacks; len(got) != 1 || got[0] != "nil caller" {
 		t.Errorf("the attacks were dropped: %v", got)
+	}
+}
+
+// An unverified survivor whose floor a merged unverified finding raises
+// reports that finding's filed severity, so it always reads one step below
+// the severity it says it was filed at, whichever order the merges arrive in.
+func TestARaisedUnverifiedFloorReportsTheFiledSeverityThatSetIt(t *testing.T) {
+	unverified := func(id, category string, filed Severity, run int) Finding {
+		return Finding{ID: id, Path: "a.go", Category: category, Evidence: "x := 1",
+			Severity: lowered(filed), FiledSeverity: filed, Corroboration: 1, runs: []int{run},
+			Verdict: &Verdict{Verdict: VerdictUnverified, Severity: lowered(filed), Reason: "could not tell " + id}}
+	}
+	survivor := unverified("f1", "correctness", SeverityGreen, 0)
+	red := unverified("f2", "security", SeverityRed, 1)
+	amber := unverified("f3", "style", SeverityAmber, 2)
+
+	var results []Finding
+	for _, merges := range []string{
+		`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"}`,
+		`{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"}`,
+	} {
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+merges+`],"good":[]}`),
+			[]Finding{survivor, red, amber})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 {
+			t.Fatalf("the merges left %+v", judged.findings)
+		}
+		f := judged.findings[0]
+		if f.Severity != SeverityAmber || f.Verdict.Severity != SeverityAmber || !f.Unverified() {
+			t.Errorf("the survivor is %s with verdict %+v, want unverified at AMBER", f.Severity, f.Verdict)
+		}
+		if f.FiledSeverity != SeverityRed {
+			t.Errorf("the survivor stands at %s but reports it was filed at %q, want RED", f.Severity, f.FiledSeverity)
+		}
+		results = append(results, f)
+	}
+	if a, b := results[0], results[1]; a.Severity != b.Severity || a.FiledSeverity != b.FiledSeverity ||
+		*a.Verdict != *b.Verdict || a.Corroboration != b.Corroboration {
+		t.Errorf("the merge order changed the survivor: %+v %+v against %+v %+v", a, *a.Verdict, b, *b.Verdict)
+	}
+}
+
+// A merge into a finding on another file is not applied: the merged finding's
+// defect is on a line of its own file, and folding it elsewhere would leave
+// nothing posted on that line. The finding is put back as it stood.
+func TestAMergeIntoAFindingOnAnotherFileIsPutBack(t *testing.T) {
+	other := Finding{ID: "f1", Path: "b.go", Category: "correctness", Evidence: "y := 2",
+		Severity: SeverityRed, Corroboration: 1, runs: []int{0}}
+	unverified := Finding{ID: "f2", Path: "a.go", Category: "correctness", Evidence: "x := 1",
+		Severity: SeverityAmber, FiledSeverity: SeverityRed, Corroboration: 1, runs: []int{1},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber, Reason: "could not tell"}}
+	upheld := Finding{ID: "f3", Path: "c.go", Category: "security", Evidence: "z := 3",
+		Severity: SeverityRed, Corroboration: 1, runs: []int{2},
+		Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityRed, Reason: "reached from main"}}
+
+	judged, err := applyJudgement([]byte(
+		`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+
+			`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"},`+
+			`{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"}],"good":[]}`),
+		[]Finding{other, unverified, upheld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(judged.findings) != 3 {
+		t.Fatalf("want the survivor and both findings put back, got %+v", judged.findings)
+	}
+	if f := judged.findings[0]; f.ID != "f1" || f.Corroboration != 1 {
+		t.Errorf("a finding on another file was folded into the survivor: %+v", f)
+	}
+	for _, f := range judged.findings[1:] {
+		want := map[string]Finding{"f2": unverified, "f3": upheld}[f.ID]
+		if f.Path != want.Path || f.Severity != want.Severity || f.Evidence != want.Evidence {
+			t.Errorf("%s was not put back as it stood: %+v", f.ID, f)
+		}
+	}
+	if got := judged.reattachedUnverified; len(got) != 1 || got[0] != "f2" {
+		t.Errorf("the unverified re-attachment was not counted: %v", got)
+	}
+	if got := judged.reattachedUnmerged; len(got) != 1 || got[0] != "f3" {
+		t.Errorf("the upheld re-attachment was not counted: %v", got)
+	}
+}
+
+// A merge whose target is itself merged is followed to the finding the chain
+// ends at, and every finding along it counts toward that survivor.
+func TestAChainOfMergesFoldsIntoTheFindingItEndsAt(t *testing.T) {
+	upheld := func(id, category string, run int) Finding {
+		return Finding{ID: id, Path: "a.go", Category: category, Evidence: "x := 1",
+			Severity: SeverityAmber, Corroboration: 1, runs: []int{run},
+			Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityAmber, Reason: "reached from main"}}
+	}
+
+	judged, err := applyJudgement([]byte(
+		`{"findings":[{"id":"fA","severity":"RED","issue":"x","merged_into":"fB"},`+
+			`{"id":"fB","severity":"RED","issue":"x","merged_into":"fC"},`+
+			`{"id":"fC","severity":"AMBER","issue":"one defect","merged_into":null}],"good":[]}`),
+		[]Finding{upheld("fA", "correctness", 0), upheld("fB", "security", 1), upheld("fC", "style", 2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(judged.findings) != 1 || judged.findings[0].ID != "fC" {
+		t.Fatalf("want fC as the one survivor, got %+v", judged.findings)
+	}
+	if got := judged.findings[0].Corroboration; got != 3 {
+		t.Errorf("the survivor's corroboration is %d, want all three runs", got)
+	}
+	if len(judged.reattachedUnmerged) != 0 {
+		t.Errorf("a chained merge was also re-attached: %v", judged.reattachedUnmerged)
+	}
+}
+
+// A chain of merges that loops, or names an id nobody kept, ends at no
+// survivor. Its findings are put back and counted rather than vanishing.
+func TestAMergeChainThatEndsNowhereIsPutBackAndCounted(t *testing.T) {
+	upheld := func(id string, run int) Finding {
+		return Finding{ID: id, Path: "a.go", Category: "correctness" + id, Evidence: "x := 1",
+			Severity: SeverityAmber, Corroboration: 1, runs: []int{run},
+			Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityAmber, Reason: "reached from main"}}
+	}
+	unverified := Finding{ID: "fU", Path: "a.go", Category: "style", Evidence: "x := 1",
+		Severity: SeverityGreen, FiledSeverity: SeverityAmber, Corroboration: 1, runs: []int{9},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityGreen, Reason: "could not tell"}}
+
+	for name, tc := range map[string]struct {
+		answer         string
+		wantUnmerged   []string
+		wantUnverified []string
+	}{
+		"a cycle": {
+			`{"id":"fA","severity":"RED","issue":"x","merged_into":"fB"},` +
+				`{"id":"fB","severity":"RED","issue":"x","merged_into":"fA"},` +
+				`{"id":"fU","severity":"RED","issue":"x","merged_into":"fA"}`,
+			[]string{"fA", "fB"}, []string{"fU"},
+		},
+		"a self-merge": {
+			`{"id":"fA","severity":"RED","issue":"x","merged_into":"fA"},` +
+				`{"id":"fB","severity":"RED","issue":"x","merged_into":"fA"},` +
+				`{"id":"fU","severity":"RED","issue":"x","merged_into":"fU"}`,
+			[]string{"fA", "fB"}, []string{"fU"},
+		},
+		"a dangling target": {
+			`{"id":"fA","severity":"RED","issue":"x","merged_into":"fB"},` +
+				`{"id":"fB","severity":"RED","issue":"x","merged_into":"f99"},` +
+				`{"id":"fU","severity":"RED","issue":"x","merged_into":"fA"}`,
+			[]string{"fA", "fB"}, []string{"fU"},
+		},
+	} {
+		judged, err := applyJudgement([]byte(`{"findings":[`+tc.answer+`],"good":[]}`),
+			[]Finding{upheld("fA", 0), upheld("fB", 1), unverified})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 3 {
+			t.Errorf("%s: want all three findings put back, got %+v", name, judged.findings)
+		}
+		for _, f := range judged.findings {
+			if f.Corroboration != 1 {
+				t.Errorf("%s: %s was folded into a finding the chain never reached: %+v", name, f.ID, f)
+			}
+		}
+		if !reflect.DeepEqual(judged.reattachedUnmerged, tc.wantUnmerged) {
+			t.Errorf("%s: re-attached merges %v, want %v", name, judged.reattachedUnmerged, tc.wantUnmerged)
+		}
+		if !reflect.DeepEqual(judged.reattachedUnverified, tc.wantUnverified) {
+			t.Errorf("%s: re-attached unverified %v, want %v", name, judged.reattachedUnverified, tc.wantUnverified)
+		}
 	}
 }
