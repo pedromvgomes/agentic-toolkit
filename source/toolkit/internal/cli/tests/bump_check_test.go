@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -254,6 +255,37 @@ func TestBumpCheckReportsAYoungerVersionBesideTheProposedOne(t *testing.T) {
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
 	if p.CandidateRef != "v1.1.0" || p.Waiting == nil || p.Waiting.Ref != "v1.2.0" {
 		t.Errorf("want v1.1.0 proposed and v1.2.0 waiting, got %s and %+v", p.CandidateRef, p.Waiting)
+	}
+}
+
+func TestBumpCheckSkipsANewerTagThatDoesNotPointAtACommit(t *testing.T) {
+	r := fooRemote(t)
+	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	tree, err := exec.Command("git", "-C", r.repo.Path(), "rev-parse", cand+"^{tree}").Output()
+	if err != nil {
+		t.Fatalf("rev-parse: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", r.repo.Path(), "tag", "v1.2.0", strings.TrimSpace(string(tree))).CombinedOutput(); err != nil {
+		t.Fatalf("tag a tree: %v\n%s", err, out)
+	}
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
+	if p.Status != "proposed" || p.CandidateRef != "v1.1.0" {
+		t.Errorf("pin = %s %s, want v1.1.0 proposed", p.Status, p.CandidateRef)
+	}
+}
+
+func TestBumpCheckProposesTheNewestEligibleTagAmongManyNewerOnes(t *testing.T) {
+	r := fooRemote(t)
+	for i := 1; i <= 12; i++ {
+		r.release(40-i, "v1."+strconv.Itoa(i)+".0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "n"+strconv.Itoa(i))})
+	}
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
+	if p.Status != "proposed" || p.CandidateRef != "v1.12.0" {
+		t.Errorf("pin = %s %s, want v1.12.0 proposed", p.Status, p.CandidateRef)
 	}
 }
 

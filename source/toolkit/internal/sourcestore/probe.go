@@ -1,6 +1,7 @@
 package sourcestore
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -135,14 +136,18 @@ func (p *Prober) DateTag(url, tag string) (TagDate, error) {
 	if err != nil {
 		return TagDate{}, err
 	}
-	return dates[tag], nil
+	d, ok := dates[tag]
+	if !ok {
+		return TagDate{}, fmt.Errorf("tag %q of %s does not point at a commit", tag, url)
+	}
+	return d, nil
 }
 
 // DateTags fetches every tag from url in one fetch at depth 1, without blobs,
 // into a single scratch repository removed before returning, and reads each
 // tag's dates from the objects fetched. Nothing is cached: a tag that turns
 // out to be too young is dated again on the next probe. The result is keyed
-// by tag name.
+// by tag name. A tag that does not peel to a commit has no entry.
 func (p *Prober) DateTags(url string, tags []string) (map[string]TagDate, error) {
 	repoURL, _ := splitURL(url)
 	dates := make(map[string]TagDate, len(tags))
@@ -160,6 +165,9 @@ func (p *Prober) DateTags(url string, tags []string) (map[string]TagDate, error)
 		}
 		for _, tag := range tags {
 			d, err := readTagDate(dir, repoURL, tag)
+			if errors.Is(err, errNotCommit) {
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -172,6 +180,10 @@ func (p *Prober) DateTags(url string, tags []string) (map[string]TagDate, error)
 	}
 	return dates, nil
 }
+
+// errNotCommit marks a tag whose target is not a commit, such as a tag of a
+// tree or blob.
+var errNotCommit = errors.New("tag does not point at a commit")
 
 // readTagDate reads tag's dates and commit from the scratch repository dir.
 func readTagDate(dir, repoURL, tag string) (TagDate, error) {
@@ -193,7 +205,7 @@ func readTagDate(dir, repoURL, tag string) (TagDate, error) {
 	case len(fields) == 2 && fields[0] == "commit":
 		committed = fields[1]
 	default:
-		return d, fmt.Errorf("tag %q from %s does not point at a commit: %q", tag, repoURL, strings.TrimSpace(out))
+		return d, fmt.Errorf("tag %q from %s: %w: %q", tag, repoURL, errNotCommit, strings.TrimSpace(out))
 	}
 	if d.Committed, err = unixTime(committed); err != nil {
 		return d, err

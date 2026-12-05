@@ -277,9 +277,14 @@ func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
 	return r
 }
 
+// tagDateBatch is how many tags one fetch dates. Dating runs newest first and
+// stops after the batch holding the first tag old enough to move to, so a
+// remote with many newer tags is not fetched whole.
+const tagDateBatch = 5
+
 // decide gathers what the policy needs about row from its remote: a branch's
 // head and eligible commit, or the remote's tags with the newer ones dated,
-// newest first, in one fetch.
+// newest first, until one is eligible.
 func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error) {
 	refs, ok := c.refs[row.URL]
 	if !ok {
@@ -309,17 +314,27 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		tags = append(tags, bump.Tag{Name: t.Name, SHA: t.SHA})
 	}
 	newer := bump.Newer(row.Ref, tags)
-	names := make([]string, 0, len(newer))
-	for _, t := range newer {
-		names = append(names, t.Name)
-	}
-	tagDates, err := c.prober.DateTags(row.URL, names)
-	if err != nil {
-		return bump.Decision{}, fmt.Errorf("date tags: %w", err)
-	}
-	dated := make(map[string]time.Time, len(tagDates))
-	for name, td := range tagDates {
-		dated[name] = td.Date()
+	dated := make(map[string]time.Time, len(newer))
+	for start := 0; start < len(newer); start += tagDateBatch {
+		batch := newer[start:min(start+tagDateBatch, len(newer))]
+		names := make([]string, 0, len(batch))
+		for _, t := range batch {
+			names = append(names, t.Name)
+		}
+		tagDates, err := c.prober.DateTags(row.URL, names)
+		if err != nil {
+			return bump.Decision{}, fmt.Errorf("date tags: %w", err)
+		}
+		found := false
+		for name, td := range tagDates {
+			dated[name] = td.Date()
+			if c.cooldown <= 0 || !td.Date().Add(c.cooldown).After(c.now) {
+				found = true
+			}
+		}
+		if found {
+			break
+		}
 	}
 	for i := range tags {
 		tags[i].Date = dated[tags[i].Name]

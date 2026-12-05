@@ -342,6 +342,34 @@ func TestDateTagsDatesEveryTagInOneCall(t *testing.T) {
 	}
 }
 
+func TestDateTagsSkipsATagThatDoesNotPointAtACommit(t *testing.T) {
+	r := filteringRepo(t)
+	first := r.Commit(day(0), "c1", map[string]string{"a": "1"})
+	r.Tag("v1.0.0", first)
+	tree, err := exec.Command("git", "-C", r.Path(), "rev-parse", first+"^{tree}").Output()
+	if err != nil {
+		t.Fatalf("rev-parse: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", r.Path(), "tag", "v1.1.0", strings.TrimSpace(string(tree))).CombinedOutput(); err != nil {
+		t.Fatalf("tag a tree: %v\n%s", err, out)
+	}
+
+	p := sourcestore.NewProber(sourcestore.NewCache(t.TempDir()))
+	dates, err := p.DateTags(r.URL(), []string{"v1.0.0", "v1.1.0"})
+	if err != nil {
+		t.Fatalf("DateTags: %v", err)
+	}
+	if _, ok := dates["v1.1.0"]; ok {
+		t.Errorf("a tag of a tree was dated: %+v", dates["v1.1.0"])
+	}
+	if got := dates["v1.0.0"]; got.SHA != first {
+		t.Errorf("v1.0.0 = %+v, want commit %s", got, first)
+	}
+	if _, err := p.DateTag(r.URL(), "v1.1.0"); err == nil || !strings.Contains(err.Error(), "does not point at a commit") {
+		t.Errorf("DateTag error = %v, want a refusal naming the missing commit", err)
+	}
+}
+
 func TestAStalledGitCallFailsAtTheDeadlineInsteadOfHanging(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in git is a shell script")
