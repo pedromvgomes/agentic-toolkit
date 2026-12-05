@@ -100,6 +100,12 @@ func NewLive(prober Prober, now time.Time, cooldown time.Duration) *Live {
 	}
 }
 
+// has reports whether the source has already been resolved.
+func (l *Live) has(url, ref string) bool {
+	_, ok := l.reached[srcKey{URL: url, Ref: ref}]
+	return ok
+}
+
 // resolve resolves a source no lock row covers. A source written without a
 // ref resolves to the head of the remote's default branch, reported under
 // that branch's name.
@@ -166,8 +172,9 @@ func hasRef(refs []sourcestore.RemoteRef, name string) bool {
 // Provider is the resolver.SourceProvider one side of a comparison resolves
 // through. A source matching the Move's lock row gets the candidate commit,
 // reported under the candidate ref; any other source with a lock row goes to
-// the frozen provider; a source with no lock row is resolved live, unless the Move is waiting, which
-// refuses it with an *UnfetchedError. With no
+// the frozen provider; a source with no lock row is resolved live, unless the Move is waiting and
+// the shared Live has not already resolved it, in which case it is refused
+// with an *UnfetchedError. With no
 // Move it is the base side: every lock row frozen.
 type Provider struct {
 	frozen resolver.SourceProvider
@@ -234,7 +241,7 @@ func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, boo
 		fsys, rr, err := p.frozen.Provide(s)
 		return fsys, rr, false, err
 	}
-	if p.move != nil && p.move.Waiting {
+	if p.move != nil && p.move.Waiting && !p.live.has(s.URL, s.Ref) {
 		return nil, resolver.ResolvedRef{}, false, &UnfetchedError{URL: s.URL, Ref: s.Ref}
 	}
 	r, err := p.live.resolve(s.URL, s.Ref)

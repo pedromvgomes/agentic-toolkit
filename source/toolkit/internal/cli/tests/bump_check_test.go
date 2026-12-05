@@ -548,3 +548,21 @@ func TestBumpCheckResolvesARefLessExtendsToTheDefaultBranchHead(t *testing.T) {
 		t.Errorf("pin = %s (error %q), want proposed", p.Status, p.Error)
 	}
 }
+
+func TestBumpCheckServesARowlessSourceTheBaseSideResolvedToAWaitingCandidate(t *testing.T) {
+	r := fooRemote(t)
+	r.release(2, "v1.1.0", map[string]string{"README.md": "docs\n"})
+	other := newBumpRemote(t, map[string]string{
+		"stacks/s.yaml":                   "skills:\n  - bar\n",
+		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+	})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0"), other.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	p := bumpCheckJSON(t, dir, 0).Pins[0]
+	if p.Status != "unchanged" || p.Error != "" {
+		t.Fatalf("pin = %s (error %q), want unchanged without an error", p.Status, p.Error)
+	}
+	if len(p.Unfetched) != 0 {
+		t.Errorf("unfetched = %q, want none: the base side already resolved the row-less source", p.Unfetched)
+	}
+}
