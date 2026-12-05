@@ -35,7 +35,7 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
 	if err := checkRemoteURL(repoURL); err != nil {
 		return "", "", err
 	}
-	out, err := runGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
+	out, err := runProbeGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
 	if err != nil {
 		return "", "", err
 	}
@@ -169,10 +169,10 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 // costs more against such a host but still answers.
 func fetchBlobless(dir string, args ...string) error {
 	filtered := append([]string{"fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin"}, args...)
-	if _, err := runGit(dir, filtered...); err == nil {
+	if _, err := runProbeGit(dir, filtered...); err == nil {
 		return nil
 	}
-	_, err := runGit(dir, append([]string{"fetch", "--quiet", "--no-tags", "origin"}, args...)...)
+	_, err := runProbeGit(dir, append([]string{"fetch", "--quiet", "--no-tags", "origin"}, args...)...)
 	return err
 }
 
@@ -189,9 +189,11 @@ func checkoutFetchHead(dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// GitTimeoutEnv overrides the per-call deadline of every git invocation, as a
-// Go duration ("30s"). An unset, malformed or non-positive value leaves the
-// default.
+// GitTimeoutEnv overrides the per-call deadline of every probe git invocation
+// (ls-remote, ref resolution, tag and branch dating), as a Go duration
+// ("30s"). An unset, malformed or non-positive value leaves the default.
+// Content fetches (the pinned fetch behind render, lock and sync) carry no
+// deadline: a large repository legitimately takes longer than a probe.
 const GitTimeoutEnv = "AGTK_GIT_TIMEOUT"
 
 const defaultGitTimeout = 5 * time.Minute
@@ -203,16 +205,26 @@ func gitTimeout() time.Duration {
 	return defaultGitTimeout
 }
 
-// runGit invokes `git <args...>`, optionally inside dir. Stdout is
-// returned (untrimmed); on failure stderr is wrapped as its own layer
-// (via errors.Join) so the multi-line CLI renderer surfaces it on its
-// own row instead of folding it into the wrapper's line.
-//
-// Every call runs under a deadline (gitTimeout), so a remote that stops
-// answering fails the one call that contacted it instead of hanging the run.
+// runGit invokes `git <args...>`, optionally inside dir, with no deadline.
+// It is for content fetches, which move as much data as the repository holds.
 func runGit(dir string, args ...string) (string, error) {
+	return runGitContext(context.Background(), dir, args...)
+}
+
+// runProbeGit is runGit under the probe deadline (gitTimeout), so a remote
+// that stops answering fails the one call that contacted it instead of
+// hanging the run.
+func runProbeGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
 	defer cancel()
+	return runGitContext(ctx, dir, args...)
+}
+
+// runGitContext invokes `git <args...>` under ctx. Stdout is returned
+// (untrimmed); on failure stderr is wrapped as its own layer (via
+// errors.Join) so the multi-line CLI renderer surfaces it on its own row
+// instead of folding it into the wrapper's line.
+func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.WaitDelay = time.Second // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
 	if dir != "" {

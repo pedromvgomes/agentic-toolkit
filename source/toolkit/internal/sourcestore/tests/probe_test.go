@@ -392,6 +392,31 @@ func TestAStalledGitCallFailsAtTheDeadlineInsteadOfHanging(t *testing.T) {
 	}
 }
 
+func TestAContentFetchIsNotBoundByTheProbeDeadline(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in git is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nsleep 1\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(sourcestore.GitTimeoutEnv, "200ms")
+
+	start := time.Now()
+	_, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).Fetch("github.com/o/r.git", "v1", strings.Repeat("a", 40))
+	if err == nil {
+		t.Fatal("the stand-in git failed and the fetch reported no error")
+	}
+	if strings.Contains(err.Error(), "killed") {
+		t.Errorf("the content fetch was cut off by the probe deadline: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed < time.Second {
+		t.Errorf("the content fetch returned after %v, before the stand-in git finished", elapsed)
+	}
+}
+
 func TestASourceURLThatLooksLikeAnOptionIsRefusedBeforeGitSeesIt(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	url := "--upload-pack=touch " + marker + " #://x.git"

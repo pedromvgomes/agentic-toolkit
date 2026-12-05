@@ -51,7 +51,7 @@ func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
 	if err := checkRemoteURL(repoURL); err != nil {
 		return RemoteRefs{}, err
 	}
-	out, err := runGit("", "ls-remote", "--tags", "--heads", "--", gitTransportURL(repoURL))
+	out, err := runProbeGit("", "ls-remote", "--tags", "--heads", "--", gitTransportURL(repoURL))
 	if err != nil {
 		return RemoteRefs{}, fmt.Errorf("ls-remote %s: %w", repoURL, err)
 	}
@@ -189,7 +189,7 @@ var errNotCommit = errors.New("tag does not point at a commit")
 func readTagDate(dir, repoURL, tag string) (TagDate, error) {
 	var d TagDate
 	local := "refs/tags/" + tag
-	out, err := runGit(dir, "for-each-ref",
+	out, err := runProbeGit(dir, "for-each-ref",
 		"--format=%(objecttype) %(taggerdate:unix) %(*committerdate:unix) %(committerdate:unix)", local)
 	if err != nil {
 		return d, err
@@ -215,7 +215,7 @@ func readTagDate(dir, repoURL, tag string) (TagDate, error) {
 			return d, err
 		}
 	}
-	sha, err := runGit(dir, "rev-parse", local+"^{commit}")
+	sha, err := runProbeGit(dir, "rev-parse", local+"^{commit}")
 	if err != nil {
 		return d, err
 	}
@@ -265,7 +265,7 @@ func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Tim
 				c.LockedCommitted = d
 			}
 		}
-		out, err := runGit(dir, "rev-list", "-1", "--first-parent",
+		out, err := runProbeGit(dir, "rev-list", "-1", "--first-parent",
 			"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), local)
 		if err != nil {
 			return err
@@ -309,10 +309,10 @@ func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
 		return err
 	}
 	defer os.RemoveAll(dir) // #nosec G104 -- best-effort removal of a scratch repo nothing reads again
-	if _, err := runGit(dir, "init", "--quiet", "--bare"); err != nil {
+	if _, err := runProbeGit(dir, "init", "--quiet", "--bare"); err != nil {
 		return err
 	}
-	if _, err := runGit(dir, "remote", "add", "origin", "--", gitTransportURL(repoURL)); err != nil {
+	if _, err := runProbeGit(dir, "remote", "add", "origin", "--", gitTransportURL(repoURL)); err != nil {
 		return err
 	}
 	return fn(dir)
@@ -320,7 +320,7 @@ func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
 
 // commitAndDate resolves rev to a commit and its committer date.
 func commitAndDate(dir, rev string) (string, time.Time, error) {
-	out, err := runGit(dir, "log", "-1", "--format=%H %ct", rev)
+	out, err := runProbeGit(dir, "log", "-1", "--format=%H %ct", rev)
 	if err != nil {
 		return "", time.Time{}, err
 	}
