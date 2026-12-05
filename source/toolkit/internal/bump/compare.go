@@ -50,6 +50,49 @@ type Request struct {
 	// candidate commit.
 	Live *Live
 	Move Move
+	// Base is the locked side of the comparison. It is the same for every
+	// Move of one Root and Lock, so a caller comparing many shares one; nil
+	// resolves it for this request alone.
+	Base *Base
+}
+
+// Base is the root resolved with every lock row frozen, and the content
+// hashed from it. It is resolved on first use and hashed per source once,
+// however many Moves compare against it. It is not safe for concurrent use.
+type Base struct {
+	root Root
+	prov *Provider
+	plan *resolver.Plan
+	err  error
+	done bool
+	hash map[srcKey]map[string]item
+}
+
+// NewBase returns the locked side for root under lock. frozen and live are
+// the providers the Requests that share it carry.
+func NewBase(root Root, lock *lockfile.Lockfile, frozen resolver.SourceProvider, live *Live) *Base {
+	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}}
+}
+
+func (b *Base) resolve() (*resolver.Plan, error) {
+	if !b.done {
+		b.plan, b.err = b.root.resolve(b.prov)
+		b.done = true
+	}
+	return b.plan, b.err
+}
+
+// content hashes what the locked side resolves from the source k.
+func (b *Base) content(k srcKey) (map[string]item, error) {
+	if c, ok := b.hash[k]; ok {
+		return c, nil
+	}
+	c, err := contentOf(b.plan, b.prov, map[srcKey]bool{k: true})
+	if err != nil {
+		return nil, err
+	}
+	b.hash[k] = c
+	return c, nil
 }
 
 // ChangeKind is what part of a Pin's content a Change is in.
@@ -178,8 +221,12 @@ func Compare(req Request) (*Comparison, error) {
 	if req.Frozen == nil {
 		return nil, errors.New("bump: nil frozen provider")
 	}
-	baseProv := NewProvider(req.Frozen, req.Lock, req.Live, nil)
-	base, err := req.Root.resolve(baseProv)
+	locked := req.Base
+	if locked == nil {
+		locked = NewBase(req.Root, req.Lock, req.Frozen, req.Live)
+	}
+	baseProv := locked.prov
+	base, err := locked.resolve()
 	if err != nil {
 		return nil, fmt.Errorf("resolve at the locked commit: %w", err)
 	}
@@ -210,7 +257,7 @@ func Compare(req Request) (*Comparison, error) {
 		candSet[k] = true
 	}
 
-	before, err := contentOf(base, baseProv, map[srcKey]bool{baseKey: true})
+	before, err := locked.content(baseKey)
 	if err != nil {
 		return nil, fmt.Errorf("hash the locked commit: %w", err)
 	}

@@ -136,6 +136,8 @@ type bumpChecker struct {
 	now      time.Time
 	cooldown time.Duration
 	refs     map[string]sourcestore.RemoteRefs
+	// base is the locked side every comparison shares.
+	base *bump.Base
 }
 
 // pinResult is what checking one Pin found.
@@ -185,6 +187,7 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		cooldown: cooldown,
 		refs:     map[string]sourcestore.RemoteRefs{},
 	}
+	c.base = bump.NewBase(c.root, c.lock, c.frozen, c.live)
 
 	rows := append([]lockfile.ResolvedSource(nil), lock.Sources...)
 	sort.Slice(rows, func(i, j int) bool {
@@ -246,6 +249,7 @@ func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
 			Lock:   c.lock,
 			Frozen: c.frozen,
 			Live:   c.live,
+			Base:   c.base,
 			Move:   bump.Move{URL: row.URL, Ref: row.Ref, CandidateRef: t.Ref, CandidateSHA: t.SHA, Waiting: t == d.Waiting},
 		})
 		if err != nil {
