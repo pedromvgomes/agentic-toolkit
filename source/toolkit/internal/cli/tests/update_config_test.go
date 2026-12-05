@@ -204,9 +204,10 @@ func TestDisablingAutoUpdateStartsNoBackgroundCheck(t *testing.T) {
 }
 
 // unsetHomeRun executes args under the App with an empty environment and work
-// as the working directory, while the process's own HOME and XDG variables
-// name processHome, so a directory resolved from the process environment
-// lands there.
+// as the working directory. The process's own HOME is processHome and its
+// XDG_CONFIG_HOME and XDG_STATE_HOME are empty, so a directory resolved from
+// the process environment lands under processHome through the HOME-relative
+// XDG defaults.
 func unsetHomeRun(t *testing.T, work, processHome string, o cli.Options, args ...string) (int, string) {
 	t.Helper()
 	t.Setenv("HOME", processHome)
