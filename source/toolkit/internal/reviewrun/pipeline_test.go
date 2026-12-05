@@ -2010,7 +2010,7 @@ func TestAMergeChainThatEndsNowhereIsPutBackAndCounted(t *testing.T) {
 }
 
 // Every list of ids the judgement reports is in id order, whatever order the
-// candidates and the judge's answer came in, so two runs over one answer
+// candidate findings and the judge's answer came in, so two runs over one answer
 // report the same lists.
 func TestApplyJudgementListsEveryReattachedAndDiscardedIDInOrder(t *testing.T) {
 	unverified := &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber}
