@@ -272,6 +272,52 @@ func TestAPinWrittenOnlyInSomeoneElsesStackIsUpstreamOnly(t *testing.T) {
 	}
 }
 
+// upstreamAndLocal is a Pin that an upstream stack and a stack in the
+// consumer's own tree both extend. The upstream stack is listed first, so the
+// resolver names only it as the implicit source.
+func upstreamAndLocal(t *testing.T) (pinned, bump.Root, lockfile.ResolvedSource) {
+	t.Helper()
+	inner := newPinned(t,
+		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+	outer := gitfixture.New(t)
+	outerSHA := outer.Commit(ago(60), "outer", map[string]string{
+		"stacks/o.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n",
+	})
+	outer.Tag("v1.0.0", outerSHA)
+	outerRow := lockfile.ResolvedSource{URL: outer.URL(), Ref: "v1.0.0", SHA: outerSHA}
+	root := entryRoot(t,
+		[]string{outer.URL() + "/stacks/o.yaml@v1.0.0", "./stacks/mine.yaml"},
+		map[string]string{"stacks/mine.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n"})
+	return inner, root, outerRow
+}
+
+func TestAPinALocalStackReferencesIsNotUpstreamOnly(t *testing.T) {
+	inner, root, outerRow := upstreamAndLocal(t)
+
+	c := compare(t, root, inner.move(), outerRow, inner.row())
+	if c.UpstreamOnly {
+		t.Errorf("a pin a local stack extends is upstream-only; origins %q", c.Origins)
+	}
+	found := false
+	for _, o := range c.Origins {
+		found = found || o == "local:stacks/mine.yaml"
+	}
+	if !found {
+		t.Errorf("the local stack is not an origin: %q", c.Origins)
+	}
+}
+
+func TestALocalStackIsAnOriginWhenTheURLHasTwoLockRows(t *testing.T) {
+	inner, root, outerRow := upstreamAndLocal(t)
+	other := lockfile.ResolvedSource{URL: inner.repo.URL(), Ref: "v1.1.0", SHA: inner.candidate}
+
+	c := compare(t, root, inner.move(), outerRow, inner.row(), other)
+	if c.UpstreamOnly {
+		t.Errorf("a pin a local stack extends is upstream-only with two lock rows; origins %q", c.Origins)
+	}
+}
+
 func TestAPinTheRootWritesIsNotUpstreamOnly(t *testing.T) {
 	p := newPinned(t,
 		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},

@@ -762,7 +762,8 @@ func winnerFrom(plan *resolver.Plan, r DefinitionRef, url, ref string) bool {
 //
 // DiagImplicitSource names a url without a ref, so it is used only when the
 // url has a single lock row; it is emitted only for the first reference,
-// which is why the root's own references are read from the root as well.
+// which is why the references of the root and of every local stack are read
+// from their files as well.
 func origins(req Request, base *resolver.Plan, prov *Provider) []string {
 	move := req.Move
 	pinKey := srcKey{URL: move.URL, Ref: move.Ref}
@@ -789,9 +790,27 @@ func origins(req Request, base *resolver.Plan, prov *Provider) []string {
 		}
 		set[d.StackName] = true
 	}
+	names := func(r srcKey) bool {
+		return r.URL == move.URL && (r.Ref == move.Ref || (r.Ref == "" && rows == 1))
+	}
 	for _, r := range rootRefs(req.Root) {
-		if r.URL == move.URL && (r.Ref == move.Ref || (r.Ref == "" && rows == 1)) {
+		if names(r) {
 			set[""] = true
+		}
+	}
+	for _, id := range base.StackOrder {
+		p, ok := strings.CutPrefix(id, "local:")
+		if !ok || req.Root.FS == nil {
+			continue
+		}
+		st, err := stack.ParseInFS(req.Root.FS, p)
+		if err != nil {
+			continue
+		}
+		for _, r := range stackRefs(st) {
+			if names(r) {
+				set[id] = true
+			}
 		}
 	}
 	out := make([]string, 0, len(set))
@@ -805,32 +824,43 @@ func origins(req Request, base *resolver.Plan, prov *Provider) []string {
 // rootRefs lists the repository url and written ref of every URL reference
 // the root file itself makes.
 func rootRefs(r Root) []srcKey {
-	var out []srcKey
-	add := func(url, ref string) {
-		repo := url
-		if i := strings.Index(url, ".git/"); i >= 0 {
-			repo = url[:i+len(".git")]
-		}
-		out = append(out, srcKey{URL: repo, Ref: ref})
-	}
 	switch {
 	case r.Entry != nil:
+		var out []srcKey
 		for _, e := range r.Entry.Stacks {
 			if e.Kind == stack.RefURL {
-				add(e.URL, e.Ref)
+				out = append(out, repoKey(e.URL, e.Ref))
 			}
 		}
+		return out
 	case r.Stack != nil:
-		for _, e := range r.Stack.Extends {
-			if e.Kind == stack.RefURL {
-				add(e.URL, e.Ref)
-			}
+		return stackRefs(r.Stack)
+	}
+	return nil
+}
+
+// repoKey is the repository url, cut at the `.git/` boundary, and written ref
+// of a URL reference.
+func repoKey(url, ref string) srcKey {
+	if i := strings.Index(url, ".git/"); i >= 0 {
+		url = url[:i+len(".git")]
+	}
+	return srcKey{URL: url, Ref: ref}
+}
+
+// stackRefs lists the repository url and written ref of every URL a stack
+// file names in its `extends:` and per-category entries.
+func stackRefs(st *stack.Stack) []srcKey {
+	var out []srcKey
+	for _, e := range st.Extends {
+		if e.Kind == stack.RefURL {
+			out = append(out, repoKey(e.URL, e.Ref))
 		}
-		for _, cat := range definitions.AllCategories {
-			for _, e := range r.Stack.EntriesFor(cat) {
-				if e.Kind == stack.RefURL {
-					add(e.URL, e.Ref)
-				}
+	}
+	for _, cat := range definitions.AllCategories {
+		for _, e := range st.EntriesFor(cat) {
+			if e.Kind == stack.RefURL {
+				out = append(out, repoKey(e.URL, e.Ref))
 			}
 		}
 	}
