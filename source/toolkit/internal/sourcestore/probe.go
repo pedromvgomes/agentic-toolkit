@@ -18,7 +18,7 @@ import (
 //
 // Dates are commit and tagger dates, which the author of the commit or tag
 // sets. They are not push times: a commit made long ago and pushed today, or a
-// fresh tag placed on an old commit, reads as old and passes any age check.
+// lightweight tag placed on an old commit, reads as old and passes any age check.
 type Prober struct {
 	cache *Cache
 }

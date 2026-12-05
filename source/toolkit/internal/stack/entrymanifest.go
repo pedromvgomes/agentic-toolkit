@@ -41,7 +41,7 @@ const DefaultBumpCooldownDays = 7
 
 // BumpConfig is the entry manifest's `bump:` block.
 type BumpConfig struct {
-	CooldownDays *int `yaml:"cooldown_days,omitempty" agtkdoc:"Minimum age in days a tag must have before a bump to it is accepted. Defaults to 7; 0 disables the cooldown; a negative value is refused. The age is the tag's date, so a fresh tag on an old commit passes."`
+	CooldownDays *int `yaml:"cooldown_days,omitempty" agtkdoc:"Minimum age in days a tag must have before a bump to it is accepted. Defaults to 7; 0 disables the cooldown; a negative value is refused. The age is the later of the commit's date and the annotated tag's date, so only a lightweight tag on an old commit passes."`
 }
 
 // BumpCooldownDays returns the configured cooldown in days, or

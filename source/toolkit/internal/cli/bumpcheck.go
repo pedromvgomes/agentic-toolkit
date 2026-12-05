@@ -69,8 +69,8 @@ func newBumpCheckCmd(env *Env) *cobra.Command {
 			"\n" +
 			"A tag's age is the later of its commit date and its annotated-tag date, and a\n" +
 			"branch commit's age is its committer date. Whoever made the commit or the tag\n" +
-			"sets those dates, not the push, so a fresh tag on an old commit passes the\n" +
-			"cooldown.\n" +
+			"sets those dates, not the push, so a lightweight tag on an old commit passes\n" +
+			"the cooldown.\n" +
 			"\n" +
 			"Each Pin is reported with the first status that applies:\n" +
 			"  error          the Pin could not be checked\n" +
