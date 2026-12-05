@@ -1,9 +1,9 @@
 description: |
   Default toolkit stack — the feature flow (plan a request on opus into an Initiative whose
   Features are written in full with mockups, detail every item of a Feature on opus, implement
-  each verified item on sonnet, review in a capped loop, open the PR and loop its review too), the workflow-agnostic skills around it (including one that
-  clears and merges the dependabot pull requests auto-merge leaves open), the plan-approval
-  instruction, the session agents and the upstream skill-creator skill. The memory store and everything that reads it come from the memory stack
+  each verified item on sonnet, review in a capped loop, open the PR and loop its review too), the workflow-agnostic skills around it, the plan-approval
+  instruction and the session agents. The skills only some repos want (merge-dependabot and the
+  upstream skill-creator) come from the maintenance stack, which this one does not extend. The memory store and everything that reads it come from the memory stack
   this extends, and the setting that keeps Claude Code's authoring footers out of commits and
   pull requests comes from the no-attribution stack it extends.
 
@@ -37,10 +37,6 @@ skills:
   - review-implementation
   - review-pull-request
   - open-pr
-  # Clears and merges the dependabot pull requests gt's auto-merge job leaves
-  # open. Usable on its own.
-  - merge-dependabot
-  - github.com/anthropics/skills.git/skills/skill-creator@main
 agents:
   - wrap-session-reviewer
   - plan-reviewer

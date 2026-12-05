@@ -6,6 +6,7 @@
 # the toolkit's own setup depend on a repo it does not own.
 stacks:
   - ./stacks/default.yaml
+  - ./stacks/maintenance.yaml
   - ./stacks/plannotator.yaml
   - ./stacks/rtk.yaml
 

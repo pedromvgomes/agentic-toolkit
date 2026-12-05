@@ -191,6 +191,24 @@ stdin is not a terminal, which stops every ordinary non-interactive run; the har
 prompt is the backstop for a command wrapped to look interactive. A closed issue carrying the
 retired label loses it, and a Factory that still applies the retired label by name fails afterwards.
 
+## 3e. Keep ignored output fresh with a user-level hook
+
+A repo on the default policy (rendered output gitignored, manifest and lockfile committed) has no
+rendered output after a fresh clone until something runs `agtk render`. A `SessionStart` hook in
+the **user-level** `~/.claude/settings.json` can run it on every session start, which keeps every
+such repo current without per-repo setup. It has to be user-level: a per-repo hook lives in the
+gitignored `.claude/` it would have to create.
+
+Run `agtk render`, not `agtk sync`. `render` works from the committed lockfile and never touches
+the network. `sync` relocks when the lockfile looks stale, so a hook wired to it resolves mutable
+refs like `@main` live and writes whatever hooks and MCP servers they now point to into
+`.claude/settings.json` and `.mcp.json`, with nobody having looked at what changed.
+
+`render` still writes what the repo's own committed manifest, lockfile and `agentic/hooks/` and
+`agentic/mcp/` name, verbatim, so a user-level hook fires in every repo it opens and does not make
+an unreviewed repo safe. Trusting a repo's committed automation is the platform's workspace-trust
+decision, not something this hook choice settles.
+
 ## 4. Gotchas
 
 **Your own scanned content wins every collision.** The entry manifest's `stacks:` are walked

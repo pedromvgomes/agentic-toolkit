@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,15 +12,15 @@ import (
 // one.
 func readMergeDependabot(t *testing.T) string {
 	t.Helper()
-	apply := renderDefaultStack(t)
+	apply := renderStack(t, "maintenance")
 	return strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/merge-dependabot/SKILL.md")), " ")
 }
 
 // The skill is prose that nothing else reads, and its reference file is the
-// one thing its SKILL.md defers to. A definition the default stack lists but
+// one thing its SKILL.md defers to. A definition the maintenance stack lists but
 // that never reaches a consumer fails here rather than in somebody's repo.
-func TestTheDefaultStackRendersTheMergeDependabotSkill(t *testing.T) {
-	apply := renderDefaultStack(t)
+func TestTheMaintenanceStackRendersTheMergeDependabotSkill(t *testing.T) {
+	apply := renderStack(t, "maintenance")
 
 	if !strings.Contains(readRendered(t, apply, ".claude/skills/merge-dependabot/SKILL.md"), "name: merge-dependabot") {
 		t.Error("merge-dependabot's SKILL.md arrived without its name")
@@ -84,5 +86,16 @@ func TestMergeDependabotClearsOnlyWithNoHumanCaseOrAfterApproval(t *testing.T) {
 	}
 	if !strings.Contains(skill, "the pull request has been approved, by REFERENCE.md's rule, on its current head") {
 		t.Error("merge-dependabot does not name the approval condition for clearing")
+	}
+}
+
+// The default stack leaves the skills only some repositories want to the
+// maintenance stack, so a consumer who adopts the default does not carry their
+// descriptions in every session.
+func TestTheDefaultStackDoesNotRenderTheMaintenanceSkills(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	if _, err := os.Stat(filepath.Join(apply, ".claude/skills/merge-dependabot")); err == nil {
+		t.Error("the default stack renders merge-dependabot, which belongs to the maintenance stack")
 	}
 }

@@ -70,6 +70,7 @@ no pin, which is why `render` alone is enough for them.
 ## Before you write anything
 
 - Read [REFERENCE.md](REFERENCE.md) for the per-category directory shape and the collision rules.
+  It also covers re-rendering ignored output on every session start with a user-level hook (§3e).
 - Check `definitions/SCHEMA.md` in the source repo you are pulling from for the frontmatter each
   category requires — `description` is required everywhere, and hook/mcp/setting have required
   fields of their own.

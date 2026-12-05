@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "notes": {
+    "entry-manifest-scan-conventions": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.735759Z",
+      "last": "2026-12-04T12:28:21.735759Z"
+    },
+    "only-lock-resolves-refs": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.779384Z",
+      "last": "2026-12-04T12:28:21.779384Z"
+    },
+    "render-prunes-manifest-files-it-no-longer-owns": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.750066Z",
+      "last": "2026-12-04T12:28:21.750066Z"
+    },
+    "render-refuses-files-it-does-not-track": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.763907Z",
+      "last": "2026-12-04T12:28:21.763907Z"
+    },
+    "stack-identifiers-are-not-lockfile-keys": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.792778Z",
+      "last": "2026-12-04T12:28:21.792778Z"
+    }
+  }
+}
