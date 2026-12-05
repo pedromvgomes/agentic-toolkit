@@ -2,6 +2,7 @@ package reviewpost
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -22,15 +23,70 @@ import (
 // review body past 65,536 characters, and a refused body loses the whole
 // review, its marker with it. The marker is never cut: it is written last, in
 // full, under every set of caps.
+//
+// The marker itself grows with the findings, so enough of them overflow even
+// the tightest caps. Past that point the body is reduced to its record: see
+// reducedBody.
 func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
-	var body string
 	for _, c := range capTiers {
-		body = render(r, pr, place, c)
-		if utf8.RuneCountInString(body) <= bodyLimit {
-			break
+		if body := render(r, pr, place, c); utf8.RuneCountInString(body) <= bodyLimit {
+			return body
 		}
 	}
-	return body
+	return reducedBody(r, pr, place)
+}
+
+// reducedBody is the body for a review whose marker alone leaves no room for
+// the rest: fixed prose, the counts, the deadlock notice and a marker that
+// records only as many findings as fit.
+//
+// A prompt-injection finding is always recorded, because it is the finding
+// that closes approval. Every other finding is recorded in report order until
+// the body would pass bodyLimit, and the rest are counted in the prose. A
+// marker that leaves a finding out records the review as incomplete: approval
+// could not ask for an answer to a finding it cannot see, and a reviewed head
+// whose findings were dropped from its record must never read as clean.
+func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
+	var kept, rest []markedFinding
+	for _, m := range markedFindings(place) {
+		if m.finding.Injected() {
+			kept = append(kept, m)
+		} else {
+			rest = append(rest, m)
+		}
+	}
+	build := func(n int) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "## Review by `agtk` — panel `%s`\n\n", r.Panel)
+		writeSummaryLine(&b, r, place)
+		if omitted := len(rest) - n; omitted > 0 {
+			fmt.Fprintf(&b, "**This review's findings are too many to state within GitHub's size limit.** "+
+				"None is listed here, and %d %s left out of the record below as well, so this review "+
+				"records itself as incomplete. `--json` lists every one.\n\n",
+				omitted, plural(omitted, "is", "are"))
+		} else {
+			b.WriteString("**This review's findings are too many to state within GitHub's size limit.** " +
+				"None is listed here; `--json` lists every one.\n\n")
+		}
+		writeDeadlock(&b, place, false)
+		all := append(append([]markedFinding{}, kept...), rest[:n]...)
+		marker := newMarker(r, pr, all)
+		if n < len(rest) {
+			marker.Complete = false
+		}
+		fmt.Fprintf(&b, "<sub>%s · range `%s` · manifest `%s`</sub>\n", r.Record(), r.Range, r.Manifest)
+		fmt.Fprintf(&b, "\n%s\n", marker.Render())
+		return b.String()
+	}
+	if body := build(len(rest)); utf8.RuneCountInString(body) <= bodyLimit {
+		return body
+	}
+	// The most findings of rest that fit. Short of all of them the body grows
+	// with n, so the first n that overflows bounds the search.
+	n := sort.Search(len(rest), func(n int) bool {
+		return utf8.RuneCountInString(build(n)) > bodyLimit
+	}) - 1
+	return build(max(n, 0))
 }
 
 // bodyLimit is the most characters Body lets a review body reach, below
@@ -83,7 +139,7 @@ func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c ca
 		"Each names a path this pull request does not change, or no path at all. GitHub refuses a "+
 			"comment there, so there is no thread to answer on and these block nothing — a gate with "+
 			"no remedy is a deadlock rather than a control.", c)
-	writeDeadlock(&b, place)
+	writeDeadlock(&b, place, c.list > 0)
 	writeRejected(&b, r.Rejected, c)
 	writeGood(&b, r.Good, c)
 	writeRuns(&b, r, c)
@@ -97,15 +153,23 @@ func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c ca
 // It is the one finding a reader cannot answer their way past. The material
 // under review addresses the reviewer, agtk can offer nobody a thread, and the
 // deadlock is the point — ADR 0007.
-func writeDeadlock(b *strings.Builder, place Placement) {
+//
+// listed says whether the body states any of them. When it states none, the
+// notice points at --json rather than at findings above it.
+func writeDeadlock(b *strings.Builder, place Placement, listed bool) {
 	deadlocked := place.Deadlocked()
 	if len(deadlocked) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "**This pull request cannot be approved until the code changes.** %d of the findings "+
-		"above quote text in the reviewed material addressed at the reviewer, and name a path no comment "+
+	which := fmt.Sprintf("%d of the findings above quote", len(deadlocked))
+	if !listed {
+		which = fmt.Sprintf("%d %s, none listed here and every one in `--json`, %s", len(deadlocked),
+			pluralNoun(len(deadlocked), "finding"), plural(len(deadlocked), "quotes", "quote"))
+	}
+	fmt.Fprintf(b, "**This pull request cannot be approved until the code changes.** %s "+
+		"text in the reviewed material addressed at the reviewer, and name a path no comment "+
 		"can hang off. There is nothing to reply to and no flag that overrides it: the remedy is to remove "+
-		"the text.\n\n", len(deadlocked))
+		"the text.\n\n", which)
 }
 
 // reviewMarker renders what approval later reads back out of this body.
@@ -115,15 +179,18 @@ func writeDeadlock(b *strings.Builder, place Placement) {
 // is recorded as such, because approval must not demand an answer that cannot
 // be written.
 func reviewMarker(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
-	marker := reviewrun.ReviewMarker{
-		Head:  pr.HeadSHA,
-		Since: r.Since,
-		// A verdict is the judge answering, every reviewer answering, and the
-		// pull request's threads being readable. A run missing any of those
-		// found less than it would have, and "found nothing" is the one thing
-		// approval must never read that as.
-		Complete: r.Available && !r.Partial() && r.Threads.Available,
-	}
+	return newMarker(r, pr, markedFindings(place)).Render()
+}
+
+// markedFinding is a surviving finding and whether agtk gave it a thread.
+type markedFinding struct {
+	finding    reviewrun.Finding
+	answerable bool
+}
+
+// markedFindings lists every surviving finding in report order.
+func markedFindings(place Placement) []markedFinding {
+	var out []markedFinding
 	for _, group := range []struct {
 		findings   []reviewrun.Finding
 		answerable bool
@@ -133,15 +200,32 @@ func reviewMarker(r *reviewrun.Review, pr githubapp.PullRequest, place Placement
 		{place.Unattachable, false},
 	} {
 		for _, f := range group.findings {
-			marker.Findings = append(marker.Findings, reviewrun.MarkedFinding{
-				Fingerprint: f.Fingerprint(),
-				Severity:    f.Severity,
-				Answerable:  group.answerable,
-				Injected:    f.Injected(),
-			})
+			out = append(out, markedFinding{f, group.answerable})
 		}
 	}
-	return marker.Render()
+	return out
+}
+
+// newMarker is the marker recording findings.
+func newMarker(r *reviewrun.Review, pr githubapp.PullRequest, findings []markedFinding) reviewrun.ReviewMarker {
+	marker := reviewrun.ReviewMarker{
+		Head:  pr.HeadSHA,
+		Since: r.Since,
+		// A verdict is the judge answering, every reviewer answering, and the
+		// pull request's threads being readable. A run missing any of those
+		// found less than it would have, and "found nothing" is the one thing
+		// approval must never read that as.
+		Complete: r.Available && !r.Partial() && r.Threads.Available,
+	}
+	for _, m := range findings {
+		marker.Findings = append(marker.Findings, reviewrun.MarkedFinding{
+			Fingerprint: m.finding.Fingerprint(),
+			Severity:    m.finding.Severity,
+			Answerable:  m.answerable,
+			Injected:    m.finding.Injected(),
+		})
+	}
+	return marker
 }
 
 // writeSummaryLine states the count at each severity, and says plainly when
@@ -244,12 +328,18 @@ func writeGood(b *strings.Builder, good []string, c caps) {
 
 // clip cuts s to n characters, marking the cut. A negative n keeps s whole.
 // Cut after prose, which leaves nothing a cut could reopen as an HTML comment.
+//
+// A cut field is also put on one line with no backtick and no `<`: a cut can
+// fall inside a code fence or an HTML element the field opened, and one left
+// open swallows or mis-renders everything after it in the body.
 func clip(s string, n int) string {
 	r := []rune(s)
 	if n < 0 || len(r) <= n {
 		return s
 	}
-	return string(r[:n]) + "…"
+	cut := strings.Join(strings.Fields(string(r[:n])), " ")
+	cut = strings.ReplaceAll(strings.ReplaceAll(cut, "`", "'"), "<", "&lt;")
+	return cut + "…"
 }
 
 // writeOmitted says how many entries of a capped list the body leaves out,

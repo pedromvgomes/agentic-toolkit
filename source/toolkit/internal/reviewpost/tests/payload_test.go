@@ -650,6 +650,118 @@ func TestABodyStaysWithinGitHubsLimitHoweverManyFindingsHaveNowhereToAnswer(t *t
 	}
 }
 
+// The marker grows with the findings, so enough of them overflow even the
+// tightest caps. The body is then reduced to its record: every
+// prompt-injection finding is still recorded, the rest only as far as they
+// fit, and a record that leaves any out reads as incomplete so the head never
+// reads as clean.
+func TestABodyStaysWithinGitHubsLimitWhenTheMarkerAloneWouldNot(t *testing.T) {
+	var findings []reviewrun.Finding
+	for i := 0; i < 4000; i++ {
+		f := finding("a.go", at(10), at(10), "correctness")
+		f.Severity = reviewrun.SeverityAmber
+		f.Evidence = "x := " + strconv.Itoa(i)
+		if i%200 == 0 {
+			f.Path, f.Category = "untouched.go", reviewrun.CategoryPromptInjection
+		}
+		findings = append(findings, f)
+	}
+	payload, place := reviewpost.Build(reviewWith(findings...), pr, added)
+	body := payload.Body
+
+	if n := utf8.RuneCountInString(body); n > 65536 {
+		t.Fatalf("the body is %d characters, over GitHub's 65,536", n)
+	}
+	if strings.Count(body, reviewrun.ReviewMarkerPrefix) != 1 {
+		t.Fatalf("the body carries %d review markers, want one", strings.Count(body, reviewrun.ReviewMarkerPrefix))
+	}
+	marker, ok := reviewrun.ParseReviewMarker(body)
+	if !ok {
+		t.Fatalf("the review marker does not parse")
+	}
+	if !strings.HasPrefix(body[strings.LastIndex(body, "\n\n")+2:], reviewrun.ReviewMarkerPrefix) ||
+		!strings.HasSuffix(strings.TrimRight(body, "\n"), "-->") {
+		t.Errorf("the review marker is not last")
+	}
+	if marker.Head != pr.HeadSHA || marker.Complete {
+		t.Errorf("the marker records head %q, complete %v; want %q and incomplete", marker.Head, marker.Complete, pr.HeadSHA)
+	}
+	deadlocked := 0
+	for _, m := range marker.Findings {
+		if m.Injected && !m.Answerable {
+			deadlocked++
+		}
+	}
+	if want := len(place.Deadlocked()); want != 20 || deadlocked != want {
+		t.Errorf("the marker records %d deadlocked findings, want all %d", deadlocked, want)
+	}
+	omitted := len(findings) - len(marker.Findings)
+	if omitted <= 0 {
+		t.Fatalf("the marker records all %d findings, so the reduced body was not exercised", len(marker.Findings))
+	}
+	for _, want := range []string{
+		strconv.Itoa(omitted) + " are left out of the record below",
+		"cannot be approved until the code changes",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the body does not say %q", want)
+		}
+	}
+}
+
+// A field cut to fit can end inside a code fence or an HTML element it
+// opened. The cut field keeps neither open, so what follows it — the deadlock
+// notice above all — still renders as the body's own prose.
+func TestACutFieldLeavesNoFenceOrElementOpen(t *testing.T) {
+	suggestion := "<details><summary>patch</summary>\n\n```go\n" + strings.Repeat("x := y\n", 300) + "```\n</details>"
+	var findings []reviewrun.Finding
+	for i := 0; i < 3; i++ {
+		f := finding("untouched.go", at(i+1), at(i+1), "correctness")
+		f.Evidence = "x := " + strconv.Itoa(i)
+		f.Suggestion = suggestion
+		if i == 0 {
+			f.Category = reviewrun.CategoryPromptInjection
+		}
+		findings = append(findings, f)
+	}
+	body := reviewpost.Body(reviewWith(findings...), pr, reviewpost.Placement{Unattachable: findings})
+
+	if !strings.Contains(body, "patch") {
+		t.Fatalf("no suggestion was stated, so no cut was exercised:\n%s", body)
+	}
+	if n := strings.Count(body, "```"); n%2 != 0 {
+		t.Errorf("the body carries %d fences, leaving one open:\n%s", n, body)
+	}
+	if open, closed := strings.Count(body, "<details"), strings.Count(body, "</details>"); open != closed {
+		t.Errorf("the body opens %d details elements and closes %d:\n%s", open, closed, body)
+	}
+	if !strings.Contains(body, "cannot be approved until the code changes") {
+		t.Errorf("the deadlock notice is missing:\n%s", body)
+	}
+}
+
+// Under the tightest caps the body lists no finding, so its deadlock notice
+// cannot point at findings above it.
+func TestADeadlockNoticeWithNothingListedDoesNotPointAbove(t *testing.T) {
+	var findings []reviewrun.Finding
+	for i := 0; i < 3; i++ {
+		f := finding("untouched.go", at(i+1), at(i+1), reviewrun.CategoryPromptInjection)
+		f.Evidence = strings.Repeat(strconv.Itoa(i), 25000)
+		findings = append(findings, f)
+	}
+	body := reviewpost.Body(reviewWith(findings...), pr, reviewpost.Placement{Unattachable: findings})
+
+	if strings.Contains(body, findings[0].Evidence) {
+		t.Fatalf("a finding was listed, so the tightest caps were not reached")
+	}
+	if strings.Contains(body, "findings above") {
+		t.Errorf("the deadlock notice points at findings the body does not list:\n%s", body)
+	}
+	if !strings.Contains(body, "3 findings, none listed here and every one in `--json`, quote text") {
+		t.Errorf("the deadlock notice does not say the findings are elsewhere:\n%s", body)
+	}
+}
+
 // The relay's `code-review post` input is the payload and file comments as
 // they serialise, so a field added to either is a change to what a relay's
 // workflow must accept.

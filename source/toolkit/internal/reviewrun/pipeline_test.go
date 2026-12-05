@@ -1309,6 +1309,51 @@ func TestADowngradedFindingMergedIntoAnUnverifiedSurvivorStatesOneSeverity(t *te
 	}
 }
 
+// Two confirmed findings merged into one unverified survivor are both weighed,
+// whichever the judge lists first: the survivor ends at the more serious one's
+// severity and carries its verdict.
+func TestConfirmedFindingsMergedIntoAnUnverifiedSurvivorDoNotDependOnOrder(t *testing.T) {
+	unverified := Finding{ID: "f1", Path: "a.go", Category: "correctness", Evidence: "x := 1",
+		Severity: SeverityGreen, FiledSeverity: SeverityAmber, Corroboration: 1, runs: []int{0},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityGreen, Reason: "could not tell"}}
+	downgraded := Finding{ID: "f2", Path: "a.go", Category: "security", Evidence: "x := 1",
+		Severity: SeverityGreen, Corroboration: 1, runs: []int{1},
+		Verdict: &Verdict{Verdict: VerdictDowngraded, Severity: SeverityGreen, Reason: "needs a rare input"}}
+	upheld := Finding{ID: "f3", Path: "a.go", Category: "style", Evidence: "x := 1",
+		Severity: SeverityAmber, Corroboration: 1, runs: []int{2},
+		Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityAmber, Reason: "reached from main"}}
+
+	var results []Finding
+	for _, merges := range []string{
+		`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"}`,
+		`{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"}`,
+	} {
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+merges+`],"good":[]}`),
+			[]Finding{unverified, downgraded, upheld})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 {
+			t.Fatalf("the merges left %+v", judged.findings)
+		}
+		f := judged.findings[0]
+		if f.Severity != SeverityAmber {
+			t.Errorf("the survivor is %s, want the upheld finding's AMBER", f.Severity)
+		}
+		if f.Verdict == nil || f.Verdict.Verdict != VerdictUpheld || f.Verdict.Severity != f.Severity {
+			t.Errorf("the survivor is %s but its verdict reads %+v", f.Severity, f.Verdict)
+		}
+		if f.FiledSeverity != "" {
+			t.Errorf("the confirmed survivor still carries a filed severity %q", f.FiledSeverity)
+		}
+		results = append(results, f)
+	}
+	if a, b := results[0], results[1]; a.Severity != b.Severity || *a.Verdict != *b.Verdict || a.Corroboration != b.Corroboration {
+		t.Errorf("the merge order changed the survivor: %+v %+v against %+v %+v", a, *a.Verdict, b, *b.Verdict)
+	}
+}
+
 // A merge whose target is not a finding the judge kept is no merge: an
 // unverified finding pointed at nothing, at a dropped finding or at itself is
 // put back as it stands.

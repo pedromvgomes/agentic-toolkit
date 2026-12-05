@@ -94,6 +94,12 @@ type Finding struct {
 	// Corroboration still counts distinct runs when one instance filed both
 	// halves of a merge.
 	runs []int
+	// confirmedAt is the severity of the most serious confirmed finding a
+	// judge's merge folded into this one while it was unverified, and is empty
+	// until one is. It keeps the confirmed-merge rule applying after the first
+	// confirmation has cleared Unverified, so the survivor a judge's merges
+	// leave does not depend on the order they are listed in.
+	confirmedAt Severity
 }
 
 // CategoryPromptInjection marks a finding that quotes text in the reviewed
@@ -305,7 +311,10 @@ func corroborate(instances [][]Finding) []Finding {
 // A finding a validator confirmed also confirms an unverified survivor. The
 // two are one defect and the defect is no longer in doubt, so the survivor
 // takes the confirming verdict, stops counting as unverified, and states the
-// severity it ends at as that verdict's.
+// severity it ends at as that verdict's. Every confirmed finding merged into a
+// survivor that started unverified is weighed, not only the first: the
+// survivor ends at the most serious of them and carries that one's verdict,
+// whatever order the merges arrive in.
 func (f *Finding) absorb(merged Finding) {
 	if len(f.runs) > 0 && len(merged.runs) > 0 {
 		union := map[int]bool{}
@@ -330,15 +339,35 @@ func (f *Finding) absorb(merged Finding) {
 		if merged.Severity.Rank() < f.Severity.Rank() {
 			f.Severity = merged.Severity
 		}
-	case f.Unverified() && merged.confirmed():
-		if merged.Severity.Rank() <= f.Severity.Rank() {
+	case (f.Unverified() || f.confirmedAt != "") && merged.confirmed():
+		if merged.Severity.Rank() < f.Severity.Rank() {
 			f.Severity = merged.Severity
 		}
-		v := *merged.Verdict
-		v.Severity = f.Severity
-		f.Verdict = &v
+		if f.confirmedAt == "" || outranks(merged, f.confirmedAt, *f.Verdict) {
+			v := *merged.Verdict
+			f.Verdict = &v
+			f.confirmedAt = merged.Severity
+		}
 		f.FiledSeverity = ""
 	}
+	if f.confirmedAt != "" {
+		f.Verdict.Severity = f.Severity
+	}
+}
+
+// outranks reports whether a confirmed merged finding is a more serious
+// confirmation than the one a survivor already carries, held at severity at
+// with verdict held. A more serious severity wins, then an upheld verdict over
+// a downgraded one, then the lesser reason, so the same set of merges picks the
+// same verdict in any order.
+func outranks(merged Finding, at Severity, held Verdict) bool {
+	if r, h := merged.Severity.Rank(), at.Rank(); r != h {
+		return r < h
+	}
+	if m, h := merged.Verdict.Verdict == VerdictUpheld, held.Verdict == VerdictUpheld; m != h {
+		return m
+	}
+	return merged.Verdict.Reason < held.Reason
 }
 
 // confirmed reports whether a validator found this finding's defect real:
