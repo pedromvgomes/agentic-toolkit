@@ -3,6 +3,7 @@ package reviewpost
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -15,7 +16,45 @@ import (
 // inside it and an older review is history rather than stale current state,
 // so the body restates the whole picture each time rather than referring to
 // what an earlier one said.
+//
+// Every list a model's volume can grow is capped, and the body is rendered
+// again under tighter caps until it fits within bodyLimit. GitHub refuses a
+// review body past 65,536 characters, and a refused body loses the whole
+// review, its marker with it. The marker is never cut: it is written last, in
+// full, under every set of caps.
 func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
+	var body string
+	for _, c := range capTiers {
+		body = render(r, pr, place, c)
+		if utf8.RuneCountInString(body) <= bodyLimit {
+			break
+		}
+	}
+	return body
+}
+
+// bodyLimit is the most characters Body lets a review body reach, below
+// GitHub's 65,536 so the count never has to be exact.
+const bodyLimit = 60000
+
+// caps bounds what a model's volume can add to a body: list is how many
+// entries of a list are stated before the rest are counted, and field and
+// label how many characters of one model-written field are kept.
+type caps struct {
+	list, field, label int
+}
+
+// capTiers are the caps Body renders under, loosest first. The last states no
+// entry of any capped list and only counts them, which leaves the fixed prose,
+// the counts and the marker.
+var capTiers = []caps{
+	{list: 10, field: 600, label: 120},
+	{list: 3, field: 200, label: 80},
+	{list: 0, field: 120, label: 60},
+}
+
+// render writes the body under one set of caps.
+func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c caps) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "## Review by `agtk` — panel `%s`\n\n", r.Panel)
@@ -33,7 +72,7 @@ func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string
 
 	if !r.Available {
 		fmt.Fprintf(&b, "**This review did not reach a verdict:** %s\n\n", r.Reason)
-		writeRuns(&b, r)
+		writeRuns(&b, r, c)
 		writeRecord(&b, r, pr, place)
 		return b.String()
 	}
@@ -43,19 +82,11 @@ func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string
 	writeFindingList(&b, "Findings with nowhere to answer", place.Unattachable,
 		"Each names a path this pull request does not change, or no path at all. GitHub refuses a "+
 			"comment there, so there is no thread to answer on and these block nothing — a gate with "+
-			"no remedy is a deadlock rather than a control.")
+			"no remedy is a deadlock rather than a control.", c)
 	writeDeadlock(&b, place)
-	writeRejected(&b, r.Rejected)
-
-	if len(r.Good) > 0 {
-		b.WriteString("### What's good\n\n")
-		for _, g := range r.Good {
-			fmt.Fprintf(&b, "- %s\n", g)
-		}
-		b.WriteString("\n")
-	}
-
-	writeRuns(&b, r)
+	writeRejected(&b, r.Rejected, c)
+	writeGood(&b, r.Good, c)
+	writeRuns(&b, r, c)
 	writeRecord(&b, r, pr, place)
 	return b.String()
 }
@@ -171,48 +202,51 @@ func writeUnchecked(b *strings.Builder, r *reviewrun.Review) {
 // and a reader can check that citation against the failure scenario it
 // answers. Every field is a model's own words and passes through prose.
 //
-// The list stops at listCap and each field at fieldCap. GitHub refuses a review
-// body past 65,536 characters, and a run that rejected hundreds of findings
+// The list and each field stop at c. A run that rejected hundreds of findings
 // would otherwise lose the whole review, marker included, to its own
 // rejections. --json carries every one in full.
-func writeRejected(b *strings.Builder, rejected []reviewrun.Finding) {
+func writeRejected(b *strings.Builder, rejected []reviewrun.Finding, c caps) {
 	if len(rejected) == 0 {
 		return
 	}
 	fmt.Fprintf(b, "### Rejected by a validator (%d)\n\n"+
 		"Each was rejected by citing the code that makes its failure scenario impossible. None is posted "+
 		"or blocks anything.\n\n", len(rejected))
-	for _, f := range rejected[:min(len(rejected), listCap)] {
-		fmt.Fprintf(b, "**%s — %s** · `%s`\n\n%s\n", f.Severity, clip(label(f.Category), labelCap),
-			clip(location(f), labelCap), clip(prose(f.Issue), fieldCap))
-		if s := clip(prose(f.FailureScenario), fieldCap); s != "" {
+	for _, f := range rejected[:min(len(rejected), c.list)] {
+		fmt.Fprintf(b, "**%s — %s** · `%s`\n\n%s\n", f.Severity, clip(label(f.Category), c.label),
+			clip(location(f), c.label), clip(prose(f.Issue), c.field))
+		if s := clip(prose(f.FailureScenario), c.field); s != "" {
 			fmt.Fprintf(b, "\n**Fails when:** %s\n", s)
 		}
 		if f.Verdict != nil {
-			if d := clip(prose(f.Verdict.Reason), fieldCap); d != "" {
+			if d := clip(prose(f.Verdict.Reason), c.field); d != "" {
 				fmt.Fprintf(b, "\n**Disproof:** %s\n", d)
 			}
 		}
 		fmt.Fprintf(b, "\n%s\n\n", attribution(f))
 	}
-	writeOmitted(b, len(rejected)-listCap, "rejected finding")
+	writeOmitted(b, len(rejected)-c.list, "rejected finding")
 }
 
-// listCap is how many entries of a list the body states before it counts the
-// rest, and fieldCap and labelCap how many characters of one model-written
-// field it keeps. Together they bound what a model's volume can add to a body
-// GitHub refuses past 65,536 characters.
-const (
-	listCap  = 10
-	fieldCap = 600
-	labelCap = 120
-)
+// writeGood lists what the judge found good, each entry on one line, through
+// prose and capped like every other list a model writes.
+func writeGood(b *strings.Builder, good []string, c caps) {
+	if len(good) == 0 {
+		return
+	}
+	b.WriteString("### What's good\n\n")
+	for _, g := range good[:min(len(good), c.list)] {
+		fmt.Fprintf(b, "- %s\n", clip(prose(strings.Join(strings.Fields(g), " ")), c.field))
+	}
+	b.WriteString("\n")
+	writeOmitted(b, len(good)-c.list, "entry")
+}
 
-// clip cuts s to n characters, marking the cut. Cut after prose, which leaves
-// nothing a cut could reopen as an HTML comment.
+// clip cuts s to n characters, marking the cut. A negative n keeps s whole.
+// Cut after prose, which leaves nothing a cut could reopen as an HTML comment.
 func clip(s string, n int) string {
 	r := []rune(s)
-	if len(r) <= n {
+	if n < 0 || len(r) <= n {
 		return s
 	}
 	return string(r[:n]) + "…"
@@ -224,23 +258,64 @@ func writeOmitted(b *strings.Builder, omitted int, what string) {
 	if omitted <= 0 {
 		return
 	}
-	fmt.Fprintf(b, "_…and %d more %s%s, omitted here to keep the review within GitHub's size limit. "+
-		"`--json` lists every one._\n\n", omitted, what, plural(omitted, "", "s"))
+	fmt.Fprintf(b, "_…and %d more %s, omitted here to keep the review within GitHub's size limit. "+
+		"`--json` lists every one._\n\n", omitted, pluralNoun(omitted, what))
+}
+
+// pluralNoun is what, made to agree with n.
+func pluralNoun(n int, what string) string {
+	switch {
+	case n == 1:
+		return what
+	case strings.HasSuffix(what, "y"):
+		return strings.TrimSuffix(what, "y") + "ies"
+	}
+	return what + "s"
 }
 
 // writeFindingList renders the findings that could not be inline comments.
-func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.Finding, why string) {
+//
+// Each finding's words are clipped to c, but its evidence is quoted whole:
+// ADR 0008 keeps a quote byte for byte, so the list states fewer findings
+// rather than cutting one. A prompt-injection finding is stated before any
+// other, and one the cap leaves out is counted by name: it is the finding
+// that closes approval, and a reader has to be able to see that it exists.
+func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.Finding, why string, c caps) {
 	if len(findings) == 0 {
 		return
 	}
 	fmt.Fprintf(b, "### %s\n\n%s\n\n", heading, why)
+	ordered := make([]reviewrun.Finding, 0, len(findings))
 	for _, f := range findings {
-		fmt.Fprintf(b, "%s · `%s`\n\n%s\n", findingHeading(f), location(f), prose(f.Issue))
-		writeDetail(b, f)
+		if f.Injected() {
+			ordered = append(ordered, f)
+		}
+	}
+	for _, f := range findings {
+		if !f.Injected() {
+			ordered = append(ordered, f)
+		}
+	}
+	shown := ordered[:min(len(ordered), c.list)]
+	for _, f := range shown {
+		fmt.Fprintf(b, "%s · `%s`\n\n%s\n", findingHeading(f), clip(location(f), c.label),
+			clip(prose(f.Issue), c.field))
+		writeDetail(b, f, c.field)
 		if e := strings.TrimSpace(f.Evidence); e != "" {
 			fmt.Fprintf(b, "\n%s\n%s\n%s\n", fence(e), e, fence(e))
 		}
 		fmt.Fprintf(b, "\n%s\n\n", attribution(f))
+	}
+	writeOmitted(b, len(ordered)-len(shown), "finding")
+	injected := 0
+	for _, f := range ordered[len(shown):] {
+		if f.Injected() {
+			injected++
+		}
+	}
+	if injected > 0 {
+		fmt.Fprintf(b, "_%d of the omitted findings %s text in the reviewed material addressed at the "+
+			"reviewer._\n\n", injected, plural(injected, "quotes", "quote"))
 	}
 }
 
@@ -290,14 +365,16 @@ func location(f reviewrun.Finding) string {
 // clean review, and a clean review is what unblocks approval. A reader has to
 // be able to tell "nobody found anything" from "a quarter of the panel never
 // ran".
-func writeRuns(b *strings.Builder, r *reviewrun.Review) {
+func writeRuns(b *strings.Builder, r *reviewrun.Review, c caps) {
 	_, missing := r.Superseded()
 	if len(missing) > 0 {
 		fmt.Fprintf(b, "### Could not answer (%d)\n\n", len(missing))
-		for _, run := range missing {
-			fmt.Fprintf(b, "- `%s`: %s\n", run.Label, run.Report.Reason)
+		for _, run := range missing[:min(len(missing), c.list)] {
+			fmt.Fprintf(b, "- `%s`: %s\n", run.Label, clip(prose(strings.Join(strings.Fields(run.Report.Reason), " ")), c.field))
 		}
-		b.WriteString("\nThis review is partial: what these would have found is unknown, not absent.\n\n")
+		b.WriteString("\n")
+		writeOmitted(b, len(missing)-c.list, "run")
+		b.WriteString("This review is partial: what these would have found is unknown, not absent.\n\n")
 	}
 	if silent := r.Silent(); len(silent) > 0 {
 		names := make([]string, 0, len(silent))
@@ -305,7 +382,7 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review) {
 			names = append(names, "`"+run.Label+"`")
 		}
 		fmt.Fprintf(b, "Ran and reported nothing: %s\n\n", strings.Join(names, ", "))
-		writeAttacks(b, silent)
+		writeAttacks(b, silent, c)
 	}
 	if len(r.MissingConventions) > 0 {
 		fmt.Fprintf(b, "Convention documents the manifest names that the base ref does not hold: %s\n\n",
@@ -315,7 +392,7 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review) {
 		fmt.Fprintf(b, "Absent from the reviewed copy (%d): a symlink, a submodule or a file too large to read is not code this review looked at.\n\n",
 			len(r.Skipped))
 	}
-	writeThreads(b, r)
+	writeThreads(b, r, c)
 }
 
 // writeAttacks lists what each reviewer that reported nothing says it tried.
@@ -325,18 +402,18 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review) {
 // never looked post the same nothing. Each attack is a model's own words, kept
 // to one line so it stays inside its bullet, and passes through prose. Each
 // reviewer's list is capped the way writeRejected's is, for the same limit.
-func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport) {
+func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport, c caps) {
 	for _, run := range silent {
 		if len(run.Report.Attacks) == 0 {
 			fmt.Fprintf(b, "`%s` named no attack it tried.\n\n", run.Label)
 			continue
 		}
 		fmt.Fprintf(b, "Attacks `%s` tried:\n\n", run.Label)
-		for _, a := range run.Report.Attacks[:min(len(run.Report.Attacks), listCap)] {
-			fmt.Fprintf(b, "- %s\n", clip(prose(strings.Join(strings.Fields(a), " ")), fieldCap))
+		for _, a := range run.Report.Attacks[:min(len(run.Report.Attacks), c.list)] {
+			fmt.Fprintf(b, "- %s\n", clip(prose(strings.Join(strings.Fields(a), " ")), c.field))
 		}
 		b.WriteString("\n")
-		writeOmitted(b, len(run.Report.Attacks)-listCap, "attack")
+		writeOmitted(b, len(run.Report.Attacks)-c.list, "attack")
 	}
 }
 
@@ -347,7 +424,7 @@ func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport) {
 // nothing and a review whose thread list never arrived post the same comments,
 // and a reader has to be able to tell "there was nothing already said" from
 // "this run could not look".
-func writeThreads(b *strings.Builder, r *reviewrun.Review) {
+func writeThreads(b *strings.Builder, r *reviewrun.Review, c caps) {
 	if !r.Threads.Available {
 		// A review of a working tree reads no threads and has none to report.
 		// Only an attempted read carries a reason.
@@ -368,10 +445,12 @@ func writeThreads(b *strings.Builder, r *reviewrun.Review) {
 			"Not posted again. A finding is withheld only when the code it quotes is byte-identical to "+
 			"one an existing thread quotes, so a fix that changed the code is a new finding rather than "+
 			"a suppressed one.\n\n", n)
-		for _, s := range r.Suppressed {
-			fmt.Fprintf(b, "- `%s` — %s · %s\n", location(s.Finding), label(s.Finding.Category), s.Reason)
+		for _, s := range r.Suppressed[:min(n, c.list)] {
+			fmt.Fprintf(b, "- `%s` — %s · %s\n", clip(location(s.Finding), c.label),
+				clip(label(s.Finding.Category), c.label), s.Reason)
 		}
 		b.WriteString("\n")
+		writeOmitted(b, n-c.list, "withheld finding")
 	}
 	if other := r.Threads.AtOtherVersion(); len(other) > 0 {
 		fmt.Fprintf(b, "%d existing thread(s) carry a fingerprint from another scheme version. "+

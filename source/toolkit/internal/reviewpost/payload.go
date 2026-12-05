@@ -208,7 +208,7 @@ func spanIsAdded(path string, start, end int, added AddedLines) bool {
 func CommentBody(f reviewrun.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n%s\n", findingHeading(f), prose(f.Issue))
-	writeDetail(&b, f)
+	writeDetail(&b, f, -1)
 	fmt.Fprintf(&b, "\n%s\n", attribution(f))
 	// Last, and on its own line: a marker inside a paragraph is still
 	// invisible, but a reader diffing raw bodies should find it in one place.
@@ -233,15 +233,16 @@ func findingHeading(f reviewrun.Finding) string {
 
 // writeDetail renders what follows a finding's claim: the failure scenario,
 // the suggestion and the validator's verdict. Every one of them is a model's
-// own words and passes through prose.
-func writeDetail(b *strings.Builder, f reviewrun.Finding) {
-	if s := prose(f.FailureScenario); s != "" {
+// own words and passes through prose, and each is clipped to n characters, or
+// kept whole when n is negative.
+func writeDetail(b *strings.Builder, f reviewrun.Finding, n int) {
+	if s := clip(prose(f.FailureScenario), n); s != "" {
 		fmt.Fprintf(b, "\n**Fails when:** %s\n", s)
 	}
-	if s := prose(f.Suggestion); s != "" {
+	if s := clip(prose(f.Suggestion), n); s != "" {
 		fmt.Fprintf(b, "\n%s\n", s)
 	}
-	if v := verdict(f); v != "" {
+	if v := clip(verdict(f), n); v != "" {
 		fmt.Fprintf(b, "\n**Validator:** %s\n", v)
 	}
 }

@@ -1240,6 +1240,75 @@ func TestAnUpheldFindingMergedIntoAnUnverifiedSurvivorKeepsItsSeverity(t *testin
 	}
 }
 
+// A merge between two findings whose severities the judge was free to set
+// keeps the severity the judge gave the survivor. The judge read both and
+// decided; folding the merged one in may not override that.
+func TestAMergeOfTwoJudgedFindingsKeepsTheJudgesSeverity(t *testing.T) {
+	for name, verdict := range map[string]*Verdict{
+		"not validated": nil,
+		"upheld":        {Verdict: VerdictUpheld, Severity: SeverityRed, Reason: "reached from main"},
+	} {
+		survivor := Finding{ID: "f1", Path: "a.go", Category: "correctness", Evidence: "x := 1",
+			Severity: SeverityRed, Corroboration: 1, runs: []int{0}, Verdict: verdict}
+		merged := Finding{ID: "f2", Path: "a.go", Category: "security", Evidence: "x := 1",
+			Severity: SeverityRed, Corroboration: 1, runs: []int{1}, Verdict: verdict}
+
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"GREEN","issue":"one defect","merged_into":null},`+
+				`{"id":"f2","severity":"RED","issue":"same defect","merged_into":"f1"}],"good":[]}`),
+			[]Finding{survivor, merged})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 || judged.findings[0].ID != "f1" {
+			t.Fatalf("%s: want f1 as the one survivor, got %+v", name, judged.findings)
+		}
+		if got := judged.findings[0].Severity; got != SeverityGreen {
+			t.Errorf("%s: the survivor is %s, want the judge's GREEN", name, got)
+		}
+	}
+}
+
+// A downgraded finding merged into an unverified survivor confirms it, and the
+// survivor's severity and the verdict it now carries state the same severity.
+func TestADowngradedFindingMergedIntoAnUnverifiedSurvivorStatesOneSeverity(t *testing.T) {
+	for name, tc := range map[string]struct {
+		survivor, downgraded, want Severity
+	}{
+		"the downgrade is more serious": {SeverityGreen, SeverityAmber, SeverityAmber},
+		"the downgrade is milder":       {SeverityAmber, SeverityGreen, SeverityAmber},
+		"the two agree":                 {SeverityAmber, SeverityAmber, SeverityAmber},
+	} {
+		unverified := Finding{ID: "f1", Path: "a.go", Category: "correctness", Evidence: "x := 1",
+			Severity: tc.survivor, FiledSeverity: SeverityRed, Corroboration: 1, runs: []int{0},
+			Verdict: &Verdict{Verdict: VerdictUnverified, Severity: tc.survivor, Reason: "could not tell"}}
+		downgraded := Finding{ID: "f2", Path: "a.go", Category: "security", Evidence: "x := 1",
+			Severity: tc.downgraded, Corroboration: 1, runs: []int{1},
+			Verdict: &Verdict{Verdict: VerdictDowngraded, Severity: tc.downgraded, Reason: "needs a rare input"}}
+
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+
+				`{"id":"f2","severity":"RED","issue":"same defect","merged_into":"f1"}],"good":[]}`),
+			[]Finding{unverified, downgraded})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 {
+			t.Fatalf("%s: the merge left %+v", name, judged.findings)
+		}
+		f := judged.findings[0]
+		if f.Severity != tc.want {
+			t.Errorf("%s: the survivor is %s, want %s", name, f.Severity, tc.want)
+		}
+		if f.Verdict == nil || f.Verdict.Verdict != VerdictDowngraded || f.Verdict.Severity != f.Severity {
+			t.Errorf("%s: the survivor is %s but its verdict reads %+v", name, f.Severity, f.Verdict)
+		}
+		if f.FiledSeverity != "" {
+			t.Errorf("%s: the confirmed survivor still carries a filed severity %q", name, f.FiledSeverity)
+		}
+	}
+}
+
 // A merge whose target is not a finding the judge kept is no merge: an
 // unverified finding pointed at nothing, at a dropped finding or at itself is
 // put back as it stands.

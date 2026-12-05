@@ -294,15 +294,18 @@ func corroborate(instances [][]Finding) []Finding {
 // is known. Counted over distinct runs where both carry them, so one instance
 // that filed both halves corroborates nothing.
 //
-// The survivor keeps the more serious of the two severities. The merge says
-// both describe one defect, so the milder reading of it cannot stand: a merged
-// unverified finding may not be lowered by folding it into a milder survivor,
-// and a finding a validator confirmed may not lose its severity to an
-// unverified survivor whose severity the judge is not allowed to touch.
+// The survivor keeps the severity the judge gave it, except where the judge
+// could not have set it. A merged unverified finding lends its severity as a
+// floor, because the judge may not lower it and folding it into a milder
+// survivor would. A confirmed finding merged into an unverified survivor
+// lends its severity too, because the judge may not touch the survivor's.
+// Anywhere else the judge decided the survivor's severity with both findings
+// in front of it, and raising it here would undo that decision.
 //
 // A finding a validator confirmed also confirms an unverified survivor. The
 // two are one defect and the defect is no longer in doubt, so the survivor
-// takes the confirming verdict and stops counting as unverified.
+// takes the confirming verdict, stops counting as unverified, and states the
+// severity it ends at as that verdict's.
 func (f *Finding) absorb(merged Finding) {
 	if len(f.runs) > 0 && len(merged.runs) > 0 {
 		union := map[int]bool{}
@@ -322,11 +325,17 @@ func (f *Finding) absorb(merged Finding) {
 	} else {
 		f.Corroboration += merged.Corroboration
 	}
-	if merged.Severity.Rank() < f.Severity.Rank() {
-		f.Severity = merged.Severity
-	}
-	if f.Unverified() && merged.confirmed() {
+	switch {
+	case merged.Unverified():
+		if merged.Severity.Rank() < f.Severity.Rank() {
+			f.Severity = merged.Severity
+		}
+	case f.Unverified() && merged.confirmed():
+		if merged.Severity.Rank() <= f.Severity.Rank() {
+			f.Severity = merged.Severity
+		}
 		v := *merged.Verdict
+		v.Severity = f.Severity
 		f.Verdict = &v
 		f.FiledSeverity = ""
 	}

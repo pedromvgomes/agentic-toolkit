@@ -3,8 +3,10 @@ package tests
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
@@ -571,6 +573,79 @@ func TestABodyStaysWithinGitHubsLimitHoweverMuchWasRejected(t *testing.T) {
 	for _, want := range []string{"Rejected by a validator (200)", "and 190 more rejected findings", "and 190 more attacks"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the body does not say %q:\n%s", want, body)
+		}
+	}
+}
+
+// Findings on paths the change does not touch are stated in the body with
+// their evidence whole, so enough of them write a body GitHub refuses. The
+// body states fewer of them instead, keeps its marker whole and last, and
+// counts every finding it leaves out — the prompt-injection ones by name.
+func TestABodyStaysWithinGitHubsLimitHoweverManyFindingsHaveNowhereToAnswer(t *testing.T) {
+	long := strings.Repeat("word ", 400)
+	for name, tc := range map[string]struct {
+		evidence int
+		shown    int
+	}{
+		"a kilobyte of evidence each": {1024, 10},
+		"eight kilobytes each":        {8192, 3},
+	} {
+		var findings []reviewrun.Finding
+		for i := 0; i < 80; i++ {
+			f := finding("untouched.go", at(i+1), at(i+1), "correctness")
+			if i >= 65 {
+				f.Category = reviewrun.CategoryPromptInjection
+			}
+			f.Issue, f.FailureScenario, f.Suggestion = long, long, long
+			f.Verdict = &reviewrun.Verdict{Verdict: reviewrun.VerdictUpheld, Severity: reviewrun.SeverityRed, Reason: long}
+			f.Evidence = strings.Repeat(string(rune('a'+i%26)), tc.evidence-4) + "```" + strings.Repeat("x", i%7+1)
+			findings = append(findings, f)
+		}
+		r := reviewWith(findings...)
+		for i := 0; i < 200; i++ {
+			r.Good = append(r.Good, long)
+		}
+		payload, place := reviewpost.Build(r, pr, added)
+		body := payload.Body
+
+		if len(place.Unattachable) != 80 {
+			t.Fatalf("%s: %d findings were unattachable, want 80", name, len(place.Unattachable))
+		}
+		if n := utf8.RuneCountInString(body); n > 65536 {
+			t.Errorf("%s: the body is %d characters, over GitHub's 65,536", name, n)
+		}
+		marker, ok := reviewrun.ParseReviewMarker(body)
+		if !ok {
+			t.Fatalf("%s: the review marker does not parse", name)
+		}
+		if strings.Count(body, reviewrun.ReviewMarkerPrefix) != 1 {
+			t.Errorf("%s: the body carries %d review markers, want one", name, strings.Count(body, reviewrun.ReviewMarkerPrefix))
+		}
+		if !strings.HasSuffix(strings.TrimRight(body, "\n"), "-->") ||
+			!strings.HasPrefix(body[strings.LastIndex(body, "\n\n")+2:], reviewrun.ReviewMarkerPrefix) {
+			t.Errorf("%s: the review marker is not last", name)
+		}
+		injected := 0
+		for _, m := range marker.Findings {
+			if m.Injected && !m.Answerable {
+				injected++
+			}
+		}
+		if len(marker.Findings) != 80 || injected != 15 {
+			t.Errorf("%s: the marker records %d findings, %d injected; want 80 and 15", name, len(marker.Findings), injected)
+		}
+		omitted := 80 - tc.shown
+		for _, want := range []string{
+			"and " + strconv.Itoa(omitted) + " more findings",
+			strconv.Itoa(15-tc.shown) + " of the omitted findings quote text in the reviewed material addressed at the reviewer",
+			"cannot be approved until the code changes",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: the body does not say %q", name, want)
+			}
+		}
+		if got := strings.Count(body, "**Fails when:**"); got != tc.shown {
+			t.Errorf("%s: the body states %d findings, want %d", name, got, tc.shown)
 		}
 	}
 }
