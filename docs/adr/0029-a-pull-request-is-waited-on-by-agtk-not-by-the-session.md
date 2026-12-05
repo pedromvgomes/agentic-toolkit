@@ -26,7 +26,18 @@ comments and the review threads. A check run that completed with anything but su
 or skipped, or a status that is failure, error or a state GitHub does not document, needs
 action. A check run not completed, or a status pending, keeps the wait going — except
 `lydite/referral`, the one status allowed to stay pending: it waits for a human to clear a
-referral, not for anything still running, and a clean verdict reports it.
+referral, not for anything still running, and a clean verdict reports it. `--wait-for-referral`
+makes it hold the wait instead, until a person clears it or the cap passes.
+
+**A failure is judged once nothing is still running.** A poll that finds a failed check or a
+waiting thread while other checks are running keeps polling: a running check can supersede the
+failure (a newer workflow run, a retry), and the fix a failure calls for can answer a thread, so a
+verdict reached mid-run describes a head that is still changing. The wait ends as action needed on
+the first poll with nothing pending. `lydite/referral` waits for a person, not for a run, so it
+never counts as running, and neither does the placeholder of a head with no checks. If the cap
+passes first, the wait ends as cap reached and names both the failures it saw and the checks still
+pending. `--fail-fast` ends the wait as action needed on the first poll that finds a failure or a waiting
+thread, for a caller that fixes while the rest of CI runs.
 
 **Only the newest workflow run decides.** Every `pull_request` event, an edit of the description
 included, starts a new GitHub Actions workflow run on the same head, each a check suite of its
@@ -84,8 +95,8 @@ enough to cover a quarter of an hour is reported, not waited out to the cap.
 |---|---|
 | 0 | clean: every check run passed, every status succeeded but `lydite/referral`, no thread waiting |
 | 1 | the command did not start: a malformed argument or flag |
-| 2 | action needed: a check run or status failed, or a thread is waiting; each is named |
-| 3 | cap reached with something still pending; each is named |
+| 2 | action needed: a check run or status failed, or a thread is waiting, and no check is still running (any poll with `--fail-fast`); each is named |
+| 3 | cap reached with something still pending; each pending item and each failure seen is named |
 | 4 | head moved: run again for the new head |
 | 5 | closed: the pull request is closed or merged |
 | 6 | could not read: no token, or reads failed on three polls in a row |

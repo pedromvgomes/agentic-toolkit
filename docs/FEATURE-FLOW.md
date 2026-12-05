@@ -290,7 +290,7 @@ Then the coordinator makes the pull request mergeable. It hands the wait to
 `agtk pr wait <owner/repo#N> --json`, run in the background, and wakes once on its exit code
 (ADR 0029): the command polls every 5 minutes, reading the head's checks and statuses, lydite's
 results comment as detail (in a repository with a `.lydite/` directory) and the unresolved
-review threads, so a two-hour wait costs the session no model turns. On "action needed" the
+review threads, so a two-hour wait costs the session no model turns. On "action needed", which the command reaches once no check is still running, the
 coordinator fixes on the branch whatever it names — a failed check or ❌ lydite row through a
 fresh implementer, a waiting thread through `pr-review-resolver` — pushes, and runs the wait
 again. Lydite green or a referral is done, red is fixed even where lydite is not a required
