@@ -1,12 +1,14 @@
 package sourcestore
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // gitResolveRef runs `git ls-remote --symref` against repoURL to map ref
@@ -181,12 +183,32 @@ func checkoutFetchHead(dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// GitTimeoutEnv overrides the per-call deadline of every git invocation, as a
+// Go duration ("30s"). An unset, malformed or non-positive value leaves the
+// default.
+const GitTimeoutEnv = "AGTK_GIT_TIMEOUT"
+
+const defaultGitTimeout = 5 * time.Minute
+
+func gitTimeout() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(GitTimeoutEnv)); err == nil && d > 0 {
+		return d
+	}
+	return defaultGitTimeout
+}
+
 // runGit invokes `git <args...>`, optionally inside dir. Stdout is
 // returned (untrimmed); on failure stderr is wrapped as its own layer
 // (via errors.Join) so the multi-line CLI renderer surfaces it on its
 // own row instead of folding it into the wrapper's line.
+//
+// Every call runs under a deadline (gitTimeout), so a remote that stops
+// answering fails the one call that contacted it instead of hanging the run.
 func runGit(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.WaitDelay = time.Second // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
 	if dir != "" {
 		cmd.Dir = dir
 	}

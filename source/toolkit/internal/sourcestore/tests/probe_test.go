@@ -341,3 +341,25 @@ func TestDateTagsDatesEveryTagInOneCall(t *testing.T) {
 		t.Errorf("v1.1.0 = %+v, want commit %s dated %v", got, second, day(9))
 	}
 }
+
+func TestAStalledGitCallFailsAtTheDeadlineInsteadOfHanging(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in git is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nexec sleep 60\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(sourcestore.GitTimeoutEnv, "300ms")
+
+	start := time.Now()
+	_, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).ListRefs("github.com/o/r.git")
+	if err == nil {
+		t.Fatal("a stalled remote produced no error")
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("the stalled call outlived its deadline: %v", elapsed)
+	}
+}
