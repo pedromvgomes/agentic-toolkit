@@ -370,7 +370,13 @@ func (r pinResult) flags() []string {
 	return out
 }
 
+// executable reports whether the candidate side holds an executable
+// Definition. Content behind an unfetched source is never inspected, so it
+// counts as executable.
 func (r pinResult) executable() bool {
+	if len(r.cmp.Unfetched) > 0 {
+		return true
+	}
 	if len(r.cmp.Executable) > 0 {
 		return true
 	}

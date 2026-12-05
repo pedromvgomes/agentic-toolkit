@@ -238,13 +238,15 @@ func Compare(req Request) (*Comparison, error) {
 		if len(rest) > 0 {
 			return nil, fmt.Errorf("resolve at candidate %s (%s): %w", move.CandidateRef, move.CandidateSHA, errors.Join(rest...))
 		}
-		return &Comparison{
+		out := &Comparison{
 			Move:      move,
 			Reached:   hasSource(base, srcKey{URL: move.URL, Ref: move.Ref}),
 			Changed:   true,
 			Unfetched: unfetched,
-			Origins:   origins(req, base, baseProv),
-		}, nil
+		}
+		out.Origins = origins(req, base, baseProv)
+		out.UpstreamOnly = upstreamOnly(out.Reached, out.Origins)
+		return out, nil
 	}
 
 	baseKey := srcKey{URL: move.URL, Ref: move.Ref}
@@ -274,15 +276,22 @@ func Compare(req Request) (*Comparison, error) {
 	}
 	out.Shadowed = shadowed(move.URL, map[*resolver.Plan]string{base: move.Ref, cand: move.CandidateRef})
 	out.Origins = origins(req, base, baseProv)
-	if out.Reached && len(out.Origins) > 0 {
-		out.UpstreamOnly = true
-		for _, o := range out.Origins {
-			if isOwnStack(o) {
-				out.UpstreamOnly = false
-			}
+	out.UpstreamOnly = upstreamOnly(out.Reached, out.Origins)
+	return out, nil
+}
+
+// upstreamOnly reports a reached Pin whose every origin is a stack outside
+// the consumer's tree.
+func upstreamOnly(reached bool, origins []string) bool {
+	if !reached || len(origins) == 0 {
+		return false
+	}
+	for _, o := range origins {
+		if isOwnStack(o) {
+			return false
 		}
 	}
-	return out, nil
+	return true
 }
 
 // splitUnfetched walks a joined error tree and returns, sorted and without

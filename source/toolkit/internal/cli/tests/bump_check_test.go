@@ -364,6 +364,24 @@ func TestBumpCheckNeverExits11ForAnUpstreamOnlyPin(t *testing.T) {
 	}
 }
 
+func TestBumpCheckKeepsAnUpstreamOnlyPinUpstreamOnlyWhenTheCandidateReachesAnUnfetchedSource(t *testing.T) {
+	missing := "ssh://git@unpinned.invalid/owner/repo.git"
+	inner := fooRemote(t)
+	inner.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
+	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
+	dir := bumpConsumer(t, []string{outer.repo.URL() + "/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
+
+	rep := bumpCheckJSON(t, dir, 0)
+	for _, p := range rep.Pins {
+		if p.ID != inner.id() {
+			continue
+		}
+		if p.Status != "upstream-only" || !hasFlag(p.Flags, "upstream-only") || !hasFlag(p.Flags, "executable") {
+			t.Errorf("pin = %s %q, want upstream-only carrying upstream-only and executable", p.Status, p.Flags)
+		}
+	}
+}
+
 func TestBumpCheckNeverExits11ForAShadowedDefinition(t *testing.T) {
 	r := fooRemote(t)
 	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
