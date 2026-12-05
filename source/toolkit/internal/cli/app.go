@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -122,10 +123,14 @@ func removeRetiredUpdateState(ctx context.Context, inv *spec.Invocation, _ spec.
 
 // homeOf returns the home directory env names in HOME, so a directory is
 // resolved from the execution's environment rather than the process's. An
-// unset HOME resolves no directory that falls back to it.
+// unset or empty HOME is an error, so no directory is resolved relative to the
+// working directory.
 func homeOf(env *spec.Env) func() (string, error) {
 	return func() (string, error) {
 		home, _ := env.LookupEnv("HOME")
+		if home == "" {
+			return "", errors.New("HOME is not set")
+		}
 		return home, nil
 	}
 }

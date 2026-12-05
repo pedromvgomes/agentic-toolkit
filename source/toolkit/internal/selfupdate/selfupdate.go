@@ -5,6 +5,7 @@ package selfupdate
 
 import (
 	_ "embed"
+	"regexp"
 	"strings"
 
 	"go.vipengele.org/cli/spec/paths"
@@ -52,15 +53,25 @@ func Config(current string) update.Config {
 
 // ReleaseVersion returns v as the update library compares versions: with a
 // leading "v". A release build is stamped with the bare version the archive
-// is named by, such as 1.2.3, which the library would otherwise take for a
-// development build and never update. "dev" and the empty string are returned
-// as given.
+// is named by, such as 1.2.3 or 1.2.3-rc.1, which the library would otherwise
+// take for a development build and never update. A stamp that is not a version
+// (a commit hash, with or without "-dirty") is a development build and is
+// returned as "dev", which the library never checks for an update. A
+// v-prefixed stamp is returned as given.
 func ReleaseVersion(v string) string {
-	if v == "" || v == "dev" || strings.HasPrefix(v, "v") {
+	switch {
+	case v == "" || v == "dev" || strings.HasPrefix(v, "v"):
 		return v
+	case bareSemver.MatchString(v):
+		return "v" + v
+	default:
+		return "dev"
 	}
-	return "v" + v
 }
+
+// bareSemver matches a version without its "v": three numeric fields and an
+// optional pre-release.
+var bareSemver = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 
 // ApplyAutoUpdate sets the background check of cfg from the user's
 // auto_update preferences.

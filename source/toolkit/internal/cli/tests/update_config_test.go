@@ -194,9 +194,42 @@ func TestDisablingAutoUpdateStartsNoBackgroundCheck(t *testing.T) {
 	h.writeConfig(t, "auto_update:\n  enabled: false\n")
 	src := &countingSource{tag: "v2.0.0"}
 	o := cli.Options{Update: releasedAs("v1.0.0", src, t.TempDir())}
-	h.run(t, o, "", nil, "init")
+	r := h.run(t, o, "", nil, "init")
+	if r.code != 0 {
+		t.Fatalf("agtk init exited %d: %s", r.code, r.stderr)
+	}
 	if n := src.calls.Load(); n != 0 {
 		t.Errorf("agtk init with auto_update.enabled false queried the release source %d times", n)
+	}
+}
+
+func TestAnUnsetHomeWritesNothingUnderTheWorkingDirectory(t *testing.T) {
+	h := newUserHome(t)
+	h.vars = map[string]string{}
+	work := t.TempDir()
+	writeFile(t, filepath.Join(work, "state.yaml"), "kept: true\n")
+	src := &countingSource{tag: "v2.0.0"}
+	o := cli.Options{Update: releasedAs("v1.0.0", src, t.TempDir())}
+	var stdout, stderr bytes.Buffer
+	o.Env = &spec.Env{
+		Stdin:     strings.NewReader(""),
+		Stdout:    &stdout,
+		Stderr:    &stderr,
+		WorkDir:   work,
+		LookupEnv: func(string) (string, bool) { return "", false },
+	}
+	if code := cli.ExecuteApp(o, []string{"version"}); code != 0 {
+		t.Fatalf("agtk version exited %d: %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(work, "state.yaml")); err != nil {
+		t.Errorf("a state.yaml in the working directory was removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "update-state.json")); err == nil {
+		t.Error("an update-state.json was written in the working directory")
+	}
+	entries, _ := os.ReadDir(work)
+	if len(entries) != 1 {
+		t.Errorf("the working directory holds %d entries, want only state.yaml", len(entries))
 	}
 }
 

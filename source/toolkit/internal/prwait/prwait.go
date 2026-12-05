@@ -178,7 +178,8 @@ const (
 )
 
 // The exit code each verdict ends `agtk pr wait` with. 1 is the code of a
-// command that never started waiting on a malformed pull request reference. 2
+// command that never started waiting: a malformed pull request reference, or
+// an argument rejected before polling. 2
 // is never a verdict: agtk exits 2 for a usage error — a flag or argument-count
 // error — on every command, so action needed is 8 and a mistyped flag cannot
 // read as a failure to fix.

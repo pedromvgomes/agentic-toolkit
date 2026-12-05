@@ -150,7 +150,8 @@ const (
 		"     second poll; one empty poll right after a push stays pending\n" +
 		"  8  action needed: a check run or status failed, or a review thread is\n" +
 		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
-		"  1  the command did not start: a malformed pull request reference\n" +
+		"  1  the command did not start: a malformed pull request reference, or an\n" +
+		"     argument rejected before polling (--poll, --cap, --lydite-app)\n" +
 		"  2  the command did not start: a flag or argument-count error\n" +
 		"\n" +
 		"A poll whose reads fail is retried at the next poll. lydite's results\n" +

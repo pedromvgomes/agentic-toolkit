@@ -94,7 +94,7 @@ enough to cover a quarter of an hour is reported, not waited out to the cap.
 | Code | Verdict |
 |---|---|
 | 0 | clean: every check run passed, every status succeeded but `lydite/referral`, no thread waiting |
-| 1 | a malformed pull request reference |
+| 1 | a malformed pull request reference, or an argument the command rejects before it starts polling (a non-positive `--poll` or `--cap`, an empty `--lydite-app`) |
 | 2 | a usage error: a flag that does not parse or the wrong number of arguments (ADR 0036) |
 | 3 | cap reached with something still pending; each pending item and each failure seen is named |
 | 4 | head moved: run again for the new head |
