@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
@@ -38,17 +39,20 @@ type Move struct {
 	Waiting bool
 }
 
-// UnfetchedError is returned for a source a waiting candidate introduces and
-// no lock row covers. Resolving it would run ls-remote, fetch and clone, over
-// whatever transport the url names and with the operator's credentials, on
-// the say-so of unreviewed content.
+// UnfetchedError is returned for a source a candidate introduces and no lock
+// row covers, when the candidate is still inside the cooldown or the source
+// is on an origin (scheme and host) no lock row pins. Resolving it would run
+// ls-remote, fetch and clone, over whatever transport the url names and with
+// the operator's credentials, on the say-so of unreviewed content. A
+// candidate's age is its author's to set, so age alone never vouches for the
+// origin it names.
 type UnfetchedError struct {
 	URL string
 	Ref string
 }
 
 func (e *UnfetchedError) Error() string {
-	return fmt.Sprintf("%s@%s is introduced by a version still inside the cooldown and was not fetched", e.URL, e.Ref)
+	return fmt.Sprintf("%s@%s is introduced by a candidate version and was not fetched", e.URL, e.Ref)
 }
 
 // ReachStatus is a live-resolved source's own standing under the cooldown.
@@ -172,9 +176,10 @@ func hasRef(refs []sourcestore.RemoteRef, name string) bool {
 // Provider is the resolver.SourceProvider one side of a comparison resolves
 // through. A source matching the Move's lock row gets the candidate commit,
 // reported under the candidate ref; any other source with a lock row goes to
-// the frozen provider; a source with no lock row is resolved live, unless the Move is waiting and
-// the shared Live has not already resolved it, in which case it is refused
-// with an *UnfetchedError. With no
+// the frozen provider; a source with no lock row is resolved live, unless the Move
+// is waiting or the source is on an origin no lock row pins, and the shared
+// Live has not already resolved it, in which case it is refused with an
+// *UnfetchedError. With no
 // Move it is the base side: every lock row frozen.
 type Provider struct {
 	frozen resolver.SourceProvider
@@ -241,7 +246,7 @@ func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, boo
 		fsys, rr, err := p.frozen.Provide(s)
 		return fsys, rr, false, err
 	}
-	if p.move != nil && p.move.Waiting && !p.live.has(s.URL, s.Ref) {
+	if p.move != nil && !p.live.has(s.URL, s.Ref) && (p.move.Waiting || !p.pinnedOrigin(s.URL)) {
 		return nil, resolver.ResolvedRef{}, false, &UnfetchedError{URL: s.URL, Ref: s.Ref}
 	}
 	r, err := p.live.resolve(s.URL, s.Ref)
@@ -253,6 +258,50 @@ func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, boo
 		return nil, resolver.ResolvedRef{}, false, err
 	}
 	return fsys, resolver.ResolvedRef{Ref: r.Ref, SHA: r.SHA}, true, nil
+}
+
+// pinnedOrigin reports whether url is on an origin some lock row pins. A
+// source on any other origin is never contacted on a candidate's word.
+func (p *Provider) pinnedOrigin(url string) bool {
+	o, ok := originOf(url)
+	if !ok {
+		return false
+	}
+	for _, row := range p.rows {
+		if po, ok := originOf(row.URL); ok && po == o {
+			return true
+		}
+	}
+	return false
+}
+
+// originOf returns the lower-cased scheme and host of a source url, in the
+// forms gitTransportURL accepts: a URI, the scp-like user@host:path, or a
+// scheme-less host/path that is fetched over https. It reports false for a
+// url with no host other than a file:// one, such as a local path.
+func originOf(url string) (string, bool) {
+	scheme, rest := "https", url
+	if i := strings.Index(url, "://"); i >= 0 {
+		scheme, rest = strings.ToLower(url[:i]), url[i+3:]
+		if scheme == "file" {
+			return "file://", true
+		}
+	} else if at := strings.IndexByte(url, '@'); at > 0 && (strings.IndexByte(url, '/') < 0 || at < strings.IndexByte(url, '/')) {
+		scheme, rest = "ssh", url[at+1:]
+		if c := strings.IndexByte(rest, ':'); c >= 0 {
+			rest = rest[:c]
+		}
+	}
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	if i := strings.LastIndexByte(rest, '@'); i >= 0 {
+		rest = rest[i+1:]
+	}
+	if rest == "" {
+		return "", false
+	}
+	return scheme + "://" + strings.ToLower(rest), true
 }
 
 // lookup finds s's lock row the way the frozen provider does: by exact

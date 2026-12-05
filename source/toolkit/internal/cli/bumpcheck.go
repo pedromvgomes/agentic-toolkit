@@ -621,7 +621,7 @@ func (c *bumpChecker) printPin(w io.Writer, r pinResult) {
 			fmt.Fprintf(w, "  executable: %s/%s (%s)\n", e.Category.CategoryDir(), e.Name, e.Reason)
 		}
 		for _, u := range r.cmp.Unfetched {
-			fmt.Fprintf(w, "  not fetched, introduced by a version inside the cooldown: %s\n", pinID(u.URL, u.Ref))
+			fmt.Fprintf(w, "  not fetched, introduced by a candidate version: %s\n", pinID(u.URL, u.Ref))
 		}
 		for _, ch := range r.cmp.Children {
 			fmt.Fprintf(w, "  reaches %s: %s", pinID(ch.URL, ch.Ref), childStatus(ch))

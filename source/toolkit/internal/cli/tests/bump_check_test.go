@@ -549,6 +549,22 @@ func TestBumpCheckResolvesARefLessExtendsToTheDefaultBranchHead(t *testing.T) {
 	}
 }
 
+func TestBumpCheckDoesNotContactASourceOnAnUnpinnedOriginWhateverTheCandidateAge(t *testing.T) {
+	for _, missing := range []string{"ssh://git@unpinned.invalid/owner/repo.git", "git@unpinned.invalid:owner/repo.git"} {
+		r := fooRemote(t)
+		r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
+		dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+		p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
+		if p.Status != "proposed" || p.Error != "" {
+			t.Fatalf("%s: pin = %s (error %q), want proposed without an error", missing, p.Status, p.Error)
+		}
+		if want := "git:" + missing + "@v1.0.0"; len(p.Unfetched) != 1 || p.Unfetched[0] != want {
+			t.Errorf("unfetched = %q, want [%s]", p.Unfetched, want)
+		}
+	}
+}
+
 func TestBumpCheckServesARowlessSourceTheBaseSideResolvedToAWaitingCandidate(t *testing.T) {
 	r := fooRemote(t)
 	r.release(2, "v1.1.0", map[string]string{"README.md": "docs\n"})
