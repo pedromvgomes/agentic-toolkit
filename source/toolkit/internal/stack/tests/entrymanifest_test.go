@@ -96,3 +96,41 @@ func TestParseEntryManifestBytes_WorkflowsListRejected(t *testing.T) {
 		t.Errorf("error kind != unknown_field: %v", err)
 	}
 }
+
+func TestParseEntryManifestBytes_BumpCooldownDays(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"omitted", "description: x\n", 7},
+		{"empty block", "bump: {}\n", 7},
+		{"zero disables", "bump:\n  cooldown_days: 0\n", 0},
+		{"explicit", "bump:\n  cooldown_days: 14\n", 14},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, err := stack.ParseEntryManifestBytes("t.yaml", []byte(c.body))
+			if err != nil {
+				t.Fatalf("err: %v", err)
+			}
+			if got := m.BumpCooldownDays(); got != c.want {
+				t.Errorf("BumpCooldownDays() = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+func TestParseEntryManifestBytes_BumpRejectsNegativeAndUnknownKeys(t *testing.T) {
+	for name, body := range map[string]string{
+		"negative":    "bump:\n  cooldown_days: -1\n",
+		"unknown key": "bump:\n  cooldown: 3\n",
+		"not a count": "bump:\n  cooldown_days: soon\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := stack.ParseEntryManifestBytes("t.yaml", []byte(body)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}

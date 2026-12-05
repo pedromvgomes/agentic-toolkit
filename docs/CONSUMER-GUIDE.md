@@ -51,6 +51,9 @@ platforms:                    # optional, defaults to [claude]
 
 memory:                        # optional, defaults shown
   root: .memory
+
+bump:                          # optional, default shown
+  cooldown_days: 7
 ```
 
 | Field | Required | Meaning |
@@ -61,6 +64,7 @@ memory:                        # optional, defaults shown
 | `stacks` | no | Shared stacks to compose into this entry manifest. Each entry is a URL (with `.git/` boundary) or a local `./path`. Bare names not allowed. |
 | `platforms` | no | Rendering targets. Defaults to `[claude]`. See **Rendering targets** below. |
 | `memory` | no | Where the repo-resident memory store lives and which agent curates it. See **Memory store** below. |
+| `bump` | no | Dependency-bump settings. See **Bump cooldown** below. |
 
 There is no per-category list (`skills:`, `instructions:`, …) here — content
 you own is found by convention scanning instead.
@@ -540,6 +544,24 @@ memory:
 `memory:` is an entry-manifest field only — a stack file has no such key,
 so one that sets `memory:` fails to parse. Where your repo commits its
 notes is not a shared stack's business.
+
+### Bump cooldown
+
+`bump.cooldown_days` is the minimum age, in days, a tag must have before a
+bump to it is accepted. It defaults to `7`; `0` disables the cooldown and a
+negative value is refused.
+
+```yaml
+bump:
+  cooldown_days: 14
+```
+
+The age is the tag's own date, not the date of the commit it points at, so a
+fresh tag placed on an old commit passes the cooldown.
+
+`bump:` is an entry-manifest field only, and it is accepted from v0.27.0. A
+manifest carrying it is refused by every binary released before that, because
+parsing is strict and an older binary does not know the key.
 
 ### Hit counts
 

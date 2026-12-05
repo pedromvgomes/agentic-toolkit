@@ -30,6 +30,28 @@ type EntryManifest struct {
 	Platforms []definitions.Platform `yaml:"platforms,omitempty" agtkdoc:"Rendering targets. Omit to render Claude Code only — today's behavior, unchanged. List additional platforms (e.g. codex) to also render their on-disk layout from the same definitions; each named platform must have a render adapter."`
 
 	Memory *MemoryConfig `yaml:"memory,omitempty" agtkdoc:"Repo-resident memory store settings. The store's location is a fact about the consumer repo, not about a shareable stack."`
+
+	Bump *BumpConfig `yaml:"bump,omitempty" agtkdoc:"Dependency-bump settings of this repo."`
+}
+
+// DefaultBumpCooldownDays is the value of bump.cooldown_days when the entry
+// manifest omits it. A struct tag cannot interpolate a constant, so the
+// default is spelled out in BumpConfig as well.
+const DefaultBumpCooldownDays = 7
+
+// BumpConfig is the entry manifest's `bump:` block.
+type BumpConfig struct {
+	CooldownDays *int `yaml:"cooldown_days,omitempty" agtkdoc:"Minimum age in days a tag must have before a bump to it is accepted. Defaults to 7; 0 disables the cooldown; a negative value is refused. The age is the tag's date, so a fresh tag on an old commit passes."`
+}
+
+// BumpCooldownDays returns the configured cooldown in days, or
+// DefaultBumpCooldownDays when the entry manifest does not set one. 0 means
+// the cooldown is disabled.
+func (m *EntryManifest) BumpCooldownDays() int {
+	if m.Bump == nil || m.Bump.CooldownDays == nil {
+		return DefaultBumpCooldownDays
+	}
+	return *m.Bump.CooldownDays
 }
 
 // MemoryRoot returns the configured store root, or "" when the entry
@@ -120,6 +142,11 @@ func ParseEntryManifestBytes(filePath string, raw []byte) (*EntryManifest, error
 			return nil, newErr(filePath, ErrUnknownPlatform,
 				"unknown platform %q in platforms (known: %v)", p, definitions.AllPlatforms)
 		}
+	}
+
+	if m.Bump != nil && m.Bump.CooldownDays != nil && *m.Bump.CooldownDays < 0 {
+		return nil, newErr(filePath, ErrInvalidEntry,
+			"bump.cooldown_days must be 0 or greater, got %d", *m.Bump.CooldownDays)
 	}
 
 	return &m, nil

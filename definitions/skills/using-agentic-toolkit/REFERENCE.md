@@ -131,7 +131,7 @@ instructions:
 
 Three constraints, all of them consequences of a stack being its own type:
 
-- `root:`, `context:`, `memory:` and `platforms:` **do not exist on a stack**. Setting `memory:`
+- `root:`, `context:`, `memory:`, `bump:` and `platforms:` **do not exist on a stack**. Setting `memory:`
   or `platforms:` at the top level of a stack is a parse error that names the field and points at
   the entry manifest. (A stack's `root:` above is a *different* field with a different meaning:
   where bare names resolve, defaulting to `definitions`. The entry manifest's `root:` names the
@@ -140,6 +140,21 @@ Three constraints, all of them consequences of a stack being its own type:
   where every entry is a URL or a `./path`.
 - A bare name resolves inside the stack file's *own* source, so a bare name in a stack you
   fetched from another repo means a definition in that repo, not in yours.
+
+## 3a. Set the bump cooldown
+
+`bump.cooldown_days` in `.agentic-toolkit.yaml` is the minimum age in days a tag must have before a
+bump to it is accepted: default `7`, `0` disables it, a negative value is refused.
+
+```yaml
+bump:
+  cooldown_days: 14
+```
+
+Two limits. The age is the tag's own date, so a fresh tag on an old commit passes the cooldown.
+And the key is accepted from v0.27.0: parsing is strict, so a manifest carrying `bump:` is refused
+by every binary released before that. `bump:` is entry-manifest only; a stack that sets it fails
+to parse.
 
 ## 3b. Suppress attribution
 
