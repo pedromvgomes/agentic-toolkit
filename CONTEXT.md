@@ -55,6 +55,26 @@ The repo that `agtk` renders into. Owns an **Entry manifest**, a lockfile, and i
 **Memory store**.
 _Avoid_: client, target, downstream
 
+**Catalog**:
+The directory of **Definition**s a repo publishes for other repos to consume, declared in its
+**Entry manifest** and kept apart from the **Definition**s the repo uses itself under `root:`.
+It scopes what a **Bump** scan covers; where a published **Stack**'s bare names resolve stays
+the **Stack**'s own `root:`. A repo with no declared **Catalog** is a plain **Consumer**.
+_Avoid_: library, registry, marketplace
+
+**Pin**:
+A version a repo fixes for something it depends on but does not own: the git ref of a remote
+**Definition** or **Stack** written in an **Entry manifest** or a **Stack** (and resolved in the
+lockfile when the repo has one), or an explicit package version written in a **Definition** (an
+MCP server's `npx` package, say). A floating reference such as `@latest` is unpinned.
+_Avoid_: lock (for the act), version lock
+
+**Bump**:
+Moving a **Pin** to a newer eligible version, and only when what rests on it differs in content:
+the referenced **Definition**s, the files their actions copy, or the **Stack** file itself. One
+**Bump** is one pull request per **Pin**.
+_Avoid_: upgrade, update (`agtk update` replaces the binary)
+
 **Toolkit namespace**:
 The configuration `agtk` reads about itself in a **Consumer** is named `.agentic-toolkit`:
 the file `.agentic-toolkit.yaml` and the directory `.agentic-toolkit/`. The prefix is what
