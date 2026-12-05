@@ -186,18 +186,18 @@ func Compare(req Request) (*Comparison, error) {
 	move := req.Move
 	candProv := NewProvider(req.Frozen, req.Lock, req.Live, &move)
 	cand, err := req.Root.resolve(candProv)
-	var unfetched *UnfetchedError
-	if errors.As(err, &unfetched) {
+	if err != nil {
+		unfetched, rest := splitUnfetched(err)
+		if len(rest) > 0 {
+			return nil, fmt.Errorf("resolve at candidate %s (%s): %w", move.CandidateRef, move.CandidateSHA, errors.Join(rest...))
+		}
 		return &Comparison{
 			Move:      move,
 			Reached:   hasSource(base, srcKey{URL: move.URL, Ref: move.Ref}),
 			Changed:   true,
-			Unfetched: []Source{{URL: unfetched.URL, Ref: unfetched.Ref}},
+			Unfetched: unfetched,
 			Origins:   origins(req, base, baseProv),
 		}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("resolve at candidate %s (%s): %w", move.CandidateRef, move.CandidateSHA, err)
 	}
 
 	baseKey := srcKey{URL: move.URL, Ref: move.Ref}
@@ -236,6 +236,43 @@ func Compare(req Request) (*Comparison, error) {
 		}
 	}
 	return out, nil
+}
+
+// splitUnfetched walks a joined error tree and returns, sorted and without
+// duplicates, every source an *UnfetchedError names, and the leaf errors that
+// are anything else. A resolution that failed for any other reason is not a
+// comparison, whatever else it also left unfetched.
+func splitUnfetched(err error) ([]Source, []error) {
+	seen := map[Source]bool{}
+	var rest []error
+	var walk func(error)
+	walk = func(e error) {
+		switch x := e.(type) {
+		case nil:
+		case *UnfetchedError:
+			seen[Source{URL: x.URL, Ref: x.Ref}] = true
+		case interface{ Unwrap() []error }:
+			for _, c := range x.Unwrap() {
+				walk(c)
+			}
+		case interface{ Unwrap() error }:
+			walk(x.Unwrap())
+		default:
+			rest = append(rest, e)
+		}
+	}
+	walk(err)
+	out := make([]Source, 0, len(seen))
+	for s := range seen {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].URL != out[j].URL {
+			return out[i].URL < out[j].URL
+		}
+		return out[i].Ref < out[j].Ref
+	})
+	return out, rest
 }
 
 func hasSource(p *resolver.Plan, k srcKey) bool {

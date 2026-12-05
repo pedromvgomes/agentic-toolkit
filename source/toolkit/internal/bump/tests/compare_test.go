@@ -332,3 +332,68 @@ func TestTheProviderMovesOneRowFreezesTheRestAndProbesRowlessRefs(t *testing.T) 
 		t.Error("a ref the remote does not advertise resolved")
 	}
 }
+
+func waitingFixture(t *testing.T, extends ...string) (pinned, bump.Move) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("extends:\n")
+	for _, e := range extends {
+		b.WriteString("  - " + e + "\n")
+	}
+	p := newPinned(t,
+		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{"stacks/s.yaml": b.String() + fooStack})
+	m := p.move()
+	m.Waiting = true
+	return p, m
+}
+
+func TestEveryNewSourceAWaitingCandidateIntroducesIsListedUnfetched(t *testing.T) {
+	a, b := gitfixture.New(t), gitfixture.New(t)
+	for _, r := range []*gitfixture.Repo{a, b} {
+		r.Tag("v1.0.0", r.Commit(ago(1), "young", map[string]string{"stacks/c.yaml": "hooks:\n  - guard\n"}))
+	}
+	p, m := waitingFixture(t, a.URL()+"/stacks/c.yaml@v1.0.0", b.URL()+"/stacks/c.yaml@v1.0.0")
+
+	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), m, p.row())
+	if !c.Changed {
+		t.Error("a candidate reaching unfetched sources is not a change")
+	}
+	got := map[bump.Source]bool{}
+	for _, u := range c.Unfetched {
+		got[u] = true
+	}
+	if len(c.Unfetched) != 2 || !got[bump.Source{URL: a.URL(), Ref: "v1.0.0"}] || !got[bump.Source{URL: b.URL(), Ref: "v1.0.0"}] {
+		t.Errorf("Unfetched = %+v, want both new sources", c.Unfetched)
+	}
+}
+
+func TestAnUnfetchedSourceBesideARealFailureIsAnError(t *testing.T) {
+	young := gitfixture.New(t)
+	young.Tag("v1.0.0", young.Commit(ago(1), "young", map[string]string{"stacks/c.yaml": "hooks:\n  - guard\n"}))
+	broken := gitfixture.New(t)
+	broken.Tag("v1.0.0", broken.Commit(ago(60), "broken", map[string]string{"stacks/c.yaml": "hooks:\n  - guard\n"}))
+	p, m := waitingFixture(t, young.URL()+"/stacks/c.yaml@v1.0.0", broken.URL()+"/stacks/c.yaml@v1.0.0")
+
+	cache := sourcestore.NewCache(t.TempDir())
+	// The candidate's stack reaches a locked source whose commit cannot be
+	// fetched; the locked stack does not reach it, so only the candidate
+	// resolution fails, beside the unfetched source.
+	lock := &lockfile.Lockfile{Version: lockfile.Version, Sources: []lockfile.ResolvedSource{
+		p.row(),
+		{URL: broken.URL(), Ref: "v1.0.0", SHA: strings.Repeat("0", 40)},
+	}}
+	c, err := bump.Compare(bump.Request{
+		Root:   entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil),
+		Lock:   lock,
+		Frozen: sourcestore.NewFrozenProvider(cache, lock),
+		Live:   bump.NewLive(sourcestore.NewProber(cache), compareNow, 7*24*time.Hour),
+		Move:   m,
+	})
+	if err == nil || c != nil {
+		t.Fatalf("Compare = %+v, %v, want an error and no comparison", c, err)
+	}
+	if !strings.Contains(err.Error(), "sha mismatch") {
+		t.Errorf("error %q does not carry the failure of the locked source", err)
+	}
+}
