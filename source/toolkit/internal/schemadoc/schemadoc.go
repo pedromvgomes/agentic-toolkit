@@ -383,7 +383,7 @@ func renderConfig() ([]byte, error) {
 
 	fmt.Fprintln(&b, "### `escalate` entry (`Escalation`)")
 	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "Rules only ever raise, so a mistaken rule costs money and never yields a shallower review than the default. Every rule is evaluated and the highest target wins, so the order they are written in carries no meaning. Depth is what a panel spends: reviewers × quorum.")
+	fmt.Fprintln(&b, "Rules only ever raise, so a mistaken rule costs money and never yields a shallower review than the default. Every rule is evaluated and the highest target wins, so the order they are written in carries no meaning. Depth is what a panel spends: its reviewers × quorum, with each `solo` reviewer counted once.")
 	fmt.Fprintln(&b)
 	writeFieldTable(&b, docForType(reflect.TypeOf(rev.Escalation{})).Fields)
 	fmt.Fprintln(&b)

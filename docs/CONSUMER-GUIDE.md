@@ -353,6 +353,55 @@ ignore rule reaches whatever is committed underneath. The memory store's
 default sits outside it for exactly this reason — see **Toolkit namespace**
 in [CONTEXT.md](../CONTEXT.md).
 
+## A custom review manifest
+
+A repo that declares no review manifest gets the built-in one. One that writes
+`.agentic-toolkit/code-review/manifest.yaml` replaces it whole; the field
+reference is in [`definitions/CONFIG-SCHEMA.md`](../definitions/CONFIG-SCHEMA.md).
+Three things in a panel decide how adversarial its review is and whether its
+findings are checked.
+
+- **`validate: true`** puts every candidate finding to the manifest's
+  `validator`. A panel that leaves it unset validates only in a context that
+  posts, because a false finding on a pull request is published and blocks
+  approval. On a local run an unset `validate` means nothing checks the
+  findings, and the output says so: `These findings were not checked: this
+  panel does not validate, or no validator run answered.` The same is reported
+  as `"validated": false` in `--json`, and the plan says the panel does not
+  validate. A finding the validator was asked about and did not answer is
+  marked `not_validated`. Set `validate: true` on every panel you review
+  locally with.
+- **The attacker is a reviewer like any other.** `builtin:attacker` is a prompt
+  that starts from "how do I make this fail in production?" and files each
+  finding under the axis the failure belongs to. Declare it under `reviewers:`
+  and list it in a panel to run it. A manifest without one still runs, with
+  axis reviewers only.
+- **`solo:` names reviewers that run one instance whatever the `quorum`.** The
+  attacker belongs there: its corroboration comes from the axis reviewers
+  beside it, so a second copy adds cost and no vote of a different kind. Every
+  name in `solo` must also be in the panel's `reviewers`, or the manifest is
+  refused. A panel's cost is one run per solo reviewer plus `quorum` runs for
+  every other.
+
+```yaml
+reviewers:
+  correctness: {provider: claudecode, model: sonnet, prompt: builtin:correctness}
+  attacker:    {provider: claudecode, model: opus,   prompt: builtin:attacker}
+validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
+
+panels:
+  standard:
+    reviewers: [correctness, attacker]
+    solo: [attacker]
+    validate: true
+    quorum: 2
+```
+
+Every finding must state a failure scenario, whichever prompt a reviewer runs.
+A finding without one is refused and counted, and a reviewer whose findings were
+all refused is reported as not having answered. A finding the validator can
+neither confirm nor disprove is kept one severity lower and marked unverified.
+
 ## Memory store
 
 `agtk memory` manages a repo-resident store of durable notes about your

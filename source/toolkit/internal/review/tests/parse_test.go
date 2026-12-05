@@ -259,6 +259,92 @@ func TestAPanelMayFallBackToAnEquallyOrMoreExpensivePanelOnAnotherProvider(t *te
 	}
 }
 
+// A solo name the panel does not list is a reviewer its author believes runs
+// once and that does not run at all, so it is refused, and the refusal lists
+// what the panel does list.
+func TestASoloNameMustBeAReviewerOfThePanel(t *testing.T) {
+	for _, tc := range []struct{ name, solo string }{
+		{"declared but not in the panel", "security"},
+		{"not declared at all", "secrity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(complete,
+				"  quick:    {reviewers: [correctness]}",
+				"  quick:    {reviewers: [correctness], solo: ["+tc.solo+"]}", 1)
+			err := expectFailure(t, src)
+			if !review.IsKind(err, review.ErrUnknownName) {
+				t.Fatalf("kind = %v, want unknown_name", err)
+			}
+			for _, want := range []string{tc.solo, "panels.quick.solo[0]", "listed: correctness"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %q, want it to mention %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// A solo reviewer runs once whatever the quorum, so a panel's cost counts it
+// once.
+func TestASoloReviewerCountsOnceTowardCost(t *testing.T) {
+	m := mustParse(t, strings.Replace(complete,
+		"  deep:     {reviewers: [correctness, security, performance], quorum: 2}",
+		"  deep:     {reviewers: [correctness, security, performance], quorum: 2, solo: [performance]}", 1))
+	if got := m.Panels["deep"].Cost(); got != 5 {
+		t.Errorf("cost = %d, want 2 reviewers × quorum 2 + 1 solo = 5", got)
+	}
+	if got := m.Panels["deep"].Instances("performance"); got != 1 {
+		t.Errorf("performance instances = %d, want 1", got)
+	}
+	if got := m.Panels["deep"].Instances("security"); got != 2 {
+		t.Errorf("security instances = %d, want the quorum, 2", got)
+	}
+}
+
+// The fallback check compares what the two panels actually spend. A twin
+// that runs one of its reviewers solo spends less than reviewers × quorum
+// says, and is refused when that leaves it cheaper than the panel it
+// replaces.
+func TestAFallbackThatRunsAReviewerSoloIsCostedByWhatItRuns(t *testing.T) {
+	const twins = `version: 1
+reviewers:
+  correctness:       {provider: claudecode, prompt: builtin:correctness}
+  attacker:          {provider: claudecode, prompt: builtin:attacker}
+  correctness-codex: {provider: codex,      prompt: builtin:correctness}
+  attacker-codex:    {provider: codex,      prompt: builtin:attacker}
+judge:     {provider: claudecode, prompt: builtin:judge}
+validator: {provider: claudecode, prompt: builtin:validator}
+panels:
+  focused:
+    reviewers: [correctness, attacker]
+    quorum: 2
+    solo: [attacker]
+    fallback: focused-codex
+  focused-codex:
+    reviewers: [correctness-codex, attacker-codex]
+    quorum: 2
+    solo: [attacker-codex]
+    judge:     {provider: codex, prompt: builtin:judge}
+    validator: {provider: codex, prompt: builtin:validator}
+    fallback: focused
+defaults: {worktree: focused, pr: focused}
+`
+	if _, err := review.ParseBytes("manifest.yaml", []byte(twins)); err != nil {
+		t.Fatalf("twins with the same solo reviewer were refused: %v", err)
+	}
+
+	cheaper := strings.Replace(twins,
+		"    solo: [attacker-codex]",
+		"    solo: [correctness-codex, attacker-codex]", 1)
+	err := expectFailure(t, cheaper)
+	if !review.IsKind(err, review.ErrInvalidPanel) {
+		t.Fatalf("kind = %v, want invalid_panel", err)
+	}
+	if !strings.Contains(err.Error(), "(2 run(s) vs 3)") {
+		t.Errorf("error = %q, want it to compare 2 runs against 3", err)
+	}
+}
+
 // A review that cannot complete is refused when the manifest is read, rather
 // than after a panel has been spent.
 func TestAManifestThatCannotRunIsRefused(t *testing.T) {

@@ -62,6 +62,30 @@ func TestProviderSchemasRequireEveryDeclaredProperty(t *testing.T) {
 	}
 }
 
+// A finding without a failure scenario is not accepted, so the schema has to
+// make a provider fill it in whatever the prompt says.
+func TestTheFindingSchemaRequiresAFailureScenario(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(findingSchema, &doc); err != nil {
+		t.Fatal(err)
+	}
+	props := findProperty(doc, "failure_scenario")
+	if len(props) != 1 {
+		t.Fatalf("findingSchema declares failure_scenario %d times, want once", len(props))
+	}
+	if types := nullableTypes(props[0]); !types["string"] || types["null"] {
+		t.Errorf("failure_scenario is typed %v; want a string that cannot be null", types)
+	}
+	items := doc["properties"].(map[string]any)["findings"].(map[string]any)["items"].(map[string]any)
+	required := false
+	for _, key := range items["required"].([]any) {
+		required = required || key == "failure_scenario"
+	}
+	if !required {
+		t.Error("findingSchema does not require failure_scenario")
+	}
+}
+
 // nullableTypes reports the type union a property declares, as a set.
 func nullableTypes(prop any) map[string]bool {
 	spec, ok := prop.(map[string]any)

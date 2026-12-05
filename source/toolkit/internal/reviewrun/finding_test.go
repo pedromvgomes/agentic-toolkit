@@ -52,6 +52,21 @@ func TestTheFingerprintIgnoresLineAndProse(t *testing.T) {
 	}
 }
 
+// The failure scenario is prose two runs word differently, so it is outside
+// identity: hashing it would make one defect two findings and orphan every
+// thread already posted under the scheme's fingerprint.
+func TestTheFingerprintIgnoresTheFailureScenario(t *testing.T) {
+	a := Finding{Path: "a.go", Category: "correctness", Evidence: "x := 1", FailureScenario: "a nil map"}
+	b := Finding{Path: "a.go", Category: "correctness", Evidence: "x := 1", FailureScenario: "an empty config file"}
+	if a.Fingerprint() != b.Fingerprint() {
+		t.Errorf("two scenarios for one defect produced two fingerprints: %s vs %s",
+			a.Fingerprint(), b.Fingerprint())
+	}
+	if got := corroborate([][]Finding{{a}, {b}}); len(got) != 1 || got[0].Corroboration != 2 {
+		t.Errorf("two scenarios for one defect did not corroborate: %+v", got)
+	}
+}
+
 // Fixed code is a different fingerprint, which is what stops a resolved thread
 // from suppressing a fix that did not work.
 func TestTheFingerprintChangesWithTheQuotedCode(t *testing.T) {
@@ -231,12 +246,13 @@ func TestACandidateFindingCarriesItsEvidenceAndCorroboration(t *testing.T) {
 	f := Finding{
 		ID: "f1", Reviewer: "security", Path: "a.go", StartLine: ptr(3), EndLine: ptr(5),
 		Category: "security:injection", Severity: SeverityRed, Confidence: "high",
-		Issue: "unparameterised query", Evidence: "db.Query(\"select \" + name)",
+		Issue: "unparameterised query", FailureScenario: "a name containing a quote",
+		Evidence:      "db.Query(\"select \" + name)",
 		Corroboration: 2, Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "confirmed"},
 	}
 	got := renderCandidateFinding(f, true)
 	for _, want := range []string{"## f1", "a.go", "3-5", "security:injection", "RED",
-		"2 reviewer instance", "upheld", "db.Query"} {
+		"2 reviewer instance", "upheld", "db.Query", "failure scenario: a name containing a quote"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the candidate rendering omits %q:\n%s", want, got)
 		}
@@ -254,5 +270,14 @@ func TestAValidatorIsNotShownTheIDOrHowManyOthersAgreed(t *testing.T) {
 	}
 	if strings.Contains(got, "reviewer instance") {
 		t.Errorf("a validator is told how many others agreed:\n%s", got)
+	}
+}
+
+// The validator rejects a finding only by showing its scenario cannot occur,
+// so the scenario is in what it is handed.
+func TestAValidatorIsShownTheFailureScenario(t *testing.T) {
+	f := Finding{Path: "a.go", Evidence: "x", FailureScenario: "two writers race on the map"}
+	if got := renderCandidateFinding(f, false); !strings.Contains(got, "failure scenario: two writers race on the map") {
+		t.Errorf("a validator is not shown the failure scenario:\n%s", got)
 	}
 }

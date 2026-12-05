@@ -132,6 +132,9 @@ agtk code-review run --pr <N> [--panel <name>]
 
 Show what it printed. Do not re-list the findings: they are on the pull request now, each on
 its own comment thread, and a second copy in the terminal is a second place they are recorded.
+Each inline comment reads: severity, category and, when the validator neither confirmed nor
+disproved it, an `unverified` mark with the severity it was filed at; the issue; `Fails when:`
+with the failure scenario; the suggestion; a `Validator:` line; and the fingerprint marker last.
 Report the posted review's URL, how many findings landed, and anything the engine said it
 could not attach.
 
@@ -147,9 +150,18 @@ agtk code-review run --json [--panel <name>]
 
 Render the result as `references/findings.md` prescribes. Read that file before writing the
 report. Map the JSON straight onto it: `severity`, `category`, `path` with `start_line`/
-`end_line`, `issue`, `evidence` as the quote, `suggestion` as the fix, and `reviewer` with
-`corroboration` and `verdict` on the `Found by:` line. Report `good` as **What's good**, and
-build **Record** from `panel`, `runs`, `dropped_by_validator`, `conventions` and `cost_usd`.
+`end_line`, `issue`, `failure_scenario` as `Fails when:`, `evidence` as the quote, `suggestion`
+as the fix, and `reviewer` with `corroboration`, `verdict` and `verdict_reason` on the
+`Found by:` line. A finding with `unverified` true is shown at its `severity`, which is already
+lowered, with `filed_severity` beside it; one with `not_validated` true says nothing checked it.
+Report `good` as **What's good**, and build **Record** from `panel`, `runs`,
+`dropped_by_validator` with each `rejected` entry's `disproof`, `conventions` and `cost_usd`.
+Also state, in the Record:
+
+- `validated` false: nothing checked these findings.
+- top-level `refused` above zero: findings dropped for stating no failure scenario.
+- `reattached_unverified_ids`: unverified findings the judge dropped and agtk put back.
+- per run, `attacks` (what the reviewer tried and how each ended) and `refused`.
 
 Say what the engine says about itself, in every case: a reviewer that could not answer, a
 reviewer that ran and found nothing, and files absent from the reviewed copy. A run that

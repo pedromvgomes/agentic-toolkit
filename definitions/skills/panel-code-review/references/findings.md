@@ -17,6 +17,8 @@ One block per finding, in this order. Omit a line whose value is absent rather t
 Request body fields are concatenated into the query string, so a crafted `name` changes the
 statement rather than the value it binds.
 
+**Fails when:** `name` is `' OR '1'='1`, which returns every user's row.
+
 > val q = "SELECT * FROM users WHERE name = '" + body.name + "'"
 
 **Fix:** bind the value through a parameterised query instead of building the string.
@@ -29,7 +31,12 @@ statement rather than the value it binds.
 - **`Found by:`** names who reported it, and any strength it carries — how many independent
   instances agreed, and what a validator concluded. A finding one reviewer reported once and a
   finding two reached independently are different claims, and the line is where that shows.
+  An `unverified` finding (the validator could neither confirm nor disprove it) says so, with
+  the severity it was filed at (`filed_severity`): its heading shows the lowered severity,
+  which is the one it counts at.
 - **The body** is the problem in one or two sentences: what is wrong and what follows from it.
+- **`Fails when:`** is the finding's failure scenario: the inputs or state that lead to the
+  wrong result. It is what a fix closes and what a dispute has to answer.
 - **The quote** is the offending code, as a blockquote. A finding with nothing to quote is a
   finding without evidence.
 - **`Fix:`** is a concrete action, not a direction to think about it.
@@ -59,7 +66,7 @@ After the blocks, two short sections:
 - <2-4 real observations. Omit the section rather than pad it.>
 
 ## Record
-<panel and reviewers run> · <what validation dropped> · <conventions applied> · <cost>
+<panel and reviewers run> · <what validation dropped, and why each rejected finding fell> · <conventions applied> · <cost>
 ```
 
 Then the choice, in these words, so the grammar is the same wherever findings are shown:

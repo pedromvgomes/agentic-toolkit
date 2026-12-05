@@ -30,6 +30,16 @@ type Report struct {
 	// the pull request: a missing binary is a setup problem somebody has to
 	// see.
 	Missing bool
+	// Refused counts the findings the run filed and agtk refused for stating
+	// no failure scenario. Carried whether or not the run answered: a run
+	// whose every finding was refused did not answer, and how many it filed
+	// is the account of why.
+	Refused int
+	// Attacks are the attacks the run says it tried, one line each, and how
+	// each ended. Carried beside the findings rather than in place of them: a
+	// run that filed nothing is a clean review only through this list, which
+	// says what was tried and why it failed.
+	Attacks []string
 
 	findings []Finding
 }
@@ -124,8 +134,23 @@ type Review struct {
 	// category it may not decide, so a run that exercised the carve-out says
 	// so rather than presenting the set as the judge's own.
 	ReattachedIDs []string
+	// ReattachedUnverifiedIDs are unverified findings the judge neither kept
+	// nor merged into a finding it kept, which agtk put back as they stood.
+	// The judge may merge an unverified finding but never drop it.
+	ReattachedUnverifiedIDs []string
+	// Validated is true only when a validator ran and answered for the
+	// candidate findings, or when there was nothing to put to one. False means
+	// the findings below were not checked, whether the panel does not validate
+	// or every validator run failed to answer, and a report that presents them
+	// has to say so.
+	Validated bool
 	// DroppedByValidator counts candidate findings a validator rejected.
 	DroppedByValidator int
+	// Rejected are the candidate findings a validator rejected, each carrying
+	// the verdict whose reason is the validator's disproof. Kept rather than
+	// only counted, so a reader can check the disproof against the failure
+	// scenario it answers.
+	Rejected []Finding
 	// Threads is what the pull request already carried, or why that could not
 	// be read. A local review reads none, and says so the same way.
 	Threads Threads
@@ -298,6 +323,16 @@ func (r *Review) Counts() map[Severity]int {
 	return counts
 }
 
+// Refused is how many findings the reviewers filed and agtk refused for
+// stating no failure scenario, across every run.
+func (r *Review) Refused() int {
+	n := 0
+	for _, run := range r.Reports {
+		n += run.Report.Refused
+	}
+	return n
+}
+
 // runsMade is how many runs the review made.
 func (r *Review) runsMade() int { return len(r.Reports) }
 
@@ -323,6 +358,9 @@ func (r *Review) Record() string {
 	}
 	if absent > 0 {
 		fmt.Fprintf(&b, ", %d with a missing provider and answered by the fallback", absent)
+	}
+	if n := r.Refused(); n > 0 {
+		fmt.Fprintf(&b, ", %d refused for stating no failure scenario", n)
 	}
 	if r.DroppedByValidator > 0 {
 		fmt.Fprintf(&b, ", %d dropped by a validator", r.DroppedByValidator)

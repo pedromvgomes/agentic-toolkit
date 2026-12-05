@@ -54,7 +54,7 @@ reviewers that run once whatever its **Quorum**, and the attacker is one, so add
 ## Consequences
 
 - A custom review manifest keeps running without the attacker, and one that does not set `validate`
-  says its findings were not checked; the consumer guide says what to change.
+  says, on a local run, that its findings were not checked (a posting context always validates); the consumer guide says what to change.
 - The failure scenario is a required field of the reviewer's answer schema, so a provider fills
   it whatever the prompt says. A finding whose scenario is empty is refused and counted, and a
   Reviewer whose every finding was refused is reported as not having answered.

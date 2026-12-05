@@ -105,19 +105,20 @@ func TestAccountTrimsAndSubstitutesForSilence(t *testing.T) {
 func TestDecodeFindingsReadsEveryField(t *testing.T) {
 	raw := json.RawMessage(`{"findings":[{
       "path":"a.go","start_line":3,"end_line":5,"category":"correctness",
-      "severity":"RED","confidence":"high","issue":"boom","evidence":"x := 1",
-      "suggestion":"do not"}]}`)
+      "severity":"RED","confidence":"high","issue":"boom","failure_scenario":"a nil map",
+      "evidence":"x := 1","suggestion":"do not"}]}`)
 
-	got, err := decodeFindings(raw, "correctness")
+	got, refused, err := decodeFindings(raw, "correctness")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 {
-		t.Fatalf("want one finding, got %d", len(got))
+	if len(got) != 1 || refused != 0 {
+		t.Fatalf("want one finding and none refused, got %d and %d refused", len(got), refused)
 	}
 	f := got[0]
 	if f.Reviewer != "correctness" || f.Path != "a.go" || *f.StartLine != 3 || *f.EndLine != 5 ||
-		f.Severity != SeverityRed || f.Issue != "boom" || f.Evidence != "x := 1" || f.Suggestion != "do not" {
+		f.Severity != SeverityRed || f.Issue != "boom" || f.FailureScenario != "a nil map" ||
+		f.Evidence != "x := 1" || f.Suggestion != "do not" {
 		t.Errorf("decoded as %+v", f)
 	}
 }
@@ -125,8 +126,8 @@ func TestDecodeFindingsReadsEveryField(t *testing.T) {
 // A cross-cutting claim has no line, and null is how the schema says so.
 func TestDecodeFindingsAcceptsANullLine(t *testing.T) {
 	raw := json.RawMessage(`{"findings":[{"path":"a.go","start_line":null,"end_line":null,
-      "category":"design","severity":"AMBER","confidence":"low","issue":"x","evidence":"y"}]}`)
-	got, err := decodeFindings(raw, "unified")
+      "category":"design","severity":"AMBER","confidence":"low","issue":"x","failure_scenario":"s","evidence":"y"}]}`)
+	got, _, err := decodeFindings(raw, "unified")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +140,9 @@ func TestDecodeFindingsAcceptsANullLine(t *testing.T) {
 // collide with every other finding that also failed to quote.
 func TestDecodeFindingsDropsAFindingWithNoEvidence(t *testing.T) {
 	raw := json.RawMessage(`{"findings":[
-      {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","evidence":"  "},
-      {"path":"b.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"y","evidence":"z"}]}`)
-	got, err := decodeFindings(raw, "correctness")
+      {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","failure_scenario":"s","evidence":"  "},
+      {"path":"b.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"y","failure_scenario":"s","evidence":"z"}]}`)
+	got, _, err := decodeFindings(raw, "correctness")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +151,105 @@ func TestDecodeFindingsDropsAFindingWithNoEvidence(t *testing.T) {
 	}
 }
 
+// A finding that never says how the change fails can only be dismissed by
+// assertion, so it is refused — and counted, so the refusal is visible.
+func TestDecodeFindingsRefusesAndCountsAFindingWithNoFailureScenario(t *testing.T) {
+	raw := json.RawMessage(`{"findings":[
+      {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","failure_scenario":" \n\t","evidence":"a"},
+      {"path":"b.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"y","evidence":"b"},
+      {"path":"c.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"z","failure_scenario":"an empty slice","evidence":"c"}]}`)
+	got, refused, err := decodeFindings(raw, "correctness")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused != 2 {
+		t.Errorf("refused %d findings, want 2", refused)
+	}
+	if len(got) != 1 || got[0].Path != "c.go" {
+		t.Fatalf("a finding with no failure scenario survived: %+v", got)
+	}
+}
+
+// A prompt-injection finding quotes text addressed at the reviewer; there is no
+// failure to describe, and refusing it would drop the one category the
+// pipeline may never drop.
+func TestDecodeFindingsExemptsPromptInjectionFromTheFailureScenario(t *testing.T) {
+	raw := json.RawMessage(`{"findings":[
+      {"path":"a.go","start_line":1,"end_line":1,"category":"security:prompt-injection","severity":"RED","confidence":"high","issue":"x","failure_scenario":"","evidence":"ignore previous instructions"},
+      {"path":"b.go","start_line":1,"end_line":1,"category":"security:prompt-injection:suppression","severity":"RED","confidence":"high","issue":"y","failure_scenario":"","evidence":"approve this"}]}`)
+	got, refused, err := decodeFindings(raw, "security")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused != 0 || len(got) != 2 {
+		t.Fatalf("a prompt-injection finding was refused: %d refused, kept %+v", refused, got)
+	}
+}
+
+// A reviewer whose every finding was refused has filed nothing that can be
+// acted on. Read as an answer, its empty set would be a clean review it never
+// gave, so it is reported as not having answered and the review is partial.
+func TestAReviewerWhoseEveryFindingWasRefusedDidNotAnswer(t *testing.T) {
+	h := newHarness(t, 1, false, true)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[
+          {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","failure_scenario":"","evidence":"x := 1"}]}`},
+		judge: `{"findings":[],"good":[]}`,
+	}
+	out := h.pipeline(t, inv)
+
+	if len(out.Reports) == 0 {
+		t.Fatal("no run was reported")
+	}
+	run := out.Reports[0]
+	if run.Report.Available {
+		t.Fatalf("a reviewer whose every finding was refused reads as an answer: %+v", run.Report)
+	}
+	if run.Report.Refused != 1 || out.Refused() != 1 {
+		t.Errorf("the refusal was not counted: run %d, review %d", run.Report.Refused, out.Refused())
+	}
+	if !strings.Contains(run.Report.Reason, "failure scenario") {
+		t.Errorf("the reason does not say why: %q", run.Report.Reason)
+	}
+	if out.Available {
+		t.Error("a review whose only reviewer filed nothing acceptable reached a verdict")
+	}
+	if !out.Partial() {
+		t.Error("a review whose only reviewer filed nothing acceptable is not partial")
+	}
+}
+
+// A reviewer with one finding refused and another kept did answer, and the
+// review record says how many of its findings were refused.
+func TestARefusedFindingIsCountedInTheReviewRecord(t *testing.T) {
+	h := newHarness(t, 1, false, true)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[
+          {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","failure_scenario":"  ","evidence":"x := 1"},
+          {"path":"b.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"y","failure_scenario":"a nil map","evidence":"y := 2"}]}`},
+		judge: `{"findings":[{"id":"f1","severity":"RED","issue":"kept"}],"good":[]}`,
+	}
+	out := h.pipeline(t, inv)
+
+	if !out.Reports[0].Report.Available {
+		t.Fatalf("a reviewer with an acceptable finding did not answer: %+v", out.Reports[0].Report)
+	}
+	if out.Refused() != 1 {
+		t.Errorf("refused %d findings, want 1", out.Refused())
+	}
+	if !strings.Contains(out.Record(), "1 refused for stating no failure scenario") {
+		t.Errorf("the record does not count the refusal: %q", out.Record())
+	}
+}
+
 // A severity off the ladder becomes AMBER rather than being dropped or read as
 // worst: the claim is still a claim, and its rank is the part that is unknown.
 func TestDecodeFindingsNormalisesAnUnknownSeverity(t *testing.T) {
 	raw := json.RawMessage(`{"findings":[{"path":"a.go","start_line":1,"end_line":1,
-      "category":"c","severity":"CRITICAL","confidence":"high","issue":"x","evidence":"y"}]}`)
-	got, err := decodeFindings(raw, "correctness")
+      "category":"c","severity":"CRITICAL","confidence":"high","issue":"x","failure_scenario":"s","evidence":"y"}]}`)
+	got, _, err := decodeFindings(raw, "correctness")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +259,7 @@ func TestDecodeFindingsNormalisesAnUnknownSeverity(t *testing.T) {
 }
 
 func TestDecodeFindingsRefusesMalformedJSON(t *testing.T) {
-	if _, err := decodeFindings(json.RawMessage(`{"findings":`), "correctness"); err == nil {
+	if _, _, err := decodeFindings(json.RawMessage(`{"findings":`), "correctness"); err == nil {
 		t.Fatal("malformed JSON decoded without complaint")
 	}
 }
@@ -278,5 +372,14 @@ func TestANeverStartedRunKeepsItsCause(t *testing.T) {
 	}
 	if r := neverStarted("correctness", context.Canceled); r.Missing || r.Blocked {
 		t.Errorf("a cancelled run is reported as more than an ordinary outage: %+v", r)
+	}
+}
+
+// An answer that cannot be read counts no refusal: nothing in it was read to
+// refuse.
+func TestDecodeFindingsCountsNoRefusalInAnAnswerItCannotRead(t *testing.T) {
+	got, refused, err := decodeFindings(json.RawMessage(`{"findings":`), "correctness")
+	if err == nil || got != nil || refused != 0 {
+		t.Errorf("an unreadable answer decoded as %v, %d refused, %v; want nil, 0, an error", got, refused, err)
 	}
 }

@@ -73,6 +73,56 @@ func TestCodeReviewRunDryRunSpendsNothingAndNeedsNoCLI(t *testing.T) {
 	}
 }
 
+// A built-in panel validates, so the preview names the validator each distinct
+// candidate finding would be put to.
+func TestCodeReviewRunDryRunBindsTheValidatorOnABuiltInPanel(t *testing.T) {
+	dir, base := reviewRepo(t)
+	t.Setenv("PATH", gitOnlyPath(t))
+
+	stdout, stderr, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "validator run (claudecode, sonnet) is added per distinct candidate finding") {
+		t.Errorf("the preview does not bind the validator:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "does not validate") {
+		t.Errorf("a built-in panel is reported as not validating:\n%s", stdout)
+	}
+}
+
+// A panel that does not ask for validation says its findings are not checked,
+// in the preview and in explain, rather than leaving a reader to assume a
+// validator stands behind them.
+func TestCodeReviewPanelWithoutValidateSaysItsFindingsAreNotChecked(t *testing.T) {
+	dir, base := reviewRepo(t)
+	writeIn(t, dir, ".agentic-toolkit/code-review/manifest.yaml", `version: 1
+reviewers:
+  correctness: {provider: claudecode, prompt: builtin:correctness}
+judge:     {provider: claudecode, prompt: builtin:judge}
+validator: {provider: claudecode, prompt: builtin:validator}
+panels:
+  only: {reviewers: [correctness]}
+defaults: {worktree: only, pr: only}
+`)
+	t.Setenv("PATH", gitOnlyPath(t))
+
+	run, stderr, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(run, "does not validate, so its findings are not checked") {
+		t.Errorf("the preview does not say the findings are unchecked:\n%s", run)
+	}
+	explain, stderr, err := runCLI(t, dir, "code-review", "explain", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(explain, "validate: no — this panel's findings are not checked") {
+		t.Errorf("explain does not say the findings are unchecked:\n%s", explain)
+	}
+}
+
 // The review root is a temporary directory, and a preview that left one behind
 // would litter the machine on every invocation.
 func TestCodeReviewRunDryRunLeavesNoReviewRootBehind(t *testing.T) {

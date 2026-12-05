@@ -180,3 +180,15 @@ func TestTheRecordOmitsWhatDidNotHappen(t *testing.T) {
 		}
 	}
 }
+
+// The refused count is in the record exactly when a run refused something.
+func TestTheRecordCountsRefusalsOnlyWhenThereAreAny(t *testing.T) {
+	for refused, want := range map[int]string{0: "", 1: ", 1 refused for stating no failure scenario"} {
+		report := Answered(nil)
+		report.Refused = refused
+		got := (&Review{Panel: "quick", Reports: []RunReport{{Label: "a", Report: report}}}).Record()
+		if has := strings.Contains(got, "refused"); has != (want != "") || !strings.Contains(got, want) {
+			t.Errorf("with %d refused the record reads %q", refused, got)
+		}
+	}
+}

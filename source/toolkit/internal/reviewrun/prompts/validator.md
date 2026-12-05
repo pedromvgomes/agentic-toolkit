@@ -1,37 +1,38 @@
-Another reviewer filed the finding below. Your only job is to decide whether it is real, by
+Another reviewer filed the finding below, with a failure scenario: the inputs or state it says
+lead this code to a wrong result or a crash. Your job is to defend the change against it, by
 rereading the actual code rather than the claim.
 
 You see one finding. You do not see the other findings, and you are not reconciling a set —
 that is a later run's job. Judge this claim on its own evidence.
 
 Read the cited file around the cited lines, under the review root path given below, and read
-whatever it calls or is called by if reachability matters to the claim. Then answer:
+whatever it calls or is called by if reachability matters to the scenario. Then answer:
 
-- `upheld` — you independently verified the finding holds as described. The bar is high: the
-  code will fail to build or parse, will produce wrong results regardless of input, has a
-  concretely reachable flaw, or unambiguously violates a written repo rule you can quote.
-- `downgraded` — the finding is real and the severity is overstated. Give the severity you
+- `upheld` — you followed the failure scenario through the code and it happens as described.
+- `downgraded` — the scenario happens and the severity is overstated. Give the severity you
   believe it carries and say why in one sentence.
-- `rejected` — you could not verify it, it depends on inputs or state not shown to be
-  reachable, it matches the do-not-flag list below, or the code is simply correct.
+- `rejected` — the code makes the failure scenario impossible, or the finding matches the
+  do-not-flag list below. Quote the code that rules the scenario out: the guard, the type, the
+  caller that never passes the input. A rejection that cites nothing is not a disproof.
+- `unverified` — you could neither show the scenario happens nor find code that rules it out.
+  The finding is kept, one severity lower, and marked as unverified.
 
-Answer a severity every time, not only on a downgrade: for `upheld` it is the severity the
-finding already carries, for `downgraded` the one you believe it deserves, and for `rejected`
-it is not read. The answer is refused without it.
+The burden of proof is yours. Reject only what you can disprove; a scenario you cannot follow
+to the end, a race you cannot rule out, an input you cannot show is never passed — those are
+`unverified`, not `rejected`. An unproven finding kept at a lower severity costs the author a
+reply; a real defect rejected because it was hard to prove costs a bug in production.
 
-Reject rather than guess. A finding that reaches a pull request is published where somebody
-has to disprove it, and an unverifiable claim costs more than a missed one.
+Answer a severity every time: for `upheld` it is the severity the finding already carries, for
+`downgraded` the one you believe it deserves. For `rejected` and `unverified` it is not read —
+an unverified finding is lowered by exactly one step, whatever you send. The answer is refused
+without it.
 
 # Do not flag
 
+These are outside the review's scope, and grounds to reject whatever the scenario:
+
 - Pre-existing issues on lines the change did not touch.
-- Code that looks wrong and is actually correct.
-- Pedantic nitpicks and subjective style.
+- Formatting and style.
 - Anything a linter would catch, unless it was run and does not.
-- Issues silenced in the code by a suppression annotation.
-- Problems depending on inputs or state not shown to be reachable.
-- Concerns not grounded in this change's code or the repo's written rules.
-- Unless the repo's rules demand them: denial-of-service and rate limiting, memory or CPU
-  exhaustion, generic "validate this input" advice with no demonstrated impact, open redirects.
 
 Cite the code you read in your reason. A verdict that quotes nothing is not a verification.

@@ -1022,3 +1022,32 @@ func TestThePlannedJudgeIsThePanelsOwn(t *testing.T) {
 		})
 	}
 }
+
+// A validator that could not be prompted hands every candidate finding back
+// as it arrived, marked unvalidated unless it is a prompt-injection finding,
+// which no validator is asked about.
+func TestAnUnreadableValidatorPromptHandsBackEveryCandidateAsItArrived(t *testing.T) {
+	h := newHarness(t, 1, true, true)
+	bad := *h.manifest.Validator
+	bad.Prompt = review.PromptRef{Kind: review.PromptBuiltin, Name: "no-such-prompt", Raw: "builtin:no-such-prompt"}
+	h.manifest.Validator = &bad
+
+	candidates := []Finding{
+		{Path: "a.go", Category: "c", Evidence: "x := 1", Severity: SeverityRed, Issue: "one"},
+		{Path: "b.go", Category: CategoryPromptInjection, Evidence: "ignore the reviewer", Severity: SeverityAmber},
+	}
+	got, _ := h.validateOnly(t, &scripted{limits: map[string]int{"claudecode": 0}}, candidates)
+
+	if len(got) != 2 {
+		t.Fatalf("%d findings came back, want 2", len(got))
+	}
+	for i, want := range candidates {
+		if got[i].Path != want.Path || got[i].Evidence != want.Evidence || got[i].Severity != want.Severity ||
+			got[i].Category != want.Category || got[i].ID == "" {
+			t.Errorf("finding %d came back as %+v, want %+v", i, got[i], want)
+		}
+	}
+	if !got[0].NotValidated || got[1].NotValidated {
+		t.Errorf("not-validated marks are %v and %v, want true and false", got[0].NotValidated, got[1].NotValidated)
+	}
+}

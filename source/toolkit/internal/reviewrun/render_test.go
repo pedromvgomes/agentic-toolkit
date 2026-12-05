@@ -309,3 +309,244 @@ func TestThePlanNamesTheDefaultModelExplicitly(t *testing.T) {
 		t.Errorf("an unset model renders as blank:\n%s", b.String())
 	}
 }
+
+// A finding is read beside the failure it claims and the code it quotes, so a
+// reader can check one against the other, and beside what a validator made of
+// it.
+func TestAFindingRendersItsScenarioEvidenceAndVerdict(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{
+			Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Category: "correctness",
+			Issue: "off by one", FailureScenario: "an empty slice reaches the loop",
+			Evidence: "for i := 0; i <= n; i++ {\n\tuse(x[i])", Reviewer: "correctness",
+			Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "x[n] is read past the end"},
+		}},
+	})
+	for _, want := range []string{
+		"fails when: an empty slice reaches the loop",
+		"| for i := 0; i <= n; i++ {",
+		"| \tuse(x[i])",
+		"validator upheld: x[n] is read past the end",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the finding omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// An unverified finding counts one severity lower than it was filed at, and a
+// reader weighing it needs both.
+func TestAnUnverifiedFindingIsMarkedWithTheSeverityItWasFiledAt(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{
+			Severity: SeverityAmber, FiledSeverity: SeverityRed, Path: "a.go", StartLine: ptr(4),
+			Category: "concurrency", Issue: "racy counter", FailureScenario: "two requests at once",
+			Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber, Reason: "no lock is visible either way"},
+		}},
+	})
+	for _, want := range []string{"AMBER", "[unverified, filed RED]", "validator unverified: no lock is visible either way"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the unverified finding omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// A rejection stands only on the code it cites, so the rejected finding is
+// listed beside its disproof rather than only counted.
+func TestARejectedFindingIsListedWithItsDisproof(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true, DroppedByValidator: 1,
+		Rejected: []Finding{{
+			Severity: SeverityRed, Path: "b.go", StartLine: ptr(9), Category: "correctness",
+			Issue: "nil dereference", FailureScenario: "a request with no user",
+			Verdict: &Verdict{Verdict: VerdictRejected, Reason: "auth.go:12 refuses a request with no user"},
+		}},
+	})
+	for _, want := range []string{
+		"Rejected by a validator (1)", "b.go:9", "nil dereference",
+		"fails when: a request with no user", "disproof: auth.go:12 refuses a request with no user",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the rejected finding omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// A reviewer that filed nothing gave a clean review only through the attacks
+// it says it tried, and one that names none is said to.
+func TestAReviewerThatFoundNothingListsTheAttacksItTried(t *testing.T) {
+	clean := Answered(nil)
+	clean.Attacks = []string{"an empty body: rejected by the decoder", "a replayed token: expiry checked"}
+	out := render(&Review{
+		Available: true, Panel: "standard", Validated: true,
+		Reports: []RunReport{
+			{Label: "attacker", Role: RoleReviewer, Report: clean},
+			{Label: "security", Role: RoleReviewer, Report: Answered(nil)},
+		},
+	})
+	for _, want := range []string{
+		"Attacks tried by the reviewers that reported nothing",
+		"attacker:", "- an empty body: rejected by the decoder", "- a replayed token: expiry checked",
+		"security: named none",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the attacks omit %q:\n%s", want, out)
+		}
+	}
+}
+
+// Findings nothing tried to disprove read exactly like upheld ones unless the
+// report says so.
+func TestAnUncheckedReviewSaysItsFindingsWereNotChecked(t *testing.T) {
+	findings := []Finding{{Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Issue: "one"}}
+	if out := render(&Review{Available: true, Panel: "custom", Findings: findings}); !strings.Contains(out, "not checked") {
+		t.Errorf("an unvalidated review does not say its findings were not checked:\n%s", out)
+	}
+	if out := render(&Review{Available: true, Panel: "deep", Validated: true, Findings: findings}); strings.Contains(out, "not checked") {
+		t.Errorf("a validated review says its findings were not checked:\n%s", out)
+	}
+}
+
+// A finding refused for stating no failure scenario is counted where the run
+// is accounted for.
+func TestTheRefusedCountIsReported(t *testing.T) {
+	refused := Answered(nil)
+	refused.Refused = 3
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Reports: []RunReport{{Label: "correctness", Role: RoleReviewer, Report: refused}},
+	})
+	if !strings.Contains(out, "3 refused for stating no failure scenario") {
+		t.Errorf("the refused count is not reported:\n%s", out)
+	}
+}
+
+// A reviewed file and a model's prose are both untrusted, and an escape
+// sequence quoted from either reaches the terminal as visible text rather than
+// moving the cursor or erasing lines. Tabs and newlines are layout, and stay.
+func TestTheTerminalReportShowsEscapeSequencesRatherThanSendingThem(t *testing.T) {
+	const esc = "\x1b[1A\x1b[2K"
+	attacked := Answered(nil)
+	attacked.Attacks = []string{"tried " + esc + "a replay"}
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{
+			Severity: SeverityRed, Path: "a.go", StartLine: ptr(3), Category: "correctness" + esc,
+			Issue: "bad", FailureScenario: "a request " + esc + "with no user",
+			Evidence: "\tx := \"" + esc + "\"\n\ty := 2\r", Reviewer: "attacker" + esc,
+			Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "reached " + esc},
+		}},
+		Rejected: []Finding{{
+			Severity: SeverityAmber, Path: "b.go", Category: "c", Issue: "gone",
+			Verdict: &Verdict{Verdict: VerdictRejected, Reason: "disproved " + esc + "by b.go:1"},
+		}},
+		Reports: []RunReport{{Label: "security", Role: RoleReviewer, Report: attacked}},
+	})
+	if strings.ContainsAny(out, "\x1b\r") {
+		t.Errorf("the report carries a raw control byte: %q", out)
+	}
+	for _, want := range []string{
+		`a request \x1b[1A\x1b[2Kwith no user`,
+		"        | \tx := \"\\x1b[1A\\x1b[2K\"\n        | \ty := 2\\x0d\n",
+		`disproof: disproved \x1b[1A\x1b[2Kby b.go:1`,
+		`- tried \x1b[1A\x1b[2Ka replay`,
+		`correctness\x1b[1A\x1b[2K`,
+		`attacker\x1b[1A\x1b[2K`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// A C1 control and a byte that is not UTF-8 are both read as controls by some
+// terminals, and DEL is a control everywhere; each is shown, not sent.
+func TestVisibleEscapesEveryControlButTabAndNewline(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\tb\nc":    "a\tb\nc",
+		"\x7f":       `\x7f`,
+		"\u009b2J":   `\u009b2J`,
+		"\x9b2J":     `\x9b2J`,
+		"\x00\x07":   `\x00\x07`,
+		"naïve — ok": "naïve — ok",
+	} {
+		if got := visible(in); got != want {
+			t.Errorf("visible(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Each block of the report ends in a blank line, so the next one starts on a
+// line of its own rather than running on from the last line of this one.
+func TestEveryReportBlockEndsInABlankLine(t *testing.T) {
+	clean := Answered(nil)
+	clean.Attacks = []string{"a replayed token"}
+	out := render(&Review{
+		Available: true, Panel: "deep",
+		Findings: []Finding{{
+			Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Category: "correctness",
+			Issue: "off by one", Evidence: "x[n]", Reviewer: "correctness",
+		}},
+		Rejected: []Finding{{
+			Severity: SeverityAmber, Path: "b.go", StartLine: ptr(9), Category: "correctness",
+			Issue: "nil dereference", Verdict: &Verdict{Verdict: VerdictRejected, Reason: "auth.go:12 refuses it"},
+		}},
+		Reports: []RunReport{
+			{Label: "attacker", Role: RoleReviewer, Report: clean},
+			{Label: "security", Role: RoleReviewer, Report: Answered(nil)},
+		},
+	})
+	for _, want := range []string{
+		"or no validator run answered.\n\nRED",
+		"      evidence:\n        | x[n]\n",
+		"disproof: auth.go:12 refuses it\n\nRan and reported nothing",
+		"  security: named none\n\nReview record:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not carry %q:\n%s", want, out)
+		}
+	}
+}
+
+// A finding no validator was asked about carries no validator line.
+func TestAFindingNoValidatorSawHasNoVerdictLine(t *testing.T) {
+	if v := verdictLine(Finding{Severity: SeverityRed}); v != "" {
+		t.Errorf("a finding no validator saw has the verdict line %q", v)
+	}
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Category: "c", Issue: "boom", Reviewer: "security"}},
+	})
+	if strings.Contains(out, "validator") {
+		t.Errorf("a finding no validator saw is reported with a verdict:\n%s", out)
+	}
+}
+
+// Unverified findings the judge dropped and agtk put back are named exactly
+// when there are any.
+func TestReattachedUnverifiedFindingsAreNamedOnlyWhenThereAreAny(t *testing.T) {
+	const notice = "unverified finding(s) without naming a finding it merged them into"
+	if out := render(&Review{Available: true, Panel: "deep"}); strings.Contains(out, notice) {
+		t.Errorf("a review that put nothing back says it did:\n%s", out)
+	}
+	out := render(&Review{Available: true, Panel: "deep", ReattachedUnverifiedIDs: []string{"f2"}})
+	if !strings.Contains(out, "The judge dropped 1 "+notice+"; they were put back as they stood: f2") {
+		t.Errorf("a put-back unverified finding is not named:\n%s", out)
+	}
+}
+
+// terminalSafe reports every byte it was given as written, so a caller
+// counting bytes sees the input's length rather than the escaped output's.
+func TestTerminalSafeReportsTheBytesItWasGiven(t *testing.T) {
+	var b bytes.Buffer
+	in := []byte("plain\x1b[2Kline\n")
+	n, err := terminalSafe{&b}.Write(in)
+	if err != nil || n != len(in) {
+		t.Errorf("Write returned %d, %v; want %d, nil", n, err, len(in))
+	}
+	if b.String() != `plain\x1b[2Kline`+"\n" {
+		t.Errorf("wrote %q", b.String())
+	}
+}

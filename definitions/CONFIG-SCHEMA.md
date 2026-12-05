@@ -163,11 +163,12 @@ One configured model invocation. It says which CLI, which model and which prompt
 |-------|------|----------|-------------|
 | `description` | `string` | no | What this panel is for, in one line. Shown when a panel is listed or chosen, because a name and a run count say what a panel spends and not what it is for. |
 | `reviewers` | `[]string` | **yes** | Names from the manifest's reviewers map. A panel that names one this manifest does not declare cannot staff itself, and is refused. |
-| `quorum` | `int` | no | How many independent instances of each reviewer to run. Agreement between them is the confidence signal. Defaults to 1. |
+| `quorum` | `int` | no | How many independent instances of each reviewer to run, except those named in solo. Agreement between them is the confidence signal. Defaults to 1. |
+| `solo` | `[]string` | no | Names from this panel's reviewers that run one instance whatever the quorum. A name the panel does not list is refused. A finding a solo reviewer shares with another reviewer is still corroborated. |
 | `validate` | `bool` | no | Whether findings are put to the validator. Unset leaves it to the context, and a context that posts validates regardless: a false finding on a PR is published and blocks approval. |
 | `judge` | `Runner` | no | Judge for reviews this panel produces, instead of the manifest's. Unset uses the manifest's. |
 | `validator` | `Runner` | no | Validator for reviews this panel produces, instead of the manifest's. Unset uses the manifest's. |
-| `fallback` | `string` | no | Panel to retry, on a different provider, when every run this panel made that did not answer was blocked (a provider declining to serve the credential — spent quota or a rejected token) or found its provider missing (its CLI is not installed). A run that started and then failed does not count. Tried once; a manifest naming its panels' own twins on each provider is the usual shape. Refused if it costs less than this panel (fewer reviewers times quorum), or if it shares any provider with this panel — the block or missing provider would only recur. |
+| `fallback` | `string` | no | Panel to retry, on a different provider, when every run this panel made that did not answer was blocked (a provider declining to serve the credential — spent quota or a rejected token) or found its provider missing (its CLI is not installed). A run that started and then failed does not count. Tried once; a manifest naming its panels' own twins on each provider is the usual shape. Refused if it costs less than this panel (fewer runs: one per solo reviewer, quorum for every other), or if it shares any provider with this panel — the block or missing provider would only recur. |
 
 ### `defaults`
 
@@ -180,7 +181,7 @@ The panel each **context** starts from. A context is what a review runs against,
 
 ### `escalate` entry (`Escalation`)
 
-Rules only ever raise, so a mistaken rule costs money and never yields a shallower review than the default. Every rule is evaluated and the highest target wins, so the order they are written in carries no meaning. Depth is what a panel spends: reviewers × quorum.
+Rules only ever raise, so a mistaken rule costs money and never yields a shallower review than the default. Every rule is evaluated and the highest target wins, so the order they are written in carries no meaning. Depth is what a panel spends: its reviewers × quorum, with each `solo` reviewer counted once.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -246,60 +247,84 @@ reviewers:
   correctness:   {provider: claudecode, model: sonnet, prompt: builtin:correctness}
   security:      {provider: claudecode, model: opus,   prompt: builtin:security}
   performance:   {provider: claudecode, model: sonnet, prompt: builtin:performance}
+  attacker:      {provider: claudecode, model: opus,   prompt: builtin:attacker}
 
   unified-codex:       {provider: codex, model: sol,   prompt: builtin:unified}
   unified-extra-codex: {provider: codex, model: astra, prompt: builtin:unified}
   correctness-codex:   {provider: codex, model: sol,   prompt: builtin:correctness}
   security-codex:      {provider: codex, model: astra, prompt: builtin:security}
   performance-codex:   {provider: codex, model: sol,   prompt: builtin:performance}
+  attacker-codex:      {provider: codex, model: astra, prompt: builtin:attacker}
 
 judge:     {provider: claudecode, model: opus,   prompt: builtin:judge}
 validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
 
 # The codex panels judge and validate on codex, so a pull request is read and
 # reconciled without the model that already reviewed it locally.
+#
+# Every panel runs one attacker beside its axis reviewers, named in `solo` so
+# it runs once whatever the quorum. It files each finding under the axis the
+# failure belongs to, so a defect it and an axis reviewer both reach is
+# corroborated, and a panel's cost rises by one run, which leaves the panels'
+# order and every rule below as they were.
 panels:
   quick:
     description: One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.
-    reviewers: [unified]
+    reviewers: [unified, attacker]
+    solo: [attacker]
+    validate: true
     fallback: quick-codex
   focused:
     description: One strong reviewer over all three axes, run twice. A small change carrying a risky signal.
-    reviewers: [unified-extra]
+    reviewers: [unified-extra, attacker]
+    solo: [attacker]
+    validate: true
     quorum: 2
     fallback: focused-codex
   standard:
     description: Correctness and security on Claude, each with its own scope.
-    reviewers: [correctness, security]
+    reviewers: [correctness, security, attacker]
+    solo: [attacker]
+    validate: true
     fallback: standard-codex
   deep:
     description: Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.
-    reviewers: [correctness, security, performance]
+    reviewers: [correctness, security, performance, attacker]
+    solo: [attacker]
+    validate: true
     quorum: 2
     fallback: deep-codex
 
   quick-codex:
     description: One codex reviewer over all three axes.
-    reviewers: [unified-codex]
+    reviewers: [unified-codex, attacker-codex]
+    solo: [attacker-codex]
+    validate: true
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: quick
   focused-codex:
     description: One strong codex reviewer over all three axes, run twice. The second model's read of a small change carrying a risky signal.
-    reviewers: [unified-extra-codex]
+    reviewers: [unified-extra-codex, attacker-codex]
+    solo: [attacker-codex]
+    validate: true
     quorum: 2
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: focused
   standard-codex:
     description: Correctness and security on codex, each with its own scope. The second model's first look at the change.
-    reviewers: [correctness-codex, security-codex]
+    reviewers: [correctness-codex, security-codex, attacker-codex]
+    solo: [attacker-codex]
+    validate: true
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}
     fallback: standard
   deep-codex:
     description: Every axis on codex, run twice, so agreement between independent instances is the confidence signal.
-    reviewers: [correctness-codex, security-codex, performance-codex]
+    reviewers: [correctness-codex, security-codex, performance-codex, attacker-codex]
+    solo: [attacker-codex]
+    validate: true
     quorum: 2
     judge:     {provider: codex, model: astra, prompt: builtin:judge}
     validator: {provider: codex, model: sol,   prompt: builtin:validator}

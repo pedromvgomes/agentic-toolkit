@@ -91,6 +91,11 @@ type Plan struct {
 	// MissingConventions are documents the manifest named that the base ref
 	// does not hold.
 	MissingConventions []string
+	// Validator is the run each distinct candidate finding would be put to,
+	// and is nil when the panel's findings are not validated. Its Prompt is
+	// empty: the finding it is asked about is not known until the reviewers
+	// answer.
+	Validator *PlannedRun
 }
 
 // PlannedRun is one run a review would make.
@@ -205,6 +210,14 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 	if err != nil {
 		return nil, nil, err
 	}
+	if validator := pm.m.EffectiveValidator(sel.Panel); sel.Validates && validator != nil {
+		plan.Validator = &PlannedRun{
+			Label:    "validator",
+			Role:     RoleValidator,
+			Provider: validator.Provider,
+			Model:    validator.Model,
+		}
+	}
 	for _, name := range panel.Reviewers {
 		runner := pm.m.Reviewers[name]
 		body, err := runnerBody(opts.Dir, opts.Base, pm.m.Dir, runner)
@@ -212,9 +225,10 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 			return nil, nil, err
 		}
 		prompt := pm.material.compose(body)
-		for i := 1; i <= panel.EffectiveQuorum(); i++ {
+		instances := panel.Instances(name)
+		for i := 1; i <= instances; i++ {
 			plan.Runs = append(plan.Runs, PlannedRun{
-				Label:    instanceLabel(name, i, panel.EffectiveQuorum()),
+				Label:    instanceLabel(name, i, instances),
 				Role:     RoleReviewer,
 				Provider: runner.Provider,
 				Model:    runner.Model,
@@ -482,6 +496,7 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 		var validatorReports []RunReport
 		candidates, validatorReports = runValidators(ctx, opts, inv, sched, m.Dir, *validator, material, candidates)
 		out.Reports = append(out.Reports, validatorReports...)
+		out.Validated = validated(candidates)
 	}
 
 	kept := make([]Finding, 0, len(candidates))
@@ -497,6 +512,7 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 			}
 		} else {
 			out.DroppedByValidator++
+			out.Rejected = append(out.Rejected, f)
 		}
 	}
 
@@ -513,10 +529,11 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 		return
 	}
 
-	judged, good, discarded, reattached, judgeReport := runJudge(ctx, opts, inv, sched, m.Dir, *judge, material, kept)
+	judged, judgeReport := runJudge(ctx, opts, inv, sched, m.Dir, *judge, material, kept)
 	out.Reports = append(out.Reports, judgeReport)
-	out.DiscardedIDs = discarded
-	out.ReattachedIDs = reattached
+	out.DiscardedIDs = judged.discarded
+	out.ReattachedIDs = judged.reattached
+	out.ReattachedUnverifiedIDs = judged.reattachedUnverified
 	out.CostUSD = totalCost(out.Reports)
 
 	if !judgeReport.Report.Available {
@@ -528,8 +545,8 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 		return
 	}
 
-	out.Findings = judged
-	out.Good = good
+	out.Findings = judged.findings
+	out.Good = judged.good
 	sortFindings(out.Findings)
 	out.Available = true
 }
@@ -609,14 +626,47 @@ func reviewerJob(opts Options, inv invoker, runner review.Runner, planned Planne
 			out.Report = report
 			return out
 		}
-		findings, err := decodeFindings(raw, reviewerOf(planned.Label))
+		findings, refused, err := decodeFindings(raw, reviewerOf(planned.Label))
 		if err != nil {
 			out.Report = Unavailable("%v", err)
 			return out
 		}
+		// The attacks are the run's own account of what it tried. A list that
+		// cannot be read costs the account, never the findings beside it.
+		attacks, _ := decodeAttacks(raw)
+		// A reviewer whose every finding was refused has filed nothing that
+		// can be acted on, and an empty set from it would read as a reviewer
+		// that looked and found nothing — a clean review it never gave.
+		if len(findings) == 0 && refused > 0 {
+			out.Report = Unavailable("%s filed %d finding(s) and every one was refused for stating no failure scenario",
+				planned.Label, refused)
+			out.Report.Refused = refused
+			out.Report.Attacks = attacks
+			return out
+		}
 		out.Report = Answered(findings)
+		out.Report.Refused = refused
+		out.Report.Attacks = attacks
 		return out
 	}
+}
+
+// validated reports whether a validator checked the candidate findings: at
+// least one holds a verdict, or none could be put to one. A run whose
+// validators all failed to answer checked nothing, and says so by returning
+// false rather than looking as though the findings had been through one.
+func validated(candidates []Finding) bool {
+	askable := false
+	for _, f := range candidates {
+		if f.Injected() {
+			continue
+		}
+		askable = true
+		if f.Verdict != nil {
+			return true
+		}
+	}
+	return !askable
 }
 
 // runValidators puts each distinct candidate finding to a validator.
@@ -638,9 +688,16 @@ func runValidators(ctx context.Context, opts Options, inv invoker, sched *schedu
 	body, err := builtinPromptFor(opts, manifestDir, validator)
 	if err != nil {
 		// Without a body there is nothing to ask, so every candidate finding goes
-		// forward unvalidated rather than being dropped by a run that never
-		// happened.
-		return candidates, []RunReport{{
+		// forward marked unvalidated rather than being dropped by a run that
+		// never happened.
+		out := make([]Finding, len(candidates))
+		copy(out, candidates)
+		for i := range out {
+			if !out[i].Injected() {
+				out[i].NotValidated = true
+			}
+		}
+		return out, []RunReport{{
 			Label: "validator", Role: RoleValidator,
 			Provider: validator.Provider, Model: validator.Model,
 			Report: Unavailable("the validator prompt could not be read: %v", err),
@@ -680,17 +737,31 @@ func runValidators(ctx context.Context, opts Options, inv invoker, sched *schedu
 	out := make([]Finding, len(candidates))
 	copy(out, candidates)
 	for i, r := range reports {
-		v, ok := verdictOf(r)
+		c := forCandidate[i]
+		answered, ok := verdictOf(r)
 		if !ok {
+			// A run that did not answer is not a rejection: the finding
+			// stands, and says nothing checked it.
+			out[c].NotValidated = true
 			continue
 		}
-		c := forCandidate[i]
-		out[c].Verdict = v
-		// A downgrade is a severity the validator argued for, so it is
-		// applied here rather than left for the judge to rediscover.
-		if v.Verdict == VerdictDowngraded && v.Severity.Valid() {
-			out[c].Severity = v.Severity
+		v := *answered
+		switch v.Verdict {
+		case VerdictDowngraded:
+			// A downgrade is a severity the validator argued for, so it is
+			// applied here rather than left for the judge to rediscover.
+			if v.Severity.Valid() {
+				out[c].Severity = v.Severity
+			}
+		case VerdictUnverified:
+			// One step lower, decided by agtk. Whatever severity the
+			// validator sent beside "I could not tell" is replaced, so the
+			// verdict records the severity the finding now carries.
+			out[c].FiledSeverity = out[c].Severity
+			out[c].Severity = lowered(out[c].Severity)
+			v.Severity = out[c].Severity
 		}
+		out[c].Verdict = &v
 	}
 	return out, reports
 }
@@ -735,6 +806,13 @@ func validatorJob(opts Options, inv invoker, validator review.Runner, material M
 			out.Report = Unavailable("read %s's answer: %v", label, err)
 			return out
 		}
+		// A verdict off the schema's list is no answer. Upheld reads every
+		// word but "rejected" as a pass, so recording it would claim a check
+		// that never happened.
+		if !knownVerdict(v.Verdict) {
+			out.Report = Unavailable("%s answered with an unknown verdict %q", label, v.Verdict)
+			return out
+		}
 		// A finding carrying only the verdict, so verdictOf can read it back
 		// through the same Report shape every other run reports through.
 		out.Report = Answered([]Finding{{ID: f.ID, Verdict: &v}})
@@ -742,10 +820,30 @@ func validatorJob(opts Options, inv invoker, validator review.Runner, material M
 	}
 }
 
+// judgement is what applyJudgement makes of the judge's answer.
+type judgement struct {
+	// findings are what survived, with what the judge may not change put back.
+	findings []Finding
+	// good is the judge's list of what the change does well.
+	good []string
+	// discarded are ids the judge answered with that agtk did not issue.
+	discarded []string
+	// reattached are prompt-injection findings the judge dropped.
+	reattached []string
+	// reattachedUnverified are unverified findings the judge neither kept nor
+	// merged into a finding it kept.
+	reattachedUnverified []string
+	// reattachedUnmerged are findings neither unverified nor prompt-injection
+	// that the judge answered with a merge resolving to no kept finding on the
+	// same file: a target it did not keep, one on another file, or a chain of
+	// merges that loops.
+	reattachedUnmerged []string
+}
+
 // runJudge puts the surviving candidate findings to the judge and re-attaches
 // what the judge does not return.
 func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
-	manifestDir string, judge review.Runner, material Material, candidates []Finding) ([]Finding, []string, []string, []string, RunReport) {
+	manifestDir string, judge review.Runner, material Material, candidates []Finding) (judgement, RunReport) {
 
 	out := RunReport{Label: "judge", Role: RoleJudge, Provider: judge.Provider, Model: judge.Model}
 
@@ -753,13 +851,13 @@ func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 		// Nothing to reconcile. Spending a run to be told that an empty set
 		// stays empty is a run that can only fail.
 		out.Report = Answered(nil)
-		return nil, nil, nil, nil, out
+		return judgement{}, out
 	}
 
 	body, err := builtinPromptFor(opts, manifestDir, judge)
 	if err != nil {
 		out.Report = Unavailable("the judge prompt could not be read: %v", err)
-		return nil, nil, nil, nil, out
+		return judgement{}, out
 	}
 
 	prompt := material.composeWith(body,
@@ -767,7 +865,7 @@ func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	req, err := request(judge, prompt, judgeSchema, material.Root, timeoutOf(opts))
 	if err != nil {
 		out.Report = Unavailable("the judge run could not be prepared: %v", err)
-		return nil, nil, nil, nil, out
+		return judgement{}, out
 	}
 
 	// One judge run, so it takes its slot directly rather than through the
@@ -777,7 +875,7 @@ func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	release, err := sched.acquire(ctx, judge)
 	if err != nil {
 		out.Report = neverStarted("the judge", err)
-		return nil, nil, nil, nil, out
+		return judgement{}, out
 	}
 	res, invokeErr := inv.Invoke(ctx, judge, req)
 	release()
@@ -789,16 +887,16 @@ func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	}
 	if !report.Available {
 		out.Report = report
-		return nil, nil, nil, nil, out
+		return judgement{}, out
 	}
 
-	findings, good, discarded, reattached, err := applyJudgement(raw, candidates)
+	judged, err := applyJudgement(raw, candidates)
 	if err != nil {
 		out.Report = Unavailable("read the judge's answer: %v", err)
-		return nil, nil, nil, nil, out
+		return judgement{}, out
 	}
-	out.Report = Answered(findings)
-	return findings, good, discarded, reattached, out
+	out.Report = Answered(judged.findings)
+	return judged, out
 }
 
 // applyJudgement re-attaches what the judge did not return.
@@ -808,11 +906,17 @@ func runJudge(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 // evidence above all, because a fingerprint is the quoted code hashed, and a
 // judge that tidied a quote would silently repost a finding somebody had
 // already resolved. See ADR 0008.
-func applyJudgement(raw []byte, candidates []Finding) (findings []Finding, good []string, discarded, reattached []string, err error) {
+//
+// A finding the judge answers with a merged_into is not a survivor. When the
+// merge, followed through any finding it names that is itself merged, ends at
+// a finding the judge kept on the same file, it is folded into that one;
+// otherwise it is put back as it stood.
+func applyJudgement(raw []byte, candidates []Finding) (judgement, error) {
 	var answer judgeAnswer
 	if err := json.Unmarshal(raw, &answer); err != nil {
-		return nil, nil, nil, nil, err
+		return judgement{}, err
 	}
+	out := judgement{good: answer.Good}
 
 	byID := make(map[string]Finding, len(candidates))
 	for _, f := range candidates {
@@ -820,6 +924,7 @@ func applyJudgement(raw []byte, candidates []Finding) (findings []Finding, good 
 	}
 
 	seen := map[string]bool{}
+	survivor := map[string]int{}
 	for _, j := range answer.Findings {
 		original, known := byID[j.ID]
 		if !known {
@@ -827,16 +932,19 @@ func applyJudgement(raw []byte, candidates []Finding) (findings []Finding, good 
 			// the only honest reading: trusting it posts a finding with no
 			// code under it, and failing the run throws away a panel that has
 			// already been paid for because of one invented label.
-			discarded = append(discarded, j.ID)
+			out.discarded = append(out.discarded, j.ID)
 			continue
 		}
-		if seen[j.ID] {
+		if strings.TrimSpace(j.MergedInto) != "" || seen[j.ID] {
 			continue
 		}
 		seen[j.ID] = true
 
 		f := original
-		if j.Severity.Valid() {
+		// An unverified finding keeps the severity agtk lowered it to. The
+		// judge may not raise it back, which would undo the validator's
+		// doubt, nor lower it again, which would count that doubt twice.
+		if j.Severity.Valid() && !f.Unverified() {
 			f.Severity = j.Severity
 		}
 		if strings.TrimSpace(j.Issue) != "" {
@@ -845,7 +953,43 @@ func applyJudgement(raw []byte, candidates []Finding) (findings []Finding, good 
 		if strings.TrimSpace(j.Suggestion) != "" {
 			f.Suggestion = j.Suggestion
 		}
-		findings = append(findings, f)
+		survivor[f.ID] = len(out.findings)
+		out.findings = append(out.findings, f)
+	}
+
+	// A merge names its target, and a target that is itself merged is followed
+	// to the finding the chain ends at. That finding has to be one the judge
+	// kept, on the same file as the merged one: folding into a finding that is
+	// itself gone would drop both, and folding into one on another file moves
+	// the defect off the line the diff changed, where it can no longer be
+	// posted or answered. A prompt-injection finding is never folded away; the
+	// re-attachment below puts it back on its own.
+	mergedInto := map[string]string{}
+	for _, j := range answer.Findings {
+		target := strings.TrimSpace(j.MergedInto)
+		if _, known := byID[j.ID]; !known || target == "" || seen[j.ID] {
+			continue
+		}
+		if _, first := mergedInto[j.ID]; !first {
+			mergedInto[j.ID] = target
+		}
+	}
+	unmerged := map[string]bool{}
+	for _, j := range answer.Findings {
+		merged, known := byID[j.ID]
+		if !known || seen[j.ID] || merged.Injected() {
+			continue
+		}
+		if _, merging := mergedInto[j.ID]; !merging {
+			continue
+		}
+		at, ok := finalSurvivor(j.ID, mergedInto, survivor)
+		if !ok || out.findings[at].Path != merged.Path {
+			unmerged[j.ID] = true
+			continue
+		}
+		seen[j.ID] = true
+		out.findings[at].absorb(merged)
 	}
 
 	// A prompt-injection candidate finding the judge did not return is re-attached at
@@ -857,17 +1001,60 @@ func applyJudgement(raw []byte, candidates []Finding) (findings []Finding, good 
 	// unblocks approval — the conversion ADR 0007 exists to prevent. Leaving
 	// it to the prompt would make the guarantee a sentence the judge has to
 	// have read, rather than a property of the code.
+	//
+	// An unverified finding is re-attached the same way, as it stands. The
+	// validator could not disprove it, and a judge that drops it would be
+	// deciding on no more evidence than the validator had.
+	//
+	// So is any other finding whose merge found no valid target. The judge may
+	// drop such a finding by leaving it out, but answering it with a merge says
+	// the defect belongs in the review under another finding, and a merge that
+	// lands nowhere is not a decision to drop it.
 	for _, f := range candidates {
-		if f.Injected() && !seen[f.ID] {
+		if seen[f.ID] {
+			continue
+		}
+		switch {
+		case f.Injected():
 			seen[f.ID] = true
-			findings = append(findings, f)
-			reattached = append(reattached, f.ID)
+			out.findings = append(out.findings, f)
+			out.reattached = append(out.reattached, f.ID)
+		case f.Unverified():
+			seen[f.ID] = true
+			out.findings = append(out.findings, f)
+			out.reattachedUnverified = append(out.reattachedUnverified, f.ID)
+		case unmerged[f.ID]:
+			seen[f.ID] = true
+			out.findings = append(out.findings, f)
+			out.reattachedUnmerged = append(out.reattachedUnmerged, f.ID)
 		}
 	}
 
-	sort.Strings(discarded)
-	sort.Strings(reattached)
-	return findings, answer.Good, discarded, reattached, nil
+	sort.Strings(out.discarded)
+	sort.Strings(out.reattached)
+	sort.Strings(out.reattachedUnverified)
+	sort.Strings(out.reattachedUnmerged)
+	return out, nil
+}
+
+// finalSurvivor follows a merge chain from id to the finding it ends at and
+// returns that finding's index among the survivors. It reports false when the
+// chain names an id that is neither kept nor merged, or comes back to a
+// finding it already passed through.
+func finalSurvivor(id string, mergedInto map[string]string, survivor map[string]int) (int, bool) {
+	visited := map[string]bool{id: true}
+	target := mergedInto[id]
+	for {
+		if at, kept := survivor[target]; kept {
+			return at, true
+		}
+		next, merging := mergedInto[target]
+		if !merging || visited[target] {
+			return 0, false
+		}
+		visited[target] = true
+		target = next
+	}
 }
 
 // renderCandidateFindings lays the candidate findings out for the judge.
@@ -896,13 +1083,21 @@ func renderCandidateFinding(f Finding, withID bool) string {
 	fmt.Fprintf(&b, "- confidence: %s\n", f.Confidence)
 	if withID {
 		fmt.Fprintf(&b, "- reached independently by: %d reviewer instance(s)\n", f.Corroboration)
-		if f.Verdict != nil {
+		switch {
+		case f.Unverified():
+			fmt.Fprintf(&b, "- validator: unverified, severity already lowered one step — %s\n", f.Verdict.Reason)
+		case f.Verdict != nil:
 			fmt.Fprintf(&b, "- validator: %s — %s\n", f.Verdict.Verdict, f.Verdict.Reason)
-		} else {
+		case f.NotValidated:
+			fmt.Fprintf(&b, "- validator: did not answer, so nothing checked it\n")
+		default:
 			fmt.Fprintf(&b, "- validator: did not run\n")
 		}
 	}
 	fmt.Fprintf(&b, "- issue: %s\n", f.Issue)
+	if f.FailureScenario != "" {
+		fmt.Fprintf(&b, "- failure scenario: %s\n", f.FailureScenario)
+	}
 	writeFenced(&b, "- evidence:\n\n", "", f.Evidence)
 	if f.Suggestion != "" {
 		fmt.Fprintf(&b, "- suggested: %s\n", f.Suggestion)
@@ -932,10 +1127,12 @@ func assignIDs(findings []Finding) []Finding {
 	return findings
 }
 
-// instanceLabel names one run of a reviewer, numbering it only when a quorum
-// makes the number meaningful.
-func instanceLabel(name string, instance, quorum int) string {
-	if quorum <= 1 {
+// instanceLabel names one run of a reviewer, numbering it only when the
+// reviewer itself runs more than once. instances is that reviewer's own count,
+// not the panel's quorum: a solo reviewer in a quorum-2 panel runs once, and a
+// "#1" beside it would read as half of a pair whose other half never ran.
+func instanceLabel(name string, instance, instances int) string {
+	if instances <= 1 {
 		return name
 	}
 	return name + "#" + strconv.Itoa(instance)

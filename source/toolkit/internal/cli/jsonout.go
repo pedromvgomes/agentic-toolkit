@@ -445,25 +445,54 @@ type reviewOutJSON struct {
 	Conventions  []string        `json:"conventions,omitempty"`
 	Discarded    []string        `json:"discarded_judge_ids,omitempty"`
 	Reattached   []string        `json:"reattached_injection_ids,omitempty"`
-	Dropped      int             `json:"dropped_by_validator"`
-	CostUSD      float64         `json:"cost_usd"`
+	// ReattachedUnverified are unverified findings the judge dropped without
+	// naming a finding it merged them into, which agtk put back as they stood.
+	ReattachedUnverified []string `json:"reattached_unverified_ids,omitempty"`
+	Dropped              int      `json:"dropped_by_validator"`
+	// Rejected are the findings Dropped counts, each with the validator's
+	// disproof. Never omitted, so a consumer reads an empty list rather than
+	// telling absent from none.
+	Rejected []rejectedJSON `json:"rejected"`
+	// Validated is false when nothing checked the findings: the panel does not
+	// validate, or no validator run answered.
+	Validated bool `json:"validated"`
+	// Refused counts the findings refused for stating no failure scenario.
+	Refused int     `json:"refused"`
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// rejectedJSON is one finding a validator rejected, beside the disproof that
+// rejected it.
+type rejectedJSON struct {
+	findingJSON
+	Disproof string `json:"disproof"`
 }
 
 type findingJSON struct {
-	ID            string `json:"id"`
-	Fingerprint   string `json:"fingerprint"`
-	Reviewer      string `json:"reviewer"`
-	Path          string `json:"path"`
-	StartLine     *int   `json:"start_line"`
-	EndLine       *int   `json:"end_line"`
-	Category      string `json:"category"`
-	Severity      string `json:"severity"`
-	Confidence    string `json:"confidence,omitempty"`
-	Issue         string `json:"issue"`
-	Evidence      string `json:"evidence"`
-	Suggestion    string `json:"suggestion,omitempty"`
-	Corroboration int    `json:"corroboration"`
-	Verdict       string `json:"verdict,omitempty"`
+	ID          string `json:"id"`
+	Fingerprint string `json:"fingerprint"`
+	Reviewer    string `json:"reviewer"`
+	Path        string `json:"path"`
+	StartLine   *int   `json:"start_line"`
+	EndLine     *int   `json:"end_line"`
+	Category    string `json:"category"`
+	Severity    string `json:"severity"`
+	// FiledSeverity is the severity an unverified finding was filed at,
+	// before it was lowered one step to Severity.
+	FiledSeverity   string `json:"filed_severity,omitempty"`
+	Confidence      string `json:"confidence,omitempty"`
+	Issue           string `json:"issue"`
+	FailureScenario string `json:"failure_scenario"`
+	Evidence        string `json:"evidence"`
+	Suggestion      string `json:"suggestion,omitempty"`
+	Corroboration   int    `json:"corroboration"`
+	Verdict         string `json:"verdict,omitempty"`
+	VerdictReason   string `json:"verdict_reason,omitempty"`
+	// Unverified is never omitted: a consumer counting what a validator
+	// confirmed must not have to tell absent from false.
+	Unverified bool `json:"unverified"`
+	// NotValidated means a validator was asked and gave no usable answer.
+	NotValidated bool `json:"not_validated,omitempty"`
 }
 
 // findingRow renders one finding. Shared by every command that emits findings,
@@ -473,24 +502,34 @@ func findingRow(f reviewrun.Finding) findingJSON {
 		ID: f.ID, Fingerprint: f.Fingerprint(), Reviewer: f.Reviewer,
 		Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine,
 		Category: f.Category, Severity: string(f.Severity), Confidence: f.Confidence,
-		Issue: f.Issue, Evidence: f.Evidence, Suggestion: f.Suggestion,
+		Issue: f.Issue, FailureScenario: f.FailureScenario,
+		Evidence: f.Evidence, Suggestion: f.Suggestion,
 		Corroboration: f.Corroboration,
+		Unverified:    f.Unverified(), NotValidated: f.NotValidated,
 	}
 	if f.Verdict != nil {
 		row.Verdict = f.Verdict.Verdict
+		row.VerdictReason = f.Verdict.Reason
+	}
+	if f.Unverified() {
+		row.FiledSeverity = string(f.FiledSeverity)
 	}
 	return row
 }
 
 type runReportJSON struct {
-	Label     string  `json:"label"`
-	Role      string  `json:"role"`
-	Provider  string  `json:"provider"`
-	Model     string  `json:"model,omitempty"`
-	Available bool    `json:"available"`
-	Reason    string  `json:"reason,omitempty"`
-	Findings  int     `json:"findings"`
-	CostUSD   float64 `json:"cost_usd"`
+	Label     string `json:"label"`
+	Role      string `json:"role"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model,omitempty"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+	Findings  int    `json:"findings"`
+	// Refused counts the findings this run filed with no failure scenario.
+	Refused int `json:"refused,omitempty"`
+	// Attacks are what the run says it tried, and how each ended.
+	Attacks []string `json:"attacks,omitempty"`
+	CostUSD float64  `json:"cost_usd"`
 }
 
 type skippedJSON struct {
@@ -523,6 +562,18 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 		Reattached:   r.ReattachedIDs,
 		Dropped:      r.DroppedByValidator,
 		CostUSD:      r.CostUSD,
+
+		ReattachedUnverified: r.ReattachedUnverifiedIDs,
+		Rejected:             []rejectedJSON{},
+		Validated:            r.Validated,
+		Refused:              r.Refused(),
+	}
+	for _, f := range r.Rejected {
+		row := rejectedJSON{findingJSON: findingRow(f)}
+		if f.Verdict != nil {
+			row.Disproof = f.Verdict.Reason
+		}
+		out.Rejected = append(out.Rejected, row)
 	}
 	for _, f := range r.Findings {
 		out.Findings = append(out.Findings, findingRow(f))
@@ -532,6 +583,7 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 			Label: run.Label, Role: run.Role, Provider: run.Provider, Model: run.Model,
 			Available: run.Report.Available, Reason: run.Report.Reason,
 			Findings: run.Report.Count(), CostUSD: run.CostUSD,
+			Refused: run.Report.Refused, Attacks: run.Report.Attacks,
 		})
 	}
 	for _, s := range r.Skipped {
@@ -589,7 +641,10 @@ type panelJSON struct {
 	Description string   `json:"description"`
 	Reviewers   []string `json:"reviewers"`
 	Quorum      int      `json:"quorum"`
-	Runs        int      `json:"runs"`
+	// Solo names the reviewers that run once whatever the quorum, so Runs
+	// is not Reviewers × Quorum whenever it is non-empty.
+	Solo []string `json:"solo"`
+	Runs int      `json:"runs"`
 	// DefaultFor names the contexts that start from this panel.
 	DefaultFor []string `json:"default_for"`
 }
@@ -621,11 +676,16 @@ func panelToJSON(m *review.Manifest, name string) panelJSON {
 	if reviewers == nil {
 		reviewers = []string{}
 	}
+	solo := panel.Solo
+	if solo == nil {
+		solo = []string{}
+	}
 	return panelJSON{
 		Name:        name,
 		Description: panel.Description,
 		Reviewers:   reviewers,
 		Quorum:      panel.EffectiveQuorum(),
+		Solo:        solo,
 		Runs:        panel.Cost(),
 		DefaultFor:  defaultFor(m, name),
 	}

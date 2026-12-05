@@ -214,13 +214,22 @@ func account(text string) string {
 // report.
 const accountLimit = 400
 
-// decodeFindings turns a reviewer's structured answer into findings.
-func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, error) {
+// decodeFindings turns a reviewer's structured answer into findings, and
+// counts the findings it refused.
+//
+// A finding with no failure scenario is refused rather than carried: nobody
+// can dispute a claim that never says how the change fails, so it can only be
+// dismissed by assertion. A prompt-injection finding is exempt, because the
+// quote is the whole of its claim. Refusals are counted rather than dropped
+// silently, so a reviewer whose every finding was refused can be told apart
+// from one that found nothing.
+func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, int, error) {
 	var answer reviewerAnswer
 	if err := json.Unmarshal(raw, &answer); err != nil {
-		return nil, fmt.Errorf("read %s's answer: %w", reviewer, err)
+		return nil, 0, fmt.Errorf("read %s's answer: %w", reviewer, err)
 	}
 	out := make([]Finding, 0, len(answer.Findings))
+	refused := 0
 	for _, f := range answer.Findings {
 		// A finding with no quote has no identity, and the schema compels the
 		// quote. One that arrives without it is dropped rather than carried
@@ -232,18 +241,44 @@ func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, error) {
 		if !severity.Valid() {
 			severity = SeverityAmber
 		}
-		out = append(out, Finding{
-			Reviewer:   reviewer,
-			Path:       f.Path,
-			StartLine:  f.StartLine,
-			EndLine:    f.EndLine,
-			Category:   f.Category,
-			Severity:   severity,
-			Confidence: f.Confidence,
-			Issue:      f.Issue,
-			Evidence:   f.Evidence,
-			Suggestion: f.Suggestion,
-		})
+		finding := Finding{
+			Reviewer:        reviewer,
+			Path:            f.Path,
+			StartLine:       f.StartLine,
+			EndLine:         f.EndLine,
+			Category:        f.Category,
+			Severity:        severity,
+			Confidence:      f.Confidence,
+			Issue:           f.Issue,
+			FailureScenario: f.FailureScenario,
+			Evidence:        f.Evidence,
+			Suggestion:      f.Suggestion,
+		}
+		if strings.TrimSpace(finding.FailureScenario) == "" && !finding.Injected() {
+			refused++
+			continue
+		}
+		out = append(out, finding)
+	}
+	return out, refused, nil
+}
+
+// decodeAttacks reads the attacks a reviewer says it tried, for the Report
+// that carries its findings.
+//
+// Blank entries are dropped, and a list the answer omits reads as empty
+// rather than as a refusal: the schema compels the list, and a provider that
+// honours it loosely has still answered with its findings.
+func decodeAttacks(raw json.RawMessage) ([]string, error) {
+	var answer reviewerAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, fmt.Errorf("read the attacks: %w", err)
+	}
+	out := make([]string, 0, len(answer.Attacks))
+	for _, a := range answer.Attacks {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
 	}
 	return out, nil
 }

@@ -129,10 +129,94 @@ func TestReviewJSONEmitsEmptyListsRatherThanNull(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"findings", "runs"} {
+	for _, key := range []string{"findings", "runs", "rejected"} {
 		if decoded[key] == nil {
 			t.Errorf("%q is null rather than an empty list", key)
 		}
+	}
+}
+
+// The adversarial fields are additive: the scenario, the verdict and its
+// reason, the unverified mark with the severity filed at, the rejected
+// findings with their disproof, the attacks, the refused count and whether
+// anything checked the findings. dropped_by_validator stays beside the list.
+func TestReviewJSONCarriesTheScenarioVerdictsRejectionsAndAttacks(t *testing.T) {
+	unverified := reviewrun.Finding{
+		ID: "f1", Reviewer: "attacker", Path: "a.go", StartLine: line(4), EndLine: line(4),
+		Category: "concurrency", Severity: reviewrun.SeverityAmber, FiledSeverity: reviewrun.SeverityRed,
+		Issue: "racy counter", FailureScenario: "two requests at once", Evidence: "n++",
+		Verdict: &reviewrun.Verdict{Verdict: reviewrun.VerdictUnverified, Severity: reviewrun.SeverityAmber, Reason: "no lock either way"},
+	}
+	rejected := reviewrun.Finding{
+		ID: "f2", Reviewer: "correctness", Path: "b.go", StartLine: line(9), EndLine: line(9),
+		Category: "correctness", Severity: reviewrun.SeverityRed,
+		Issue: "nil dereference", FailureScenario: "a request with no user", Evidence: "u.Name",
+		Verdict: &reviewrun.Verdict{Verdict: reviewrun.VerdictRejected, Reason: "auth.go:12 refuses it"},
+	}
+	clean := reviewrun.Answered(nil)
+	clean.Attacks = []string{"an empty body: rejected by the decoder"}
+	clean.Refused = 2
+	out := reviewJSON(&reviewrun.Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings:                []reviewrun.Finding{unverified},
+		Rejected:                []reviewrun.Finding{rejected},
+		DroppedByValidator:      1,
+		ReattachedUnverifiedIDs: []string{"f1"},
+		Reports: []reviewrun.RunReport{
+			{Label: "security", Role: reviewrun.RoleReviewer, Provider: "claudecode", Report: clean},
+		},
+	})
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"validated": true, "refused": float64(2), "dropped_by_validator": float64(1), "version": float64(jsonVersion),
+	} {
+		if decoded[key] != want {
+			t.Errorf("%s = %v, want %v", key, decoded[key], want)
+		}
+	}
+	if ids, _ := decoded["reattached_unverified_ids"].([]any); len(ids) != 1 || ids[0] != "f1" {
+		t.Errorf("reattached_unverified_ids = %v", decoded["reattached_unverified_ids"])
+	}
+
+	finding := decoded["findings"].([]any)[0].(map[string]any)
+	for key, want := range map[string]any{
+		"failure_scenario": "two requests at once", "verdict": reviewrun.VerdictUnverified,
+		"verdict_reason": "no lock either way", "unverified": true,
+		"severity": "AMBER", "filed_severity": "RED",
+	} {
+		if finding[key] != want {
+			t.Errorf("finding %s = %v, want %v", key, finding[key], want)
+		}
+	}
+
+	list, _ := decoded["rejected"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("rejected = %v, want one entry", decoded["rejected"])
+	}
+	entry := list[0].(map[string]any)
+	for key, want := range map[string]any{
+		"id": "f2", "failure_scenario": "a request with no user",
+		"disproof": "auth.go:12 refuses it", "verdict": reviewrun.VerdictRejected, "unverified": false,
+	} {
+		if entry[key] != want {
+			t.Errorf("rejected %s = %v, want %v", key, entry[key], want)
+		}
+	}
+
+	run := decoded["runs"].([]any)[0].(map[string]any)
+	if attacks, _ := run["attacks"].([]any); len(attacks) != 1 || attacks[0] != "an empty body: rejected by the decoder" {
+		t.Errorf("run attacks = %v", run["attacks"])
+	}
+	if run["refused"] != float64(2) {
+		t.Errorf("run refused = %v, want 2", run["refused"])
 	}
 }
 
@@ -143,11 +227,12 @@ func explainFixture(t *testing.T) (*review.Manifest, *review.Selection) {
 	m, err := review.ParseBytes("manifest.yaml", []byte(`version: 1
 reviewers:
   correctness: {provider: claudecode, prompt: builtin:correctness}
+  attacker:    {provider: claudecode, prompt: builtin:attacker}
 judge:     {provider: claudecode, prompt: builtin:judge}
 validator: {provider: claudecode, prompt: builtin:validator}
 panels:
   quick: {reviewers: [correctness]}
-  deep:  {reviewers: [correctness], quorum: 3, validate: true}
+  deep:  {reviewers: [correctness, attacker], quorum: 3, solo: [attacker], validate: true}
 defaults: {worktree: quick, pr: quick}
 escalate:
   - to: deep
@@ -217,7 +302,9 @@ func TestExplainJSONEmitsNullForAnUnavailableCount(t *testing.T) {
 }
 
 // The panel listing carries what a caller chooses on: the description, the
-// cost broken into its factors, and which contexts start from it.
+// cost broken into its factors — the solo reviewers among them, since runs is
+// not reviewers × quorum once a panel has any — and which contexts start
+// from it.
 func TestPanelsJSONCarriesWhatAPanelIsForAndWhatItSpends(t *testing.T) {
 	m, _ := explainFixture(t)
 	out := panelsJSON("manifest.yaml", review.ContextPR, m)
@@ -229,13 +316,21 @@ func TestPanelsJSONCarriesWhatAPanelIsForAndWhatItSpends(t *testing.T) {
 		t.Fatalf("panels are not listed shallowest first: %+v", out.Panels)
 	}
 	deep := out.Panels[1]
-	if deep.Quorum != 3 || deep.Runs != 3 || len(deep.Reviewers) != 1 || deep.Reviewers[0] != "correctness" {
+	if deep.Quorum != 3 || deep.Runs != 4 || strings.Join(deep.Reviewers, ",") != "correctness,attacker" ||
+		strings.Join(deep.Solo, ",") != "attacker" {
 		t.Errorf("deep's cost is misreported: %+v", deep)
 	}
 	if len(deep.DefaultFor) != 0 {
 		t.Errorf("deep is nobody's default: %+v", deep.DefaultFor)
 	}
 	quick := out.Panels[0]
+	raw, err := json.Marshal(quick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"solo":[]`) {
+		t.Errorf("a panel with no solo reviewer does not emit an empty list: %s", raw)
+	}
 	if len(quick.DefaultFor) != 2 || quick.DefaultFor[0] != "worktree" || quick.DefaultFor[1] != "pr" {
 		t.Errorf("quick's defaults are misreported: %+v", quick.DefaultFor)
 	}
