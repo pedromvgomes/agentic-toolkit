@@ -18,6 +18,7 @@ type Prober interface {
 	ListRefs(url string) (sourcestore.RemoteRefs, error)
 	DefaultBranch(url string) (string, error)
 	DateTag(url, tag string) (sourcestore.TagDate, error)
+	DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error)
 	FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error)
 	Fetch(url, ref, sha string) (fs.FS, error)
 }

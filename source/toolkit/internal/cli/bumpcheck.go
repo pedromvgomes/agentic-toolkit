@@ -275,7 +275,7 @@ func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
 
 // decide gathers what the policy needs about row from its remote: a branch's
 // head and eligible commit, or the remote's tags with the newer ones dated,
-// newest first, up to the first one old enough to propose.
+// newest first, in one fetch.
 func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error) {
 	refs, ok := c.refs[row.URL]
 	if !ok {
@@ -301,16 +301,18 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 	for _, t := range refs.Tags {
 		tags = append(tags, bump.Tag{Name: t.Name, SHA: t.SHA})
 	}
-	dated := map[string]time.Time{}
-	for _, t := range bump.Newer(row.Ref, tags) {
-		td, err := c.prober.DateTag(row.URL, t.Name)
-		if err != nil {
-			return bump.Decision{}, fmt.Errorf("date tag %s: %w", t.Name, err)
-		}
-		dated[t.Name] = td.Date()
-		if c.cooldown <= 0 || !td.Date().Add(c.cooldown).After(c.now) {
-			break
-		}
+	newer := bump.Newer(row.Ref, tags)
+	names := make([]string, 0, len(newer))
+	for _, t := range newer {
+		names = append(names, t.Name)
+	}
+	tagDates, err := c.prober.DateTags(row.URL, names)
+	if err != nil {
+		return bump.Decision{}, fmt.Errorf("date tags: %w", err)
+	}
+	dated := make(map[string]time.Time, len(tagDates))
+	for name, td := range tagDates {
+		dated[name] = td.Date()
 	}
 	for i := range tags {
 		tags[i].Date = dated[tags[i].Name]

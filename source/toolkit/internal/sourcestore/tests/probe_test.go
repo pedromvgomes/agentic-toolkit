@@ -322,3 +322,22 @@ func TestDefaultBranchNamesTheBranchHeadPointsAt(t *testing.T) {
 		t.Errorf("DefaultBranch = %q, want main", got)
 	}
 }
+
+func TestDateTagsDatesEveryTagInOneCall(t *testing.T) {
+	r := filteringRepo(t)
+	first := r.Commit(day(0), "c1", map[string]string{"a": "1"})
+	r.Tag("v1.0.0", first)
+	second := r.Commit(day(5), "c2", map[string]string{"a": "2"})
+	r.AnnotatedTag("v1.1.0", second, day(9))
+
+	dates, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DateTags(r.URL(), []string{"v1.0.0", "v1.1.0"})
+	if err != nil {
+		t.Fatalf("DateTags: %v", err)
+	}
+	if got := dates["v1.0.0"]; got.SHA != first || !got.Date().Equal(day(0)) {
+		t.Errorf("v1.0.0 = %+v, want commit %s dated %v", got, first, day(0))
+	}
+	if got := dates["v1.1.0"]; got.SHA != second || !got.Date().Equal(day(9)) {
+		t.Errorf("v1.1.0 = %+v, want commit %s dated %v", got, second, day(9))
+	}
+}

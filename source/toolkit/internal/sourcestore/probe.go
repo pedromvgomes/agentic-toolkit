@@ -126,52 +126,86 @@ func (d TagDate) Date() time.Time {
 	return d.Committed
 }
 
-// DateTag fetches tag from url at depth 1, without blobs, into a scratch
-// repository removed before returning, and reads its dates from the objects
-// fetched. Nothing is cached: a tag that turns out to be too young is dated
-// again on the next probe.
+// DateTag dates one tag; see DateTags.
 func (p *Prober) DateTag(url, tag string) (TagDate, error) {
+	dates, err := p.DateTags(url, []string{tag})
+	if err != nil {
+		return TagDate{}, err
+	}
+	return dates[tag], nil
+}
+
+// DateTags fetches every tag from url in one fetch at depth 1, without blobs,
+// into a single scratch repository removed before returning, and reads each
+// tag's dates from the objects fetched. Nothing is cached: a tag that turns
+// out to be too young is dated again on the next probe. The result is keyed
+// by tag name.
+func (p *Prober) DateTags(url string, tags []string) (map[string]TagDate, error) {
 	repoURL, _ := splitURL(url)
-	var d TagDate
+	dates := make(map[string]TagDate, len(tags))
+	if len(tags) == 0 {
+		return dates, nil
+	}
 	err := p.withScratch(repoURL, func(dir string) error {
-		local := "refs/tags/" + tag
-		if err := fetchBlobless(dir, "--depth", "1", "+"+local+":"+local); err != nil {
-			return fmt.Errorf("fetch tag %q from %s: %w", tag, repoURL, err)
+		args := []string{"--depth", "1"}
+		for _, tag := range tags {
+			local := "refs/tags/" + tag
+			args = append(args, "+"+local+":"+local)
 		}
-		out, err := runGit(dir, "for-each-ref",
-			"--format=%(objecttype) %(taggerdate:unix) %(*committerdate:unix) %(committerdate:unix)", local)
-		if err != nil {
-			return err
+		if err := fetchBlobless(dir, args...); err != nil {
+			return fmt.Errorf("fetch %d tags from %s: %w", len(tags), repoURL, err)
 		}
-		fields := strings.Fields(out)
-		var committed, tagged string
-		switch {
-		case len(fields) == 3 && fields[0] == "tag":
-			tagged, committed = fields[1], fields[2]
-		case len(fields) == 2 && fields[0] == "tag":
-			// An annotated tag with no tagger line carries no date of its own.
-			committed = fields[1]
-		case len(fields) == 2 && fields[0] == "commit":
-			committed = fields[1]
-		default:
-			return fmt.Errorf("tag %q from %s does not point at a commit: %q", tag, repoURL, strings.TrimSpace(out))
-		}
-		if d.Committed, err = unixTime(committed); err != nil {
-			return err
-		}
-		if tagged != "" {
-			if d.Tagged, err = unixTime(tagged); err != nil {
+		for _, tag := range tags {
+			d, err := readTagDate(dir, repoURL, tag)
+			if err != nil {
 				return err
 			}
+			dates[tag] = d
 		}
-		sha, err := runGit(dir, "rev-parse", local+"^{commit}")
-		if err != nil {
-			return err
-		}
-		d.SHA = strings.TrimSpace(sha)
 		return nil
 	})
-	return d, err
+	if err != nil {
+		return nil, err
+	}
+	return dates, nil
+}
+
+// readTagDate reads tag's dates and commit from the scratch repository dir.
+func readTagDate(dir, repoURL, tag string) (TagDate, error) {
+	var d TagDate
+	local := "refs/tags/" + tag
+	out, err := runGit(dir, "for-each-ref",
+		"--format=%(objecttype) %(taggerdate:unix) %(*committerdate:unix) %(committerdate:unix)", local)
+	if err != nil {
+		return d, err
+	}
+	fields := strings.Fields(out)
+	var committed, tagged string
+	switch {
+	case len(fields) == 3 && fields[0] == "tag":
+		tagged, committed = fields[1], fields[2]
+	case len(fields) == 2 && fields[0] == "tag":
+		// An annotated tag with no tagger line carries no date of its own.
+		committed = fields[1]
+	case len(fields) == 2 && fields[0] == "commit":
+		committed = fields[1]
+	default:
+		return d, fmt.Errorf("tag %q from %s does not point at a commit: %q", tag, repoURL, strings.TrimSpace(out))
+	}
+	if d.Committed, err = unixTime(committed); err != nil {
+		return d, err
+	}
+	if tagged != "" {
+		if d.Tagged, err = unixTime(tagged); err != nil {
+			return d, err
+		}
+	}
+	sha, err := runGit(dir, "rev-parse", local+"^{commit}")
+	if err != nil {
+		return d, err
+	}
+	d.SHA = strings.TrimSpace(sha)
+	return d, nil
 }
 
 // BranchCandidate is a branch's head and the commit on it a move may go to.
