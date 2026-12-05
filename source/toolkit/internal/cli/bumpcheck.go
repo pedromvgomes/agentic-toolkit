@@ -84,7 +84,9 @@ func newBumpCheckCmd(env *Env) *cobra.Command {
 			"and with flags: major; retagged (the remote's tag no longer points at the\n" +
 			"locked commit); shadowed (another entry overrides a Definition the Pin\n" +
 			"provides); executable (a changed or newly reached Definition is a hook, an MCP\n" +
-			"server, a settings fragment or a skill carrying hooks); lock-only (a branch\n" +
+			"server, a settings fragment or a skill carrying hooks, or a Definition whose\n" +
+			"changed bundle or copied files include a non-markdown or executable file; the\n" +
+			"flag is not complete, so review a change that raises none); lock-only (a branch\n" +
 			"move, changing only the locked commit); upstream-only; child-waiting (a\n" +
 			"source the newer version newly reaches is still inside the cooldown).\n" +
 			"\n" +

@@ -88,6 +88,9 @@ type Change struct {
 	// Path is the `copy` action's source path, or the stack file's path
 	// in its repository.
 	Path string
+	// Script reports that the non-markdown or executable files of a
+	// definition or copy change differ between the sides.
+	Script bool
 	// SourceURL is the repository a stack file was read from.
 	SourceURL string
 }
@@ -276,6 +279,8 @@ func executableOf(d resolver.PlannedDefinition, reason execcontent.Reason) Execu
 type item struct {
 	hash   string
 	change Change
+	// scripts hashes only the files that are not markdown or are executable.
+	scripts string
 }
 
 // contentOf hashes what plan resolves from the sources in set: each
@@ -292,9 +297,14 @@ func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[st
 		if err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", d.Category.CategoryDir(), d.Name, err)
 		}
+		sh, err := scriptsOfDefinition(d)
+		if err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", d.Category.CategoryDir(), d.Name, err)
+		}
 		out["definition\x00"+string(d.Category)+"\x00"+d.Name] = item{
-			hash:   h,
-			change: Change{Kind: ChangeDefinition, Category: d.Category, Name: d.Name},
+			hash:    h,
+			scripts: sh,
+			change:  Change{Kind: ChangeDefinition, Category: d.Category, Name: d.Name},
 		}
 		for _, a := range d.Actions {
 			if a.Copy == nil {
@@ -304,9 +314,14 @@ func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[st
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s copy from %q: %w", d.Category.CategoryDir(), d.Name, a.Copy.From, err)
 			}
+			sh, err := hashTree(d.RepoFS, a.Copy.From, isScript)
+			if err != nil {
+				return nil, fmt.Errorf("%s/%s copy from %q: %w", d.Category.CategoryDir(), d.Name, a.Copy.From, err)
+			}
 			out["copy\x00"+string(d.Category)+"\x00"+d.Name+"\x00"+a.Copy.From] = item{
-				hash:   h,
-				change: Change{Kind: ChangeCopy, Category: d.Category, Name: d.Name, Path: a.Copy.From},
+				hash:    h,
+				scripts: sh,
+				change:  Change{Kind: ChangeCopy, Category: d.Category, Name: d.Name, Path: a.Copy.From},
 			}
 		}
 	}
@@ -359,13 +374,28 @@ func stackFile(id string, requested map[srcKey]srcKey) (srcKey, string, bool) {
 // hashDefinition hashes a skill's or agent's whole bundle directory, or the
 // single file any other Definition is.
 func hashDefinition(d resolver.PlannedDefinition) (string, error) {
+	return hashDefinitionWith(d, nil)
+}
+
+// scriptsOfDefinition hashes only the files of a Definition that isScript selects.
+func scriptsOfDefinition(d resolver.PlannedDefinition) (string, error) {
+	return hashDefinitionWith(d, isScript)
+}
+
+func hashDefinitionWith(d resolver.PlannedDefinition, keep func(string, fs.FileMode) bool) (string, error) {
 	if d.SourceFS == nil {
 		return "", errors.New("no source filesystem")
 	}
 	if d.Category == definitions.CategorySkill || d.Category == definitions.CategoryAgent {
-		return hashPath(d.SourceFS, ".")
+		return hashTree(d.SourceFS, ".", keep)
 	}
-	return hashPath(d.SourceFS, d.EntryPath)
+	return hashTree(d.SourceFS, d.EntryPath, keep)
+}
+
+// isScript reports a file that is not markdown, or that has an executable
+// bit: the files a hook command or MCP server could run.
+func isScript(name string, mode fs.FileMode) bool {
+	return !strings.EqualFold(path.Ext(name), ".md") || mode&0o111 != 0
 }
 
 // missing is the hash of a path that does not exist, so content appearing or
@@ -375,6 +405,15 @@ const missing = "missing"
 // hashPath hashes the file at name, or every file under it, in lexical
 // order, each with its path relative to name.
 func hashPath(fsys fs.FS, name string) (string, error) {
+	return hashTree(fsys, name, nil)
+}
+
+// none is the hash of a tree in which keep selected no file.
+const none = "none"
+
+// hashTree is hashPath over only the files keep selects; a nil keep selects
+// every file. A path with no selected file hashes to none.
+func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (string, error) {
 	if fsys == nil {
 		return missing, nil
 	}
@@ -387,7 +426,11 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
+	selected := false
 	if !info.IsDir() {
+		if keep != nil && !keep(name, info.Mode()) {
+			return none, nil
+		}
 		if err := hashFile(h, fsys, name, "."); err != nil {
 			return "", err
 		}
@@ -403,6 +446,16 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 		if !e.Type().IsRegular() {
 			return fmt.Errorf("%s: not a regular file (%s)", p, e.Type())
 		}
+		if keep != nil {
+			fi, err := e.Info()
+			if err != nil {
+				return err
+			}
+			if !keep(p, fi.Mode()) {
+				return nil
+			}
+		}
+		selected = true
 		rel := strings.TrimPrefix(p, name+"/")
 		if name == "." {
 			rel = p
@@ -411,6 +464,9 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	if keep != nil && !selected {
+		return none, nil
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -492,32 +548,48 @@ func diff(before, after map[string]item) []Change {
 		case !inBefore:
 			c := a.change
 			c.Op = ChangeAdded
+			c.Script = a.scripts != none && a.scripts != missing
 			out = append(out, c)
 		case a.hash != b.hash:
 			c := a.change
 			c.Op = ChangeModified
+			c.Script = a.scripts != b.scripts
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
+// ReasonScriptContent marks a Definition whose changed bundle or copied
+// files include a file that is not markdown or that is executable: a hook
+// command or MCP server can run it, and no Definition's own detection sees it.
+const ReasonScriptContent execcontent.Reason = "script-content"
+
 // executableChanged lists the executable Definitions on the candidate side
-// whose own files or copied files changed or are new.
+// whose own files or copied files changed or are new, and the Definitions
+// whose changed bundle or copied files include a script. A non-markdown file
+// is only a candidate for being run, so the second kind is a conservative
+// guess.
 func executableChanged(cand *resolver.Plan, changes []Change) []Executable {
 	touched := map[DefinitionRef]bool{}
+	scripts := map[DefinitionRef]bool{}
 	for _, c := range changes {
 		if c.Op != ChangeRemoved && (c.Kind == ChangeDefinition || c.Kind == ChangeCopy) {
-			touched[DefinitionRef{Category: c.Category, Name: c.Name}] = true
+			ref := DefinitionRef{Category: c.Category, Name: c.Name}
+			touched[ref] = true
+			scripts[ref] = scripts[ref] || c.Script
 		}
 	}
 	var out []Executable
 	for _, d := range cand.Definitions {
-		if !touched[DefinitionRef{Category: d.Category, Name: d.Name}] {
+		ref := DefinitionRef{Category: d.Category, Name: d.Name}
+		if !touched[ref] {
 			continue
 		}
 		if reason, ok := execcontent.Detect(d.Definition); ok {
 			out = append(out, executableOf(d, reason))
+		} else if scripts[ref] {
+			out = append(out, executableOf(d, ReasonScriptContent))
 		}
 	}
 	return out
