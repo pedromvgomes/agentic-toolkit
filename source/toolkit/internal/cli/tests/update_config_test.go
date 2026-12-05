@@ -207,9 +207,10 @@ func TestAnUnsetHomeWritesNothingUnderTheWorkingDirectory(t *testing.T) {
 	h := newUserHome(t)
 	h.vars = map[string]string{}
 	work := t.TempDir()
+	t.Chdir(work)
 	writeFile(t, filepath.Join(work, "state.yaml"), "kept: true\n")
 	src := &countingSource{tag: "v2.0.0"}
-	o := cli.Options{Update: releasedAs("v1.0.0", src, t.TempDir())}
+	o := cli.Options{Update: releasedAs("v1.0.0", src, "")}
 	var stdout, stderr bytes.Buffer
 	o.Env = &spec.Env{
 		Stdin:     strings.NewReader(""),
