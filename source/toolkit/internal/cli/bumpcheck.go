@@ -289,6 +289,9 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		}
 		c.refs[row.URL] = refs
 	}
+	if row.Ref != "" && row.Ref != row.SHA && !hasRemoteRef(refs.Tags, row.Ref) && !hasRemoteRef(refs.Heads, row.Ref) {
+		return bump.Decision{}, fmt.Errorf("locked ref %s is no longer advertised by %s", row.Ref, row.URL)
+	}
 	in := bump.Input{Ref: row.Ref, LockedSHA: row.SHA, Now: c.now, Cooldown: c.cooldown}
 	if !hasRemoteRef(refs.Tags, row.Ref) && hasRemoteRef(refs.Heads, row.Ref) {
 		bc, err := c.prober.FindBranchCandidate(row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))

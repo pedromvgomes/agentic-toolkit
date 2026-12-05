@@ -444,6 +444,23 @@ func TestBumpCheckReportsEveryPinWhenOneErrorsAndExits1(t *testing.T) {
 	}
 }
 
+func TestBumpCheckReportsALockedRefTheRemoteNoLongerAdvertisesAsAnError(t *testing.T) {
+	r := fooRemote(t)
+	vanished := lockfile.ResolvedSource{URL: r.repo.URL(), Ref: "v0.9.0", SHA: r.locked}
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row(), vanished)
+
+	rep := bumpCheckJSON(t, dir, 1)
+	for _, p := range rep.Pins {
+		if p.ID == "git:"+r.repo.URL()+"@v0.9.0" {
+			if p.Status != "error" || !strings.Contains(p.Error, "no longer advertised") {
+				t.Errorf("pin = %s (error %q), want an error naming the missing ref", p.Status, p.Error)
+			}
+			return
+		}
+	}
+	t.Errorf("the vanished pin is not reported: %+v", rep.Pins)
+}
+
 func TestBumpCheckWithoutALockfileCannotFinish(t *testing.T) {
 	r := fooRemote(t)
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{})
