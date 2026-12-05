@@ -1,0 +1,7 @@
+{
+  "toolkit": {
+    "covered": 11217,
+    "total": 12452,
+    "producer": "go 1.27.4"
+  }
+}
