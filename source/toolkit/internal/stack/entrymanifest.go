@@ -39,6 +39,11 @@ type EntryManifest struct {
 // default is spelled out in BumpConfig as well.
 const DefaultBumpCooldownDays = 7
 
+// MaxBumpCooldownDays bounds bump.cooldown_days (100 years). A larger count
+// overflows time.Duration when converted to nanoseconds and wraps negative,
+// which would read as no cooldown at all.
+const MaxBumpCooldownDays = 36500
+
 // BumpConfig is the entry manifest's `bump:` block.
 type BumpConfig struct {
 	CooldownDays *int `yaml:"cooldown_days,omitempty" agtkdoc:"Minimum age in days a tag must have before a bump to it is accepted. Defaults to 7; 0 disables the cooldown; a negative value is refused. The age is the later of the commit's date and the annotated tag's date, so only a lightweight tag on an old commit passes."`
@@ -144,6 +149,10 @@ func ParseEntryManifestBytes(filePath string, raw []byte) (*EntryManifest, error
 		}
 	}
 
+	if m.Bump != nil && m.Bump.CooldownDays != nil && *m.Bump.CooldownDays > MaxBumpCooldownDays {
+		return nil, newErr(filePath, ErrInvalidEntry,
+			"bump.cooldown_days must be %d or less, got %d", MaxBumpCooldownDays, *m.Bump.CooldownDays)
+	}
 	if m.Bump != nil && m.Bump.CooldownDays != nil && *m.Bump.CooldownDays < 0 {
 		return nil, newErr(filePath, ErrInvalidEntry,
 			"bump.cooldown_days must be 0 or greater, got %d", *m.Bump.CooldownDays)

@@ -123,9 +123,10 @@ func TestParseEntryManifestBytes_BumpCooldownDays(t *testing.T) {
 
 func TestParseEntryManifestBytes_BumpRejectsNegativeAndUnknownKeys(t *testing.T) {
 	for name, body := range map[string]string{
-		"negative":    "bump:\n  cooldown_days: -1\n",
-		"unknown key": "bump:\n  cooldown: 3\n",
-		"not a count": "bump:\n  cooldown_days: soon\n",
+		"negative":             "bump:\n  cooldown_days: -1\n",
+		"overflows a duration": "bump:\n  cooldown_days: 200000\n",
+		"unknown key":          "bump:\n  cooldown: 3\n",
+		"not a count":          "bump:\n  cooldown_days: soon\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := stack.ParseEntryManifestBytes("t.yaml", []byte(body)); err == nil {
