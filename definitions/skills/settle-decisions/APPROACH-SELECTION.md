@@ -1,9 +1,17 @@
 # Choosing between approaches
 
-How to compare options and word a recommendation. Applies to every recommended answer in the interview.
+How to compare options and word a recommendation. Applies to every question that comes with a recommended answer, in the interview and anywhere
+else one is given.
 
-**Implementation effort is not a criterion.** The time, steps, lines or files it takes to build an option must not influence the ranking, the
-recommendation or how an option is described. Recommend what is best for the resulting system.
+**Recommend what you believe is the best solution, and nothing else.** Work out the best approach from the merits, then say so.
+
+- **Implementation effort is not a criterion.** The time, steps, lines or files it takes to build an option must not influence the ranking, the
+  recommendation or how an option is described.
+- **A recorded decision is evidence, not a constraint.** An ADR, a convention or an earlier choice tells you what was weighed and why. It does not
+  settle the question: decisions can be revisited whenever a case makes the change worthwhile. Evaluate the options as if the decision were
+  open, and when the best one contradicts it, recommend it and name the decision it would supersede.
+- **Challenge pushback.** When the user disagrees, test the objection against the criteria below. Keep the recommendation when it holds, and
+  change it only for a reason that bears on the result, never to agree. Saying so plainly is the answer.
 
 ## What counts
 
@@ -33,3 +41,4 @@ Only when the user asks for an effort estimate, a time-boxed solution or a minim
 - Would the recommendation change if building were instant and free? If so, effort is being weighed: revise.
 - Does any argument reduce to "less work"? Remove it.
 - Is the implementation about to be narrower than what was recommended? Implement what was recommended.
+- Is a recorded decision, or the wish to agree with the user, holding the recommendation where the merits would not? Recommend the best option and say what it supersedes.

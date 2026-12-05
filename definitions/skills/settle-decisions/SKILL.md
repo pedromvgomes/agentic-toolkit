@@ -11,7 +11,7 @@ assumptions, force trade-offs into the open, and leave nothing implicit before c
 
 1. Build a mental model of the decision tree: list every branch, assumption, and dependency in the plan.
 2. Walk the tree top-down, resolving parents before children — a question's answer often eliminates whole subtrees.
-3. For each open question: state it clearly, give your recommended answer with the reasoning behind it, then wait for the user to confirm, override, or refine. When the question is a choice between approaches, read [APPROACH-SELECTION.md](APPROACH-SELECTION.md) first: it says what may and may not weigh in the comparison.
+3. For each open question: state it clearly, give your recommended answer with the reasoning behind it, then wait for the user to confirm, override, or refine. Read [APPROACH-SELECTION.md](APPROACH-SELECTION.md) before giving any recommended answer: it says what may and may not weigh in it, including that recorded decisions and the user's pushback do not make a recommendation.
 4. **Ask one question at a time. Never batch.** Batching collapses the dialogue and lets ambiguity hide.
 5. **If a question can be answered by exploring the codebase, explore it instead of asking.** The user's time is more expensive than yours.
    When the session running the interview delegates its reading to subagents rather than reading the code itself, the exploration goes through
