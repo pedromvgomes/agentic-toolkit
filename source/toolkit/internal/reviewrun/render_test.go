@@ -477,3 +477,76 @@ func TestVisibleEscapesEveryControlButTabAndNewline(t *testing.T) {
 		}
 	}
 }
+
+// Each block of the report ends in a blank line, so the next one starts on a
+// line of its own rather than running on from the last line of this one.
+func TestEveryReportBlockEndsInABlankLine(t *testing.T) {
+	clean := Answered(nil)
+	clean.Attacks = []string{"a replayed token"}
+	out := render(&Review{
+		Available: true, Panel: "deep",
+		Findings: []Finding{{
+			Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Category: "correctness",
+			Issue: "off by one", Evidence: "x[n]", Reviewer: "correctness",
+		}},
+		Rejected: []Finding{{
+			Severity: SeverityAmber, Path: "b.go", StartLine: ptr(9), Category: "correctness",
+			Issue: "nil dereference", Verdict: &Verdict{Verdict: VerdictRejected, Reason: "auth.go:12 refuses it"},
+		}},
+		Reports: []RunReport{
+			{Label: "attacker", Role: RoleReviewer, Report: clean},
+			{Label: "security", Role: RoleReviewer, Report: Answered(nil)},
+		},
+	})
+	for _, want := range []string{
+		"or no validator run answered.\n\nRED",
+		"      evidence:\n        | x[n]\n",
+		"disproof: auth.go:12 refuses it\n\nRan and reported nothing",
+		"  security: named none\n\nReview record:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not carry %q:\n%s", want, out)
+		}
+	}
+}
+
+// A finding no validator was asked about carries no validator line.
+func TestAFindingNoValidatorSawHasNoVerdictLine(t *testing.T) {
+	if v := verdictLine(Finding{Severity: SeverityRed}); v != "" {
+		t.Errorf("a finding no validator saw has the verdict line %q", v)
+	}
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{Severity: SeverityRed, Path: "a.go", StartLine: ptr(1), Category: "c", Issue: "boom", Reviewer: "security"}},
+	})
+	if strings.Contains(out, "validator") {
+		t.Errorf("a finding no validator saw is reported with a verdict:\n%s", out)
+	}
+}
+
+// Unverified findings the judge dropped and agtk put back are named exactly
+// when there are any.
+func TestReattachedUnverifiedFindingsAreNamedOnlyWhenThereAreAny(t *testing.T) {
+	const notice = "unverified finding(s) without naming a finding it merged them into"
+	if out := render(&Review{Available: true, Panel: "deep"}); strings.Contains(out, notice) {
+		t.Errorf("a review that put nothing back says it did:\n%s", out)
+	}
+	out := render(&Review{Available: true, Panel: "deep", ReattachedUnverifiedIDs: []string{"f2"}})
+	if !strings.Contains(out, "The judge dropped 1 "+notice+"; they were put back as they stood: f2") {
+		t.Errorf("a put-back unverified finding is not named:\n%s", out)
+	}
+}
+
+// terminalSafe reports every byte it was given as written, so a caller
+// counting bytes sees the input's length rather than the escaped output's.
+func TestTerminalSafeReportsTheBytesItWasGiven(t *testing.T) {
+	var b bytes.Buffer
+	in := []byte("plain\x1b[2Kline\n")
+	n, err := terminalSafe{&b}.Write(in)
+	if err != nil || n != len(in) {
+		t.Errorf("Write returned %d, %v; want %d, nil", n, err, len(in))
+	}
+	if b.String() != `plain\x1b[2Kline`+"\n" {
+		t.Errorf("wrote %q", b.String())
+	}
+}

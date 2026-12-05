@@ -95,12 +95,13 @@ func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement)
 	}
 	// Short of every finding the body grows with n, bar a digit or a plural in
 	// the prose, so the first n that overflows bounds the search; stepping
-	// down covers those digits. build(0) is the fixed part alone and fits.
-	n := sort.Search(len(ordered), func(n int) bool { return !fits(build(n)) }) - 1
+	// down covers those digits. build(0) is the fixed part alone and is the
+	// answer when no n fits.
+	n := max(sort.Search(len(ordered), func(n int) bool { return !fits(build(n)) })-1, 0)
 	for n > 0 && !fits(build(n)) {
 		n--
 	}
-	return build(max(n, 0))
+	return build(n)
 }
 
 // writeTooMany says that the body lists no finding, and how many of them, if
@@ -417,15 +418,19 @@ func writeGood(b *strings.Builder, good []string, c caps) {
 	writeOmitted(b, len(good)-c.list, "entry")
 }
 
-// clip cuts s to n characters, marking the cut. A negative n keeps s whole.
+// clip cuts s to n characters, marking the cut. A negative n keeps s whole and
+// zero cuts s to nothing, which an empty s already is.
 // Cut after prose, which leaves nothing a cut could reopen as an HTML comment.
 //
 // A cut field is also put on one line with no backtick and no `<`: a cut can
 // fall inside a code fence or an HTML element the field opened, and one left
 // open swallows or mis-renders everything after it in the body.
 func clip(s string, n int) string {
+	if n < 0 {
+		return s
+	}
 	r := []rune(s)
-	if n < 0 || len(r) <= n {
+	if len(r) <= n {
 		return s
 	}
 	cut := strings.Join(strings.Fields(string(r[:n])), " ")

@@ -2008,3 +2008,56 @@ func TestAMergeChainThatEndsNowhereIsPutBackAndCounted(t *testing.T) {
 		}
 	}
 }
+
+// Every list of ids the judgement reports is in id order, whatever order the
+// candidates and the judge's answer came in, so two runs over one answer
+// report the same lists.
+func TestApplyJudgementListsEveryReattachedAndDiscardedIDInOrder(t *testing.T) {
+	unverified := &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber}
+	var candidates []Finding
+	for _, id := range []string{"f9", "f3", "f6"} {
+		candidates = append(candidates, Finding{ID: id, Path: "a.go", Category: CategoryPromptInjection, Evidence: id})
+	}
+	for _, id := range []string{"f8", "f2", "f5"} {
+		candidates = append(candidates, Finding{ID: id, Path: "a.go", Category: "c", Evidence: id, Severity: SeverityAmber, Verdict: unverified})
+	}
+	for _, id := range []string{"f7", "f1", "f4"} {
+		candidates = append(candidates, Finding{ID: id, Path: "a.go", Category: "c", Evidence: id})
+	}
+	judged, err := applyJudgement([]byte(`{"findings":[`+
+		`{"id":"f7","merged_into":"gone"},{"id":"f1","merged_into":"gone"},{"id":"f4","merged_into":"gone"},`+
+		`{"id":"z9","severity":"RED"},{"id":"a1","severity":"RED"},{"id":"m5","severity":"RED"}],"good":[]}`),
+		candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		got, want []string
+	}{
+		{"discarded", judged.discarded, []string{"a1", "m5", "z9"}},
+		{"reattached", judged.reattached, []string{"f3", "f6", "f9"}},
+		{"reattachedUnverified", judged.reattachedUnverified, []string{"f2", "f5", "f8"}},
+		{"reattachedUnmerged", judged.reattachedUnmerged, []string{"f1", "f4", "f7"}},
+	} {
+		if !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%s is %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
+// A merge chain that ends nowhere resolves to no survivor, and the index it
+// reports beside that is zero rather than one that names a finding.
+func TestFinalSurvivorResolvesABrokenChainToNothing(t *testing.T) {
+	for name, mergedInto := range map[string]map[string]string{
+		"a target nobody kept": {"f1": "gone"},
+		"a cycle":              {"f1": "f2", "f2": "f1"},
+	} {
+		if at, ok := finalSurvivor("f1", mergedInto, map[string]int{"f3": 4}); ok || at != 0 {
+			t.Errorf("%s: resolved to %d, %v; want 0, false", name, at, ok)
+		}
+	}
+	if at, ok := finalSurvivor("f1", map[string]string{"f1": "f2", "f2": "f3"}, map[string]int{"f3": 4}); !ok || at != 4 {
+		t.Errorf("a chain ending at a kept finding resolved to %d, %v; want 4, true", at, ok)
+	}
+}

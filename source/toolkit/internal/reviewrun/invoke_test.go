@@ -374,3 +374,12 @@ func TestANeverStartedRunKeepsItsCause(t *testing.T) {
 		t.Errorf("a cancelled run is reported as more than an ordinary outage: %+v", r)
 	}
 }
+
+// An answer that cannot be read counts no refusal: nothing in it was read to
+// refuse.
+func TestDecodeFindingsCountsNoRefusalInAnAnswerItCannotRead(t *testing.T) {
+	got, refused, err := decodeFindings(json.RawMessage(`{"findings":`), "correctness")
+	if err == nil || got != nil || refused != 0 {
+		t.Errorf("an unreadable answer decoded as %v, %d refused, %v; want nil, 0, an error", got, refused, err)
+	}
+}

@@ -405,8 +405,12 @@ func (f *Finding) absorb(merged Finding) {
 // downgraded one, then the lesser reason, so the same set of merges picks the
 // same verdict in any order.
 func outranks(merged Finding, held Verdict) bool {
-	if r, h := merged.Severity.Rank(), held.Severity.Rank(); r != h {
-		return r < h
+	r, h := merged.Severity.Rank(), held.Severity.Rank()
+	if r < h {
+		return true
+	}
+	if r > h {
+		return false
 	}
 	if m, h := merged.Verdict.Verdict == VerdictUpheld, held.Verdict == VerdictUpheld; m != h {
 		return m
