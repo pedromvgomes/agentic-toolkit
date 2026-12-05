@@ -311,8 +311,9 @@ type Result struct {
 	Viewer string
 	// ReferralPending reports that lydite/referral was pending on the head.
 	ReferralPending bool
-	// Lydite is the lydite comment's detail, set on an action-needed verdict
-	// and on a clean one with a referral pending, when such a comment exists.
+	// Lydite is the lydite comment's detail, set on an action-needed verdict,
+	// on a cap-reached one whose last good poll found a failure, and on a
+	// clean one with a referral pending, when such a comment exists.
 	Lydite *LyditeDetail
 	// Err is the last read failure, set when Verdict is CouldNotRead.
 	Err error
@@ -374,6 +375,10 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 			if j.lyditeRunning {
 				lyditeRunningAt = now
 			}
+			res.Lydite = nil
+			if len(j.failing) > 0 {
+				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
+			}
 			if j.empty {
 				emptyPolls++
 			} else {
@@ -398,9 +403,6 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		}
 		elapsed := clock.Now().Sub(start)
 		if elapsed >= opts.Cap {
-			if len(res.Failing) > 0 {
-				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
-			}
 			return finish(CapReached)
 		}
 		if err := clock.Sleep(ctx, min(opts.Poll, opts.Cap-elapsed)); err != nil {

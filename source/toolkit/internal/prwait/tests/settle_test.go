@@ -114,3 +114,21 @@ func TestAFailureIsNotHeldBehindAReferralWaitingForAPerson(t *testing.T) {
 		t.Errorf("verdict %q after %d polls, want action-needed after 1", res.Verdict, res.Polls)
 	}
 }
+
+func TestACapReachedOnAFailedReadStillReportsTheLyditeDetailOfTheLastGoodPoll(t *testing.T) {
+	reader := &fakeReader{states: []state{
+		{
+			pr:       open(headA),
+			runs:     []githubapp.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")},
+			comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+		},
+		{pr: open(headA), err: errTransient},
+	}}
+	res := prwait.Wait(context.Background(), reader, prwait.Options{Number: 7, Poll: time.Minute, Cap: 90 * time.Second, Clock: newClock()})
+	if res.Verdict != prwait.CapReached || res.Polls != 3 || len(res.Failing) != 1 {
+		t.Fatalf("verdict %q after %d polls, failing %+v", res.Verdict, res.Polls, res.Failing)
+	}
+	if res.Lydite == nil || res.Lydite.Verdict != "red" {
+		t.Errorf("lydite detail = %+v, want the red comment read on the last good poll", res.Lydite)
+	}
+}
