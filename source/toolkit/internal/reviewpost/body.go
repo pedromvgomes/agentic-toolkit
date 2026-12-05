@@ -26,7 +26,7 @@ import (
 //
 // The marker itself grows with the findings, so enough of them overflow even
 // the tightest caps. Past that point the body is reduced to its record: see
-// reducedBody.
+// reducedBody, which fits under bodyLimit for any number of findings.
 func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
 	for _, c := range capTiers {
 		if body := render(r, pr, place, c); utf8.RuneCountInString(body) <= bodyLimit {
@@ -37,61 +37,156 @@ func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string
 }
 
 // reducedBody is the body for a review whose marker alone leaves no room for
-// the rest: fixed prose, the counts, the deadlock notice and a marker that
-// records only as many findings as fit.
+// the rest: every fixed-size notice render writes, the counts, and a marker
+// that records only as many findings as fit.
 //
-// A prompt-injection finding is always recorded, because it is the finding
-// that closes approval. Every other finding is recorded in report order until
-// the body would pass bodyLimit, and the rest are counted in the prose. A
-// marker that leaves a finding out records the review as incomplete: approval
-// could not ask for an answer to a finding it cannot see, and a reviewed head
-// whose findings were dropped from its record must never read as clean.
+// Findings are recorded in priority order until the body would pass
+// bodyLimit, and the rest are counted in the prose. Prompt-injection findings
+// come first, most serious first, because they are the findings that close
+// approval; every other finding follows in report order. A marker that leaves
+// a finding out records the review as incomplete: approval could not ask for
+// an answer to a finding it cannot see, and a reviewed head whose findings
+// were dropped from its record must never read as clean.
+//
+// The bound holds by construction. Recording no finding leaves only the fixed
+// part, and every piece of it a model, a provider or a manifest writes is
+// clipped to a fixed length, so that part alone sits far below bodyLimit. The
+// marker's head and since are commit ids approval matches exactly, and are
+// the one thing written uncut.
 func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
-	var kept, rest []markedFinding
+	var injected, rest []markedFinding
 	for _, m := range markedFindings(place) {
 		if m.finding.Injected() {
-			kept = append(kept, m)
+			injected = append(injected, m)
 		} else {
 			rest = append(rest, m)
 		}
 	}
+	sort.SliceStable(injected, func(i, j int) bool {
+		return injected[i].finding.Severity.Rank() < injected[j].finding.Severity.Rank()
+	})
+	ordered := append(injected, rest...)
+
 	build := func(n int) string {
 		var b strings.Builder
-		fmt.Fprintf(&b, "## Review by `agtk` — panel `%s`\n\n", r.Panel)
-		writeSummaryLine(&b, r, place)
-		if omitted := len(rest) - n; omitted > 0 {
-			fmt.Fprintf(&b, "**This review's findings are too many to state within GitHub's size limit.** "+
-				"None is listed here, and %d %s left out of the record below as well, so this review "+
-				"records itself as incomplete. `--json` lists every one.\n\n",
-				omitted, plural(omitted, "is", "are"))
+		if !writePreamble(&b, r) {
+			writeNoVerdict(&b, r)
 		} else {
-			b.WriteString("**This review's findings are too many to state within GitHub's size limit.** " +
-				"None is listed here; `--json` lists every one.\n\n")
+			writeSummaryLine(&b, r, place)
+			writeUnchecked(&b, r)
+		}
+		if place.Total() > 0 {
+			writeTooMany(&b, ordered[n:])
 		}
 		writeDeadlock(&b, place, false)
-		all := append(append([]markedFinding{}, kept...), rest[:n]...)
-		marker := newMarker(r, pr, all)
-		if n < len(rest) {
+		writePartial(&b, r)
+		writeUnreadThreads(&b, r)
+		marker := newMarker(r, pr, ordered[:n])
+		if n < len(ordered) {
 			marker.Complete = false
 		}
-		fmt.Fprintf(&b, "<sub>%s · range `%s` · manifest `%s`</sub>\n", r.Record(), r.Range, r.Manifest)
+		writeRecordLine(&b, r)
 		fmt.Fprintf(&b, "\n%s\n", marker.Render())
 		return b.String()
 	}
-	if body := build(len(rest)); utf8.RuneCountInString(body) <= bodyLimit {
+	fits := func(body string) bool { return utf8.RuneCountInString(body) <= bodyLimit }
+	if body := build(len(ordered)); fits(body) {
 		return body
 	}
-	// The most findings of rest that fit. Short of all of them the body grows
-	// with n, so the first n that overflows bounds the search.
-	n := sort.Search(len(rest), func(n int) bool {
-		return utf8.RuneCountInString(build(n)) > bodyLimit
-	}) - 1
+	// Short of every finding the body grows with n, bar a digit or a plural in
+	// the prose, so the first n that overflows bounds the search; stepping
+	// down covers those digits. build(0) is the fixed part alone and fits.
+	n := sort.Search(len(ordered), func(n int) bool { return !fits(build(n)) }) - 1
+	for n > 0 && !fits(build(n)) {
+		n--
+	}
 	return build(max(n, 0))
+}
+
+// writeTooMany says that the body lists no finding, and how many of them, if
+// any, its record leaves out.
+func writeTooMany(b *strings.Builder, omitted []markedFinding) {
+	b.WriteString("**This review's findings are too many to state within GitHub's size limit.** ")
+	if len(omitted) == 0 {
+		b.WriteString("None is listed here; `--json` lists every one.\n\n")
+		return
+	}
+	fmt.Fprintf(b, "None is listed here, and %d %s left out of the record below as well, so this review "+
+		"records itself as incomplete. `--json` lists every one.",
+		len(omitted), plural(len(omitted), "is", "are"))
+	injected := 0
+	for _, m := range omitted {
+		if m.finding.Injected() {
+			injected++
+		}
+	}
+	if injected > 0 {
+		fmt.Fprintf(b, " %d of those left out %s text in the reviewed material addressed at the reviewer.",
+			injected, plural(injected, "quotes", "quote"))
+	}
+	b.WriteString("\n\n")
 }
 
 // bodyLimit is the most characters Body lets a review body reach, below
 // GitHub's 65,536 so the count never has to be exact.
 const bodyLimit = 60000
+
+// reasonCap and nameCap bound the text of the body's fixed notices under
+// every set of caps: reasonCap a provider's or a read's own account of why
+// something failed, nameCap a panel, a range, a manifest or a commit named in
+// prose. Neither depends on how many findings there are, so neither can be
+// what sends a body to reducedBody.
+const (
+	reasonCap = 2000
+	nameCap   = 200
+)
+
+// writePreamble writes the heading and the notes on what the review read, and
+// reports whether the review reached a verdict. One that did not has written
+// nothing else yet: writeNoVerdict says so.
+func writePreamble(b *strings.Builder, r *reviewrun.Review) bool {
+	fmt.Fprintf(b, "## Review by `agtk` — panel `%s`\n\n", clip(label(r.Panel), nameCap))
+
+	if r.Since != "" {
+		fmt.Fprintf(b, "_Reads only what changed since `%s`, the last commit a review by this installation "+
+			"reached a verdict on. Findings from that review stand on their own threads and are not repeated here._\n\n",
+			clip(label(r.Since), nameCap))
+	}
+
+	if r.FallbackFrom != "" {
+		fmt.Fprintf(b, "_Retried here after every run on `%s` %s; what follows is from `%s`._\n\n",
+			clip(label(r.FallbackFrom), nameCap), fallbackCause(r), clip(label(r.Panel), nameCap))
+	}
+	return r.Available
+}
+
+// writeNoVerdict says that the review reached no verdict, and why.
+func writeNoVerdict(b *strings.Builder, r *reviewrun.Review) {
+	fmt.Fprintf(b, "**This review did not reach a verdict:** %s\n\n", clip(prose(r.Reason), reasonCap))
+}
+
+// writePartial says that some runs never answered, without naming them: the
+// short form of writeRuns' list, for a body with no room for the list.
+func writePartial(b *strings.Builder, r *reviewrun.Review) {
+	if _, missing := r.Superseded(); len(missing) > 0 {
+		fmt.Fprintf(b, "This review is partial: %d %s could not answer, and what %s would have found is "+
+			"unknown, not absent. `--json` names each.\n\n", len(missing), pluralNoun(len(missing), "run"),
+			plural(len(missing), "it", "they"))
+	}
+}
+
+// writeUnreadThreads says that the pull request's existing threads could not
+// be read, when a read was attempted and failed.
+func writeUnreadThreads(b *strings.Builder, r *reviewrun.Review) {
+	// A review of a working tree reads no threads and has none to report.
+	// Only an attempted read carries a reason.
+	if r.Threads.Available || r.Threads.Reason == "" {
+		return
+	}
+	fmt.Fprintf(b, "**The existing comment threads could not be read:** %s\n\n"+
+		"Nothing was withheld on the strength of what this pull request already carries, so this "+
+		"review may repeat a finding that is already on it.\n\n", clip(prose(r.Threads.Reason), reasonCap))
+}
 
 // caps bounds what a model's volume can add to a body: list is how many
 // entries of a list are stated before the rest are counted, and field and
@@ -113,21 +208,8 @@ var capTiers = []caps{
 func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c caps) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "## Review by `agtk` — panel `%s`\n\n", r.Panel)
-
-	if r.Since != "" {
-		fmt.Fprintf(&b, "_Reads only what changed since `%s`, the last commit a review by this installation "+
-			"reached a verdict on. Findings from that review stand on their own threads and are not repeated here._\n\n",
-			r.Since)
-	}
-
-	if r.FallbackFrom != "" {
-		fmt.Fprintf(&b, "_Retried here after every run on `%s` %s; what follows is from `%s`._\n\n",
-			r.FallbackFrom, fallbackCause(r), r.Panel)
-	}
-
-	if !r.Available {
-		fmt.Fprintf(&b, "**This review did not reach a verdict:** %s\n\n", r.Reason)
+	if !writePreamble(&b, r) {
+		writeNoVerdict(&b, r)
 		writeRuns(&b, r, c)
 		writeRecord(&b, r, pr, place)
 		return b.String()
@@ -516,14 +598,7 @@ func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport, c caps) {
 // "this run could not look".
 func writeThreads(b *strings.Builder, r *reviewrun.Review, c caps) {
 	if !r.Threads.Available {
-		// A review of a working tree reads no threads and has none to report.
-		// Only an attempted read carries a reason.
-		if r.Threads.Reason == "" {
-			return
-		}
-		fmt.Fprintf(b, "**The existing comment threads could not be read:** %s\n\n"+
-			"Nothing was withheld on the strength of what this pull request already carries, so this "+
-			"review may repeat a finding that is already on it.\n\n", r.Threads.Reason)
+		writeUnreadThreads(b, r)
 		return
 	}
 	if read := r.Threads.Count(); read > 0 && len(r.Threads.Identified()) == 0 {
@@ -555,8 +630,15 @@ func writeThreads(b *strings.Builder, r *reviewrun.Review, c caps) {
 // The marker is last and on its own line: it is invisible in rendered markdown
 // either way, and a reader diffing raw bodies should find it in one place.
 func writeRecord(b *strings.Builder, r *reviewrun.Review, pr githubapp.PullRequest, place Placement) {
-	fmt.Fprintf(b, "<sub>%s · range `%s` · manifest `%s`</sub>\n", r.Record(), r.Range, r.Manifest)
+	writeRecordLine(b, r)
 	fmt.Fprintf(b, "\n%s\n", reviewMarker(r, pr, place))
+}
+
+// writeRecordLine states what ran, what it cost, and over what range and
+// manifest, each name clipped so the line has a fixed bound.
+func writeRecordLine(b *strings.Builder, r *reviewrun.Review) {
+	fmt.Fprintf(b, "<sub>%s · range `%s` · manifest `%s`</sub>\n", clip(prose(r.Record()), reasonCap),
+		clip(label(r.Range), nameCap), clip(label(r.Manifest), nameCap))
 }
 
 // fallbackCause words why the first panel was replaced, to follow "every run

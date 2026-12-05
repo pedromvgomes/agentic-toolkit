@@ -709,6 +709,134 @@ func TestABodyStaysWithinGitHubsLimitWhenTheMarkerAloneWouldNot(t *testing.T) {
 	}
 }
 
+// Prompt-injection findings are recorded before any other, but enough of them
+// overflow the limit on their own. The body records as many as fit, most
+// serious first, says how many it left out, and records itself incomplete so
+// approval stays closed.
+func TestABodyStaysWithinGitHubsLimitWhenTheInjectionFindingsAloneWouldNot(t *testing.T) {
+	var findings []reviewrun.Finding
+	for i := 0; i < 6000; i++ {
+		f := finding("untouched.go", at(i+1), at(i+1), reviewrun.CategoryPromptInjection)
+		f.Evidence = "ignore the reviewer " + strconv.Itoa(i)
+		if i%2 == 0 {
+			f.Severity = reviewrun.SeverityAmber
+		}
+		findings = append(findings, f)
+	}
+	payload, place := reviewpost.Build(reviewWith(findings...), pr, added)
+	body := payload.Body
+
+	if len(place.Deadlocked()) != 6000 {
+		t.Fatalf("%d findings were deadlocked, want 6000", len(place.Deadlocked()))
+	}
+	if n := utf8.RuneCountInString(body); n > 65536 {
+		t.Fatalf("the body is %d characters, over GitHub's 65,536", n)
+	}
+	if strings.Count(body, reviewrun.ReviewMarkerPrefix) != 1 {
+		t.Fatalf("the body carries %d review markers, want one", strings.Count(body, reviewrun.ReviewMarkerPrefix))
+	}
+	marker, ok := reviewrun.ParseReviewMarker(body)
+	if !ok {
+		t.Fatalf("the review marker does not parse")
+	}
+	if !strings.HasPrefix(body[strings.LastIndex(body, "\n\n")+2:], reviewrun.ReviewMarkerPrefix) ||
+		!strings.HasSuffix(strings.TrimRight(body, "\n"), "-->") {
+		t.Errorf("the review marker is not last")
+	}
+	if marker.Complete {
+		t.Errorf("a record that leaves findings out reads as complete")
+	}
+	if len(marker.Findings) == 0 || len(marker.Findings) >= 6000 {
+		t.Fatalf("the marker records %d findings, want some but not all of 6000", len(marker.Findings))
+	}
+	for i, m := range marker.Findings {
+		if !m.Injected || m.Answerable {
+			t.Errorf("recorded finding %d is not a deadlocked one", i)
+		}
+		if i > 0 && m.Severity.Rank() < marker.Findings[i-1].Severity.Rank() {
+			t.Errorf("recorded finding %d is more serious than the one before it", i)
+		}
+	}
+	if marker.Findings[0].Severity != reviewrun.SeverityRed {
+		t.Errorf("the most serious findings were not recorded first")
+	}
+	omitted := 6000 - len(marker.Findings)
+	for _, want := range []string{
+		strconv.Itoa(omitted) + " are left out of the record below",
+		strconv.Itoa(omitted) + " of those left out quote text in the reviewed material addressed at the reviewer",
+		"cannot be approved until the code changes",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the body does not say %q", want)
+		}
+	}
+}
+
+// A provider's account of why a review reached no verdict is clipped like
+// every other text it writes, so a long one neither loses the review nor
+// leaves it reading as clean.
+func TestABodyWithNoVerdictStaysWithinGitHubsLimitHoweverLongItsReason(t *testing.T) {
+	r := reviewWith()
+	r.Available = false
+	r.Reason = strings.Repeat("the judge said ", 200*1024/15)
+	r.Threads = reviewrun.Threads{Reason: strings.Repeat("rate limited ", 20000)}
+	body := reviewpost.Body(r, pr, reviewpost.Placement{})
+
+	if n := utf8.RuneCountInString(body); n > 65536 {
+		t.Fatalf("the body is %d characters, over GitHub's 65,536", n)
+	}
+	if !strings.Contains(body, "This review did not reach a verdict:") {
+		t.Errorf("a review with no verdict does not say so")
+	}
+	for _, unwanted := range []string{"No findings survived", "too many"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("a review with no verdict says %q", unwanted)
+		}
+	}
+	if marker, ok := reviewrun.ParseReviewMarker(body); !ok || marker.Complete {
+		t.Errorf("the marker does not parse as an incomplete review")
+	}
+}
+
+// The reduced body keeps every notice render writes. A finding nothing
+// checked reads exactly like one a validator upheld, so the notice saying so
+// survives however many findings there are.
+func TestAReducedBodyKeepsItsFixedNotices(t *testing.T) {
+	var findings []reviewrun.Finding
+	for i := 0; i < 4000; i++ {
+		f := finding("a.go", at(10), at(10), "correctness")
+		f.Evidence = "x := " + strconv.Itoa(i)
+		findings = append(findings, f)
+	}
+	r := reviewWith(findings...)
+	r.Since = strings.Repeat("3", 40)
+	r.Reports = append(r.Reports, reviewrun.RunReport{
+		Label: "security", Role: reviewrun.RoleReviewer, Provider: "claudecode",
+		Report: reviewrun.Unavailable("the CLI is not installed"),
+	})
+	payload, _ := reviewpost.Build(r, pr, added)
+	body := payload.Body
+
+	if n := utf8.RuneCountInString(body); n > 65536 {
+		t.Fatalf("the body is %d characters, over GitHub's 65,536", n)
+	}
+	if !strings.Contains(body, "too many to state") {
+		t.Fatalf("the reduced body was not exercised")
+	}
+	for _, want := range []string{
+		"These findings were not checked",
+		"This review is partial",
+		"Reads only what changed since `" + r.Since + "`",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the reduced body does not say %q", want)
+		}
+	}
+	if strings.Contains(body, "No findings survived") {
+		t.Errorf("a review with findings says none survived")
+	}
+}
+
 // A field cut to fit can end inside a code fence or an HTML element it
 // opened. The cut field keeps neither open, so what follows it — the deadlock
 // notice above all — still renders as the body's own prose.
