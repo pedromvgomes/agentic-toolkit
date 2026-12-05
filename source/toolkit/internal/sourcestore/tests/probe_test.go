@@ -363,3 +363,19 @@ func TestAStalledGitCallFailsAtTheDeadlineInsteadOfHanging(t *testing.T) {
 		t.Errorf("the stalled call outlived its deadline: %v", elapsed)
 	}
 }
+
+func TestASourceURLThatLooksLikeAnOptionIsRefusedBeforeGitSeesIt(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	url := "--upload-pack=touch " + marker + " #://x.git"
+	prober := sourcestore.NewProber(sourcestore.NewCache(t.TempDir()))
+
+	if _, err := prober.ListRefs(url); err == nil || !strings.Contains(err.Error(), "begins with '-'") {
+		t.Errorf("ListRefs error = %v, want a refusal", err)
+	}
+	if _, err := prober.DateTag(url, "v1"); err == nil || !strings.Contains(err.Error(), "begins with '-'") {
+		t.Errorf("DateTag error = %v, want a refusal", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("git ran the URL as an option")
+	}
+}

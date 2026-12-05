@@ -32,7 +32,10 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
 	if probe == "" {
 		probe = "HEAD"
 	}
-	out, err := runGit("", "ls-remote", "--symref", gitTransportURL(repoURL), probe, probe+"^{}")
+	if err := checkRemoteURL(repoURL); err != nil {
+		return "", "", err
+	}
+	out, err := runGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
 	if err != nil {
 		return "", "", err
 	}
@@ -78,6 +81,9 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
 // verifies the checked-out commit equals expectedSHA. dest must not yet
 // exist; the function creates it atomically via tmp+rename.
 func gitFetch(repoURL, ref, expectedSHA, dest string) error {
+	if err := checkRemoteURL(repoURL); err != nil {
+		return err
+	}
 	if ref == "" {
 		ref = "HEAD"
 	}
@@ -123,7 +129,7 @@ func gitFetch(repoURL, ref, expectedSHA, dest string) error {
 func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	url := gitTransportURL(repoURL)
 
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", url, ref); err != nil {
+	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, ref); err != nil {
 		return fmt.Errorf("fetch %s ref %q: %w", repoURL, ref, err)
 	}
 	got, err := checkoutFetchHead(dir)
@@ -137,7 +143,7 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	// Asking the remote for the commit itself. One round trip and still
 	// depth 1, but it needs the server to serve a sha nobody advertises —
 	// `uploadpack.allowReachableSHA1InWant`, which many forges leave off.
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", url, expectedSHA); err == nil {
+	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, expectedSHA); err == nil {
 		if got, err := checkoutFetchHead(dir); err == nil && got == expectedSHA {
 			return nil
 		}
@@ -145,7 +151,7 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 
 	// Fetching the ref's history and checking out the pin from it. This works
 	// against any server, and pays for that with the full history of one ref.
-	if _, err := runGit(dir, "fetch", "--quiet", url, ref); err == nil {
+	if _, err := runGit(dir, "fetch", "--quiet", "--", url, ref); err == nil {
 		if _, err := runGit(dir, "checkout", "--quiet", expectedSHA); err == nil {
 			return nil
 		}
@@ -231,6 +237,16 @@ func runGit(dir string, args ...string) (string, error) {
 // a hard failure: the caller should not silently proceed because the
 // upstream history has been rewritten or the ref points elsewhere.
 var ErrSHAMismatch = errors.New("sha mismatch")
+
+// checkRemoteURL refuses a repository URL git would read as an option. A URL
+// taken from stack YAML that begins with '-' (`--upload-pack=...`) would
+// otherwise run a command of the author's choosing.
+func checkRemoteURL(repoURL string) error {
+	if strings.HasPrefix(repoURL, "-") {
+		return fmt.Errorf("source URL %q begins with '-' and is not a repository URL", repoURL)
+	}
+	return nil
+}
 
 // gitTransportURL returns repoURL with a transport scheme suitable for
 // `git ls-remote` / `git fetch`. The canonical form stored in

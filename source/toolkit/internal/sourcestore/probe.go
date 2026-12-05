@@ -47,7 +47,10 @@ type RemoteRefs struct {
 // in-repo path after `.git/`; only the repository half is contacted.
 func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
 	repoURL, _ := splitURL(url)
-	out, err := runGit("", "ls-remote", "--tags", "--heads", gitTransportURL(repoURL))
+	if err := checkRemoteURL(repoURL); err != nil {
+		return RemoteRefs{}, err
+	}
+	out, err := runGit("", "ls-remote", "--tags", "--heads", "--", gitTransportURL(repoURL))
 	if err != nil {
 		return RemoteRefs{}, fmt.Errorf("ls-remote %s: %w", repoURL, err)
 	}
@@ -286,6 +289,9 @@ func (p *Prober) Fetch(url, ref, sha string) (fs.FS, error) {
 // withScratch runs fn in an empty bare repository whose origin is repoURL,
 // and removes the repository afterwards whatever fn returns.
 func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
+	if err := checkRemoteURL(repoURL); err != nil {
+		return err
+	}
 	dir, err := p.cache.scratchDir()
 	if err != nil {
 		return err
@@ -294,7 +300,7 @@ func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
 	if _, err := runGit(dir, "init", "--quiet", "--bare"); err != nil {
 		return err
 	}
-	if _, err := runGit(dir, "remote", "add", "origin", gitTransportURL(repoURL)); err != nil {
+	if _, err := runGit(dir, "remote", "add", "origin", "--", gitTransportURL(repoURL)); err != nil {
 		return err
 	}
 	return fn(dir)
