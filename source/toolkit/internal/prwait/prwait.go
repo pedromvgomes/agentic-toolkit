@@ -340,6 +340,9 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		return res
 	}
 	var lyditeRunningAt time.Time
+	// capLydite is the lydite detail of the last good poll when it found a
+	// failure: what a cap reached on a later, failed read still reports.
+	var capLydite *LyditeDetail
 	failures, emptyPolls := 0, 0
 	for {
 		res.Polls++
@@ -375,9 +378,9 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 			if j.lyditeRunning {
 				lyditeRunningAt = now
 			}
-			res.Lydite = nil
+			capLydite = nil
 			if len(j.failing) > 0 {
-				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
+				capLydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
 			}
 			if j.empty {
 				emptyPolls++
@@ -403,6 +406,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		}
 		elapsed := clock.Now().Sub(start)
 		if elapsed >= opts.Cap {
+			res.Lydite = capLydite
 			return finish(CapReached)
 		}
 		if err := clock.Sleep(ctx, min(opts.Poll, opts.Cap-elapsed)); err != nil {

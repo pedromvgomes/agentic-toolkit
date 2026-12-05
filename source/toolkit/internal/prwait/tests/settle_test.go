@@ -132,3 +132,20 @@ func TestACapReachedOnAFailedReadStillReportsTheLyditeDetailOfTheLastGoodPoll(t 
 		t.Errorf("lydite detail = %+v, want the red comment read on the last good poll", res.Lydite)
 	}
 }
+
+func TestAClosedPullRequestCarriesNoLyditeDetailFromAnEarlierPoll(t *testing.T) {
+	closed := open(headA)
+	closed.State = "closed"
+	reader := &fakeReader{states: []state{
+		{
+			pr:       open(headA),
+			runs:     []githubapp.CheckRun{run("lint", "completed", "failure"), run("slow", "in_progress", "")},
+			comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+		},
+		{pr: closed},
+	}}
+	res := waitWith(reader, newClock(), prwait.Options{})
+	if res.Verdict != prwait.Closed || res.Lydite != nil {
+		t.Errorf("verdict %q, lydite %+v; want closed with no detail", res.Verdict, res.Lydite)
+	}
+}
