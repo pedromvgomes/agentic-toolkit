@@ -220,7 +220,7 @@ func CommentBody(f reviewrun.Finding) string {
 // marked and names the severity it was filed at: it counts one step lower, and
 // a reader weighing it needs both.
 func findingHeading(f reviewrun.Finding) string {
-	h := fmt.Sprintf("**%s — %s**", f.Severity, f.Category)
+	h := fmt.Sprintf("**%s — %s**", f.Severity, label(f.Category))
 	if f.Unverified() {
 		h += " · _unverified"
 		if f.FiledSeverity != "" {
@@ -273,6 +273,14 @@ func verdict(f reviewrun.Finding) string {
 // characters a person sees, and matches nothing.
 func prose(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), "<!--", "&lt;!--")
+}
+
+// label renders a short model-supplied field — a category or a path — for a
+// heading or a code span: on one line, through prose, and with no backtick
+// that could close the span it sits in. A category and a path are as much a
+// model's words as an issue is, and either can carry a marker of its own.
+func label(s string) string {
+	return prose(strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "`", "'"))
 }
 
 // attribution says who reported a finding and how many reached it, so a reader

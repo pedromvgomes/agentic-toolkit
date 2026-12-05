@@ -170,6 +170,11 @@ func writeUnchecked(b *strings.Builder, r *reviewrun.Review) {
 // Listed rather than counted: a rejection stands only on the code it cites,
 // and a reader can check that citation against the failure scenario it
 // answers. Every field is a model's own words and passes through prose.
+//
+// The list stops at listCap and each field at fieldCap. GitHub refuses a review
+// body past 65,536 characters, and a run that rejected hundreds of findings
+// would otherwise lose the whole review, marker included, to its own
+// rejections. --json carries every one in full.
 func writeRejected(b *strings.Builder, rejected []reviewrun.Finding) {
 	if len(rejected) == 0 {
 		return
@@ -177,18 +182,50 @@ func writeRejected(b *strings.Builder, rejected []reviewrun.Finding) {
 	fmt.Fprintf(b, "### Rejected by a validator (%d)\n\n"+
 		"Each was rejected by citing the code that makes its failure scenario impossible. None is posted "+
 		"or blocks anything.\n\n", len(rejected))
-	for _, f := range rejected {
-		fmt.Fprintf(b, "**%s — %s** · `%s`\n\n%s\n", f.Severity, f.Category, location(f), prose(f.Issue))
-		if s := prose(f.FailureScenario); s != "" {
+	for _, f := range rejected[:min(len(rejected), listCap)] {
+		fmt.Fprintf(b, "**%s — %s** · `%s`\n\n%s\n", f.Severity, clip(label(f.Category), labelCap),
+			clip(location(f), labelCap), clip(prose(f.Issue), fieldCap))
+		if s := clip(prose(f.FailureScenario), fieldCap); s != "" {
 			fmt.Fprintf(b, "\n**Fails when:** %s\n", s)
 		}
 		if f.Verdict != nil {
-			if d := prose(f.Verdict.Reason); d != "" {
+			if d := clip(prose(f.Verdict.Reason), fieldCap); d != "" {
 				fmt.Fprintf(b, "\n**Disproof:** %s\n", d)
 			}
 		}
 		fmt.Fprintf(b, "\n%s\n\n", attribution(f))
 	}
+	writeOmitted(b, len(rejected)-listCap, "rejected finding")
+}
+
+// listCap is how many entries of a list the body states before it counts the
+// rest, and fieldCap and labelCap how many characters of one model-written
+// field it keeps. Together they bound what a model's volume can add to a body
+// GitHub refuses past 65,536 characters.
+const (
+	listCap  = 10
+	fieldCap = 600
+	labelCap = 120
+)
+
+// clip cuts s to n characters, marking the cut. Cut after prose, which leaves
+// nothing a cut could reopen as an HTML comment.
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// writeOmitted says how many entries of a capped list the body leaves out,
+// and where they are.
+func writeOmitted(b *strings.Builder, omitted int, what string) {
+	if omitted <= 0 {
+		return
+	}
+	fmt.Fprintf(b, "_…and %d more %s%s, omitted here to keep the review within GitHub's size limit. "+
+		"`--json` lists every one._\n\n", omitted, what, plural(omitted, "", "s"))
 }
 
 // writeFindingList renders the findings that could not be inline comments.
@@ -238,12 +275,12 @@ func location(f reviewrun.Finding) string {
 		return "(no file)"
 	}
 	if !f.HasLine() {
-		return f.Path
+		return label(f.Path)
 	}
 	if f.EndLine != nil && *f.EndLine > *f.StartLine {
-		return fmt.Sprintf("%s:%d-%d", f.Path, *f.StartLine, *f.EndLine)
+		return fmt.Sprintf("%s:%d-%d", label(f.Path), *f.StartLine, *f.EndLine)
 	}
-	return fmt.Sprintf("%s:%d", f.Path, *f.StartLine)
+	return fmt.Sprintf("%s:%d", label(f.Path), *f.StartLine)
 }
 
 // writeRuns reports the gaps: a reviewer that could not answer, and one that
@@ -286,7 +323,8 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review) {
 // A reviewer that files nothing gave a clean review only through this list.
 // One that names no attack is said to, because an empty list and a run that
 // never looked post the same nothing. Each attack is a model's own words, kept
-// to one line so it stays inside its bullet, and passes through prose.
+// to one line so it stays inside its bullet, and passes through prose. Each
+// reviewer's list is capped the way writeRejected's is, for the same limit.
 func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport) {
 	for _, run := range silent {
 		if len(run.Report.Attacks) == 0 {
@@ -294,10 +332,11 @@ func writeAttacks(b *strings.Builder, silent []reviewrun.RunReport) {
 			continue
 		}
 		fmt.Fprintf(b, "Attacks `%s` tried:\n\n", run.Label)
-		for _, a := range run.Report.Attacks {
-			fmt.Fprintf(b, "- %s\n", prose(strings.Join(strings.Fields(a), " ")))
+		for _, a := range run.Report.Attacks[:min(len(run.Report.Attacks), listCap)] {
+			fmt.Fprintf(b, "- %s\n", clip(prose(strings.Join(strings.Fields(a), " ")), fieldCap))
 		}
 		b.WriteString("\n")
+		writeOmitted(b, len(run.Report.Attacks)-listCap, "attack")
 	}
 }
 
@@ -330,7 +369,7 @@ func writeThreads(b *strings.Builder, r *reviewrun.Review) {
 			"one an existing thread quotes, so a fix that changed the code is a new finding rather than "+
 			"a suppressed one.\n\n", n)
 		for _, s := range r.Suppressed {
-			fmt.Fprintf(b, "- `%s` — %s · %s\n", location(s.Finding), s.Finding.Category, s.Reason)
+			fmt.Fprintf(b, "- `%s` — %s · %s\n", location(s.Finding), label(s.Finding.Category), s.Reason)
 		}
 		b.WriteString("\n")
 	}

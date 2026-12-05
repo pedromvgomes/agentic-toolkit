@@ -1204,6 +1204,42 @@ func TestAnUnverifiedFindingMergedIntoASurvivorLendsItsSeverityAndCorroboration(
 	}
 }
 
+// A finding a validator upheld keeps its severity when the judge folds it into
+// an unverified survivor, whose severity the judge may not touch, and confirms
+// that survivor: the defect is no longer in doubt.
+func TestAnUpheldFindingMergedIntoAnUnverifiedSurvivorKeepsItsSeverity(t *testing.T) {
+	unverified := Finding{ID: "f1", Reviewer: "correctness", Path: "a.go", Category: "correctness",
+		Evidence: "x := 1", Severity: SeverityAmber, FiledSeverity: SeverityRed, Corroboration: 1, runs: []int{0},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber, Reason: "could not tell"}}
+	upheld := Finding{ID: "f2", Reviewer: "attacker", Path: "a.go", Category: "security",
+		Evidence: "x := 1", Severity: SeverityRed, Corroboration: 1, runs: []int{1},
+		Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityRed, Reason: "reached from main"}}
+
+	judged, err := applyJudgement([]byte(
+		`{"findings":[{"id":"f1","severity":"GREEN","issue":"one defect","merged_into":null},`+
+			`{"id":"f2","severity":"GREEN","issue":"same defect","merged_into":"f1"}],"good":[]}`),
+		[]Finding{unverified, upheld})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(judged.findings) != 1 || judged.findings[0].ID != "f1" {
+		t.Fatalf("want f1 as the one survivor, got %+v", judged.findings)
+	}
+	f := judged.findings[0]
+	if f.Severity != SeverityRed {
+		t.Errorf("the survivor is %s, want the upheld finding's RED", f.Severity)
+	}
+	if f.Corroboration != 2 {
+		t.Errorf("the survivor's corroboration is %d, want both reviewers' runs", f.Corroboration)
+	}
+	if f.Unverified() || f.FiledSeverity != "" {
+		t.Errorf("the survivor still reads as unverified: verdict %+v, filed %q", f.Verdict, f.FiledSeverity)
+	}
+	if len(judged.reattachedUnverified) != 0 {
+		t.Errorf("a merged survivor was also re-attached: %v", judged.reattachedUnverified)
+	}
+}
+
 // A merge whose target is not a finding the judge kept is no merge: an
 // unverified finding pointed at nothing, at a dropped finding or at itself is
 // put back as it stands.

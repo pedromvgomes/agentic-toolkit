@@ -294,9 +294,15 @@ func corroborate(instances [][]Finding) []Finding {
 // is known. Counted over distinct runs where both carry them, so one instance
 // that filed both halves corroborates nothing.
 //
-// A merged unverified finding also lends its severity when it is the more
-// serious one. The judge may not lower an unverified finding, and a merge into
-// a milder survivor would otherwise do exactly that.
+// The survivor keeps the more serious of the two severities. The merge says
+// both describe one defect, so the milder reading of it cannot stand: a merged
+// unverified finding may not be lowered by folding it into a milder survivor,
+// and a finding a validator confirmed may not lose its severity to an
+// unverified survivor whose severity the judge is not allowed to touch.
+//
+// A finding a validator confirmed also confirms an unverified survivor. The
+// two are one defect and the defect is no longer in doubt, so the survivor
+// takes the confirming verdict and stops counting as unverified.
 func (f *Finding) absorb(merged Finding) {
 	if len(f.runs) > 0 && len(merged.runs) > 0 {
 		union := map[int]bool{}
@@ -316,9 +322,20 @@ func (f *Finding) absorb(merged Finding) {
 	} else {
 		f.Corroboration += merged.Corroboration
 	}
-	if merged.Unverified() && merged.Severity.Rank() < f.Severity.Rank() {
+	if merged.Severity.Rank() < f.Severity.Rank() {
 		f.Severity = merged.Severity
 	}
+	if f.Unverified() && merged.confirmed() {
+		v := *merged.Verdict
+		f.Verdict = &v
+		f.FiledSeverity = ""
+	}
+}
+
+// confirmed reports whether a validator found this finding's defect real:
+// upheld it, or upheld it at a lower severity.
+func (f Finding) confirmed() bool {
+	return f.Verdict != nil && (f.Verdict.Verdict == VerdictUpheld || f.Verdict.Verdict == VerdictDowngraded)
 }
 
 // sortFindings puts a set in the order a report reads it: most serious first,
