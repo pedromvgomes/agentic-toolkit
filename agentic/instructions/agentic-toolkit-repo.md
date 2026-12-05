@@ -58,7 +58,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   repo, Claude account and host of the session's cwd), `usagestate` (the Collector's per-machine
   Ledger and Outbox under the XDG state directory, behind a flock lock; unix only), `gitremote`
   (stdlib-only strict `owner/repo` parser for a checkout's remote URL, shared by `review` and
-  `cli`), `updater`/`updatecheck`, `adapters` (per-platform render targets, over the shared
+  `cli`), `config` (the user's `config.yaml`: `auto_update.*`), `selfupdate` (`agtk update`, with the embedded minisign key), `adapters` (per-platform render targets, over the shared
   `adapters/fsops`)
 - `definitions/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
   `instructions/`, `mcp/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid

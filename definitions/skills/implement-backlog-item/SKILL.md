@@ -599,6 +599,8 @@ where lydite left a results comment, its `lydite` rows.
 - **Any other exit** (3 cap reached, 4 head moved, 5 closed, 6 could not read, 7 no checks,
   8 action needed) → read `references/pr-wait.md`. It says what to fix, when to stop, what answers
   need a person, whose threads an unattended run acts on, and how to wait without a token.
+  A failure with empty stdout, such as exit 1 or 2, means the command did not start: the
+  verdicts above are 0 and 3 to 8 only.
 
 ### The lydite verdict
 

@@ -181,6 +181,24 @@ and key-writing block. Whether the setup script re-runs per session is not verif
 and the 0600 file `~/.ssh/agtk_signing_key`), so the key should be signing-only and rotated; see
 [ADR 0027](../../../docs/adr/0027-cloud-init-signs-with-the-users-own-key-when-one-is-supplied.md) and the fuller description in `docs/CONSUMER-GUIDE.md`.
 
+## 3c-bis. Where to apply from, and agtk's own configuration
+
+`--config <path>` (an entry manifest elsewhere) and `--source <dir> [--stack <name>]` (a toolkit
+source tree) are mutually exclusive, are written **after** the subcommand, as in
+`agtk sync --source ../toolkit --stack rust`, and are accepted only by the commands that resolve a
+manifest; before the subcommand they are a usage error (exit 2). `agtk --version` is
+`agtk version`.
+
+agtk's own preferences are `${XDG_CONFIG_HOME:-~/.config}/agentic-toolkit/config.yaml` (`AGTK_HOME`
+relocates agtk's directories), optional, with an unknown key an error. Keys: `auto_update.enabled`
+(default `true`) and `auto_update.check_interval` (default `24h`, at least `1h`); each has an
+`AGTK_<KEY>` environment override. The background check runs only for a release build, outside
+`CI`, with a terminal on stderr, with `auto_update.enabled` true, `AGTK_NO_UPDATE_CHECK` unset and
+at most once per interval. `agtk config show|path|edit|validate` shows each value with its origin,
+prints the file's path, opens it in an editor and checks it. `agtk update --check` exits 10 when a
+newer release exists, 0 when up to date and 1 for a dev build. Usage errors exit 2 everywhere but
+`guard footers`; a command that fails with empty stdout did not start.
+
 ## 3d. Retire a label
 
 `agtk backlog labels sync` creates and corrects the canonical `agtk:*` labels and deletes none. To
