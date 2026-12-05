@@ -75,6 +75,13 @@ the referenced **Definition**s, the files their actions copy, or the **Stack** f
 **Bump** is one pull request per **Pin**.
 _Avoid_: upgrade, update (`agtk update` replaces the binary)
 
+**Cooldown**:
+How long a version must have existed before a **Bump** may propose it, set per **Consumer**. A
+version younger than that is reported as waiting, with the date it becomes eligible, and is not
+proposed. A tag's age is the later of its commit's date and its annotated tag's date; a branch
+advances only to the newest commit already older than the window.
+_Avoid_: delay, quarantine, hold-back, minimum age
+
 **Toolkit namespace**:
 The configuration `agtk` reads about itself in a **Consumer** is named `.agentic-toolkit`:
 the file `.agentic-toolkit.yaml` and the directory `.agentic-toolkit/`. The prefix is what
