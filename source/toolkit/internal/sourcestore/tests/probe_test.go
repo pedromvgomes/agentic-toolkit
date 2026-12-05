@@ -308,3 +308,17 @@ func TestFetchServesATagCandidateFromTheCache(t *testing.T) {
 		t.Errorf("a = %q, want %q", got, "tagged")
 	}
 }
+
+func TestDefaultBranchNamesTheBranchHeadPointsAt(t *testing.T) {
+	r := filteringRepo(t)
+	sha := r.Commit(day(0), "one", map[string]string{"a": "1"})
+	r.Branch("release", sha)
+
+	got, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DefaultBranch(r.URL())
+	if err != nil {
+		t.Fatalf("DefaultBranch: %v", err)
+	}
+	if got != "main" {
+		t.Errorf("DefaultBranch = %q, want main", got)
+	}
+}

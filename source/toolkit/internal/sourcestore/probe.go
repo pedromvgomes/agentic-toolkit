@@ -54,6 +54,20 @@ func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
 	return parseRemoteRefs(out), nil
 }
 
+// DefaultBranch returns the branch name url's HEAD points at. It fails when
+// the remote advertises no symbolic HEAD, which leaves no branch to name.
+func (p *Prober) DefaultBranch(url string) (string, error) {
+	repoURL, _ := splitURL(url)
+	_, branch, err := gitResolveRef(repoURL, "")
+	if err != nil {
+		return "", fmt.Errorf("resolve default branch of %s: %w", repoURL, err)
+	}
+	if branch == "" {
+		return "", fmt.Errorf("%s advertises no default branch", repoURL)
+	}
+	return branch, nil
+}
+
 // parseRemoteRefs reads `ls-remote --tags --heads` output. A peeled
 // `<tag>^{}` line replaces its tag's object SHA with the commit, whichever
 // order the two lines arrive in.

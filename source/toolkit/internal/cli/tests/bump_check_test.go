@@ -514,3 +514,15 @@ func TestBumpCheckRefusesASymlinkInCandidateContentWithoutReadingThroughIt(t *te
 		t.Errorf("the refusal does not name the symlink:\n%s%s", res.stdout, res.stderr)
 	}
 }
+
+func TestBumpCheckResolvesARefLessExtendsToTheDefaultBranchHead(t *testing.T) {
+	child := newBumpRemote(t, map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "true")})
+	r := fooRemote(t)
+	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + child.repo.URL() + "/stacks/s.yaml\n" + bumpFooStack})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
+	if p.Status != "proposed" || p.Error != "" {
+		t.Errorf("pin = %s (error %q), want proposed", p.Status, p.Error)
+	}
+}

@@ -1,7 +1,6 @@
 package bump
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -17,6 +16,7 @@ import (
 // *sourcestore.Prober satisfies it.
 type Prober interface {
 	ListRefs(url string) (sourcestore.RemoteRefs, error)
+	DefaultBranch(url string) (string, error)
 	DateTag(url, tag string) (sourcestore.TagDate, error)
 	FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error)
 	Fetch(url, ref, sha string) (fs.FS, error)
@@ -82,17 +82,25 @@ func NewLive(prober Prober, now time.Time, cooldown time.Duration) *Live {
 	}
 }
 
-// errNoDefaultBranch is returned for a row-less source written without a
-// ref: the prober lists branches but not which one the remote's HEAD names.
-var errNoDefaultBranch = errors.New("no lock row and no ref: the default branch cannot be resolved by the prober")
-
+// resolve resolves a source no lock row covers. A source written without a
+// ref resolves to the head of the remote's default branch, reported under
+// that branch's name.
 func (l *Live) resolve(url, ref string) (Reached, error) {
 	key := srcKey{URL: url, Ref: ref}
 	if r, ok := l.reached[key]; ok {
 		return r, nil
 	}
 	if ref == "" {
-		return Reached{}, fmt.Errorf("%s: %w", url, errNoDefaultBranch)
+		branch, err := l.prober.DefaultBranch(url)
+		if err != nil {
+			return Reached{}, err
+		}
+		r, err := l.resolve(url, branch)
+		if err != nil {
+			return Reached{}, err
+		}
+		l.reached[key] = r
+		return r, nil
 	}
 	refs, ok := l.refs[url]
 	if !ok {
