@@ -50,19 +50,27 @@
 //     cap on every push.
 //   - Action needed: a judged check run or bare GitHub Actions workflow run completed with
 //     any conclusion other than success, neutral or skipped; a commit status is failure or error, or a
-//     state GitHub does not document; or a review thread is waiting.
+//     state GitHub does not document; or a review thread is waiting. It is
+//     decided only once nothing is still running (Options.FailFast decides it
+//     at once): a running check can supersede the failure, and the fix a
+//     failure calls for can answer the thread. lydite/referral waits for a
+//     person and never counts as running, and the placeholder of a head with
+//     no checks does not either.
 //   - No checks: the head has no check runs and no statuses on a second
 //     judged poll. One empty poll is pending, because CI registers its checks
 //     a moment after a push; a head still bare a poll interval later has no
 //     CI that is going to report on it, and waiting out the cap on it would
 //     report nothing more.
 //   - Pending: a judged check run or bare GitHub Actions workflow run has not completed, a
-//     commit status other than
-//     lydite/referral is pending, or the head has no check runs and no
-//     statuses on the first judged poll.
+//     commit status other than lydite/referral is pending, lydite/referral is
+//     pending and Options.WaitForReferral is set, or the head has no check
+//     runs and no statuses on the first judged poll.
+//   - Cap reached: the cap passed with something still pending. Every pending
+//     item and every failure seen on the last poll is named.
 //   - Clean: none of the above. lydite/referral is the one status allowed to
-//     stay pending: it waits for a human to clear a referral, not for
-//     anything still running, and a clean verdict reports it.
+//     stay pending unless Options.WaitForReferral is set: it waits for a human
+//     to clear a referral, not for anything still running, and a clean verdict
+//     reports it.
 //
 // # Review threads
 //
@@ -223,6 +231,16 @@ type Options struct {
 	// read, and only a thread wholly by that account is left out of the
 	// thread judgement. DefaultLyditeApp when empty.
 	LyditeApp string
+	// FailFast ends the wait on the first poll that finds a failure or a
+	// waiting thread, with checks still running. Left unset, a failure or a
+	// waiting thread is judged only once nothing is pending: a check still
+	// running can supersede the failure, and a thread can be answered by
+	// the fix the failure calls for.
+	FailFast bool
+	// WaitForReferral holds the wait while lydite/referral is pending, until
+	// a human clears it or the cap passes. Left unset, a pending referral is
+	// reported beside a clean verdict and never held.
+	WaitForReferral bool
 	// Progress, when set, is called once after every poll, including the
 	// one that ends the wait.
 	Progress func(PollReport)
@@ -293,8 +311,9 @@ type Result struct {
 	Viewer string
 	// ReferralPending reports that lydite/referral was pending on the head.
 	ReferralPending bool
-	// Lydite is the lydite comment's detail, set on an action-needed verdict
-	// and on a clean one with a referral pending, when such a comment exists.
+	// Lydite is the lydite comment's detail, set on an action-needed verdict,
+	// on a cap-reached one whose last good poll found a failure, and on a
+	// clean one with a referral pending, when such a comment exists.
 	Lydite *LyditeDetail
 	// Err is the last read failure, set when Verdict is CouldNotRead.
 	Err error
@@ -321,6 +340,9 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		return res
 	}
 	var lyditeRunningAt time.Time
+	// capLydite is the lydite detail of the last good poll when it found a
+	// failure: what a cap reached on a later, failed read still reports.
+	var capLydite *LyditeDetail
 	failures, emptyPolls := 0, 0
 	for {
 		res.Polls++
@@ -349,12 +371,16 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		} else {
 			failures = 0
 			res.Err = nil
-			j := judge(poll, res.Viewer, lyditeApp)
+			j := judge(poll, res.Viewer, lyditeApp, opts.WaitForReferral)
 			res.Failing, res.Pending, res.WaitingThreads, res.ReferralPending = j.failing, j.pending, j.waiting, j.referral
 			res.AnsweredUnresolved = j.answered
 			now := clock.Now()
 			if j.lyditeRunning {
 				lyditeRunningAt = now
+			}
+			capLydite = nil
+			if len(j.failing) > 0 {
+				capLydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
 			}
 			if j.empty {
 				emptyPolls++
@@ -366,7 +392,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 				WaitingThreads: len(j.waiting), AnsweredThreads: j.answered,
 			})
 			switch {
-			case len(j.failing) > 0 || len(j.waiting) > 0:
+			case (len(j.failing) > 0 || len(j.waiting) > 0) && (opts.FailFast || j.settled()):
 				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
 				return finish(ActionNeeded)
 			case emptyPolls >= MaxEmptyPolls:
@@ -380,6 +406,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		}
 		elapsed := clock.Now().Sub(start)
 		if elapsed >= opts.Cap {
+			res.Lydite = capLydite
 			return finish(CapReached)
 		}
 		if err := clock.Sleep(ctx, min(opts.Poll, opts.Cap-elapsed)); err != nil {
@@ -467,7 +494,7 @@ type judgement struct {
 // passingConclusions are the check run conclusions a clean head may carry.
 var passingConclusions = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-func judge(p polled, viewer, lyditeApp string) judgement {
+func judge(p polled, viewer, lyditeApp string, waitForReferral bool) judgement {
 	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}}
 	runs, bare := current(p.runs, p.workflows)
 	for _, run := range runs {
@@ -486,6 +513,9 @@ func judge(p polled, viewer, lyditeApp string) judgement {
 		case status.State == "success":
 		case status.State == "pending" && status.Context == referralContext:
 			j.referral = true
+			if waitForReferral {
+				j.pending = append(j.pending, item)
+			}
 		case status.State == "pending":
 			j.pending = append(j.pending, item)
 			if isLydite(status.Context) {
@@ -510,6 +540,21 @@ func judge(p polled, viewer, lyditeApp string) judgement {
 		}
 	}
 	return j
+}
+
+// settled reports that nothing is still running: every pending item is the
+// placeholder for a head with no checks, or lydite/referral, which waits for
+// a human and not for anything to finish.
+func (j judgement) settled() bool {
+	if j.empty {
+		return true
+	}
+	for _, item := range j.pending {
+		if item.Name != referralContext {
+			return false
+		}
+	}
+	return true
 }
 
 // judgeRun judges one check run, or one GitHub Actions workflow run standing

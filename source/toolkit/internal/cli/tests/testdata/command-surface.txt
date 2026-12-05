@@ -44,7 +44,7 @@ memory show: --json --no-hit
 memory stats: --json
 plan: --cache --json --quiet
 pr:
-pr wait: --cap --json --lydite-app --poll
+pr wait: --cap --fail-fast --json --lydite-app --poll --wait-for-referral
 render: --cache --dry-run --force --scope
 status: --cache --json --scope
 sync: --cache --dry-run --force --scope

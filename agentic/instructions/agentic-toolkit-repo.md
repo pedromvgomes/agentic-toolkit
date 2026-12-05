@@ -48,7 +48,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   list|verify|labels|state|closes`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
   `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
   `agtk:*` state label; `closes` prints an item's `Closes` lines; decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
-  threads until one verdict, with an exit code per verdict; reads with a token only, writes
+  threads until one verdict, with an exit code per verdict; judges a failure or waiting thread
+  only once no check is still running unless `--fail-fast`; reads with a token only, writes
   nothing; ADR-0029), `relay` (dispatches a registered repository's own GitHub Actions workflow to
   post or approve on behalf of a machine holding no App registration; never imports `githubapp`),
   `cloudinit` (`agtk cloud init`: git identity and the user's own SSH signing key from `AGTK_*`

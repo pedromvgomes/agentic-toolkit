@@ -89,6 +89,8 @@ func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
 		poll, capAfter time.Duration
 		jsonOut        bool
 		lyditeApp      string
+		failFast       bool
+		waitReferral   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "wait owner/repo#N",
@@ -107,13 +109,22 @@ func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
 			"for github.com (`gh auth token`), and never as an App registration, even\n" +
 			"on a machine that holds one.\n" +
 			"\n" +
+			"A failure or a waiting thread is judged only once no check is still\n" +
+			"running: a running check can supersede the failure, and the fix a failure\n" +
+			"calls for can answer the thread. Until then the wait keeps polling, and if\n" +
+			"the cap passes first it ends as cap reached naming the failures and the\n" +
+			"checks still running. --fail-fast ends at the first poll that finds one.\n" +
+			"A pending lydite/referral waits for a person and never counts as running;\n" +
+			"--wait-for-referral holds a clean verdict until it clears.\n" +
+			"\n" +
 			"Exit codes:\n" +
 			"  0  clean: every check run passed (success, neutral or skipped), every\n" +
 			"     commit status is success except lydite/referral, which may stay\n" +
 			"     pending, and no review thread is waiting\n" +
 			"  2  action needed: a check run or status failed, or a review thread is\n" +
-			"     waiting; each is named\n" +
-			"  3  cap reached: --cap passed with something still pending; each is named\n" +
+			"     waiting, and no check is still running (or --fail-fast); each is named\n" +
+			"  3  cap reached: --cap passed with something still pending; each pending\n" +
+			"     item and each failure seen is named\n" +
 			"  4  head moved: the head is no longer the one the first poll saw; run the\n" +
 			"     command again to wait on the new head with a fresh cap\n" +
 			"  5  closed: the pull request is closed or merged\n" +
@@ -166,6 +177,7 @@ func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
 			}
 			res := prwait.Wait(cmd.Context(), reader, prwait.Options{
 				Number: number, Poll: poll, Cap: capAfter, LyditeApp: lyditeApp,
+				FailFast: failFast, WaitForReferral: waitReferral,
 				Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 			})
 			if jsonOut {
@@ -184,6 +196,10 @@ func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
 	cmd.Flags().DurationVar(&poll, "poll", 5*time.Minute, "the wait between polls")
 	cmd.Flags().DurationVar(&capAfter, "cap", 2*time.Hour, "how long after starting a still-pending wait ends")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit the verdict as one JSON object on stdout")
+	cmd.Flags().BoolVar(&failFast, "fail-fast", false,
+		"end at the first poll that finds a failure or a waiting thread, even with checks still running")
+	cmd.Flags().BoolVar(&waitReferral, "wait-for-referral", false,
+		"hold the wait while lydite/referral is pending, until a person clears it or the cap passes")
 	cmd.Flags().StringVar(&lyditeApp, "lydite-app", prwait.DefaultLyditeApp,
 		"the slug of the GitHub App that writes lydite's results comment; only a comment by <slug>[bot] is read")
 	return cmd
