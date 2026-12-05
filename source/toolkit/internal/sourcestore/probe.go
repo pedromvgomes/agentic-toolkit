@@ -170,6 +170,10 @@ type BranchCandidate struct {
 	// are zero when no commit on that line is old enough.
 	SHA       string
 	Committed time.Time
+	// LockedCommitted is the committer date of the locked commit passed to
+	// FindBranchCandidate, zero when none was given or the fetched branch
+	// does not contain it.
+	LockedCommitted time.Time
 }
 
 // FindBranchCandidate fetches branch from url without blobs or tags into a
@@ -178,7 +182,9 @@ type BranchCandidate struct {
 // parents only keeps to commits the branch itself pointed at: a commit made
 // on a side branch and merged later is never a candidate, however old its
 // date. A host that refuses the blob filter gets the full branch instead.
-func (p *Prober) FindBranchCandidate(url, branch string, cutoff time.Time) (BranchCandidate, error) {
+// locked, when not empty, is the commit a move starts from: its date is
+// reported so a caller can refuse a candidate that is not newer than it.
+func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (BranchCandidate, error) {
 	repoURL, _ := splitURL(url)
 	var c BranchCandidate
 	err := p.withScratch(repoURL, func(dir string) error {
@@ -191,6 +197,11 @@ func (p *Prober) FindBranchCandidate(url, branch string, cutoff time.Time) (Bran
 			return err
 		}
 		c.Head, c.HeadCommitted = head, headDate
+		if locked != "" {
+			if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
+				c.LockedCommitted = d
+			}
+		}
 		out, err := runGit(dir, "rev-list", "-1", "--first-parent",
 			"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), local)
 		if err != nil {

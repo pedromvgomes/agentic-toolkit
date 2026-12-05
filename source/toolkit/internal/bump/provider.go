@@ -18,7 +18,7 @@ import (
 type Prober interface {
 	ListRefs(url string) (sourcestore.RemoteRefs, error)
 	DateTag(url, tag string) (sourcestore.TagDate, error)
-	FindBranchCandidate(url, branch string, cutoff time.Time) (sourcestore.BranchCandidate, error)
+	FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error)
 	Fetch(url, ref, sha string) (fs.FS, error)
 }
 
@@ -111,7 +111,7 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 		}
 		r.SHA, r.Date = d.SHA, d.Date()
 	case hasRef(refs.Heads, ref):
-		c, err := l.prober.FindBranchCandidate(url, ref, l.now.Add(-l.cooldown))
+		c, err := l.prober.FindBranchCandidate(url, ref, "", l.now.Add(-l.cooldown))
 		if err != nil {
 			return Reached{}, err
 		}

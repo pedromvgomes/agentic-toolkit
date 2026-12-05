@@ -135,7 +135,7 @@ func TestABranchWhoseHeadIsInsideTheWindowOffersTheNewestOlderCommit(t *testing.
 	head := r.Commit(day(9), "three", map[string]string{"a": "3"})
 	root := t.TempDir()
 
-	c, err := sourcestore.NewProber(sourcestore.NewCache(root)).FindBranchCandidate(r.URL(), "main", day(7))
+	c, err := sourcestore.NewProber(sourcestore.NewCache(root)).FindBranchCandidate(r.URL(), "main", "", day(7))
 	if err != nil {
 		t.Fatalf("FindBranchCandidate: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestACommitAtTheCutoffIsEligible(t *testing.T) {
 	r := filteringRepo(t)
 	head := r.Commit(day(7), "one", map[string]string{"a": "1"})
 
-	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", day(7))
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", "", day(7))
 	if err != nil {
 		t.Fatalf("FindBranchCandidate: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestABranchWithNoCommitOldEnoughOffersNothing(t *testing.T) {
 	r := filteringRepo(t)
 	head := r.Commit(day(9), "one", map[string]string{"a": "1"})
 
-	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", day(7))
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", "", day(7))
 	if err != nil {
 		t.Fatalf("FindBranchCandidate: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestAMergedSideBranchCommitIsNeverTheCandidate(t *testing.T) {
 	merge := strings.TrimSpace(string(out))
 	runGitOK(t, bare, "update-ref", "refs/heads/main", merge)
 
-	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", day(7))
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", "", day(7))
 	if err != nil {
 		t.Fatalf("FindBranchCandidate: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestAHostRefusingTheFilterGetsTheFullFetch(t *testing.T) {
 	root := t.TempDir()
 	p := sourcestore.NewProber(sourcestore.NewCache(root))
 
-	c, err := p.FindBranchCandidate(r.URL(), "main", day(7))
+	c, err := p.FindBranchCandidate(r.URL(), "main", "", day(7))
 	if err != nil {
 		t.Fatalf("FindBranchCandidate: %v", err)
 	}

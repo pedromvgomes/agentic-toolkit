@@ -285,11 +285,12 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 	}
 	in := bump.Input{Ref: row.Ref, LockedSHA: row.SHA, Now: c.now, Cooldown: c.cooldown}
 	if !hasRemoteRef(refs.Tags, row.Ref) && hasRemoteRef(refs.Heads, row.Ref) {
-		bc, err := c.prober.FindBranchCandidate(row.URL, row.Ref, c.now.Add(-c.cooldown))
+		bc, err := c.prober.FindBranchCandidate(row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))
 		if err != nil {
 			return bump.Decision{}, err
 		}
 		in.Branch = true
+		in.LockedDate = bc.LockedCommitted
 		in.BranchHead = bump.Commit{SHA: bc.Head, Date: bc.HeadCommitted}
 		in.BranchEligible = bump.Commit{SHA: bc.SHA, Date: bc.Committed}
 		return bump.Decide(in), nil

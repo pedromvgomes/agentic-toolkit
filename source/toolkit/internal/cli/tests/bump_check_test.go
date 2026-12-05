@@ -446,3 +446,17 @@ func TestBumpCheckWritesNothingToTheRepository(t *testing.T) {
 		}
 	}
 }
+
+func TestBumpCheckNeverProposesABranchCommitOlderThanTheLockedOne(t *testing.T) {
+	r := gitfixture.New(t)
+	old := r.Commit(bumpAgo(60), "old", map[string]string{"stacks/s.yaml": bumpFooStack, "definitions/skills/foo/SKILL.md": bumpSkill("foo", "one")})
+	locked := r.Commit(bumpAgo(3), "locked", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.Commit(bumpAgo(1), "head", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "three")})
+	row := lockfile.ResolvedSource{URL: r.URL(), Ref: "main", SHA: locked}
+	dir := bumpConsumer(t, []string{r.URL() + "/stacks/s.yaml@main"}, "", map[string]string{}, row)
+
+	p := bumpCheckJSON(t, dir, 0).Pins[0]
+	if p.Status == "proposed" || p.CandidateSHA == old {
+		t.Errorf("status = %s, candidate = %s: a commit older than the locked one is never proposed", p.Status, p.CandidateSHA)
+	}
+}
