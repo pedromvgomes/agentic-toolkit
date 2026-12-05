@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
@@ -30,10 +33,49 @@ func (e *exitCodeError) Error() string {
 
 func (e *exitCodeError) Unwrap() error { return e.err }
 
+// codedExit carries the exit code an exitCodeError names to the App. One with
+// no error of its own follows a report the command has already written, so
+// nothing more is printed for it.
+func codedExit(err error) error {
+	var coded *exitCodeError
+	if !errors.As(err, &coded) {
+		return err
+	}
+	if coded.err == nil {
+		return spec.Coded(coded.code, spec.Reported(err))
+	}
+	return spec.Coded(coded.code, coded.err)
+}
+
+// invocationEnv is the Env a command body runs against when the command reads
+// no entry manifest: the invocation's streams and working directory, and
+// whether its standard input is a terminal.
+func invocationEnv(inv *spec.Invocation) *Env {
+	return &Env{
+		Stdin:           inv.Env.Stdin,
+		Stdout:          inv.Env.Stdout,
+		Stderr:          inv.Env.Stderr,
+		WorkDir:         inv.Env.WorkDir,
+		StdinIsTerminal: func() bool { return inv.Env.IsTerminal(spec.Stdin) },
+	}
+}
+
+const prSummary = "Watch a pull request"
+
+// newPRSpec is the pr group. It runs nothing itself: bare `agtk pr` prints its
+// help, and a word naming no subcommand is a usage error.
+func newPRSpec() *spec.Command {
+	return &spec.Command{
+		Name:     "pr",
+		Summary:  prSummary,
+		Commands: []*spec.Command{newPRWaitSpec(clientSeam{})},
+	}
+}
+
 func newPRCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pr",
-		Short: "Watch a pull request",
+		Short: prSummary,
 		// Without a RunE, cobra takes an unknown subcommand as an argument,
 		// prints help and exits 0.
 		Args: cobra.NoArgs,
@@ -84,125 +126,167 @@ type prWaitJSON struct {
 	Error              string               `json:"error,omitempty"`
 }
 
-func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
-	var (
-		poll, capAfter time.Duration
-		jsonOut        bool
-		lyditeApp      string
-		failFast       bool
-		waitReferral   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "wait owner/repo#N",
-		Short: "Poll a pull request's checks and threads until it is clean, needs action, or the cap runs out",
-		Long: "Polls a pull request every --poll until one poll reaches a verdict, and\n" +
-			"exits once with that verdict's code. Each poll reads the pull request, the\n" +
-			"check runs and commit statuses of its head, its comments and its review\n" +
-			"threads. Nothing is written to GitHub.\n" +
-			"\n" +
-			"An unresolved review thread is answered when its latest comment was\n" +
-			"written by the account the token belongs to, and waiting otherwise,\n" +
-			"outdated or not; a thread whose latest author is a deleted account is\n" +
-			"waiting. Answered threads are counted and never hold the wait.\n" +
-			"\n" +
-			"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
-			"for github.com (`gh auth token`), and never as an App registration, even\n" +
-			"on a machine that holds one.\n" +
-			"\n" +
-			"A failure or a waiting thread is judged only once no check is still\n" +
-			"running: a running check can supersede the failure, and the fix a failure\n" +
-			"calls for can answer the thread. Until then the wait keeps polling, and if\n" +
-			"the cap passes first it ends as cap reached naming the failures and the\n" +
-			"checks still running. --fail-fast ends at the first poll that finds one.\n" +
-			"A pending lydite/referral waits for a person and never counts as running;\n" +
-			"--wait-for-referral holds a clean verdict until it clears.\n" +
-			"\n" +
-			"Exit codes:\n" +
-			"  0  clean: every check run passed (success, neutral or skipped), every\n" +
-			"     commit status is success except lydite/referral, which may stay\n" +
-			"     pending, and no review thread is waiting\n" +
-			"  2  action needed: a check run or status failed, or a review thread is\n" +
-			"     waiting, and no check is still running (or --fail-fast); each is named\n" +
-			"  3  cap reached: --cap passed with something still pending; each pending\n" +
-			"     item and each failure seen is named\n" +
-			"  4  head moved: the head is no longer the one the first poll saw; run the\n" +
-			"     command again to wait on the new head with a fresh cap\n" +
-			"  5  closed: the pull request is closed or merged\n" +
-			"  6  could not read: no token, or reads failed on 3 polls in a row\n" +
-			"  7  no checks: the head still had no check runs and no statuses on a\n" +
-			"     second poll; one empty poll right after a push stays pending\n" +
-			"  1  the command did not start: a malformed argument or flag\n" +
-			"\n" +
-			"A poll whose reads fail is retried at the next poll. lydite's results\n" +
-			"comment is reported as detail beside an action-needed verdict or a clean\n" +
-			"one with a referral pending; the head's checks decide every verdict.\n" +
-			"Only a results comment written by the --lydite-app App's own bot account,\n" +
-			"<slug>[bot] compared without case, is read; one from any other author,\n" +
-			"github-actions[bot] included, is ignored.\n" +
-			"\n" +
-			"One line per poll goes to stderr, and the verdict to stdout. With --json,\n" +
-			"stdout is one object: {verdict, head_sha, polls, elapsed_seconds, failing,\n" +
-			"pending, waiting_threads, answered_unresolved, referral_pending}, with\n" +
-			"lydite and error when they apply. Every string GitHub supplied is printed\n" +
-			"quoted in text output.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			repo, number, err := parsePullRequestRef(args[0])
-			if err != nil {
-				return err
-			}
-			if poll <= 0 || capAfter <= 0 {
-				return fmt.Errorf("--poll and --cap must be positive durations, got %s and %s", poll, capAfter)
-			}
-			if strings.TrimSpace(lyditeApp) == "" {
-				return fmt.Errorf("--lydite-app must name a GitHub App slug")
-			}
-			token, _, lookupErr := seam.token()
-			if token == "" {
-				err := fmt.Errorf("no GitHub token to read %s#%d with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its pull requests and checks, or run `gh auth login`%s",
-					repo, number, ghLookupNote(lookupErr))
-				if jsonOut {
-					if jerr := writeJSON(env, prWaitJSON{
-						Verdict: prwait.CouldNotRead, Failing: []prwait.Item{}, Pending: []prwait.Item{},
-						WaitingThreads: []prwait.Thread{}, Error: err.Error(),
-					}); jerr != nil {
-						return jerr
-					}
-				}
-				return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
-			}
-			reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-			if err != nil {
-				return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
-			}
-			res := prwait.Wait(cmd.Context(), reader, prwait.Options{
-				Number: number, Poll: poll, Cap: capAfter, LyditeApp: lyditeApp,
-				FailFast: failFast, WaitForReferral: waitReferral,
-				Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
-			})
-			if jsonOut {
-				if err := writeJSON(env, prWaitResultJSON(res)); err != nil {
-					return err
-				}
-			} else {
-				printPRWaitResult(env.Stdout, repo, number, res)
-			}
-			if code := res.Verdict.ExitCode(); code != prwait.ExitClean {
-				return &exitCodeError{code: code}
-			}
-			return nil
+const (
+	prWaitSummary = "Poll a pull request's checks and threads until it is clean, needs action, or the cap runs out"
+	prWaitLong    = "Polls a pull request every --poll until one poll reaches a verdict, and\n" +
+		"exits once with that verdict's code. Each poll reads the pull request, the\n" +
+		"check runs and commit statuses of its head, its comments and its review\n" +
+		"threads. Nothing is written to GitHub.\n" +
+		"\n" +
+		"An unresolved review thread is answered when its latest comment was\n" +
+		"written by the account the token belongs to, and waiting otherwise,\n" +
+		"outdated or not; a thread whose latest author is a deleted account is\n" +
+		"waiting. Answered threads are counted and never hold the wait.\n" +
+		"\n" +
+		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+		"for github.com (`gh auth token`), and never as an App registration, even\n" +
+		"on a machine that holds one.\n" +
+		"\n" +
+		"A failure or a waiting thread is judged only once no check is still\n" +
+		"running: a running check can supersede the failure, and the fix a failure\n" +
+		"calls for can answer the thread. Until then the wait keeps polling, and if\n" +
+		"the cap passes first it ends as cap reached naming the failures and the\n" +
+		"checks still running. --fail-fast ends at the first poll that finds one.\n" +
+		"A pending lydite/referral waits for a person and never counts as running;\n" +
+		"--wait-for-referral holds a clean verdict until it clears.\n" +
+		"\n" +
+		"Exit codes:\n" +
+		"  0  clean: every check run passed (success, neutral or skipped), every\n" +
+		"     commit status is success except lydite/referral, which may stay\n" +
+		"     pending, and no review thread is waiting\n" +
+		"  3  cap reached: --cap passed with something still pending; each pending\n" +
+		"     item and each failure seen is named\n" +
+		"  4  head moved: the head is no longer the one the first poll saw; run the\n" +
+		"     command again to wait on the new head with a fresh cap\n" +
+		"  5  closed: the pull request is closed or merged\n" +
+		"  6  could not read: no token, or reads failed on 3 polls in a row\n" +
+		"  7  no checks: the head still had no check runs and no statuses on a\n" +
+		"     second poll; one empty poll right after a push stays pending\n" +
+		"  8  action needed: a check run or status failed, or a review thread is\n" +
+		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
+		"  1  the command did not start: a malformed argument or flag\n" +
+		"\n" +
+		"A poll whose reads fail is retried at the next poll. lydite's results\n" +
+		"comment is reported as detail beside an action-needed verdict or a clean\n" +
+		"one with a referral pending; the head's checks decide every verdict.\n" +
+		"Only a results comment written by the --lydite-app App's own bot account,\n" +
+		"<slug>[bot] compared without case, is read; one from any other author,\n" +
+		"github-actions[bot] included, is ignored.\n" +
+		"\n" +
+		"One line per poll goes to stderr, and the verdict to stdout. With --json,\n" +
+		"stdout is one object: {verdict, head_sha, polls, elapsed_seconds, failing,\n" +
+		"pending, waiting_threads, answered_unresolved, referral_pending}, with\n" +
+		"lydite and error when they apply. Every string GitHub supplied is printed\n" +
+		"quoted in text output."
+	prWaitPollUsage      = "the wait between polls"
+	prWaitCapUsage       = "how long after starting a still-pending wait ends"
+	prWaitJSONUsage      = "emit the verdict as one JSON object on stdout"
+	prWaitFailFastUsage  = "end at the first poll that finds a failure or a waiting thread, even with checks still running"
+	prWaitReferralUsage  = "hold the wait while lydite/referral is pending, until a person clears it or the cap passes"
+	prWaitLyditeAppUsage = "the slug of the GitHub App that writes lydite's results comment; only a comment by <slug>[bot] is read"
+	prWaitDefaultPoll    = 5 * time.Minute
+	prWaitDefaultCap     = 2 * time.Hour
+)
+
+// prWaitOptions are the flags of `agtk pr wait`.
+type prWaitOptions struct {
+	poll, capAfter time.Duration
+	jsonOut        bool
+	lyditeApp      string
+	failFast       bool
+	waitReferral   bool
+}
+
+func newPRWaitSpec(seam clientSeam) *spec.Command {
+	poll := spec.DurationFlag("poll", prWaitPollUsage, spec.Default(prWaitDefaultPoll))
+	capAfter := spec.DurationFlag("cap", prWaitCapUsage, spec.Default(prWaitDefaultCap))
+	jsonOut := spec.BoolFlag("json", prWaitJSONUsage)
+	failFast := spec.BoolFlag("fail-fast", prWaitFailFastUsage)
+	waitReferral := spec.BoolFlag("wait-for-referral", prWaitReferralUsage)
+	lyditeApp := spec.StringFlag("lydite-app", prWaitLyditeAppUsage, spec.Default(prwait.DefaultLyditeApp))
+	return &spec.Command{
+		Name:        "wait",
+		Summary:     prWaitSummary,
+		Description: prWaitLong,
+		Args:        spec.ExactArgs(1),
+		Flags:       []spec.Flag{poll, capAfter, jsonOut, failFast, waitReferral, lyditeApp},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codedExit(runPRWait(ctx, invocationEnv(inv), seam, inv.Args[0], prWaitOptions{
+				poll: poll.Get(inv), capAfter: capAfter.Get(inv), jsonOut: jsonOut.Get(inv),
+				lyditeApp: lyditeApp.Get(inv), failFast: failFast.Get(inv), waitReferral: waitReferral.Get(inv),
+			}))
 		},
 	}
-	cmd.Flags().DurationVar(&poll, "poll", 5*time.Minute, "the wait between polls")
-	cmd.Flags().DurationVar(&capAfter, "cap", 2*time.Hour, "how long after starting a still-pending wait ends")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit the verdict as one JSON object on stdout")
-	cmd.Flags().BoolVar(&failFast, "fail-fast", false,
-		"end at the first poll that finds a failure or a waiting thread, even with checks still running")
-	cmd.Flags().BoolVar(&waitReferral, "wait-for-referral", false,
-		"hold the wait while lydite/referral is pending, until a person clears it or the cap passes")
-	cmd.Flags().StringVar(&lyditeApp, "lydite-app", prwait.DefaultLyditeApp,
-		"the slug of the GitHub App that writes lydite's results comment; only a comment by <slug>[bot] is read")
+}
+
+func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
+	var opts prWaitOptions
+	cmd := &cobra.Command{
+		Use:   "wait owner/repo#N",
+		Short: prWaitSummary,
+		Long:  prWaitLong,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPRWait(cmd.Context(), env, seam, args[0], opts)
+		},
+	}
+	cmd.Flags().DurationVar(&opts.poll, "poll", prWaitDefaultPoll, prWaitPollUsage)
+	cmd.Flags().DurationVar(&opts.capAfter, "cap", prWaitDefaultCap, prWaitCapUsage)
+	cmd.Flags().BoolVar(&opts.jsonOut, "json", false, prWaitJSONUsage)
+	cmd.Flags().BoolVar(&opts.failFast, "fail-fast", false, prWaitFailFastUsage)
+	cmd.Flags().BoolVar(&opts.waitReferral, "wait-for-referral", false, prWaitReferralUsage)
+	cmd.Flags().StringVar(&opts.lyditeApp, "lydite-app", prwait.DefaultLyditeApp, prWaitLyditeAppUsage)
 	return cmd
+}
+
+// runPRWait waits on the pull request ref names. A verdict other than clean
+// returns an exitCodeError with no error of its own: the verdict is already
+// written, and only the code is left to carry.
+func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts prWaitOptions) error {
+	repo, number, err := parsePullRequestRef(ref)
+	if err != nil {
+		return err
+	}
+	if opts.poll <= 0 || opts.capAfter <= 0 {
+		return fmt.Errorf("--poll and --cap must be positive durations, got %s and %s", opts.poll, opts.capAfter)
+	}
+	if strings.TrimSpace(opts.lyditeApp) == "" {
+		return fmt.Errorf("--lydite-app must name a GitHub App slug")
+	}
+	token, _, lookupErr := seam.token()
+	if token == "" {
+		err := fmt.Errorf("no GitHub token to read %s#%d with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its pull requests and checks, or run `gh auth login`%s",
+			repo, number, ghLookupNote(lookupErr))
+		if opts.jsonOut {
+			if jerr := writeJSON(env, prWaitJSON{
+				Verdict: prwait.CouldNotRead, Failing: []prwait.Item{}, Pending: []prwait.Item{},
+				WaitingThreads: []prwait.Thread{}, Error: err.Error(),
+			}); jerr != nil {
+				return jerr
+			}
+		}
+		return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
+	}
+	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
+	if err != nil {
+		return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
+	}
+	res := prwait.Wait(ctx, reader, prwait.Options{
+		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
+		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
+		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
+	})
+	if opts.jsonOut {
+		if err := writeJSON(env, prWaitResultJSON(res)); err != nil {
+			return err
+		}
+	} else {
+		printPRWaitResult(env.Stdout, repo, number, res)
+	}
+	if code := res.Verdict.ExitCode(); code != prwait.ExitClean {
+		return &exitCodeError{code: code}
+	}
+	return nil
 }
 
 func prWaitResultJSON(res prwait.Result) prWaitJSON {

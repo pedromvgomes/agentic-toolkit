@@ -5,7 +5,7 @@ request has to be brought current with its source.
 
 ## Verdicts other than clean
 
-- **2, action needed** → fix what it names on the branch:
+- **8, action needed** → fix what it names on the branch:
   - a failed check (a build, a test, a lint job, a scan) → read its log, and hand the fix to a
     fresh `task-implementer`, bounded to the files the failure names, as step 6 does;
   - a ❌ lydite row (a failed test, a scan finding, a coverage drop, a surviving mutant) → the
@@ -22,9 +22,9 @@ request has to be brought current with its source.
   test, to make a row go away: lydite reports both as referrals, and they hide the finding
   rather than answer it. A suppression that is genuinely justified is the person's decision:
   interactive, **stop and ask** rather than commit it; unattended, **stop**.
-- **2, with a failure that has no cause on this branch** (an outage, a flaky runner) → report
+- **8, with a failure that has no cause on this branch** (an outage, a flaky runner) → report
   it, do not paper over it. Running the wait again reads the same failure, so **stop** there.
-- **2, with the same check or lydite row failing again after a fix aimed at it** → **stop**, as
+- **8, with the same check or lydite row failing again after a fix aimed at it** → **stop**, as
   the clock's guard says. Report the failure and every fix tried.
 - **3, cap reached** → 2 hours passed since the push with something still pending. **Stop**.
   Report what `pending` and `failing` name and what was tried. `failing` can be non-empty: the

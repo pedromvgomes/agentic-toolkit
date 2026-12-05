@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
@@ -19,17 +20,38 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
 
+const (
+	backlogSummary = "Read a repository's backlog items from its GitHub issues, and sync its agtk: labels"
+	backlogLong    = "Reads backlog items: the open GitHub issues carrying an agtk: label.\n" +
+		"\n" +
+		"Every subcommand only reads, except `labels sync`, which writes the\n" +
+		"repository's agtk:* labels and, with --full, adds a retired label's\n" +
+		"replacement to the open issues carrying it, and `state`, which moves one\n" +
+		"item between state labels (ADR 0034). Nothing here posts, comments on or\n" +
+		"edits an issue's body."
+)
+
+// newBacklogSpec is the backlog group. It runs nothing itself: bare `agtk
+// backlog` prints its help, and a word naming no subcommand is a usage error,
+// so a factory naming a subcommand this binary lacks never reads as success.
+func newBacklogSpec() *spec.Command {
+	seam := clientSeam{}
+	return &spec.Command{
+		Name:        "backlog",
+		Summary:     backlogSummary,
+		Description: backlogLong,
+		Commands: []*spec.Command{
+			newBacklogListSpec(seam), newBacklogVerifySpec(seam), newBacklogLabelsSpec(seam),
+			newBacklogStateSpec(seam), newBacklogClosesSpec(seam),
+		},
+	}
+}
+
 func newBacklogCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backlog",
-		Short: "Read a repository's backlog items from its GitHub issues, and sync its agtk: labels",
-		Long: "Reads backlog items: the open GitHub issues carrying an agtk: label.\n" +
-			"\n" +
-			"Every subcommand only reads, except `labels sync`, which writes the\n" +
-			"repository's agtk:* labels and, with --full, adds a retired label's\n" +
-			"replacement to the open issues carrying it, and `state`, which moves one\n" +
-			"item between state labels (ADR 0034). Nothing here posts, comments on or\n" +
-			"edits an issue's body.",
+		Short: backlogSummary,
+		Long:  backlogLong,
 		// Without a RunE, cobra takes an unknown subcommand as an argument,
 		// prints help and exits 0, so a factory naming a subcommand this
 		// binary lacks would read as having succeeded.
@@ -39,6 +61,15 @@ func newBacklogCmd(env *Env) *cobra.Command {
 	seam := clientSeam{}
 	cmd.AddCommand(newBacklogListCmd(env, seam), newBacklogVerifyCmd(env, seam), newBacklogLabelsCmd(env, seam), newBacklogStateCmd(env, seam), newBacklogClosesCmd(env, seam))
 	return cmd
+}
+
+// requiredFlag refuses a command line that leaves out a flag the command
+// cannot run without, as a usage error.
+func requiredFlag[T spec.FlagValue](inv *spec.Invocation, f *spec.FlagOf[T], value string) error {
+	if f.IsSet(inv) {
+		return nil
+	}
+	return &flagUsageError{msg: fmt.Sprintf("--%s %s is required", f.Name(), value)}
 }
 
 // backlogOwnerRE and backlogRepoRE are the characters GitHub allows in an
@@ -112,6 +143,38 @@ func backlogReader(seam clientSeam, repo string) (*githubapp.ReadClient, string,
 	return reader, source, nil
 }
 
+const (
+	backlogListSummary = "List the open backlog items of a repository, with their states, predecessors and Feature"
+	backlogListLong    = "Lists every open issue carrying an agtk: label, in issue-number order.\n" +
+		"\n" +
+		"An item is shown in each state label it carries and in no other, so an\n" +
+		"item is queued here only when it carries agtk:queued. Listing says nothing\n" +
+		"about whether an item is trusted: that is `agtk backlog verify`, which\n" +
+		"this command never runs.\n" +
+		"\n" +
+		"Titles are printed quoted, since anybody who can open an issue writes\n" +
+		"them. With --json, stdout is a JSON array of items."
+	backlogListRepoUsage = "the repository to read, as owner/repo"
+	backlogListJSONUsage = "emit a JSON array of items"
+)
+
+func newBacklogListSpec(seam clientSeam) *spec.Command {
+	repo := spec.StringFlag("repo", backlogListRepoUsage)
+	jsonOut := spec.BoolFlag("json", backlogListJSONUsage)
+	return &spec.Command{
+		Name:        "list",
+		Summary:     backlogListSummary,
+		Description: backlogListLong,
+		Flags:       []spec.Flag{repo, jsonOut},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			if err := requiredFlag(inv, repo, "owner/repo"); err != nil {
+				return err
+			}
+			return runBacklogList(ctx, invocationEnv(inv), seam, repo.Get(inv), jsonOut.Get(inv))
+		},
+	}
+}
+
 func newBacklogListCmd(env *Env, seam clientSeam) *cobra.Command {
 	var (
 		repoFlag string
@@ -119,44 +182,40 @@ func newBacklogListCmd(env *Env, seam clientSeam) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "list --repo owner/repo",
-		Short: "List the open backlog items of a repository, with their states, predecessors and Feature",
-		Long: "Lists every open issue carrying an agtk: label, in issue-number order.\n" +
-			"\n" +
-			"An item is shown in each state label it carries and in no other, so an\n" +
-			"item is queued here only when it carries agtk:queued. Listing says nothing\n" +
-			"about whether an item is trusted: that is `agtk backlog verify`, which\n" +
-			"this command never runs.\n" +
-			"\n" +
-			"Titles are printed quoted, since anybody who can open an issue writes\n" +
-			"them. With --json, stdout is a JSON array of items.",
-		Args: cobra.NoArgs,
+		Short: backlogListSummary,
+		Long:  backlogListLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repo, err := parseBacklogRepo(repoFlag)
-			if err != nil {
-				return fmt.Errorf("--repo: %w", err)
-			}
-			reader, variable, err := backlogReader(seam, repo)
-			if err != nil {
-				return err
-			}
-			items, err := backlog.List(cmd.Context(), reader, repo)
-			if err != nil {
-				return fmt.Errorf("list the backlog of %s with the token in %s: %w", repo, variable, err)
-			}
-			if jsonOut {
-				if items == nil {
-					items = []backlog.Item{}
-				}
-				return writeJSON(env, items)
-			}
-			printBacklogItems(env, repo, items)
-			return nil
+			return runBacklogList(cmd.Context(), env, seam, repoFlag, jsonOut)
 		},
 	}
-	cmd.Flags().StringVar(&repoFlag, "repo", "", "the repository to read, as owner/repo")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit a JSON array of items")
+	cmd.Flags().StringVar(&repoFlag, "repo", "", backlogListRepoUsage)
+	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogListJSONUsage)
 	_ = cmd.MarkFlagRequired("repo")
 	return cmd
+}
+
+func runBacklogList(ctx context.Context, env *Env, seam clientSeam, repoFlag string, jsonOut bool) error {
+	repo, err := parseBacklogRepo(repoFlag)
+	if err != nil {
+		return fmt.Errorf("--repo: %w", err)
+	}
+	reader, variable, err := backlogReader(seam, repo)
+	if err != nil {
+		return err
+	}
+	items, err := backlog.List(ctx, reader, repo)
+	if err != nil {
+		return fmt.Errorf("list the backlog of %s with the token in %s: %w", repo, variable, err)
+	}
+	if jsonOut {
+		if items == nil {
+			items = []backlog.Item{}
+		}
+		return writeJSON(env, items)
+	}
+	printBacklogItems(env, repo, items)
+	return nil
 }
 
 // printBacklogItems writes one line per item.
@@ -220,6 +279,47 @@ type backlogRefusedJSON struct {
 	Message string         `json:"message"`
 }
 
+const (
+	backlogVerifySummary = "Decide whether a backlog item may be acted on, and print its body and SHA-256 when it may"
+	backlogVerifyLong    = "Reads GitHub's record of a backlog item and answers whether it is trusted\n" +
+		"(ADR 0028): the author and every editor of the body have write access, the\n" +
+		"latest agtk:queued label came from the trusted App or an account with write\n" +
+		"access, and no body edit is at or after that label. Only the body is the\n" +
+		"work; no comment is read.\n" +
+		"\n" +
+		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+		"for github.com (`gh auth token`), and never as an App registration, even\n" +
+		"on a machine that holds one.\n" +
+		"\n" +
+		"Trusted, it exits 0. Its text output is one line, `sha256 <hex>`, and\n" +
+		"after that line's newline the body byte for byte, with nothing appended.\n" +
+		"With --json, stdout is {\"repo\",\"number\",\"sha256\",\"body\"}.\n" +
+		"\n" +
+		"Refused, it exits 1 and stderr names the kind, the reason and what was\n" +
+		"found: \"not trusted\" when GitHub's record fails a condition, and\n" +
+		"\"could not determine\" when a read failed and nothing about the item was\n" +
+		"learned. With --json, stdout also carries the refusal as\n" +
+		"{\"repo\",\"number\",\"kind\",\"reason\",\"message\"}, where kind is\n" +
+		"\"not-trusted\" or \"could-not-determine\"."
+	backlogVerifyTrustedAppUsage = "the slug of the App whose agtk:queued label is trusted; without it, only accounts with write access are"
+	backlogVerifyJSONUsage       = "emit the answer, trusted or refused, as JSON on stdout"
+)
+
+func newBacklogVerifySpec(seam clientSeam) *spec.Command {
+	trustedApp := spec.StringFlag("trusted-app", backlogVerifyTrustedAppUsage)
+	jsonOut := spec.BoolFlag("json", backlogVerifyJSONUsage)
+	return &spec.Command{
+		Name:        "verify",
+		Summary:     backlogVerifySummary,
+		Description: backlogVerifyLong,
+		Args:        spec.ExactArgs(1),
+		Flags:       []spec.Flag{trustedApp, jsonOut},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runBacklogVerify(ctx, invocationEnv(inv), seam, inv.Args[0], trustedApp.Get(inv), jsonOut.Get(inv))
+		},
+	}
+}
+
 func newBacklogVerifyCmd(env *Env, seam clientSeam) *cobra.Command {
 	var (
 		trustedApp string
@@ -227,59 +327,44 @@ func newBacklogVerifyCmd(env *Env, seam clientSeam) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "verify owner/repo#N",
-		Short: "Decide whether a backlog item may be acted on, and print its body and SHA-256 when it may",
-		Long: "Reads GitHub's record of a backlog item and answers whether it is trusted\n" +
-			"(ADR 0028): the author and every editor of the body have write access, the\n" +
-			"latest agtk:queued label came from the trusted App or an account with write\n" +
-			"access, and no body edit is at or after that label. Only the body is the\n" +
-			"work; no comment is read.\n" +
-			"\n" +
-			"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
-			"for github.com (`gh auth token`), and never as an App registration, even\n" +
-			"on a machine that holds one.\n" +
-			"\n" +
-			"Trusted, it exits 0. Its text output is one line, `sha256 <hex>`, and\n" +
-			"after that line's newline the body byte for byte, with nothing appended.\n" +
-			"With --json, stdout is {\"repo\",\"number\",\"sha256\",\"body\"}.\n" +
-			"\n" +
-			"Refused, it exits 1 and stderr names the kind, the reason and what was\n" +
-			"found: \"not trusted\" when GitHub's record fails a condition, and\n" +
-			"\"could not determine\" when a read failed and nothing about the item was\n" +
-			"learned. With --json, stdout also carries the refusal as\n" +
-			"{\"repo\",\"number\",\"kind\",\"reason\",\"message\"}, where kind is\n" +
-			"\"not-trusted\" or \"could-not-determine\".",
-		Args: cobra.ExactArgs(1),
+		Short: backlogVerifySummary,
+		Long:  backlogVerifyLong,
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repo, number, err := parseBacklogItem(args[0])
-			if err != nil {
-				return err
-			}
-			if trustedApp != "" && !backlogAppRE.MatchString(trustedApp) {
-				return fmt.Errorf("--trusted-app %q is not an App slug: name the App as it appears in its URL, without \"[bot]\"", trustedApp)
-			}
-			reader, _, err := backlogReader(seam, repo)
-			if err != nil {
-				return err
-			}
-			verified, refusal := backlog.Verify(cmd.Context(), reader, repo, number, trustedApp)
-			if refusal != nil {
-				return refuseBacklogItem(env, repo, number, refusal, jsonOut)
-			}
-			if jsonOut {
-				return writeJSON(env, backlogVerifiedJSON{Repo: repo, Number: number, SHA256: verified.SHA256, Body: verified.Body})
-			}
-			// The body is the payload, consumed byte for byte and compared
-			// against the hash, so it is written raw and nothing follows it.
-			if _, err := fmt.Fprintf(env.Stdout, "sha256 %s\n", verified.SHA256); err != nil {
-				return err
-			}
-			_, err = io.WriteString(env.Stdout, verified.Body)
-			return err
+			return runBacklogVerify(cmd.Context(), env, seam, args[0], trustedApp, jsonOut)
 		},
 	}
-	cmd.Flags().StringVar(&trustedApp, "trusted-app", "", "the slug of the App whose agtk:queued label is trusted; without it, only accounts with write access are")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit the answer, trusted or refused, as JSON on stdout")
+	cmd.Flags().StringVar(&trustedApp, "trusted-app", "", backlogVerifyTrustedAppUsage)
+	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogVerifyJSONUsage)
 	return cmd
+}
+
+func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trustedApp string, jsonOut bool) error {
+	repo, number, err := parseBacklogItem(ref)
+	if err != nil {
+		return err
+	}
+	if trustedApp != "" && !backlogAppRE.MatchString(trustedApp) {
+		return fmt.Errorf("--trusted-app %q is not an App slug: name the App as it appears in its URL, without \"[bot]\"", trustedApp)
+	}
+	reader, _, err := backlogReader(seam, repo)
+	if err != nil {
+		return err
+	}
+	verified, refusal := backlog.Verify(ctx, reader, repo, number, trustedApp)
+	if refusal != nil {
+		return refuseBacklogItem(env, repo, number, refusal, jsonOut)
+	}
+	if jsonOut {
+		return writeJSON(env, backlogVerifiedJSON{Repo: repo, Number: number, SHA256: verified.SHA256, Body: verified.Body})
+	}
+	// The body is the payload, consumed byte for byte and compared against
+	// the hash, so it is written raw and nothing follows it.
+	if _, err := fmt.Fprintf(env.Stdout, "sha256 %s\n", verified.SHA256); err != nil {
+		return err
+	}
+	_, err = io.WriteString(env.Stdout, verified.Body)
+	return err
 }
 
 // refuseBacklogItem reports a refusal and returns the error that makes the
@@ -301,56 +386,125 @@ func refuseBacklogItem(env *Env, repo string, number int, refusal *backlog.Refus
 	return fmt.Errorf("%s#%d: %s (%s): %q", repo, number, verdict, refusal.Reason, refusal.Message)
 }
 
+const (
+	backlogLabelsSummary = "Print the canonical backlog label set: name, colour and description"
+	backlogLabelsLong    = "Prints the agtk: labels a backlog uses, in order, each with its colour as\n" +
+		"six hex digits (the form `gh label create --color` takes) and its\n" +
+		"description. Plain `labels` touches no repository: nothing is read from\n" +
+		"or written to GitHub. With --json, stdout is a JSON array of\n" +
+		"{\"name\",\"color\",\"description\"}.\n" +
+		"\n" +
+		"`labels sync` writes them to a repository.\n" +
+		"\n" +
+		"With --retired, prints the labels the toolkit no longer writes instead,\n" +
+		"one per line as `name → replacement`, or the name alone when nothing\n" +
+		"replaces it. With --json, stdout is a JSON array of\n" +
+		"{\"name\",\"replaced_by\"}, `[]` when there are none."
+	backlogLabelsJSONUsage    = "emit a JSON array of labels"
+	backlogLabelsRetiredUsage = "print the retired labels instead of the canonical set"
+
+	backlogLabelsSyncSummary = "Create or update the repository's canonical agtk: labels, and with --full retire the retired ones"
+	backlogLabelsSyncLong    = "Reads the repository's labels once and creates or updates every canonical\n" +
+		"agtk: label that is missing or differs in colour or description (ADR 0034).\n" +
+		"Plain `sync` deletes no label and edits no issue, and every label outside\n" +
+		"the canonical set is left as it is.\n" +
+		"\n" +
+		"It writes with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
+		"for github.com (`gh auth token`), and never as an App registration.\n" +
+		"Without --repo, it syncs the repository the checkout's origin names.\n" +
+		"\n" +
+		"Nothing is printed when the labels already match. Each label written is\n" +
+		"one line on stdout, `created <name>` or `updated <name>`. It goes on past\n" +
+		"a label it fails to write; each such label is one line on stderr naming\n" +
+		"it and what GitHub answered, and the command exits non-zero. A failed\n" +
+		"read writes nothing and exits non-zero.\n" +
+		"\n" +
+		"With --full, it also retires each retired label the repository has\n" +
+		"(`agtk backlog labels --retired`): it adds the label's replacement to\n" +
+		"every open issue and pull request carrying it, then deletes it, and with\n" +
+		"it every closed issue's use of it. A retired label is deleted only once\n" +
+		"every carry-over to its replacement has succeeded, and no other label is\n" +
+		"ever deleted. Before writing anything it prints every change it will make\n" +
+		"and asks for confirmation on the terminal; only `y` or `yes` goes on, and\n" +
+		"no flag skips the question. When standard input is not a terminal it\n" +
+		"refuses before reading anything. When a canonical label fails to write,\n" +
+		"no retired label is carried over or deleted."
+	backlogLabelsSyncRepoUsage = "the repository to sync, as owner/repo; defaults to the one the checkout's origin names"
+	backlogLabelsSyncFullUsage = "also carry each retired label's open items over to its replacement and delete it, after confirmation at a terminal"
+)
+
+func newBacklogLabelsSpec(seam clientSeam) *spec.Command {
+	jsonOut := spec.BoolFlag("json", backlogLabelsJSONUsage)
+	retired := spec.BoolFlag("retired", backlogLabelsRetiredUsage)
+	return &spec.Command{
+		Name:        "labels",
+		Summary:     backlogLabelsSummary,
+		Description: backlogLabelsLong,
+		Flags:       []spec.Flag{jsonOut, retired},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			return runBacklogLabels(invocationEnv(inv), jsonOut.Get(inv), retired.Get(inv))
+		},
+		Commands: []*spec.Command{newBacklogLabelsSyncSpec(seam)},
+	}
+}
+
 func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
 	var jsonOut, retired bool
 	cmd := &cobra.Command{
 		Use:   "labels",
-		Short: "Print the canonical backlog label set: name, colour and description",
-		Long: "Prints the agtk: labels a backlog uses, in order, each with its colour as\n" +
-			"six hex digits (the form `gh label create --color` takes) and its\n" +
-			"description. Plain `labels` touches no repository: nothing is read from\n" +
-			"or written to GitHub. With --json, stdout is a JSON array of\n" +
-			"{\"name\",\"color\",\"description\"}.\n" +
-			"\n" +
-			"`labels sync` writes them to a repository.\n" +
-			"\n" +
-			"With --retired, prints the labels the toolkit no longer writes instead,\n" +
-			"one per line as `name → replacement`, or the name alone when nothing\n" +
-			"replaces it. With --json, stdout is a JSON array of\n" +
-			"{\"name\",\"replaced_by\"}, `[]` when there are none.",
-		Args: cobra.NoArgs,
+		Short: backlogLabelsSummary,
+		Long:  backlogLabelsLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if retired {
-				list := backlog.Retired()
-				if jsonOut {
-					return writeJSON(env, list)
-				}
-				for _, r := range list {
-					if r.ReplacedBy != nil {
-						fmt.Fprintf(env.Stdout, "%s → %s\n", r.Name, *r.ReplacedBy)
-					} else {
-						fmt.Fprintln(env.Stdout, r.Name)
-					}
-				}
-				return nil
-			}
-			labels := backlog.Labels()
-			if jsonOut {
-				if labels == nil {
-					labels = []backlog.Label{}
-				}
-				return writeJSON(env, labels)
-			}
-			for _, label := range labels {
-				fmt.Fprintf(env.Stdout, "%q %s %q\n", label.Name, label.Color, label.Description)
-			}
-			return nil
+			return runBacklogLabels(env, jsonOut, retired)
 		},
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit a JSON array of labels")
-	cmd.Flags().BoolVar(&retired, "retired", false, "print the retired labels instead of the canonical set")
+	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogLabelsJSONUsage)
+	cmd.Flags().BoolVar(&retired, "retired", false, backlogLabelsRetiredUsage)
 	cmd.AddCommand(newBacklogLabelsSyncCmd(env, seam))
 	return cmd
+}
+
+func runBacklogLabels(env *Env, jsonOut, retired bool) error {
+	if retired {
+		list := backlog.Retired()
+		if jsonOut {
+			return writeJSON(env, list)
+		}
+		for _, r := range list {
+			if r.ReplacedBy != nil {
+				fmt.Fprintf(env.Stdout, "%s → %s\n", r.Name, *r.ReplacedBy)
+			} else {
+				fmt.Fprintln(env.Stdout, r.Name)
+			}
+		}
+		return nil
+	}
+	labels := backlog.Labels()
+	if jsonOut {
+		if labels == nil {
+			labels = []backlog.Label{}
+		}
+		return writeJSON(env, labels)
+	}
+	for _, label := range labels {
+		fmt.Fprintf(env.Stdout, "%q %s %q\n", label.Name, label.Color, label.Description)
+	}
+	return nil
+}
+
+func newBacklogLabelsSyncSpec(seam clientSeam) *spec.Command {
+	repo := spec.StringFlag("repo", backlogLabelsSyncRepoUsage)
+	full := spec.BoolFlag("full", backlogLabelsSyncFullUsage)
+	return &spec.Command{
+		Name:        "sync",
+		Summary:     backlogLabelsSyncSummary,
+		Description: backlogLabelsSyncLong,
+		Flags:       []spec.Flag{repo, full},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codedExit(runBacklogLabelsSync(ctx, invocationEnv(inv), seam, repo.Get(inv), full.Get(inv)))
+		},
+	}
 }
 
 func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
@@ -360,68 +514,48 @@ func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "sync [--repo owner/repo] [--full]",
-		Short: "Create or update the repository's canonical agtk: labels, and with --full retire the retired ones",
-		Long: "Reads the repository's labels once and creates or updates every canonical\n" +
-			"agtk: label that is missing or differs in colour or description (ADR 0034).\n" +
-			"Plain `sync` deletes no label and edits no issue, and every label outside\n" +
-			"the canonical set is left as it is.\n" +
-			"\n" +
-			"It writes with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
-			"for github.com (`gh auth token`), and never as an App registration.\n" +
-			"Without --repo, it syncs the repository the checkout's origin names.\n" +
-			"\n" +
-			"Nothing is printed when the labels already match. Each label written is\n" +
-			"one line on stdout, `created <name>` or `updated <name>`. It goes on past\n" +
-			"a label it fails to write; each such label is one line on stderr naming\n" +
-			"it and what GitHub answered, and the command exits non-zero. A failed\n" +
-			"read writes nothing and exits non-zero.\n" +
-			"\n" +
-			"With --full, it also retires each retired label the repository has\n" +
-			"(`agtk backlog labels --retired`): it adds the label's replacement to\n" +
-			"every open issue and pull request carrying it, then deletes it, and with\n" +
-			"it every closed issue's use of it. A retired label is deleted only once\n" +
-			"every carry-over to its replacement has succeeded, and no other label is\n" +
-			"ever deleted. Before writing anything it prints every change it will make\n" +
-			"and asks for confirmation on the terminal; only `y` or `yes` goes on, and\n" +
-			"no flag skips the question. When standard input is not a terminal it\n" +
-			"refuses before reading anything. When a canonical label fails to write,\n" +
-			"no retired label is carried over or deleted.",
-		Args: cobra.NoArgs,
+		Short: backlogLabelsSyncSummary,
+		Long:  backlogLabelsSyncLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// The terminal check and the confirmation make a deletion a deliberate
-			// act at a keyboard (ADR 0034): every ordinary non-interactive run is
-			// refused before anything is read or written. A wrapper supplying a
-			// pseudo-terminal and the `y` passes both; the harness's permission
-			// prompt is the backstop for that.
-			if full && !stdinIsTerminal(env) {
-				return errors.New("--full deletes labels only after a person confirms it at a terminal, and standard input is not one: run it from a terminal, or run plain `sync`, which deletes nothing")
-			}
-			repo, err := backlogSyncRepo(env, repoFlag)
-			if err != nil {
-				return err
-			}
-			token, source, err := backlogToken(seam, repo, "write the labels of", "write its labels")
-			if err != nil {
-				return err
-			}
-			reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
-			if err != nil {
-				return err
-			}
-			writer, err := githubapp.NewLabelClient(token, repo, seam.options()...)
-			if err != nil {
-				return err
-			}
-			if full {
-				return syncLabelsFull(cmd.Context(), env, repo, source, reader, writer)
-			}
-			res, err := backlog.Sync(cmd.Context(), labelStore{reader: reader, writer: writer})
-			return reportLabelsSync(env, repo, source, res, err, "")
+			return runBacklogLabelsSync(cmd.Context(), env, seam, repoFlag, full)
 		},
 	}
-	cmd.Flags().StringVar(&repoFlag, "repo", "", "the repository to sync, as owner/repo; defaults to the one the checkout's origin names")
-	cmd.Flags().BoolVar(&full, "full", false, "also carry each retired label's open items over to its replacement and delete it, after confirmation at a terminal")
+	cmd.Flags().StringVar(&repoFlag, "repo", "", backlogLabelsSyncRepoUsage)
+	cmd.Flags().BoolVar(&full, "full", false, backlogLabelsSyncFullUsage)
 	return cmd
+}
+
+func runBacklogLabelsSync(ctx context.Context, env *Env, seam clientSeam, repoFlag string, full bool) error {
+	// The terminal check and the confirmation make a deletion a deliberate
+	// act at a keyboard (ADR 0034): every ordinary non-interactive run is
+	// refused before anything is read or written. A wrapper supplying a
+	// pseudo-terminal and the `y` passes both; the harness's permission
+	// prompt is the backstop for that.
+	if full && !stdinIsTerminal(env) {
+		return errors.New("--full deletes labels only after a person confirms it at a terminal, and standard input is not one: run it from a terminal, or run plain `sync`, which deletes nothing")
+	}
+	repo, err := backlogSyncRepo(env, repoFlag)
+	if err != nil {
+		return err
+	}
+	token, source, err := backlogToken(seam, repo, "write the labels of", "write its labels")
+	if err != nil {
+		return err
+	}
+	reader, err := githubapp.NewReadClient(token, repo, seam.options()...)
+	if err != nil {
+		return err
+	}
+	writer, err := githubapp.NewLabelClient(token, repo, seam.options()...)
+	if err != nil {
+		return err
+	}
+	if full {
+		return syncLabelsFull(ctx, env, repo, source, reader, writer)
+	}
+	res, err := backlog.Sync(ctx, labelStore{reader: reader, writer: writer})
+	return reportLabelsSync(env, repo, source, res, err, "")
 }
 
 // reportLabelsSync prints what a sync wrote and returns the error that makes

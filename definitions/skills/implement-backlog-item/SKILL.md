@@ -596,8 +596,8 @@ where lydite left a results comment, its `lydite` rows.
   succeeded except lydite's `lydite/referral`, which is the only one allowed to stay pending,
   and no review thread is waiting for an answer. Read the lydite verdict (below), then go on to
   the merge conditions.
-- **Any other exit** (2 action needed, 3 cap reached, 4 head moved, 5 closed, 6 could not read,
-  7 no checks) → read `references/pr-wait.md`. It says what to fix, when to stop, what answers
+- **Any other exit** (3 cap reached, 4 head moved, 5 closed, 6 could not read, 7 no checks,
+  8 action needed) → read `references/pr-wait.md`. It says what to fix, when to stop, what answers
   need a person, whose threads an unattended run acts on, and how to wait without a token.
 
 ### The lydite verdict
