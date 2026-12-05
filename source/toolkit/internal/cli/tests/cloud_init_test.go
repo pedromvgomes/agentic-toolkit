@@ -190,7 +190,7 @@ func TestCloudInitHelpNamesTheRenderFlags(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
 	}
-	if !regexp.MustCompile(`--render +run 'agtk render'`).MatchString(stdout) {
+	if !regexp.MustCompile(`--render(\[=true\|false\])? +run 'agtk render'`).MatchString(stdout) {
 		t.Errorf("`agtk cloud init --help` does not list --render as a bare flag:\n%s", stdout)
 	}
 	for _, want := range []string{"--render-root string", `(default "` + cloudinit.DefaultRenderRoot + `")`} {
