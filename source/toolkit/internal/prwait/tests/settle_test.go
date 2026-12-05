@@ -149,3 +149,15 @@ func TestAClosedPullRequestCarriesNoLyditeDetailFromAnEarlierPoll(t *testing.T) 
 		t.Errorf("verdict %q, lydite %+v; want closed with no detail", res.Verdict, res.Lydite)
 	}
 }
+
+func TestACapReachedWithNoFailureCarriesNoLyditeDetail(t *testing.T) {
+	reader := &fakeReader{states: []state{{
+		pr:       open(headA),
+		runs:     []githubapp.CheckRun{run("slow", "in_progress", "")},
+		comments: []githubapp.IssueComment{{ID: 1, Author: "lydite[bot]", Body: redComment}},
+	}}}
+	res := waitWith(reader, newClock(), prwait.Options{})
+	if res.Verdict != prwait.CapReached || res.Lydite != nil {
+		t.Errorf("verdict %q, lydite %+v; want cap-reached with no detail when nothing failed", res.Verdict, res.Lydite)
+	}
+}

@@ -62,9 +62,9 @@
 //     CI that is going to report on it, and waiting out the cap on it would
 //     report nothing more.
 //   - Pending: a judged check run or bare GitHub Actions workflow run has not completed, a
-//     commit status other than
-//     lydite/referral is pending and Options.WaitForReferral is set, or the head has no check runs and no
-//     statuses on the first judged poll.
+//     commit status other than lydite/referral is pending, lydite/referral is
+//     pending and Options.WaitForReferral is set, or the head has no check
+//     runs and no statuses on the first judged poll.
 //   - Cap reached: the cap passed with something still pending. Every pending
 //     item and every failure seen on the last poll is named.
 //   - Clean: none of the above. lydite/referral is the one status allowed to
