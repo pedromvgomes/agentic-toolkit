@@ -771,14 +771,21 @@ func commentRange(c githubapp.ReviewComment) string {
 	return fmt.Sprintf("%d", c.Line)
 }
 
-// runCodeReviewPR reviews an open pull request and posts one review to it.
+// runCodeReviewPR runs codeReviewPR under a cobra command, which knows whether
+// --context was named.
+func runCodeReviewPR(cmd *cobra.Command, env *Env, target reviewTarget, flags runFlags, seam clientSeam) error {
+	target.contextNamed = cmd.Flags().Changed("context")
+	return codeReviewPR(cmd.Context(), env, target, flags, seam)
+}
+
+// codeReviewPR reviews an open pull request and posts one review to it.
 //
 // Producing the review and transmitting it are separate steps here for the
 // reason ADR 0006 gives: a panel costs real money, so a transport failure has
 // to be retryable without re-running it, and the review is complete in memory
 // before anything is sent.
-func runCodeReviewPR(cmd *cobra.Command, env *Env, target reviewTarget, flags runFlags, seam clientSeam) error {
-	if err := checkPullRequestFlags(target, cmd.Flags().Changed("context")); err != nil {
+func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runFlags, seam clientSeam) error {
+	if err := checkPullRequestFlags(target, target.contextNamed); err != nil {
 		return err
 	}
 	if flags.dryRun && flags.noPost {
@@ -798,9 +805,9 @@ func runCodeReviewPR(cmd *cobra.Command, env *Env, target reviewTarget, flags ru
 		route *relayRoute
 	)
 	if !flags.dryRun && !flags.noPost {
-		t, route, err = resolveToPost(cmd.Context(), root, target.pr, flags, seam)
+		t, route, err = resolveToPost(ctx, root, target.pr, flags, seam)
 	} else {
-		t, err = readPullRequest(cmd.Context(), root, target.pr, seam)
+		t, err = readPullRequest(ctx, root, target.pr, seam)
 	}
 	if err != nil {
 		return err
@@ -811,12 +818,12 @@ func runCodeReviewPR(cmd *cobra.Command, env *Env, target reviewTarget, flags ru
 	// rediscover, and what the panel would rediscover is what the pull request
 	// is already displaying. A review that reached no verdict displays nothing
 	// to rediscover, so it suppresses nothing.
-	reviews, reviewsErr := t.reader.ReadSubmittedReviews(cmd.Context(), t.pr.Number)
+	reviews, reviewsErr := t.reader.ReadSubmittedReviews(ctx, t.pr.Number)
 	if !flags.dryRun && !flags.force && reviewsErr == nil && carriesAVerdictFor(reviews, t.pr.HeadSHA) {
 		return reportUnchangedHead(env, t, flags.json)
 	}
 	t.scope = chooseScope(root, t, reviews, reviewsErr, flags.full)
-	opts := t.options(root, target, flags, priorThreads(cmd.Context(), t, reviewsErr))
+	opts := t.options(root, target, flags, priorThreads(ctx, t, reviewsErr))
 
 	if flags.dryRun {
 		opts.Preview = true
@@ -835,12 +842,12 @@ func runCodeReviewPR(cmd *cobra.Command, env *Env, target reviewTarget, flags ru
 	}
 
 	scrubDispatchSecrets()
-	result, err := reviewrun.Run(cmd.Context(), opts)
+	result, err := reviewrun.Run(ctx, opts)
 	if err != nil {
 		return err
 	}
 	payload, place := reviewpost.Build(result, t.pr, t.added)
-	return deliverReview(cmd.Context(), env, t, result, payload, place, route, flags)
+	return deliverReview(ctx, env, t, result, payload, place, route, flags)
 }
 
 // scrubDispatchSecrets removes every environment variable this process reads

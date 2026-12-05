@@ -1,14 +1,49 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 )
+
+const (
+	codeReviewApproveSummary = "Approve a pull request whose head has been reviewed"
+	codeReviewApproveLong    = "Posts one GitHub review with event APPROVE, as the App, bound to the pull\n" +
+		"request's current head. It counts toward a required approval, which a solo\n" +
+		"author cannot satisfy alone.\n" +
+		"\n" +
+		"On a machine holding no App registration at all, a relay named by\n" +
+		"AGTK_CODE_REVIEW_RELAY approves in its place, through a separate,\n" +
+		"already-registered machine, and this command waits on that run instead.\n" +
+		"\n" +
+		"Granted only when the head carries a review by this installation that reached\n" +
+		"a verdict, every finding at or above the manifest's approval floor is marked a\n" +
+		"false positive on its thread by an account that can push, and every comment\n" +
+		"thread is resolved. Nothing overrides any of it: a finding is answered by\n" +
+		"changing the code or by saying on its thread that it is not a defect.\n" +
+		"\n" +
+		"A person types this. No review run reaches it."
+	codeReviewApprovePRUsage = "pull request to approve"
+)
+
+func newCodeReviewApproveSpec(seam clientSeam) *spec.Command {
+	number := spec.IntFlag("pr", codeReviewApprovePRUsage)
+	return &spec.Command{
+		Name:        "approve",
+		Summary:     codeReviewApproveSummary,
+		Description: codeReviewApproveLong,
+		Flags:       []spec.Flag{number},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codeReviewApprove(ctx, invocationEnv(inv), number.Get(inv), seam)
+		},
+	}
+}
 
 func newCodeReviewApproveCmd(env *Env) *cobra.Command {
 	var (
@@ -18,34 +53,25 @@ func newCodeReviewApproveCmd(env *Env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "approve",
-		Short: "Approve a pull request whose head has been reviewed",
-		Long: "Posts one GitHub review with event APPROVE, as the App, bound to the pull\n" +
-			"request's current head. It counts toward a required approval, which a solo\n" +
-			"author cannot satisfy alone.\n" +
-			"\n" +
-			"On a machine holding no App registration at all, a relay named by\n" +
-			"AGTK_CODE_REVIEW_RELAY approves in its place, through a separate,\n" +
-			"already-registered machine, and this command waits on that run instead.\n" +
-			"\n" +
-			"Granted only when the head carries a review by this installation that reached\n" +
-			"a verdict, every finding at or above the manifest's approval floor is marked a\n" +
-			"false positive on its thread by an account that can push, and every comment\n" +
-			"thread is resolved. Nothing overrides any of it: a finding is answered by\n" +
-			"changing the code or by saying on its thread that it is not a defect.\n" +
-			"\n" +
-			"A person types this. No review run reaches it.",
-		Args: cobra.NoArgs,
+		Short: codeReviewApproveSummary,
+		Long:  codeReviewApproveLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCodeReviewApprove(cmd, env, number, seam)
 		},
 	}
-	cmd.Flags().IntVar(&number, "pr", 0, "pull request to approve")
+	cmd.Flags().IntVar(&number, "pr", 0, codeReviewApprovePRUsage)
 	return cmd
 }
 
-// runCodeReviewApprove decides whether this head may be approved, and approves
-// it when it may.
+// runCodeReviewApprove runs codeReviewApprove under a cobra command.
 func runCodeReviewApprove(cmd *cobra.Command, env *Env, number int, seam clientSeam) error {
+	return codeReviewApprove(cmd.Context(), env, number, seam)
+}
+
+// codeReviewApprove decides whether this head may be approved, and approves
+// it when it may.
+func codeReviewApprove(ctx context.Context, env *Env, number int, seam clientSeam) error {
 	if number < 1 {
 		return fmt.Errorf("%d is not a pull request number", number)
 	}
@@ -53,9 +79,9 @@ func runCodeReviewApprove(cmd *cobra.Command, env *Env, number int, seam clientS
 	if err != nil {
 		return fmt.Errorf("locate the repository: %w", err)
 	}
-	t, err := resolvePullRequest(cmd.Context(), root, number, seam)
+	t, err := resolvePullRequest(ctx, root, number, seam)
 	if err != nil {
-		return relayOrRefuse(cmd.Context(), env, root, number, relay.ActionApprove, "", false, seam, err)
+		return relayOrRefuse(ctx, env, root, number, relay.ActionApprove, "", false, seam, err)
 	}
 	// The floor is read from the manifest at the base ref, like every other
 	// rule a pull request is judged by. A floor read from the head would let a
@@ -65,7 +91,7 @@ func runCodeReviewApprove(cmd *cobra.Command, env *Env, number int, seam clientS
 		return err
 	}
 
-	outcome, err := reviewapprove.Approve(cmd.Context(), t.client, reviewapprove.Options{
+	outcome, err := reviewapprove.Approve(ctx, t.client, reviewapprove.Options{
 		Number: t.pr.Number,
 		Head:   t.pr.HeadSHA,
 		Floor:  m.Approval.EffectiveFloor(),

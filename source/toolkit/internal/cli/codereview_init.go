@@ -1,14 +1,54 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
+
+const (
+	codeReviewInitSummary = "Write this repo's own review manifest, starting from the built-in default"
+	codeReviewInitLong    = "Writes " + review.ManifestRelPath + " holding the manifest agtk already\n" +
+		"reviews this repo by.\n" +
+		"\n" +
+		"A manifest is not required: a repo without one is reviewed by the default\n" +
+		"that ships in the binary, which is what makes code-review work on a repo\n" +
+		"that has just adopted the toolkit. This is for the point where you want to\n" +
+		"change it — a different provider, another panel, a rule of your own.\n" +
+		"\n" +
+		"What it writes is the default verbatim. One thing does change with it:\n" +
+		"a rule the built-in default cannot evaluate is skipped, because a repo\n" +
+		"with no manifest has nothing to edit and no way to take the advice a\n" +
+		"refusal gives. The same rule in your manifest is a refusal, since now you\n" +
+		"can. Any rule that would do that here is named after writing.\n" +
+		"\n" +
+		"`code-review explain` says which manifest is governing, before and after.\n" +
+		"\n" +
+		"Refuses to overwrite an existing manifest unless --force is given."
+
+	codeReviewInitForceUsage  = "overwrite an existing manifest"
+	codeReviewInitDryRunUsage = "report where the manifest would be written and write nothing"
+)
+
+func newCodeReviewInitSpec() *spec.Command {
+	force := spec.BoolFlag("force", codeReviewInitForceUsage)
+	dryRun := spec.BoolFlag("dry-run", codeReviewInitDryRunUsage)
+	return &spec.Command{
+		Name:        "init",
+		Summary:     codeReviewInitSummary,
+		Description: codeReviewInitLong,
+		Flags:       []spec.Flag{force, dryRun},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runCodeReviewInit(invocationEnv(inv), force.Get(inv), dryRun.Get(inv))
+		},
+	}
+}
 
 func newCodeReviewInitCmd(env *Env) *cobra.Command {
 	var (
@@ -18,31 +58,15 @@ func newCodeReviewInitCmd(env *Env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Write this repo's own review manifest, starting from the built-in default",
-		Long: "Writes " + review.ManifestRelPath + " holding the manifest agtk already\n" +
-			"reviews this repo by.\n" +
-			"\n" +
-			"A manifest is not required: a repo without one is reviewed by the default\n" +
-			"that ships in the binary, which is what makes code-review work on a repo\n" +
-			"that has just adopted the toolkit. This is for the point where you want to\n" +
-			"change it — a different provider, another panel, a rule of your own.\n" +
-			"\n" +
-			"What it writes is the default verbatim. One thing does change with it:\n" +
-			"a rule the built-in default cannot evaluate is skipped, because a repo\n" +
-			"with no manifest has nothing to edit and no way to take the advice a\n" +
-			"refusal gives. The same rule in your manifest is a refusal, since now you\n" +
-			"can. Any rule that would do that here is named after writing.\n" +
-			"\n" +
-			"`code-review explain` says which manifest is governing, before and after.\n" +
-			"\n" +
-			"Refuses to overwrite an existing manifest unless --force is given.",
-		Args: cobra.NoArgs,
+		Short: codeReviewInitSummary,
+		Long:  codeReviewInitLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCodeReviewInit(env, force, dryRun)
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing manifest")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report where the manifest would be written and write nothing")
+	cmd.Flags().BoolVar(&force, "force", false, codeReviewInitForceUsage)
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, codeReviewInitDryRunUsage)
 	return cmd
 }
 

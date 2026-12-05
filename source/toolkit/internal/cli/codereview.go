@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -28,16 +30,38 @@ import (
 //
 // `run` is the one subcommand that invokes a model, and it reaches one through
 // internal/reviewrun rather than by constructing a driver here.
+const (
+	codeReviewSummary = "Review a change with a panel of reviewers"
+	codeReviewLong    = "Reads " + review.ManifestDir + "/" + review.ManifestFile + ", profiles the change, and\n" +
+		"decides which panel would run against it.\n" +
+		"\n" +
+		"A repo with no manifest is reviewed by the one built into agtk. A repo with\n" +
+		"one is using it whole: prompt bodies stay shareable through `builtin:`\n" +
+		"references rather than through a merge."
+)
+
+// newCodeReviewSpec is the code-review group. It runs nothing itself: bare
+// `agtk code-review` prints its help, and a word naming no subcommand is a
+// usage error.
+func newCodeReviewSpec() *spec.Command {
+	seam := clientSeam{}
+	return &spec.Command{
+		Name:        "code-review",
+		Summary:     codeReviewSummary,
+		Description: codeReviewLong,
+		Commands: []*spec.Command{
+			newCodeReviewRunSpec(), newCodeReviewApproveSpec(seam), newCodeReviewPostSpec(seam),
+			newCodeReviewInitializeSpec(), newCodeReviewInitSpec(), newCodeReviewExplainSpec(seam),
+			newCodeReviewPanelsSpec(), newCodeReviewSignalsSpec(),
+		},
+	}
+}
+
 func newCodeReviewCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "code-review",
-		Short: "Review a change with a panel of reviewers",
-		Long: "Reads " + review.ManifestDir + "/" + review.ManifestFile + ", profiles the change, and\n" +
-			"decides which panel would run against it.\n" +
-			"\n" +
-			"A repo with no manifest is reviewed by the one built into agtk. A repo with\n" +
-			"one is using it whole: prompt bodies stay shareable through `builtin:`\n" +
-			"references rather than through a merge.",
+		Short: codeReviewSummary,
+		Long:  codeReviewLong,
 		// Cobra rejects an unknown subcommand only at the root: a non-root
 		// parent takes it as an argument, prints help and exits 0. An agent
 		// told to run a subcommand this binary does not have would read that
@@ -72,17 +96,30 @@ type reviewTarget struct {
 	// naming a pull request decides all three, because the change is the one
 	// GitHub is holding and the context is the one that posts.
 	pr int
+	// prNamed is set when the command line named --pr, whatever its value, so
+	// `--pr 0` is told apart from no --pr.
+	prNamed bool
+	// contextNamed is set when the command line named --context, so only an
+	// explicit contradiction of a pull request's context is refused.
+	contextNamed bool
 }
+
+const (
+	reviewBaseUsage  = "ref the change is measured against (default: the remote's default branch)"
+	reviewHeadUsage  = "ref the change ends at (default: the working tree, uncommitted changes included)"
+	reviewPanelUsage = "run this panel instead of the one the rules choose"
+	reviewJSONUsage  = "emit the decision as JSON"
+	reviewPRUsage    = "explain the review this open pull request would get"
+)
+
+func reviewContextUsage() string { return "what the review runs against: " + contextNames() }
 
 // changeFlags registers the flags that name a change and the context it is
 // reviewed in, so every subcommand takes the same words for the same things.
 func changeFlags(cmd *cobra.Command, target *reviewTarget) {
-	cmd.Flags().StringVar(&target.base, "base", "",
-		"ref the change is measured against (default: the remote's default branch)")
-	cmd.Flags().StringVar(&target.head, "head", "",
-		"ref the change ends at (default: the working tree, uncommitted changes included)")
-	cmd.Flags().StringVar(&target.context, "context", string(review.ContextWorktree),
-		"what the review runs against: "+contextNames())
+	cmd.Flags().StringVar(&target.base, "base", "", reviewBaseUsage)
+	cmd.Flags().StringVar(&target.head, "head", "", reviewHeadUsage)
+	cmd.Flags().StringVar(&target.context, "context", string(review.ContextWorktree), reviewContextUsage())
 }
 
 // targetFlags registers the change flags and the panel override, for the
@@ -90,8 +127,59 @@ func changeFlags(cmd *cobra.Command, target *reviewTarget) {
 // no override.
 func targetFlags(cmd *cobra.Command, target *reviewTarget) {
 	changeFlags(cmd, target)
-	cmd.Flags().StringVar(&target.panel, "panel", "",
-		"run this panel instead of the one the rules choose")
+	cmd.Flags().StringVar(&target.panel, "panel", "", reviewPanelUsage)
+}
+
+// targetSpecFlags are the spec handles of the flags changeFlags and
+// targetFlags register. panel and pr are nil on a command that takes neither.
+type targetSpecFlags struct {
+	base, head, context, panel *spec.FlagOf[string]
+	pr                         *spec.FlagOf[int]
+}
+
+// newChangeSpecFlags returns the handles of the flags that name a change and
+// the context it is reviewed in.
+func newChangeSpecFlags() targetSpecFlags {
+	return targetSpecFlags{
+		base:    spec.StringFlag("base", reviewBaseUsage),
+		head:    spec.StringFlag("head", reviewHeadUsage),
+		context: spec.StringFlag("context", reviewContextUsage(), spec.Default(string(review.ContextWorktree))),
+	}
+}
+
+// newTargetSpecFlags returns the handles of the change flags and the panel
+// override, plus --pr with the usage of the command that takes it.
+func newTargetSpecFlags(prUsage string) targetSpecFlags {
+	f := newChangeSpecFlags()
+	f.panel = spec.StringFlag("panel", reviewPanelUsage)
+	f.pr = spec.IntFlag("pr", prUsage)
+	return f
+}
+
+func (f targetSpecFlags) all() []spec.Flag {
+	flags := []spec.Flag{f.base, f.head, f.context}
+	if f.panel != nil {
+		flags = append(flags, f.panel)
+	}
+	if f.pr != nil {
+		flags = append(flags, f.pr)
+	}
+	return flags
+}
+
+// target reads what the command line pointed the command at.
+func (f targetSpecFlags) target(inv *spec.Invocation) reviewTarget {
+	t := reviewTarget{
+		base: f.base.Get(inv), head: f.head.Get(inv),
+		context: f.context.Get(inv), contextNamed: f.context.IsSet(inv),
+	}
+	if f.panel != nil {
+		t.panel = f.panel.Get(inv)
+	}
+	if f.pr != nil {
+		t.pr, t.prNamed = f.pr.Get(inv), f.pr.IsSet(inv)
+	}
+	return t
 }
 
 // resolveTarget turns a target into the repository root and the merge base the
@@ -157,6 +245,37 @@ func governingManifest(root, mergeBase string, ctx review.Context) (*review.Mani
 	return m, label, nil
 }
 
+const (
+	codeReviewExplainSummary = "Report which panel a review would run, and why"
+	codeReviewExplainLong    = "Prints the change's profile, the panel the context defaults to, every\n" +
+		"escalation rule that fired, and the panel that resulted.\n" +
+		"\n" +
+		"Nothing is spent: no model runs and nothing is posted. It is the answer to\n" +
+		"\"why is this review deeper than I expected\", available before paying for\n" +
+		"the review that would tell you.\n" +
+		"\n" +
+		"--pr answers it for an open pull request, under the rules its base ref\n" +
+		"declares. That reads the pull request and fetches its head, so it needs the\n" +
+		"App registration `code-review register` writes or, on a machine holding\n" +
+		"none, a token that can read the repository, from GH_TOKEN, then\n" +
+		"GITHUB_TOKEN, then gh's login for github.com (`gh auth token`);\n" +
+		"without --pr nothing is read but this repository."
+)
+
+func newCodeReviewExplainSpec(seam clientSeam) *spec.Command {
+	flags := newTargetSpecFlags(reviewPRUsage)
+	asJSON := spec.BoolFlag("json", reviewJSONUsage)
+	return &spec.Command{
+		Name:        "explain",
+		Summary:     codeReviewExplainSummary,
+		Description: codeReviewExplainLong,
+		Flags:       append(flags.all(), asJSON),
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codeReviewExplain(ctx, invocationEnv(inv), flags.target(inv), asJSON.Get(inv), seam)
+		},
+	}
+}
+
 func newCodeReviewExplainCmd(env *Env) *cobra.Command {
 	var (
 		target reviewTarget
@@ -166,47 +285,42 @@ func newCodeReviewExplainCmd(env *Env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "explain",
-		Short: "Report which panel a review would run, and why",
-		Long: "Prints the change's profile, the panel the context defaults to, every\n" +
-			"escalation rule that fired, and the panel that resulted.\n" +
-			"\n" +
-			"Nothing is spent: no model runs and nothing is posted. It is the answer to\n" +
-			"\"why is this review deeper than I expected\", available before paying for\n" +
-			"the review that would tell you.\n" +
-			"\n" +
-			"--pr answers it for an open pull request, under the rules its base ref\n" +
-			"declares. That reads the pull request and fetches its head, so it needs the\n" +
-			"App registration `code-review register` writes or, on a machine holding\n" +
-			"none, a token that can read the repository, from GH_TOKEN, then\n" +
-			"GITHUB_TOKEN, then gh's login for github.com (`gh auth token`);\n" +
-			"without --pr nothing is read but this repository.",
-		Args: cobra.NoArgs,
+		Short: codeReviewExplainSummary,
+		Long:  codeReviewExplainLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCodeReviewExplain(cmd, env, target, asJSON, seam)
 		},
 	}
 	targetFlags(cmd, &target)
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the decision as JSON")
-	cmd.Flags().IntVar(&target.pr, "pr", 0,
-		"explain the review this open pull request would get")
+	cmd.Flags().BoolVar(&asJSON, "json", false, reviewJSONUsage)
+	cmd.Flags().IntVar(&target.pr, "pr", 0, reviewPRUsage)
 	return cmd
 }
 
+// runCodeReviewExplain runs codeReviewExplain under a cobra command, which
+// knows which flags the command line named.
 func runCodeReviewExplain(cmd *cobra.Command, env *Env, target reviewTarget, asJSON bool, seam clientSeam) error {
+	target.prNamed = cmd.Flags().Changed("pr")
+	target.contextNamed = cmd.Flags().Changed("context")
+	return codeReviewExplain(cmd.Context(), env, target, asJSON, seam)
+}
+
+func codeReviewExplain(ctx context.Context, env *Env, target reviewTarget, asJSON bool, seam clientSeam) error {
 	// Named rather than non-zero: `--pr 0` is a pull request nobody has, and
 	// routing it here by its value would explain the working tree instead —
 	// silently, and accepting the --base and --head that the pull-request path
 	// refuses.
-	if namedPullRequest(cmd, target) {
-		return explainPullRequest(cmd, env, target, asJSON, seam)
+	if namedPullRequest(target) {
+		return explainPullRequest(ctx, env, target, asJSON, seam)
 	}
-	ctx := review.Context(target.context)
+	reviewCtx := review.Context(target.context)
 	root, base, mergeBase, err := resolveTarget(env, target)
 	if err != nil {
 		return err
 	}
 
-	m, label, err := governingManifest(root, mergeBase, ctx)
+	m, label, err := governingManifest(root, mergeBase, reviewCtx)
 	if err != nil {
 		return err
 	}
@@ -221,7 +335,7 @@ func runCodeReviewExplain(cmd *cobra.Command, env *Env, target reviewTarget, asJ
 		return err
 	}
 
-	sel, err := review.Select(m, ctx, profile, target.panel)
+	sel, err := review.Select(m, reviewCtx, profile, target.panel)
 	if err != nil {
 		return err
 	}
@@ -235,15 +349,15 @@ func runCodeReviewExplain(cmd *cobra.Command, env *Env, target reviewTarget, asJ
 // the range from flags, because the point of the subcommand is to answer for
 // the review that would actually happen. A base and head worked out any other
 // way would explain a different change, and would do it convincingly.
-func explainPullRequest(cmd *cobra.Command, env *Env, target reviewTarget, asJSON bool, seam clientSeam) error {
-	if err := checkPullRequestFlags(target, cmd.Flags().Changed("context")); err != nil {
+func explainPullRequest(ctx context.Context, env *Env, target reviewTarget, asJSON bool, seam clientSeam) error {
+	if err := checkPullRequestFlags(target, target.contextNamed); err != nil {
 		return err
 	}
 	root, err := review.RepoRoot(env.WorkDir)
 	if err != nil {
 		return fmt.Errorf("locate the repository: %w", err)
 	}
-	t, err := readPullRequest(cmd.Context(), root, target.pr, seam)
+	t, err := readPullRequest(ctx, root, target.pr, seam)
 	if err != nil {
 		return err
 	}
@@ -255,7 +369,7 @@ func explainPullRequest(cmd *cobra.Command, env *Env, target reviewTarget, asJSO
 
 	// The scope a plain run would choose, so the panel explained is the one
 	// that run would get: a re-review is sized from the narrower diff.
-	reviews, reviewsErr := t.reader.ReadSubmittedReviews(cmd.Context(), t.pr.Number)
+	reviews, reviewsErr := t.reader.ReadSubmittedReviews(ctx, t.pr.Number)
 	t.scope = chooseScope(root, t, reviews, reviewsErr, false)
 
 	profile, err := review.BuildProfile(review.ProfileOptions{
@@ -298,6 +412,35 @@ func writeExplain(env *Env, asJSON bool, label, rng string, m *review.Manifest, 
 	return nil
 }
 
+const (
+	codeReviewPanelsSummary = "List the panels the governing manifest declares"
+	codeReviewPanelsLong    = "Prints every panel the manifest declares, with what each is for and what it\n" +
+		"costs. The names are the ones --panel accepts.\n" +
+		"\n" +
+		"Panel names belong to the manifest: the built-in default declares quick,\n" +
+		"standard and deep, and a repo that wrote its own may call them anything. A\n" +
+		"caller offering a choice of depth reads the names here rather than knowing\n" +
+		"them.\n" +
+		"\n" +
+		"The manifest listed is the one a review in --context would be judged by, so\n" +
+		"a PR context lists the panels declared at the base ref."
+	codeReviewPanelsJSONUsage = "emit the list as JSON"
+)
+
+func newCodeReviewPanelsSpec() *spec.Command {
+	flags := newChangeSpecFlags()
+	asJSON := spec.BoolFlag("json", codeReviewPanelsJSONUsage)
+	return &spec.Command{
+		Name:        "panels",
+		Summary:     codeReviewPanelsSummary,
+		Description: codeReviewPanelsLong,
+		Flags:       append(flags.all(), asJSON),
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runCodeReviewPanels(invocationEnv(inv), flags.target(inv), asJSON.Get(inv))
+		},
+	}
+}
+
 func newCodeReviewPanelsCmd(env *Env) *cobra.Command {
 	var (
 		target reviewTarget
@@ -306,24 +449,15 @@ func newCodeReviewPanelsCmd(env *Env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "panels",
-		Short: "List the panels the governing manifest declares",
-		Long: "Prints every panel the manifest declares, with what each is for and what it\n" +
-			"costs. The names are the ones --panel accepts.\n" +
-			"\n" +
-			"Panel names belong to the manifest: the built-in default declares quick,\n" +
-			"standard and deep, and a repo that wrote its own may call them anything. A\n" +
-			"caller offering a choice of depth reads the names here rather than knowing\n" +
-			"them.\n" +
-			"\n" +
-			"The manifest listed is the one a review in --context would be judged by, so\n" +
-			"a PR context lists the panels declared at the base ref.",
-		Args: cobra.NoArgs,
+		Short: codeReviewPanelsSummary,
+		Long:  codeReviewPanelsLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCodeReviewPanels(env, target, asJSON)
 		},
 	}
 	changeFlags(cmd, &target)
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the list as JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, codeReviewPanelsJSONUsage)
 	return cmd
 }
 
@@ -387,24 +521,44 @@ func defaultFor(m *review.Manifest, name string) []string {
 	return out
 }
 
+const (
+	codeReviewSignalsSummary = "List the signals a change can carry"
+	codeReviewSignalsLong    = "The vocabulary is closed and ships with the binary. Detecting a signal is\n" +
+		"language knowledge, and language knowledge has to be tested somewhere other\n" +
+		"than a consumer's YAML — a repo that wrote its own patterns gets nothing the\n" +
+		"day it adds a second language. A repo's own escape hatch is `touches`, which\n" +
+		"is honest about being path-only."
+)
+
+func newCodeReviewSignalsSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "signals",
+		Summary:     codeReviewSignalsSummary,
+		Description: codeReviewSignalsLong,
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runCodeReviewSignals(invocationEnv(inv))
+		},
+	}
+}
+
 func newCodeReviewSignalsCmd(env *Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "signals",
-		Short: "List the signals a change can carry",
-		Long: "The vocabulary is closed and ships with the binary. Detecting a signal is\n" +
-			"language knowledge, and language knowledge has to be tested somewhere other\n" +
-			"than a consumer's YAML — a repo that wrote its own patterns gets nothing the\n" +
-			"day it adds a second language. A repo's own escape hatch is `touches`, which\n" +
-			"is honest about being path-only.",
-		Args: cobra.NoArgs,
+		Short: codeReviewSignalsSummary,
+		Long:  codeReviewSignalsLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			w := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
-			for _, sig := range review.Signals {
-				fmt.Fprintf(w, "%s\t%s\n", sig, sig.Description())
-			}
-			return w.Flush()
+			return runCodeReviewSignals(env)
 		},
 	}
+}
+
+func runCodeReviewSignals(env *Env) error {
+	w := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
+	for _, sig := range review.Signals {
+		fmt.Fprintf(w, "%s\t%s\n", sig, sig.Description())
+	}
+	return w.Flush()
 }
 
 // manifestLabel names which manifest was read.
@@ -442,6 +596,6 @@ func knownContext(c review.Context) bool {
 
 // namedPullRequest reports whether the caller pointed this command at a pull
 // request, by flag or by a target built in code.
-func namedPullRequest(cmd *cobra.Command, target reviewTarget) bool {
-	return target.pr != 0 || cmd.Flags().Changed("pr")
+func namedPullRequest(target reviewTarget) bool {
+	return target.pr != 0 || target.prNamed
 }
