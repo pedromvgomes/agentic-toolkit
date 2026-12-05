@@ -192,11 +192,27 @@ func checkoutFetchHead(dir string) (string, error) {
 // GitTimeoutEnv overrides the per-call deadline of every probe git invocation
 // (ls-remote, ref resolution, tag and branch dating), as a Go duration
 // ("30s"). An unset, malformed or non-positive value leaves the default.
-// Content fetches (the pinned fetch behind render, lock and sync) carry no
-// deadline: a large repository legitimately takes longer than a probe.
+// Content fetches (the pinned fetch behind render, lock, sync and bump) run
+// under the longer GitFetchTimeoutEnv deadline: a large repository
+// legitimately takes longer than a probe.
 const GitTimeoutEnv = "AGTK_GIT_TIMEOUT"
 
-const defaultGitTimeout = 5 * time.Minute
+// GitFetchTimeoutEnv overrides the per-call deadline of every content-fetch
+// git invocation, as a Go duration ("45m"). An unset, malformed or
+// non-positive value leaves the default.
+const GitFetchTimeoutEnv = "AGTK_GIT_FETCH_TIMEOUT"
+
+const (
+	defaultGitTimeout      = 5 * time.Minute
+	defaultGitFetchTimeout = 30 * time.Minute
+)
+
+func gitFetchTimeout() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(GitFetchTimeoutEnv)); err == nil && d > 0 {
+		return d
+	}
+	return defaultGitFetchTimeout
+}
 
 func gitTimeout() time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(GitTimeoutEnv)); err == nil && d > 0 {
@@ -205,10 +221,14 @@ func gitTimeout() time.Duration {
 	return defaultGitTimeout
 }
 
-// runGit invokes `git <args...>`, optionally inside dir, with no deadline.
-// It is for content fetches, which move as much data as the repository holds.
+// runGit invokes `git <args...>`, optionally inside dir, under the content-fetch
+// deadline (gitFetchTimeout). It is for content fetches, which move as much
+// data as the repository holds; a remote that stops answering still fails the
+// call that contacted it instead of hanging the run.
 func runGit(dir string, args ...string) (string, error) {
-	return runGitContext(context.Background(), dir, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), gitFetchTimeout())
+	defer cancel()
+	return runGitContext(ctx, dir, args...)
 }
 
 // runProbeGit is runGit under the probe deadline (gitTimeout), so a remote

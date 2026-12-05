@@ -489,6 +489,28 @@ func TestAContentFetchIsNotBoundByTheProbeDeadline(t *testing.T) {
 	}
 }
 
+func TestAStalledContentFetchFailsAtTheFetchDeadlineInsteadOfHanging(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in git is a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nexec sleep 60\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(sourcestore.GitFetchTimeoutEnv, "300ms")
+
+	start := time.Now()
+	_, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).Fetch("github.com/o/r.git", "v1", strings.Repeat("a", 40))
+	if err == nil {
+		t.Fatal("a stalled remote produced no error")
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("the stalled fetch outlived its deadline: %v", elapsed)
+	}
+}
+
 func TestASourceURLThatLooksLikeAnOptionIsRefusedBeforeGitSeesIt(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	url := "--upload-pack=touch " + marker + " #://x.git"
