@@ -1,0 +1,608 @@
+package bump
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/execcontent"
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
+)
+
+// Root is what a comparison resolves: an entry manifest, or a stack file on
+// its own. Exactly one of Entry and Stack is set. FS holds the file at Path.
+type Root struct {
+	Entry *stack.EntryManifest
+	Stack *stack.Stack
+	FS    fs.FS
+	Path  string
+}
+
+func (r Root) resolve(p resolver.SourceProvider) (*resolver.Plan, error) {
+	switch {
+	case r.Entry != nil && r.Stack != nil:
+		return nil, errors.New("bump: root sets both an entry manifest and a stack")
+	case r.Entry != nil:
+		return resolver.Resolve(r.Entry, r.FS, r.Path, p)
+	case r.Stack != nil:
+		return resolver.ResolveStack(r.Stack, r.FS, r.Path, p)
+	}
+	return nil, errors.New("bump: root sets neither an entry manifest nor a stack")
+}
+
+// Request is one comparison: the root resolved with every lock row frozen,
+// against the same root with Move's row at its candidate commit.
+type Request struct {
+	Root Root
+	Lock *lockfile.Lockfile
+	// Frozen provides every locked source as the lockfile pins it.
+	Frozen resolver.SourceProvider
+	// Live resolves the sources no lock row covers, and fetches the
+	// candidate commit.
+	Live *Live
+	Move Move
+}
+
+// ChangeKind is what part of a Pin's content a Change is in.
+type ChangeKind string
+
+const (
+	// ChangeDefinition is a Definition's own source files: the file, or the
+	// whole bundle directory of a skill or agent.
+	ChangeDefinition ChangeKind = "definition"
+	// ChangeCopy is a file or tree a Definition's `copy` action reads from
+	// its repository.
+	ChangeCopy ChangeKind = "copy"
+	// ChangeStackFile is a stack file read from the Pin's source or from a
+	// source the candidate newly reaches.
+	ChangeStackFile ChangeKind = "stack-file"
+)
+
+// ChangeOp is how a piece of content differs between the two sides.
+type ChangeOp string
+
+const (
+	ChangeAdded    ChangeOp = "added"
+	ChangeRemoved  ChangeOp = "removed"
+	ChangeModified ChangeOp = "modified"
+)
+
+// Change is one piece of content that differs between the locked commit and
+// the candidate.
+type Change struct {
+	Kind ChangeKind
+	Op   ChangeOp
+	// Category and Name identify the Definition, for definition and copy
+	// changes.
+	Category definitions.Category
+	Name     string
+	// Path is the `copy` action's source path, or the stack file's path
+	// in its repository.
+	Path string
+	// SourceURL is the repository a stack file was read from.
+	SourceURL string
+}
+
+// DefinitionRef names a Definition.
+type DefinitionRef struct {
+	Category definitions.Category
+	Name     string
+}
+
+// Executable is a Definition on the candidate side that a platform executes
+// on its own.
+type Executable struct {
+	Category  definitions.Category
+	Name      string
+	Reason    execcontent.Reason
+	SourceURL string
+	SourceRef string
+}
+
+// Child is a source the candidate side reaches and the locked side does
+// not. Its status is its own: a waiting child is reported waiting under its
+// parent and never changes what the parent's policy decided.
+type Child struct {
+	Reached
+	// Locked reports a source a lock row already pins; it is resolved
+	// frozen and has no status of its own to judge.
+	Locked bool
+	// Executable lists the child's Definitions that are executable.
+	Executable []Executable
+}
+
+// Comparison is what moving one lock row changes in the content a root
+// resolves to.
+type Comparison struct {
+	Move Move
+	// Reached reports that the locked side's resolution touches the Pin at
+	// all. A lock row nothing reaches compares unchanged.
+	Reached bool
+	// Changed reports that some referenced content differs. Rendered output
+	// is never compared, only what it is rendered from.
+	Changed bool
+	Changes []Change
+	// Children are the sources the candidate newly reaches.
+	Children []Child
+	// Shadowed lists Definitions the Pin's source provides that another
+	// entry overrides (resolver.DiagOverride). They contribute no change,
+	// whatever their content does.
+	Shadowed []DefinitionRef
+	// Executable lists the executable Definitions among those that changed
+	// or are newly reached on the candidate side.
+	Executable []Executable
+	// Origins are the identifiers of the stacks that reference the Pin, as
+	// resolver.PlannedDefinition.StackName spells them: "" is the root
+	// itself and a "local:" prefix is a stack in the consumer's own tree.
+	Origins []string
+	// UpstreamOnly reports a Pin referenced only from stacks outside the
+	// consumer's tree, which the consumer cannot rewrite.
+	UpstreamOnly bool
+}
+
+// Compare resolves req.Root twice, frozen and with req.Move applied, and
+// reports what differs in the content resting on the moved Pin.
+//
+// The content compared is, per Definition the Pin's source provides, its
+// source files or bundle and the files its `copy` actions read from the
+// repository, plus every stack file read from the Pin's source; on the
+// candidate side the same is added for every source it newly reaches. Every
+// lock row other than the moved one stays at its locked commit on both sides.
+func Compare(req Request) (*Comparison, error) {
+	if req.Live == nil {
+		return nil, errors.New("bump: nil Live")
+	}
+	if req.Frozen == nil {
+		return nil, errors.New("bump: nil frozen provider")
+	}
+	baseProv := NewProvider(req.Frozen, req.Lock, req.Live, nil)
+	base, err := req.Root.resolve(baseProv)
+	if err != nil {
+		return nil, fmt.Errorf("resolve at the locked commit: %w", err)
+	}
+	move := req.Move
+	candProv := NewProvider(req.Frozen, req.Lock, req.Live, &move)
+	cand, err := req.Root.resolve(candProv)
+	if err != nil {
+		return nil, fmt.Errorf("resolve at candidate %s (%s): %w", move.CandidateRef, move.CandidateSHA, err)
+	}
+
+	baseKey := srcKey{URL: move.URL, Ref: move.Ref}
+	candKey := srcKey{URL: move.URL, Ref: move.CandidateRef}
+	out := &Comparison{Move: move, Reached: hasSource(base, baseKey)}
+
+	children := newSources(base, cand, candKey)
+	candSet := map[srcKey]bool{candKey: true}
+	for _, k := range children {
+		candSet[k] = true
+	}
+
+	before, err := contentOf(base, baseProv, map[srcKey]bool{baseKey: true})
+	if err != nil {
+		return nil, fmt.Errorf("hash the locked commit: %w", err)
+	}
+	after, err := contentOf(cand, candProv, candSet)
+	if err != nil {
+		return nil, fmt.Errorf("hash the candidate: %w", err)
+	}
+	out.Changes = diff(before, after)
+	out.Changed = len(out.Changes) > 0
+
+	out.Executable = executableChanged(cand, out.Changes)
+	for _, k := range children {
+		out.Children = append(out.Children, childOf(cand, candProv, k))
+	}
+	out.Shadowed = shadowed(move.URL, map[*resolver.Plan]string{base: move.Ref, cand: move.CandidateRef})
+	out.Origins = origins(req, base, baseProv)
+	if out.Reached && len(out.Origins) > 0 {
+		out.UpstreamOnly = true
+		for _, o := range out.Origins {
+			if isOwnStack(o) {
+				out.UpstreamOnly = false
+			}
+		}
+	}
+	return out, nil
+}
+
+func hasSource(p *resolver.Plan, k srcKey) bool {
+	for _, s := range p.Sources {
+		if s.URL == k.URL && s.Ref == k.Ref {
+			return true
+		}
+	}
+	return false
+}
+
+// newSources lists, sorted, the sources cand reaches that base does not,
+// leaving out the moved Pin's own candidate key.
+func newSources(base, cand *resolver.Plan, moved srcKey) []srcKey {
+	var out []srcKey
+	for _, s := range cand.Sources {
+		k := srcKey{URL: s.URL, Ref: s.Ref}
+		if k == moved || hasSource(base, k) {
+			continue
+		}
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].URL != out[j].URL {
+			return out[i].URL < out[j].URL
+		}
+		return out[i].Ref < out[j].Ref
+	})
+	return out
+}
+
+func childOf(cand *resolver.Plan, prov *Provider, k srcKey) Child {
+	c := Child{}
+	if r, ok := prov.reachedLive(k); ok {
+		c.Reached = r
+	} else {
+		c.Reached = Reached{URL: k.URL, Ref: k.Ref, Status: ReachEligible}
+		c.Locked = true
+		for _, s := range cand.Sources {
+			if s.URL == k.URL && s.Ref == k.Ref {
+				c.SHA = s.SHA
+			}
+		}
+	}
+	for _, d := range cand.Definitions {
+		if d.SourceURL != k.URL || d.SourceRef != k.Ref {
+			continue
+		}
+		if reason, ok := execcontent.Detect(d.Definition); ok {
+			c.Executable = append(c.Executable, executableOf(d, reason))
+		}
+	}
+	return c
+}
+
+func executableOf(d resolver.PlannedDefinition, reason execcontent.Reason) Executable {
+	return Executable{Category: d.Category, Name: d.Name, Reason: reason, SourceURL: d.SourceURL, SourceRef: d.SourceRef}
+}
+
+// item is one hashed piece of content, with the Change it becomes when the
+// two sides disagree about it.
+type item struct {
+	hash   string
+	change Change
+}
+
+// contentOf hashes what plan resolves from the sources in set: each
+// Definition from them, the files its `copy` actions read, and each stack
+// file read from them. Keys are side-independent, so the same piece of
+// content has the same key at the locked commit and at the candidate.
+func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[string]item, error) {
+	out := map[string]item{}
+	for _, d := range plan.Definitions {
+		if !set[srcKey{URL: d.SourceURL, Ref: d.SourceRef}] {
+			continue
+		}
+		h, err := hashDefinition(d)
+		if err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", d.Category.CategoryDir(), d.Name, err)
+		}
+		out["definition\x00"+string(d.Category)+"\x00"+d.Name] = item{
+			hash:   h,
+			change: Change{Kind: ChangeDefinition, Category: d.Category, Name: d.Name},
+		}
+		for _, a := range d.Actions {
+			if a.Copy == nil {
+				continue
+			}
+			h, err := hashPath(d.RepoFS, a.Copy.From)
+			if err != nil {
+				return nil, fmt.Errorf("%s/%s copy from %q: %w", d.Category.CategoryDir(), d.Name, a.Copy.From, err)
+			}
+			out["copy\x00"+string(d.Category)+"\x00"+d.Name+"\x00"+a.Copy.From] = item{
+				hash:   h,
+				change: Change{Kind: ChangeCopy, Category: d.Category, Name: d.Name, Path: a.Copy.From},
+			}
+		}
+	}
+	for _, id := range plan.StackOrder {
+		k, p, ok := stackFile(id, prov.requested)
+		if !ok || !set[k] {
+			continue
+		}
+		fsys := prov.resolved[k]
+		if fsys == nil {
+			continue
+		}
+		h, err := hashPath(fsys, p)
+		if err != nil {
+			return nil, fmt.Errorf("stack %s: %w", id, err)
+		}
+		out["stack\x00"+k.URL+"\x00"+p] = item{
+			hash:   h,
+			change: Change{Kind: ChangeStackFile, Path: p, SourceURL: k.URL},
+		}
+	}
+	return out, nil
+}
+
+// stackFile reads the source key and in-repository path of a stack out of
+// its resolver identifier. A stack reached by URL is `<repo>.git/<path>@<ref>`
+// with the ref as written, which requested maps to the key it resolved to; a
+// stack reached by a path from a fetched stack is `<repo>@<resolved ref>:<path>`.
+// The root ("") and stacks in the consumer's tree ("local:…") come from no
+// source.
+func stackFile(id string, requested map[srcKey]srcKey) (srcKey, string, bool) {
+	if id == "" || strings.HasPrefix(id, "local:") {
+		return srcKey{}, "", false
+	}
+	if i := strings.Index(id, ".git/"); i >= 0 {
+		at := strings.LastIndex(id, "@")
+		if at < i {
+			return srcKey{}, "", false
+		}
+		k, ok := requested[srcKey{URL: id[:i+len(".git")], Ref: id[at+1:]}]
+		return k, strings.TrimRight(id[i+len(".git/"):at], "/"), ok
+	}
+	if i := strings.Index(id, ".git@"); i >= 0 {
+		ref, p, ok := strings.Cut(id[i+len(".git@"):], ":")
+		return srcKey{URL: id[:i+len(".git")], Ref: ref}, p, ok
+	}
+	return srcKey{}, "", false
+}
+
+// hashDefinition hashes a skill's or agent's whole bundle directory, or the
+// single file any other Definition is.
+func hashDefinition(d resolver.PlannedDefinition) (string, error) {
+	if d.SourceFS == nil {
+		return "", errors.New("no source filesystem")
+	}
+	if d.Category == definitions.CategorySkill || d.Category == definitions.CategoryAgent {
+		return hashPath(d.SourceFS, ".")
+	}
+	return hashPath(d.SourceFS, d.EntryPath)
+}
+
+// missing is the hash of a path that does not exist, so content appearing or
+// disappearing compares as a change rather than failing.
+const missing = "missing"
+
+// hashPath hashes the file at name, or every file under it, in lexical
+// order, each with its path relative to name.
+func hashPath(fsys fs.FS, name string) (string, error) {
+	if fsys == nil {
+		return missing, nil
+	}
+	name = path.Clean(name)
+	info, err := fs.Stat(fsys, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return missing, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if !info.IsDir() {
+		if err := hashFile(h, fsys, name, "."); err != nil {
+			return "", err
+		}
+		return hex.EncodeToString(h.Sum(nil)), nil
+	}
+	err = fs.WalkDir(fsys, name, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			return nil
+		}
+		rel := strings.TrimPrefix(p, name+"/")
+		if name == "." {
+			rel = p
+		}
+		return hashFile(h, fsys, p, rel)
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
+	raw, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "%s\x00%d\x00", rel, len(raw))
+	if err == nil {
+		_, err = w.Write(raw)
+	}
+	return err
+}
+
+// diff lists, in key order, the content the two sides disagree about.
+func diff(before, after map[string]item) []Change {
+	keys := make([]string, 0, len(before)+len(after))
+	for k := range before {
+		keys = append(keys, k)
+	}
+	for k := range after {
+		if _, ok := before[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var out []Change
+	for _, k := range keys {
+		b, inBefore := before[k]
+		a, inAfter := after[k]
+		switch {
+		case !inAfter:
+			c := b.change
+			c.Op = ChangeRemoved
+			out = append(out, c)
+		case !inBefore:
+			c := a.change
+			c.Op = ChangeAdded
+			out = append(out, c)
+		case a.hash != b.hash:
+			c := a.change
+			c.Op = ChangeModified
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// executableChanged lists the executable Definitions on the candidate side
+// whose own files or copied files changed or are new.
+func executableChanged(cand *resolver.Plan, changes []Change) []Executable {
+	touched := map[DefinitionRef]bool{}
+	for _, c := range changes {
+		if c.Op != ChangeRemoved && (c.Kind == ChangeDefinition || c.Kind == ChangeCopy) {
+			touched[DefinitionRef{Category: c.Category, Name: c.Name}] = true
+		}
+	}
+	var out []Executable
+	for _, d := range cand.Definitions {
+		if !touched[DefinitionRef{Category: d.Category, Name: d.Name}] {
+			continue
+		}
+		if reason, ok := execcontent.Detect(d.Definition); ok {
+			out = append(out, executableOf(d, reason))
+		}
+	}
+	return out
+}
+
+// shadowed lists the Definitions the Pin's source loses an override with on
+// either side, keyed per plan by the ref the Pin resolves to there. A loss to
+// another entry of the Pin's own source at that ref is not shadowing: the
+// Pin still provides the winner.
+func shadowed(url string, plans map[*resolver.Plan]string) []DefinitionRef {
+	seen := map[DefinitionRef]bool{}
+	for plan, ref := range plans {
+		for _, d := range plan.Diagnostics {
+			if d.Kind != resolver.DiagOverride || d.SourceURL != url {
+				continue
+			}
+			r := DefinitionRef{Category: d.Category, Name: d.Name}
+			if winnerFrom(plan, r, url, ref) {
+				continue
+			}
+			seen[r] = true
+		}
+	}
+	out := make([]DefinitionRef, 0, len(seen))
+	for r := range seen {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Category != out[j].Category {
+			return out[i].Category < out[j].Category
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func winnerFrom(plan *resolver.Plan, r DefinitionRef, url, ref string) bool {
+	for _, d := range plan.Definitions {
+		if d.Category == r.Category && d.Name == r.Name {
+			return d.SourceURL == url && d.SourceRef == ref
+		}
+	}
+	return false
+}
+
+// origins lists, sorted, the stacks that reference the Pin at its locked
+// ref: the stack whose `extends:` or entry first pulled the source in
+// (resolver.DiagImplicitSource), the stack listing each Definition loaded
+// from it by URL, and the root when the root file names it directly.
+//
+// DiagImplicitSource names a url without a ref, so it is used only when the
+// url has a single lock row; it is emitted only for the first reference,
+// which is why the root's own references are read from the root as well.
+func origins(req Request, base *resolver.Plan, prov *Provider) []string {
+	move := req.Move
+	pinKey := srcKey{URL: move.URL, Ref: move.Ref}
+	set := map[string]bool{}
+	rows := 0
+	if req.Lock != nil {
+		for _, s := range req.Lock.Sources {
+			if s.URL == move.URL {
+				rows++
+			}
+		}
+	}
+	for _, d := range base.Diagnostics {
+		if d.Kind == resolver.DiagImplicitSource && d.SourceURL == move.URL && rows == 1 {
+			set[d.StackName] = true
+		}
+	}
+	for _, d := range base.Definitions {
+		if d.SourceURL != move.URL || d.SourceRef != move.Ref {
+			continue
+		}
+		if k, _, ok := stackFile(d.StackName, prov.requested); ok && k == pinKey {
+			continue
+		}
+		set[d.StackName] = true
+	}
+	for _, r := range rootRefs(req.Root) {
+		if r.URL == move.URL && (r.Ref == move.Ref || (r.Ref == "" && rows == 1)) {
+			set[""] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for o := range set {
+		out = append(out, o)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// rootRefs lists the repository url and written ref of every URL reference
+// the root file itself makes.
+func rootRefs(r Root) []srcKey {
+	var out []srcKey
+	add := func(url, ref string) {
+		repo := url
+		if i := strings.Index(url, ".git/"); i >= 0 {
+			repo = url[:i+len(".git")]
+		}
+		out = append(out, srcKey{URL: repo, Ref: ref})
+	}
+	switch {
+	case r.Entry != nil:
+		for _, e := range r.Entry.Stacks {
+			if e.Kind == stack.RefURL {
+				add(e.URL, e.Ref)
+			}
+		}
+	case r.Stack != nil:
+		for _, e := range r.Stack.Extends {
+			if e.Kind == stack.RefURL {
+				add(e.URL, e.Ref)
+			}
+		}
+		for _, cat := range definitions.AllCategories {
+			for _, e := range r.Stack.EntriesFor(cat) {
+				if e.Kind == stack.RefURL {
+					add(e.URL, e.Ref)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// isOwnStack reports whether a stack identifier names the root or a stack
+// in the consumer's own tree.
+func isOwnStack(id string) bool {
+	return id == "" || strings.HasPrefix(id, "local:")
+}

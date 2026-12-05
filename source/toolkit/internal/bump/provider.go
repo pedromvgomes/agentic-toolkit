@@ -1,0 +1,262 @@
+package bump
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
+)
+
+// Prober is what a comparison reads from a remote beyond the lockfile. A
+// *sourcestore.Prober satisfies it.
+type Prober interface {
+	ListRefs(url string) (sourcestore.RemoteRefs, error)
+	DateTag(url, tag string) (sourcestore.TagDate, error)
+	FindBranchCandidate(url, branch string, cutoff time.Time) (sourcestore.BranchCandidate, error)
+	Fetch(url, ref, sha string) (fs.FS, error)
+}
+
+// Move is the one lock row a comparison moves, and where it moves to.
+type Move struct {
+	// URL and Ref are the lock row's.
+	URL string
+	Ref string
+	// CandidateRef and CandidateSHA are what the row would hold after the
+	// move. For a branch CandidateRef equals Ref.
+	CandidateRef string
+	CandidateSHA string
+}
+
+// ReachStatus is a live-resolved source's own standing under the cooldown.
+type ReachStatus string
+
+const (
+	// ReachEligible means the version is at least as old as the cooldown.
+	ReachEligible ReachStatus = "eligible"
+	// ReachWaiting means the version is younger than the cooldown; it
+	// becomes eligible at Reached.EligibleAt.
+	ReachWaiting ReachStatus = "waiting"
+)
+
+// Reached is a source no lock row covers, resolved live the way `agtk lock`
+// would pin it: a tag to the commit it points at, a branch to its head.
+type Reached struct {
+	URL string
+	Ref string
+	SHA string
+	// Branch reports that Ref is a branch rather than a tag.
+	Branch bool
+	// Date is the version's age reference: a tag's (the later of its commit
+	// and annotated-tag dates), or a branch head's committer date.
+	Date       time.Time
+	EligibleAt time.Time
+	Status     ReachStatus
+}
+
+// Live resolves the sources no lock row covers. One Live is shared by both
+// sides of a comparison, so a row-less source resolves to the same commit on
+// each and is probed once.
+type Live struct {
+	prober   Prober
+	now      time.Time
+	cooldown time.Duration
+	refs     map[string]sourcestore.RemoteRefs
+	reached  map[srcKey]Reached
+}
+
+// NewLive returns a Live that judges what it resolves against now and
+// cooldown.
+func NewLive(prober Prober, now time.Time, cooldown time.Duration) *Live {
+	return &Live{
+		prober:   prober,
+		now:      now,
+		cooldown: cooldown,
+		refs:     map[string]sourcestore.RemoteRefs{},
+		reached:  map[srcKey]Reached{},
+	}
+}
+
+// errNoDefaultBranch is returned for a row-less source written without a
+// ref: the prober lists branches but not which one the remote's HEAD names.
+var errNoDefaultBranch = errors.New("no lock row and no ref: the default branch cannot be resolved by the prober")
+
+func (l *Live) resolve(url, ref string) (Reached, error) {
+	key := srcKey{URL: url, Ref: ref}
+	if r, ok := l.reached[key]; ok {
+		return r, nil
+	}
+	if ref == "" {
+		return Reached{}, fmt.Errorf("%s: %w", url, errNoDefaultBranch)
+	}
+	refs, ok := l.refs[url]
+	if !ok {
+		var err error
+		if refs, err = l.prober.ListRefs(url); err != nil {
+			return Reached{}, err
+		}
+		l.refs[url] = refs
+	}
+	r := Reached{URL: url, Ref: ref}
+	switch {
+	case hasRef(refs.Tags, ref):
+		d, err := l.prober.DateTag(url, ref)
+		if err != nil {
+			return Reached{}, err
+		}
+		r.SHA, r.Date = d.SHA, d.Date()
+	case hasRef(refs.Heads, ref):
+		c, err := l.prober.FindBranchCandidate(url, ref, l.now.Add(-l.cooldown))
+		if err != nil {
+			return Reached{}, err
+		}
+		r.SHA, r.Date, r.Branch = c.Head, c.HeadCommitted, true
+	default:
+		return Reached{}, fmt.Errorf("%s advertises no tag or branch %q", url, ref)
+	}
+	r.EligibleAt = eligibleAt(r.Date, l.cooldown)
+	r.Status = ReachWaiting
+	if eligible(r.Date, l.now, l.cooldown) {
+		r.Status = ReachEligible
+	}
+	l.reached[key] = r
+	return r, nil
+}
+
+func hasRef(refs []sourcestore.RemoteRef, name string) bool {
+	for _, r := range refs {
+		if r.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Provider is the resolver.SourceProvider one side of a comparison resolves
+// through. A source matching the Move's lock row gets the candidate commit,
+// reported under the candidate ref; any other source with a lock row goes to
+// the frozen provider; a source with no lock row is resolved live. With no
+// Move it is the base side: every lock row frozen.
+type Provider struct {
+	frozen resolver.SourceProvider
+	live   *Live
+	move   *Move
+	rows   map[srcKey]lockfile.ResolvedSource
+	byURL  map[string][]lockfile.ResolvedSource
+
+	// requested maps what the resolver asked for to the key it resolved to,
+	// resolved maps that key to its filesystem, and liveKeys lists the keys
+	// that were resolved live.
+	requested map[srcKey]srcKey
+	resolved  map[srcKey]fs.FS
+	liveKeys  map[srcKey]bool
+}
+
+// NewProvider returns the provider for one side of a comparison. move is nil
+// for the base side.
+func NewProvider(frozen resolver.SourceProvider, lock *lockfile.Lockfile, live *Live, move *Move) *Provider {
+	p := &Provider{
+		frozen:    frozen,
+		live:      live,
+		move:      move,
+		rows:      map[srcKey]lockfile.ResolvedSource{},
+		byURL:     map[string][]lockfile.ResolvedSource{},
+		requested: map[srcKey]srcKey{},
+		resolved:  map[srcKey]fs.FS{},
+		liveKeys:  map[srcKey]bool{},
+	}
+	if lock != nil {
+		for _, s := range lock.Sources {
+			p.rows[srcKey{URL: s.URL, Ref: s.Ref}] = s
+			p.byURL[s.URL] = append(p.byURL[s.URL], s)
+		}
+	}
+	return p
+}
+
+// Provide resolves s as described on Provider.
+func (p *Provider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	fsys, rr, isLive, err := p.provide(s)
+	if err != nil {
+		return nil, resolver.ResolvedRef{}, err
+	}
+	key := srcKey{URL: s.URL, Ref: rr.Ref}
+	p.requested[srcKey{URL: s.URL, Ref: s.Ref}] = key
+	p.resolved[key] = fsys
+	if isLive {
+		p.liveKeys[key] = true
+	}
+	return fsys, rr, nil
+}
+
+func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, bool, error) {
+	row, locked := p.lookup(s)
+	if locked && p.move != nil && row.URL == p.move.URL && row.Ref == p.move.Ref {
+		fsys, err := p.live.prober.Fetch(s.URL, p.move.CandidateRef, p.move.CandidateSHA)
+		if err != nil {
+			return nil, resolver.ResolvedRef{}, false, err
+		}
+		return fsys, resolver.ResolvedRef{Ref: p.move.CandidateRef, SHA: p.move.CandidateSHA}, false, nil
+	}
+	if locked {
+		fsys, rr, err := p.frozen.Provide(s)
+		return fsys, rr, false, err
+	}
+	r, err := p.live.resolve(s.URL, s.Ref)
+	if err != nil {
+		return nil, resolver.ResolvedRef{}, false, err
+	}
+	fsys, err := p.live.prober.Fetch(s.URL, r.Ref, r.SHA)
+	if err != nil {
+		return nil, resolver.ResolvedRef{}, false, err
+	}
+	return fsys, resolver.ResolvedRef{Ref: r.Ref, SHA: r.SHA}, true, nil
+}
+
+// lookup finds s's lock row the way the frozen provider does: by exact
+// (url, ref), or, for a source written without a ref, by the url's only row.
+func (p *Provider) lookup(s sourceref.Source) (lockfile.ResolvedSource, bool) {
+	if row, ok := p.rows[srcKey{URL: s.URL, Ref: s.Ref}]; ok {
+		return row, true
+	}
+	if s.Ref == "" && len(p.byURL[s.URL]) == 1 {
+		return p.byURL[s.URL][0], true
+	}
+	return lockfile.ResolvedSource{}, false
+}
+
+// Reached returns the sources this provider resolved live, sorted by url
+// and ref.
+func (p *Provider) Reached() []Reached {
+	out := make([]Reached, 0, len(p.liveKeys))
+	for k := range p.liveKeys {
+		out = append(out, p.live.reached[k])
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].URL != out[j].URL {
+			return out[i].URL < out[j].URL
+		}
+		return out[i].Ref < out[j].Ref
+	})
+	return out
+}
+
+// reachedLive reports the live resolution behind key, if key was resolved
+// live through this provider.
+func (p *Provider) reachedLive(key srcKey) (Reached, bool) {
+	if !p.liveKeys[key] {
+		return Reached{}, false
+	}
+	return p.live.reached[key], true
+}
+
+// srcKey identifies a source by url and ref.
+type srcKey struct {
+	URL string
+	Ref string
+}
