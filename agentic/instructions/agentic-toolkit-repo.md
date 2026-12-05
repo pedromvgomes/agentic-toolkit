@@ -74,7 +74,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   commit, PR and session-link attribution; Claude-only, adoptable on its own), `maintenance.yaml`
   (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
-  `penpot.yaml`, `playwright.yaml`), and `web-development.yaml`, which extends the last two
+  `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already
   settled
 - `docs/FEATURE-FLOW.md` — the feature flow (`/plan-initiative` puts an approved plan on the

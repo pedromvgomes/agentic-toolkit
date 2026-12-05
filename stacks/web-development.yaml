@@ -1,12 +1,19 @@
 description: >-
   Web development stack — the Penpot MCP server, the penpot-ai-kit skills (see
   penpot.yaml for their license and credit), the playwright-cli skill (the developer
-  installs the CLI; see playwright.yaml) and the taste-skill frontend
-  design skill. The taste skill is MIT-licensed third-party code pinned by tag. It
-  declares a Stop hook in its SKILL.md frontmatter (a gate script run under node) that
-  reaches Claude's SKILL.md unchanged and is dropped on Codex, which reports it.
+  installs the CLI; see playwright.yaml), the chrome-devtools MCP server and skill (see
+  chrome-devtools.yaml), and two frontend design skills. hallmark
+  (github.com/Nutlope/hallmark, MIT) builds new pages, components and app screens under
+  a lint floor; the repository publishes no tags, so it follows main and the lockfile
+  pins the commit. impeccable (github.com/pbakaus/impeccable, Apache-2.0) critiques,
+  audits and polishes existing UI, imported from its built plugin/ copy at a tag
+  because skill/ holds only an unbuilt template; its launcher downloads a binary on
+  first run. Both read a repo's design system, and hallmark treats a root design.md as a
+  locked system, so one repo should let only one of them own the design-system file.
 extends:
   - ./penpot.yaml
   - ./playwright.yaml
+  - ./chrome-devtools.yaml
 skills:
-  - github.com/Leonxlnx/taste-skill.git/skills/taste-skill@v2.5.1
+  - github.com/Nutlope/hallmark.git/skills/hallmark@main
+  - github.com/pbakaus/impeccable.git/plugin/skills/impeccable@skill-v4.13.2

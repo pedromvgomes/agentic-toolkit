@@ -1,0 +1,12 @@
+description: >-
+  Chrome DevTools stack — the chrome-devtools MCP server (pinned to the version the
+  skill was written against) and the chrome-devtools skill from
+  github.com/ChromeDevTools/chrome-devtools-mcp (Apache-2.0), pinned by tag. The skill
+  teaches the agent to debug pages, inspect network requests and analyse performance
+  through the server's tools. Extension, memory and network-mock tools need the
+  server started with extra flags; the skill says which and asks the user to change the
+  MCP configuration when they are missing.
+mcp:
+  - chrome-devtools
+skills:
+  - github.com/ChromeDevTools/chrome-devtools-mcp.git/skills/chrome-devtools@chrome-devtools-mcp-v1.15.0

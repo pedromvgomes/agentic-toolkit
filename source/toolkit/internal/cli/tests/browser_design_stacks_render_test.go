@@ -71,26 +71,55 @@ func TestThePenpotStackRendersAnExpandableURL(t *testing.T) {
 	}
 }
 
-func TestTheWebDevelopmentStackRendersThePenpotServerOnly(t *testing.T) {
+func TestTheWebDevelopmentStackRendersThePenpotAndChromeDevToolsServers(t *testing.T) {
 	servers := renderedMCPServers(t, renderStack(t, "web-development"))
 
 	if _, ok := servers["penpot"]; !ok {
 		t.Errorf("penpot did not reach a web-development consumer: %v", servers)
+	}
+	cdt, ok := servers["chrome-devtools"]
+	if !ok {
+		t.Fatalf("chrome-devtools did not reach a web-development consumer: %v", servers)
+	}
+	if !strings.Contains(strings.Join(cdt.Args, " "), "chrome-devtools-mcp@1.15.0") {
+		t.Errorf("chrome-devtools server is not pinned to the skill's version: %v", cdt.Args)
 	}
 	if _, ok := servers["playwright"]; ok {
 		t.Errorf("web-development rendered a playwright server: %v", servers)
 	}
 }
 
-// The taste skill is a remote import, which the offline render drops, so only
-// the manifest naming it is asserted here.
-func TestTheWebDevelopmentStackNamesTheTasteSkill(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "stacks", "web-development.yaml"))
-	if err != nil {
-		t.Fatal(err)
+// The design and DevTools skills are remote imports, which the offline render
+// drops, so only the manifests naming them are asserted here.
+func TestTheWebDevelopmentStackNamesItsDesignAndDevToolsSkills(t *testing.T) {
+	read := func(name string) string {
+		raw, err := os.ReadFile(filepath.Join(repoRoot(t), "stacks", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
 	}
-	if !strings.Contains(string(raw), "github.com/Leonxlnx/taste-skill.git/skills/taste-skill@") {
-		t.Errorf("web-development does not import the taste skill:\n%s", raw)
+	web := read("web-development.yaml")
+	for _, want := range []string{
+		"github.com/Nutlope/hallmark.git/skills/hallmark@",
+		"github.com/pbakaus/impeccable.git/plugin/skills/impeccable@skill-v",
+		"./chrome-devtools.yaml",
+	} {
+		if !strings.Contains(web, want) {
+			t.Errorf("web-development lacks %q:\n%s", want, web)
+		}
+	}
+	if strings.Contains(web, "taste-skill") && strings.Contains(web, "Leonxlnx") {
+		t.Errorf("web-development imports a second generating design skill:\n%s", web)
+	}
+	cdt := read("chrome-devtools.yaml")
+	for _, want := range []string{
+		"github.com/ChromeDevTools/chrome-devtools-mcp.git/skills/chrome-devtools@chrome-devtools-mcp-v",
+		"- chrome-devtools",
+	} {
+		if !strings.Contains(cdt, want) {
+			t.Errorf("chrome-devtools stack lacks %q:\n%s", want, cdt)
+		}
 	}
 }
 
