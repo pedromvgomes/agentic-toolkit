@@ -1,0 +1,16 @@
+exit: 0
+--- stdout
+auth               Authentication, authorization, sessions, tokens, permissions, and the middleware that gates requests.
+migrations         Schema migrations — DDL, changesets, migration directories. A column made NOT NULL without a default is the shape that hurts.
+shared-kernel      Code under a directory many other modules import, where one edit reaches everything downstream.
+public-api         Wire-visible contracts: exported signatures, REST, gRPC and GraphQL schemas, serialized formats.
+message-consumers  Code that runs with no request in front of it: queue and topic handlers, event consumers, schedulers.
+ci-cd              The pipeline itself: workflow files, release and publish scripts, the images they build on.
+iac                Infrastructure as code — Terraform, CloudFormation, Helm charts, Kubernetes manifests.
+concurrency        New or changed mutexes, channels, transactions, atomics, and optimistic-lock version fields.
+sensitive-data     PII handling, payment and billing code, and logging changes near either.
+crypto             Key material, hashing done for security, TLS configuration, random-token generation.
+feature-flags      Flag definitions, default flips, and the removal of a guard.
+fix-revert         Touched lines that trace back to a revert or a security repair — the change may be undoing it.
+bugfix-lines       Touched lines that trace back to a routine bug fix. Common wherever Conventional Commits are used, so it reports breadth rather than danger.
+--- files

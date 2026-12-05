@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,30 +9,37 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 )
 
-func newInitCmd(env *Env) *cobra.Command {
-	var (
-		stackURL string
-		force    bool
-	)
-	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Write a starter " + ConfigFileName + " to the working directory",
-		Long: "Write a starter " + ConfigFileName + " to the working directory.\n\n" +
-			"Refuses to overwrite an existing file unless --force is given. The\n" +
-			"--stacks flag seeds the first entry in the stacks list; if omitted, the\n" +
-			"scaffold is written with a placeholder the user must edit before\n" +
-			"running `agtk lock` or `agtk sync`.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runInit(env, stackURL, force)
+const (
+	initLong = "Write a starter " + ConfigFileName + " to the working directory.\n\n" +
+		"Refuses to overwrite an existing file unless --force is given. The\n" +
+		"--stacks flag seeds the first entry in the stacks list; if omitted, the\n" +
+		"scaffold is written with a placeholder the user must edit before\n" +
+		"running `agtk lock` or `agtk sync`."
+	initStacksUsage = "stack URL to seed in the scaffold's stacks list (e.g. github.com/owner/repo.git/stacks/default.yaml@main)"
+	initForceUsage  = "overwrite an existing " + ConfigFileName
+)
+
+func newInitSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	stacks := spec.StringFlag("stacks", initStacksUsage)
+	force := spec.BoolFlag("force", initForceUsage, spec.Shorthand("f"))
+	return &spec.Command{
+		Name:        "init",
+		Summary:     "Write a starter " + ConfigFileName + " to the working directory",
+		Description: initLong,
+		Flags:       append(manifest.Flags(), stacks, force),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
+			return runInit(env, stacks.Get(inv), force.Get(inv))
 		},
 	}
-	cmd.Flags().StringVar(&stackURL, "stacks", "", "stack URL to seed in the scaffold's stacks list (e.g. github.com/owner/repo.git/stacks/default.yaml@main)")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "overwrite an existing "+ConfigFileName)
-	return cmd
 }
 
 func runInit(env *Env, stackURL string, force bool) error {

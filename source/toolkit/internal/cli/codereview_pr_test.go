@@ -336,9 +336,7 @@ func TestAPullRequestPreviewSpendsNothingAndPostsNothing(t *testing.T) {
 
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewPR(cmd, env, reviewTarget{pr: 7}, runFlags{dryRun: true},
+	err := codeReviewPR(context.Background(), env, reviewTarget{pr: 7}, runFlags{dryRun: true},
 		clientSeam{dir: registration(t), doer: doer})
 	if err != nil {
 		t.Fatalf("preview: %v", err)
@@ -489,7 +487,7 @@ func TestThePostedJSONCarriesWhetherTheReviewReachedAVerdict(t *testing.T) {
 
 // A caller reading --json has to be able to tell a review that stayed
 // unavailable because it was blocked from one that failed ordinarily, and
-// runCodeReviewPR routes on exactly this field to withhold the post.
+// codeReviewPR routes on exactly this field to withhold the post.
 func TestAPostedJSONCarriesWhetherTheReviewWasBlocked(t *testing.T) {
 	target := &pullRequestTarget{
 		slug: mustSlug("acme", "widgets"),
@@ -713,9 +711,7 @@ func explainPR(t *testing.T, work string, seam clientSeam) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewExplain(cmd, env, reviewTarget{pr: 7, context: "worktree"}, false, seam)
+	err := codeReviewExplain(context.Background(), env, reviewTarget{pr: 7, context: "worktree"}, false, seam)
 	return out.String(), err
 }
 
@@ -953,11 +949,8 @@ func TestPostingAndApprovingRefuseWithoutARegistrationBeforeAnythingIsRead(t *te
 
 		var out bytes.Buffer
 		env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-		cmd := NewRootCmd(env)
-		cmd.SetContext(context.Background())
-
-		runErr := runCodeReviewPR(cmd, env, reviewTarget{pr: 7}, runFlags{}, seam)
-		approveErr := runCodeReviewApprove(cmd, env, 7, seam)
+		runErr := codeReviewPR(context.Background(), env, reviewTarget{pr: 7}, runFlags{}, seam)
+		approveErr := codeReviewApprove(context.Background(), env, 7, seam)
 		for command, err := range map[string]error{"run --pr": runErr, "approve": approveErr} {
 			if err == nil {
 				t.Errorf("%s with %v was not refused for want of a registration", command, vars)
@@ -1022,9 +1015,7 @@ func TestAHalfWrittenRegistrationIsNotReadAroundWithAToken(t *testing.T) {
 
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err = runCodeReviewPR(cmd, env, reviewTarget{pr: 7}, runFlags{dryRun: true}, seam)
+	err = codeReviewPR(context.Background(), env, reviewTarget{pr: 7}, runFlags{dryRun: true}, seam)
 	if err == nil || !strings.Contains(err.Error(), "register` again") {
 		t.Errorf("run --pr --dry-run read around a half-written registration: %v", err)
 	}
@@ -1178,9 +1169,7 @@ func postPR(t *testing.T, work string, target reviewTarget, flags runFlags, seam
 	t.Helper()
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewPR(cmd, env, target, flags, seam)
+	err := codeReviewPR(context.Background(), env, target, flags, seam)
 	return out.String(), err
 }
 
@@ -1189,9 +1178,7 @@ func approvePR(t *testing.T, work string, seam clientSeam) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewApprove(cmd, env, 7, seam)
+	err := codeReviewApprove(context.Background(), env, 7, seam)
 	return out.String(), err
 }
 
@@ -1248,9 +1235,7 @@ func TestALocalRunThatReachesThePanelScrubsDispatchSecretsFirst(t *testing.T) {
 
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	_ = runCodeReviewRun(cmd, env, reviewTarget{context: "worktree"}, runFlags{})
+	_ = codeReviewRun(context.Background(), env, reviewTarget{context: "worktree"}, runFlags{})
 
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "AGTK_CODE_REVIEW_RELAY"} {
 		if v, ok := os.LookupEnv(name); ok {

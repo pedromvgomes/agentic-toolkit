@@ -1,0 +1,20 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "check": false,
+  "log": ".memory/.hits.jsonl",
+  "hits": 2,
+  "notes": 1,
+  "shard": ".memory/hits/<shard>.json"
+}
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/.hits.jsonl
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/hits/<shard>.json
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

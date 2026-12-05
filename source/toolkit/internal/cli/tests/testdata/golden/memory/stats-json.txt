@@ -1,0 +1,37 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "root": ".memory",
+  "project_root": ".",
+  "notes": 1,
+  "by_kind": {
+    "invariant": 1
+  },
+  "by_confidence": {
+    "verified": 1
+  },
+  "anchors": 2,
+  "anchored_files": 2,
+  "stale": 0,
+  "candidates": 0,
+  "index_bytes": 359,
+  "hits": 0,
+  "notes_hit": 0,
+  "hit_rate": 0,
+  "cold": [
+    "pins-shas"
+  ],
+  "local_hits": 0,
+  "shards": 0,
+  "compacted": false,
+  "unreadable_hits": []
+}
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

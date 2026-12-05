@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+would write <work>/.claude/skills/foo/SKILL.md
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml

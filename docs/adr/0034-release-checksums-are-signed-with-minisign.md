@@ -60,5 +60,6 @@ updating.
   Dependabot updates an action.
 - **A required reviewer on the `release` environment** would make two jobs wait for approval, and a
   `dry_run` would create a deployment record.
-- **Verifying the signature is up to the consumer or a later change.** This decision publishes it;
-  it does not make `agtk update` or `install.sh` check it.
+- **`agtk update` verifies the signature with the key embedded in the running binary,** and
+  `install.sh` does not check it. A rotation therefore leaves every binary that carries the old key
+  unable to self-update: it rejects releases signed with the new one, and its holder reinstalls.

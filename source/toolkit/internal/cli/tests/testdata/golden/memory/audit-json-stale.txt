@@ -1,0 +1,27 @@
+exit: 1
+--- stdout
+{
+  "version": 1,
+  "notes": 1,
+  "stale": [
+    {
+      "name": "pins-shas",
+      "drifts": [
+        {
+          "kind": "changed",
+          "path": "internal/resolver/graph.go",
+          "was": "d356a7b72834",
+          "now": "44d4768c718b"
+        }
+      ]
+    }
+  ]
+}
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

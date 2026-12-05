@@ -23,7 +23,7 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/pedromvgomes/agentic-toolkit/internal/version.Version={{ .Version }}
+      - -X go.vipengele.org/cli/core/buildinfo.version=v{{ .Version }}
 
 archives:
   - id: agtk

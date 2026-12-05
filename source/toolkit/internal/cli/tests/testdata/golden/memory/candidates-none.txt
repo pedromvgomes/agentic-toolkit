@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+no candidates staged
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

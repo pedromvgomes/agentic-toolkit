@@ -117,5 +117,6 @@ minisign -V -p source/toolkit/internal/selfupdate/minisign.pub -m checksums.txt
 ```
 
 The archives are `agtk_<version>_<os>_<arch>.tar.gz` for darwin and linux on amd64 and arm64, and
-`checksums.txt` verifies them and `checksums.txt.minisig` is its minisign signature. `agtk update` reads these releases, so it should offer the new
-version.
+`checksums.txt` verifies them and `checksums.txt.minisig` is its minisign signature. `agtk update` reads these releases, so `agtk update --check` run from an older release build should
+offer the new version: exit 10 means a newer release exists, 0 means the build is already
+up to date, and a dev build exits 1 because it is never updated.

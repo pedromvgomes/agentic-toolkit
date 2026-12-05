@@ -1,0 +1,44 @@
+exit: 0
+--- stdout
+[
+  {
+    "number": 3,
+    "title": "line one\nqueued: yes",
+    "states": [
+      "agtk:queued"
+    ],
+    "stub": false,
+    "needs_info": false,
+    "predecessors": [
+      1,
+      2
+    ],
+    "predecessors_done": false,
+    "feature": {
+      "number": 9,
+      "title": "the \"feature\""
+    }
+  },
+  {
+    "number": 4,
+    "title": "a stub",
+    "states": [],
+    "stub": true,
+    "needs_info": false,
+    "predecessors": [],
+    "predecessors_done": true,
+    "feature": null
+  },
+  {
+    "number": 5,
+    "title": "waiting",
+    "states": [
+      "agtk:blocked"
+    ],
+    "stub": false,
+    "needs_info": false,
+    "predecessors": [],
+    "predecessors_done": true,
+    "feature": null
+  }
+]

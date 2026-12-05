@@ -1,0 +1,19 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "id": "release",
+  "name": "Release",
+  "source": "id: release\nname: Release\nversion: 1\nstatus: draft\nsteps: []\n",
+  "definition": {
+    "id": "release",
+    "name": "Release",
+    "status": "draft",
+    "steps": [],
+    "version": 1
+  }
+}
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+agentic/workflows/release.yaml

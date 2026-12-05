@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
@@ -99,9 +102,7 @@ func postReview(t *testing.T, work string, stdin io.Reader, seam clientSeam) (st
 	t.Helper()
 	var out bytes.Buffer
 	env := &Env{Stdin: stdin, Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewPost(cmd, env, 7, seam)
+	err := codeReviewPost(context.Background(), env, 7, seam)
 	return out.String(), err
 }
 
@@ -116,11 +117,30 @@ func (w *watchedReader) Read(p []byte) (int, error) {
 	return w.r.Read(p)
 }
 
+// findSpec returns the command the App runs for path, matching each word
+// against a command's name and aliases, or nil.
+func findSpec(path ...string) *spec.Command {
+	cmds := specCommands()
+	var found *spec.Command
+	for _, word := range path {
+		found = nil
+		for _, c := range cmds {
+			if c.Name == word || slices.Contains(c.Aliases, word) {
+				found = c
+				break
+			}
+		}
+		if found == nil {
+			return nil
+		}
+		cmds = found.Commands
+	}
+	return found
+}
+
 func TestPostIsASubcommandOfCodeReview(t *testing.T) {
-	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: t.TempDir()}
-	cmd, _, err := NewRootCmd(env).Find([]string{"code-review", "post"})
-	if err != nil || cmd.Name() != "post" {
-		t.Fatalf("code-review post resolves to %v: %v", cmd, err)
+	if cmd := findSpec("code-review", "post"); cmd == nil || cmd.Name != "post" {
+		t.Fatalf("code-review post resolves to %v", cmd)
 	}
 }
 
@@ -128,13 +148,12 @@ func TestPostIsASubcommandOfCodeReview(t *testing.T) {
 // this fails the way an unrecognised flag would rather than the way a
 // command with nothing to post to would.
 func TestPostRegistersItsOwnPRFlag(t *testing.T) {
-	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: t.TempDir()}
-	cmd, _, err := NewRootCmd(env).Find([]string{"code-review", "post"})
-	if err != nil {
-		t.Fatal(err)
+	cmd := findSpec("code-review", "post")
+	if cmd == nil {
+		t.Fatal("code-review post is not a command")
 	}
-	if err := cmd.Flags().Set("pr", "9"); err != nil {
-		t.Fatalf("post does not register --pr: %v", err)
+	if pr := specFlag[*spec.FlagOf[int]](cmd, "pr"); pr == nil {
+		t.Fatal("post does not register --pr as an integer flag")
 	}
 }
 
@@ -142,15 +161,12 @@ func TestPostRegistersItsOwnPRFlag(t *testing.T) {
 // 0 and below are refused, and 1 is not.
 func TestPostRefusesAPullRequestNumberBelowOneAndAcceptsOne(t *testing.T) {
 	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: t.TempDir()}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-
-	err := runCodeReviewPost(cmd, env, 0, clientSeam{})
+	err := codeReviewPost(context.Background(), env, 0, clientSeam{})
 	if err == nil || !strings.Contains(err.Error(), "not a pull request number") {
 		t.Fatalf("post --pr 0 was %v, want a refusal naming the pull request number", err)
 	}
 
-	err = runCodeReviewPost(cmd, env, 1, clientSeam{})
+	err = codeReviewPost(context.Background(), env, 1, clientSeam{})
 	if err != nil && strings.Contains(err.Error(), "not a pull request number") {
 		t.Errorf("post --pr 1 was refused as not a pull request number: %v", err)
 	}

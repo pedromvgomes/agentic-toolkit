@@ -5,25 +5,17 @@ import (
 	"testing"
 )
 
-// TestUpdate_DevBuild_ShortCircuits: under the test build (no ldflags),
-// version.IsDev() is true. `agtk update --check` exits 0 with a clear
-// message — no network call, no installer call.
-func TestUpdate_DevBuild_ShortCircuits(t *testing.T) {
-	stdout, _, err := runCLI(t, t.TempDir(), "update", "--check")
-	if err != nil {
-		t.Fatalf("update --check on dev build: %v", err)
-	}
-	if !strings.Contains(stdout, "dev build") {
-		t.Errorf("expected dev-build notice in stdout: %q", stdout)
-	}
-}
-
-func TestUpdate_DevBuild_InstallShortCircuits(t *testing.T) {
-	stdout, _, err := runCLI(t, t.TempDir(), "update", "--yes")
-	if err != nil {
-		t.Fatalf("update --yes on dev build: %v", err)
-	}
-	if !strings.Contains(stdout, "dev build") {
-		t.Errorf("expected dev-build notice in stdout: %q", stdout)
+// A test build carries no release version, so it is a development build:
+// `agtk update --check` and `agtk update --yes` refuse with exit 1 and say
+// why, making no network call and installing nothing.
+func TestUpdateOnADevelopmentBuildRefusesAndSaysWhy(t *testing.T) {
+	for _, args := range [][]string{{"update", "--check"}, {"update", "--yes"}} {
+		stdout, stderr, err := runCLI(t, t.TempDir(), args...)
+		if code := exitCodeOf(t, err); code != 1 {
+			t.Errorf("agtk %s on a development build exited %d, want 1: %s", strings.Join(args, " "), code, stderr)
+		}
+		if err == nil || !strings.Contains(err.Error(), "development build") {
+			t.Errorf("agtk %s did not name the development build: %v\nstdout: %s\nstderr: %s", strings.Join(args, " "), err, stdout, stderr)
+		}
 	}
 }

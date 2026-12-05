@@ -2,36 +2,59 @@ package cli
 
 import (
 	"bytes"
-	"context"
+	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/spf13/cobra"
+	vcli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/spec"
 )
+
+// specFlag returns the flag of cmd named name, as type F, or nil.
+func specFlag[F spec.Flag](cmd *spec.Command, name string) F {
+	var zero F
+	for _, f := range cmd.Flags {
+		if f.Name() == name {
+			if typed, ok := f.(F); ok {
+				return typed
+			}
+		}
+	}
+	return zero
+}
 
 // The flags are what a skill passes, so each is declared with its usage text
 // and `--to` is required.
 func TestTheStateCommandDeclaresItsFlags(t *testing.T) {
-	cmd := newBacklogStateCmd(nil, clientSeam{})
-	to := cmd.Flags().Lookup("to")
-	if to == nil || to.Usage == "" || to.DefValue != "" {
+	cmd := newBacklogStateSpec(clientSeam{})
+	to := specFlag[*spec.FlagOf[string]](cmd, "to")
+	if to == nil || to.Usage() == "" || to.Default() != "" {
 		t.Errorf("--to = %+v, want a flag with usage text and no default", to)
 	}
-	if to.Annotations["cobra_annotation_bash_completion_one_required_flag"] == nil {
-		t.Error("--to is not required")
-	}
-	json := cmd.Flags().Lookup("json")
-	if json == nil || json.Usage == "" || json.DefValue != "false" {
+	json := specFlag[*spec.FlagOf[bool]](cmd, "json")
+	if json == nil || json.Usage() == "" || json.Default() {
 		t.Errorf("--json = %+v, want a boolean flag with usage text", json)
+	}
+	doer := stateDoer("")
+	_, errOut, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogStateSpec(s)
+	}, doer, "acme/widgets#7")
+	var exit *commandExit
+	if !errors.As(err, &exit) || exit.code != 2 || !strings.Contains(errOut, "--to") {
+		t.Errorf("without --to: err = %v stderr = %s, want a usage error naming --to", err, errOut)
+	}
+	if len(doer.asked) != 0 {
+		t.Errorf("without --to the command reached the network: %v", doer.asked)
 	}
 }
 
 func TestTheClosesCommandDeclaresItsJSONFlag(t *testing.T) {
-	json := newBacklogClosesCmd(nil, clientSeam{}).Flags().Lookup("json")
-	if json == nil || json.Usage == "" || json.DefValue != "false" {
+	json := specFlag[*spec.FlagOf[bool]](newBacklogClosesSpec(clientSeam{}), "json")
+	if json == nil || json.Usage() == "" || json.Default() {
 		t.Errorf("--json = %+v, want a boolean flag with usage text", json)
 	}
 }
@@ -52,14 +75,52 @@ func (d *routedDoer) Do(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func runBacklogCmd(t *testing.T, build func(*Env, clientSeam) *cobra.Command, doer *routedDoer, args ...string) (stdout, stderr string, err error) {
+// isolatedSpecEnv is an execution environment over the given streams whose
+// environment holds nothing but configuration and state directories of the
+// test's own, so an App run never reads the developer's own config.yaml.
+func isolatedSpecEnv(t *testing.T, workDir string, stdout, stderr io.Writer) *spec.Env {
+	t.Helper()
+	dir := t.TempDir()
+	vars := map[string]string{
+		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
+		"XDG_STATE_HOME":  filepath.Join(dir, "state"),
+	}
+	return &spec.Env{
+		Stdin: strings.NewReader(""), Stdout: stdout, Stderr: stderr, WorkDir: workDir,
+		LookupEnv: func(key string) (string, bool) {
+			v, ok := vars[key]
+			return v, ok
+		},
+	}
+}
+
+// commandExit is a command that exited non-zero, with what it wrote to
+// standard error.
+type commandExit struct {
+	code   int
+	stderr string
+}
+
+func (e *commandExit) Error() string { return e.stderr }
+
+// runSpec runs cmd under a root of its own against stdout and stderr and
+// returns a *commandExit when it exits non-zero.
+func runSpec(t *testing.T, cmd *spec.Command, stdout, stderr io.Writer, args ...string) error {
+	t.Helper()
+	var errOut bytes.Buffer
+	env := &spec.Env{Stdin: strings.NewReader(""), Stdout: stdout, Stderr: io.MultiWriter(stderr, &errOut), WorkDir: t.TempDir()}
+	root := &spec.Command{Name: "agtk", Commands: []*spec.Command{cmd}}
+	if code := vcli.ExecuteArgs(env, root, append([]string{cmd.Name}, args...)); code != 0 {
+		return &commandExit{code: code, stderr: errOut.String()}
+	}
+	return nil
+}
+
+func runBacklogCmd(t *testing.T, build func(clientSeam) *spec.Command, doer *routedDoer, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, WorkDir: t.TempDir()}
-	cmd := build(env, clientSeam{doer: doer, getenv: environment(map[string]string{"GH_TOKEN": "ghp_test"})})
-	cmd.SetArgs(args)
-	cmd.SetContext(context.Background())
-	err = cmd.Execute()
+	cmd := build(clientSeam{doer: doer, getenv: environment(map[string]string{"GH_TOKEN": "ghp_test"})})
+	err = runSpec(t, cmd, &out, &errOut, args...)
 	return out.String(), errOut.String(), err
 }
 
@@ -82,8 +143,8 @@ func stateDoer(failRemoveOf string) *routedDoer {
 
 func TestTheStateCommandSwapsQueuedForInProgress(t *testing.T) {
 	doer := stateDoer("")
-	out, errOut, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogStateCmd(e, s)
+	out, errOut, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogStateSpec(s)
 	}, doer, "acme/widgets#7", "--to", "agtk:in-progress")
 	if err != nil {
 		t.Fatalf("err = %v stderr = %s", err, errOut)
@@ -105,8 +166,8 @@ func TestTheStateCommandSwapsQueuedForInProgress(t *testing.T) {
 }
 
 func TestTheStateCommandPrintsItsResultAsJSON(t *testing.T) {
-	out, _, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogStateCmd(e, s)
+	out, _, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogStateSpec(s)
 	}, stateDoer(""), "acme/widgets#7", "--to", "agtk:needs-human", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +180,8 @@ func TestTheStateCommandPrintsItsResultAsJSON(t *testing.T) {
 }
 
 func TestAFailedRemovalOfQueuedIsNamedLoudlyAndFailsTheCommand(t *testing.T) {
-	_, errOut, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogStateCmd(e, s)
+	_, errOut, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogStateSpec(s)
 	}, stateDoer("agtk:queued"), "acme/widgets#7", "--to", "agtk:failed")
 	if err == nil {
 		t.Fatal("a refused removal exited zero")
@@ -142,8 +203,8 @@ func TestTheStateCommandNamesAnItemLeftWithNoStateLabel(t *testing.T) {
 		}
 		return 200, `[]`
 	}}
-	_, errOut, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogStateCmd(e, s)
+	_, errOut, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogStateSpec(s)
 	}, doer, "acme/widgets#7", "--to", "agtk:in-progress")
 	if err == nil || !strings.Contains(errOut, "has no agtk:in-progress: it waits for a person") {
 		t.Errorf("err = %v stderr = %s", err, errOut)
@@ -151,8 +212,8 @@ func TestTheStateCommandNamesAnItemLeftWithNoStateLabel(t *testing.T) {
 }
 
 func TestTheStateCommandRefusesATargetAndAnItemItCannotUse(t *testing.T) {
-	build := func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogStateCmd(e, s)
+	build := func(s clientSeam) *spec.Command {
+		return newBacklogStateSpec(s)
 	}
 	for _, args := range [][]string{
 		{"acme/widgets#7", "--to", "agtk:queued"},
@@ -171,12 +232,8 @@ func TestTheStateCommandRefusesATargetAndAnItemItCannotUse(t *testing.T) {
 
 func TestTheStateCommandWithNoTokenWritesNothing(t *testing.T) {
 	doer := stateDoer("")
-	var out, errOut bytes.Buffer
-	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, WorkDir: t.TempDir()}
-	cmd := newBacklogStateCmd(env, clientSeam{doer: doer, getenv: environment(nil)})
-	cmd.SetArgs([]string{"acme/widgets#7", "--to", "none"})
-	cmd.SetContext(context.Background())
-	if err := cmd.Execute(); err == nil || len(doer.asked) != 0 {
+	cmd := newBacklogStateSpec(clientSeam{doer: doer, getenv: environment(nil)})
+	if err := runSpec(t, cmd, io.Discard, io.Discard, "acme/widgets#7", "--to", "none"); err == nil || len(doer.asked) != 0 {
 		t.Errorf("err = %v, requests = %v", err, doer.asked)
 	}
 }
@@ -198,8 +255,8 @@ func closesDoer() *routedDoer {
 }
 
 func TestTheClosesCommandPrintsOneLinePerIssueTheMergeCloses(t *testing.T) {
-	out, errOut, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogClosesCmd(e, s)
+	out, errOut, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogClosesSpec(s)
 	}, closesDoer(), "acme/widgets#5")
 	if err != nil {
 		t.Fatalf("err = %v stderr = %s", err, errOut)
@@ -210,8 +267,8 @@ func TestTheClosesCommandPrintsOneLinePerIssueTheMergeCloses(t *testing.T) {
 }
 
 func TestTheClosesCommandPrintsItsAnswerAsJSON(t *testing.T) {
-	out, _, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogClosesCmd(e, s)
+	out, _, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogClosesSpec(s)
 	}, closesDoer(), "acme/widgets#5", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -225,8 +282,8 @@ func TestTheClosesCommandPrintsItsAnswerAsJSON(t *testing.T) {
 
 func TestTheClosesCommandNamesWhatItCouldNotRead(t *testing.T) {
 	doer := &routedDoer{answer: func(string, string) (int, string) { return 500, `{"message":"boom"}` }}
-	_, _, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogClosesCmd(e, s)
+	_, _, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogClosesSpec(s)
 	}, doer, "acme/widgets#5")
 	if err == nil || !strings.Contains(err.Error(), "acme/widgets#5") {
 		t.Errorf("err = %v, want it to name the item", err)
@@ -235,8 +292,8 @@ func TestTheClosesCommandNamesWhatItCouldNotRead(t *testing.T) {
 
 func TestTheClosesCommandRefusesAnItemItCannotParse(t *testing.T) {
 	doer := closesDoer()
-	_, _, err := runBacklogCmd(t, func(e *Env, s clientSeam) *cobra.Command {
-		return newBacklogClosesCmd(e, s)
+	_, _, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
+		return newBacklogClosesSpec(s)
 	}, doer, "widgets#5")
 	if err == nil || len(doer.asked) != 0 {
 		t.Errorf("err = %v, requests = %v", err, doer.asked)
@@ -250,12 +307,8 @@ func (refusingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 // A result that cannot be written is an error, not a silent success: a caller
 // reading the JSON would otherwise take no output for a clean change.
 func TestAJSONResultThatCannotBeWrittenFailsTheStateCommand(t *testing.T) {
-	var errOut bytes.Buffer
-	env := &Env{Stdin: strings.NewReader(""), Stdout: refusingWriter{}, Stderr: &errOut, WorkDir: t.TempDir()}
-	cmd := newBacklogStateCmd(env, clientSeam{doer: stateDoer(""), getenv: environment(map[string]string{"GH_TOKEN": "ghp_test"})})
-	cmd.SetArgs([]string{"acme/widgets#7", "--to", "agtk:in-progress", "--json"})
-	cmd.SetContext(context.Background())
-	if err := cmd.Execute(); err == nil {
+	cmd := newBacklogStateSpec(clientSeam{doer: stateDoer(""), getenv: environment(map[string]string{"GH_TOKEN": "ghp_test"})})
+	if err := runSpec(t, cmd, refusingWriter{}, io.Discard, "acme/widgets#7", "--to", "agtk:in-progress", "--json"); err == nil {
 		t.Error("a JSON result written to a closed pipe exited zero")
 	}
 }

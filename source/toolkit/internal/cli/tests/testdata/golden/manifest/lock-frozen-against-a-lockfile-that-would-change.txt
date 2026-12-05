@@ -1,0 +1,7 @@
+exit: 1
+--- stdout
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+.claude/.agtk-manifest.json
+.claude/skills/foo/SKILL.md

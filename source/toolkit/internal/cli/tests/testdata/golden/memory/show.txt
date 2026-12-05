@@ -1,0 +1,16 @@
+exit: 0
+--- stdout
+pins-shas
+---
+kind: invariant   confidence: verified   anchors: 2   stale: no
+---
+See internal/resolver/graph.go:88.
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/.hits.jsonl
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

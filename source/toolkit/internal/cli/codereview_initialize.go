@@ -1,13 +1,14 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
@@ -20,49 +21,59 @@ type initializeFlags struct {
 	dryRun bool
 }
 
-func newCodeReviewInitializeCmd(env *Env) *cobra.Command {
-	var flags initializeFlags
+const (
+	codeReviewRegisterSummary = "Register this machine's GitHub App, so reviews can be posted"
+	codeReviewRegisterLong    = "Stores the GitHub App's id and private key under agtk's config directory, so\n" +
+		"`code-review run --pr` can post as the App.\n" +
+		"\n" +
+		"Once per machine, not once per repository: adding a repository is an App\n" +
+		"installation rather than a secret ceremony. The key never leaves this\n" +
+		"machine and nothing in a repository holds a credential, so a fork, a clone\n" +
+		"or a leaked secret scan has nothing to find.\n" +
+		"\n" +
+		"The key file is written readable by its owner alone, and a key that any\n" +
+		"other account can read is refused rather than used."
 
-	cmd := &cobra.Command{
-		Use: "register",
-		// `initialize` is what this was called, and scripts hold that name.
-		// It is an alias rather than a second command so there is one
-		// implementation, and it is not listed in help so the vocabulary a
-		// reader learns is the current one.
-		//
-		// Renamed because `init` writes a repo's review manifest, and `init`
-		// beside `initialize` is two near-identical words for unrelated jobs —
-		// one of which stores a private key — with the shorter a strict prefix
-		// of the longer, so a typo runs the other. `register` is what this
-		// command's own summary always called it.
-		Aliases: []string{"initialize"},
-		Short:   "Register this machine's GitHub App, so reviews can be posted",
-		Long: "Stores the GitHub App's id and private key under agtk's config directory, so\n" +
-			"`code-review run --pr` can post as the App.\n" +
-			"\n" +
-			"Once per machine, not once per repository: adding a repository is an App\n" +
-			"installation rather than a secret ceremony. The key never leaves this\n" +
-			"machine and nothing in a repository holds a credential, so a fork, a clone\n" +
-			"or a leaked secret scan has nothing to find.\n" +
-			"\n" +
-			"The key file is written readable by its owner alone, and a key that any\n" +
-			"other account can read is refused rather than used.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.CalledAs() == "initialize" {
-				fmt.Fprintln(env.Stderr, "note: this command is `code-review register`; `initialize` still works and names the same thing.")
-			}
-			return runCodeReviewInitialize(cmd, env, flags)
+	codeReviewRegisterAppIDUsage = "the GitHub App's numeric id, from its settings page"
+	codeReviewRegisterKeyUsage   = "path to the App's private key, as downloaded from its settings page"
+	codeReviewRegisterStdinUsage = "read the private key from standard input instead of a file"
+	codeReviewRegisterDryRun     = "report where the registration would be written and write nothing"
+
+	// codeReviewRegisterAlias is the word scripts already hold for register.
+	codeReviewRegisterAlias = "initialize"
+)
+
+// newCodeReviewInitializeSpec is `code-review register`, which `initialize`
+// also selects. The alias is one more word for the one command rather than a
+// second command, and help does not list it.
+//
+// `init` writes a repo's review manifest, and `init` beside `initialize` is
+// two near-identical words for unrelated jobs, one of which stores a private
+// key, with the shorter a strict prefix of the longer, so a typo would run
+// the other. `register` is the name the command goes by.
+//
+// The library does not tell a command which of its names was typed, so the
+// alias prints no note pointing to `register`.
+func newCodeReviewInitializeSpec() *spec.Command {
+	appID := spec.Int64Flag("app-id", codeReviewRegisterAppIDUsage)
+	key := spec.StringFlag("key-file", codeReviewRegisterKeyUsage, spec.Complete(spec.CompleteFiles()))
+	stdin := spec.BoolFlag("key-stdin", codeReviewRegisterStdinUsage)
+	dryRun := spec.BoolFlag("dry-run", codeReviewRegisterDryRun)
+	return &spec.Command{
+		Name:        "register",
+		Aliases:     []string{codeReviewRegisterAlias},
+		Summary:     codeReviewRegisterSummary,
+		Description: codeReviewRegisterLong,
+		Flags:       []spec.Flag{appID, key, stdin, dryRun},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codeReviewInitialize(invocationEnv(inv), initializeFlags{
+				appID: appID.Get(inv), key: key.Get(inv), stdin: stdin.Get(inv), dryRun: dryRun.Get(inv),
+			})
 		},
 	}
-	cmd.Flags().Int64Var(&flags.appID, "app-id", 0, "the GitHub App's numeric id, from its settings page")
-	cmd.Flags().StringVar(&flags.key, "key-file", "", "path to the App's private key, as downloaded from its settings page")
-	cmd.Flags().BoolVar(&flags.stdin, "key-stdin", false, "read the private key from standard input instead of a file")
-	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, "report where the registration would be written and write nothing")
-	return cmd
 }
 
-func runCodeReviewInitialize(cmd *cobra.Command, env *Env, flags initializeFlags) error {
+func codeReviewInitialize(env *Env, flags initializeFlags) error {
 	dir, err := githubapp.Dir()
 	if err != nil {
 		return err
@@ -85,7 +96,7 @@ func runCodeReviewInitialize(cmd *cobra.Command, env *Env, flags initializeFlags
 		return nil
 	}
 
-	pemBytes, err := readKey(cmd, flags)
+	pemBytes, err := readKey(env, flags)
 	if err != nil {
 		return err
 	}
@@ -103,9 +114,9 @@ func runCodeReviewInitialize(cmd *cobra.Command, env *Env, flags initializeFlags
 // Standard input exists so a key can arrive from a password manager without
 // being written to disk first. A key that passes through a temporary file is a
 // key that outlives the command that used it.
-func readKey(cmd *cobra.Command, flags initializeFlags) ([]byte, error) {
+func readKey(env *Env, flags initializeFlags) ([]byte, error) {
 	if flags.stdin {
-		body, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxKeyBytes))
+		body, err := io.ReadAll(io.LimitReader(env.Stdin, maxKeyBytes))
 		if err != nil {
 			return nil, fmt.Errorf("read the private key from standard input: %w", err)
 		}

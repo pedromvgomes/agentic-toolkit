@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+sources:
+  - [stack] <url>@main (<sha>)
+definitions:
+  skills:
+    - foo (stack:<url>/stacks/default.yaml@main, source:<url>)
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml

@@ -24,10 +24,14 @@ completion bash: --no-descriptions
 completion fish: --no-descriptions
 completion powershell: --no-descriptions
 completion zsh: --no-descriptions
+config:
+config edit:
+config path:
+config show:
+config validate:
 fetch: --cache
 guard:
 guard footers:
-help:
 init: --force/-f --stacks
 lock: --cache --frozen --json
 memory:
@@ -49,6 +53,7 @@ render: --cache --dry-run --force --scope
 status: --cache --json --scope
 sync: --cache --dry-run --force --scope
 update: --check --no-completion --yes
+version: --json
 workflow:
 workflow schema:
 workflow show: --cache --json

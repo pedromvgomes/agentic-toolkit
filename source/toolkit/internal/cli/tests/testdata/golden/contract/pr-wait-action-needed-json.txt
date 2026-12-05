@@ -1,0 +1,21 @@
+exit: 8
+--- stdout
+{
+  "verdict": "action-needed",
+  "head_sha": "1111111111111111111111111111111111111111",
+  "state": "open",
+  <timing>,
+  <timing>,
+  "failing": [
+    {
+      "kind": "check-run",
+      "name": "build",
+      "state": "failure",
+      "url": "https://github.com/o/r/runs/2"
+    }
+  ],
+  "pending": [],
+  "waiting_threads": [],
+  "answered_unresolved": 0,
+  "referral_pending": false
+}

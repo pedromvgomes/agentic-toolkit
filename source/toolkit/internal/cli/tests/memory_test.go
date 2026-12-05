@@ -199,6 +199,45 @@ func TestMemoryShowRecordsHit(t *testing.T) {
 	}
 }
 
+func TestMemoryShowRecordsAHitWithoutWarning(t *testing.T) {
+	work := memoryProject(t, "stacks: []\n")
+	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
+		t.Fatalf("memory anchor: %v", err)
+	}
+	_, stderr, err := runCLI(t, work, "memory", "show", "pins-shas")
+	if err != nil {
+		t.Fatalf("memory show: %v", err)
+	}
+	if strings.Contains(stderr, "warning") {
+		t.Errorf("a hit that was recorded printed a warning: %q", stderr)
+	}
+}
+
+// TestMemoryShowListsDriftsAfterABlankLine: the stale list is set off from
+// the note's body by one blank line, so the last line of the body is never
+// read as a drift.
+func TestMemoryShowListsDriftsAfterABlankLine(t *testing.T) {
+	work := memoryProject(t, "stacks: []\n")
+	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
+		t.Fatalf("memory anchor: %v", err)
+	}
+	writeFile(t, filepath.Join(work, "internal/resolver/graph.go"), "package resolver // changed\n")
+
+	stdout, _, err := runCLI(t, work, "memory", "show", "pins-shas", "--no-hit")
+	if err != nil {
+		t.Fatalf("memory show: %v", err)
+	}
+	want := "pins-shas\n---\nkind: invariant   confidence: verified   anchors: 2   stale: yes\n---\n" +
+		"See internal/resolver/graph.go:88.\n" +
+		"\n" +
+		"stale: internal/resolver/graph.go               d356a7b -> d7e3b99\n"
+	if stdout != want {
+		t.Errorf("memory show =\n%q\nwant\n%q", stdout, want)
+	}
+}
+
 // TestMemoryShowUnknownNote fails rather than printing nothing.
 func TestMemoryShowUnknownNote(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
@@ -412,6 +451,24 @@ func TestMemoryAnchorContinuesPastFailure(t *testing.T) {
 	// The healthy note, sorted after the failing one, was still stamped.
 	if got := readFile(t, filepath.Join(work, ".memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
 		t.Error("a failing note prevented the rest of the store from being stamped")
+	}
+}
+
+func TestMemoryAnchorJSONFailsWhenANoteCannotBeStamped(t *testing.T) {
+	work := memoryProject(t, "stacks: []\n")
+	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".memory/notes/deep.md"),
+		strings.NewReplacer(
+			"name: pins-shas", "name: deep",
+			"  - path: internal/lockfile/*.go", "  - path: internal/**/*.go",
+		).Replace(memoryNote))
+
+	stdout, _, err := runCLI(t, work, "memory", "anchor", "--all", "--json")
+	if err == nil {
+		t.Fatalf("memory anchor --json exited zero with a note it could not stamp: %s", stdout)
+	}
+	if !strings.Contains(stdout, "pins-shas") {
+		t.Errorf("the JSON report does not name the note that was stamped: %s", stdout)
 	}
 }
 
@@ -1267,10 +1324,10 @@ func TestMemoryAgentIsAcceptedByTheStrictParser(t *testing.T) {
 	}
 }
 
-// TestMemoryRejectsAnUnknownSubcommand: cobra rejects an unknown subcommand
-// only at the root — a non-root parent takes it as an argument, prints help
-// and exits 0. An agent told to run a subcommand its installed `agtk` does not
-// have would then read the help text as output and report success. Definitions
+// TestMemoryRejectsAnUnknownSubcommand: an unknown subcommand of a group fails
+// rather than printing the group's help and exiting 0. An agent told to run a
+// subcommand its installed `agtk` does not have would otherwise read the help
+// text as output and report success. Definitions
 // are pinned by lockfile and the binary is installed separately, so that skew
 // is routine rather than hypothetical.
 func TestMemoryRejectsAnUnknownSubcommand(t *testing.T) {
@@ -1536,10 +1593,8 @@ func TestMemoryIndexJSONReportsWhatItWrote(t *testing.T) {
 		t.Errorf("report = %+v, want one note and a rewritten index", got)
 	}
 
-	env := &cli.Env{Stdin: strings.NewReader(""), Stdout: failingStdout{}, Stderr: io.Discard, WorkDir: work}
-	root := cli.NewRootCmd(env)
-	root.SetArgs([]string{"memory", "index", "--json"})
-	if err := root.Execute(); err == nil {
+	env := isolatedEnv(t, work, strings.NewReader(""), failingStdout{}, io.Discard)
+	if code := cli.ExecuteApp(cli.Options{Env: env}, []string{"memory", "index", "--json"}); code == 0 {
 		t.Error("a JSON report that could not be written was reported as written")
 	}
 }
@@ -1559,7 +1614,7 @@ func hitsProject(t *testing.T) string {
 	return work
 }
 
-// exitCode runs the CLI the way the binary does and returns its exit code and
+// exitCode runs the App the way the binary does and returns its exit code and
 // stdout.
 func exitCode(t *testing.T, work string, args ...string) (int, string) {
 	t.Helper()
@@ -1572,8 +1627,8 @@ func exitCode(t *testing.T, work string, args ...string) (int, string) {
 func exitCodeWithStderr(t *testing.T, work string, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	env := &cli.Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, WorkDir: work}
-	return cli.ExecuteArgs(env, args), out.String(), errOut.String()
+	env := isolatedEnv(t, work, strings.NewReader(""), &out, &errOut)
+	return cli.ExecuteApp(cli.Options{Env: env}, args), out.String(), errOut.String()
 }
 
 type hitsFoldResult struct {

@@ -137,20 +137,26 @@ take `agtk:in-progress` off the item. Never add `agtk:queued`.
 ## 1 — Check that agtk can verify
 
 Before anything else, check that this `agtk` has `backlog verify`, `backlog state` and
-`backlog closes`:
+`backlog closes`, and that its `pr wait` reports action needed as exit 8:
 
 ```bash
 agtk backlog verify --help 2>/dev/null | grep -qF 'agtk backlog verify owner/repo#N'
 agtk backlog state --help 2>/dev/null | grep -qF 'agtk backlog state owner/repo#N'
 agtk backlog closes --help 2>/dev/null | grep -qF 'agtk backlog closes owner/repo#N'
+agtk pr wait --help 2>/dev/null | grep -qF '8  action needed:'
 ```
 
 Match the usage line, not the exit status. `agtk backlog <anything> --help` exits 0 on a binary
 that has `backlog` but not `verify`, printing the help of `backlog` instead, so a status check
-passes on exactly the binary that cannot verify.
+passes on exactly the binary that cannot verify. The `pr wait` line guards the other direction:
+a skill and the binary are updated separately, and a binary that reports action needed as any
+other exit than the 8 this skill reads would send a real failure down the wrong branch, so it is
+a stop of its own, not a version to guess at.
 
 No match on any — `agtk` missing, too old, or failing — **stop**. Say that the item cannot be verified
-here and that nothing was read as work. A check that did not run is not a check that passed.
+here and that nothing was read as work; for the `pr wait` line, say that this `agtk` reports
+action needed with a different exit code than the skill reads and that `agtk` or the rendered
+skill needs updating. A check that did not run is not a check that passed.
 
 Then check that the item belongs to this checkout's repository:
 
@@ -596,9 +602,11 @@ where lydite left a results comment, its `lydite` rows.
   succeeded except lydite's `lydite/referral`, which is the only one allowed to stay pending,
   and no review thread is waiting for an answer. Read the lydite verdict (below), then go on to
   the merge conditions.
-- **Any other exit** (2 action needed, 3 cap reached, 4 head moved, 5 closed, 6 could not read,
-  7 no checks) → read `references/pr-wait.md`. It says what to fix, when to stop, what answers
+- **Any other exit** (3 cap reached, 4 head moved, 5 closed, 6 could not read, 7 no checks,
+  8 action needed) → read `references/pr-wait.md`. It says what to fix, when to stop, what answers
   need a person, whose threads an unattended run acts on, and how to wait without a token.
+  A failure with empty stdout, such as exit 1 or 2, means the command did not start: the
+  verdicts above are 0 and 3 to 8 only.
 
 ### The lydite verdict
 

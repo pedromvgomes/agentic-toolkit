@@ -1,0 +1,5 @@
+exit: 0
+--- stdout
+#3 "line one\nqueued: yes" | states: "agtk:queued" | stub: no | predecessors: #1 #2, not all done | feature: #9 "the \"feature\""
+#4 "a stub" | states: none | stub: yes | predecessors: none | feature: none
+#5 "waiting" | states: "agtk:blocked" | stub: no | predecessors: none | feature: none

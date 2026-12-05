@@ -2,12 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
@@ -29,44 +30,44 @@ type relayedReview struct {
 // maxRelayedReview bounds how much of standard input is read as one review.
 const maxRelayedReview = 8 << 20
 
-func newCodeReviewPostCmd(env *Env) *cobra.Command {
-	var (
-		number int
-		seam   clientSeam
-	)
+const (
+	codeReviewPostSummary = "Post a review computed elsewhere to a pull request, as the App"
+	codeReviewPostLong    = "Reads one review from standard input, as JSON, and posts it to the pull\n" +
+		"request as the App: the review with its inline comments, then each\n" +
+		"file-level comment. No panel runs and no model is started.\n" +
+		"\n" +
+		"It is what a relay's runner does with the review that `run --pr`, on a\n" +
+		"machine holding no App registration, computed and handed it. It needs this\n" +
+		"machine's own registration, and never relays.\n" +
+		"\n" +
+		"The input is {\"review\": {commit_id, body, event, comments}, \"file_comments\":\n" +
+		"[{commit_id, path, subject_type, body}]}. It is refused when the review was\n" +
+		"made against a commit that is no longer the pull request's head, and when it\n" +
+		"asks for any event but COMMENT: approval is `code-review approve`'s alone."
+	codeReviewPostPRUsage = "pull request to post the review to"
+)
 
-	cmd := &cobra.Command{
-		Use:   "post",
-		Short: "Post a review computed elsewhere to a pull request, as the App",
-		Long: "Reads one review from standard input, as JSON, and posts it to the pull\n" +
-			"request as the App: the review with its inline comments, then each\n" +
-			"file-level comment. No panel runs and no model is started.\n" +
-			"\n" +
-			"It is what a relay's runner does with the review that `run --pr`, on a\n" +
-			"machine holding no App registration, computed and handed it. It needs this\n" +
-			"machine's own registration, and never relays.\n" +
-			"\n" +
-			"The input is {\"review\": {commit_id, body, event, comments}, \"file_comments\":\n" +
-			"[{commit_id, path, subject_type, body}]}. It is refused when the review was\n" +
-			"made against a commit that is no longer the pull request's head, and when it\n" +
-			"asks for any event but COMMENT: approval is `code-review approve`'s alone.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewPost(cmd, env, number, seam)
+func newCodeReviewPostSpec(seam clientSeam) *spec.Command {
+	number := spec.IntFlag("pr", codeReviewPostPRUsage)
+	return &spec.Command{
+		Name:        "post",
+		Summary:     codeReviewPostSummary,
+		Description: codeReviewPostLong,
+		Flags:       []spec.Flag{number},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codeReviewPost(ctx, invocationEnv(inv), number.Get(inv), seam)
 		},
 	}
-	cmd.Flags().IntVar(&number, "pr", 0, "pull request to post the review to")
-	return cmd
 }
 
-// runCodeReviewPost posts a review read from standard input to a pull request,
+// codeReviewPost posts a review read from standard input to a pull request,
 // as the App.
 //
 // The registration is checked before standard input is read, so a machine that
 // could never post refuses the way `run --pr` and `approve` do, with nothing
 // consumed. The review is read and checked before GitHub is asked anything, so
 // a malformed one never reads as a network or registration failure.
-func runCodeReviewPost(cmd *cobra.Command, env *Env, number int, seam clientSeam) error {
+func codeReviewPost(ctx context.Context, env *Env, number int, seam clientSeam) error {
 	if number < 1 {
 		return fmt.Errorf("%d is not a pull request number", number)
 	}
@@ -82,7 +83,7 @@ func runCodeReviewPost(cmd *cobra.Command, env *Env, number int, seam clientSeam
 	if err != nil {
 		return err
 	}
-	in, err := readRelayedReview(cmd.InOrStdin())
+	in, err := readRelayedReview(env.Stdin)
 	if err != nil {
 		return err
 	}
@@ -91,7 +92,7 @@ func runCodeReviewPost(cmd *cobra.Command, env *Env, number int, seam clientSeam
 	// head the branch has since moved past describes code the pull request no
 	// longer holds, and the caller that made it may have finished long before
 	// this runs; posting it would present a stale review as a current one.
-	pr, err := client.ReadPullRequest(cmd.Context(), number)
+	pr, err := client.ReadPullRequest(ctx, number)
 	if err != nil {
 		return err
 	}
@@ -101,14 +102,14 @@ func runCodeReviewPost(cmd *cobra.Command, env *Env, number int, seam clientSeam
 			in.Review.CommitID, slug, number, pr.HeadSHA, number)
 	}
 
-	posted, err := client.CreateReview(cmd.Context(), number, in.Review)
+	posted, err := client.CreateReview(ctx, number, in.Review)
 	if err != nil {
 		return fmt.Errorf("post the review to %s#%d: %w", slug, number, err)
 	}
 	// As on a registered run: the review has landed, so a file-level comment
 	// GitHub refuses costs its own thread and never the review, and is
 	// reported rather than failing the command.
-	failures := postFileComments(cmd.Context(), client, number, in.FileComments)
+	failures := postFileComments(ctx, client, number, in.FileComments)
 	fmt.Fprintf(env.Stdout, "Posted one review to %s#%d: %s\n", slug, number, posted.HTMLURL)
 	reportFileComments(env, failures, false)
 	return nil

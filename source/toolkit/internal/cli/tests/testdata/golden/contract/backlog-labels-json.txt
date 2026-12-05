@@ -1,0 +1,59 @@
+exit: 0
+--- stdout
+[
+  {
+    "name": "agtk:stub",
+    "color": "57606a",
+    "description": "Holds a goal and nothing to implement yet; never queued while it is a stub"
+  },
+  {
+    "name": "agtk:blocked",
+    "color": "fbca04",
+    "description": "Waiting on a predecessor that is not done"
+  },
+  {
+    "name": "agtk:queued",
+    "color": "0e8a16",
+    "description": "Ready for the factory to dispatch"
+  },
+  {
+    "name": "agtk:in-progress",
+    "color": "1d76db",
+    "description": "A session is working on it"
+  },
+  {
+    "name": "agtk:in-review",
+    "color": "5319e7",
+    "description": "Its pull request is open and awaiting review"
+  },
+  {
+    "name": "agtk:failed",
+    "color": "b60205",
+    "description": "Its run ended without a pull request"
+  },
+  {
+    "name": "agtk:needs-human",
+    "color": "d93f0b",
+    "description": "Stopped until a person looks at it"
+  },
+  {
+    "name": "agtk:needs-info",
+    "color": "f9a03f",
+    "description": "Its body leaves something open; it is detailed again before it is queued"
+  },
+  {
+    "name": "agtk:initiative",
+    "color": "0052cc",
+    "description": "A request planned into Features; never dispatched"
+  },
+  {
+    "name": "agtk:feature",
+    "color": "006b75",
+    "description": "One behaviour of the product, detailed for people; never dispatched"
+  },
+  {
+    "name": "agtk:backlog-item",
+    "color": "bfdadc",
+    "description": "One pull request's worth of a Feature's work"
+  }
+]

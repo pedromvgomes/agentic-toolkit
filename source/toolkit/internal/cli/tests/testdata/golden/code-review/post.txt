@@ -1,0 +1,7 @@
+exit: 0
+--- stdout
+Posted one review to acme/widgets#7: https://github.com/acme/widgets/pull/7#pullrequestreview-1
+--- files
+README.md
+agentic-toolkit/github-app.id
+agentic-toolkit/github-app.pem

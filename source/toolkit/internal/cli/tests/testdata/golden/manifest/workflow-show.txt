@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+id: release
+name: Release
+version: 1
+status: draft
+steps: []
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+agentic/workflows/release.yaml

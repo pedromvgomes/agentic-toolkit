@@ -1,0 +1,11 @@
+exit: 1
+--- stdout
+notes: 1 checked, 3 issues
+  .memory/INDEX.md: index is out of date — run `agtk memory index`
+  pins-shas: anchors[0] (internal/resolver/graph.go): unstamped — run `agtk memory anchor pins-shas`
+  pins-shas: anchors[1] (internal/lockfile/*.go): unstamped — run `agtk memory anchor pins-shas`
+--- files
+.agentic-toolkit.yaml
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go
