@@ -2,6 +2,7 @@ package reviewrun
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -201,5 +202,37 @@ func TestOutranksOrdersBySeverityThenVerdictThenReason(t *testing.T) {
 		if got := outranks(tc.merged, tc.held); got != tc.want {
 			t.Errorf("%s: outranks = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A candidate finding shown to the judge states what its validator made of it,
+// and a finding shown to a validator carries no validator line at all.
+func TestACandidateFindingRendersItsValidatorState(t *testing.T) {
+	cases := []struct {
+		name string
+		f    Finding
+		want string
+	}{
+		{"unverified", Finding{Verdict: &Verdict{Verdict: VerdictUnverified, Reason: "cannot reproduce"}},
+			"- validator: unverified, severity already lowered one step — cannot reproduce\n"},
+		{"upheld", Finding{Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "the loop is unbounded"}},
+			"- validator: " + VerdictUpheld + " — the loop is unbounded\n"},
+		{"downgraded", Finding{Verdict: &Verdict{Verdict: VerdictDowngraded, Reason: "rare input"}},
+			"- validator: " + VerdictDowngraded + " — rare input\n"},
+		{"not validated", Finding{NotValidated: true},
+			"- validator: did not answer, so nothing checked it\n"},
+		{"did not run", Finding{},
+			"- validator: did not run\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderCandidateFinding(tc.f, true)
+			if n := strings.Count(got, "- validator:"); n != 1 || !strings.Contains(got, tc.want) {
+				t.Errorf("rendered finding has %d validator lines and lacks %q:\n%s", n, tc.want, got)
+			}
+			if bare := renderCandidateFinding(tc.f, false); strings.Contains(bare, "validator:") {
+				t.Errorf("a finding rendered without an ID still has a validator line:\n%s", bare)
+			}
+		})
 	}
 }
