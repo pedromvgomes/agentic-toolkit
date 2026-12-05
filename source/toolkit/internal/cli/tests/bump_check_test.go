@@ -134,7 +134,8 @@ type bumpReport struct {
 			Ref        string `json:"ref"`
 			EligibleAt string `json:"eligible_at"`
 		} `json:"waiting"`
-		Children []struct {
+		Unfetched []string `json:"unfetched"`
+		Children  []struct {
 			ID         string `json:"id"`
 			Status     string `json:"status"`
 			EligibleAt string `json:"eligible_at"`
@@ -392,6 +393,24 @@ func TestBumpCheckListsAYoungNewlyReachedSourceWithoutHoldingItsParent(t *testin
 	if len(p.Children) != 1 || p.Children[0].ID != wantChild || p.Children[0].Status != "waiting" ||
 		p.Children[0].EligibleAt != bumpAgo(2).AddDate(0, 0, 7).Format(time.RFC3339) {
 		t.Errorf("children = %+v, want %s waiting with its eligible date", p.Children, wantChild)
+	}
+}
+
+func TestBumpCheckDoesNotContactASourceOnlyAWaitingVersionIntroduces(t *testing.T) {
+	missing := "file://" + filepath.Join(t.TempDir(), "never-contacted.git")
+	r := fooRemote(t)
+	r.release(2, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	p := bumpCheckJSON(t, dir, 0).Pins[0]
+	if p.Status != "waiting" || p.Error != "" {
+		t.Fatalf("pin = %s (error %q), want waiting without an error", p.Status, p.Error)
+	}
+	if want := "git:" + missing + "@v1.0.0"; len(p.Unfetched) != 1 || p.Unfetched[0] != want {
+		t.Errorf("unfetched = %q, want [%s]", p.Unfetched, want)
+	}
+	if res := runBumpCheck(t, dir); !strings.Contains(res.stdout, "not fetched") || !strings.Contains(res.stdout, missing) {
+		t.Errorf("the human form does not name the source left unfetched:\n%s", res.stdout)
 	}
 }
 

@@ -31,6 +31,23 @@ type Move struct {
 	// move. For a branch CandidateRef equals Ref.
 	CandidateRef string
 	CandidateSHA string
+	// Waiting reports that the candidate is still inside the cooldown. Nothing
+	// has vouched for its content yet, so a source only it introduces is not
+	// contacted: the comparison reports its url and ref instead.
+	Waiting bool
+}
+
+// UnfetchedError is returned for a source a waiting candidate introduces and
+// no lock row covers. Resolving it would run ls-remote, fetch and clone, over
+// whatever transport the url names and with the operator's credentials, on
+// the say-so of unreviewed content.
+type UnfetchedError struct {
+	URL string
+	Ref string
+}
+
+func (e *UnfetchedError) Error() string {
+	return fmt.Sprintf("%s@%s is introduced by a version still inside the cooldown and was not fetched", e.URL, e.Ref)
 }
 
 // ReachStatus is a live-resolved source's own standing under the cooldown.
@@ -148,7 +165,8 @@ func hasRef(refs []sourcestore.RemoteRef, name string) bool {
 // Provider is the resolver.SourceProvider one side of a comparison resolves
 // through. A source matching the Move's lock row gets the candidate commit,
 // reported under the candidate ref; any other source with a lock row goes to
-// the frozen provider; a source with no lock row is resolved live. With no
+// the frozen provider; a source with no lock row is resolved live, unless the Move is waiting, which
+// refuses it with an *UnfetchedError. With no
 // Move it is the base side: every lock row frozen.
 type Provider struct {
 	frozen resolver.SourceProvider
@@ -214,6 +232,9 @@ func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, boo
 	if locked {
 		fsys, rr, err := p.frozen.Provide(s)
 		return fsys, rr, false, err
+	}
+	if p.move != nil && p.move.Waiting {
+		return nil, resolver.ResolvedRef{}, false, &UnfetchedError{URL: s.URL, Ref: s.Ref}
 	}
 	r, err := p.live.resolve(s.URL, s.Ref)
 	if err != nil {

@@ -246,7 +246,7 @@ func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
 			Lock:   c.lock,
 			Frozen: c.frozen,
 			Live:   c.live,
-			Move:   bump.Move{URL: row.URL, Ref: row.Ref, CandidateRef: t.Ref, CandidateSHA: t.SHA},
+			Move:   bump.Move{URL: row.URL, Ref: row.Ref, CandidateRef: t.Ref, CandidateSHA: t.SHA, Waiting: t == d.Waiting},
 		})
 		if err != nil {
 			r.status, r.err = pinError, fmt.Errorf("compare with %s (%s): %w", t.Ref, shortSHA(t.SHA), err)
@@ -426,6 +426,7 @@ type bumpPinJSON struct {
 	Origins             []string         `json:"origins"`
 	Changes             []bumpChangeJSON `json:"changes"`
 	Children            []bumpChildJSON  `json:"children"`
+	Unfetched           []string         `json:"unfetched"`
 	ShadowedDefinitions []bumpDefJSON    `json:"shadowed_definitions"`
 	Executable          []bumpExecJSON   `json:"executable"`
 	Error               string           `json:"error,omitempty"`
@@ -488,6 +489,7 @@ func (c *bumpChecker) reportJSON(results []pinResult, days int) bumpCheckJSON {
 			Origins:             []string{},
 			Changes:             []bumpChangeJSON{},
 			Children:            []bumpChildJSON{},
+			Unfetched:           []string{},
 			ShadowedDefinitions: []bumpDefJSON{},
 			Executable:          []bumpExecJSON{},
 		}
@@ -517,6 +519,9 @@ func (c *bumpChecker) reportJSON(results []pinResult, days int) bumpCheckJSON {
 				})
 			}
 			p.Executable = execJSON(r.cmp.Executable)
+			for _, u := range r.cmp.Unfetched {
+				p.Unfetched = append(p.Unfetched, pinID(u.URL, u.Ref))
+			}
 			for _, ch := range r.cmp.Children {
 				child := bumpChildJSON{
 					ID: pinID(ch.URL, ch.Ref), URL: ch.URL, Ref: ch.Ref, SHA: ch.SHA,
@@ -608,6 +613,9 @@ func (c *bumpChecker) printPin(w io.Writer, r pinResult) {
 		}
 		for _, e := range r.cmp.Executable {
 			fmt.Fprintf(w, "  executable: %s/%s (%s)\n", e.Category.CategoryDir(), e.Name, e.Reason)
+		}
+		for _, u := range r.cmp.Unfetched {
+			fmt.Fprintf(w, "  not fetched, introduced by a version inside the cooldown: %s\n", pinID(u.URL, u.Ref))
 		}
 		for _, ch := range r.cmp.Children {
 			fmt.Fprintf(w, "  reaches %s: %s", pinID(ch.URL, ch.Ref), childStatus(ch))

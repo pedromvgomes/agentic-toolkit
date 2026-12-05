@@ -76,6 +76,12 @@ const (
 	ChangeModified ChangeOp = "modified"
 )
 
+// Source is a repository and ref, named without having been contacted.
+type Source struct {
+	URL string
+	Ref string
+}
+
 // Change is one piece of content that differs between the locked commit and
 // the candidate.
 type Change struct {
@@ -136,6 +142,11 @@ type Comparison struct {
 	Changes []Change
 	// Children are the sources the candidate newly reaches.
 	Children []Child
+	// Unfetched lists the sources a waiting candidate introduces that were
+	// not contacted, so the content behind them is not compared. A comparison
+	// that lists one reports Changed: the candidate reaches somewhere the
+	// locked commit does not.
+	Unfetched []Source
 	// Shadowed lists Definitions the Pin's source provides that another
 	// entry overrides (resolver.DiagOverride). They contribute no change,
 	// whatever their content does.
@@ -175,6 +186,16 @@ func Compare(req Request) (*Comparison, error) {
 	move := req.Move
 	candProv := NewProvider(req.Frozen, req.Lock, req.Live, &move)
 	cand, err := req.Root.resolve(candProv)
+	var unfetched *UnfetchedError
+	if errors.As(err, &unfetched) {
+		return &Comparison{
+			Move:      move,
+			Reached:   hasSource(base, srcKey{URL: move.URL, Ref: move.Ref}),
+			Changed:   true,
+			Unfetched: []Source{{URL: unfetched.URL, Ref: unfetched.Ref}},
+			Origins:   origins(req, base, baseProv),
+		}, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("resolve at candidate %s (%s): %w", move.CandidateRef, move.CandidateSHA, err)
 	}
