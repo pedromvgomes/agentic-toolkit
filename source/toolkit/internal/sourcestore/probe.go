@@ -1,0 +1,268 @@
+package sourcestore
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Prober reads what a remote offers beyond a lockfile pin: the tags and
+// branches it advertises, when a tag became usable, and which commit of a
+// branch is old enough to move to. It never writes a lockfile and never
+// resolves a source for rendering; the only thing it puts in the cache is a
+// candidate commit handed to Fetch, under the same layout the providers use.
+//
+// Dates are commit and tagger dates, which the author of the commit or tag
+// sets. They are not push times: a commit made long ago and pushed today, or a
+// fresh tag placed on an old commit, reads as old and passes any age check.
+type Prober struct {
+	cache *Cache
+}
+
+// NewProber returns a prober that fetches candidates into cache.
+func NewProber(cache *Cache) *Prober {
+	return &Prober{cache: cache}
+}
+
+// RemoteRef is one advertised ref of a remote.
+type RemoteRef struct {
+	// Name is the ref without its refs/tags/ or refs/heads/ prefix.
+	Name string
+	// SHA is the commit the ref points at. An annotated tag is peeled, so
+	// the SHA is what a fetch of the tag checks out, never the tag object.
+	SHA string
+}
+
+// RemoteRefs is what a remote advertises, each list sorted by name.
+type RemoteRefs struct {
+	Tags  []RemoteRef
+	Heads []RemoteRef
+}
+
+// ListRefs lists the tags and branches url advertises. url may carry an
+// in-repo path after `.git/`; only the repository half is contacted.
+func (p *Prober) ListRefs(url string) (RemoteRefs, error) {
+	repoURL, _ := splitURL(url)
+	out, err := runGit("", "ls-remote", "--tags", "--heads", gitTransportURL(repoURL))
+	if err != nil {
+		return RemoteRefs{}, fmt.Errorf("ls-remote %s: %w", repoURL, err)
+	}
+	return parseRemoteRefs(out), nil
+}
+
+// parseRemoteRefs reads `ls-remote --tags --heads` output. A peeled
+// `<tag>^{}` line replaces its tag's object SHA with the commit, whichever
+// order the two lines arrive in.
+func parseRemoteRefs(out string) RemoteRefs {
+	objects := map[string]string{}
+	peeled := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		if name, ok := strings.CutSuffix(fields[1], "^{}"); ok {
+			peeled[name] = fields[0]
+			continue
+		}
+		objects[fields[1]] = fields[0]
+	}
+	var refs RemoteRefs
+	for full, sha := range objects {
+		if commit, ok := peeled[full]; ok {
+			sha = commit
+		}
+		if name, ok := strings.CutPrefix(full, "refs/tags/"); ok {
+			refs.Tags = append(refs.Tags, RemoteRef{Name: name, SHA: sha})
+		} else if name, ok := strings.CutPrefix(full, "refs/heads/"); ok {
+			refs.Heads = append(refs.Heads, RemoteRef{Name: name, SHA: sha})
+		}
+	}
+	byName := func(rs []RemoteRef) {
+		sort.Slice(rs, func(i, j int) bool { return rs[i].Name < rs[j].Name })
+	}
+	byName(refs.Tags)
+	byName(refs.Heads)
+	return refs
+}
+
+// TagDate is when a tag's commit was made and, for an annotated tag, when
+// the tag itself was.
+type TagDate struct {
+	// SHA is the commit the tag points at.
+	SHA string
+	// Committed is the commit's committer date.
+	Committed time.Time
+	// Tagged is the annotated tag's tagger date. It is zero for a
+	// lightweight tag, which has no date of its own.
+	Tagged time.Time
+}
+
+// Date is the tag's age reference: the later of its commit date and its
+// tagger date. An annotated tag placed on an old commit is as young as the
+// tag; a tag dated before its commit is as young as the commit.
+func (d TagDate) Date() time.Time {
+	if d.Tagged.After(d.Committed) {
+		return d.Tagged
+	}
+	return d.Committed
+}
+
+// DateTag fetches tag from url at depth 1, without blobs, into a scratch
+// repository removed before returning, and reads its dates from the objects
+// fetched. Nothing is cached: a tag that turns out to be too young is dated
+// again on the next probe.
+func (p *Prober) DateTag(url, tag string) (TagDate, error) {
+	repoURL, _ := splitURL(url)
+	var d TagDate
+	err := p.withScratch(repoURL, func(dir string) error {
+		local := "refs/tags/" + tag
+		if err := fetchBlobless(dir, "--depth", "1", "+"+local+":"+local); err != nil {
+			return fmt.Errorf("fetch tag %q from %s: %w", tag, repoURL, err)
+		}
+		out, err := runGit(dir, "for-each-ref",
+			"--format=%(objecttype) %(taggerdate:unix) %(*committerdate:unix) %(committerdate:unix)", local)
+		if err != nil {
+			return err
+		}
+		fields := strings.Fields(out)
+		var committed, tagged string
+		switch {
+		case len(fields) == 3 && fields[0] == "tag":
+			tagged, committed = fields[1], fields[2]
+		case len(fields) == 2 && fields[0] == "tag":
+			// An annotated tag with no tagger line carries no date of its own.
+			committed = fields[1]
+		case len(fields) == 2 && fields[0] == "commit":
+			committed = fields[1]
+		default:
+			return fmt.Errorf("tag %q from %s does not point at a commit: %q", tag, repoURL, strings.TrimSpace(out))
+		}
+		if d.Committed, err = unixTime(committed); err != nil {
+			return err
+		}
+		if tagged != "" {
+			if d.Tagged, err = unixTime(tagged); err != nil {
+				return err
+			}
+		}
+		sha, err := runGit(dir, "rev-parse", local+"^{commit}")
+		if err != nil {
+			return err
+		}
+		d.SHA = strings.TrimSpace(sha)
+		return nil
+	})
+	return d, err
+}
+
+// BranchCandidate is a branch's head and the commit on it a move may go to.
+type BranchCandidate struct {
+	// Head is the branch's current commit, HeadCommitted its committer date.
+	Head          string
+	HeadCommitted time.Time
+	// SHA is the newest commit on the branch's first-parent line whose
+	// committer date is at or before the cutoff, Committed its date. Both
+	// are zero when no commit on that line is old enough.
+	SHA       string
+	Committed time.Time
+}
+
+// FindBranchCandidate fetches branch from url without blobs or tags into a
+// scratch repository removed before returning, and picks the newest commit
+// on its first-parent line committed at or before cutoff. Following first
+// parents only keeps to commits the branch itself pointed at: a commit made
+// on a side branch and merged later is never a candidate, however old its
+// date. A host that refuses the blob filter gets the full branch instead.
+func (p *Prober) FindBranchCandidate(url, branch string, cutoff time.Time) (BranchCandidate, error) {
+	repoURL, _ := splitURL(url)
+	var c BranchCandidate
+	err := p.withScratch(repoURL, func(dir string) error {
+		local := "refs/heads/" + branch
+		if err := fetchBlobless(dir, "+"+local+":"+local); err != nil {
+			return fmt.Errorf("fetch branch %q from %s: %w", branch, repoURL, err)
+		}
+		head, headDate, err := commitAndDate(dir, local)
+		if err != nil {
+			return err
+		}
+		c.Head, c.HeadCommitted = head, headDate
+		out, err := runGit(dir, "rev-list", "-1", "--first-parent",
+			"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), local)
+		if err != nil {
+			return err
+		}
+		sha := strings.TrimSpace(out)
+		if sha == "" {
+			return nil
+		}
+		_, date, err := commitAndDate(dir, sha)
+		if err != nil {
+			return err
+		}
+		c.SHA, c.Committed = sha, date
+		return nil
+	})
+	return c, err
+}
+
+// Fetch returns the tree of sha in url, fetching it into the cache when it
+// is not there yet. ref is the tag or branch sha was found under, and is
+// what the fetch falls back to when the host will not serve sha directly.
+// The returned fs.FS is rooted at url's in-repo path, as a provider's is.
+func (p *Prober) Fetch(url, ref, sha string) (fs.FS, error) {
+	repoURL, subPath := splitURL(url)
+	if !p.cache.has(repoURL, sha) {
+		if err := gitFetch(repoURL, ref, sha, p.cache.shaDir(repoURL, sha)); err != nil {
+			return nil, err
+		}
+	}
+	return p.cache.open(repoURL, sha, subPath)
+}
+
+// withScratch runs fn in an empty bare repository whose origin is repoURL,
+// and removes the repository afterwards whatever fn returns.
+func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
+	dir, err := p.cache.scratchDir()
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir) // #nosec G104 -- best-effort removal of a scratch repo nothing reads again
+	if _, err := runGit(dir, "init", "--quiet", "--bare"); err != nil {
+		return err
+	}
+	if _, err := runGit(dir, "remote", "add", "origin", gitTransportURL(repoURL)); err != nil {
+		return err
+	}
+	return fn(dir)
+}
+
+// commitAndDate resolves rev to a commit and its committer date.
+func commitAndDate(dir, rev string) (string, time.Time, error) {
+	out, err := runGit(dir, "log", "-1", "--format=%H %ct", rev)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	fields := strings.Fields(out)
+	if len(fields) != 2 {
+		return "", time.Time{}, fmt.Errorf("read commit %q: unexpected output %q", rev, strings.TrimSpace(out))
+	}
+	date, err := unixTime(fields[1])
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return fields[0], date, nil
+}
+
+// unixTime parses git's `:unix` date form into a UTC time.
+func unixTime(s string) (time.Time, error) {
+	secs, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse git date %q: %w", s, err)
+	}
+	return time.Unix(secs, 0).UTC(), nil
+}

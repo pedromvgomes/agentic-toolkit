@@ -1,0 +1,310 @@
+package tests
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitfixture"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
+)
+
+var probeEpoch = time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func day(n int) time.Time { return probeEpoch.AddDate(0, 0, n) }
+
+// filteringRepo is a fixture remote that honours the blob filter, so a probe
+// against it takes the blobless path rather than the server ignoring it.
+func filteringRepo(t *testing.T) *gitfixture.Repo {
+	t.Helper()
+	r := gitfixture.New(t)
+	runGitOK(t, r.Path(), "config", "uploadpack.allowFilter", "true")
+	return r
+}
+
+// assertNoScratchLeft fails when a probe left a scratch repository behind.
+func assertNoScratchLeft(t *testing.T, cacheRoot string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(cacheRoot, "scratch"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("read scratch: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("scratch repositories left behind: %v", entries)
+	}
+}
+
+func TestListRefsPeelsAnnotatedTagsAndListsHeads(t *testing.T) {
+	r := filteringRepo(t)
+	first := r.Commit(day(0), "one", map[string]string{"a": "1"})
+	second := r.Commit(day(1), "two", map[string]string{"a": "2"})
+	r.Tag("v1.0.0", first)
+	tagObj := r.AnnotatedTag("v1.1.0", second, day(2))
+	r.Branch("release", first)
+
+	refs, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).ListRefs(r.URL())
+	if err != nil {
+		t.Fatalf("ListRefs: %v", err)
+	}
+	wantTags := []sourcestore.RemoteRef{{Name: "v1.0.0", SHA: first}, {Name: "v1.1.0", SHA: second}}
+	wantHeads := []sourcestore.RemoteRef{{Name: "main", SHA: second}, {Name: "release", SHA: first}}
+	if !equalRefs(refs.Tags, wantTags) {
+		t.Errorf("Tags = %v, want %v (annotated tag object %s must be peeled)", refs.Tags, wantTags, tagObj)
+	}
+	if !equalRefs(refs.Heads, wantHeads) {
+		t.Errorf("Heads = %v, want %v", refs.Heads, wantHeads)
+	}
+}
+
+func equalRefs(a, b []sourcestore.RemoteRef) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestAnAnnotatedTagIsAsYoungAsTheTagWhenItIsLaterThanItsCommit(t *testing.T) {
+	r := filteringRepo(t)
+	sha := r.Commit(day(0), "c", map[string]string{"a": "1"})
+	r.AnnotatedTag("v1.0.0", sha, day(30))
+	root := t.TempDir()
+
+	d, err := sourcestore.NewProber(sourcestore.NewCache(root)).DateTag(r.URL(), "v1.0.0")
+	if err != nil {
+		t.Fatalf("DateTag: %v", err)
+	}
+	if d.SHA != sha {
+		t.Errorf("SHA = %s, want the commit %s", d.SHA, sha)
+	}
+	if !d.Committed.Equal(day(0)) || !d.Tagged.Equal(day(30)) {
+		t.Errorf("Committed, Tagged = %v, %v, want %v, %v", d.Committed, d.Tagged, day(0), day(30))
+	}
+	if !d.Date().Equal(day(30)) {
+		t.Errorf("Date = %v, want the tag date %v", d.Date(), day(30))
+	}
+	assertNoScratchLeft(t, root)
+}
+
+func TestAnAnnotatedTagIsAsYoungAsItsCommitWhenTheCommitIsLater(t *testing.T) {
+	r := filteringRepo(t)
+	sha := r.Commit(day(30), "c", map[string]string{"a": "1"})
+	r.AnnotatedTag("v1.0.0", sha, day(0))
+
+	d, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DateTag(r.URL(), "v1.0.0")
+	if err != nil {
+		t.Fatalf("DateTag: %v", err)
+	}
+	if !d.Date().Equal(day(30)) {
+		t.Errorf("Date = %v, want the commit date %v", d.Date(), day(30))
+	}
+}
+
+func TestALightweightTagIsDatedByItsCommit(t *testing.T) {
+	r := filteringRepo(t)
+	sha := r.CommitSplit(day(0), day(5), "c", map[string]string{"a": "1"})
+	r.Tag("v1.0.0", sha)
+
+	d, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DateTag(r.URL(), "v1.0.0")
+	if err != nil {
+		t.Fatalf("DateTag: %v", err)
+	}
+	if d.SHA != sha {
+		t.Errorf("SHA = %s, want %s", d.SHA, sha)
+	}
+	if !d.Tagged.IsZero() {
+		t.Errorf("Tagged = %v, want zero for a lightweight tag", d.Tagged)
+	}
+	if !d.Date().Equal(day(5)) {
+		t.Errorf("Date = %v, want the committer date %v", d.Date(), day(5))
+	}
+}
+
+func TestABranchWhoseHeadIsInsideTheWindowOffersTheNewestOlderCommit(t *testing.T) {
+	r := filteringRepo(t)
+	r.Commit(day(0), "one", map[string]string{"a": "1"})
+	eligible := r.Commit(day(3), "two", map[string]string{"a": "2"})
+	head := r.Commit(day(9), "three", map[string]string{"a": "3"})
+	root := t.TempDir()
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(root)).FindBranchCandidate(r.URL(), "main", day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.Head != head || !c.HeadCommitted.Equal(day(9)) {
+		t.Errorf("Head = %s at %v, want %s at %v", c.Head, c.HeadCommitted, head, day(9))
+	}
+	if c.SHA != eligible || !c.Committed.Equal(day(3)) {
+		t.Errorf("candidate = %s at %v, want %s at %v", c.SHA, c.Committed, eligible, day(3))
+	}
+	assertNoScratchLeft(t, root)
+}
+
+func TestACommitAtTheCutoffIsEligible(t *testing.T) {
+	r := filteringRepo(t)
+	head := r.Commit(day(7), "one", map[string]string{"a": "1"})
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.SHA != head {
+		t.Errorf("candidate = %q, want the head %s committed exactly at the cutoff", c.SHA, head)
+	}
+}
+
+func TestABranchWithNoCommitOldEnoughOffersNothing(t *testing.T) {
+	r := filteringRepo(t)
+	head := r.Commit(day(9), "one", map[string]string{"a": "1"})
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.Head != head {
+		t.Errorf("Head = %s, want %s", c.Head, head)
+	}
+	if c.SHA != "" || !c.Committed.IsZero() {
+		t.Errorf("candidate = %q at %v, want none", c.SHA, c.Committed)
+	}
+}
+
+// A side-branch commit dated before the cutoff but merged after it was never
+// what the branch pointed at before the cutoff, so it is not a candidate.
+func TestAMergedSideBranchCommitIsNeverTheCandidate(t *testing.T) {
+	r := filteringRepo(t)
+	base := r.Commit(day(0), "base", map[string]string{"a": "1"})
+	r.Checkout("side", base)
+	side := r.Commit(day(3), "side", map[string]string{"b": "2"})
+
+	bare := r.Path()
+	cmd := exec.Command("git", "commit-tree", side+"^{tree}", "-p", base, "-p", side, "-m", "merge")
+	cmd.Dir = bare
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
+		"GIT_AUTHOR_DATE="+day(9).Format(time.RFC3339), "GIT_COMMITTER_DATE="+day(9).Format(time.RFC3339))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("commit-tree: %v", err)
+	}
+	merge := strings.TrimSpace(string(out))
+	runGitOK(t, bare, "update-ref", "refs/heads/main", merge)
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.Head != merge {
+		t.Errorf("Head = %s, want the merge %s", c.Head, merge)
+	}
+	if c.SHA != base {
+		t.Errorf("candidate = %s, want the first-parent commit %s, not the side commit %s", c.SHA, base, side)
+	}
+}
+
+// installFilterRefusingGit puts a git on PATH that fails any fetch asking for
+// a filter, as a host refusing partial clone does, and records each refusal
+// in the returned file.
+func installFilterRefusingGit(t *testing.T) (refusals string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell wrapper needs a unix shell")
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	bin := t.TempDir()
+	refusals = filepath.Join(bin, "refusals")
+	script := "#!/bin/sh\n" +
+		"for a in \"$@\"; do case \"$a\" in --filter=*) echo refused >> '" + refusals + "'; " +
+		"echo 'fatal: filter refused by host' >&2; exit 128;; esac; done\n" +
+		"exec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write git wrapper: %v", err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return refusals
+}
+
+func TestAHostRefusingTheFilterGetsTheFullFetch(t *testing.T) {
+	r := gitfixture.New(t)
+	r.Commit(day(0), "one", map[string]string{"a": "1"})
+	eligible := r.Commit(day(3), "two", map[string]string{"a": "2"})
+	r.Commit(day(9), "three", map[string]string{"a": "3"})
+	r.AnnotatedTag("v1.0.0", eligible, day(4))
+	refusals := installFilterRefusingGit(t)
+	root := t.TempDir()
+	p := sourcestore.NewProber(sourcestore.NewCache(root))
+
+	c, err := p.FindBranchCandidate(r.URL(), "main", day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.SHA != eligible {
+		t.Errorf("candidate = %s, want %s", c.SHA, eligible)
+	}
+	d, err := p.DateTag(r.URL(), "v1.0.0")
+	if err != nil {
+		t.Fatalf("DateTag: %v", err)
+	}
+	if !d.Date().Equal(day(4)) {
+		t.Errorf("Date = %v, want %v", d.Date(), day(4))
+	}
+	b, err := os.ReadFile(refusals)
+	if err != nil || strings.Count(string(b), "refused") != 2 {
+		t.Errorf("want one refused filtered fetch per probe, got %q (%v)", b, err)
+	}
+	assertNoScratchLeft(t, root)
+}
+
+func TestFetchCachesACommitBehindTheBranchHead(t *testing.T) {
+	r := filteringRepo(t)
+	eligible := r.Commit(day(0), "one", map[string]string{"skills/foo/SKILL.md": "old"})
+	r.Commit(day(9), "two", map[string]string{"skills/foo/SKILL.md": "new"})
+	cache := sourcestore.NewCache(t.TempDir())
+	p := sourcestore.NewProber(cache)
+
+	fsys, err := p.Fetch(r.URL()+"/skills", "main", eligible)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if got := readFSFile(t, fsys, "foo/SKILL.md"); got != "old" {
+		t.Errorf("SKILL.md = %q, want the candidate's content", got)
+	}
+	if !cache.HasSource(r.URL(), eligible) {
+		t.Error("the candidate is not in the source cache")
+	}
+}
+
+func TestFetchServesATagCandidateFromTheCache(t *testing.T) {
+	r := filteringRepo(t)
+	sha := r.Commit(day(0), "one", map[string]string{"a": "tagged"})
+	r.AnnotatedTag("v1.0.0", sha, day(1))
+	r.Commit(day(2), "two", map[string]string{"a": "later"})
+	cache := sourcestore.NewCache(t.TempDir())
+	p := sourcestore.NewProber(cache)
+
+	if _, err := p.Fetch(r.URL(), "v1.0.0", sha); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	// The remote is gone, so a second Fetch can only succeed from the cache.
+	if err := os.RemoveAll(r.Path()); err != nil {
+		t.Fatalf("remove remote: %v", err)
+	}
+	fsys, err := p.Fetch(r.URL(), "v1.0.0", sha)
+	if err != nil {
+		t.Fatalf("Fetch from cache: %v", err)
+	}
+	if got := readFSFile(t, fsys, "a"); got != "tagged" {
+		t.Errorf("a = %q, want %q", got, "tagged")
+	}
+}

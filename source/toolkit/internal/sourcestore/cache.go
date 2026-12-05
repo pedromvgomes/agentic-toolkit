@@ -67,6 +67,21 @@ func (c *Cache) HasSource(url, sha string) bool {
 	return c.has(repoURL, sha)
 }
 
+// scratchDir creates an empty directory under <root>/scratch/ for a probe to
+// work in. The caller removes it; nothing under scratch/ is ever read as a
+// cached source.
+func (c *Cache) scratchDir() (string, error) {
+	parent := filepath.Join(c.root, "scratch")
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", fmt.Errorf("mkdir %s: %w", parent, err)
+	}
+	dir, err := os.MkdirTemp(parent, "probe-*")
+	if err != nil {
+		return "", fmt.Errorf("mkdir scratch under %s: %w", parent, err)
+	}
+	return dir, nil
+}
+
 // open returns an fs.FS over the cached worktree for (repoURL, sha),
 // optionally rooted at subPath inside that worktree.
 func (c *Cache) open(repoURL, sha, subPath string) (fs.FS, error) {

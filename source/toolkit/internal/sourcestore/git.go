@@ -154,6 +154,20 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 		ErrSHAMismatch, repoURL, ref, got, expectedSHA)
 }
 
+// fetchBlobless fetches refspecs from the origin remote of the repository at
+// dir without blobs or tags; args go before the refspecs. A host that ignores
+// the filter sends blobs anyway and git warns; a host that refuses it fails
+// the fetch, and the same fetch is retried without the filter, so a probe
+// costs more against such a host but still answers.
+func fetchBlobless(dir string, args ...string) error {
+	filtered := append([]string{"fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin"}, args...)
+	if _, err := runGit(dir, filtered...); err == nil {
+		return nil
+	}
+	_, err := runGit(dir, append([]string{"fetch", "--quiet", "--no-tags", "origin"}, args...)...)
+	return err
+}
+
 // checkoutFetchHead checks out whatever the last fetch brought down and
 // reports the commit landed on.
 func checkoutFetchHead(dir string) (string, error) {
