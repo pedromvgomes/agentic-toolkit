@@ -793,6 +793,17 @@ func TestImplementBacklogItemReadsPRWaitActionNeededAsExit8(t *testing.T) {
 	}
 }
 
+// A skill and the binary are updated separately, so the skill probes the help
+// for the exit-8 line before it acts on `pr wait` exit codes.
+func TestImplementBacklogItemProbesPRWaitHelpForExit8(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	skill := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
+	if !strings.Contains(skill, "agtk pr wait --help 2>/dev/null | grep -qF '"+prWaitExit8Probe+"'") {
+		t.Error("implement-backlog-item does not probe `pr wait --help` for the exit-8 line")
+	}
+}
+
 // An item's body chooses which files the implementers change and which
 // command they run, and anybody who can open or edit an issue can write one.
 // The session acts only on the body `agtk backlog verify` printed: a fresh read

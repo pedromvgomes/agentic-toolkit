@@ -101,6 +101,19 @@ pull request, with GitHub's refusal in the detail. It does not stop the batch.
 
 ## 1 — Discover
 
+Before reading anything, check that this `agtk` reports `pr wait`'s action needed as exit 8, the
+code this skill's exit table reads:
+
+```bash
+agtk pr wait --help 2>/dev/null | grep -qF '8  action needed:'
+```
+
+Match the help text, not an exit status: a skill and the binary are updated separately, and a
+binary that reports action needed under another code would send a real failure down the wrong
+row. No match — `agtk` missing, too old or too new, or failing — **stop** and say that this
+`agtk` reports action needed with a different exit code than the skill reads, so `agtk` or the
+rendered skill needs updating. Nothing has been read or changed yet.
+
 List open, non-draft, same-repository pull requests by `dependabot[bot]` and the files each
 touches, with `references/triage.md` § "Discovering".
 

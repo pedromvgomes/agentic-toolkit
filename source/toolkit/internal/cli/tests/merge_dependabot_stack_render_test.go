@@ -103,6 +103,16 @@ func TestMergeDependabotSendsPRWaitExit8ToTheFixLoop(t *testing.T) {
 	}
 }
 
+func TestMergeDependabotProbesPRWaitHelpForExit8(t *testing.T) {
+	// Unlike readMergeDependabot, the text keeps its whitespace: the probe
+	// matches two spaces.
+	skill := readRendered(t, renderStack(t, "maintenance"), ".claude/skills/merge-dependabot/SKILL.md")
+
+	if !strings.Contains(skill, "agtk pr wait --help 2>/dev/null | grep -qF '"+prWaitExit8Probe+"'") {
+		t.Error("merge-dependabot does not probe `pr wait --help` for the exit-8 line")
+	}
+}
+
 // The default stack leaves the skills only some repositories want to the
 // maintenance stack, so a consumer who adopts the default does not carry their
 // descriptions in every session.
