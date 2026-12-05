@@ -57,9 +57,13 @@ func Config(current string) update.Config {
 // take for a development build and never update. A stamp that is not a version
 // (a commit hash, with or without "-dirty") is a development build and is
 // returned as "dev", which the library never checks for an update. A
-// v-prefixed stamp is returned as given.
+// v-prefixed stamp is a release tag and is returned as given, unless it carries
+// a git-describe suffix ("-3-gabc1234", "-dirty"): that is a build past or off
+// a tag, which the library would rank below the tag and replace, so it is "dev".
 func ReleaseVersion(v string) string {
 	switch {
+	case strings.HasPrefix(v, "v") && describeSuffix.MatchString(v):
+		return "dev"
 	case v == "" || v == "dev" || strings.HasPrefix(v, "v"):
 		return v
 	case bareSemver.MatchString(v):
@@ -68,6 +72,10 @@ func ReleaseVersion(v string) string {
 		return "dev"
 	}
 }
+
+// describeSuffix matches the tail `git describe --tags --always --dirty` adds
+// to a tag: a commit count and abbreviated hash, a "-dirty" mark, or both.
+var describeSuffix = regexp.MustCompile(`(-\d+-g[0-9a-f]+(-dirty)?|-dirty)$`)
 
 // bareSemver matches a version without its "v": three numeric fields and an
 // optional pre-release.

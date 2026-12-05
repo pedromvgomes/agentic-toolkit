@@ -51,6 +51,9 @@ const (
 // two near-identical words for unrelated jobs, one of which stores a private
 // key, with the shorter a strict prefix of the longer, so a typo would run
 // the other. `register` is the name the command goes by.
+//
+// The library does not tell a command which of its names was typed, so the
+// alias prints no note pointing to `register`.
 func newCodeReviewInitializeSpec() *spec.Command {
 	appID := spec.Int64Flag("app-id", codeReviewRegisterAppIDUsage)
 	key := spec.StringFlag("key-file", codeReviewRegisterKeyUsage, spec.Complete(spec.CompleteFiles()))
