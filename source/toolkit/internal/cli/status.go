@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,12 +10,50 @@ import (
 	"sort"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
+
+const statusLong = "Compares three pairs and surfaces any drift:\n" +
+	"  - config vs lockfile     — sources in " + ConfigFileName + " missing or\n" +
+	"                             changed in " + LockFileName + "\n" +
+	"  - lockfile vs cache      — pinned SHAs missing locally (run `agtk fetch`)\n" +
+	"  - rendered state vs plan — files agtk would create/modify/remove on next\n" +
+	"                             `agtk render` (manifest-tracked files only;\n" +
+	"                             settings.json/CLAUDE.md drift is summarized,\n" +
+	"                             not byte-diffed)\n" +
+	"\n" +
+	"Exits 0 when all three buckets are clean; non-zero otherwise."
+
+func newStatusSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	cache := spec.StringFlag("cache", cacheFlagUsage)
+	scope := spec.StringFlag("scope", scopeFlagUsage, spec.Default("project"))
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "status",
+		Summary:     "Report drift between config, lockfile, cache, and rendered state",
+		Description: statusLong,
+		Flags:       append(manifest.Flags(), cache, scope, jsonOut),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
+			err = runStatus(env, cache.Get(inv), scope.Get(inv), jsonOut.Get(inv))
+			if errors.Is(err, errStatusDrift) {
+				// The bucket report is already printed; the error only sets the exit code.
+				return spec.Coded(1, spec.Reported(err))
+			}
+			return err
+		},
+	}
+}
 
 func newStatusCmd(env *Env) *cobra.Command {
 	var (
@@ -25,24 +64,15 @@ func newStatusCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Report drift between config, lockfile, cache, and rendered state",
-		Long: "Compares three pairs and surfaces any drift:\n" +
-			"  - config vs lockfile     — sources in " + ConfigFileName + " missing or\n" +
-			"                             changed in " + LockFileName + "\n" +
-			"  - lockfile vs cache      — pinned SHAs missing locally (run `agtk fetch`)\n" +
-			"  - rendered state vs plan — files agtk would create/modify/remove on next\n" +
-			"                             `agtk render` (manifest-tracked files only;\n" +
-			"                             settings.json/CLAUDE.md drift is summarized,\n" +
-			"                             not byte-diffed)\n" +
-			"\n" +
-			"Exits 0 when all three buckets are clean; non-zero otherwise.",
-		Args: cobra.NoArgs,
+		Long:  statusLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runStatus(env, cacheRoot, scopeFlag, jsonOut)
 		},
 	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", "override cache root (defaults to $XDG_CACHE_HOME/agentic-toolkit)")
-	cmd.Flags().StringVar(&scopeFlag, "scope", "project", "render scope: project or user")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
+	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
+	cmd.Flags().StringVar(&scopeFlag, "scope", "project", scopeFlagUsage)
+	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
 	return cmd
 }
 

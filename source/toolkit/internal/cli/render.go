@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/codex"
@@ -13,6 +15,43 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
+
+const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resolves the plan\n" +
+	"against the cache (frozen-lockfile mode), and writes each platform\n" +
+	"named in the manifest's platforms: (Claude Code only, when omitted) its\n" +
+	"expected layout under the chosen scope:\n" +
+	"  - project (default): <workdir>/.claude/ + <workdir>/CLAUDE.md, and\n" +
+	"    (when codex is opted in) <workdir>/.agents/ + <workdir>/.codex/\n" +
+	"    agents/ + <workdir>/AGENTS.md\n" +
+	"  - user:              the same layouts under the home directory\n" +
+	"\n" +
+	"Whole-owned files (skills, agents, commands, rules) are tracked in a\n" +
+	"sidecar .agtk-manifest.json per platform. Existing files not in the\n" +
+	"manifest cause a refusal — pass --force to overwrite. CLAUDE.md and\n" +
+	"settings.json use managed-region markers so user content outside\n" +
+	"agtk's region is preserved on every render."
+
+func newRenderSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	cache := spec.StringFlag("cache", cacheFlagUsage)
+	scope := spec.StringFlag("scope", scopeFlagUsage, spec.Default("project"))
+	dryRun := spec.BoolFlag("dry-run", dryRunFlagUsage)
+	force := spec.BoolFlag("force", forceFlagUsage)
+	return &spec.Command{
+		Name:        "render",
+		Summary:     "Render the resolved plan to disk under .claude/",
+		Description: renderLong,
+		Flags:       append(manifest.Flags(), cache, scope, dryRun, force),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
+			return runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
+		},
+	}
+}
 
 func newRenderCmd(env *Env) *cobra.Command {
 	var (
@@ -24,29 +63,16 @@ func newRenderCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "render",
 		Short: "Render the resolved plan to disk under .claude/",
-		Long: "Reads " + ConfigFileName + " and " + LockFileName + ", resolves the plan\n" +
-			"against the cache (frozen-lockfile mode), and writes each platform\n" +
-			"named in the manifest's platforms: (Claude Code only, when omitted) its\n" +
-			"expected layout under the chosen scope:\n" +
-			"  - project (default): <workdir>/.claude/ + <workdir>/CLAUDE.md, and\n" +
-			"    (when codex is opted in) <workdir>/.agents/ + <workdir>/.codex/\n" +
-			"    agents/ + <workdir>/AGENTS.md\n" +
-			"  - user:              the same layouts under the home directory\n" +
-			"\n" +
-			"Whole-owned files (skills, agents, commands, rules) are tracked in a\n" +
-			"sidecar .agtk-manifest.json per platform. Existing files not in the\n" +
-			"manifest cause a refusal — pass --force to overwrite. CLAUDE.md and\n" +
-			"settings.json use managed-region markers so user content outside\n" +
-			"agtk's region is preserved on every render.",
-		Args: cobra.NoArgs,
+		Long:  renderLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runRender(env, cacheRoot, scopeFlag, dryRun, force)
 		},
 	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", "override cache root (defaults to $XDG_CACHE_HOME/agentic-toolkit)")
-	cmd.Flags().StringVar(&scopeFlag, "scope", "project", "render scope: project or user")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report planned actions without writing")
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite existing files not tracked by agtk")
+	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
+	cmd.Flags().StringVar(&scopeFlag, "scope", "project", scopeFlagUsage)
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunFlagUsage)
+	cmd.Flags().BoolVar(&force, "force", false, forceFlagUsage)
 	return cmd
 }
 

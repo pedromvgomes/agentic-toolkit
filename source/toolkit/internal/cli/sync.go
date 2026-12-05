@@ -1,16 +1,50 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
+
+const syncLong = "Convenience wrapper around `agtk lock`, `agtk fetch`, and\n" +
+	"`agtk render`. If " + LockFileName + " is missing or older than\n" +
+	ConfigFileName + ", agtk re-locks against the network. Then it\n" +
+	"hydrates the cache from the lockfile and renders the resolved\n" +
+	"plan to disk under the chosen scope.\n" +
+	"\n" +
+	"Use the individual subcommands (lock / fetch / render) when you\n" +
+	"need to run them separately, e.g. in CI where lock and fetch run\n" +
+	"in different jobs."
+
+func newSyncSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	cache := spec.StringFlag("cache", cacheFlagUsage)
+	scope := spec.StringFlag("scope", scopeFlagUsage, spec.Default("project"))
+	dryRun := spec.BoolFlag("dry-run", dryRunFlagUsage)
+	force := spec.BoolFlag("force", forceFlagUsage)
+	return &spec.Command{
+		Name:        "sync",
+		Summary:     "Lock-if-stale, fetch, and render in one shot",
+		Description: syncLong,
+		Flags:       append(manifest.Flags(), cache, scope, dryRun, force),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
+			return runSync(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
+		},
+	}
+}
 
 // newSyncCmd registers `agtk sync`: a one-shot lock-if-stale + fetch +
 // render. Callers who want the individual primitives still have
@@ -25,24 +59,16 @@ func newSyncCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Lock-if-stale, fetch, and render in one shot",
-		Long: "Convenience wrapper around `agtk lock`, `agtk fetch`, and\n" +
-			"`agtk render`. If " + LockFileName + " is missing or older than\n" +
-			ConfigFileName + ", agtk re-locks against the network. Then it\n" +
-			"hydrates the cache from the lockfile and renders the resolved\n" +
-			"plan to disk under the chosen scope.\n" +
-			"\n" +
-			"Use the individual subcommands (lock / fetch / render) when you\n" +
-			"need to run them separately, e.g. in CI where lock and fetch run\n" +
-			"in different jobs.",
-		Args: cobra.NoArgs,
+		Long:  syncLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSync(env, cacheRoot, scopeFlag, dryRun, force)
 		},
 	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", "override cache root (defaults to $XDG_CACHE_HOME/agentic-toolkit)")
-	cmd.Flags().StringVar(&scopeFlag, "scope", "project", "render scope: project or user")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report planned actions without writing")
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite existing files not tracked by agtk")
+	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
+	cmd.Flags().StringVar(&scopeFlag, "scope", "project", scopeFlagUsage)
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunFlagUsage)
+	cmd.Flags().BoolVar(&force, "force", false, forceFlagUsage)
 	return cmd
 }
 

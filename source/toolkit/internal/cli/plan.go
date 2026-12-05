@@ -1,14 +1,48 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
+
+const planLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resolves every preset\n" +
+	"entry against the cache (frozen-lockfile mode — no network, no ref\n" +
+	"resolution), and prints the resulting plan: every source touched and\n" +
+	"every definition that would render. Errors if the lockfile is missing\n" +
+	"or any source in the config is not pinned (run `agtk lock`).\n" +
+	"\n" +
+	"Diagnostics (override losers, implicit-external sources) print to stderr\n" +
+	"by default; --quiet suppresses them."
+
+const planQuietUsage = "suppress diagnostics on stderr"
+
+func newPlanSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	cache := spec.StringFlag("cache", cacheFlagUsage)
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	quiet := spec.BoolFlag("quiet", planQuietUsage)
+	return &spec.Command{
+		Name:        "plan",
+		Summary:     "Print the resolved plan for the current config + lockfile",
+		Description: planLong,
+		Flags:       append(manifest.Flags(), cache, jsonOut, quiet),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
+			return runPlan(env, cache.Get(inv), jsonOut.Get(inv), quiet.Get(inv))
+		},
+	}
+}
 
 func newPlanCmd(env *Env) *cobra.Command {
 	var (
@@ -19,22 +53,15 @@ func newPlanCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plan",
 		Short: "Print the resolved plan for the current config + lockfile",
-		Long: "Reads " + ConfigFileName + " and " + LockFileName + ", resolves every preset\n" +
-			"entry against the cache (frozen-lockfile mode — no network, no ref\n" +
-			"resolution), and prints the resulting plan: every source touched and\n" +
-			"every definition that would render. Errors if the lockfile is missing\n" +
-			"or any source in the config is not pinned (run `agtk lock`).\n" +
-			"\n" +
-			"Diagnostics (override losers, implicit-external sources) print to stderr\n" +
-			"by default; --quiet suppresses them.",
-		Args: cobra.NoArgs,
+		Long:  planLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runPlan(env, cacheRoot, jsonOut, quiet)
 		},
 	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", "override cache root (defaults to $XDG_CACHE_HOME/agentic-toolkit)")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().BoolVar(&quiet, "quiet", false, "suppress diagnostics on stderr")
+	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
+	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
+	cmd.Flags().BoolVar(&quiet, "quiet", false, planQuietUsage)
 	return cmd
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
@@ -16,6 +18,39 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
+
+const (
+	lockLong = "Reads " + ConfigFileName + ", resolves every source ref to its current\n" +
+		"commit SHA via the network, hydrates the source cache, and writes\n" +
+		LockFileName + ". Run this whenever the config changes or you want\n" +
+		"to advance pinned refs to their current heads.\n" +
+		"\n" +
+		"With --frozen, agtk re-resolves but refuses to write: it compares the\n" +
+		"would-be lockfile against the on-disk one and exits non-zero on any\n" +
+		"difference. Intended as a CI guard alongside `agtk fetch`."
+	lockFrozenUsage = "fail if the lockfile would change instead of writing it"
+)
+
+func newLockSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	cache := spec.StringFlag("cache", cacheFlagUsage)
+	frozen := spec.BoolFlag("frozen", lockFrozenUsage)
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "lock",
+		Summary:     "Resolve sources to commit SHAs and write " + LockFileName,
+		Description: lockLong,
+		Flags:       append(manifest.Flags(), cache, frozen, jsonOut),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
+			return runLock(env, cache.Get(inv), frozen.Get(inv), jsonOut.Get(inv))
+		},
+	}
+}
 
 func newLockCmd(env *Env) *cobra.Command {
 	var (
@@ -26,22 +61,15 @@ func newLockCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lock",
 		Short: "Resolve sources to commit SHAs and write " + LockFileName,
-		Long: "Reads " + ConfigFileName + ", resolves every source ref to its current\n" +
-			"commit SHA via the network, hydrates the source cache, and writes\n" +
-			LockFileName + ". Run this whenever the config changes or you want\n" +
-			"to advance pinned refs to their current heads.\n" +
-			"\n" +
-			"With --frozen, agtk re-resolves but refuses to write: it compares the\n" +
-			"would-be lockfile against the on-disk one and exits non-zero on any\n" +
-			"difference. Intended as a CI guard alongside `agtk fetch`.",
-		Args: cobra.NoArgs,
+		Long:  lockLong,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLock(env, cacheRoot, frozen, jsonOut)
 		},
 	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", "override cache root (defaults to $XDG_CACHE_HOME/agentic-toolkit)")
-	cmd.Flags().BoolVar(&frozen, "frozen", false, "fail if the lockfile would change instead of writing it")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
+	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
+	cmd.Flags().BoolVar(&frozen, "frozen", false, lockFrozenUsage)
+	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
 	return cmd
 }
 

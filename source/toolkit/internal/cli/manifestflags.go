@@ -84,6 +84,25 @@ func (m *ManifestFlags) Resolve(inv *spec.Invocation) (ManifestPaths, error) {
 	return p, nil
 }
 
+// Env builds the Env a command body runs against: the invocation's streams and
+// working directory with the manifest flags it was given resolved onto it. The
+// body reads the same Env fields whichever front called it.
+func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
+	p, err := m.Resolve(inv)
+	if err != nil {
+		return nil, err
+	}
+	return &Env{
+		Stdin:      inv.Env.Stdin,
+		Stdout:     inv.Env.Stdout,
+		Stderr:     inv.Env.Stderr,
+		WorkDir:    inv.Env.WorkDir,
+		ConfigPath: p.ConfigPath,
+		SourceDir:  p.SourceDir,
+		StackName:  p.StackName,
+	}, nil
+}
+
 // absAgainst returns path absolute, a relative one joined to workDir. An empty
 // path stays empty, and an empty workDir is the process's own, as spec.Env
 // defines it.

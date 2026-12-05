@@ -30,11 +30,24 @@ type Options struct {
 // system, so on macOS too agtk's configuration lives under ~/.config and its
 // state under ~/.local/state, where a user already finds them.
 func NewApp(o Options) *vcli.App {
-	return vcli.New(identity.Agtk(),
+	app := vcli.New(identity.Agtk(),
 		vcli.WithBuildInfo(buildInfo()),
 		vcli.WithCompletion(),
 		vcli.WithPathsLayout(paths.LayoutXDG),
 	)
+	for _, cmd := range specCommands() {
+		app.Add(cmd)
+	}
+	return app
+}
+
+// specCommands are the commands the App runs, each a front over the body its
+// cobra front shares.
+func specCommands() []*spec.Command {
+	return []*spec.Command{
+		newInitSpec(), newLockSpec(), newFetchSpec(), newPlanSpec(),
+		newRenderSpec(), newSyncSpec(), newStatusSpec(), newWorkflowSpec(),
+	}
 }
 
 // ExecuteApp runs the App against o.Env with args and returns the exit code.
