@@ -24,9 +24,11 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// usageErrorExit is the exit code a malformed command line ends with: an
-// unknown flag, or an unknown subcommand under a group that rejects them.
-const usageErrorExit = 1
+// usageErrorExit is the exit code a malformed command line ends with: a flag
+// or argument-count error, such as an unknown flag or an unknown subcommand.
+// 1 is a command that ran and failed, such as on a malformed pull request
+// reference.
+const usageErrorExit = 2
 
 // binaryResult is what one run of the agtk binary left behind.
 type binaryResult struct {

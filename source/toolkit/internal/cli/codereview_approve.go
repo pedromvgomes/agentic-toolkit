@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
@@ -43,30 +42,6 @@ func newCodeReviewApproveSpec(seam clientSeam) *spec.Command {
 			return codeReviewApprove(ctx, invocationEnv(inv), number.Get(inv), seam)
 		},
 	}
-}
-
-func newCodeReviewApproveCmd(env *Env) *cobra.Command {
-	var (
-		number int
-		seam   clientSeam
-	)
-
-	cmd := &cobra.Command{
-		Use:   "approve",
-		Short: codeReviewApproveSummary,
-		Long:  codeReviewApproveLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewApprove(cmd, env, number, seam)
-		},
-	}
-	cmd.Flags().IntVar(&number, "pr", 0, codeReviewApprovePRUsage)
-	return cmd
-}
-
-// runCodeReviewApprove runs codeReviewApprove under a cobra command.
-func runCodeReviewApprove(cmd *cobra.Command, env *Env, number int, seam clientSeam) error {
-	return codeReviewApprove(cmd.Context(), env, number, seam)
 }
 
 // codeReviewApprove decides whether this head may be approved, and approves

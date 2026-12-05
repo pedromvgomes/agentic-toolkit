@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+manifest: built-in default (this repo declares no .agentic-toolkit/code-review/manifest.yaml)
+range:    main...working tree
+change:  1 files, 2 lines · signals: none · referencing files: 0
+written: docs
+context: worktree
+default: quick (2 runs)
+fired:   nothing
+panel:   quick (2 runs)
+         One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.
+validate: yes — the panel asks for it
+--- files
+README.md

@@ -1,0 +1,7 @@
+exit: 0
+--- stdout
+manifest: <work>/.agentic-toolkit/code-review/manifest.yaml
+
+Nothing was written.
+--- files
+README.md

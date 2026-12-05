@@ -9,7 +9,6 @@ import (
 	"os"
 
 	"github.com/goccy/go-yaml"
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -50,27 +49,6 @@ func newLockSpec() *spec.Command {
 			return runLock(env, cache.Get(inv), frozen.Get(inv), jsonOut.Get(inv))
 		},
 	}
-}
-
-func newLockCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		frozen    bool
-		jsonOut   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "lock",
-		Short: "Resolve sources to commit SHAs and write " + LockFileName,
-		Long:  lockLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runLock(env, cacheRoot, frozen, jsonOut)
-		},
-	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
-	cmd.Flags().BoolVar(&frozen, "frozen", false, lockFrozenUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
 }
 
 func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {

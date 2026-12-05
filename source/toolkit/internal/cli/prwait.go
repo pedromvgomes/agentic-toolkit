@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
@@ -70,19 +69,6 @@ func newPRSpec() *spec.Command {
 		Summary:  prSummary,
 		Commands: []*spec.Command{newPRWaitSpec(clientSeam{})},
 	}
-}
-
-func newPRCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "pr",
-		Short: prSummary,
-		// Without a RunE, cobra takes an unknown subcommand as an argument,
-		// prints help and exits 0.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	cmd.AddCommand(newPRWaitCmd(env, clientSeam{}))
-	return cmd
 }
 
 // parsePullRequestRef reads "owner/repo#N", where N is a positive pull
@@ -164,7 +150,8 @@ const (
 		"     second poll; one empty poll right after a push stays pending\n" +
 		"  8  action needed: a check run or status failed, or a review thread is\n" +
 		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
-		"  1  the command did not start: a malformed argument or flag\n" +
+		"  1  the command did not start: a malformed pull request reference\n" +
+		"  2  the command did not start: a flag or argument-count error\n" +
 		"\n" +
 		"A poll whose reads fail is retried at the next poll. lydite's results\n" +
 		"comment is reported as detail beside an action-needed verdict or a clean\n" +
@@ -207,7 +194,7 @@ func newPRWaitSpec(seam clientSeam) *spec.Command {
 	return &spec.Command{
 		Name:        "wait",
 		Summary:     prWaitSummary,
-		Description: prWaitLong,
+		Description: synopsis("agtk pr wait owner/repo#N", prWaitLong),
 		Args:        spec.ExactArgs(1),
 		Flags:       []spec.Flag{poll, capAfter, jsonOut, failFast, waitReferral, lyditeApp},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
@@ -217,26 +204,6 @@ func newPRWaitSpec(seam clientSeam) *spec.Command {
 			}))
 		},
 	}
-}
-
-func newPRWaitCmd(env *Env, seam clientSeam) *cobra.Command {
-	var opts prWaitOptions
-	cmd := &cobra.Command{
-		Use:   "wait owner/repo#N",
-		Short: prWaitSummary,
-		Long:  prWaitLong,
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPRWait(cmd.Context(), env, seam, args[0], opts)
-		},
-	}
-	cmd.Flags().DurationVar(&opts.poll, "poll", prWaitDefaultPoll, prWaitPollUsage)
-	cmd.Flags().DurationVar(&opts.capAfter, "cap", prWaitDefaultCap, prWaitCapUsage)
-	cmd.Flags().BoolVar(&opts.jsonOut, "json", false, prWaitJSONUsage)
-	cmd.Flags().BoolVar(&opts.failFast, "fail-fast", false, prWaitFailFastUsage)
-	cmd.Flags().BoolVar(&opts.waitReferral, "wait-for-referral", false, prWaitReferralUsage)
-	cmd.Flags().StringVar(&opts.lyditeApp, "lydite-app", prwait.DefaultLyditeApp, prWaitLyditeAppUsage)
-	return cmd
 }
 
 // runPRWait waits on the pull request ref names. A verdict other than clean

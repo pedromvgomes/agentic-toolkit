@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/curator"
@@ -80,42 +79,6 @@ func reportedMemoryErr(err error) error {
 	return err
 }
 
-// The memory command group is deliberately model-free. Curation and
-// exploration ship as agent definitions; everything here is deterministic
-// so it is safe on the path of hooks and CI. Only `anchor` writes notes.
-func newMemoryCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "memory",
-		Short: memorySummary,
-		Long:  memoryLong,
-		// Cobra rejects an unknown subcommand only at the ROOT: a non-root
-		// parent takes it as an argument, prints help and exits 0. An agent
-		// told to run a subcommand this binary does not have — a misspelling,
-		// or a definition newer than the installed `agtk` — would read that
-		// help text as the command's output and report success.
-		//
-		// NoArgs alone does not close it, because a command with no Run is
-		// not Runnable and cobra returns ErrHelp before it validates args. The
-		// RunE is what makes the validation reachable; bare `agtk memory`
-		// still prints help and exits 0.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	cmd.AddCommand(
-		newMemoryIndexCmd(env),
-		newMemoryAnchorCmd(env),
-		newMemoryAuditCmd(env),
-		newMemoryLintCmd(env),
-		newMemoryShowCmd(env),
-		newMemorySearchCmd(env),
-		newMemoryStatsCmd(env),
-		newMemoryHitsCmd(env),
-		newMemoryCandidatesCmd(env),
-		newMemoryCurateCmd(env),
-	)
-	return cmd
-}
-
 // errMemoryStale and errMemoryLint flip the exit code after the command has
 // already printed its own report; Execute suppresses the generic prefix for
 // both, the way it does for status drift.
@@ -181,8 +144,8 @@ func memoryStore(env *Env) (*memory.Store, error) {
 		// wrong store — so refuse instead.
 		recovered, ok := stack.MemoryRootFromFile(memoryManifestPath(env))
 		if !ok {
-			// renderTopLevelError formats the ParseError structurally and
-			// drops anything wrapped around it, so the reason this is fatal
+			// The ParseError renders as the manifest's own labelled rows,
+			// which say nothing about the store, so the reason this is fatal
 			// for a memory command has to be said separately.
 			fmt.Fprintln(env.Stderr, "the manifest could not be read at all, so `memory.root` is unknown;")
 			fmt.Fprintln(env.Stderr, "refusing rather than guessing which store to operate on.")
@@ -269,21 +232,6 @@ func newMemoryIndexSpec(manifest *ManifestFlags) *spec.Command {
 	}
 }
 
-func newMemoryIndexCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "index",
-		Short: memoryIndexSummary,
-		Long:  memoryIndexLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryIndex(env, jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
-}
-
 func runMemoryIndex(env *Env, jsonOut bool) error {
 	store, notes, parseErrs, err := loadStoreNotes(env, false)
 	if err != nil {
@@ -347,7 +295,7 @@ func newMemoryAnchorSpec(manifest *ManifestFlags) *spec.Command {
 	return &spec.Command{
 		Name:        "anchor",
 		Summary:     memoryAnchorSummary,
-		Description: memoryAnchorLong,
+		Description: synopsis("agtk memory anchor [name...]", memoryAnchorLong),
 		Args:        spec.AnyArgs(),
 		Flags:       []spec.Flag{jsonOut, all},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
@@ -355,24 +303,6 @@ func newMemoryAnchorSpec(manifest *ManifestFlags) *spec.Command {
 			return runMemoryAnchor(env, inv.Args, jsonOut.Get(inv), all.Get(inv))
 		}),
 	}
-}
-
-func newMemoryAnchorCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		all     bool
-	)
-	cmd := &cobra.Command{
-		Use:   "anchor [name...]",
-		Short: memoryAnchorSummary,
-		Long:  memoryAnchorLong,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryAnchor(env, args, jsonOut, all)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	cmd.Flags().BoolVar(&all, "all", false, memoryAnchorAllUsage)
-	return cmd
 }
 
 func runMemoryAnchor(env *Env, names []string, jsonOut, all bool) error {
@@ -491,21 +421,6 @@ func newMemoryAuditSpec(manifest *ManifestFlags) *spec.Command {
 	}
 }
 
-func newMemoryAuditCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "audit",
-		Short: memoryAuditSummary,
-		Long:  memoryAuditLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryAudit(env, jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
-}
-
 func runMemoryAudit(env *Env, jsonOut bool) error {
 	store, notes, parseErrs, err := loadStoreNotes(env, false)
 	if err != nil {
@@ -605,21 +520,6 @@ func newMemoryLintSpec(manifest *ManifestFlags) *spec.Command {
 	}
 }
 
-func newMemoryLintCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "lint",
-		Short: memoryLintSummary,
-		Long:  memoryLintLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryLint(env, jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
-}
-
 func runMemoryLint(env *Env, jsonOut bool) error {
 	store, notes, parseErrs, err := loadStoreNotes(env, true)
 	if err != nil {
@@ -686,7 +586,7 @@ func newMemoryShowSpec(manifest *ManifestFlags) *spec.Command {
 	return &spec.Command{
 		Name:        "show",
 		Summary:     memoryShowSummary,
-		Description: memoryShowLong,
+		Description: synopsis("agtk memory show <name>", memoryShowLong),
 		Args:        spec.ExactArgs(1),
 		Flags:       []spec.Flag{jsonOut, noHit},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
@@ -694,25 +594,6 @@ func newMemoryShowSpec(manifest *ManifestFlags) *spec.Command {
 			return runMemoryShow(env, inv.Args[0], jsonOut.Get(inv), noHit.Get(inv))
 		}),
 	}
-}
-
-func newMemoryShowCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		noHit   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "show <name>",
-		Short: memoryShowSummary,
-		Long:  memoryShowLong,
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryShow(env, args[0], jsonOut, noHit)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	cmd.Flags().BoolVar(&noHit, "no-hit", false, memoryShowNoHitUsage)
-	return cmd
 }
 
 func runMemoryShow(env *Env, name string, jsonOut, noHit bool) error {
@@ -807,7 +688,7 @@ func newMemorySearchSpec(manifest *ManifestFlags) *spec.Command {
 	return &spec.Command{
 		Name:        "search",
 		Summary:     memorySearchSummary,
-		Description: memorySearchLong,
+		Description: synopsis("agtk memory search [--files a,b] [words...]", memorySearchLong),
 		Args:        spec.AnyArgs(),
 		Flags:       []spec.Flag{jsonOut, files, limit},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
@@ -815,27 +696,6 @@ func newMemorySearchSpec(manifest *ManifestFlags) *spec.Command {
 			return runMemorySearch(env, inv.Args, files.Get(inv), limit.Get(inv), jsonOut.Get(inv))
 		}),
 	}
-}
-
-func newMemorySearchCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		files   []string
-		limit   int
-	)
-	cmd := &cobra.Command{
-		Use:   "search [--files a,b] [words...]",
-		Short: memorySearchSummary,
-		Long:  memorySearchLong,
-		Args:  cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemorySearch(env, args, files, limit, jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	cmd.Flags().StringSliceVar(&files, "files", nil, memorySearchFilesUsage)
-	cmd.Flags().IntVar(&limit, "limit", memory.DefaultSearchLimit, memorySearchLimitUsage)
-	return cmd
 }
 
 func runMemorySearch(env *Env, words, files []string, limit int, jsonOut bool) error {
@@ -936,21 +796,6 @@ func newMemoryStatsSpec(manifest *ManifestFlags) *spec.Command {
 			return runMemoryStats(env, jsonOut.Get(inv))
 		}),
 	}
-}
-
-func newMemoryStatsCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "stats",
-		Short: memoryStatsSummary,
-		Long:  memoryStatsLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryStats(env, jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
 }
 
 func runMemoryStats(env *Env, jsonOut bool) error {
@@ -1065,20 +910,6 @@ func newMemoryHitsSpec(manifest *ManifestFlags) *spec.Command {
 	}
 }
 
-func newMemoryHitsCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "hits",
-		Short: memoryHitsSummary,
-		Long:  memoryHitsLong,
-		// The same guard as `agtk memory`: without a RunE, cobra takes an
-		// unknown subcommand as an argument, prints help and exits 0.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	cmd.AddCommand(newMemoryHitsFoldCmd(env))
-	return cmd
-}
-
 // memoryHitsFoldJSON is `memory hits fold --json`'s output. Hits and Notes
 // count the reads in the local log and the distinct notes they are of —
 // folded, or under --check waiting to be. Shard is the file written, and is
@@ -1121,25 +952,6 @@ func newMemoryHitsFoldSpec(manifest *ManifestFlags) *spec.Command {
 			return runMemoryHitsFold(env, jsonOut.Get(inv), check.Get(inv))
 		}),
 	}
-}
-
-func newMemoryHitsFoldCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		check   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "fold",
-		Short: memoryHitsFoldSummary,
-		Long:  memoryHitsFoldLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryHitsFold(env, jsonOut, check)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	cmd.Flags().BoolVar(&check, "check", false, memoryHitsFoldCheckUsage)
-	return cmd
 }
 
 func runMemoryHitsFold(env *Env, jsonOut, check bool) error {
@@ -1252,21 +1064,6 @@ func newMemoryCandidatesSpec(manifest *ManifestFlags) *spec.Command {
 	}
 }
 
-func newMemoryCandidatesCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "candidates",
-		Short: memoryCandidatesSummary,
-		Long:  memoryCandidatesLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryCandidates(env, jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
-}
-
 func runMemoryCandidates(env *Env, jsonOut bool) error {
 	store, err := memoryStore(env)
 	if err != nil {
@@ -1359,8 +1156,8 @@ const (
 		"narrowed, so a run that goes beyond N is possible and is not itself an error"
 )
 
-// memoryCurateFlags are the flags of `agtk memory curate`, as both fronts read
-// them.
+// memoryCurateFlags are the flags of `agtk memory curate`, as the command
+// reads them.
 type memoryCurateFlags struct {
 	jsonOut bool
 	stale   bool
@@ -1380,7 +1177,7 @@ func newMemoryCurateSpec(manifest *ManifestFlags) *spec.Command {
 	return &spec.Command{
 		Name:        "curate",
 		Summary:     memoryCurateSummary,
-		Description: memoryCurateLong,
+		Description: synopsis("agtk memory curate [note...]", memoryCurateLong),
 		Args:        spec.AnyArgs(),
 		Flags:       []spec.Flag{jsonOut, stale, check, dryRun, timeout, limit},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
@@ -1395,31 +1192,6 @@ func newMemoryCurateSpec(manifest *ManifestFlags) *spec.Command {
 			})
 		}),
 	}
-}
-
-// newMemoryCurateCmd is the one memory subcommand that invokes a model.
-//
-// Everything above it is deterministic and safe on the path of a hook; this
-// one spends money and reaches outside the machine, which is why it is a
-// separate command rather than a flag on `audit`. Nothing fires it implicitly.
-func newMemoryCurateCmd(env *Env) *cobra.Command {
-	var f memoryCurateFlags
-	cmd := &cobra.Command{
-		Use:   "curate [note...]",
-		Short: memoryCurateSummary,
-		Long:  memoryCurateLong,
-		Args:  cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMemoryCurate(cmd.Context(), env, args, f)
-		},
-	}
-	cmd.Flags().BoolVar(&f.jsonOut, "json", false, jsonFlagUsage)
-	cmd.Flags().BoolVar(&f.stale, "stale", false, memoryCurateStaleUsage)
-	cmd.Flags().BoolVar(&f.check, "check", false, memoryCurateCheckUsage)
-	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, memoryCurateDryRunUsage)
-	cmd.Flags().DurationVar(&f.timeout, "timeout", 0, memoryCurateTimeoutUsage)
-	cmd.Flags().IntVar(&f.limit, "limit", 0, memoryCurateLimitUsage)
-	return cmd
 }
 
 func runMemoryCurate(ctx context.Context, env *Env, names []string, f memoryCurateFlags) error {

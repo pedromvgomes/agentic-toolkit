@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
@@ -44,32 +43,6 @@ func newSyncSpec() *spec.Command {
 			return runSync(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
 		},
 	}
-}
-
-// newSyncCmd registers `agtk sync`: a one-shot lock-if-stale + fetch +
-// render. Callers who want the individual primitives still have
-// `agtk lock`, `agtk fetch`, and `agtk render`.
-func newSyncCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		scopeFlag string
-		dryRun    bool
-		force     bool
-	)
-	cmd := &cobra.Command{
-		Use:   "sync",
-		Short: "Lock-if-stale, fetch, and render in one shot",
-		Long:  syncLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSync(env, cacheRoot, scopeFlag, dryRun, force)
-		},
-	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
-	cmd.Flags().StringVar(&scopeFlag, "scope", "project", scopeFlagUsage)
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunFlagUsage)
-	cmd.Flags().BoolVar(&force, "force", false, forceFlagUsage)
-	return cmd
 }
 
 func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {

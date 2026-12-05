@@ -85,8 +85,7 @@ func (m *ManifestFlags) Resolve(inv *spec.Invocation) (ManifestPaths, error) {
 }
 
 // Env builds the Env a command body runs against: the invocation's streams and
-// working directory with the manifest flags it was given resolved onto it. The
-// body reads the same Env fields whichever front called it.
+// working directory with the manifest flags it was given resolved onto it.
 func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 	p, err := m.Resolve(inv)
 	if err != nil {

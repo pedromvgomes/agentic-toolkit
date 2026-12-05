@@ -1,0 +1,15 @@
+exit: 0
+--- stdout
+pins-shas
+  kind: invariant   confidence: verified   score: 43
+  Lock resolution pins commit SHAs, never tags.
+  anchors: internal/resolver/graph.go, internal/lockfile/*.go
+  show: agtk memory show pins-shas
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

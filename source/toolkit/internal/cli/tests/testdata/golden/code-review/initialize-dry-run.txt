@@ -1,0 +1,8 @@
+exit: 0
+--- stdout
+app id:  11
+key:     <config>/agentic-toolkit/github-app.pem
+id file: <config>/agentic-toolkit/github-app.id
+
+Nothing was written.
+--- files

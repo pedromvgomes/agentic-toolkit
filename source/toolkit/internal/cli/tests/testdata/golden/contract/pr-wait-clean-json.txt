@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+{
+  "verdict": "clean",
+  "head_sha": "1111111111111111111111111111111111111111",
+  "state": "open",
+  <timing>,
+  <timing>,
+  "failing": [],
+  "pending": [],
+  "waiting_threads": [],
+  "answered_unresolved": 0,
+  "referral_pending": false
+}

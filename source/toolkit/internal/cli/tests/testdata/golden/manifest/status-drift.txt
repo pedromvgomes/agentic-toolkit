@@ -1,0 +1,13 @@
+exit: 1
+--- stdout
+config vs lockfile:
+  clean
+lockfile vs cache:
+  clean
+rendered state:
+  - would update skills/foo/SKILL.md
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+.claude/.agtk-manifest.json
+.claude/skills/foo/SKILL.md

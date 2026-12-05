@@ -1,0 +1,21 @@
+exit: 3
+--- stdout
+{
+  "verdict": "cap-reached",
+  "head_sha": "1111111111111111111111111111111111111111",
+  "state": "open",
+  <timing>,
+  <timing>,
+  "failing": [],
+  "pending": [
+    {
+      "kind": "check-run",
+      "name": "slow",
+      "state": "queued",
+      "url": ""
+    }
+  ],
+  "waiting_threads": [],
+  "answered_unresolved": 0,
+  "referral_pending": false
+}

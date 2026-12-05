@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+{
+  "number": 7,
+  "feature": 9,
+  "initiative": null,
+  "closes": [
+    7,
+    9
+  ]
+}

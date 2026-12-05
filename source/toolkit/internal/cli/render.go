@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
@@ -51,29 +50,6 @@ func newRenderSpec() *spec.Command {
 			return runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
 		},
 	}
-}
-
-func newRenderCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		scopeFlag string
-		dryRun    bool
-		force     bool
-	)
-	cmd := &cobra.Command{
-		Use:   "render",
-		Short: "Render the resolved plan to disk under .claude/",
-		Long:  renderLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runRender(env, cacheRoot, scopeFlag, dryRun, force)
-		},
-	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
-	cmd.Flags().StringVar(&scopeFlag, "scope", "project", scopeFlagUsage)
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, dryRunFlagUsage)
-	cmd.Flags().BoolVar(&force, "force", false, forceFlagUsage)
-	return cmd
 }
 
 func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {

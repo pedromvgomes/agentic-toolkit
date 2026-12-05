@@ -1,0 +1,7 @@
+exit: 8
+--- stdout
+o/r#7: action-needed
+head: "1111111111111111111111111111111111111111"
+<timing>
+failing:
+  check-run "build": "failure" "https://github.com/o/r/runs/2"

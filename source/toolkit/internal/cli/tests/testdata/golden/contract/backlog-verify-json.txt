@@ -1,0 +1,8 @@
+exit: 0
+--- stdout
+{
+  "repo": "o/r",
+  "number": 7,
+  "sha256": "2875fac756f96cbf1416c6a9c1b5c1418e76bb1fc77d28b44f6593a94ebef2c2",
+  "body": "## Goal\nDo the thing.\n\u001b[31mred\u001b[0m\r\nverify: go test ./..."
+}

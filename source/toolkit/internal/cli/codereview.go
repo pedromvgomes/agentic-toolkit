@@ -7,7 +7,6 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -57,33 +56,6 @@ func newCodeReviewSpec() *spec.Command {
 	}
 }
 
-func newCodeReviewCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "code-review",
-		Short: codeReviewSummary,
-		Long:  codeReviewLong,
-		// Cobra rejects an unknown subcommand only at the root: a non-root
-		// parent takes it as an argument, prints help and exits 0. An agent
-		// told to run a subcommand this binary does not have would read that
-		// help as the command's output and report success. NoArgs alone does
-		// not close it, because a command with no Run is not Runnable and
-		// cobra returns ErrHelp before validating args.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	cmd.AddCommand(
-		newCodeReviewRunCmd(env),
-		newCodeReviewApproveCmd(env),
-		newCodeReviewPostCmd(env),
-		newCodeReviewInitializeCmd(env),
-		newCodeReviewInitCmd(env),
-		newCodeReviewExplainCmd(env),
-		newCodeReviewPanelsCmd(env),
-		newCodeReviewSignalsCmd(env),
-	)
-	return cmd
-}
-
 // reviewTarget is what a code-review subcommand was pointed at.
 type reviewTarget struct {
 	base    string
@@ -113,22 +85,6 @@ const (
 )
 
 func reviewContextUsage() string { return "what the review runs against: " + contextNames() }
-
-// changeFlags registers the flags that name a change and the context it is
-// reviewed in, so every subcommand takes the same words for the same things.
-func changeFlags(cmd *cobra.Command, target *reviewTarget) {
-	cmd.Flags().StringVar(&target.base, "base", "", reviewBaseUsage)
-	cmd.Flags().StringVar(&target.head, "head", "", reviewHeadUsage)
-	cmd.Flags().StringVar(&target.context, "context", string(review.ContextWorktree), reviewContextUsage())
-}
-
-// targetFlags registers the change flags and the panel override, for the
-// subcommands that decide which panel runs. `panels` lists them all and takes
-// no override.
-func targetFlags(cmd *cobra.Command, target *reviewTarget) {
-	changeFlags(cmd, target)
-	cmd.Flags().StringVar(&target.panel, "panel", "", reviewPanelUsage)
-}
 
 // targetSpecFlags are the spec handles of the flags changeFlags and
 // targetFlags register. panel and pr are nil on a command that takes neither.
@@ -276,36 +232,6 @@ func newCodeReviewExplainSpec(seam clientSeam) *spec.Command {
 	}
 }
 
-func newCodeReviewExplainCmd(env *Env) *cobra.Command {
-	var (
-		target reviewTarget
-		asJSON bool
-		seam   clientSeam
-	)
-
-	cmd := &cobra.Command{
-		Use:   "explain",
-		Short: codeReviewExplainSummary,
-		Long:  codeReviewExplainLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewExplain(cmd, env, target, asJSON, seam)
-		},
-	}
-	targetFlags(cmd, &target)
-	cmd.Flags().BoolVar(&asJSON, "json", false, reviewJSONUsage)
-	cmd.Flags().IntVar(&target.pr, "pr", 0, reviewPRUsage)
-	return cmd
-}
-
-// runCodeReviewExplain runs codeReviewExplain under a cobra command, which
-// knows which flags the command line named.
-func runCodeReviewExplain(cmd *cobra.Command, env *Env, target reviewTarget, asJSON bool, seam clientSeam) error {
-	target.prNamed = cmd.Flags().Changed("pr")
-	target.contextNamed = cmd.Flags().Changed("context")
-	return codeReviewExplain(cmd.Context(), env, target, asJSON, seam)
-}
-
 func codeReviewExplain(ctx context.Context, env *Env, target reviewTarget, asJSON bool, seam clientSeam) error {
 	// Named rather than non-zero: `--pr 0` is a pull request nobody has, and
 	// routing it here by its value would explain the working tree instead —
@@ -441,26 +367,6 @@ func newCodeReviewPanelsSpec() *spec.Command {
 	}
 }
 
-func newCodeReviewPanelsCmd(env *Env) *cobra.Command {
-	var (
-		target reviewTarget
-		asJSON bool
-	)
-
-	cmd := &cobra.Command{
-		Use:   "panels",
-		Short: codeReviewPanelsSummary,
-		Long:  codeReviewPanelsLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewPanels(env, target, asJSON)
-		},
-	}
-	changeFlags(cmd, &target)
-	cmd.Flags().BoolVar(&asJSON, "json", false, codeReviewPanelsJSONUsage)
-	return cmd
-}
-
 func runCodeReviewPanels(env *Env, target reviewTarget, asJSON bool) error {
 	ctx := review.Context(target.context)
 	root, _, mergeBase, err := resolveTarget(env, target)
@@ -537,18 +443,6 @@ func newCodeReviewSignalsSpec() *spec.Command {
 		Description: codeReviewSignalsLong,
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			return runCodeReviewSignals(invocationEnv(inv))
-		},
-	}
-}
-
-func newCodeReviewSignalsCmd(env *Env) *cobra.Command {
-	return &cobra.Command{
-		Use:   "signals",
-		Short: codeReviewSignalsSummary,
-		Long:  codeReviewSignalsLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewSignals(env)
 		},
 	}
 }

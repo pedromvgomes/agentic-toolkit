@@ -1,0 +1,61 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "manifest": "built-in default (this repo declares no .agentic-toolkit/code-review/manifest.yaml)",
+  "range": "main...working tree",
+  "change": {
+    "files": 1,
+    "lines": 2,
+    "languages": [
+      "docs"
+    ],
+    "symbols": [],
+    "signals": [],
+    "undetermined_signals": [],
+    "referencing_files": {
+      "value": 0
+    },
+    "excluded": []
+  },
+  "context": "worktree",
+  "default": {
+    "name": "quick",
+    "description": "One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.",
+    "reviewers": [
+      "unified",
+      "attacker"
+    ],
+    "quorum": 1,
+    "solo": [
+      "attacker"
+    ],
+    "runs": 2,
+    "default_for": [
+      "worktree"
+    ]
+  },
+  "fired": [],
+  "skipped": [],
+  "panel": {
+    "name": "quick",
+    "description": "One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.",
+    "reviewers": [
+      "unified",
+      "attacker"
+    ],
+    "quorum": 1,
+    "solo": [
+      "attacker"
+    ],
+    "runs": 2,
+    "default_for": [
+      "worktree"
+    ]
+  },
+  "overridden": false,
+  "validates": true,
+  "validation_reason": "the panel asks for it"
+}
+--- files
+README.md

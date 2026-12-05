@@ -1,0 +1,33 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "sources": [
+    {
+      "url": "<url>",
+      "ref": "main",
+      "sha": "<sha>",
+      "kind": "stack"
+    }
+  ],
+  "definitions": [
+    {
+      "category": "skill",
+      "name": "foo",
+      "stack": "<url>/stacks/default.yaml@main",
+      "source_url": "<url>",
+      "source_ref": "main",
+      "entry_path": "SKILL.md"
+    }
+  ],
+  "diagnostics": [
+    {
+      "kind": "implicit_source",
+      "message": "source <url> pulled in via stack extends from \"\u003centry\u003e\"",
+      "source_url": "<url>"
+    }
+  ]
+}
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml

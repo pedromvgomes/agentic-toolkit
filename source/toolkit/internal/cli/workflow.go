@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -51,7 +50,7 @@ func newWorkflowSpec() *spec.Command {
 			{
 				Name:        "show",
 				Summary:     workflowShowSummary,
-				Description: workflowShowLong,
+				Description: synopsis("agtk workflow show <id>", workflowShowLong),
 				Args:        spec.ExactArgs(1),
 				Flags:       []spec.Flag{cache, jsonOut},
 				FlagGroups:  []spec.FlagGroup{manifest.Group()},
@@ -82,48 +81,6 @@ func newWorkflowSpec() *spec.Command {
 func runWorkflowSchema(env *Env) error {
 	_, err := fmt.Fprint(env.Stdout, workflowShowSchema)
 	return err
-}
-
-func newWorkflowCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "workflow",
-		Short: "Read the Workflow Definitions a repository resolves to",
-		Long:  workflowLong,
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	cmd.AddCommand(newWorkflowShowCmd(env), newWorkflowSchemaCmd(env))
-	return cmd
-}
-
-func newWorkflowShowCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		jsonOut   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "show <id>",
-		Short: workflowShowSummary,
-		Long:  workflowShowLong,
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runWorkflowShow(env, cacheRoot, args[0], jsonOut)
-		},
-	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
-}
-
-func newWorkflowSchemaCmd(env *Env) *cobra.Command {
-	return &cobra.Command{
-		Use:   "schema",
-		Short: workflowSchemaSummary,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runWorkflowSchema(env)
-		},
-	}
 }
 
 // workflowShowJSON is the `workflow show --json` shape. Definition is the

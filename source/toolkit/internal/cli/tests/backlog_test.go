@@ -68,13 +68,12 @@ func withToken(t *testing.T) string {
 	return config
 }
 
-// runBacklog runs agtk with args through the same exit-code mapping the
-// binary uses.
+// runBacklog runs agtk with args under the App, as the binary does.
 func runBacklog(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var outBuf, errBuf bytes.Buffer
-	env := &cli.Env{Stdin: strings.NewReader(""), Stdout: &outBuf, Stderr: &errBuf, WorkDir: t.TempDir()}
-	code = cli.ExecuteArgs(env, args)
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &outBuf, &errBuf)
+	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, outBuf.String(), errBuf.String()
 }
 
@@ -669,10 +668,10 @@ func TestLabelsRetiredJSONIsAnArrayOfNameAndReplacement(t *testing.T) {
 	}
 }
 
-// TestBacklogRejectsAnUnknownSubcommand: cobra takes an unknown subcommand of
-// a non-root parent as an argument, prints help and exits 0, unless the parent
-// has a RunE. A caller running a subcommand its installed agtk lacks would
-// read the help text as output and report success.
+// TestBacklogRejectsAnUnknownSubcommand: an unknown subcommand of a group
+// fails rather than printing the group's help and exiting 0. A caller running
+// a subcommand its installed agtk lacks would otherwise read the help text as
+// output and report success.
 func TestBacklogRejectsAnUnknownSubcommand(t *testing.T) {
 	isolatedConfig(t)
 

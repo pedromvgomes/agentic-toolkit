@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
@@ -45,22 +44,6 @@ func newBacklogSpec() *spec.Command {
 			newBacklogStateSpec(seam), newBacklogClosesSpec(seam),
 		},
 	}
-}
-
-func newBacklogCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "backlog",
-		Short: backlogSummary,
-		Long:  backlogLong,
-		// Without a RunE, cobra takes an unknown subcommand as an argument,
-		// prints help and exits 0, so a factory naming a subcommand this
-		// binary lacks would read as having succeeded.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	seam := clientSeam{}
-	cmd.AddCommand(newBacklogListCmd(env, seam), newBacklogVerifyCmd(env, seam), newBacklogLabelsCmd(env, seam), newBacklogStateCmd(env, seam), newBacklogClosesCmd(env, seam))
-	return cmd
 }
 
 // requiredFlag refuses a command line that leaves out a flag the command
@@ -164,7 +147,7 @@ func newBacklogListSpec(seam clientSeam) *spec.Command {
 	return &spec.Command{
 		Name:        "list",
 		Summary:     backlogListSummary,
-		Description: backlogListLong,
+		Description: synopsis("agtk backlog list --repo owner/repo", backlogListLong),
 		Flags:       []spec.Flag{repo, jsonOut},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			if err := requiredFlag(inv, repo, "owner/repo"); err != nil {
@@ -173,26 +156,6 @@ func newBacklogListSpec(seam clientSeam) *spec.Command {
 			return runBacklogList(ctx, invocationEnv(inv), seam, repo.Get(inv), jsonOut.Get(inv))
 		},
 	}
-}
-
-func newBacklogListCmd(env *Env, seam clientSeam) *cobra.Command {
-	var (
-		repoFlag string
-		jsonOut  bool
-	)
-	cmd := &cobra.Command{
-		Use:   "list --repo owner/repo",
-		Short: backlogListSummary,
-		Long:  backlogListLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBacklogList(cmd.Context(), env, seam, repoFlag, jsonOut)
-		},
-	}
-	cmd.Flags().StringVar(&repoFlag, "repo", "", backlogListRepoUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogListJSONUsage)
-	_ = cmd.MarkFlagRequired("repo")
-	return cmd
 }
 
 func runBacklogList(ctx context.Context, env *Env, seam clientSeam, repoFlag string, jsonOut bool) error {
@@ -311,32 +274,13 @@ func newBacklogVerifySpec(seam clientSeam) *spec.Command {
 	return &spec.Command{
 		Name:        "verify",
 		Summary:     backlogVerifySummary,
-		Description: backlogVerifyLong,
+		Description: synopsis("agtk backlog verify owner/repo#N", backlogVerifyLong),
 		Args:        spec.ExactArgs(1),
 		Flags:       []spec.Flag{trustedApp, jsonOut},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			return runBacklogVerify(ctx, invocationEnv(inv), seam, inv.Args[0], trustedApp.Get(inv), jsonOut.Get(inv))
 		},
 	}
-}
-
-func newBacklogVerifyCmd(env *Env, seam clientSeam) *cobra.Command {
-	var (
-		trustedApp string
-		jsonOut    bool
-	)
-	cmd := &cobra.Command{
-		Use:   "verify owner/repo#N",
-		Short: backlogVerifySummary,
-		Long:  backlogVerifyLong,
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBacklogVerify(cmd.Context(), env, seam, args[0], trustedApp, jsonOut)
-		},
-	}
-	cmd.Flags().StringVar(&trustedApp, "trusted-app", "", backlogVerifyTrustedAppUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogVerifyJSONUsage)
-	return cmd
 }
 
 func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trustedApp string, jsonOut bool) error {
@@ -448,23 +392,6 @@ func newBacklogLabelsSpec(seam clientSeam) *spec.Command {
 	}
 }
 
-func newBacklogLabelsCmd(env *Env, seam clientSeam) *cobra.Command {
-	var jsonOut, retired bool
-	cmd := &cobra.Command{
-		Use:   "labels",
-		Short: backlogLabelsSummary,
-		Long:  backlogLabelsLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBacklogLabels(env, jsonOut, retired)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogLabelsJSONUsage)
-	cmd.Flags().BoolVar(&retired, "retired", false, backlogLabelsRetiredUsage)
-	cmd.AddCommand(newBacklogLabelsSyncCmd(env, seam))
-	return cmd
-}
-
 func runBacklogLabels(env *Env, jsonOut, retired bool) error {
 	if retired {
 		list := backlog.Retired()
@@ -499,31 +426,12 @@ func newBacklogLabelsSyncSpec(seam clientSeam) *spec.Command {
 	return &spec.Command{
 		Name:        "sync",
 		Summary:     backlogLabelsSyncSummary,
-		Description: backlogLabelsSyncLong,
+		Description: synopsis("agtk backlog labels sync [--repo owner/repo] [--full]", backlogLabelsSyncLong),
 		Flags:       []spec.Flag{repo, full},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			return codedExit(runBacklogLabelsSync(ctx, invocationEnv(inv), seam, repo.Get(inv), full.Get(inv)))
 		},
 	}
-}
-
-func newBacklogLabelsSyncCmd(env *Env, seam clientSeam) *cobra.Command {
-	var (
-		repoFlag string
-		full     bool
-	)
-	cmd := &cobra.Command{
-		Use:   "sync [--repo owner/repo] [--full]",
-		Short: backlogLabelsSyncSummary,
-		Long:  backlogLabelsSyncLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBacklogLabelsSync(cmd.Context(), env, seam, repoFlag, full)
-		},
-	}
-	cmd.Flags().StringVar(&repoFlag, "repo", "", backlogLabelsSyncRepoUsage)
-	cmd.Flags().BoolVar(&full, "full", false, backlogLabelsSyncFullUsage)
-	return cmd
 }
 
 func runBacklogLabelsSync(ctx context.Context, env *Env, seam clientSeam, repoFlag string, full bool) error {

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 )
 
@@ -41,25 +40,6 @@ func newInitSpec() *spec.Command {
 			return runInit(env, stacks.Get(inv), force.Get(inv))
 		},
 	}
-}
-
-func newInitCmd(env *Env) *cobra.Command {
-	var (
-		stackURL string
-		force    bool
-	)
-	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Write a starter " + ConfigFileName + " to the working directory",
-		Long:  initLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runInit(env, stackURL, force)
-		},
-	}
-	cmd.Flags().StringVar(&stackURL, "stacks", "", initStacksUsage)
-	cmd.Flags().BoolVarP(&force, "force", "f", false, initForceUsage)
-	return cmd
 }
 
 func runInit(env *Env, stackURL string, force bool) error {

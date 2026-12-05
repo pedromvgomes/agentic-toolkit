@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
@@ -77,7 +76,7 @@ func newBacklogStateSpec(seam clientSeam) *spec.Command {
 	return &spec.Command{
 		Name:        "state",
 		Summary:     backlogStateSummary,
-		Description: backlogStateLong,
+		Description: synopsis("agtk backlog state owner/repo#N --to <label|none>", backlogStateLong),
 		Args:        spec.ExactArgs(1),
 		Flags:       []spec.Flag{to, jsonOut},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
@@ -87,26 +86,6 @@ func newBacklogStateSpec(seam clientSeam) *spec.Command {
 			return runBacklogState(ctx, invocationEnv(inv), seam, inv.Args[0], to.Get(inv), jsonOut.Get(inv))
 		},
 	}
-}
-
-func newBacklogStateCmd(env *Env, seam clientSeam) *cobra.Command {
-	var (
-		to      string
-		jsonOut bool
-	)
-	cmd := &cobra.Command{
-		Use:   "state owner/repo#N --to <label|none>",
-		Short: backlogStateSummary,
-		Long:  backlogStateLong,
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBacklogState(cmd.Context(), env, seam, args[0], to, jsonOut)
-		},
-	}
-	cmd.Flags().StringVar(&to, "to", "", backlogStateToUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogStateJSONUsage)
-	_ = cmd.MarkFlagRequired("to")
-	return cmd
 }
 
 func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to string, jsonOut bool) error {
@@ -159,28 +138,13 @@ func newBacklogClosesSpec(seam clientSeam) *spec.Command {
 	return &spec.Command{
 		Name:        "closes",
 		Summary:     backlogClosesSummary,
-		Description: backlogClosesLong,
+		Description: synopsis("agtk backlog closes owner/repo#N", backlogClosesLong),
 		Args:        spec.ExactArgs(1),
 		Flags:       []spec.Flag{jsonOut},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			return runBacklogCloses(ctx, invocationEnv(inv), seam, inv.Args[0], jsonOut.Get(inv))
 		},
 	}
-}
-
-func newBacklogClosesCmd(env *Env, seam clientSeam) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "closes owner/repo#N",
-		Short: backlogClosesSummary,
-		Long:  backlogClosesLong,
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBacklogCloses(cmd.Context(), env, seam, args[0], jsonOut)
-		},
-	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, backlogClosesJSONUsage)
-	return cmd
 }
 
 func runBacklogCloses(ctx context.Context, env *Env, seam clientSeam, ref string, jsonOut bool) error {

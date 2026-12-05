@@ -1,0 +1,28 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "path": ".memory/candidates",
+  "staged": 1,
+  "candidates": [
+    {
+      "name": "20260901-pins-shas",
+      "file": ".memory/candidates/20260901-pins-shas.md",
+      "about": "lock resolution pins SHAs",
+      "saw": [
+        "internal/resolver/graph.go"
+      ],
+      "body": "See internal/resolver/graph.go."
+    }
+  ],
+  "unreadable": []
+}
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/candidates/20260901-pins-shas.md
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

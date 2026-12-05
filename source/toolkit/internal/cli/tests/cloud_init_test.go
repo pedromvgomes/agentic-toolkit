@@ -11,7 +11,6 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
-	"github.com/pedromvgomes/agentic-toolkit/internal/updatecheck"
 )
 
 // clearCloudInitEnv leaves every AGTK_* variable cloud init reads empty,
@@ -37,28 +36,11 @@ func isolateGitConfig(t *testing.T) string {
 	return home
 }
 
-// recordUpdateCheck installs a StartUpdateCheck that counts its calls and
-// starts nothing.
-func recordUpdateCheck(env *cli.Env) *int {
-	calls := 0
-	env.StartUpdateCheck = func(*cli.Env) <-chan updatecheck.UpdateInfo {
-		calls++
-		return nil
-	}
-	return &calls
-}
-
 func runCloud(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var outBuf, errBuf bytes.Buffer
-	env := &cli.Env{
-		Stdin:   strings.NewReader(""),
-		Stdout:  &outBuf,
-		Stderr:  &errBuf,
-		WorkDir: t.TempDir(),
-	}
-	recordUpdateCheck(env)
-	code = cli.ExecuteArgs(env, args)
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &outBuf, &errBuf)
+	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, outBuf.String(), errBuf.String()
 }
 
@@ -148,37 +130,6 @@ func TestCloudInitFailurePrintsItsMessageOnceWithoutTheKey(t *testing.T) {
 	}
 	if strings.Contains(all, "secretmarker") {
 		t.Errorf("the output echoes the signing key's encoding:\nstdout=%q\nstderr=%q", stdout, stderr)
-	}
-}
-
-// A session-start hook runs `agtk cloud init` in every session, so it starts
-// no background update check; `agtk init` shares its name and still does.
-func TestCloudInitStartsNoUpdateCheckWhileInitStillDoes(t *testing.T) {
-	clearCloudInitEnv(t)
-	isolateGitConfig(t)
-
-	for _, tc := range []struct {
-		args []string
-		want int
-	}{
-		{[]string{"init"}, 1},
-		{[]string{"cloud", "init"}, 0},
-	} {
-		var outBuf, errBuf bytes.Buffer
-		env := &cli.Env{
-			Stdin:   strings.NewReader(""),
-			Stdout:  &outBuf,
-			Stderr:  &errBuf,
-			WorkDir: t.TempDir(),
-		}
-		calls := recordUpdateCheck(env)
-
-		if code := cli.ExecuteArgs(env, tc.args); code != 0 {
-			t.Fatalf("agtk %s: exit code = %d; stderr=%q", strings.Join(tc.args, " "), code, errBuf.String())
-		}
-		if *calls != tc.want {
-			t.Errorf("agtk %s started the update check %d times, want %d", strings.Join(tc.args, " "), *calls, tc.want)
-		}
 	}
 }
 

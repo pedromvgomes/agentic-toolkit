@@ -6,14 +6,13 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/guard"
 )
 
-// errGuardFootersDenied is returned by `guard footers` RunE to flip the
-// exit code without a second, generic error line — the deny message on
+// errGuardFootersDenied is returned by `guard footers` to set the exit
+// code without a second, generic error line — the deny message on
 // stderr, written before this is returned, is the whole report.
 var errGuardFootersDenied = errors.New("guard footers: command publishes a banned footer")
 
@@ -64,28 +63,6 @@ func newGuardFootersSpec() *spec.Command {
 			return spec.Coded(GuardFootersExitCode, err)
 		},
 	}
-}
-
-func newGuardCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "guard",
-		Short: guardSummary,
-	}
-	cmd.AddCommand(newGuardFootersCmd(env))
-	return cmd
-}
-
-func newGuardFootersCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "footers",
-		Short: guardFootersSummary,
-		Long:  guardFootersLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runGuardFooters(env)
-		},
-	}
-	return cmd
 }
 
 func runGuardFooters(env *Env) error {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.vipengele.org/cli/spec"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
@@ -21,11 +23,9 @@ const running = "agtk:running"
 func runAtTerminal(t *testing.T, answer string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var outBuf, errBuf bytes.Buffer
-	env := &cli.Env{
-		Stdin: strings.NewReader(answer), Stdout: &outBuf, Stderr: &errBuf, WorkDir: t.TempDir(),
-		StdinIsTerminal: func() bool { return true },
-	}
-	code = cli.ExecuteArgs(env, args)
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(answer), &outBuf, &errBuf)
+	env.Terminal = func(s spec.Stream) bool { return s == spec.Stdin }
+	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, outBuf.String(), errBuf.String()
 }
 

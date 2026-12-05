@@ -14,7 +14,6 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/config"
 	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/selfupdate"
-	"github.com/pedromvgomes/agentic-toolkit/internal/version"
 )
 
 // Options are the seams an execution of the App is built from. The zero value
@@ -41,19 +40,21 @@ type Options struct {
 // exit code 1, naming the key and the line. The background update check runs
 // around every command but those annotated spec.SkipUpdateCheck.
 func NewApp(o Options) *vcli.App {
-	upd := selfupdate.Config(version.Current())
+	info := buildinfo.Read()
+	upd := selfupdate.Config(info.Version)
 	if o.Update != nil {
 		o.Update(&upd)
 	}
 	preCheck, postCheck := updateCheckHooks(upd)
 	app := vcli.New(identity.Agtk(),
-		vcli.WithBuildInfo(buildInfo()),
+		vcli.WithBuildInfo(info),
 		vcli.WithCompletion(),
 		vcli.WithPathsLayout(paths.LayoutXDG),
 		vcli.WithConfig(config.Default()),
 		vcli.WithPreRun(removeRetiredUpdateState),
 		vcli.WithPreRun(preCheck),
 		vcli.WithPostRun(postCheck),
+		vcli.WithErrorRenderer(renderParseError),
 	)
 	for _, cmd := range specCommands() {
 		app.Add(cmd)
@@ -129,8 +130,8 @@ func homeOf(env *spec.Env) func() (string, error) {
 	}
 }
 
-// specCommands are the commands the App runs, each a front over the body its
-// cobra front shares.
+// specCommands are the commands the App runs, but for those the update
+// library provides.
 func specCommands() []*spec.Command {
 	return []*spec.Command{
 		newInitSpec(), newLockSpec(), newFetchSpec(), newPlanSpec(),
@@ -150,15 +151,4 @@ func ExecuteApp(o Options, args []string) int {
 		return app.Execute()
 	}
 	return app.ExecuteArgs(o.Env, args)
-}
-
-// buildInfo is what `agtk version` prints. A release stamps its version into
-// the version package at link time, which buildinfo.Read does not look at, so
-// a stamped version replaces the one the build information reports.
-func buildInfo() buildinfo.Info {
-	info := buildinfo.Read()
-	if !version.IsDev() {
-		info.Version = version.Current()
-	}
-	return info
 }

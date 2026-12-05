@@ -1267,10 +1267,10 @@ func TestMemoryAgentIsAcceptedByTheStrictParser(t *testing.T) {
 	}
 }
 
-// TestMemoryRejectsAnUnknownSubcommand: cobra rejects an unknown subcommand
-// only at the root — a non-root parent takes it as an argument, prints help
-// and exits 0. An agent told to run a subcommand its installed `agtk` does not
-// have would then read the help text as output and report success. Definitions
+// TestMemoryRejectsAnUnknownSubcommand: an unknown subcommand of a group fails
+// rather than printing the group's help and exiting 0. An agent told to run a
+// subcommand its installed `agtk` does not have would otherwise read the help
+// text as output and report success. Definitions
 // are pinned by lockfile and the binary is installed separately, so that skew
 // is routine rather than hypothetical.
 func TestMemoryRejectsAnUnknownSubcommand(t *testing.T) {
@@ -1536,10 +1536,8 @@ func TestMemoryIndexJSONReportsWhatItWrote(t *testing.T) {
 		t.Errorf("report = %+v, want one note and a rewritten index", got)
 	}
 
-	env := &cli.Env{Stdin: strings.NewReader(""), Stdout: failingStdout{}, Stderr: io.Discard, WorkDir: work}
-	root := cli.NewRootCmd(env)
-	root.SetArgs([]string{"memory", "index", "--json"})
-	if err := root.Execute(); err == nil {
+	env := isolatedEnv(t, work, strings.NewReader(""), failingStdout{}, io.Discard)
+	if code := cli.ExecuteApp(cli.Options{Env: env}, []string{"memory", "index", "--json"}); code == 0 {
 		t.Error("a JSON report that could not be written was reported as written")
 	}
 }
@@ -1559,7 +1557,7 @@ func hitsProject(t *testing.T) string {
 	return work
 }
 
-// exitCode runs the CLI the way the binary does and returns its exit code and
+// exitCode runs the App the way the binary does and returns its exit code and
 // stdout.
 func exitCode(t *testing.T, work string, args ...string) (int, string) {
 	t.Helper()
@@ -1572,8 +1570,8 @@ func exitCode(t *testing.T, work string, args ...string) (int, string) {
 func exitCodeWithStderr(t *testing.T, work string, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	env := &cli.Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, WorkDir: work}
-	return cli.ExecuteArgs(env, args), out.String(), errOut.String()
+	env := isolatedEnv(t, work, strings.NewReader(""), &out, &errOut)
+	return cli.ExecuteApp(cli.Options{Env: env}, args), out.String(), errOut.String()
 }
 
 type hitsFoldResult struct {

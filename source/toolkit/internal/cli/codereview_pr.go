@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
@@ -769,13 +767,6 @@ func commentRange(c githubapp.ReviewComment) string {
 		return fmt.Sprintf("%d-%d", *c.StartLine, c.Line)
 	}
 	return fmt.Sprintf("%d", c.Line)
-}
-
-// runCodeReviewPR runs codeReviewPR under a cobra command, which knows whether
-// --context was named.
-func runCodeReviewPR(cmd *cobra.Command, env *Env, target reviewTarget, flags runFlags, seam clientSeam) error {
-	target.contextNamed = cmd.Flags().Changed("context")
-	return codeReviewPR(cmd.Context(), env, target, flags, seam)
 }
 
 // codeReviewPR reviews an open pull request and posts one review to it.

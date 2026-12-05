@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -42,27 +41,6 @@ func newPlanSpec() *spec.Command {
 			return runPlan(env, cache.Get(inv), jsonOut.Get(inv), quiet.Get(inv))
 		},
 	}
-}
-
-func newPlanCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		jsonOut   bool
-		quiet     bool
-	)
-	cmd := &cobra.Command{
-		Use:   "plan",
-		Short: "Print the resolved plan for the current config + lockfile",
-		Long:  planLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPlan(env, cacheRoot, jsonOut, quiet)
-		},
-	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	cmd.Flags().BoolVar(&quiet, "quiet", false, planQuietUsage)
-	return cmd
 }
 
 func runPlan(env *Env, cacheRoot string, jsonOut, quiet bool) error {

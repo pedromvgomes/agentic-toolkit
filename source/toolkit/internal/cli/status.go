@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
@@ -53,27 +52,6 @@ func newStatusSpec() *spec.Command {
 			return err
 		},
 	}
-}
-
-func newStatusCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		scopeFlag string
-		jsonOut   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "status",
-		Short: "Report drift between config, lockfile, cache, and rendered state",
-		Long:  statusLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runStatus(env, cacheRoot, scopeFlag, jsonOut)
-		},
-	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", cacheFlagUsage)
-	cmd.Flags().StringVar(&scopeFlag, "scope", "project", scopeFlagUsage)
-	cmd.Flags().BoolVar(&jsonOut, "json", false, jsonFlagUsage)
-	return cmd
 }
 
 func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
@@ -157,9 +135,8 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 }
 
 // errStatusDrift is the sentinel returned when status finds drift. The
-// CLI's Execute() prints any error with `agtk:` prefix; for status that
-// would be noisy because the bucket lists already explain things. Use
-// a typed error and suppress the prefix in main when matched.
+// bucket lists already explain the drift, so the command reports it as
+// already printed and the App prints no `agtk:` error line for it.
 var errStatusDrift = errors.New("status: drift detected")
 
 // loadLockfileIfPresent is a softer variant of loadLockfile: a missing

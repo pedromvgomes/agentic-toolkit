@@ -3,7 +3,6 @@ package tests
 import (
 	"bytes"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,14 +12,14 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
-// memoryScenario is one memory command line run against both fronts.
+// memoryScenario is one memory command line.
 type memoryScenario struct {
 	name string
 	// repo lays out a fresh working directory and returns it.
 	repo     func(t *testing.T) string
 	args     []string
 	wantCode int
-	// wantOut is text both fronts must print to stdout, empty for none.
+	// wantOut is text the command must print to stdout, empty for none.
 	wantOut string
 }
 
@@ -140,55 +139,40 @@ func memoryScenarios() []memoryScenario {
 // from one run to the next.
 var foldShard = regexp.MustCompile(`hits/[^/\s"]+\.json`)
 
-// runMemoryFront runs sc against one front in a working directory sc.repo lays
-// out, the cobra front through ExecuteArgs and the spec front through the App.
-func runMemoryFront(t *testing.T, sc memoryScenario, viaSpec bool) frontRun {
+// runMemoryScenario runs sc under the App in a working directory sc.repo lays
+// out, the working directory and the name of a fold's shard replaced by
+// placeholders so two runs compare.
+func runMemoryScenario(t *testing.T, sc memoryScenario) goldenRun {
 	t.Helper()
 	work := sc.repo(t)
 	var stdout, stderr bytes.Buffer
-	var code int
-	if viaSpec {
-		env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		code = cli.ExecuteApp(cli.Options{Env: env}, sc.args)
-	} else {
-		env := &cli.Env{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		code = cli.ExecuteArgs(env, sc.args)
+	env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: work, LookupEnv: ownDirsOnly(t)}
+	code := cli.ExecuteApp(cli.Options{Env: env}, sc.args)
+	if code != sc.wantCode {
+		t.Errorf("exited %d, want %d\n%s\n%s", code, sc.wantCode, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), sc.wantOut) {
+		t.Errorf("stdout does not say %q:\n%s", sc.wantOut, stdout.String())
 	}
 	out := strings.ReplaceAll(stdout.String(), work, "<work>")
 	out = foldShard.ReplaceAllString(out, "hits/<shard>.json")
-	tree := listTree(t, work)
+	tree := append([]string{}, listTree(t, work)...)
 	for i, p := range tree {
 		tree[i] = foldShard.ReplaceAllString(p, "hits/<shard>.json")
 	}
-	return frontRun{code: code, stdout: out, tree: tree}
+	return goldenRun{code: code, stdout: out, tree: tree}
 }
 
-func TestEveryMemoryCommandRunsTheSameUnderTheAppAsUnderCobra(t *testing.T) {
+func TestEveryMemoryCommandPrintsWhatItsGoldenRecords(t *testing.T) {
 	for _, sc := range memoryScenarios() {
 		t.Run(sc.name, func(t *testing.T) {
-			viaCobra := runMemoryFront(t, sc, false)
-			viaSpec := runMemoryFront(t, sc, true)
-			if viaCobra.code != sc.wantCode {
-				t.Errorf("cobra front exited %d, want %d\n%s", viaCobra.code, sc.wantCode, viaCobra.stdout)
-			}
-			if viaSpec.code != viaCobra.code {
-				t.Errorf("spec front exited %d, cobra front %d", viaSpec.code, viaCobra.code)
-			}
-			if viaSpec.stdout != viaCobra.stdout {
-				t.Errorf("stdout differs\nspec:  %q\ncobra: %q", viaSpec.stdout, viaCobra.stdout)
-			}
-			if !strings.Contains(viaSpec.stdout, sc.wantOut) {
-				t.Errorf("stdout does not say %q:\n%s", sc.wantOut, viaSpec.stdout)
-			}
-			if !reflect.DeepEqual(viaSpec.tree, viaCobra.tree) {
-				t.Errorf("files written differ\nspec:  %v\ncobra: %v", viaSpec.tree, viaCobra.tree)
-			}
+			checkGolden(t, "memory", sc.name, runMemoryScenario(t, sc))
 		})
 	}
 }
 
-// A sentinel exit follows a report the command already printed, so the spec
-// front writes nothing to stderr for it, as the cobra front does.
+// A sentinel exit follows a report the command already printed, so the App
+// writes nothing to stderr for it.
 func TestMemorySentinelExitsPrintNoErrorUnderTheApp(t *testing.T) {
 	for _, sc := range []memoryScenario{
 		{"stale", staleMemoryProject, []string{"memory", "audit"}, 1, ""},
@@ -198,7 +182,7 @@ func TestMemorySentinelExitsPrintNoErrorUnderTheApp(t *testing.T) {
 	} {
 		t.Run(sc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			env := &spec.Env{Stdout: &bytes.Buffer{}, Stderr: &stderr, WorkDir: sc.repo(t)}
+			env := &spec.Env{Stdout: &bytes.Buffer{}, Stderr: &stderr, WorkDir: sc.repo(t), LookupEnv: ownDirsOnly(t)}
 			if code := cli.ExecuteApp(cli.Options{Env: env}, sc.args); code != 1 {
 				t.Errorf("exited %d, want 1", code)
 			}
@@ -214,7 +198,7 @@ func TestMemorySentinelExitsPrintNoErrorUnderTheApp(t *testing.T) {
 func TestMemoryCurateVerificationFailureNamesTheMismatchUnderTheApp(t *testing.T) {
 	work := curateProject(t, contradictedReport, false)
 	var stdout, stderr bytes.Buffer
-	env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: work}
+	env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: work, LookupEnv: ownDirsOnly(t)}
 	if code := cli.ExecuteApp(cli.Options{Env: env}, []string{"memory", "curate"}); code != 1 {
 		t.Errorf("exited %d, want 1", code)
 	}
@@ -240,7 +224,7 @@ func TestMemoryGroupsPrintHelpAndRefuseAnUnknownSubcommandUnderTheApp(t *testing
 		{[]string{"memory", "hits", "nope"}, 2, ""},
 	} {
 		var stdout, stderr bytes.Buffer
-		env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: emptyMemoryProject(t)}
+		env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: emptyMemoryProject(t), LookupEnv: ownDirsOnly(t)}
 		code := cli.ExecuteApp(cli.Options{Env: env}, c.args)
 		if code != c.wantCode {
 			t.Errorf("agtk %s exited %d, want %d: %s", strings.Join(c.args, " "), code, c.wantCode, stderr.String())
@@ -253,7 +237,7 @@ func TestMemoryGroupsPrintHelpAndRefuseAnUnknownSubcommandUnderTheApp(t *testing
 
 func TestMemoryCommandsRefuseStackWithoutSourceAsAUsageError(t *testing.T) {
 	var stderr bytes.Buffer
-	env := &spec.Env{Stdout: &bytes.Buffer{}, Stderr: &stderr, WorkDir: emptyMemoryProject(t)}
+	env := &spec.Env{Stdout: &bytes.Buffer{}, Stderr: &stderr, WorkDir: emptyMemoryProject(t), LookupEnv: ownDirsOnly(t)}
 	if code := cli.ExecuteApp(cli.Options{Env: env}, []string{"memory", "audit", "--stack", "x"}); code != 2 {
 		t.Errorf("exited %d, want 2: %s", code, stderr.String())
 	}

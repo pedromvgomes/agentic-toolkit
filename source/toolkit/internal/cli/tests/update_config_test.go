@@ -12,6 +12,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"go.vipengele.org/cli/spec"
+	"go.vipengele.org/cli/spec/paths"
 	"go.vipengele.org/update"
 	"go.vipengele.org/update/asset"
 	"go.vipengele.org/update/updatetest"
@@ -20,7 +21,6 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/selfupdate"
-	"github.com/pedromvgomes/agentic-toolkit/internal/userconfig"
 )
 
 // userHome is a home directory of the test's own, with agtk's configuration
@@ -226,15 +226,17 @@ func TestTheRegistrationDirectoryIsAgtksConfigDirectory(t *testing.T) {
 	assertSameDir(t, filepath.Join(home, ".config", "agentic-toolkit"))
 }
 
-// assertSameDir fails unless githubapp.Dir and userconfig.Dir both answer want.
+// assertSameDir fails unless githubapp.Dir and the App's configuration
+// directory both answer want.
 func assertSameDir(t *testing.T, want string) {
 	t.Helper()
 	got, err := githubapp.Dir()
 	if err != nil || got != want {
 		t.Errorf("githubapp.Dir() = %q, %v; want %q", got, err, want)
 	}
-	if old, err := userconfig.Dir(); err != nil || old != got {
-		t.Errorf("userconfig.Dir() = %q, %v; githubapp.Dir() = %q", old, err, got)
+	dirs, err := paths.Resolve(identity.Agtk(), paths.Options{Layout: paths.LayoutXDG}, paths.Config)
+	if err != nil || dirs.Config() != got {
+		t.Errorf("the App's configuration directory = %q, %v; githubapp.Dir() = %q", dirs.Config(), err, got)
 	}
 }
 

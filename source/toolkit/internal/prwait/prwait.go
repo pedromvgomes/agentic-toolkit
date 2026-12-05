@@ -177,10 +177,11 @@ const (
 	NoChecks     Verdict = "no-checks"
 )
 
-// The exit code each verdict ends `agtk pr wait` with. 1 stays the code of a
-// command that never started waiting: a malformed argument or flag. 2 is never
-// a verdict: agtk exits 2 for a usage error on every command, so action needed
-// is 8 and a mistyped flag cannot read as a failure to fix.
+// The exit code each verdict ends `agtk pr wait` with. 1 is the code of a
+// command that never started waiting on a malformed pull request reference. 2
+// is never a verdict: agtk exits 2 for a usage error — a flag or argument-count
+// error — on every command, so action needed is 8 and a mistyped flag cannot
+// read as a failure to fix.
 const (
 	ExitClean        = 0
 	ExitActionNeeded = 8

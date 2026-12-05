@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
@@ -69,32 +68,6 @@ func newCodeReviewInitializeSpec() *spec.Command {
 			})
 		},
 	}
-}
-
-func newCodeReviewInitializeCmd(env *Env) *cobra.Command {
-	var flags initializeFlags
-
-	cmd := &cobra.Command{
-		Use: "register",
-		// `initialize` is an alias rather than a second command so there is
-		// one implementation, and it is not listed in help so the vocabulary
-		// a reader learns is the current one.
-		Aliases: []string{codeReviewRegisterAlias},
-		Short:   codeReviewRegisterSummary,
-		Long:    codeReviewRegisterLong,
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.CalledAs() == codeReviewRegisterAlias {
-				fmt.Fprintln(env.Stderr, "note: this command is `code-review register`; `initialize` still works and names the same thing.")
-			}
-			return codeReviewInitialize(env, flags)
-		},
-	}
-	cmd.Flags().Int64Var(&flags.appID, "app-id", 0, codeReviewRegisterAppIDUsage)
-	cmd.Flags().StringVar(&flags.key, "key-file", "", codeReviewRegisterKeyUsage)
-	cmd.Flags().BoolVar(&flags.stdin, "key-stdin", false, codeReviewRegisterStdinUsage)
-	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, codeReviewRegisterDryRun)
-	return cmd
 }
 
 func codeReviewInitialize(env *Env, flags initializeFlags) error {

@@ -1,0 +1,9 @@
+exit: 1
+--- stdout
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+internal/lockfile/types.go
+internal/resolver/graph.go

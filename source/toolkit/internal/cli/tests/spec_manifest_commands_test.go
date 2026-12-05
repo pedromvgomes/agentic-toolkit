@@ -3,7 +3,6 @@ package tests
 import (
 	"bytes"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -12,16 +11,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
-// frontRun is what one front of a command wrote and exited with, its working
-// and cache directories replaced by placeholders so two runs in different
-// directories compare.
-type frontRun struct {
-	code   int
-	stdout string
-	tree   []string
-}
-
-// manifestScenario is one command line run against both fronts of a command.
+// manifestScenario is one command line of a command that reads a manifest.
 type manifestScenario struct {
 	name string
 	// repo lays out the working directory; url and sha name the fixture source.
@@ -105,10 +95,10 @@ func manifestScenarios() []manifestScenario {
 	}
 }
 
-// runFront runs args against one front in a fresh working directory laid out
-// by sc, the cobra front through ExecuteArgs and the spec front through the
-// App.
-func runFront(t *testing.T, sc manifestScenario, url, sha, cache string, viaSpec bool) frontRun {
+// runManifestScenario runs sc under the App in a fresh working directory laid
+// out by sc. The working and cache directories and the fixture's commit are
+// replaced by placeholders, so two runs compare.
+func runManifestScenario(t *testing.T, sc manifestScenario, url, sha, cache string) goldenRun {
 	t.Helper()
 	work := t.TempDir()
 	sc.repo(t, work, cache, url, sha)
@@ -118,37 +108,21 @@ func runFront(t *testing.T, sc manifestScenario, url, sha, cache string, viaSpec
 	}
 
 	var stdout, stderr bytes.Buffer
-	var code int
-	if viaSpec {
-		env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		code = cli.ExecuteApp(cli.Options{Env: env}, args)
-	} else {
-		env := &cli.Env{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		code = cli.ExecuteArgs(env, args)
+	env := &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: work, LookupEnv: ownDirsOnly(t)}
+	code := cli.ExecuteApp(cli.Options{Env: env}, args)
+	if code != sc.wantCode {
+		t.Errorf("exited %d, want %d: %s", code, sc.wantCode, stderr.String())
 	}
-	out := strings.NewReplacer(work, "<work>", cache, "<cache>").Replace(stdout.String())
-	return frontRun{code: code, stdout: out, tree: listTree(t, work)}
+	out := strings.NewReplacer(work, "<work>", cache, "<cache>", url, "<url>", sha, "<sha>", sha[:12], "<sha>").Replace(stdout.String())
+	return goldenRun{code: code, stdout: out, tree: append([]string{}, listTree(t, work)...)}
 }
 
-func TestEveryManifestCommandRunsTheSameUnderTheAppAsUnderCobra(t *testing.T) {
+func TestEveryManifestCommandPrintsWhatItsGoldenRecords(t *testing.T) {
 	url, sha := fixtureRepoFromDir(t, "testdata/primary")
 	cache := t.TempDir()
 	for _, sc := range manifestScenarios() {
 		t.Run(sc.name, func(t *testing.T) {
-			viaCobra := runFront(t, sc, url, sha, cache, false)
-			viaSpec := runFront(t, sc, url, sha, cache, true)
-			if viaCobra.code != sc.wantCode {
-				t.Errorf("cobra front exited %d, want %d", viaCobra.code, sc.wantCode)
-			}
-			if viaSpec.code != viaCobra.code {
-				t.Errorf("spec front exited %d, cobra front %d", viaSpec.code, viaCobra.code)
-			}
-			if viaSpec.stdout != viaCobra.stdout {
-				t.Errorf("stdout differs\nspec:  %q\ncobra: %q", viaSpec.stdout, viaCobra.stdout)
-			}
-			if !reflect.DeepEqual(viaSpec.tree, viaCobra.tree) {
-				t.Errorf("files written differ\nspec:  %v\ncobra: %v", viaSpec.tree, viaCobra.tree)
-			}
+			checkGolden(t, "manifest", sc.name, runManifestScenario(t, sc, url, sha, cache))
 		})
 	}
 }
@@ -156,7 +130,7 @@ func TestEveryManifestCommandRunsTheSameUnderTheAppAsUnderCobra(t *testing.T) {
 func TestManifestCommandsRefuseStackWithoutSourceAsAUsageError(t *testing.T) {
 	for _, args := range [][]string{{"plan", "--stack", "x"}, {"workflow", "schema", "--stack", "x"}} {
 		var stderr bytes.Buffer
-		env := &spec.Env{Stdout: &bytes.Buffer{}, Stderr: &stderr, WorkDir: t.TempDir()}
+		env := &spec.Env{Stdout: &bytes.Buffer{}, Stderr: &stderr, WorkDir: t.TempDir(), LookupEnv: ownDirsOnly(t)}
 		if code := cli.ExecuteApp(cli.Options{Env: env}, args); code != 2 {
 			t.Errorf("agtk %s exited %d, want 2: %s", strings.Join(args, " "), code, stderr.String())
 		}

@@ -13,7 +13,6 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/pedromvgomes/agentic-driver v0.10.1
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/spf13/cobra v1.10.2
 	go.vipengele.org/cli/core v0.4.0
 	go.vipengele.org/cli/spec v0.3.0
 	go.vipengele.org/config v0.2.0
@@ -26,6 +25,7 @@ require (
 
 require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	go.vipengele.org/cli/state v0.1.0 // indirect
 	go.vipengele.org/commons v0.1.0 // indirect

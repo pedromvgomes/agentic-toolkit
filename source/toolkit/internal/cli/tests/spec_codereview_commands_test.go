@@ -19,25 +19,17 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
 
-// reviewScenario is one code-review command line run against both fronts.
+// reviewScenario is one code-review command line.
 type reviewScenario struct {
 	name string
-	// setup prepares the environment and returns the working directory one
-	// front runs in. It runs once per front, so a fake that records writes
-	// starts fresh.
+	// setup prepares the environment and returns the working directory the
+	// command runs in.
 	setup    func(t *testing.T) string
 	args     []string
 	stdin    string
 	wantCode int
-	// wantOut is text both fronts must print to stdout, empty for none.
+	// wantOut is text the command must print to stdout, empty for none.
 	wantOut string
-}
-
-// reviewFrontRun is what one front wrote and exited with, the files it left in
-// the working directory and the config directory, and what it wrote to stderr.
-type reviewFrontRun struct {
-	frontRun
-	stderr string
 }
 
 var (
@@ -188,8 +180,8 @@ func reviewScenarios() []reviewScenario {
 }
 
 // keyPlaceholder stands for the private key in a scenario's stdin, which is
-// generated once per run of the tests: generating one per scenario front is
-// slow, and both fronts of a scenario must read the same bytes.
+// generated once per run of the tests, because generating one per scenario
+// is slow.
 const keyPlaceholder = "<private key>"
 
 var (
@@ -230,10 +222,10 @@ func treeOf(t *testing.T, root string) []string {
 	return out
 }
 
-// runReviewFront runs sc against one front, the cobra front through
-// ExecuteArgs and the spec front through the App. Directories that differ
-// between two runs are replaced by placeholders so the runs compare.
-func runReviewFront(t *testing.T, sc reviewScenario, viaSpec bool) reviewFrontRun {
+// runReviewScenario runs sc under the App. Directories, commits and sizes
+// that differ between two runs or two machines are replaced by placeholders
+// so the runs compare.
+func runReviewScenario(t *testing.T, sc reviewScenario) goldenRun {
 	t.Helper()
 	work := sc.setup(t)
 	config := os.Getenv("XDG_CONFIG_HOME")
@@ -246,14 +238,13 @@ func runReviewFront(t *testing.T, sc reviewScenario, viaSpec bool) reviewFrontRu
 		stdin = sharedKey(t)
 	}
 	var stdout, stderr bytes.Buffer
-	var code int
-	if viaSpec {
-		env := &spec.Env{Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		code = cli.ExecuteApp(cli.Options{Env: env}, args)
-	} else {
-		env := &cli.Env{Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		recordUpdateCheck(env)
-		code = cli.ExecuteArgs(env, args)
+	env := &spec.Env{Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr, WorkDir: work, LookupEnv: ownDirsOnly(t)}
+	code := cli.ExecuteApp(cli.Options{Env: env}, args)
+	if code != sc.wantCode {
+		t.Errorf("exited %d, want %d\n%s\n%s", code, sc.wantCode, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), sc.wantOut) {
+		t.Errorf("stdout lacks %q:\n%s", sc.wantOut, stdout.String())
 	}
 	out := stdout.String()
 	for dir, placeholder := range map[string]string{work: "<work>", config: "<config>"} {
@@ -263,32 +254,21 @@ func runReviewFront(t *testing.T, sc reviewScenario, viaSpec bool) reviewFrontRu
 		}
 		out = strings.ReplaceAll(strings.ReplaceAll(out, resolved, placeholder), dir, placeholder)
 	}
+	tmp := strings.TrimSuffix(os.TempDir(), string(filepath.Separator))
+	if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
+		out = strings.ReplaceAll(out, resolved, "<tmp>")
+	}
+	out = strings.ReplaceAll(out, tmp, "<tmp>")
 	out = promptSize.ReplaceAllString(out, "(<n> bytes)")
 	out = reviewScratch.ReplaceAllString(commitSHA.ReplaceAllString(out, "<sha>"), "agtk-review-<n>")
-	tree := append(treeOf(t, work), treeOf(t, config)...)
-	return reviewFrontRun{frontRun: frontRun{code: code, stdout: out, tree: tree}, stderr: stderr.String()}
+	tree := append(append([]string{}, treeOf(t, work)...), treeOf(t, config)...)
+	return goldenRun{code: code, stdout: out, tree: tree}
 }
 
-func TestEveryCodeReviewCommandRunsTheSameUnderTheAppAsUnderCobra(t *testing.T) {
+func TestEveryCodeReviewCommandPrintsWhatItsGoldenRecords(t *testing.T) {
 	for _, sc := range reviewScenarios() {
 		t.Run(sc.name, func(t *testing.T) {
-			viaCobra := runReviewFront(t, sc, false)
-			viaSpec := runReviewFront(t, sc, true)
-			if viaCobra.code != sc.wantCode {
-				t.Errorf("cobra front exited %d, want %d\n%s\n%s", viaCobra.code, sc.wantCode, viaCobra.stdout, viaCobra.stderr)
-			}
-			if viaSpec.code != viaCobra.code {
-				t.Errorf("spec front exited %d, cobra front %d\n%s", viaSpec.code, viaCobra.code, viaSpec.stderr)
-			}
-			if viaSpec.stdout != viaCobra.stdout {
-				t.Errorf("stdout differs\nspec:  %q\ncobra: %q", viaSpec.stdout, viaCobra.stdout)
-			}
-			if !strings.Contains(viaCobra.stdout, sc.wantOut) {
-				t.Errorf("stdout lacks %q:\n%s", sc.wantOut, viaCobra.stdout)
-			}
-			if !slices.Equal(viaSpec.tree, viaCobra.tree) {
-				t.Errorf("files differ\nspec:  %v\ncobra: %v", viaSpec.tree, viaCobra.tree)
-			}
+			checkGolden(t, "code-review", sc.name, runReviewScenario(t, sc))
 		})
 	}
 }

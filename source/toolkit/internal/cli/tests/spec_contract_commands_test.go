@@ -17,12 +17,10 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 )
 
-// contractScenario is one command line of backlog, pr wait, guard or cloud
-// run against both fronts.
+// contractScenario is one command line of backlog, pr wait, guard or cloud.
 type contractScenario struct {
 	name string
-	// setup prepares the environment and GitHub one front runs against. It
-	// runs once per front, so a fake that records writes starts fresh.
+	// setup prepares the environment and the GitHub the command runs against.
 	setup    func(t *testing.T)
 	args     []string
 	stdin    string
@@ -165,40 +163,22 @@ func contractScenarios() []contractScenario {
 // or JSON: a wait that ends on its cap polls as many times as the clock allows.
 var waitTiming = regexp.MustCompile(`"elapsed_seconds": [0-9]+|"polls": [0-9]+|polls: [0-9]+, elapsed: [0-9hms.]+`)
 
-// runContractFront runs sc against one front, the cobra front through
-// ExecuteArgs and the spec front through the App.
-func runContractFront(t *testing.T, sc contractScenario, viaSpec bool) frontRun {
+// runContractScenario runs sc under the App, a wait's timing replaced by a
+// placeholder so two runs compare.
+func runContractScenario(t *testing.T, sc contractScenario) goldenRun {
 	t.Helper()
 	sc.setup(t)
-	work := t.TempDir()
-	var stdout, stderr bytes.Buffer
-	var code int
-	if viaSpec {
-		env := &spec.Env{Stdin: strings.NewReader(sc.stdin), Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		code = cli.ExecuteApp(cli.Options{Env: env}, sc.args)
-	} else {
-		env := &cli.Env{Stdin: strings.NewReader(sc.stdin), Stdout: &stdout, Stderr: &stderr, WorkDir: work}
-		recordUpdateCheck(env)
-		code = cli.ExecuteArgs(env, sc.args)
+	code, stdout, stderr := runApp(t, strings.NewReader(sc.stdin), sc.args...)
+	if code != sc.wantCode {
+		t.Errorf("exited %d, want %d\n%s\n%s", code, sc.wantCode, stdout, stderr)
 	}
-	out := waitTiming.ReplaceAllString(stdout.String(), "<timing>")
-	return frontRun{code: code, stdout: out}
+	return goldenRun{code: code, stdout: waitTiming.ReplaceAllString(stdout, "<timing>")}
 }
 
-func TestEveryContractCommandRunsTheSameUnderTheAppAsUnderCobra(t *testing.T) {
+func TestEveryContractCommandPrintsWhatItsGoldenRecords(t *testing.T) {
 	for _, sc := range contractScenarios() {
 		t.Run(sc.name, func(t *testing.T) {
-			viaCobra := runContractFront(t, sc, false)
-			viaSpec := runContractFront(t, sc, true)
-			if viaCobra.code != sc.wantCode {
-				t.Errorf("cobra front exited %d, want %d\n%s", viaCobra.code, sc.wantCode, viaCobra.stdout)
-			}
-			if viaSpec.code != viaCobra.code {
-				t.Errorf("spec front exited %d, cobra front %d", viaSpec.code, viaCobra.code)
-			}
-			if viaSpec.stdout != viaCobra.stdout {
-				t.Errorf("stdout differs\nspec:  %q\ncobra: %q", viaSpec.stdout, viaCobra.stdout)
-			}
+			checkGolden(t, "contract", sc.name, runContractScenario(t, sc))
 		})
 	}
 }
@@ -207,7 +187,7 @@ func TestEveryContractCommandRunsTheSameUnderTheAppAsUnderCobra(t *testing.T) {
 func runApp(t *testing.T, stdin io.Reader, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	env := &spec.Env{Stdin: stdin, Stdout: &out, Stderr: &errOut, WorkDir: t.TempDir()}
+	env := &spec.Env{Stdin: stdin, Stdout: &out, Stderr: &errOut, WorkDir: t.TempDir(), LookupEnv: ownDirsOnly(t)}
 	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, out.String(), errOut.String()
 }

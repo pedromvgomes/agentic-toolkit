@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
 )
 
-// errCloudInit is returned by `cloud init` RunE to flip the exit code
-// without a second, generic error line — the failure, written to stderr
+// errCloudInit is returned by `cloud init` to set the exit code without a
+// second, generic error line — the failure, written to stderr
 // before this is returned, is the whole report.
 var errCloudInit = errors.New("cloud init: failed")
 
@@ -69,43 +68,6 @@ func newCloudInitSpec() *spec.Command {
 			return err
 		},
 	}
-}
-
-func newCloudCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "cloud",
-		Short: cloudSummary,
-		// The same guard as `agtk memory`: without a RunE, cobra takes an
-		// unknown subcommand as an argument, prints help and exits 0, so a
-		// session-start hook naming a subcommand this binary lacks would
-		// read as having succeeded.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-	}
-	cmd.AddCommand(newCloudInitCmd(env))
-	return cmd
-}
-
-func newCloudInitCmd(env *Env) *cobra.Command {
-	var (
-		render     bool
-		renderRoot string
-	)
-	cmd := &cobra.Command{
-		Use:   "init",
-		Short: cloudInitSummary,
-		Long:  cloudInitLong,
-		Args:  cobra.NoArgs,
-		// A session-start hook runs this in every session; the background
-		// update check would make each of those starts a network call.
-		Annotations: map[string]string{annotationSkipUpdateCheck: "true"},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCloudInit(cmd.Context(), env, render, renderRoot)
-		},
-	}
-	cmd.Flags().BoolVar(&render, "render", false, cloudInitRenderUsage)
-	cmd.Flags().StringVar(&renderRoot, "render-root", cloudinit.DefaultRenderRoot, cloudInitRenderRootUsage)
-	return cmd
 }
 
 func runCloudInit(ctx context.Context, env *Env, render bool, renderRoot string) error {

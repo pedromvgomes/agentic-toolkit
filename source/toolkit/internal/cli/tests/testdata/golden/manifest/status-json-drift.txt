@@ -1,0 +1,18 @@
+exit: 1
+--- stdout
+{
+  "version": 1,
+  "clean": false,
+  "drift": {
+    "config_vs_lockfile": [],
+    "lockfile_vs_cache": [],
+    "render": [
+      "would update skills/foo/SKILL.md"
+    ]
+  }
+}
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+.claude/.agtk-manifest.json
+.claude/skills/foo/SKILL.md

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -48,26 +47,6 @@ func newCodeReviewInitSpec() *spec.Command {
 			return runCodeReviewInit(invocationEnv(inv), force.Get(inv), dryRun.Get(inv))
 		},
 	}
-}
-
-func newCodeReviewInitCmd(env *Env) *cobra.Command {
-	var (
-		force  bool
-		dryRun bool
-	)
-
-	cmd := &cobra.Command{
-		Use:   "init",
-		Short: codeReviewInitSummary,
-		Long:  codeReviewInitLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewInit(env, force, dryRun)
-		},
-	}
-	cmd.Flags().BoolVar(&force, "force", false, codeReviewInitForceUsage)
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, codeReviewInitDryRunUsage)
-	return cmd
 }
 
 func runCodeReviewInit(env *Env, force, dryRun bool) error {

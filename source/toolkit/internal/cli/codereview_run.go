@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -93,41 +92,6 @@ func newCodeReviewRunSpec() *spec.Command {
 			})
 		},
 	}
-}
-
-func newCodeReviewRunCmd(env *Env) *cobra.Command {
-	var (
-		target reviewTarget
-		flags  runFlags
-	)
-
-	cmd := &cobra.Command{
-		Use:   "run",
-		Short: codeReviewRunSummary,
-		Long:  codeReviewRunLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewRun(cmd, env, target, flags)
-		},
-	}
-	targetFlags(cmd, &target)
-	cmd.Flags().DurationVar(&flags.timeout, "timeout", reviewrun.DefaultTimeout, codeReviewRunTimeoutUsage)
-	cmd.Flags().IntVar(&flags.maxParallel, "max-parallel", reviewrun.DefaultParallel, codeReviewRunParallelUsage)
-	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, codeReviewRunDryRunUsage)
-	cmd.Flags().BoolVar(&flags.noPost, "no-post", false, codeReviewRunNoPostUsage)
-	cmd.Flags().BoolVar(&flags.force, "force", false, codeReviewRunForceUsage)
-	cmd.Flags().BoolVar(&flags.full, "full", false, codeReviewRunFullUsage)
-	cmd.Flags().BoolVar(&flags.json, "json", false, codeReviewRunJSONUsage)
-	cmd.Flags().IntVar(&target.pr, "pr", 0, codeReviewRunPRUsage)
-	return cmd
-}
-
-// runCodeReviewRun runs codeReviewRun under a cobra command, which knows which
-// flags the command line named.
-func runCodeReviewRun(cmd *cobra.Command, env *Env, target reviewTarget, flags runFlags) error {
-	target.prNamed = cmd.Flags().Changed("pr")
-	target.contextNamed = cmd.Flags().Changed("context")
-	return codeReviewRun(cmd.Context(), env, target, flags)
 }
 
 func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags runFlags) error {

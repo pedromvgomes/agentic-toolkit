@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/spf13/cobra"
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
@@ -59,30 +58,6 @@ func newCodeReviewPostSpec(seam clientSeam) *spec.Command {
 			return codeReviewPost(ctx, invocationEnv(inv), number.Get(inv), seam)
 		},
 	}
-}
-
-func newCodeReviewPostCmd(env *Env) *cobra.Command {
-	var (
-		number int
-		seam   clientSeam
-	)
-
-	cmd := &cobra.Command{
-		Use:   "post",
-		Short: codeReviewPostSummary,
-		Long:  codeReviewPostLong,
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewPost(cmd, env, number, seam)
-		},
-	}
-	cmd.Flags().IntVar(&number, "pr", 0, codeReviewPostPRUsage)
-	return cmd
-}
-
-// runCodeReviewPost runs codeReviewPost under a cobra command.
-func runCodeReviewPost(cmd *cobra.Command, env *Env, number int, seam clientSeam) error {
-	return codeReviewPost(cmd.Context(), env, number, seam)
 }
 
 // codeReviewPost posts a review read from standard input to a pull request,

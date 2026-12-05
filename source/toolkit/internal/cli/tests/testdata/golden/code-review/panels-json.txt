@@ -1,0 +1,133 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "manifest": "built-in default (this repo declares no .agentic-toolkit/code-review/manifest.yaml)",
+  "context": "worktree",
+  "panels": [
+    {
+      "name": "quick",
+      "description": "One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.",
+      "reviewers": [
+        "unified",
+        "attacker"
+      ],
+      "quorum": 1,
+      "solo": [
+        "attacker"
+      ],
+      "runs": 2,
+      "default_for": [
+        "worktree"
+      ]
+    },
+    {
+      "name": "quick-codex",
+      "description": "One codex reviewer over all three axes.",
+      "reviewers": [
+        "unified-codex",
+        "attacker-codex"
+      ],
+      "quorum": 1,
+      "solo": [
+        "attacker-codex"
+      ],
+      "runs": 2,
+      "default_for": [
+        "pr"
+      ]
+    },
+    {
+      "name": "focused",
+      "description": "One strong reviewer over all three axes, run twice. A small change carrying a risky signal.",
+      "reviewers": [
+        "unified-extra",
+        "attacker"
+      ],
+      "quorum": 2,
+      "solo": [
+        "attacker"
+      ],
+      "runs": 3,
+      "default_for": []
+    },
+    {
+      "name": "focused-codex",
+      "description": "One strong codex reviewer over all three axes, run twice. The second model's read of a small change carrying a risky signal.",
+      "reviewers": [
+        "unified-extra-codex",
+        "attacker-codex"
+      ],
+      "quorum": 2,
+      "solo": [
+        "attacker-codex"
+      ],
+      "runs": 3,
+      "default_for": []
+    },
+    {
+      "name": "standard",
+      "description": "Correctness and security on Claude, each with its own scope.",
+      "reviewers": [
+        "correctness",
+        "security",
+        "attacker"
+      ],
+      "quorum": 1,
+      "solo": [
+        "attacker"
+      ],
+      "runs": 3,
+      "default_for": []
+    },
+    {
+      "name": "standard-codex",
+      "description": "Correctness and security on codex, each with its own scope. The second model's first look at the change.",
+      "reviewers": [
+        "correctness-codex",
+        "security-codex",
+        "attacker-codex"
+      ],
+      "quorum": 1,
+      "solo": [
+        "attacker-codex"
+      ],
+      "runs": 3,
+      "default_for": []
+    },
+    {
+      "name": "deep",
+      "description": "Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.",
+      "reviewers": [
+        "correctness",
+        "security",
+        "performance",
+        "attacker"
+      ],
+      "quorum": 2,
+      "solo": [
+        "attacker"
+      ],
+      "runs": 7,
+      "default_for": []
+    },
+    {
+      "name": "deep-codex",
+      "description": "Every axis on codex, run twice, so agreement between independent instances is the confidence signal.",
+      "reviewers": [
+        "correctness-codex",
+        "security-codex",
+        "performance-codex",
+        "attacker-codex"
+      ],
+      "quorum": 2,
+      "solo": [
+        "attacker-codex"
+      ],
+      "runs": 7,
+      "default_for": []
+    }
+  ]
+}
+--- files
+README.md

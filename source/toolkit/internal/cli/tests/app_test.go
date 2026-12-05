@@ -12,11 +12,13 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
-// appEnv returns an Env over fresh buffers, working in a temporary directory.
+// appEnv returns an Env over fresh buffers, working in a temporary directory,
+// whose environment holds nothing but configuration and state directories of
+// the test's own.
 func appEnv(t *testing.T) (*spec.Env, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	return &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: t.TempDir()}, &stdout, &stderr
+	return &spec.Env{Stdout: &stdout, Stderr: &stderr, WorkDir: t.TempDir(), LookupEnv: ownDirsOnly(t)}, &stdout, &stderr
 }
 
 func TestTheAppAnswersVersionUnderAgtksName(t *testing.T) {
