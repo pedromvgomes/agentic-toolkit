@@ -239,49 +239,101 @@ type BranchCandidate struct {
 	LockedCommitted time.Time
 }
 
+// branchWindows are how far before the cutoff each successive fetch of a
+// branch reaches. A commit's date need not be monotone along first parents,
+// so the first window keeps a margin before the cutoff; a branch quiet for
+// longer than a window is deepened rather than fetched whole at the start.
+var branchWindows = []time.Duration{
+	14 * 24 * time.Hour,
+	90 * 24 * time.Hour,
+	365 * 24 * time.Hour,
+	5 * 365 * 24 * time.Hour,
+}
+
 // FindBranchCandidate fetches branch from url without blobs or tags into a
 // scratch repository removed before returning, and picks the newest commit
 // on its first-parent line committed at or before cutoff. Following first
 // parents only keeps to commits the branch itself pointed at: a commit made
 // on a side branch and merged later is never a candidate, however old its
-// date. A host that refuses the blob filter gets the full branch instead.
+// date. The fetch reaches back only as far as a window before the cutoff and
+// deepens while no commit on the line is old enough, so its cost follows the
+// branch's recent history rather than all of it; a host that refuses the blob
+// filter gets the unfiltered branch, still within the window, and a host that
+// refuses date-bounded fetches gets the whole branch.
 // locked, when not empty, is the commit a move starts from: its date is
-// reported so a caller can refuse a candidate that is not newer than it.
+// reported so a caller can refuse a candidate that is not newer than it. A
+// locked commit older than the fetched window is not contained, which only
+// happens when the candidate is newer than it.
 func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (BranchCandidate, error) {
 	repoURL, _ := splitURL(url)
 	var c BranchCandidate
 	err := p.withScratch(repoURL, func(dir string) error {
 		local := "refs/heads/" + branch
-		if err := fetchBlobless(dir, "+"+local+":"+local); err != nil {
-			return fmt.Errorf("fetch branch %q from %s: %w", branch, repoURL, err)
-		}
-		head, headDate, err := commitAndDate(dir, local)
-		if err != nil {
-			return err
-		}
-		c.Head, c.HeadCommitted = head, headDate
-		if locked != "" {
-			if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
-				c.LockedCommitted = d
+		refspec := "+" + local + ":" + local
+		for _, w := range branchWindows {
+			since := "--shallow-since=@" + strconv.FormatInt(cutoff.Add(-w).Unix(), 10)
+			if err := fetchBlobless(dir, since, refspec); err != nil {
+				// A head older than the window selects no commits, which git
+				// reports as a failure; the next window reaches further.
+				continue
+			}
+			found, err := readBranchCandidate(dir, local, locked, cutoff, &c)
+			if err != nil {
+				return err
+			}
+			if found || !isShallow(dir) {
+				return nil
 			}
 		}
-		out, err := runProbeGit(dir, "rev-list", "-1", "--first-parent",
-			"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), local)
-		if err != nil {
-			return err
+		args := []string{refspec}
+		if isShallow(dir) {
+			args = append([]string{"--unshallow"}, args...)
 		}
-		sha := strings.TrimSpace(out)
-		if sha == "" {
-			return nil
+		if err := fetchBlobless(dir, args...); err != nil {
+			return fmt.Errorf("fetch branch %q from %s: %w", branch, repoURL, err)
 		}
-		_, date, err := commitAndDate(dir, sha)
-		if err != nil {
-			return err
-		}
-		c.SHA, c.Committed = sha, date
-		return nil
+		_, err := readBranchCandidate(dir, local, locked, cutoff, &c)
+		return err
 	})
 	return c, err
+}
+
+// isShallow reports whether the repository at dir lacks part of the history
+// of what it fetched.
+func isShallow(dir string) bool {
+	out, err := runProbeGit(dir, "rev-parse", "--is-shallow-repository")
+	return err == nil && strings.TrimSpace(out) == "true"
+}
+
+// readBranchCandidate fills c from the fetched branch local in dir and
+// reports whether a commit old enough for cutoff was found on its
+// first-parent line.
+func readBranchCandidate(dir, local, locked string, cutoff time.Time, c *BranchCandidate) (bool, error) {
+	head, headDate, err := commitAndDate(dir, local)
+	if err != nil {
+		return false, err
+	}
+	c.Head, c.HeadCommitted = head, headDate
+	if locked != "" {
+		if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
+			c.LockedCommitted = d
+		}
+	}
+	out, err := runProbeGit(dir, "rev-list", "-1", "--first-parent",
+		"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), local)
+	if err != nil {
+		return false, err
+	}
+	sha := strings.TrimSpace(out)
+	if sha == "" {
+		return false, nil
+	}
+	_, date, err := commitAndDate(dir, sha)
+	if err != nil {
+		return false, err
+	}
+	c.SHA, c.Committed = sha, date
+	return true, nil
 }
 
 // Fetch returns the tree of sha in url, fetching it into the cache when it

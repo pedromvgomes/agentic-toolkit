@@ -266,6 +266,78 @@ func TestAHostRefusingTheFilterGetsTheFullFetch(t *testing.T) {
 	assertNoScratchLeft(t, root)
 }
 
+// installFetchRecordingGit puts a git on PATH that appends the arguments of
+// every fetch to the returned file, one line per fetch.
+func installFetchRecordingGit(t *testing.T) (log string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell wrapper needs a unix shell")
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	bin := t.TempDir()
+	log = filepath.Join(bin, "fetches")
+	script := "#!/bin/sh\n" +
+		"for a in \"$@\"; do case \"$a\" in fetch) echo \"$*\" >> '" + log + "'; break;; esac; done\n" +
+		"exec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write git wrapper: %v", err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func TestABranchFetchIsBoundedByADateWindowBeforeTheCutoff(t *testing.T) {
+	r := filteringRepo(t)
+	r.Commit(day(0), "one", map[string]string{"a": "1"})
+	r.Commit(day(100), "two", map[string]string{"a": "2"})
+	eligible := r.Commit(day(110), "three", map[string]string{"a": "3"})
+	r.Commit(day(120), "four", map[string]string{"a": "4"})
+	fetches := installFetchRecordingGit(t)
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", "", day(115))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.SHA != eligible {
+		t.Errorf("candidate = %s, want %s", c.SHA, eligible)
+	}
+	b, _ := os.ReadFile(fetches)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "--shallow-since=") || strings.Contains(lines[0], "--unshallow") {
+		t.Errorf("want one date-bounded fetch, got %q", lines)
+	}
+}
+
+func TestABranchQuietBeyondTheWindowIsDeepenedUntilACandidateAppears(t *testing.T) {
+	r := filteringRepo(t)
+	old := r.Commit(day(0), "one", map[string]string{"a": "1"})
+	r.Commit(day(1000), "two", map[string]string{"a": "2"})
+	head := r.Commit(day(1010), "three", map[string]string{"a": "3"})
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", old, day(1005))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.Head != head {
+		t.Errorf("Head = %s, want %s", c.Head, head)
+	}
+	if c.SHA == "" || !c.Committed.Equal(day(1000)) {
+		t.Errorf("candidate = %q at %v, want the commit at %v", c.SHA, c.Committed, day(1000))
+	}
+
+	// Only the root is old enough, and it lies beyond every window.
+	c, err = sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", "", day(2500))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.SHA != head {
+		t.Errorf("candidate = %s, want the head %s", c.SHA, head)
+	}
+}
+
 func TestFetchCachesACommitBehindTheBranchHead(t *testing.T) {
 	r := filteringRepo(t)
 	eligible := r.Commit(day(0), "one", map[string]string{"skills/foo/SKILL.md": "old"})
