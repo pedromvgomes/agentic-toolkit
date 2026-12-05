@@ -70,7 +70,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), extending `memory.yaml` and
   `no-attribution.yaml`), `memory.yaml` (the store, its commands and the memory-first
   instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
-  commit, PR and session-link attribution; Claude-only, adoptable on its own), plus one stack
+  commit, PR and session-link attribution; Claude-only, adoptable on its own), `maintenance.yaml`
+  (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
   `penpot.yaml`, `playwright.yaml`), and `web-development.yaml`, which extends the last two
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already
