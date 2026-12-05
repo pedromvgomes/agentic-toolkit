@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 )
 
 // Prober reads what a remote offers beyond a lockfile pin: the tags and
@@ -267,6 +269,9 @@ var branchWindows = []time.Duration{
 func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (BranchCandidate, error) {
 	repoURL, _ := splitURL(url)
 	var c BranchCandidate
+	if locked != "" && !lockfile.IsCommitSHA(locked) {
+		return c, fmt.Errorf("locked commit %q is not a full commit SHA", locked)
+	}
 	err := p.withScratch(repoURL, func(dir string) error {
 		local := "refs/heads/" + branch
 		refspec := "+" + local + ":" + local
@@ -320,7 +325,7 @@ func readBranchCandidate(dir, local, locked string, cutoff time.Time, c *BranchC
 		}
 	}
 	out, err := runProbeGit(dir, "rev-list", "-1", "--first-parent",
-		"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), local)
+		"--before=@"+strconv.FormatInt(cutoff.Unix(), 10), "--end-of-options", local)
 	if err != nil {
 		return false, err
 	}
@@ -372,7 +377,7 @@ func (p *Prober) withScratch(repoURL string, fn func(dir string) error) error {
 
 // commitAndDate resolves rev to a commit and its committer date.
 func commitAndDate(dir, rev string) (string, time.Time, error) {
-	out, err := runProbeGit(dir, "log", "-1", "--format=%H %ct", rev)
+	out, err := runProbeGit(dir, "log", "-1", "--format=%H %ct", "--end-of-options", rev)
 	if err != nil {
 		return "", time.Time{}, err
 	}

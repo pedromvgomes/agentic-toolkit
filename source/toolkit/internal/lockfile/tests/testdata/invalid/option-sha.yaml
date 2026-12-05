@@ -1,0 +1,5 @@
+version: 2
+sources:
+  - url: github.com/o/r
+    ref: main
+    sha: "--output=/tmp/x"

@@ -46,6 +46,7 @@ func TestParse_InvalidCases(t *testing.T) {
 		{"missing-sha", "testdata/invalid/missing-sha.yaml", lockfile.ErrMissingRequired},
 		{"missing-ref", "testdata/invalid/missing-ref.yaml", lockfile.ErrMissingRequired},
 		{"unknown-field", "testdata/invalid/unknown-field.yaml", lockfile.ErrUnknownField},
+		{"option-shaped-sha", "testdata/invalid/option-sha.yaml", lockfile.ErrInvalidValue},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -25,6 +25,7 @@ const (
 	ErrUnknownField       ErrorKind = "unknown_field"
 	ErrMissingRequired    ErrorKind = "missing_required"
 	ErrUnsupportedVersion ErrorKind = "unsupported_version"
+	ErrInvalidValue       ErrorKind = "invalid_value"
 )
 
 func (e *ParseError) Error() string {

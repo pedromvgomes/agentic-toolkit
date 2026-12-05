@@ -504,3 +504,18 @@ func TestASourceURLThatLooksLikeAnOptionIsRefusedBeforeGitSeesIt(t *testing.T) {
 		t.Error("git ran the URL as an option")
 	}
 }
+
+func TestFindBranchCandidateRefusesALockedValueGitCouldReadAsAnOption(t *testing.T) {
+	r := filteringRepo(t)
+	r.Commit(day(0), "one", map[string]string{"a": "1"})
+	out := filepath.Join(t.TempDir(), "injected")
+
+	_, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).
+		FindBranchCandidate(r.URL(), "main", "--output="+out, day(5))
+	if err == nil {
+		t.Fatal("FindBranchCandidate accepted an option-shaped locked value")
+	}
+	if _, statErr := os.Stat(out); statErr == nil {
+		t.Errorf("git wrote %s from a locked value", out)
+	}
+}
