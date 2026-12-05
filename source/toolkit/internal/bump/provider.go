@@ -3,9 +3,11 @@ package bump
 import (
 	"fmt"
 	"io/fs"
+	neturl "net/url"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -278,30 +280,61 @@ func (p *Provider) pinnedOrigin(url string) bool {
 // originOf returns the lower-cased scheme and host of a source url, in the
 // forms gitTransportURL accepts: a URI, the scp-like user@host:path, or a
 // scheme-less host/path that is fetched over https. It reports false for a
-// url with no host other than a file:// one, such as a local path.
+// url with no host other than a file:// one, such as a local path, and for a
+// url git and curl could read a different host from than this does: one
+// holding '?', '#', a backslash or whitespace, or whose parsed host differs
+// from the naive split of its authority.
 func originOf(url string) (string, bool) {
-	scheme, rest := "https", url
+	if strings.ContainsAny(url, "?#\\") || strings.IndexFunc(url, unicode.IsSpace) >= 0 {
+		return "", false
+	}
+	scheme, host := "https", ""
 	if i := strings.Index(url, "://"); i >= 0 {
-		scheme, rest = strings.ToLower(url[:i]), url[i+3:]
+		scheme = strings.ToLower(url[:i])
 		if scheme == "file" {
 			return "file://", true
 		}
-	} else if at := strings.IndexByte(url, '@'); at > 0 && (strings.IndexByte(url, '/') < 0 || at < strings.IndexByte(url, '/')) {
-		scheme, rest = "ssh", url[at+1:]
-		if c := strings.IndexByte(rest, ':'); c >= 0 {
-			rest = rest[:c]
+		u, err := neturl.Parse(url)
+		if err != nil {
+			return "", false
+		}
+		host = u.Hostname()
+		auth := url[i+3:]
+		if j := strings.IndexByte(auth, '/'); j >= 0 {
+			auth = auth[:j]
+		}
+		if j := strings.LastIndexByte(auth, '@'); j >= 0 {
+			auth = auth[j+1:]
+		}
+		naive := auth
+		if strings.HasPrefix(naive, "[") {
+			if j := strings.IndexByte(naive, ']'); j >= 0 {
+				naive = naive[1:j]
+			}
+		} else if j := strings.LastIndexByte(naive, ':'); j >= 0 {
+			naive = naive[:j]
+		}
+		if !strings.EqualFold(host, naive) {
+			return "", false
+		}
+	} else if c := strings.IndexByte(url, ':'); c >= 0 && (strings.IndexByte(url, '/') < 0 || c < strings.IndexByte(url, '/')) {
+		scheme, host = "ssh", url[:c]
+		if j := strings.LastIndexByte(host, '@'); j >= 0 {
+			host = host[j+1:]
+		}
+	} else {
+		host = url
+		if j := strings.IndexByte(host, '/'); j >= 0 {
+			host = host[:j]
+		}
+		if strings.IndexByte(host, '@') >= 0 {
+			return "", false
 		}
 	}
-	if i := strings.IndexByte(rest, '/'); i >= 0 {
-		rest = rest[:i]
-	}
-	if i := strings.LastIndexByte(rest, '@'); i >= 0 {
-		rest = rest[i+1:]
-	}
-	if rest == "" {
+	if host == "" {
 		return "", false
 	}
-	return scheme + "://" + strings.ToLower(rest), true
+	return scheme + "://" + strings.ToLower(host), true
 }
 
 // lookup finds s's lock row the way the frozen provider does: by exact
