@@ -1,0 +1,12 @@
+description: |
+  Maintenance stack — skills only some repositories want: merge-dependabot, which clears and
+  merges the dependabot pull requests gt's auto-merge job leaves open, and the upstream
+  skill-creator skill for authoring and benchmarking skills. Adopt it alongside the default
+  stack; it extends nothing and depends on nothing in it, so it lists the skill and the
+  instruction merge-dependabot requires, which the default stack lists too.
+skills:
+  - merge-dependabot
+  - tdd-bugfix
+  - github.com/anthropics/skills.git/skills/skill-creator@main
+instructions:
+  - git
