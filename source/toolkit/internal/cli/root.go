@@ -196,6 +196,7 @@ func NewRootCmd(env *Env) *cobra.Command {
 		newRenderCmd(env), newSyncCmd(env), newStatusCmd(env), newUpdateCmd(env),
 		newMemoryCmd(env), newCodeReviewCmd(env), newGuardCmd(env),
 		newCloudCmd(env), newBacklogCmd(env), newPRCmd(env), newWorkflowCmd(env),
+		newBumpCmd(env),
 	)
 	return root
 }

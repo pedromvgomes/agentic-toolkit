@@ -8,6 +8,8 @@ backlog labels sync: --full --repo
 backlog list: --json --repo
 backlog state: --json --to
 backlog verify: --json --trusted-app
+bump:
+bump check: --cache --json
 cloud:
 cloud init: --render --render-root
 code-review:
