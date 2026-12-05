@@ -15,7 +15,7 @@
 #   AGTK_NO_COMPLETION   Skip shell-completion install. Default: install for
 #                        bash/zsh/fish based on $SHELL.
 #
-# After install, run `agtk --version` to confirm. Use `agtk update` for
+# After install, run `agtk version` to confirm. Use `agtk update` for
 # subsequent upgrades — the installed binary self-replaces from the same
 # release archives this script downloads.
 
@@ -282,4 +282,4 @@ install_completion() {
 install_completion
 
 info ""
-info "run '$binary --version' to confirm. 'agtk update' upgrades in place."
+info "run '$binary version' to confirm. 'agtk update' upgrades in place."
