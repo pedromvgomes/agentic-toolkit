@@ -151,7 +151,7 @@ bump:
   cooldown_days: 14
 ```
 
-Two limits. The age is the later of the commit's date and the annotated tag's date, so only a lightweight tag on an old commit passes the cooldown.
+Two limits. The age is the later of the commit's date and the annotated tag's date, and whoever made the commit or tag sets those dates, not the push, so any tag, annotated ones included, can pass the cooldown.
 And the key is accepted from v0.27.0: parsing is strict, so a manifest carrying `bump:` is refused
 by every binary released before that. `bump:` is entry-manifest only; a stack that sets it fails
 to parse.

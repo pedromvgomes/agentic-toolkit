@@ -556,9 +556,9 @@ bump:
   cooldown_days: 14
 ```
 
-The age is the later of the commit's date and the annotated tag's date, so a
-tag placed on an old commit is as young as the tag. Only a lightweight tag on an
-old commit passes the cooldown.
+The age is the later of the commit's date and the annotated tag's date. Whoever
+made the commit or the tag sets those dates, not the push, so any tag, annotated
+ones included, can pass the cooldown.
 
 `bump:` is an entry-manifest field only, and it is accepted from v0.27.0. A
 manifest carrying it is refused by every binary released before that, because

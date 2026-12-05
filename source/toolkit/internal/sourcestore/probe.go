@@ -20,8 +20,8 @@ import (
 // candidate commit handed to Fetch, under the same layout the providers use.
 //
 // Dates are commit and tagger dates, which the author of the commit or tag
-// sets. They are not push times: a commit made long ago and pushed today, or a
-// lightweight tag placed on an old commit, reads as old and passes any age check.
+// sets. They are not push times: a commit made long ago and pushed today, or any
+// tag placed on an old commit, reads as old and passes any age check.
 type Prober struct {
 	cache *Cache
 }
