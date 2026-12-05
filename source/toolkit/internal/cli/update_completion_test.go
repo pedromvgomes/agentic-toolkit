@@ -11,7 +11,7 @@ import (
 	"go.vipengele.org/cli/spec"
 )
 
-func TestRefreshCompletionPrintsTheShellsNoteWhenVerbose(t *testing.T) {
+func TestRefreshCompletionPrintsTheShellsNote(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in binary is a shell script")
 	}
@@ -29,7 +29,7 @@ func TestRefreshCompletionPrintsTheShellsNoteWhenVerbose(t *testing.T) {
 			return v, ok
 		},
 	}, nil, nil)
-	inv.Output = spec.NewOutput(spec.OutputOptions{Verbose: true, NoColorStderr: true})
+	inv.Output = spec.NewOutput(spec.OutputOptions{NoColorStderr: true})
 
 	refreshCompletion(inv, exe, false)
 

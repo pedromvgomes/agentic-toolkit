@@ -62,7 +62,7 @@ func refreshCompletion(inv *spec.Invocation, installedPath string, noCompletion 
 	if !res.Skipped {
 		inv.Info("installed %s completion → %s", res.Shell, res.Path)
 		if res.Note != "" {
-			inv.Detail("%s", res.Note)
+			inv.Info("%s", res.Note)
 		}
 	}
 }
