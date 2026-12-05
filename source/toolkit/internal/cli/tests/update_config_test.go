@@ -428,6 +428,14 @@ func TestUpdateReplacesTheBinaryAndRefreshesCompletion(t *testing.T) {
 	if got := readFile(t, script); !strings.Contains(got, tag) {
 		t.Errorf("the completion script was not written by the installed %s: %q", tag, got)
 	}
+	if want := "installed bash completion → " + script; !strings.Contains(r.stderr, want) {
+		t.Errorf("agtk update did not report %q: %s", want, r.stderr)
+	}
+	for _, unwanted := range []string{"previous binary is left", "completion refresh skipped"} {
+		if strings.Contains(r.stderr, unwanted) {
+			t.Errorf("an update that succeeded warned %q: %s", unwanted, r.stderr)
+		}
+	}
 }
 
 func TestNoCompletionSkipsTheCompletionRefresh(t *testing.T) {

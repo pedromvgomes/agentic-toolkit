@@ -43,6 +43,19 @@ func TestRenderParseErrorPutsLineAndColumnOnTheFileRow(t *testing.T) {
 	}
 }
 
+func TestRenderParseErrorOmitsAnUnknownColumnFromTheFileRow(t *testing.T) {
+	pe := &stack.ParseError{
+		Path:    "x.yaml",
+		Line:    3,
+		Kind:    stack.ErrYAMLSyntax,
+		Message: "unexpected token",
+	}
+	got := renderParseError(pe)
+	if !strings.Contains(got, "file:    x.yaml:3\n") {
+		t.Errorf("renderParseError does not print the line alone on the file row:\n%s", got)
+	}
+}
+
 // A manifest that does not parse is reported by the App as labelled rows
 // under agtk's name, its path printed once.
 func TestTheAppRendersAManifestThatDoesNotParseAsLabelledRows(t *testing.T) {
