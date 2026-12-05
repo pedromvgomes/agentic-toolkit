@@ -34,12 +34,16 @@ var credentialSurface = []string{
 // surface, the command layer, which reads a token from GH_TOKEN, GITHUB_TOKEN
 // or `gh auth token` on a machine holding no App registration, the relay,
 // which that token dispatches, cloud init, which reads an SSH signing key
-// from AGTK_SIGNING_KEY_B64, and identity, which names the AGTK_ prefix the
-// command-line libraries read the environment under.
+// from AGTK_SIGNING_KEY_B64, identity, which names the AGTK_ prefix the
+// command-line libraries read the environment under, selfupdate, whose update
+// library reads GH_TOKEN or GITHUB_TOKEN for its release requests, and config,
+// whose library reads the AGTK_ variables over config.yaml.
 var environmentSurface = append(append([]string{}, credentialSurface...),
 	"source/toolkit/internal/cli",
 	"source/toolkit/internal/relay",
 	"source/toolkit/internal/identity",
+	"source/toolkit/internal/selfupdate",
+	"source/toolkit/internal/config",
 	cloudInitPackage,
 )
 

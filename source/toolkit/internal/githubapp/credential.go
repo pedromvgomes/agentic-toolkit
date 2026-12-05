@@ -19,7 +19,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/userconfig"
+	"go.vipengele.org/cli/spec/paths"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
 )
 
 // KeyFile and AppFile are what a registration is kept in, inside agtk's own
@@ -57,8 +59,16 @@ type Credential struct {
 	key *rsa.PrivateKey
 }
 
-// Dir returns the directory a registration lives in.
-func Dir() (string, error) { return userconfig.Dir() }
+// Dir returns the directory a registration lives in: agtk's configuration
+// directory, which holds config.yaml too, resolved in the XDG layout on every
+// operating system.
+func Dir() (string, error) {
+	dirs, err := paths.Resolve(identity.Agtk(), paths.Options{Layout: paths.LayoutXDG}, paths.Config)
+	if err != nil {
+		return "", err
+	}
+	return dirs.Config(), nil
+}
 
 // ErrNotInitialized is what Load reports when this machine holds no
 // registration. Separate from a read failure because the two have different

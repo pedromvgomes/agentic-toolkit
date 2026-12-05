@@ -1,0 +1,70 @@
+// Package selfupdate describes agtk's releases to the update library: where
+// they are published, what their assets are named, the key their checksums are
+// signed with, and where the update state is kept.
+package selfupdate
+
+import (
+	_ "embed"
+	"strings"
+
+	"go.vipengele.org/cli/spec/paths"
+	"go.vipengele.org/update"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/config"
+	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
+)
+
+// publicKey is the minisign public key every release's checksums.txt is
+// signed with. An update whose checksums carry no signature by it is refused.
+//
+//go:embed minisign.pub
+var publicKey string
+
+// AssetTemplate names a release's archive for a platform. It must name the
+// file .goreleaser.yaml's archive name_template does, or no release has an
+// asset the updater finds.
+const AssetTemplate = "{name}_{version}_{os}_{arch}.{ext}"
+
+// AssetExt is the archive format every release publishes, on every platform.
+const AssetExt = "tar.gz"
+
+// ChecksumsAsset is the release's checksums file. Its signature is the same
+// name followed by ".minisig".
+const ChecksumsAsset = "checksums.txt"
+
+// PublicKey returns the text of the embedded minisign.pub.
+func PublicKey() string { return publicKey }
+
+// Config returns the update configuration of the agtk binary whose version is
+// current. Every directory follows the XDG layout on every operating system, as
+// the App's do.
+func Config(current string) update.Config {
+	return update.Config{
+		Identity:       identity.Agtk(),
+		AssetTemplate:  AssetTemplate,
+		AssetExt:       AssetExt,
+		ChecksumsAsset: ChecksumsAsset,
+		TrustedKeys:    []string{publicKey},
+		PathsLayout:    paths.LayoutXDG,
+		Version:        ReleaseVersion(current),
+	}
+}
+
+// ReleaseVersion returns v as the update library compares versions: with a
+// leading "v". A release build is stamped with the bare version the archive
+// is named by, such as 1.2.3, which the library would otherwise take for a
+// development build and never update. "dev" and the empty string are returned
+// as given.
+func ReleaseVersion(v string) string {
+	if v == "" || v == "dev" || strings.HasPrefix(v, "v") {
+		return v
+	}
+	return "v" + v
+}
+
+// ApplyAutoUpdate sets the background check of cfg from the user's
+// auto_update preferences.
+func ApplyAutoUpdate(cfg *update.Config, a config.AutoUpdate) {
+	cfg.DisableCheck = !a.Enabled
+	cfg.CheckInterval = a.CheckInterval
+}
