@@ -447,7 +447,7 @@ func TestPRWaitTextVerdictListsFailingPendingAndWaitingUnderTheirHeadings(t *tes
 		`"latest":{"nodes":[{"author":{"login":"alice"}}]}}]`
 	useGitHub(t, pr.handle)
 
-	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7")
+	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--fail-fast")
 	if code != prwait.ExitActionNeeded {
 		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
 	}
@@ -487,7 +487,7 @@ func TestPRWaitJSONNamesEveryFailingAndPendingItem(t *testing.T) {
 		`{"name":"slow","status":"queued","html_url":"https://github.com/o/r/runs/3"}]`
 	useGitHub(t, pr.handle)
 
-	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--json")
+	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--json", "--fail-fast")
 	if code != prwait.ExitActionNeeded {
 		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
 	}
@@ -524,5 +524,36 @@ func TestPRWaitJSONElapsedIsWholeSecondsOfTheRun(t *testing.T) {
 	}
 	if limit := int64(math.Ceil(took.Seconds())); got.ElapsedSeconds < 0 || got.ElapsedSeconds > limit {
 		t.Errorf("elapsed_seconds = %d for a run that took %s", got.ElapsedSeconds, took)
+	}
+}
+
+func TestPRWaitHoldsAFailureWhileAChecksRunsUnlessFailFast(t *testing.T) {
+	withToken(t)
+	pr := cleanPR()
+	pr.runs = `[{"name":"lint","status":"completed","conclusion":"failure"},{"name":"slow","status":"in_progress"}]`
+	useGitHub(t, pr.handle)
+
+	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--poll", "1ms", "--cap", "20ms")
+	if code != prwait.ExitCapReached || !strings.Contains(stdout, `"lint"`) || !strings.Contains(stdout, `"slow"`) {
+		t.Errorf("default: exit %d, want cap reached naming both; stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = runBacklog(t, "pr", "wait", "o/r#7", "--fail-fast")
+	if code != prwait.ExitActionNeeded || !strings.HasPrefix(stderr, "poll 1: 1 pending, 1 failing") {
+		t.Errorf("--fail-fast: exit %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+}
+
+func TestPRWaitWaitsForAPendingReferralOnlyWithWaitForReferral(t *testing.T) {
+	withToken(t)
+	pr := cleanPR()
+	pr.statuses = `[{"context":"lydite/referral","state":"pending"}]`
+	useGitHub(t, pr.handle)
+
+	if code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean {
+		t.Errorf("default: exit %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--wait-for-referral", "--poll", "1ms", "--cap", "20ms")
+	if code != prwait.ExitCapReached || !strings.Contains(stdout, "lydite/referral") {
+		t.Errorf("--wait-for-referral: exit %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 }

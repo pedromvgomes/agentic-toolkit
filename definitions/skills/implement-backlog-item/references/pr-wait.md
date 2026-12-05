@@ -27,7 +27,8 @@ request has to be brought current with its source.
 - **2, with the same check or lydite row failing again after a fix aimed at it** → **stop**, as
   the clock's guard says. Report the failure and every fix tried.
 - **3, cap reached** → 2 hours passed since the push with something still pending. **Stop**.
-  Report what `pending` names and what was tried. A check nobody saw finish has not passed.
+  Report what `pending` and `failing` name and what was tried. `failing` can be non-empty: the
+  wait holds a failure until the checks still running finish, and the cap ended it first. A check nobody saw finish has not passed.
 - **4, head moved** → somebody else pushed to the branch. Pull it before fixing anything, and
   run the wait again on the new head, with its own cap.
 - **5, closed** → the pull request was closed or merged. **Stop** and report which. A merge
