@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -458,5 +459,42 @@ func TestBumpCheckNeverProposesABranchCommitOlderThanTheLockedOne(t *testing.T) 
 	p := bumpCheckJSON(t, dir, 0).Pins[0]
 	if p.Status == "proposed" || p.CandidateSHA == old {
 		t.Errorf("status = %s, candidate = %s: a commit older than the locked one is never proposed", p.Status, p.CandidateSHA)
+	}
+}
+
+// releaseWithSymlink tags tag on a commit that adds a symlink at link
+// pointing at target, which git stores as a link rather than following.
+func (b bumpRemote) releaseWithSymlink(t *testing.T, tag, link, target string) {
+	t.Helper()
+	work := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = work
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("clone", "--quiet", b.repo.Path(), ".")
+	if err := os.Symlink(target, filepath.Join(work, link)); err != nil {
+		t.Skipf("cannot create a symlink: %v", err)
+	}
+	run("add", "-A")
+	run("commit", "--quiet", "-m", tag)
+	run("tag", tag)
+	run("push", "--quiet", "origin", "refs/tags/"+tag)
+}
+
+func TestBumpCheckRefusesASymlinkInCandidateContentWithoutReadingThroughIt(t *testing.T) {
+	r := fooRemote(t)
+	r.releaseWithSymlink(t, "v1.1.0", "definitions/skills/foo/link", "/dev/zero")
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	res := runBumpCheck(t, dir)
+	if res.code == 0 || res.code == cli.BumpCheckProposedExitCode {
+		t.Fatalf("exit %d: a symlink in candidate content must be a pin error\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if !strings.Contains(res.stdout+res.stderr, "symbolic link") && !strings.Contains(res.stdout+res.stderr, "not a regular file") {
+		t.Errorf("the refusal does not name the symlink:\n%s%s", res.stdout, res.stderr)
 	}
 }

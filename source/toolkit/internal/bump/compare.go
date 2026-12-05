@@ -379,7 +379,7 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 		return missing, nil
 	}
 	name = path.Clean(name)
-	info, err := fs.Stat(fsys, name)
+	info, err := lstatPath(fsys, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return missing, nil
 	}
@@ -400,6 +400,9 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 		if e.IsDir() {
 			return nil
 		}
+		if !e.Type().IsRegular() {
+			return fmt.Errorf("%s: not a regular file (%s)", p, e.Type())
+		}
 		rel := strings.TrimPrefix(p, name+"/")
 		if name == "." {
 			rel = p
@@ -412,10 +415,51 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// maxHashedFile bounds how much of one file is read. Candidate content comes
+// from an upstream tag nobody has vetted.
+const maxHashedFile = 16 << 20
+
+// lstatPath stats name without following a symlink in any component, so a
+// link in untrusted content can neither be read through nor escape the tree.
+// It refuses a path that is, or passes through, anything but a regular file
+// or directory.
+func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
+	cur := "."
+	info, err := fs.Lstat(fsys, cur)
+	if err != nil {
+		return nil, err
+	}
+	if name == "." {
+		return info, nil
+	}
+	for _, part := range strings.Split(name, "/") {
+		cur = path.Join(cur, part)
+		info, err = fs.Lstat(fsys, cur)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%s: symbolic links are not hashed", cur)
+		}
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular file (%s)", name, info.Mode().Type())
+	}
+	return info, nil
+}
+
 func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
-	raw, err := fs.ReadFile(fsys, name)
+	f, err := fsys.Open(name)
 	if err != nil {
 		return err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxHashedFile+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > maxHashedFile {
+		return fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
 	}
 	_, err = fmt.Fprintf(w, "%s\x00%d\x00", rel, len(raw))
 	if err == nil {
