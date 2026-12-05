@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "notes": {
+    "agtk-exit-codes-and-help-stream-are-read-by-hooks-and-skills": {
+      "count": 1,
+      "first": "2026-12-05T13:46:55.898223Z",
+      "last": "2026-12-05T13:46:55.898223Z"
+    },
+    "auto-update-config-does-not-gate-agtk-update": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.382753Z",
+      "last": "2026-12-05T13:47:04.382753Z"
+    },
+    "completion-paths-are-implemented-twice": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.418403Z",
+      "last": "2026-12-05T13:47:04.418403Z"
+    },
+    "completion-refresh-follows-the-self-replace": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.432099Z",
+      "last": "2026-12-05T13:47:04.432099Z"
+    },
+    "help-probe-cannot-detect-a-missing-subcommand": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.312139Z",
+      "last": "2026-12-05T13:47:04.312139Z"
+    },
+    "new-memory-subcommand-touchpoints": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.327956Z",
+      "last": "2026-12-05T13:47:04.327956Z"
+    },
+    "nonzero-exit-needs-a-sentinel-in-execute": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.341649Z",
+      "last": "2026-12-05T13:47:04.341649Z"
+    },
+    "update-check-exemption-keys-off-an-annotation": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.35609Z",
+      "last": "2026-12-05T13:47:04.35609Z"
+    },
+    "updater-archive-name-mirrors-goreleaser": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.39712Z",
+      "last": "2026-12-05T13:47:04.39712Z"
+    },
+    "user-config-errors-are-swallowed-by-root": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.369315Z",
+      "last": "2026-12-05T13:47:04.369315Z"
+    }
+  }
+}

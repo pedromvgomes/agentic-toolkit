@@ -42,6 +42,10 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   cannot fetch this module — `go install` is not an install path, and release tags stay plain
   semver rather than carrying a `source/toolkit/` prefix.
 - `source/toolkit/cmd/agtk/` — CLI entrypoint
+- `source/toolkit/internal/cli/` — every command is a `go.vipengele.org/cli` library command, not cobra.
+  A usage error exits 2 (only `guard footers` opts in to a different code on purpose); `pr wait`
+  reports action needed with exit 8. `agtk config`, `update` and `version` run on the
+  `go.vipengele.org/config` and `go.vipengele.org/update` libraries
 - `source/toolkit/internal/` — CLI implementation (private packages): `resolver`, `lockfile`,
   `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `review`/`reviewrun`/`reviewpost`/
   `reviewapprove` (code-review flow), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
