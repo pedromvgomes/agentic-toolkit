@@ -203,14 +203,16 @@ func TestDisablingAutoUpdateStartsNoBackgroundCheck(t *testing.T) {
 	}
 }
 
-func TestAnUnsetHomeWritesNothingUnderTheWorkingDirectory(t *testing.T) {
-	h := newUserHome(t)
-	h.vars = map[string]string{}
-	work := t.TempDir()
+// unsetHomeRun executes args under the App with an empty environment and work
+// as the working directory, while the process's own HOME and XDG variables
+// name processHome, so a directory resolved from the process environment
+// lands there.
+func unsetHomeRun(t *testing.T, work, processHome string, o cli.Options, args ...string) (int, string) {
+	t.Helper()
+	t.Setenv("HOME", processHome)
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Chdir(work)
-	writeFile(t, filepath.Join(work, "state.yaml"), "kept: true\n")
-	src := &countingSource{tag: "v2.0.0"}
-	o := cli.Options{Update: releasedAs("v1.0.0", src, "")}
 	var stdout, stderr bytes.Buffer
 	o.Env = &spec.Env{
 		Stdin:     strings.NewReader(""),
@@ -219,19 +221,53 @@ func TestAnUnsetHomeWritesNothingUnderTheWorkingDirectory(t *testing.T) {
 		WorkDir:   work,
 		LookupEnv: func(string) (string, bool) { return "", false },
 	}
-	if code := cli.ExecuteApp(o, []string{"version"}); code != 0 {
-		t.Fatalf("agtk version exited %d: %s", code, stderr.String())
-	}
-	if _, err := os.Stat(filepath.Join(work, "state.yaml")); err != nil {
-		t.Errorf("a state.yaml in the working directory was removed: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(work, "update-state.json")); err == nil {
-		t.Error("an update-state.json was written in the working directory")
-	}
-	entries, _ := os.ReadDir(work)
-	if len(entries) != 1 {
-		t.Errorf("the working directory holds %d entries, want only state.yaml", len(entries))
-	}
+	return cli.ExecuteApp(o, args), stderr.String()
+}
+
+func TestAnUnsetHomeWritesNothingUnderTheWorkingDirectory(t *testing.T) {
+	t.Run("version removes no state.yaml of the working directory", func(t *testing.T) {
+		work := t.TempDir()
+		processHome := t.TempDir()
+		writeFile(t, filepath.Join(work, "state.yaml"), "kept: true\n")
+		src := &countingSource{tag: "v2.0.0"}
+		o := cli.Options{Update: releasedAs("v1.0.0", src, t.TempDir())}
+		if code, stderr := unsetHomeRun(t, work, processHome, o, "version"); code != 0 {
+			t.Fatalf("agtk version exited %d: %s", code, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(work, "state.yaml")); err != nil {
+			t.Errorf("a state.yaml in the working directory was removed: %v", err)
+		}
+		entries, _ := os.ReadDir(work)
+		if len(entries) != 1 {
+			t.Errorf("the working directory holds %d entries, want only state.yaml", len(entries))
+		}
+	})
+
+	t.Run("a command that checks for updates resolves no directory", func(t *testing.T) {
+		work := t.TempDir()
+		processHome := t.TempDir()
+		src := &countingSource{tag: "v2.0.0"}
+		o := cli.Options{Update: releasedAs("v1.0.0", src, "")}
+		if code, stderr := unsetHomeRun(t, work, processHome, o, "init"); code != 0 {
+			t.Fatalf("agtk init exited %d: %s", code, stderr)
+		}
+		if n := src.calls.Load(); n != 0 {
+			t.Errorf("an unset HOME still queried the release source %d times", n)
+		}
+		if _, err := os.Stat(filepath.Join(work, "update-state.json")); err == nil {
+			t.Error("an update-state.json was written in the working directory")
+		}
+		found := false
+		_ = filepath.WalkDir(processHome, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && filepath.Base(path) == "update-state.json" {
+				found = true
+			}
+			return nil
+		})
+		if found {
+			t.Error("an update-state.json was written under the process's HOME")
+		}
+	})
 }
 
 func TestUpdateCheckExitsTenWhenANewerReleaseExistsAndZeroWhenUpToDate(t *testing.T) {
