@@ -501,7 +501,7 @@ func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (str
 		if e.IsDir() {
 			return nil
 		}
-		if !e.Type().IsRegular() {
+		if !e.Type().IsRegular() && e.Type()&fs.ModeSymlink == 0 {
 			return fmt.Errorf("%s: not a regular file (%s)", p, e.Type())
 		}
 		if keep != nil {
@@ -517,6 +517,9 @@ func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (str
 		rel := strings.TrimPrefix(p, name+"/")
 		if name == "." {
 			rel = p
+		}
+		if e.Type()&fs.ModeSymlink != 0 {
+			return hashLink(h, fsys, p, rel)
 		}
 		return hashFile(h, fsys, p, rel)
 	})
@@ -536,7 +539,7 @@ const maxHashedFile = 16 << 20
 // lstatPath stats name without following a symlink in any component, so a
 // link in untrusted content can neither be read through nor escape the tree.
 // It refuses a path that is, or passes through, anything but a regular file
-// or directory.
+// or directory; symlinks inside a directory are hashed by hashTree as links.
 func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
 	cur := "."
 	info, err := fs.Lstat(fsys, cur)
@@ -579,6 +582,18 @@ func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
 	if err == nil {
 		_, err = w.Write(raw)
 	}
+	return err
+}
+
+// hashLink hashes a symlink by its target text, never by what it points at, so
+// a link in untrusted content can neither be read through nor escape the tree.
+// The record is tagged so a link never collides with a file of the same bytes.
+func hashLink(w io.Writer, fsys fs.FS, name, rel string) error {
+	target, err := fs.ReadLink(fsys, name)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "%s\x00link\x00%d\x00%s", rel, len(target), target)
 	return err
 }
 

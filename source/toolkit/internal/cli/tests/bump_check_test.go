@@ -520,17 +520,20 @@ func (b bumpRemote) releaseWithSymlink(t *testing.T, tag, link, target string) {
 	run("push", "--quiet", "origin", "refs/tags/"+tag)
 }
 
-func TestBumpCheckRefusesASymlinkInCandidateContentWithoutReadingThroughIt(t *testing.T) {
+func TestBumpCheckComparesWhenTheLockedBundleContainsASymlink(t *testing.T) {
 	r := fooRemote(t)
-	r.releaseWithSymlink(t, "v1.1.0", "definitions/skills/foo/link", "/dev/zero")
-	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+	r.releaseWithSymlink(t, "v1.0.1", "definitions/skills/foo/link", "/dev/zero")
+	out, err := exec.Command("git", "-C", r.repo.Path(), "rev-parse", "v1.0.1^{commit}").Output()
+	if err != nil {
+		t.Fatalf("rev-parse: %v", err)
+	}
+	locked := lockfile.ResolvedSource{URL: r.repo.URL(), Ref: "v1.0.1", SHA: strings.TrimSpace(string(out))}
+	r.release(20, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.1")}, "", map[string]string{}, locked)
 
 	res := runBumpCheck(t, dir)
-	if res.code == 0 || res.code == cli.BumpCheckProposedExitCode {
-		t.Fatalf("exit %d: a symlink in candidate content must be a pin error\n%s%s", res.code, res.stdout, res.stderr)
-	}
-	if !strings.Contains(res.stdout+res.stderr, "symbolic link") && !strings.Contains(res.stdout+res.stderr, "not a regular file") {
-		t.Errorf("the refusal does not name the symlink:\n%s%s", res.stdout, res.stderr)
+	if res.code != cli.BumpCheckProposedExitCode {
+		t.Fatalf("exit %d, want %d: a symlink in a locked bundle must not be a pin error\n%s%s", res.code, cli.BumpCheckProposedExitCode, res.stdout, res.stderr)
 	}
 }
 
