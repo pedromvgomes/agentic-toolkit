@@ -4,13 +4,20 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 // Render writes a review as the triage tables a person reads.
 //
 // Numbered continuously across severities, so somebody can say "fix 1, 4 and
 // 7" without saying which table they meant.
+//
+// Everything written passes through terminalSafe: a finding quotes the
+// reviewed file and the models' prose verbatim, and either can carry escape
+// sequences that would otherwise move the cursor or rewrite the operator's
+// screen.
 func Render(w io.Writer, r *Review) {
+	w = terminalSafe{w}
 	fmt.Fprintf(w, "manifest: %s\n", r.Manifest)
 	fmt.Fprintf(w, "range:    %s\n", r.Range)
 	fmt.Fprintf(w, "panel:    %s\n", r.Panel)
@@ -289,7 +296,11 @@ func severityGloss(s Severity) string {
 }
 
 // RenderPlan writes what a review would do and what it would send.
+//
+// The prompts quote the reviewed files, so the plan passes through
+// terminalSafe as a review does.
 func RenderPlan(w io.Writer, p *Plan) {
+	w = terminalSafe{w}
 	fmt.Fprintf(w, "manifest: %s\n", p.Manifest)
 	fmt.Fprintf(w, "range:    %s\n", p.Range)
 	fmt.Fprintf(w, "panel:    %s\n", p.Panel)
@@ -325,4 +336,47 @@ func RenderPlan(w io.Writer, p *Plan) {
 		fmt.Fprintf(w, "\n%s\n=== prompt for %s (%d bytes) ===\n%s\n",
 			strings.Repeat("-", 72), run.Label, len(run.Prompt), run.Prompt)
 	}
+}
+
+// terminalSafe writes what it is given with every control character other than
+// tab and newline replaced by a visible escape: the C0 controls including ESC
+// and CR, DEL, the C1 controls U+0080 to U+009F, and any byte that is not valid
+// UTF-8, which an 8-bit terminal can read as a C1 control. Text a reviewed file
+// or a model wrote reaches the terminal as text, never as a live escape
+// sequence.
+//
+// Each Write is escaped on its own, so a multi-byte character split across two
+// writes would be escaped byte by byte; every fmt.Fprint call is one Write,
+// which keeps each character whole.
+type terminalSafe struct{ w io.Writer }
+
+func (t terminalSafe) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(t.w, visible(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// visible replaces every control character in s other than tab and newline
+// with its escape — \x1b for a C0 control or DEL, \u009b for a C1 control —
+// and every byte that is not valid UTF-8 with its \x escape.
+func visible(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, "\\x%02x", s[i])
+		case r == '\t' || r == '\n':
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, "\\x%02x", r)
+		case r >= 0x80 && r <= 0x9f:
+			fmt.Fprintf(&b, "\\u%04x", r)
+		default:
+			b.WriteString(s[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
 }

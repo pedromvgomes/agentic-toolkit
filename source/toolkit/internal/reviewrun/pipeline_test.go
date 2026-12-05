@@ -1269,14 +1269,14 @@ func TestAMergeOfTwoJudgedFindingsKeepsTheJudgesSeverity(t *testing.T) {
 	}
 }
 
-// A downgraded finding merged into an unverified survivor confirms it, and the
-// survivor's severity and the verdict it now carries state the same severity.
+// A downgraded finding at least as serious as the unverified survivor it is
+// merged into confirms it, and the survivor's severity and the verdict it now
+// carries state the same severity.
 func TestADowngradedFindingMergedIntoAnUnverifiedSurvivorStatesOneSeverity(t *testing.T) {
 	for name, tc := range map[string]struct {
 		survivor, downgraded, want Severity
 	}{
 		"the downgrade is more serious": {SeverityGreen, SeverityAmber, SeverityAmber},
-		"the downgrade is milder":       {SeverityAmber, SeverityGreen, SeverityAmber},
 		"the two agree":                 {SeverityAmber, SeverityAmber, SeverityAmber},
 	} {
 		unverified := Finding{ID: "f1", Path: "a.go", Category: "correctness", Evidence: "x := 1",
@@ -1351,6 +1351,114 @@ func TestConfirmedFindingsMergedIntoAnUnverifiedSurvivorDoNotDependOnOrder(t *te
 	}
 	if a, b := results[0], results[1]; a.Severity != b.Severity || *a.Verdict != *b.Verdict || a.Corroboration != b.Corroboration {
 		t.Errorf("the merge order changed the survivor: %+v %+v against %+v %+v", a, *a.Verdict, b, *b.Verdict)
+	}
+}
+
+// A confirmed finding milder than the unverified survivor it is merged into
+// does not confirm it: its reason argues only for its own severity. The
+// survivor stays unverified at its own severity with its own verdict, and a
+// confirmed finding as serious as the survivor settles it the same way in
+// either merge order.
+func TestAMilderConfirmedFindingLeavesAnUnverifiedSurvivorUnverified(t *testing.T) {
+	unverified := Finding{ID: "f1", Path: "a.go", Category: "correctness", Evidence: "x := 1",
+		Severity: SeverityAmber, FiledSeverity: SeverityRed, Corroboration: 1, runs: []int{0},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber, Reason: "could not tell"}}
+	green := Finding{ID: "f2", Path: "a.go", Category: "style", Evidence: "x := 1",
+		Severity: SeverityGreen, Corroboration: 1, runs: []int{1},
+		Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityGreen, Reason: "only a naming nit"}}
+	amber := Finding{ID: "f3", Path: "a.go", Category: "security", Evidence: "x := 1",
+		Severity: SeverityAmber, Corroboration: 1, runs: []int{2},
+		Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityAmber, Reason: "reached from main"}}
+
+	judged, err := applyJudgement([]byte(
+		`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+
+			`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"}],"good":[]}`),
+		[]Finding{unverified, green})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(judged.findings) != 1 {
+		t.Fatalf("the merge left %+v", judged.findings)
+	}
+	f := judged.findings[0]
+	if f.Severity != SeverityAmber {
+		t.Errorf("the survivor is %s, want its own AMBER", f.Severity)
+	}
+	if !f.Unverified() || f.Verdict.Reason != "could not tell" || f.Verdict.Severity != f.Severity {
+		t.Errorf("the survivor took the milder finding's verdict: %+v", f.Verdict)
+	}
+	if f.FiledSeverity != SeverityRed {
+		t.Errorf("the unverified survivor lost its filed severity: %q", f.FiledSeverity)
+	}
+	if f.Corroboration != 2 {
+		t.Errorf("the survivor's corroboration is %d, want both reviewers' runs", f.Corroboration)
+	}
+
+	var results []Finding
+	for _, merges := range []string{
+		`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"}`,
+		`{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"}`,
+	} {
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+merges+`],"good":[]}`),
+			[]Finding{unverified, green, amber})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 {
+			t.Fatalf("the merges left %+v", judged.findings)
+		}
+		f := judged.findings[0]
+		if f.Severity != SeverityAmber {
+			t.Errorf("the survivor is %s, want the upheld AMBER", f.Severity)
+		}
+		if f.Verdict == nil || f.Verdict.Verdict != VerdictUpheld || f.Verdict.Reason != "reached from main" ||
+			f.Verdict.Severity != f.Severity {
+			t.Errorf("the survivor is %s but its verdict reads %+v, want the AMBER finding's", f.Severity, f.Verdict)
+		}
+		if f.FiledSeverity != "" {
+			t.Errorf("the confirmed survivor still carries a filed severity %q", f.FiledSeverity)
+		}
+		results = append(results, f)
+	}
+	if a, b := results[0], results[1]; a.Severity != b.Severity || *a.Verdict != *b.Verdict || a.Corroboration != b.Corroboration {
+		t.Errorf("the merge order changed the survivor: %+v %+v against %+v %+v", a, *a.Verdict, b, *b.Verdict)
+	}
+}
+
+// An unverified finding merged after a confirmation can raise the survivor's
+// floor above it, and then the confirmation no longer settles the survivor:
+// the result is the same as when the unverified finding is merged first.
+func TestAnUnverifiedMergeAboveAConfirmationDoesNotDependOnOrder(t *testing.T) {
+	survivor := Finding{ID: "f1", Path: "a.go", Category: "correctness", Evidence: "x := 1",
+		Severity: SeverityGreen, FiledSeverity: SeverityAmber, Corroboration: 1, runs: []int{0},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityGreen, Reason: "could not tell"}}
+	upheld := Finding{ID: "f2", Path: "a.go", Category: "style", Evidence: "x := 1",
+		Severity: SeverityGreen, Corroboration: 1, runs: []int{1},
+		Verdict: &Verdict{Verdict: VerdictUpheld, Severity: SeverityGreen, Reason: "only a naming nit"}}
+	doubted := Finding{ID: "f3", Path: "a.go", Category: "security", Evidence: "x := 1",
+		Severity: SeverityAmber, FiledSeverity: SeverityRed, Corroboration: 1, runs: []int{2},
+		Verdict: &Verdict{Verdict: VerdictUnverified, Severity: SeverityAmber, Reason: "maybe reachable"}}
+
+	for _, merges := range []string{
+		`{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"}`,
+		`{"id":"f3","severity":"RED","issue":"x","merged_into":"f1"},{"id":"f2","severity":"RED","issue":"x","merged_into":"f1"}`,
+	} {
+		judged, err := applyJudgement([]byte(
+			`{"findings":[{"id":"f1","severity":"RED","issue":"one defect","merged_into":null},`+merges+`],"good":[]}`),
+			[]Finding{survivor, upheld, doubted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(judged.findings) != 1 {
+			t.Fatalf("the merges left %+v", judged.findings)
+		}
+		f := judged.findings[0]
+		if f.Severity != SeverityAmber || !f.Unverified() || f.Verdict.Reason != "could not tell" ||
+			f.Verdict.Severity != f.Severity || f.FiledSeverity != SeverityAmber {
+			t.Errorf("want the survivor unverified at AMBER with its own verdict, got %s %+v filed %q",
+				f.Severity, f.Verdict, f.FiledSeverity)
+		}
 	}
 }
 

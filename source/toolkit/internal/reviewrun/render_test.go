@@ -422,3 +422,58 @@ func TestTheRefusedCountIsReported(t *testing.T) {
 		t.Errorf("the refused count is not reported:\n%s", out)
 	}
 }
+
+// A reviewed file and a model's prose are both untrusted, and an escape
+// sequence quoted from either reaches the terminal as visible text rather than
+// moving the cursor or erasing lines. Tabs and newlines are layout, and stay.
+func TestTheTerminalReportShowsEscapeSequencesRatherThanSendingThem(t *testing.T) {
+	const esc = "\x1b[1A\x1b[2K"
+	attacked := Answered(nil)
+	attacked.Attacks = []string{"tried " + esc + "a replay"}
+	out := render(&Review{
+		Available: true, Panel: "deep", Validated: true,
+		Findings: []Finding{{
+			Severity: SeverityRed, Path: "a.go", StartLine: ptr(3), Category: "correctness" + esc,
+			Issue: "bad", FailureScenario: "a request " + esc + "with no user",
+			Evidence: "\tx := \"" + esc + "\"\n\ty := 2\r", Reviewer: "attacker" + esc,
+			Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "reached " + esc},
+		}},
+		Rejected: []Finding{{
+			Severity: SeverityAmber, Path: "b.go", Category: "c", Issue: "gone",
+			Verdict: &Verdict{Verdict: VerdictRejected, Reason: "disproved " + esc + "by b.go:1"},
+		}},
+		Reports: []RunReport{{Label: "security", Role: RoleReviewer, Report: attacked}},
+	})
+	if strings.ContainsAny(out, "\x1b\r") {
+		t.Errorf("the report carries a raw control byte: %q", out)
+	}
+	for _, want := range []string{
+		`a request \x1b[1A\x1b[2Kwith no user`,
+		"        | \tx := \"\\x1b[1A\\x1b[2K\"\n        | \ty := 2\\x0d\n",
+		`disproof: disproved \x1b[1A\x1b[2Kby b.go:1`,
+		`- tried \x1b[1A\x1b[2Ka replay`,
+		`correctness\x1b[1A\x1b[2K`,
+		`attacker\x1b[1A\x1b[2K`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report omits %q:\n%s", want, out)
+		}
+	}
+}
+
+// A C1 control and a byte that is not UTF-8 are both read as controls by some
+// terminals, and DEL is a control everywhere; each is shown, not sent.
+func TestVisibleEscapesEveryControlButTabAndNewline(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\tb\nc":    "a\tb\nc",
+		"\x7f":       `\x7f`,
+		"\u009b2J":   `\u009b2J`,
+		"\x9b2J":     `\x9b2J`,
+		"\x00\x07":   `\x00\x07`,
+		"naïve — ok": "naïve — ok",
+	} {
+		if got := visible(in); got != want {
+			t.Errorf("visible(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

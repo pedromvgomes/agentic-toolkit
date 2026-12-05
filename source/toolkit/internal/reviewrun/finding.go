@@ -94,12 +94,29 @@ type Finding struct {
 	// Corroboration still counts distinct runs when one instance filed both
 	// halves of a merge.
 	runs []int
-	// confirmedAt is the severity of the most serious confirmed finding a
-	// judge's merge folded into this one while it was unverified, and is empty
-	// until one is. It keeps the confirmed-merge rule applying after the first
-	// confirmation has cleared Unverified, so the survivor a judge's merges
-	// leave does not depend on the order they are listed in.
-	confirmedAt Severity
+	// doubt is what a judge's merges folded into this finding while it started
+	// unverified, and is zero until the first merge into such a survivor. The
+	// survivor's severity and verdict are settled from it after every merge
+	// rather than adjusted step by step, so the survivor a judge's merges leave
+	// does not depend on the order they are listed in.
+	doubt doubt
+}
+
+// doubt is the state an unverified survivor's merges are settled from.
+type doubt struct {
+	// held is set once the survivor's own unverified reading is recorded.
+	held bool
+	// at is the most serious unverified severity among the survivor and the
+	// unverified findings merged into it: the floor the survivor stands at
+	// while it stays unverified.
+	at Severity
+	// own and filed are the survivor's own unverified verdict and filed
+	// severity, restored whenever no confirmation settles it.
+	own   Verdict
+	filed Severity
+	// confirm is the most serious confirmed merged finding's verdict, its
+	// Severity that finding's severity, or nil while none has merged.
+	confirm *Verdict
 }
 
 // CategoryPromptInjection marks a finding that quotes text in the reviewed
@@ -303,18 +320,21 @@ func corroborate(instances [][]Finding) []Finding {
 // The survivor keeps the severity the judge gave it, except where the judge
 // could not have set it. A merged unverified finding lends its severity as a
 // floor, because the judge may not lower it and folding it into a milder
-// survivor would. A confirmed finding merged into an unverified survivor
-// lends its severity too, because the judge may not touch the survivor's.
-// Anywhere else the judge decided the survivor's severity with both findings
-// in front of it, and raising it here would undo that decision.
+// survivor would. Anywhere else the judge decided the survivor's severity with
+// both findings in front of it, and raising it here would undo that decision.
 //
-// A finding a validator confirmed also confirms an unverified survivor. The
-// two are one defect and the defect is no longer in doubt, so the survivor
-// takes the confirming verdict, stops counting as unverified, and states the
-// severity it ends at as that verdict's. Every confirmed finding merged into a
-// survivor that started unverified is weighed, not only the first: the
-// survivor ends at the most serious of them and carries that one's verdict,
-// whatever order the merges arrive in.
+// A survivor that started unverified had its severity set by nobody but the
+// validator's doubt, so its merges settle it. It stands at the most serious of
+// its own and its merged unverified findings' severities. The most serious
+// confirmed finding merged into it confirms it only when that finding is at
+// least as serious as that floor: then the defect is no longer in doubt, and
+// the survivor takes that finding's severity and verdict and stops counting as
+// unverified. A milder confirmation leaves it unverified with its own verdict,
+// because a verdict's reason argues for its own severity and posting it beside
+// a more serious one claims support the validator never gave. Both are settled
+// from every merge so far rather than the latest one, so the survivor is the
+// same whatever order the merges arrive in, and a verdict it carries always
+// states the severity it ends at.
 func (f *Finding) absorb(merged Finding) {
 	if len(f.runs) > 0 && len(merged.runs) > 0 {
 		union := map[int]bool{}
@@ -334,34 +354,49 @@ func (f *Finding) absorb(merged Finding) {
 	} else {
 		f.Corroboration += merged.Corroboration
 	}
+	if !f.doubt.held && f.Unverified() {
+		f.doubt = doubt{held: true, at: f.Severity, own: *f.Verdict, filed: f.FiledSeverity}
+	}
+	d := &f.doubt
+	if !d.held {
+		if merged.Unverified() && merged.Severity.Rank() < f.Severity.Rank() {
+			f.Severity = merged.Severity
+		}
+		return
+	}
 	switch {
 	case merged.Unverified():
-		if merged.Severity.Rank() < f.Severity.Rank() {
-			f.Severity = merged.Severity
+		if merged.Severity.Rank() < d.at.Rank() {
+			d.at = merged.Severity
 		}
-	case (f.Unverified() || f.confirmedAt != "") && merged.confirmed():
-		if merged.Severity.Rank() < f.Severity.Rank() {
-			f.Severity = merged.Severity
-		}
-		if f.confirmedAt == "" || outranks(merged, f.confirmedAt, *f.Verdict) {
+	case merged.confirmed():
+		if d.confirm == nil || outranks(merged, *d.confirm) {
 			v := *merged.Verdict
-			f.Verdict = &v
-			f.confirmedAt = merged.Severity
+			v.Severity = merged.Severity
+			d.confirm = &v
 		}
+	}
+	if c := d.confirm; c != nil && c.Severity.Rank() <= d.at.Rank() {
+		v := *c
+		f.Verdict = &v
+		f.Severity = c.Severity
 		f.FiledSeverity = ""
+		return
 	}
-	if f.confirmedAt != "" {
-		f.Verdict.Severity = f.Severity
-	}
+	v := d.own
+	v.Severity = d.at
+	f.Verdict = &v
+	f.Severity = d.at
+	f.FiledSeverity = d.filed
 }
 
 // outranks reports whether a confirmed merged finding is a more serious
-// confirmation than the one a survivor already carries, held at severity at
-// with verdict held. A more serious severity wins, then an upheld verdict over
-// a downgraded one, then the lesser reason, so the same set of merges picks the
+// confirmation than held, whose Severity is the severity of the finding it
+// came from. A more serious severity wins, then an upheld verdict over a
+// downgraded one, then the lesser reason, so the same set of merges picks the
 // same verdict in any order.
-func outranks(merged Finding, at Severity, held Verdict) bool {
-	if r, h := merged.Severity.Rank(), at.Rank(); r != h {
+func outranks(merged Finding, held Verdict) bool {
+	if r, h := merged.Severity.Rank(), held.Severity.Rank(); r != h {
 		return r < h
 	}
 	if m, h := merged.Verdict.Verdict == VerdictUpheld, held.Verdict == VerdictUpheld; m != h {
