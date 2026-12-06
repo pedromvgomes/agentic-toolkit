@@ -651,6 +651,23 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		roots map[int]bool
 	}
 	pins := map[string]*pin{}
+	// locked holds the id of every row of lock; a source resolving to one is
+	// that row, compared as a row rather than listed again as a Pin.
+	locked := map[string]bool{}
+	for _, row := range lock.Sources {
+		locked[pinID(row.URL, row.Ref)] = true
+	}
+	// lockedRoots holds, per row of lock, the roots that reach it live.
+	lockedRoots := map[string]map[int]bool{}
+	reachLocked := func(id string, root int) {
+		if root < 0 {
+			return
+		}
+		if lockedRoots[id] == nil {
+			lockedRoots[id] = map[int]bool{}
+		}
+		lockedRoots[id][root] = true
+	}
 	add := func(row lockfile.ResolvedSource, root int) *pin {
 		id := pinID(row.URL, row.Ref)
 		p, ok := pins[id]
@@ -665,6 +682,10 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 	}
 	for i, r := range roots {
 		for _, row := range r.reached {
+			if id := pinID(row.URL, row.Ref); locked[id] {
+				reachLocked(id, i)
+				continue
+			}
 			add(row, i)
 		}
 	}
@@ -683,10 +704,16 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 			add(lockfile.ResolvedSource{URL: sp.URL, Ref: sp.Ref}, -1).job.err = err
 			continue
 		}
-		p := add(row, -1)
+		id := pinID(row.URL, row.Ref)
 		for _, o := range sp.Origins {
-			if i, ok := byName[o]; ok {
-				p.roots[i] = true
+			i, ok := byName[o]
+			if !ok {
+				continue
+			}
+			if locked[id] {
+				reachLocked(id, i)
+			} else {
+				add(row, -1).roots[i] = true
 			}
 		}
 	}
@@ -700,8 +727,9 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 			}
 		}
 		slices.SortFunc(rows, func(a, b lockfile.ResolvedSource) int {
-			return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
+			return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref), strings.Compare(a.SHA, b.SHA))
 		})
+		rows = slices.CompactFunc(rows, func(a, b lockfile.ResolvedSource) bool { return a.URL == b.URL && a.Ref == b.Ref })
 		sides[i] = c.side(r.name, r.root, &lockfile.Lockfile{Version: lock.Version, Sources: rows}, true)
 	}
 
@@ -719,6 +747,13 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		for _, o := range lp.Origins {
 			if i, ok := byName[o]; ok {
 				reachedBy[lp.ID()] = append(reachedBy[lp.ID()], sides[i])
+			}
+		}
+	}
+	for id, rs := range lockedRoots {
+		for i := range roots {
+			if rs[i] {
+				reachedBy[id] = append(reachedBy[id], sides[i])
 			}
 		}
 	}
