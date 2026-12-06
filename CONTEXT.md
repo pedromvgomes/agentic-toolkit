@@ -898,7 +898,7 @@ _Avoid_: other, misc, unknown (for a row; an unknown **Claude account** is a dif
 **Collector**:
 The deterministic part of `agtk` that reads session transcripts and **Link record**s and posts
 **Usage row**s. Makes no model call and holds no model credential, no database credential and no
-credential to any repository — only the per-user ingest key.
+credential to any repository — only the **Ingest token**.
 _Avoid_: agent, scraper, exporter, uploader
 
 **Harness**:
@@ -913,7 +913,7 @@ _Avoid_: log, history, session file
 
 **Ingest**:
 The act of posting a batch of **Usage row**s to the Worker, and the Worker's one route that
-accepts them. Authenticated by a per-user ingest key that can write rows and read nothing; the
+accepts them. Authenticated by an **Ingest token** that can write rows and read nothing; the
 Worker stamps the row's owner and key id rather than trusting the body. The dashboard's query
 routes are a different surface with a different credential.
 _Avoid_: upload, sync (`agtk sync` is another thing), import, push
@@ -937,11 +937,49 @@ _Avoid_: queue, backlog, retry buffer
 The Claude identity — an `account_uuid`, its `organization_uuid` and a `user_email` — read by the
 **Collector** from `CLAUDE_CODE_ACCOUNT_UUID`, `CLAUDE_CODE_ORGANIZATION_UUID` and
 `CLAUDE_CODE_USER_EMAIL` in the environment of the process that parses the **Transcript**; the
-**Transcript** does not record it, so every row one process parses carries that process's account.
-A dimension of a **Usage row**, not an identity the Worker verifies: it grants nothing, one person
-can have several, and a drill-down by it groups within one person's rows. A missing value is
-stored as null and shown as unknown.
-_Avoid_: user, owner (the owner is the GitHub login the ingest key maps to), login, seat
+**Transcript** does not record it, so the environment's account is true only of the **Transcript**s
+under that process's own root folder. Any other **Transcript**, and the own root when the
+environment holds none of them, takes the account from the **Account map** entry whose root folder
+holds it. A dimension of a **Usage row**, not an identity the
+Worker verifies: it grants nothing, one person can have several, and a drill-down by it groups
+within one person's rows. A missing value is stored as null and shown as unknown.
+_Avoid_: user, owner (the owner is the GitHub login the **Ingest token** maps to), login, seat
+
+**Account map**:
+The user-level configuration that ties a **Harness**'s root folder to the **Claude account** its
+**Transcript**s were written under. A process's environment names the account of that process's own
+root only; every other root, and the own root when the environment names none, is looked up here, as
+the **Collector daemon** and a sweep over several roots must. A **Transcript** under a root the map
+does not name keeps a null account, and the **Ledger** keeps it, because a row's account is fixed when
+it is first handed off.
+_Avoid_: account registry, profile, credential store
+
+**Flush**:
+One pass of the **Collector**: parse the **Transcript**s in scope, hand unseen **Usage row**s to the
+**Outbox**, then send what the **Outbox** holds to **Ingest** and drop each batch only once
+**Ingest** has accepted it. A hook, a sweep and the **Collector daemon** each run it; the
+**Ledger** and **Ingest**'s upsert make them safe to overlap.
+_Avoid_: sync, upload, push (as a noun for the act; `agtk usage push` is the command that runs one)
+
+**Ingest token**:
+The write-only credential the **Collector** presents to **Ingest**. The Worker mints it for a GitHub
+login, for one machine or environment, and it names the endpoint it is sent to, so it can reach only
+the Worker that minted it. It carries a key id the Worker can revoke, and the Worker reports its state
+(active, expiring, revoked) on every answer. It is kept in the environment or in one owner-only file
+in the usage state directory, and never in the user configuration.
+_Avoid_: key (as the name of the credential), api key, access token, password
+
+**Collector daemon**:
+The long-lived `agtk` process that runs a **Flush** on an interval over every **Transcript** under
+the roots it is configured for, so rows reach **Ingest** when no hook fired. One runs per
+machine or container; it complements the hooks and does not replace them.
+_Avoid_: agent, watcher, service (the service is only how a machine starts it)
+
+**Ingest contract**:
+The versioned JSON Schema, with example batches, that fixes the shape of a batch the **Collector**
+sends and of the answer **Ingest** returns. The **Collector** and the Worker each test against the
+same files, so neither side's tests describe a contract the other never saw.
+_Avoid_: API spec, payload format, protocol
 
 **Price table**:
 The mapping from a model to a rate per token kind, with effective dates. A query multiplies a

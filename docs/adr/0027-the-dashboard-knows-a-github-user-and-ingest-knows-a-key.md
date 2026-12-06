@@ -1,5 +1,9 @@
 # The dashboard knows a GitHub user, and ingest knows a per-user key
 
+Amended in part by `docs/adr/0042-the-ingest-token-is-minted-by-the-worker-and-carries-its-endpoint.md`:
+a key is minted per login rather than once per person, it carries the endpoint it is sent to, and the
+Worker runs a device flow for the `agtk usage login` that issues it. What a key may do is unchanged.
+
 The Worker (`docs/adr/0025-usage-data-lives-in-d1-behind-a-worker-and-cost-is-computed-at-query-time.md`)
 faces two callers that have nothing in common. A person opens the dashboard in a browser and reads
 every row they own. A collector, running in a terminal hook or in a cloud container that is
