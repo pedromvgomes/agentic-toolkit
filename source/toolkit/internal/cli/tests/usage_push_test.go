@@ -1,0 +1,511 @@
+package tests
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Exit codes of `agtk usage push`.
+const (
+	pushMisconfigured = 3
+	pushAuth          = 4
+	pushRejected      = 5
+	pushDelivery      = 6
+)
+
+// pushTranscript is a session of two finished assistant messages, msg_1 and
+// msg_2, in session sess-1.
+const pushTranscript = `{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:42:53.777Z","isSidechain":false,"entrypoint":"cli","cwd":"/work/example","gitBranch":"main","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":100}}}
+{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:42:54.777Z","isSidechain":false,"entrypoint":"cli","cwd":"/work/example","gitBranch":"main","message":{"id":"msg_2","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":2}}}
+`
+
+// pushTranscriptRel is where pushTranscript is written under the projects
+// directory.
+const pushTranscriptRel = "-work-example/sess-1.jsonl"
+
+// ingestRow is the part of a posted row the test server reads.
+type ingestRow struct {
+	SessionID string  `json:"session_id"`
+	MessageID string  `json:"message_id"`
+	UserEmail *string `json:"user_email"`
+}
+
+// ingestAnswer answers the call-th request (from 1) carrying rows. A stalling
+// answer waits on r's context and returns status 0, which writes nothing.
+type ingestAnswer func(call int, rows []ingestRow, r *http.Request) (status int, body string)
+
+// ingestServer is a test endpoint that records every request it is sent.
+type ingestServer struct {
+	*httptest.Server
+	mu    sync.Mutex
+	calls int
+	rows  []ingestRow
+	auth  []string
+}
+
+func newIngestServer(t *testing.T, answer ingestAnswer) *ingestServer {
+	t.Helper()
+	s := &ingestServer{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/ingest" {
+			http.Error(w, "unexpected route", http.StatusNotFound)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		var doc struct {
+			Rows []ingestRow `json:"rows"`
+		}
+		_ = json.Unmarshal(data, &doc)
+		s.mu.Lock()
+		s.calls++
+		call := s.calls
+		s.rows = append(s.rows, doc.Rows...)
+		s.auth = append(s.auth, r.Header.Get("Authorization"))
+		s.mu.Unlock()
+		status, body := answer(call, doc.Rows, r)
+		if status == 0 {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// requests reports how many requests the server was sent.
+func (s *ingestServer) requests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// messageIDs lists the message ids of every row the server was sent.
+func (s *ingestServer) messageIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, len(s.rows))
+	for i, r := range s.rows {
+		ids[i] = r.MessageID
+	}
+	return ids
+}
+
+// answerBody is a 2xx body accepting every row but those named in rejected,
+// with the token in state and expiring at expiresAt ("null" for none).
+func answerBody(rows []ingestRow, rejected map[string]string, state, expiresAt string) string {
+	var rej []string
+	accepted := 0
+	for _, r := range rows {
+		if reason, ok := rejected[r.MessageID]; ok {
+			rej = append(rej, fmt.Sprintf(`{"session_id":%q,"message_id":%q,"reason":%q}`, r.SessionID, r.MessageID, reason))
+			continue
+		}
+		accepted++
+	}
+	return fmt.Sprintf(`{"schema_version":1,"accepted":%d,"rejected":[%s],"token":{"state":%q,"expires_at":%s}}`,
+		accepted, strings.Join(rej, ","), state, expiresAt)
+}
+
+// acceptEvery answers every request accepting all its rows, the token active.
+func acceptEvery(_ int, rows []ingestRow, _ *http.Request) (int, string) {
+	return http.StatusOK, answerBody(rows, nil, "active", "null")
+}
+
+// pushToken is a v1 ingest token naming endpoint, as text, and its secret
+// segment.
+func pushToken(t *testing.T, endpoint string) (token, secret string) {
+	t.Helper()
+	token = ingestToken(t, endpoint).String()
+	return token, strings.Split(token, ".")[3]
+}
+
+// pushMode is how a case runs `agtk usage push`: as a command, staging every
+// recent transcript, or as a Claude Code hook given the session's transcript
+// in its payload.
+type pushMode struct {
+	name string
+	hook bool
+}
+
+var pushModes = []pushMode{{name: "command"}, {name: "hook", hook: true}}
+
+// pushCase is one run of `agtk usage push` against a test endpoint.
+type pushCase struct {
+	mode pushMode
+	// opts are the run's options; the transcript, unless noTranscript, and
+	// the hook payload are added to them.
+	opts         binaryOptions
+	noTranscript bool
+}
+
+// runPush runs c, its token naming srv when opts carries none.
+func runPush(t *testing.T, c pushCase) binaryRun {
+	t.Helper()
+	opts := c.opts
+	if !c.noTranscript {
+		if opts.Transcripts == nil {
+			opts.Transcripts = map[string]string{}
+		}
+		opts.Transcripts[pushTranscriptRel] = pushTranscript
+	}
+	if !c.mode.hook {
+		return runBinaryWith(t, opts, "usage", "push", "--all")
+	}
+	if opts.Home == "" {
+		opts.Home = t.TempDir()
+	}
+	payload := map[string]string{"session_id": "sess-1", "hook_event_name": "Stop"}
+	if !c.noTranscript {
+		payload["transcript_path"] = filepath.Join(opts.Home, ".claude", "projects", pushTranscriptRel)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Stdin = string(raw)
+	return runBinaryWith(t, opts, "usage", "push", "--hook")
+}
+
+// wantPushCode checks the run's exit code: want as a command, 0 as a hook,
+// which also prints nothing.
+func wantPushCode(t *testing.T, mode pushMode, run binaryRun, want int) {
+	t.Helper()
+	if mode.hook {
+		if run.Code != 0 || run.Stdout != "" || run.Stderr != "" {
+			t.Fatalf("hook: exit %d, stdout %q, stderr %q; want exit 0 and nothing printed", run.Code, run.Stdout, run.Stderr)
+		}
+		return
+	}
+	if run.Code != want {
+		t.Fatalf("exit %d, want %d; stdout %q, stderr %q", run.Code, want, run.Stdout, run.Stderr)
+	}
+}
+
+// stateFile reads a file of the usage state directory, "" when it is absent.
+func stateFile(t *testing.T, run binaryRun, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(run.StateDir, name))
+	if os.IsNotExist(err) {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(data)
+}
+
+// pendingBatches counts the batches left in the Outbox.
+func pendingBatches(t *testing.T, run binaryRun) int {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(run.StateDir, "outbox"))
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatalf("read the Outbox: %v", err)
+	}
+	n := 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") && !strings.HasPrefix(e.Name(), ".") {
+			n++
+		}
+	}
+	return n
+}
+
+// wantNoSecret checks that neither the token nor its secret reached the
+// run's output or its logs.
+func wantNoSecret(t *testing.T, run binaryRun, token, secret string) {
+	t.Helper()
+	places := map[string]string{
+		"stdout":         run.Stdout,
+		"stderr":         run.Stderr,
+		"hook.log":       stateFile(t, run, "hook.log"),
+		"hook.log.1":     stateFile(t, run, "hook.log.1"),
+		"rejected.log":   stateFile(t, run, "rejected.log"),
+		"rejected.log.1": stateFile(t, run, "rejected.log.1"),
+	}
+	for name, text := range places {
+		if strings.Contains(text, secret) || strings.Contains(text, token) {
+			t.Errorf("the token's secret appears in %s: %q", name, text)
+		}
+	}
+}
+
+// forEachPushMode runs body as a parallel subtest per mode.
+func forEachPushMode(t *testing.T, body func(t *testing.T, mode pushMode)) {
+	t.Helper()
+	t.Parallel()
+	for _, mode := range pushModes {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			body(t, mode)
+		})
+	}
+}
+
+func TestUsagePushDeliversTheSessionAndEmptiesTheOutbox(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		if got := strings.Join(srv.messageIDs(), ","); got != "msg_1,msg_2" {
+			t.Errorf("rows sent = %q, want msg_1,msg_2", got)
+		}
+		for _, h := range srv.auth {
+			if h != "Bearer "+token {
+				t.Errorf("Authorization = %q, want the token as a bearer", h)
+			}
+		}
+		if n := pendingBatches(t, run); n != 0 {
+			t.Errorf("%d batches left in the Outbox, want 0", n)
+		}
+		if !mode.hook && !strings.Contains(run.Stdout, "2 rows accepted, 0 rejected") {
+			t.Errorf("stdout = %q, want the accepted and rejected counts", run.Stdout)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushAcknowledgesAndLogsRejectedRowsAndExitsFive(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, func(_ int, rows []ingestRow, _ *http.Request) (int, string) {
+			return http.StatusOK, answerBody(rows, map[string]string{"msg_2": "model is not known"}, "active", "null")
+		})
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, pushRejected)
+		if n := pendingBatches(t, run); n != 0 {
+			t.Errorf("%d batches left in the Outbox, want the batch acknowledged", n)
+		}
+		logged := stateFile(t, run, "rejected.log")
+		if !strings.Contains(logged, `"message_id":"msg_2"`) || !strings.Contains(logged, "model is not known") {
+			t.Errorf("rejected.log = %q, want msg_2 with its reason", logged)
+		}
+		if strings.Contains(logged, "msg_1") {
+			t.Errorf("rejected.log names the accepted row: %q", logged)
+		}
+		wantNoSecret(t, run, token, secret)
+
+		again := runPush(t, pushCase{mode: mode, opts: binaryOptions{Home: run.Home}})
+		wantPushCode(t, mode, again, 0)
+		if n := srv.requests(); n != 1 {
+			t.Errorf("%d requests after a second run, want the rejected row not sent again", n)
+		}
+		wantNoSecret(t, again, token, secret)
+	})
+}
+
+func TestUsagePushKeepsTheBatchWhenTheEndpointRefusesTheToken(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, func(int, []ingestRow, *http.Request) (int, string) {
+			return http.StatusUnauthorized, `{"schema_version":1,"accepted":0,"rejected":[],"token":{"state":"revoked","expires_at":null}}`
+		})
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, pushAuth)
+		if n := pendingBatches(t, run); n != 1 {
+			t.Errorf("%d batches in the Outbox, want the refused batch kept", n)
+		}
+		if mode.hook && !strings.Contains(stateFile(t, run, "hook.log"), "HTTP 401") {
+			t.Errorf("hook.log = %q, want the refusal logged", stateFile(t, run, "hook.log"))
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushExitsSixWhenTheEndpointStallsPastTheRequestTimeout(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, func(_ int, _ []ingestRow, r *http.Request) (int, string) {
+			<-r.Context().Done()
+			return 0, ""
+		})
+		token, secret := pushToken(t, srv.URL)
+
+		start := time.Now()
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token, Config: "usage:\n  request_timeout: 200ms\n"}})
+		elapsed := time.Since(start)
+
+		wantPushCode(t, mode, run, pushDelivery)
+		if elapsed >= 10*time.Second {
+			t.Errorf("the run took %s; each request was not bounded by usage.request_timeout", elapsed)
+		}
+		if srv.requests() < 2 {
+			t.Errorf("%d requests, want the stalled request retried", srv.requests())
+		}
+		if n := pendingBatches(t, run); n != 1 {
+			t.Errorf("%d batches in the Outbox, want the undelivered batch kept", n)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushRetriesAServerErrorAndThenDelivers(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, func(call int, rows []ingestRow, r *http.Request) (int, string) {
+			if call == 1 {
+				return http.StatusServiceUnavailable, `{"error":"busy"}`
+			}
+			return acceptEvery(call, rows, r)
+		})
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		if n := srv.requests(); n != 2 {
+			t.Errorf("%d requests, want the 503 followed by one retry", n)
+		}
+		if n := pendingBatches(t, run); n != 0 {
+			t.Errorf("%d batches left in the Outbox, want 0", n)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushKeepsTheBatchWhenASuccessBodyIsNotAResponse(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, func(int, []ingestRow, *http.Request) (int, string) {
+			return http.StatusOK, `{"ok":true}`
+		})
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, pushDelivery)
+		if n := pendingBatches(t, run); n != 1 {
+			t.Errorf("%d batches in the Outbox, want the unanswered batch kept", n)
+		}
+		if s := stateFile(t, run, "rejected.log"); s != "" {
+			t.Errorf("rejected.log = %q, want nothing rejected on an invalid answer", s)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushWarnsWhenTheTokenIsExpiring(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, func(_ int, rows []ingestRow, _ *http.Request) (int, string) {
+			return http.StatusOK, answerBody(rows, nil, "expiring", `"2027-01-01T00:00:00Z"`)
+		})
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		warned := run.Stderr
+		if mode.hook {
+			warned = stateFile(t, run, "hook.log")
+		}
+		if !strings.Contains(warned, "expires at 2027-01-01T00:00:00Z") {
+			t.Errorf("want the expiry reported, got %q", warned)
+		}
+		if n := pendingBatches(t, run); n != 0 {
+			t.Errorf("%d batches left in the Outbox, want 0", n)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushWithNothingToSendMakesNoRequest(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, secret := pushToken(t, srv.URL)
+
+		start := time.Now()
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}, noTranscript: true})
+		elapsed := time.Since(start)
+
+		wantPushCode(t, mode, run, 0)
+		if n := srv.requests(); n != 0 {
+			t.Errorf("%d requests, want none with nothing to send", n)
+		}
+		if elapsed >= time.Second {
+			t.Errorf("the run took %s, want well under a second", elapsed)
+		}
+		if !mode.hook && !strings.Contains(run.Stdout, "nothing to send") {
+			t.Errorf("stdout = %q, want nothing to send", run.Stdout)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushRefusesATokenFileOthersCanRead(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, secret := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token, TokenMode: 0o644}})
+
+		wantPushCode(t, mode, run, pushMisconfigured)
+		if n := srv.requests(); n != 0 {
+			t.Errorf("%d requests, want none under a refused token", n)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
+}
+
+func TestUsagePushRefusesATokenThatDoesNotParse(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, secret := pushToken(t, srv.URL)
+		// The last segment is the checksum; one that does not match is a
+		// mistyped token.
+		broken := token[:strings.LastIndex(token, ".")] + ".zzzzzz"
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: broken}})
+
+		wantPushCode(t, mode, run, pushMisconfigured)
+		if n := srv.requests(); n != 0 {
+			t.Errorf("%d requests, want none under a token that does not parse", n)
+		}
+		wantNoSecret(t, run, broken, secret)
+	})
+}
+
+func TestUsagePushHookFlushesTheOwnRootWhenConfigCannotBeRead(t *testing.T) {
+	t.Parallel()
+	srv := newIngestServer(t, acceptEvery)
+	token, secret := pushToken(t, srv.URL)
+
+	run := runPush(t, pushCase{mode: pushModes[1], opts: binaryOptions{
+		Token:  token,
+		Config: "usage:\n  not_a_key: [\n",
+		Env:    []string{"CLAUDE_CODE_USER_EMAIL=me@example.com"},
+	}})
+
+	wantPushCode(t, pushModes[1], run, 0)
+	if got := strings.Join(srv.messageIDs(), ","); got != "msg_1,msg_2" {
+		t.Errorf("rows sent = %q, want the own root's session", got)
+	}
+	for _, r := range srv.rows {
+		if r.UserEmail == nil || *r.UserEmail != "me@example.com" {
+			t.Errorf("row %s user_email = %v, want the account the environment names", r.MessageID, r.UserEmail)
+		}
+	}
+	if n := pendingBatches(t, run); n != 0 {
+		t.Errorf("%d batches left in the Outbox, want 0", n)
+	}
+	if !strings.Contains(stateFile(t, run, "hook.log"), "staging the own root alone") {
+		t.Errorf("hook.log = %q, want the unread configuration logged", stateFile(t, run, "hook.log"))
+	}
+	wantNoSecret(t, run, token, secret)
+}
