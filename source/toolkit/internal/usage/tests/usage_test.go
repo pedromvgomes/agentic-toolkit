@@ -88,7 +88,7 @@ func TestTrailingMessageWithStopReasonIsEmitted(t *testing.T) {
 }
 
 func TestSessionReadsSubagentsAfterMainInFilenameOrder(t *testing.T) {
-	res, err := usage.ParseSession(filepath.Join("testdata", "session", "main.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join("testdata", "session", "main.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestSessionReadsSubagentsAfterMainInFilenameOrder(t *testing.T) {
 func TestSessionWithoutSubagentsDirectoryIsTheMainTranscript(t *testing.T) {
 	dir := t.TempDir()
 	copyFile(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "solo.jsonl"))
-	res, err := usage.ParseSession(filepath.Join(dir, "solo.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "solo.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestSessionSumsHeldAndSkippedAcrossFiles(t *testing.T) {
 	copyFile(t, filepath.Join("testdata", "trailing_held.jsonl"), filepath.Join(dir, "s", "subagents", "agent-1.jsonl"))
 	copyFile(t, filepath.Join("testdata", "skipped.jsonl"), filepath.Join(dir, "s", "subagents", "agent-2.jsonl"))
 	copyFile(t, filepath.Join("testdata", "skipped.jsonl"), filepath.Join(dir, "s", "subagents", "notes.jsonl"))
-	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestSessionWithMissingMainStillReturnsSubagentRows(t *testing.T) {
 	dir := t.TempDir()
 	copyFile(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "gone", "subagents", "agent-a.jsonl"))
 	main := filepath.Join(dir, "gone.jsonl")
-	res, err := usage.ParseSession(main, opts)
+	res, err := usage.ParseSession(main, opts, nil)
 	if err == nil || !strings.Contains(err.Error(), main) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("err = %v, want one naming %s wrapping ErrNotExist", err, main)
 	}
@@ -155,7 +155,7 @@ func TestSessionWhoseSubagentsPathIsNotADirectoryReturnsMainRowsAndError(t *test
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, nil)
 	if err == nil || !strings.Contains(err.Error(), blocker) {
 		t.Fatalf("err = %v, want one naming %s", err, blocker)
 	}
@@ -176,7 +176,7 @@ func TestSessionWithUnreadableSubagentReturnsOtherRowsAndError(t *testing.T) {
 	if err := os.Chmod(bad, 0); err != nil {
 		t.Fatal(err)
 	}
-	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, nil)
 	if err == nil || !strings.Contains(err.Error(), bad) {
 		t.Fatalf("err = %v, want one naming %s", err, bad)
 	}
@@ -296,12 +296,13 @@ func TestRowJSONUsesSnakeCaseKeys(t *testing.T) {
 	}
 }
 
-// identityEnv sets every variable ResolveIdentity reads, so no test depends
+// identityEnv sets every variable ResolveIdentity and ResolveAccount read but
+// HomeEnv, so no test depends
 // on the environment it happens to run in.
 func identityEnv(t *testing.T, vars map[string]string) {
 	t.Helper()
 	for _, k := range []string{usage.ProjectEnv, usage.RemoteEnv, usage.AccountUUIDEnv,
-		usage.OrganizationUUIDEnv, usage.UserEmailEnv} {
+		usage.OrganizationUUIDEnv, usage.UserEmailEnv, usage.ConfigDirEnv, usage.SessionIDEnv} {
 		t.Setenv(k, vars[k])
 	}
 }
@@ -344,8 +345,9 @@ func TestSessionStampsMainAndSubagentRowsWithOneIdentity(t *testing.T) {
 		usage.AccountUUIDEnv:      "acct-1",
 		usage.OrganizationUUIDEnv: "org-1",
 		usage.UserEmailEnv:        "dev@example.com",
+		usage.SessionIDEnv:        "main",
 	})
-	res, err := usage.ParseSession(filepath.Join("testdata", "session", "main.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join("testdata", "session", "main.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +382,7 @@ func TestSessionHostFollowsTheRemoteVariable(t *testing.T) {
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			identityEnv(t, map[string]string{usage.RemoteEnv: tc.remote})
-			res, err := usage.ParseSession(filepath.Join("testdata", "session", "main.jsonl"), opts)
+			res, err := usage.ParseSession(filepath.Join("testdata", "session", "main.jsonl"), opts, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -400,7 +402,7 @@ func TestSessionRowsSerialiseAbsentIdentityAsNull(t *testing.T) {
 	identityEnv(t, nil)
 	dir := t.TempDir()
 	transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "s.jsonl"), "")
-	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +434,7 @@ func TestSessionIdentityResolvesTheMainTranscriptsCwd(t *testing.T) {
 	transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "s.jsonl"), repo)
 	transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"),
 		filepath.Join(dir, "s", "subagents", "agent-a.jsonl"), filepath.Join(dir, "elsewhere"))
-	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +454,7 @@ func TestSessionIdentityFallsBackToASubagentsCwd(t *testing.T) {
 	transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "s.jsonl"), "")
 	transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"),
 		filepath.Join(dir, "s", "subagents", "agent-a.jsonl"), repo)
-	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts)
+	res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,6 +463,45 @@ func TestSessionIdentityFallsBackToASubagentsCwd(t *testing.T) {
 	}
 	for i, r := range res.Rows {
 		wantPtr(t, fmt.Sprintf("row %d Repo", i), r.Repo, ptr(slug))
+	}
+}
+
+// Every row of a session, subagent rows included, carries the account of the
+// main transcript's root: the environment's under the own root, the map's
+// under another.
+func TestSessionAccountFollowsTheTranscriptsRootNotTheEnvironment(t *testing.T) {
+	base := t.TempDir()
+	own := filepath.Join(base, "own")
+	other := filepath.Join(base, "other")
+	identityEnv(t, map[string]string{
+		usage.AccountUUIDEnv:      "env-acct",
+		usage.OrganizationUUIDEnv: "env-org",
+		usage.UserEmailEnv:        "env@example.com",
+		usage.ConfigDirEnv:        own,
+	})
+	accounts := usage.AccountMap{other: usage.NewAccount("map-acct", "map-org", "map@example.com")}
+	for _, tc := range []struct {
+		root  string
+		acct  string
+		email string
+	}{
+		{own, "env-acct", "env@example.com"},
+		{other, "map-acct", "map@example.com"},
+	} {
+		dir := filepath.Join(tc.root, "projects", "-work-example")
+		transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "s.jsonl"), "")
+		transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"), filepath.Join(dir, "s", "subagents", "agent-a.jsonl"), "")
+		res, err := usage.ParseSession(filepath.Join(dir, "s.jsonl"), opts, accounts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Rows) != 4 {
+			t.Fatalf("rows = %d, want 4", len(res.Rows))
+		}
+		for i, r := range res.Rows {
+			wantPtr(t, fmt.Sprintf("%s row %d AccountUUID", tc.root, i), r.AccountUUID, ptr(tc.acct))
+			wantPtr(t, fmt.Sprintf("%s row %d UserEmail", tc.root, i), r.UserEmail, ptr(tc.email))
+		}
 	}
 }
 

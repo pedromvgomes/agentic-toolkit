@@ -217,3 +217,110 @@ func TestAnAbsentValueSerialisesAsNull(t *testing.T) {
 		t.Errorf("got %s, want %s", b, want)
 	}
 }
+
+// accountEnv is a full environment account under the own root own, with
+// extra variables laid over it.
+func accountEnv(own string, extra map[string]string) map[string]string {
+	vars := map[string]string{
+		"CLAUDE_CODE_ACCOUNT_UUID":      "env-acct",
+		"CLAUDE_CODE_ORGANIZATION_UUID": "env-org",
+		"CLAUDE_CODE_USER_EMAIL":        "env@example.com",
+		"CLAUDE_CONFIG_DIR":             own,
+	}
+	for k, v := range extra {
+		vars[k] = v
+	}
+	return vars
+}
+
+func wantAccount(t *testing.T, name string, got usage.Account, acct, org, email *string) {
+	t.Helper()
+	wantPtr(t, name+" AccountUUID", got.AccountUUID, acct)
+	wantPtr(t, name+" OrganizationUUID", got.OrganizationUUID, org)
+	wantPtr(t, name+" UserEmail", got.UserEmail, email)
+}
+
+const (
+	ownRoot   = "/home/dev/.claude"
+	otherRoot = "/home/dev/.claude-work"
+)
+
+func underRoot(root string) string {
+	return filepath.Join(root, "projects", "-work-example", "sess-1.jsonl")
+}
+
+var mapped = usage.AccountMap{
+	ownRoot:   usage.NewAccount("own-map-acct", "own-map-org", "own-map@example.com"),
+	otherRoot: usage.NewAccount("work-acct", "work-org", "work@example.com"),
+}
+
+func TestTheOwnRootTakesTheEnvironmentsAccountOverTheMap(t *testing.T) {
+	got := usage.ResolveAccount(underRoot(ownRoot), mapped, env(accountEnv(ownRoot, nil)))
+	wantAccount(t, "own root", got, ptr("env-acct"), ptr("env-org"), ptr("env@example.com"))
+}
+
+func TestTheOwnRootWithoutAnEnvironmentAccountOrAMapEntryIsNull(t *testing.T) {
+	vars := map[string]string{"CLAUDE_CONFIG_DIR": ownRoot}
+	got := usage.ResolveAccount(underRoot(ownRoot), nil, env(vars))
+	wantAccount(t, "own root", got, nil, nil, nil)
+}
+
+func TestTheOwnRootWithoutAnEnvironmentAccountTakesItsMapEntry(t *testing.T) {
+	vars := map[string]string{"CLAUDE_CONFIG_DIR": ownRoot, "CLAUDE_CODE_USER_EMAIL": ""}
+	got := usage.ResolveAccount(underRoot(ownRoot), mapped, env(vars))
+	wantAccount(t, "own root", got, ptr("own-map-acct"), ptr("own-map-org"), ptr("own-map@example.com"))
+}
+
+func TestTheOwnRootIsDotClaudeInHomeWhenTheConfigDirIsUnset(t *testing.T) {
+	vars := accountEnv("", map[string]string{"HOME": "/home/dev"})
+	got := usage.ResolveAccount(underRoot(ownRoot), nil, env(vars))
+	wantAccount(t, "home root", got, ptr("env-acct"), ptr("env-org"), ptr("env@example.com"))
+
+	got = usage.ResolveAccount(underRoot(otherRoot), nil, env(vars))
+	wantAccount(t, "another root", got, nil, nil, nil)
+}
+
+func TestAnotherRootTakesItsMapEntryAndNeverTheEnvironment(t *testing.T) {
+	got := usage.ResolveAccount(underRoot(otherRoot), mapped, env(accountEnv(ownRoot, nil)))
+	wantAccount(t, "mapped root", got, ptr("work-acct"), ptr("work-org"), ptr("work@example.com"))
+}
+
+func TestAnotherRootWithoutAMapEntryIsNull(t *testing.T) {
+	got := usage.ResolveAccount(underRoot("/home/dev/.claude-unmapped"), mapped, env(accountEnv(ownRoot, nil)))
+	wantAccount(t, "unmapped root", got, nil, nil, nil)
+}
+
+func TestAMapKeyMatchesItsRootOnceCleaned(t *testing.T) {
+	accounts := usage.AccountMap{otherRoot + "/": usage.NewAccount("work-acct", "", "")}
+	got := usage.ResolveAccount(underRoot(otherRoot), accounts, env(nil))
+	wantAccount(t, "trailing slash key", got, ptr("work-acct"), nil, nil)
+}
+
+// The root is the parent of the nearest projects directory, so a root whose
+// own path passes through a directory named projects is still found.
+func TestTheRootIsTheParentOfTheNearestProjectsDirectory(t *testing.T) {
+	root := "/srv/projects/.claude-work"
+	accounts := usage.AccountMap{root: usage.NewAccount("work-acct", "", "")}
+	got := usage.ResolveAccount(underRoot(root), accounts, env(nil))
+	wantAccount(t, "nested root", got, ptr("work-acct"), nil, nil)
+}
+
+// A transcript outside any projects directory has no root: no map entry
+// applies, and the environment's account only when it is the running session.
+func TestATranscriptOutsideAnyProjectsDirectoryIsTheEnvironmentsOnlyWhenRunning(t *testing.T) {
+	path := "/tmp/loose/sess-1.jsonl"
+	accounts := usage.AccountMap{"/tmp": usage.NewAccount("map-acct", "", ""), "/tmp/loose": usage.NewAccount("map-acct", "", "")}
+
+	running := env(accountEnv("/tmp", map[string]string{"CLAUDE_CODE_SESSION_ID": "sess-1"}))
+	wantAccount(t, "running", usage.ResolveAccount(path, accounts, running), ptr("env-acct"), ptr("env-org"), ptr("env@example.com"))
+
+	other := env(accountEnv("/tmp", map[string]string{"CLAUDE_CODE_SESSION_ID": "sess-2"}))
+	wantAccount(t, "another session", usage.ResolveAccount(path, accounts, other), nil, nil, nil)
+
+	unset := env(accountEnv("/tmp", nil))
+	wantAccount(t, "no session variable", usage.ResolveAccount(path, accounts, unset), nil, nil, nil)
+}
+
+func TestNewAccountLeavesAnEmptyValueNil(t *testing.T) {
+	wantAccount(t, "partial", usage.NewAccount("a", "", "e"), ptr("a"), nil, ptr("e"))
+}

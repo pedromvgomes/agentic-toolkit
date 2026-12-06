@@ -19,7 +19,18 @@ const (
 	AccountUUIDEnv      = "CLAUDE_CODE_ACCOUNT_UUID"
 	OrganizationUUIDEnv = "CLAUDE_CODE_ORGANIZATION_UUID"
 	UserEmailEnv        = "CLAUDE_CODE_USER_EMAIL"
+	// ConfigDirEnv names the Claude Code process's own root folder; unset or
+	// empty, the root is .claude in HomeEnv.
+	ConfigDirEnv = "CLAUDE_CONFIG_DIR"
+	// HomeEnv is the home directory the default root folder is under.
+	HomeEnv = "HOME"
+	// SessionIDEnv is the id of the session the Claude Code process runs.
+	SessionIDEnv = "CLAUDE_CODE_SESSION_ID"
 )
+
+// projectsDir is the directory under a root folder that holds its
+// transcripts, one subdirectory per project.
+const projectsDir = "projects"
 
 // Values of Identity.Host.
 const (
@@ -34,10 +45,10 @@ type Identity struct {
 	Project *string `json:"project"`
 	// Repo is the origin remote's owner/name.
 	Repo *string `json:"repo"`
-	// AccountUUID, OrganizationUUID and UserEmail are the Claude account of
-	// the process that resolved the identity, not one recorded in the
-	// transcript: rows parsed from another account's session carry the
-	// parsing process's account.
+	// AccountUUID, OrganizationUUID and UserEmail are the Claude account.
+	// The transcript records none: ResolveIdentity takes the process
+	// environment's, and ParseSession replaces it with ResolveAccount's for
+	// the transcript's root folder.
 	AccountUUID      *string `json:"account_uuid"`
 	OrganizationUUID *string `json:"organization_uuid"`
 	UserEmail        *string `json:"user_email"`
@@ -127,4 +138,124 @@ func envValue(lookup LookupEnv, key string) *string {
 		return nil
 	}
 	return &v
+}
+
+// Account is a Claude account. A nil field is a value nobody named, and
+// serialises as null on a row.
+type Account struct {
+	AccountUUID      *string
+	OrganizationUUID *string
+	UserEmail        *string
+}
+
+// NewAccount is the Account of three configured values, each nil when empty.
+func NewAccount(accountUUID, organizationUUID, userEmail string) Account {
+	return Account{
+		AccountUUID:      nonEmpty(accountUUID),
+		OrganizationUUID: nonEmpty(organizationUUID),
+		UserEmail:        nonEmpty(userEmail),
+	}
+}
+
+// named reports whether any field of a holds a value.
+func (a Account) named() bool {
+	return a.AccountUUID != nil || a.OrganizationUUID != nil || a.UserEmail != nil
+}
+
+// AccountMap is the Account map: a root folder, absolute, to the account
+// that signs in there. Keys are compared after filepath.Clean.
+type AccountMap map[string]Account
+
+// at is the account m holds for root, which is already clean.
+func (m AccountMap) at(root string) (Account, bool) {
+	for k, a := range m {
+		if filepath.Clean(k) == root {
+			return a, true
+		}
+	}
+	return Account{}, false
+}
+
+// ResolveAccount is the account of the transcript at path, reading the
+// environment only through lookup, which must be non-nil.
+//
+// The transcript's root folder is the parent of the nearest directory named
+// projects that holds it. The process's own root is ConfigDirEnv, else
+// .claude in HomeEnv. The environment's account (AccountUUIDEnv,
+// OrganizationUUIDEnv, UserEmailEnv) is true of the own root only, so:
+//
+//   - a transcript under the own root takes the environment's account when it
+//     names any of the three values;
+//   - otherwise, a transcript under a root accounts holds takes that entry;
+//   - otherwise every field is nil.
+//
+// A transcript outside any projects directory has no root. It takes the
+// environment's account when its file name, less .jsonl, is SessionIDEnv,
+// which makes it the session this process runs, and nil fields otherwise.
+func ResolveAccount(path string, accounts AccountMap, lookup LookupEnv) Account {
+	env := Account{
+		AccountUUID:      envValue(lookup, AccountUUIDEnv),
+		OrganizationUUID: envValue(lookup, OrganizationUUIDEnv),
+		UserEmail:        envValue(lookup, UserEmailEnv),
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Account{}
+	}
+	root, ok := transcriptRoot(abs)
+	if !ok {
+		if id := envValue(lookup, SessionIDEnv); id != nil && strings.TrimSuffix(filepath.Base(abs), ".jsonl") == *id {
+			return env
+		}
+		return Account{}
+	}
+	if own, ok := ownRoot(lookup); ok && own == root && env.named() {
+		return env
+	}
+	if a, ok := accounts.at(root); ok {
+		return a
+	}
+	return Account{}
+}
+
+// transcriptRoot is the parent of the nearest ancestor of the absolute path
+// named projectsDir, and false when no ancestor has that name.
+func transcriptRoot(path string) (string, bool) {
+	dir := filepath.Dir(path)
+	for {
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+		if filepath.Base(dir) == projectsDir {
+			return parent, true
+		}
+		dir = parent
+	}
+}
+
+// ownRoot is the process's own root folder, absolute and clean, and false
+// when neither ConfigDirEnv nor HomeEnv names one.
+func ownRoot(lookup LookupEnv) (string, bool) {
+	dir := ""
+	if v := envValue(lookup, ConfigDirEnv); v != nil {
+		dir = *v
+	} else if home := envValue(lookup, HomeEnv); home != nil {
+		dir = filepath.Join(*home, ".claude")
+	} else {
+		return "", false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	return abs, true
+}
+
+// nonEmpty is a pointer to s, or nil when s is empty.
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
