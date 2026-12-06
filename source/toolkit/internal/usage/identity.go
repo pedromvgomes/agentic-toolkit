@@ -32,6 +32,9 @@ const (
 // transcripts, one subdirectory per project.
 const projectsDir = "projects"
 
+// TranscriptsDir is the directory under root that holds its transcripts.
+func TranscriptsDir(root string) string { return filepath.Join(root, projectsDir) }
+
 // Values of Identity.Host.
 const (
 	HostCloud = "cloud"

@@ -122,7 +122,7 @@ func usageAccountList(cfg config.Usage, lookup usage.LookupEnv, home func() (str
 }
 
 func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.LookupEnv) usageRootJSON {
-	acct := usage.ResolveAccount(filepath.Join(root, "projects", "x.jsonl"), accounts, lookup)
+	acct := usage.ResolveAccount(filepath.Join(usage.TranscriptsDir(root), "x.jsonl"), accounts, lookup)
 	d := usageRootJSON{
 		Root:    root,
 		Source:  accountFromNone,
@@ -130,7 +130,7 @@ func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.Look
 	}
 	if info, err := os.Stat(root); err == nil && info.IsDir() {
 		d.Exists = true
-		d.HasTranscripts = holdsTranscripts(filepath.Join(root, "projects"))
+		d.HasTranscripts = holdsTranscripts(usage.TranscriptsDir(root))
 	}
 	// An entry that sets only harness and root resolves to the zero Account, so
 	// the map is asked whether the root has an entry rather than inferring it.
