@@ -192,7 +192,8 @@ func (m AccountMap) at(root string) (Account, bool) {
 //   - otherwise, a transcript under a root accounts holds takes that entry;
 //   - otherwise every field is nil.
 //
-// A transcript outside any projects directory has no root. It takes the
+// A transcript outside any projects directory, or under one whose root is
+// neither the own root nor held by accounts, has no root. It takes the
 // environment's account when its file name, less .jsonl, is SessionIDEnv,
 // which makes it the session this process runs, and nil fields otherwise.
 func ResolveAccount(path string, accounts AccountMap, lookup LookupEnv) Account {
@@ -206,13 +207,15 @@ func ResolveAccount(path string, accounts AccountMap, lookup LookupEnv) Account 
 		return Account{}
 	}
 	root, ok := transcriptRoot(abs)
-	if !ok {
+	own, ownOK := OwnRoot(lookup)
+	_, held := accounts.at(root)
+	if !ok || (!(ownOK && own == root) && !held) {
 		if id := envValue(lookup, SessionIDEnv); id != nil && strings.TrimSuffix(filepath.Base(abs), ".jsonl") == *id {
 			return env
 		}
 		return Account{}
 	}
-	if own, ok := OwnRoot(lookup); ok && own == root && env.named() {
+	if ownOK && own == root && env.named() {
 		return env
 	}
 	if a, ok := accounts.at(root); ok {
