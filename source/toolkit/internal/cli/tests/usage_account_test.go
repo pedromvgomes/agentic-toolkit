@@ -78,6 +78,32 @@ func TestUsageAccountListShowsAnExistingAndAMissingRoot(t *testing.T) {
 	}
 }
 
+func TestUsageAccountListReportsABlankEntryAsFromTheMap(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "blank")
+	cfg := "usage:\n  accounts:\n    - harness: claude-code\n      root: " + root + "\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, t.TempDir(), "--json")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	var got struct {
+		Roots []struct {
+			Root    string `json:"root"`
+			Source  string `json:"source"`
+			Account struct {
+				UserEmail *string `json:"user_email"`
+			} `json:"account"`
+		} `json:"roots"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	if len(got.Roots) != 1 || got.Roots[0].Source != "map" || got.Roots[0].Account.UserEmail != nil {
+		t.Errorf("roots = %+v, want one root from the map with a null account", got.Roots)
+	}
+}
+
 func TestUsageAccountListReportsTheEnvironmentAsTheOwnRootsSource(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CODE_USER_EMAIL", "env@example.com")

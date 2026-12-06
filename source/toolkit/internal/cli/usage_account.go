@@ -129,7 +129,9 @@ func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.Look
 		d.Exists = true
 		d.HasTranscripts = holdsTranscripts(filepath.Join(root, "projects"))
 	}
-	if acct == (usage.Account{}) {
+	// An entry that sets only harness and root resolves to the zero Account, so
+	// the map is asked whether the root has an entry rather than inferring it.
+	if _, inMap := accounts[root]; !inMap && acct == (usage.Account{}) {
 		return d
 	}
 	if own, ok := usage.OwnRoot(lookup); ok && own == root {
