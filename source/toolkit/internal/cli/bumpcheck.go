@@ -16,6 +16,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
@@ -88,6 +89,13 @@ const bumpCheckLong = "Reads the entry manifest and its lockfile and checks ever
 	"move, changing only the locked commit); upstream-only; child-waiting (a\n" +
 	"source the newer version newly reaches is still inside the cooldown).\n" +
 	"\n" +
+	"When the entry manifest sets bump.catalog, every stack file under stacks/\n" +
+	"and the Catalog are scanned too, and each source they reach that no lock\n" +
+	"row covers joins the report as a Pin: its ref is resolved live and judged\n" +
+	"the same way, against each scanned stack that reaches it. A ref written\n" +
+	"without one is reported under the default branch's name. Every scanned\n" +
+	"stack's root must be the Catalog, or the check fails.\n" +
+	"\n" +
 	"Nothing is written to the repository, the lockfile or GitHub. Candidate\n" +
 	"commits are fetched into the source cache.\n" +
 	"\n" +
@@ -132,20 +140,58 @@ func newBumpCheckSpec() *spec.Command {
 	}
 }
 
-// bumpChecker checks the Pins of one lockfile against one root. Its Live and
-// frozen provider are shared by every Pin, so a remote is listed once and a
+// bumpChecker checks the Pins of one lockfile against one root, and, in
+// catalog mode, the Pins no lock row covers against the roots that reach
+// them. Its Live is shared by every Pin, so a remote is listed once and a
 // row-less source resolves to the same commit for each.
 type bumpChecker struct {
-	root     bump.Root
-	lock     *lockfile.Lockfile
-	frozen   *sourcestore.FrozenProvider
+	cache    *sourcestore.Cache
 	live     *bump.Live
 	prober   bump.Prober
 	now      time.Time
 	cooldown time.Duration
 	refs     map[string]sourcestore.RemoteRefs
-	// base is the locked side every comparison shares.
-	base *bump.Base
+	// catalog reports catalog mode; note is what the scan says about the
+	// Catalog, "" when it says nothing.
+	catalog bool
+	note    string
+}
+
+// bumpSide is one root Pins are compared against: the lockfile its
+// comparisons freeze, the frozen provider over it, and the locked side they
+// share.
+type bumpSide struct {
+	// name is how the root itself is reported among a Pin's origins.
+	name   string
+	root   bump.Root
+	lock   *lockfile.Lockfile
+	frozen *sourcestore.FrozenProvider
+	base   *bump.Base
+	// scanned reports a root the Catalog scan found; an error comparing
+	// against it names it.
+	scanned bool
+}
+
+func (c *bumpChecker) side(name string, root bump.Root, lock *lockfile.Lockfile, scanned bool) bumpSide {
+	frozen := sourcestore.NewFrozenProvider(c.cache, lock)
+	return bumpSide{name: name, root: root, lock: lock, frozen: frozen, base: bump.NewBase(root, lock, frozen, c.live), scanned: scanned}
+}
+
+// origin names a stack that references a Pin: the side's root by its name,
+// any other by the identifier the resolver gives it.
+func (s bumpSide) origin(id string) string {
+	if id == "" {
+		return s.name
+	}
+	return id
+}
+
+// pinJob is one Pin to check and the roots it is compared against. err is
+// set when the Pin could not be resolved to a row at all.
+type pinJob struct {
+	row   lockfile.ResolvedSource
+	sides []bumpSide
+	err   error
 }
 
 // pinResult is what checking one Pin found.
@@ -158,7 +204,8 @@ type pinResult struct {
 	candidate   *bump.Target
 	waitingOnly bool
 	// cmp is the comparison against candidate, or the last one made when no
-	// version changed anything; nil when none was made.
+	// version changed anything; nil when none was made. Its origins are
+	// already named for the report.
 	cmp *bump.Comparison
 	err error
 }
@@ -186,25 +233,36 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	cooldown := time.Duration(days) * 24 * time.Hour
 	prober := sourcestore.NewProber(cache)
 	c := &bumpChecker{
-		root:     bump.Root{Entry: target.manifest, Stack: target.single, FS: target.fsys, Path: target.name},
-		lock:     lock,
-		frozen:   sourcestore.NewFrozenProvider(cache, lock),
+		cache:    cache,
 		live:     bump.NewLive(prober, now, cooldown),
 		prober:   prober,
 		now:      now,
 		cooldown: cooldown,
 		refs:     map[string]sourcestore.RemoteRefs{},
 	}
-	c.base = bump.NewBase(c.root, c.lock, c.frozen, c.live)
+	entry := c.side(target.name, bump.Root{Entry: target.manifest, Stack: target.single, FS: target.fsys, Path: target.name}, lock, false)
 
-	rows := append([]lockfile.ResolvedSource(nil), lock.Sources...)
-	slices.SortFunc(rows, func(a, b lockfile.ResolvedSource) int {
-		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
+	jobs := make([]pinJob, 0, len(lock.Sources))
+	for _, row := range lock.Sources {
+		jobs = append(jobs, pinJob{row: row, sides: []bumpSide{entry}})
+	}
+	var unchecked []error
+	if catalog := bumpCatalog(target.manifest); catalog != "" {
+		scanned, failed, err := c.catalogJobs(target.fsys, target.name, catalog, lock)
+		if err != nil {
+			return err
+		}
+		c.catalog = true
+		jobs = append(jobs, scanned...)
+		unchecked = failed
+	}
+	slices.SortFunc(jobs, func(a, b pinJob) int {
+		return cmp.Or(strings.Compare(a.row.URL, b.row.URL), strings.Compare(a.row.Ref, b.row.Ref))
 	})
-	results := make([]pinResult, 0, len(rows))
+	results := make([]pinResult, 0, len(jobs))
 	failed, proposed := 0, 0
-	for _, row := range rows {
-		r := c.check(row)
+	for _, job := range jobs {
+		r := c.check(job)
 		switch r.status {
 		case pinError:
 			failed++
@@ -217,6 +275,9 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	if jsonOut {
 		if err := writeSafeJSON(env, c.reportJSON(results, days)); err != nil {
 			return err
+		}
+		if c.note != "" {
+			fmt.Fprintln(env.Stderr, termsafe.Visible(c.note))
 		}
 	} else {
 		var report bytes.Buffer
@@ -231,6 +292,9 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	if failed > 0 {
 		return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d pins could not be checked; each is reported with status %s", failed, len(results), pinError)}
 	}
+	if len(unchecked) > 0 {
+		return &exitCodeError{code: 1, err: fmt.Errorf("a scanned root could not be resolved, so the pins it reaches are not reported: %w", errors.Join(unchecked...))}
+	}
 	if proposed > 0 {
 		return &exitCodeError{code: BumpCheckProposedExitCode}
 	}
@@ -240,8 +304,13 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 // check decides row's newer version and compares the content resting on it
 // at that version with the content at the locked commit. The eligible target
 // is compared first; when it changes nothing, the waiting version is.
-func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
+func (c *bumpChecker) check(job pinJob) pinResult {
+	row := job.row
 	r := pinResult{row: row}
+	if job.err != nil {
+		r.status, r.err = pinError, job.err
+		return r
+	}
 	d, err := c.decide(row)
 	if err != nil {
 		r.status, r.err = pinError, err
@@ -256,14 +325,7 @@ func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
 		if t == nil {
 			continue
 		}
-		cmp, err := bump.Compare(bump.Request{
-			Root:   c.root,
-			Lock:   c.lock,
-			Frozen: c.frozen,
-			Live:   c.live,
-			Base:   c.base,
-			Move:   bump.Move{URL: row.URL, Ref: row.Ref, CandidateRef: t.Ref, CandidateSHA: t.SHA, Waiting: t == d.Waiting},
-		})
+		cmp, err := c.compare(job.sides, bump.Move{URL: row.URL, Ref: row.Ref, CandidateRef: t.Ref, CandidateSHA: t.SHA, Waiting: t == d.Waiting})
 		if err != nil {
 			r.status, r.err = pinError, fmt.Errorf("compare with %s (%s): %w", t.Ref, shortSHA(t.SHA), err)
 			return r
@@ -438,13 +500,232 @@ func jsonTime(t time.Time) string {
 // day formats t as a UTC calendar date for the human report.
 func day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
-// origin names a stack that references a Pin: the root by its path, any
-// other by the identifier the resolver gives it.
-func (c *bumpChecker) origin(id string) string {
-	if id == "" {
-		return c.root.Path
+// compare compares move against every side and folds the comparisons into
+// one, its origins named for the report.
+func (c *bumpChecker) compare(sides []bumpSide, move bump.Move) (*bump.Comparison, error) {
+	cmps := make([]*bump.Comparison, 0, len(sides))
+	for _, s := range sides {
+		cmp, err := bump.Compare(bump.Request{
+			Root:   s.root,
+			Lock:   s.lock,
+			Frozen: s.frozen,
+			Live:   c.live,
+			Base:   s.base,
+			Move:   move,
+		})
+		if err != nil {
+			if s.scanned {
+				err = fmt.Errorf("%s: %w", s.name, err)
+			}
+			return nil, err
+		}
+		named := *cmp
+		named.Origins = make([]string, 0, len(cmp.Origins))
+		for _, o := range cmp.Origins {
+			named.Origins = append(named.Origins, s.origin(o))
+		}
+		cmps = append(cmps, &named)
 	}
-	return id
+	return foldComparisons(cmps), nil
+}
+
+// foldComparisons merges one Move's comparisons against several roots. The
+// Pin is reached when any root reaches it, and changed when any root that
+// reaches it sees a change; the changes, executables, children and unfetched
+// sources are those of every such root, each listed once. Origins and
+// shadowed Definitions are gathered from every root. The Pin is upstream-only
+// only when every root reaching it does so through stacks outside this
+// repository: a Pin one of its own stacks names is the repository's to move.
+func foldComparisons(cmps []*bump.Comparison) *bump.Comparison {
+	if len(cmps) == 1 {
+		return cmps[0]
+	}
+	out := &bump.Comparison{Move: cmps[0].Move}
+	upstream := true
+	origins := map[string]bool{}
+	children := map[string]bool{}
+	for _, c := range cmps {
+		for _, o := range c.Origins {
+			origins[o] = true
+		}
+		out.Shadowed = appendNew(out.Shadowed, c.Shadowed...)
+		if !c.Reached {
+			continue
+		}
+		out.Reached = true
+		upstream = upstream && c.UpstreamOnly
+		if !c.Changed {
+			continue
+		}
+		out.Changed = true
+		out.Changes = appendNew(out.Changes, c.Changes...)
+		out.Executable = appendNew(out.Executable, c.Executable...)
+		out.Unfetched = appendNew(out.Unfetched, c.Unfetched...)
+		for _, ch := range c.Children {
+			if id := pinID(ch.URL, ch.Ref); !children[id] {
+				children[id] = true
+				out.Children = append(out.Children, ch)
+			}
+		}
+	}
+	out.UpstreamOnly = out.Reached && upstream
+	for o := range origins {
+		out.Origins = append(out.Origins, o)
+	}
+	slices.Sort(out.Origins)
+	return out
+}
+
+// appendNew appends each of items that dst does not already hold.
+func appendNew[T comparable](dst []T, items ...T) []T {
+	for _, it := range items {
+		if !slices.Contains(dst, it) {
+			dst = append(dst, it)
+		}
+	}
+	return dst
+}
+
+// ===== catalog =====
+
+// bumpCatalog is the Catalog m declares, "" when it declares none.
+func bumpCatalog(m *stack.EntryManifest) string {
+	if m == nil || m.Bump == nil {
+		return ""
+	}
+	return m.Bump.Catalog
+}
+
+// scannedRoot is a root the Catalog scan found: a stack file under
+// `stacks/`, or the Catalog itself.
+type scannedRoot struct {
+	name string
+	root bump.Root
+	// reached are the row-less sources the root's resolution reached, each
+	// at the commit it resolved to live.
+	reached []lockfile.ResolvedSource
+	err     error
+}
+
+// catalogJobs scans the Catalog and `stacks/` in fsys and returns a job per
+// Pin no row of lock covers. A Pin is every row-less source a scanned root
+// reaches, directly or through a stack it extends, at the commit it resolves
+// to live, and every unlocked reference the scan found, written without a ref
+// or not. Each job is compared against the roots that reach it, under lock
+// plus the rows of the Pins that root reaches; nothing is written. A scanned
+// root that cannot be resolved fails each Pin it names, and is returned
+// among the errors when it names none.
+func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *lockfile.Lockfile) ([]pinJob, []error, error) {
+	scan, err := bump.ScanCatalog(fsys, catalog, lock)
+	if err != nil {
+		return nil, nil, fmt.Errorf("bump.catalog: %w", err)
+	}
+	c.note = scan.CatalogNote()
+
+	roots := make([]*scannedRoot, 0, len(scan.Stacks)+1)
+	for _, st := range scan.Stacks {
+		roots = append(roots, &scannedRoot{name: st.Path, root: st.RootIn(fsys)})
+	}
+	if scan.CatalogPins > 0 {
+		roots = append(roots, &scannedRoot{name: scan.Catalog, root: bump.Root{Entry: &stack.EntryManifest{Root: scan.Catalog}, FS: fsys, Path: entryName}})
+	}
+	byName := map[string]int{}
+	frozen := sourcestore.NewFrozenProvider(c.cache, lock)
+	for i, r := range roots {
+		byName[r.name] = i
+		prov := bump.NewProvider(frozen, lock, c.live, nil)
+		if r.err = resolveBumpRoot(r.root, prov); r.err != nil {
+			continue
+		}
+		for _, reached := range prov.Reached() {
+			r.reached = append(r.reached, lockfile.ResolvedSource{URL: reached.URL, Ref: reached.Ref, SHA: reached.SHA})
+		}
+	}
+
+	type pin struct {
+		job   pinJob
+		roots map[int]bool
+	}
+	pins := map[string]*pin{}
+	add := func(row lockfile.ResolvedSource, root int) *pin {
+		id := pinID(row.URL, row.Ref)
+		p, ok := pins[id]
+		if !ok {
+			p = &pin{job: pinJob{row: row}, roots: map[int]bool{}}
+			pins[id] = p
+		}
+		if root >= 0 {
+			p.roots[root] = true
+		}
+		return p
+	}
+	for i, r := range roots {
+		for _, row := range r.reached {
+			add(row, i)
+		}
+	}
+	named := map[int]bool{}
+	for _, sp := range scan.Pins {
+		for _, o := range sp.Origins {
+			if i, ok := byName[o]; ok {
+				named[i] = true
+			}
+		}
+		row, err := c.live.Current(sp)
+		if err != nil {
+			add(lockfile.ResolvedSource{URL: sp.URL, Ref: sp.Ref}, -1).job.err = err
+			continue
+		}
+		p := add(row, -1)
+		for _, o := range sp.Origins {
+			if i, ok := byName[o]; ok {
+				p.roots[i] = true
+			}
+		}
+	}
+
+	sides := make([]bumpSide, len(roots))
+	for i, r := range roots {
+		rows := append([]lockfile.ResolvedSource(nil), lock.Sources...)
+		for _, p := range pins {
+			if p.roots[i] && p.job.err == nil {
+				rows = append(rows, p.job.row)
+			}
+		}
+		slices.SortFunc(rows, func(a, b lockfile.ResolvedSource) int {
+			return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
+		})
+		sides[i] = c.side(r.name, r.root, &lockfile.Lockfile{Version: lock.Version, Sources: rows}, true)
+	}
+
+	jobs := make([]pinJob, 0, len(pins))
+	for _, p := range pins {
+		for i := range roots {
+			if p.roots[i] {
+				p.job.sides = append(p.job.sides, sides[i])
+			}
+		}
+		jobs = append(jobs, p.job)
+	}
+	var unresolved []error
+	for i, r := range roots {
+		if r.err != nil && !named[i] {
+			unresolved = append(unresolved, fmt.Errorf("%s: %w", r.name, r.err))
+		}
+	}
+	return jobs, unresolved, nil
+}
+
+// resolveBumpRoot resolves root through p, so p records every row-less
+// source the root reaches.
+func resolveBumpRoot(root bump.Root, p resolver.SourceProvider) error {
+	var err error
+	if root.Entry != nil {
+		_, err = resolver.Resolve(root.Entry, root.FS, root.Path, p)
+	} else {
+		_, err = resolver.ResolveStack(root.Stack, root.FS, root.Path, p)
+	}
+	return err
 }
 
 // ===== JSON =====
@@ -554,7 +835,7 @@ func (c *bumpChecker) reportJSON(results []pinResult, days int) bumpCheckJSON {
 		}
 		if r.cmp != nil {
 			for _, o := range r.cmp.Origins {
-				p.Origins = append(p.Origins, c.origin(o))
+				p.Origins = append(p.Origins, o)
 			}
 			for _, d := range r.cmp.Shadowed {
 				p.ShadowedDefinitions = append(p.ShadowedDefinitions, bumpDefJSON{Category: string(d.Category), Name: d.Name})
@@ -611,7 +892,14 @@ func childStatus(ch bump.Child) string {
 // status.
 func (c *bumpChecker) printReport(w io.Writer, results []pinResult) {
 	if len(results) == 0 {
-		fmt.Fprintln(w, "no locked pins")
+		if c.catalog {
+			fmt.Fprintln(w, "no pins")
+		} else {
+			fmt.Fprintln(w, "no locked pins")
+		}
+		if c.note != "" {
+			fmt.Fprintln(w, c.note)
+		}
 		return
 	}
 	counts := map[string]int{}
@@ -624,6 +912,9 @@ func (c *bumpChecker) printReport(w io.Writer, results []pinResult) {
 		if counts[s] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", counts[s], s))
 		}
+	}
+	if c.note != "" {
+		fmt.Fprintln(w, c.note)
 	}
 	noun := "pins"
 	if len(results) == 1 {
@@ -684,11 +975,7 @@ func (c *bumpChecker) printPin(w io.Writer, r pinResult) {
 		fmt.Fprintf(w, "  shadowed: %s/%s\n", d.Category.CategoryDir(), d.Name)
 	}
 	if r.cmp.UpstreamOnly {
-		origins := make([]string, 0, len(r.cmp.Origins))
-		for _, o := range r.cmp.Origins {
-			origins = append(origins, c.origin(o))
-		}
-		fmt.Fprintf(w, "  referenced only from: %s\n", strings.Join(origins, ", "))
+		fmt.Fprintf(w, "  referenced only from: %s\n", strings.Join(r.cmp.Origins, ", "))
 	}
 }
 

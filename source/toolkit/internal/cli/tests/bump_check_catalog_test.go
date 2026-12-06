@@ -1,0 +1,201 @@
+package tests
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitfixture"
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+)
+
+const catalogSetting = "bump:\n  catalog: definitions\n"
+
+// catalogConsumer writes a consumer whose entry manifest extends base's
+// locked v1.0.0, with extra after its stacks and the published stack files
+// in files. The Catalog, definitions/, holds one Definition that makes no
+// remote reference.
+func catalogConsumer(t *testing.T, base bumpRemote, extra string, files map[string]string, rows ...lockfile.ResolvedSource) string {
+	t.Helper()
+	files["definitions/skills/local/SKILL.md"] = bumpSkill("local", "mine")
+	return bumpConsumer(t, []string{base.stackRef("v1.0.0")}, extra, files, append([]lockfile.ResolvedSource{base.row()}, rows...)...)
+}
+
+// skillRef is a published stack's entry naming skill foo at ref of r.
+func skillRef(r *gitfixture.Repo, ref string) string {
+	return r.URL() + "/definitions/skills/foo@" + ref
+}
+
+func pinByID(t *testing.T, rep bumpReport, id string) int {
+	t.Helper()
+	for i, p := range rep.Pins {
+		if p.ID == id {
+			return i
+		}
+	}
+	var ids []string
+	for _, p := range rep.Pins {
+		ids = append(ids, p.ID)
+	}
+	t.Fatalf("no pin %s among %v", id, ids)
+	return -1
+}
+
+func TestBumpCheckCatalogProposesAnUnlockedTagInAPublishedStack(t *testing.T) {
+	base := fooRemote(t)
+	r := fooRemote(t)
+	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	if len(rep.Pins) != 2 {
+		t.Fatalf("pins = %+v, want the locked base and the unlocked tag", rep.Pins)
+	}
+	p := rep.Pins[pinByID(t, rep, r.id())]
+	if p.Status != "proposed" || p.URL != r.repo.URL() || p.LockedSHA != r.locked || p.CandidateRef != "v1.1.0" || p.CandidateSHA != cand {
+		t.Errorf("pin = %+v, want v1.0.0 at %s proposed to v1.1.0 at %s", p, r.locked, cand)
+	}
+	if !slices.Equal(p.Origins, []string{"stacks/pub.yaml"}) {
+		t.Errorf("origins = %q, want the published stack", p.Origins)
+	}
+
+	res := runBumpCheck(t, dir)
+	if !strings.Contains(res.stdout, r.id()+": proposed v1.1.0 ("+cand[:12]+")") || !strings.Contains(res.stdout, "2 pins: 1 proposed, 1 unchanged") {
+		t.Errorf("the human report does not list the unlocked pin:\n%s", res.stdout)
+	}
+}
+
+func TestBumpCheckCatalogReportsAnUnlockedBranchInAPublishedStackFloating(t *testing.T) {
+	base := fooRemote(t)
+	r := gitfixture.New(t)
+	r.Commit(bumpAgo(60), "head", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one")})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + skillRef(r, "main") + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, 0)
+	if p := rep.Pins[pinByID(t, rep, "git:"+r.URL()+"@main")]; p.Status != "floating" {
+		t.Errorf("status = %s, want floating", p.Status)
+	}
+}
+
+func TestBumpCheckCatalogReportsATagInAnotherRepositorysStackUpstreamOnly(t *testing.T) {
+	base := fooRemote(t)
+	inner := fooRemote(t)
+	inner.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, 0)
+	p := rep.Pins[pinByID(t, rep, inner.id())]
+	if p.Status != "upstream-only" || !hasFlag(p.Flags, "upstream-only") {
+		t.Errorf("pin = %s %q, want upstream-only", p.Status, p.Flags)
+	}
+	if want := outer.repo.URL() + "/stacks/o.yaml@v1.0.0"; !slices.Equal(p.Origins, []string{want}) {
+		t.Errorf("origins = %q, want %s", p.Origins, want)
+	}
+	if o := rep.Pins[pinByID(t, rep, outer.id())]; o.Status != "unchanged" {
+		t.Errorf("the stack the published one extends = %s, want unchanged", o.Status)
+	}
+}
+
+func TestBumpCheckCatalogDoesNotReportALockedPinTwice(t *testing.T) {
+	base := fooRemote(t)
+	base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	if len(rep.Pins) != 1 || rep.Pins[0].ID != base.id() {
+		t.Errorf("pins = %+v, want the locked pin once", rep.Pins)
+	}
+}
+
+func TestBumpCheckCatalogFoldsAPinEveryPublishedStackNames(t *testing.T) {
+	base := fooRemote(t)
+	r := fooRemote(t)
+	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	entry := "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n"
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{"stacks/a.yaml": entry, "stacks/b.yaml": entry})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	if len(rep.Pins) != 2 {
+		t.Fatalf("pins = %+v, want the unlocked tag once beside the locked base", rep.Pins)
+	}
+	p := rep.Pins[pinByID(t, rep, r.id())]
+	if p.Status != "proposed" || !slices.Equal(p.Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
+		t.Errorf("pin = %s from %q, want proposed from both stacks", p.Status, p.Origins)
+	}
+}
+
+func TestBumpCheckCatalogReportsAnUnresolvablePinAsAnErrorAndStillReportsTheRest(t *testing.T) {
+	base := fooRemote(t)
+	r := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v9.9.9") + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, 1)
+	if p := rep.Pins[pinByID(t, rep, "git:"+r.repo.URL()+"@v9.9.9")]; p.Status != "error" || p.Error == "" {
+		t.Errorf("pin = %+v, want an error carrying its cause", p)
+	}
+	if p := rep.Pins[pinByID(t, rep, base.id())]; p.Status != "unchanged" {
+		t.Errorf("the locked pin = %s, want unchanged", p.Status)
+	}
+}
+
+func TestBumpCheckCatalogFailsWhenAStacksRootIsNotTheCatalog(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml":         "root: lib\nskills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+	})
+
+	res := runBumpCheck(t, dir)
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	for _, s := range []string{"stacks/pub.yaml", `"lib"`, `"definitions"`} {
+		if !strings.Contains(res.stderr, s) {
+			t.Errorf("stderr does not name %s: %q", s, res.stderr)
+		}
+	}
+}
+
+func TestBumpCheckCatalogSaysWhenTheCatalogContributesNothing(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{})
+
+	res := runBumpCheck(t, dir)
+	if res.code != 0 || !strings.Contains(res.stdout, "catalog definitions: no definition carries a pin (1 scanned)") {
+		t.Errorf("exit %d, the report does not say the catalog contributes nothing:\n%s", res.code, res.stdout)
+	}
+	if json := runBumpCheck(t, dir, "--json"); !strings.Contains(json.stderr, "contributes nothing") {
+		t.Errorf("--json does not say the catalog contributes nothing on stderr: %q", json.stderr)
+	}
+}
+
+func TestBumpCheckWithoutACatalogReportsOnlyTheLockfileUnchanged(t *testing.T) {
+	base := fooRemote(t)
+	r := fooRemote(t)
+	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	published := map[string]string{"stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n"}
+	withStacks := catalogConsumer(t, base, "", published)
+	without := catalogConsumer(t, base, "", map[string]string{})
+
+	for _, args := range [][]string{nil, {"--json"}} {
+		got, want := runBumpCheck(t, withStacks, args...), runBumpCheck(t, without, args...)
+		if got.code != 0 || got != want {
+			t.Errorf("args %q: with unlocked pins in stacks/ = %+v, want the lockfile-only report %+v", args, got, want)
+		}
+	}
+	if raw := runBumpCheck(t, withStacks).stdout; strings.Contains(raw, r.repo.URL()) || strings.Contains(raw, "catalog") {
+		t.Errorf("the report mentions the catalog or its pins:\n%s", raw)
+	}
+}
