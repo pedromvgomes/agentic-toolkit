@@ -146,3 +146,30 @@ func TestUsageAccountListWithAnUnreadableConfigExitsOneNamingTheKey(t *testing.T
 		t.Errorf("stderr = %q, want it to name usage.accounts.0.harness", stderr)
 	}
 }
+
+func TestUsageAccountListExpandsTildeAgainstTheInvocationsHome(t *testing.T) {
+	home := t.TempDir()
+	cfg := "usage:\n  accounts:\n    - harness: claude-code\n      root: ~/.claude\n      user_email: me@example.com\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, home, "--json")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	var got struct {
+		Own *struct {
+			Root, Source string
+		} `json:"own"`
+		Roots []struct{ Root string } `json:"roots"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	want := filepath.Join(home, ".claude")
+	if len(got.Roots) != 1 || got.Roots[0].Root != want {
+		t.Fatalf("roots = %+v, want one at %q", got.Roots, want)
+	}
+	if got.Own == nil || got.Own.Root != want || got.Own.Source != "map" {
+		t.Errorf("own = %+v, want %q from the map", got.Own, want)
+	}
+}

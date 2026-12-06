@@ -58,16 +58,18 @@ type Account struct {
 	UserEmail        string `config:"user_email" doc:"The signed-in user's email address."`
 }
 
-// ExpandedRoot returns Root with a leading ~ replaced by the home directory.
-func (a Account) ExpandedRoot() (string, error) {
+// ExpandedRoot returns Root with a leading ~ replaced by the directory home
+// returns. The caller supplies home so ~ expands against the same directory
+// the rest of the invocation resolves paths from.
+func (a Account) ExpandedRoot(home func() (string, error)) (string, error) {
 	if a.Root != "~" && !strings.HasPrefix(a.Root, "~/") {
 		return a.Root, nil
 	}
-	home, err := os.UserHomeDir()
+	dir, err := home()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, strings.TrimPrefix(a.Root, "~")), nil
+	return filepath.Join(dir, strings.TrimPrefix(a.Root, "~")), nil
 }
 
 // AutoUpdate gates the background update check that runs around a command.
@@ -92,7 +94,8 @@ func Default() Config {
 
 // Validate rejects a check interval under MinCheckInterval, an account with an
 // unknown harness or a root that is not absolute once ~ is expanded, and two
-// accounts for one root. Each error is a field error naming the key, so the
+// accounts for one root. Validate runs without an invocation, so ~ expands
+// against the process's home. Each error is a field error naming the key, so the
 // load error points at the entry that set it.
 func (c Config) Validate() error {
 	if c.AutoUpdate.CheckInterval < MinCheckInterval {
@@ -110,7 +113,7 @@ func (c Config) Validate() error {
 				Err: fmt.Errorf("unknown harness %q, want %q", a.Harness, HarnessClaudeCode),
 			}
 		}
-		root, err := a.ExpandedRoot()
+		root, err := a.ExpandedRoot(os.UserHomeDir)
 		if err != nil {
 			return &vconfig.FieldError{Key: key + ".root", Err: err}
 		}

@@ -79,7 +79,7 @@ func newUsageAccountListSpec() *spec.Command {
 			if !ok {
 				return errors.New("the configuration was not loaded")
 			}
-			list, err := usageAccountList(res.Value().Usage, inv.Env.LookupEnv)
+			list, err := usageAccountList(res.Value().Usage, inv.Env.LookupEnv, homeOf(inv.Env))
 			if err != nil {
 				return spec.Coded(1, err)
 			}
@@ -95,11 +95,11 @@ func newUsageAccountListSpec() *spec.Command {
 
 // usageAccountList resolves each configured root, and the process's own, the
 // way a flush stamps a row.
-func usageAccountList(cfg config.Usage, lookup usage.LookupEnv) (usageAccountListJSON, error) {
+func usageAccountList(cfg config.Usage, lookup usage.LookupEnv, home func() (string, error)) (usageAccountListJSON, error) {
 	accounts := usage.AccountMap{}
 	var roots []string
 	for _, a := range cfg.Accounts {
-		root, err := a.ExpandedRoot()
+		root, err := a.ExpandedRoot(home)
 		if err != nil {
 			return usageAccountListJSON{}, fmt.Errorf("usage.accounts: root %q: %w", a.Root, err)
 		}
