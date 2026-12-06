@@ -40,6 +40,7 @@ var pinStatusOrder = []string{pinError, pinProposed, pinWaiting, pinUpstreamOnly
 const (
 	flagMajor        = "major"
 	flagRetagged     = "retagged"
+	flagDiverged     = "diverged"
 	flagShadowed     = "shadowed"
 	flagExecutable   = "executable"
 	flagLockOnly     = "lock-only"
@@ -305,6 +306,7 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		}
 		in.Branch = true
 		in.LockedDate = bc.LockedCommitted
+		in.LockedDiverged = bc.LockedDiverged
 		in.BranchHead = bump.Commit{SHA: bc.Head, Date: bc.HeadCommitted}
 		in.BranchEligible = bump.Commit{SHA: bc.SHA, Date: bc.Committed}
 		return bump.Decide(in), nil
@@ -362,6 +364,7 @@ func (r pinResult) flags() []string {
 	}
 	add(r.candidate != nil && r.candidate.Major, flagMajor)
 	add(r.decision.Retagged, flagRetagged)
+	add(r.decision.Diverged, flagDiverged)
 	add(r.cmp != nil && len(r.cmp.Shadowed) > 0, flagShadowed)
 	add(r.candidate != nil && r.executable(), flagExecutable)
 	add(r.candidate != nil && r.decision.LockOnly, flagLockOnly)
@@ -630,6 +633,9 @@ func (c *bumpChecker) printPin(w io.Writer, r pinResult) {
 	fmt.Fprintln(w, line)
 	if r.decision.Retagged {
 		fmt.Fprintf(w, "  retagged: the remote's %s points at %s, not the locked %s\n", r.row.Ref, shortSHA(r.decision.RetagSHA), shortSHA(r.row.SHA))
+	}
+	if r.decision.Diverged {
+		fmt.Fprintf(w, "  diverged: %s no longer contains the locked %s, so nothing is proposed\n", r.row.Ref, shortSHA(r.row.SHA))
 	}
 	if t := r.alsoWaiting(); t != nil {
 		fmt.Fprintf(w, "  waiting: %s (%s), eligible %s\n", t.Ref, shortSHA(t.SHA), day(t.EligibleAt))

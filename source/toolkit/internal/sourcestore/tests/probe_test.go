@@ -541,3 +541,39 @@ func TestFindBranchCandidateRefusesALockedValueGitCouldReadAsAnOption(t *testing
 		t.Errorf("git wrote %s from a locked value", out)
 	}
 }
+
+func TestAForcePushedBranchReportsItsLockedCommitAsDiverged(t *testing.T) {
+	r := filteringRepo(t)
+	base := r.Commit(day(0), "base", map[string]string{"a": "1"})
+	locked := r.Commit(day(10), "locked", map[string]string{"a": "2"})
+	r.Checkout("rewritten", base)
+	older := r.Commit(day(5), "rewritten", map[string]string{"a": "3"})
+	r.Commit(day(20), "head", map[string]string{"a": "4"})
+	r.Branch("main", "rewritten")
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", locked, day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.SHA != older {
+		t.Fatalf("candidate = %s, want %s", c.SHA, older)
+	}
+	if !c.LockedDiverged {
+		t.Error("LockedDiverged = false, want true for a locked commit the branch no longer contains")
+	}
+}
+
+func TestABranchThatStillContainsItsLockedCommitIsNotDiverged(t *testing.T) {
+	r := filteringRepo(t)
+	locked := r.Commit(day(0), "locked", map[string]string{"a": "1"})
+	r.Commit(day(1000), "next", map[string]string{"a": "2"})
+	r.Commit(day(1010), "head", map[string]string{"a": "3"})
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", locked, day(1005))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.LockedDiverged {
+		t.Error("LockedDiverged = true for a locked commit that lies beyond the window but on the branch")
+	}
+}

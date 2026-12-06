@@ -210,3 +210,15 @@ func TestABranchAtItsLockedCommitIsUnchanged(t *testing.T) {
 		t.Errorf("decision = %+v, want unchanged", d)
 	}
 }
+
+func TestABranchWhoseLockedCommitIsOffTheEligibleLineProposesNothing(t *testing.T) {
+	in := branchInput()
+	in.LockedDate = time.Time{}
+	in.LockedDiverged = true
+	in.BranchHead = bump.Commit{SHA: "head", Date: daysAgo(20)}
+	in.BranchEligible = in.BranchHead
+	d := bump.Decide(in)
+	if d.Status == bump.StatusProposed || d.Target != nil || !d.Diverged {
+		t.Errorf("decision = %+v, want diverged with nothing proposed", d)
+	}
+}

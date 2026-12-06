@@ -82,6 +82,10 @@ type Input struct {
 	// An eligible commit not after it is the locked commit or one it already
 	// contains, so it is never proposed.
 	LockedDate time.Time
+	// LockedDiverged reports that BranchEligible does not descend from the
+	// locked commit and the locked commit does not descend from it, as after a
+	// force-push. Such a commit is never proposed.
+	LockedDiverged bool
 
 	Now time.Time
 	// Cooldown is how old a version must be to be proposed. Zero or less
@@ -113,6 +117,10 @@ type Decision struct {
 	// LockOnly reports a move that keeps the ref and changes only the
 	// locked commit, which is every move of a branch.
 	LockOnly bool
+	// Diverged reports a branch whose eligible commit is not a descendant of
+	// the locked one, so nothing is proposed: moving there would take the lock
+	// off the line it was on.
+	Diverged bool
 	// Retagged reports that the remote's tag named Ref points at RetagSHA,
 	// not at the locked commit. The retagged commit is never proposed.
 	Retagged bool
@@ -201,7 +209,9 @@ func decideBranch(in Input) Decision {
 		return d
 	}
 	e := in.BranchEligible
-	if e.SHA != "" && e.SHA != in.LockedSHA &&
+	if e.SHA != "" && in.LockedDiverged {
+		d.Diverged = true
+	} else if e.SHA != "" && e.SHA != in.LockedSHA &&
 		(in.LockedDate.IsZero() || e.Date.After(in.LockedDate)) {
 		d.Status = StatusProposed
 		d.Target = &Target{Ref: in.Ref, SHA: e.SHA, Date: e.Date, EligibleAt: eligibleAt(e.Date, in.Cooldown)}

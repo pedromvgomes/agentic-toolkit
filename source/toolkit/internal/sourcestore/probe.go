@@ -239,6 +239,12 @@ type BranchCandidate struct {
 	// FindBranchCandidate, zero when none was given or the fetched branch
 	// does not contain it.
 	LockedCommitted time.Time
+	// LockedDiverged reports that the locked commit and SHA lie on different
+	// lines: SHA does not descend from the locked commit, and the locked commit
+	// does not descend from SHA. A branch force-pushed away from the locked
+	// commit is such a branch, and moving to SHA would move the lock backwards
+	// or sideways. It is false when SHA is empty.
+	LockedDiverged bool
 }
 
 // branchWindows are how far before the cutoff each successive fetch of a
@@ -265,7 +271,9 @@ var branchWindows = []time.Duration{
 // locked, when not empty, is the commit a move starts from: its date is
 // reported so a caller can refuse a candidate that is not newer than it. A
 // locked commit older than the fetched window is not contained, which only
-// happens when the candidate is newer than it.
+// happens when the candidate is newer than it. The fetch is deepened to the
+// whole branch to tell that apart from a locked commit the branch no longer
+// contains, which is reported as LockedDiverged.
 func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (BranchCandidate, error) {
 	repoURL, _ := splitURL(url)
 	var c BranchCandidate
@@ -275,32 +283,72 @@ func (p *Prober) FindBranchCandidate(url, branch, locked string, cutoff time.Tim
 	err := p.withScratch(repoURL, func(dir string) error {
 		local := "refs/heads/" + branch
 		refspec := "+" + local + ":" + local
-		for _, w := range branchWindows {
-			since := "--shallow-since=@" + strconv.FormatInt(cutoff.Add(-w).Unix(), 10)
-			if err := fetchBlobless(dir, since, refspec); err != nil {
-				// A head older than the window selects no commits, which git
-				// reports as a failure; the next window reaches further.
-				continue
-			}
-			found, err := readBranchCandidate(dir, local, locked, cutoff, &c)
-			if err != nil {
-				return err
-			}
-			if found || !isShallow(dir) {
-				return nil
-			}
+		if err := findBranchCandidate(dir, local, refspec, branch, repoURL, locked, cutoff, &c); err != nil {
+			return err
 		}
-		args := []string{refspec}
-		if isShallow(dir) {
-			args = append([]string{"--unshallow"}, args...)
-		}
-		if err := fetchBlobless(dir, args...); err != nil {
-			return fmt.Errorf("fetch branch %q from %s: %w", branch, repoURL, err)
-		}
-		_, err := readBranchCandidate(dir, local, locked, cutoff, &c)
-		return err
+		return checkLockedLine(dir, refspec, locked, &c)
 	})
 	return c, err
+}
+
+// findBranchCandidate fills c from branch fetched into dir, deepening the
+// fetch until a commit old enough for cutoff appears.
+func findBranchCandidate(dir, local, refspec, branch, repoURL, locked string, cutoff time.Time, c *BranchCandidate) error {
+	for _, w := range branchWindows {
+		since := "--shallow-since=@" + strconv.FormatInt(cutoff.Add(-w).Unix(), 10)
+		if err := fetchBlobless(dir, since, refspec); err != nil {
+			// A head older than the window selects no commits, which git
+			// reports as a failure; the next window reaches further.
+			continue
+		}
+		found, err := readBranchCandidate(dir, local, locked, cutoff, c)
+		if err != nil {
+			return err
+		}
+		if found || !isShallow(dir) {
+			return nil
+		}
+	}
+	args := []string{refspec}
+	if isShallow(dir) {
+		args = append([]string{"--unshallow"}, args...)
+	}
+	if err := fetchBlobless(dir, args...); err != nil {
+		return fmt.Errorf("fetch branch %q from %s: %w", branch, repoURL, err)
+	}
+	_, err := readBranchCandidate(dir, local, locked, cutoff, c)
+	return err
+}
+
+// checkLockedLine sets c.LockedDiverged. The locked commit is looked for in
+// the history already fetched; when it is not an ancestor of the candidate
+// there, the branch is fetched whole and the question asked again, because a
+// shallow fetch cannot tell a locked commit older than the window from one
+// the branch dropped.
+func checkLockedLine(dir, refspec, locked string, c *BranchCandidate) error {
+	if locked == "" || c.SHA == "" || locked == c.SHA || isAncestor(dir, locked, c.SHA) {
+		return nil
+	}
+	if isShallow(dir) {
+		if err := fetchBlobless(dir, "--unshallow", refspec); err != nil {
+			return fmt.Errorf("deepen branch to place locked commit: %w", err)
+		}
+		if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
+			c.LockedCommitted = d
+		}
+		if isAncestor(dir, locked, c.SHA) {
+			return nil
+		}
+	}
+	c.LockedDiverged = !isAncestor(dir, c.SHA, locked)
+	return nil
+}
+
+// isAncestor reports whether ancestor is reachable from descendant in dir. A
+// commit dir does not hold is not an ancestor of anything.
+func isAncestor(dir, ancestor, descendant string) bool {
+	_, err := runProbeGit(dir, "merge-base", "--is-ancestor", "--end-of-options", ancestor, descendant)
+	return err == nil
 }
 
 // isShallow reports whether the repository at dir lacks part of the history
