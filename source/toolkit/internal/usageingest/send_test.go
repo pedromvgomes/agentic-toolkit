@@ -73,6 +73,30 @@ func TestARowWithNoTimestampIsRejectedAndNotSent(t *testing.T) {
 	}
 }
 
+func TestARowBreakingASchemaConstraintIsRejectedAndTheValidRowsAreStillSent(t *testing.T) {
+	doer := &fakeDoer{answer: acceptAll}
+	s, _ := newTestSender(t, doer, false)
+	rows := testRows(5)
+	rows[1].SessionID = ""
+	rows[2].Host = "elsewhere"
+	rows[3].InputTokens = -1
+	res, err := s.Send(context.Background(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Accepted != 2 || len(res.Rejected) != 3 {
+		t.Fatalf("result %+v, want 2 accepted and 3 rejected", res)
+	}
+	for _, rj := range res.Rejected {
+		if rj.Reason != ReasonInvalid {
+			t.Errorf("rejection %+v, want reason %q", rj, ReasonInvalid)
+		}
+	}
+	if len(doer.requests) != 1 || doer.requests[0].rows != 2 {
+		t.Errorf("requests %+v, want one of 2 rows", doer.requests)
+	}
+}
+
 func TestNothingIsSentWhenNoRowIsSendable(t *testing.T) {
 	doer := &fakeDoer{}
 	s, _ := newTestSender(t, doer, false)

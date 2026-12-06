@@ -982,7 +982,13 @@ func ingestToken(t *testing.T, endpoint string) usagetoken.Token {
 // naming two hosts send to two hosts, each with its own token, so the host is
 // read from the token and not from anything the sender holds.
 func TestTheIngestTokenGoesToTheHostItNames(t *testing.T) {
-	row := usage.Row{SessionID: "s", MessageID: "m", Timestamp: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	row := usage.Row{
+		Harness:   usage.Harness,
+		SessionID: "s",
+		MessageID: "m",
+		Timestamp: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		Identity:  usage.Identity{Host: usage.HostLocal},
+	}
 	for _, endpoint := range []string{"https://ingest.example.com", "https://usage.example.org/prefix"} {
 		tok := ingestToken(t, endpoint)
 		doer := &recordingDoer{}

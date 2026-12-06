@@ -176,16 +176,44 @@ type Result struct {
 	Token *TokenState
 }
 
+// ReasonInvalid is the reason a row breaking a per-row constraint of the
+// schema is rejected under. One such row fails the whole request it is posted
+// in, so it is rejected before it is sent.
+const ReasonInvalid = "invalid row"
+
+// validRow reports whether r meets the schema's per-row constraints: a
+// non-empty harness, session_id and message_id, a host of cloud or local, and
+// non-negative counts.
+func validRow(r usage.Row) bool {
+	if r.Harness == "" || r.SessionID == "" || r.MessageID == "" {
+		return false
+	}
+	if r.Host != usage.HostCloud && r.Host != usage.HostLocal {
+		return false
+	}
+	for _, n := range []int64{r.InputTokens, r.OutputTokens, r.ThinkingTokens, r.CacheReadTokens, r.CacheWrite5mTokens, r.CacheWrite1hTokens} {
+		if n < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // Send posts rows, split into requests within MaxRows and MaxBodyBytes, and
 // returns once every request is answered. A row with no timestamp is not sent
-// and is rejected with ReasonNoTimestamp; when no row is left, nothing is
-// sent. On an error no part of rows may be acknowledged: rows already stored
-// are stored again when re-sent, which the endpoint counts once.
+// and is rejected with ReasonNoTimestamp, and a row breaking a per-row
+// constraint of the schema is rejected with ReasonInvalid; when no row is
+// left, nothing is sent. On an error no part of rows may be acknowledged: rows
+// already stored are stored again when re-sent, which the endpoint counts once.
 func (s *Sender) Send(ctx context.Context, rows []usage.Row) (Result, error) {
 	var res Result
 	encoded := make([]encodedRow, 0, len(rows))
 	for _, r := range rows {
 		ref := usage.MessageRef{SessionID: r.SessionID, MessageID: r.MessageID}
+		if !validRow(r) {
+			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonInvalid})
+			continue
+		}
 		w, ok := WireRow(r)
 		if !ok {
 			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonNoTimestamp})
