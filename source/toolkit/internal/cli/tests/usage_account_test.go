@@ -118,7 +118,7 @@ func TestUsageAccountListReportsTheEnvironmentAsTheOwnRootsSource(t *testing.T) 
 			return cfgHome, true
 		case "HOME":
 			return home, true
-		case "CLAUDE_CONFIG_DIR":
+		case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID":
 			return "", false
 		}
 		return base(key)
