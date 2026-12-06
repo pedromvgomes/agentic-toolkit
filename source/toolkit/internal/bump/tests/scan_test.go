@@ -1,0 +1,259 @@
+package tests
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitfixture"
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
+)
+
+// catalogRepo is a repository's tree: its stack files and its Catalog.
+func catalogRepo(files map[string]string) fstest.MapFS {
+	fsys := fstest.MapFS{}
+	for p, c := range files {
+		fsys[p] = &fstest.MapFile{Data: []byte(c)}
+	}
+	return fsys
+}
+
+func pinIDs(ps []bump.Pin) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, p.ID())
+	}
+	return out
+}
+
+func scan(t *testing.T, fsys fs.FS, catalog string, rows ...lockfile.ResolvedSource) *bump.Scan {
+	t.Helper()
+	s, err := bump.ScanCatalog(fsys, catalog, &lockfile.Lockfile{Version: lockfile.Version, Sources: rows})
+	if err != nil {
+		t.Fatalf("ScanCatalog: %v", err)
+	}
+	return s
+}
+
+func TestUnlockedTagAndBranchPinsAreReportedWithTheirURLAsWritten(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/a.yaml": "skills:\n  - github.com/Owner/Tools.git/skills/x@v1.2.0\n" +
+			"extends:\n  - github.com/owner/base.git/stacks/base.yaml@main\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	s := scan(t, fsys, "definitions")
+	want := []string{"git:github.com/Owner/Tools.git@v1.2.0", "git:github.com/owner/base.git@main"}
+	if got := pinIDs(s.Pins); !slices.Equal(got, want) {
+		t.Errorf("pins = %v, want %v", got, want)
+	}
+	for _, p := range s.Pins {
+		if !slices.Equal(p.Origins, []string{"stacks/a.yaml"}) {
+			t.Errorf("%s origins = %v, want the stack naming it", p.ID(), p.Origins)
+		}
+	}
+}
+
+func TestALockedPinIsNotReportedAndAPinNamedTwiceIsReportedOnce(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/a.yaml":     "skills:\n  - github.com/o/locked.git/skills/x@v1.0.0\n  - github.com/o/open.git/skills/y@v2.0.0\n",
+		"stacks/b.yaml":     "skills:\n  - github.com/o/locked.git/skills/z@v1.0.0\n  - github.com/o/open.git/skills/w@v2.0.0\n",
+		"stacks/c.yaml":     "skills:\n  - github.com/o/bare.git/skills/v\n",
+		"definitions/.keep": "",
+	})
+	s := scan(t, fsys, "definitions",
+		lockfile.ResolvedSource{URL: "github.com/o/locked.git", Ref: "v1.0.0", SHA: "aaa"},
+		// A reference written without a ref is the url's only row.
+		lockfile.ResolvedSource{URL: "github.com/o/bare.git", Ref: "main", SHA: "bbb"},
+	)
+	if len(s.Pins) != 1 {
+		t.Fatalf("pins = %v, want only the unlocked one", pinIDs(s.Pins))
+	}
+	p := s.Pins[0]
+	if p.ID() != "git:github.com/o/open.git@v2.0.0" {
+		t.Errorf("pin = %s, want git:github.com/o/open.git@v2.0.0", p.ID())
+	}
+	if !slices.Equal(p.Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
+		t.Errorf("origins = %v, want both stacks naming it", p.Origins)
+	}
+}
+
+func TestACatalogEqualToEveryEffectiveRootPasses(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/a.yaml":                 "root: lib\nskills:\n  - foo\n",
+		"stacks/nested/b.yaml":          "root: lib/\nskills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md":       skillBody("foo", "one"),
+		"definitions/skills/x/SKILL.md": skillBody("x", "unused"),
+	})
+	s := scan(t, fsys, "lib")
+	if len(s.Stacks) != 2 {
+		t.Fatalf("stacks = %+v, want both files under stacks/", s.Stacks)
+	}
+}
+
+func TestACatalogThatDiffersFromAStacksRootIsAnErrorNamingBoth(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/explicit.yaml":     "root: lib\nskills:\n  - foo\n",
+		"stacks/default.yaml":      "skills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md":  skillBody("foo", "one"),
+		"definitions/skills/.keep": "",
+	})
+	_, err := bump.ScanCatalog(fsys, "lib", nil)
+	var mm *bump.RootMismatchError
+	if !errors.As(err, &mm) {
+		t.Fatalf("err = %v, want a *RootMismatchError", err)
+	}
+	if mm.Stack != "stacks/default.yaml" || mm.Root != "definitions" || mm.Catalog != "lib" {
+		t.Errorf("mismatch = %+v, want stacks/default.yaml with its default root against lib", mm)
+	}
+	for _, s := range []string{"stacks/default.yaml", `"definitions"`, `"lib"`} {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("error %q does not name %s", err, s)
+		}
+	}
+	if strings.Contains(err.Error(), "stacks/explicit.yaml") {
+		t.Errorf("error %q names a stack whose root is the catalog", err)
+	}
+
+	_, err = bump.ScanCatalog(fsys, "definitions", nil)
+	if !errors.As(err, &mm) || mm.Stack != "stacks/explicit.yaml" || mm.Root != "lib" {
+		t.Errorf("err = %v, want stacks/explicit.yaml's explicit root reported", err)
+	}
+}
+
+// failProvider fails every source: a stack of bare names reaches none.
+type failProvider struct{}
+
+func (failProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	return nil, resolver.ResolvedRef{}, errors.New("no source is reachable: " + s.URL)
+}
+
+func TestAStacksOwnRootStillResolvesItsNames(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/a.yaml":           "root: lib\nskills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md": skillBody("foo", "from the root"),
+	})
+	s := scan(t, fsys, "lib")
+	root := s.Stacks[0].RootIn(fsys)
+	plan, err := resolver.ResolveStack(root.Stack, root.FS, root.Path, failProvider{})
+	if err != nil {
+		t.Fatalf("ResolveStack: %v", err)
+	}
+	if len(plan.Definitions) != 1 || plan.Definitions[0].Category != definitions.CategorySkill || plan.Definitions[0].Name != "foo" {
+		t.Errorf("definitions = %+v, want skill foo resolved under lib/", plan.Definitions)
+	}
+}
+
+func TestACatalogWhoseDefinitionsCarryNoPinContributesNothingAndSaysSo(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+		"definitions/skills/bar/SKILL.md": skillBody("bar", "two"),
+	})
+	s := scan(t, fsys, "definitions")
+	if len(s.Pins) != 0 || s.CatalogPins != 0 {
+		t.Errorf("pins = %v (%d from the catalog), want none", pinIDs(s.Pins), s.CatalogPins)
+	}
+	if s.CatalogDefinitions != 2 {
+		t.Errorf("catalog definitions = %d, want 2", s.CatalogDefinitions)
+	}
+	if note := s.CatalogNote(); !strings.Contains(note, "contributes nothing") {
+		t.Errorf("note = %q, want it to say the catalog contributes nothing", note)
+	}
+}
+
+func TestAMissingCatalogIsAnError(t *testing.T) {
+	fsys := catalogRepo(map[string]string{"stacks/a.yaml": "skills:\n  - foo\n"})
+	if _, err := bump.ScanCatalog(fsys, "definitions", nil); err == nil {
+		t.Error("a catalog that does not exist scanned clean")
+	}
+}
+
+// repoRoot is this repository's top level.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.Abs("../../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "stacks", "default.yaml")); err != nil {
+		t.Fatalf("%s is not the repository root: %v", dir, err)
+	}
+	return dir
+}
+
+func TestThisRepositorysShapePasses(t *testing.T) {
+	s := scan(t, os.DirFS(repoRoot(t)), "definitions")
+	if len(s.Stacks) == 0 {
+		t.Fatal("no stack files scanned under stacks/")
+	}
+	for _, st := range s.Stacks {
+		if st.Stack.Root != "" || st.Root != "definitions" {
+			t.Errorf("%s: root %q (written %q), want the default definitions", st.Path, st.Root, st.Stack.Root)
+		}
+	}
+	if s.CatalogDefinitions == 0 || s.CatalogNote() == "" {
+		t.Errorf("catalog: %d definitions, note %q; want the catalog scanned and reported as contributing nothing", s.CatalogDefinitions, s.CatalogNote())
+	}
+}
+
+func TestAnUnlockedPinComparesFromItsLiveResolvedRef(t *testing.T) {
+	r := gitfixture.New(t)
+	tagged := r.Commit(ago(60), "tagged", map[string]string{"skills/foo/SKILL.md": skillBody("foo", "one")})
+	r.Tag("v1.0.0", tagged)
+	newer := r.Commit(ago(30), "newer", map[string]string{"skills/foo/SKILL.md": skillBody("foo", "two")})
+	r.Tag("v1.1.0", newer)
+	r.Branch("main", newer)
+
+	fsys := catalogRepo(map[string]string{
+		"stacks/a.yaml":     "skills:\n  - " + r.URL() + "/skills/foo@v1.0.0\n",
+		"stacks/b.yaml":     "skills:\n  - " + r.URL() + "/skills/foo@main\n",
+		"definitions/.keep": "",
+	})
+	s := scan(t, fsys, "definitions")
+	if len(s.Pins) != 2 {
+		t.Fatalf("pins = %v, want the tag and the branch", pinIDs(s.Pins))
+	}
+
+	cache := sourcestore.NewCache(t.TempDir())
+	live := bump.NewLive(sourcestore.NewProber(cache), compareNow, 7*24*time.Hour)
+	rows := map[string]lockfile.ResolvedSource{}
+	for _, p := range s.Pins {
+		row, err := live.Current(p)
+		if err != nil {
+			t.Fatalf("Current(%s): %v", p.ID(), err)
+		}
+		rows[p.Ref] = row
+	}
+	if rows["v1.0.0"].SHA != tagged || rows["main"].SHA != newer || rows["main"].Ref != "main" {
+		t.Fatalf("current sides = %+v, want the tag's commit and the branch head", rows)
+	}
+
+	row := rows["v1.0.0"]
+	lock := &lockfile.Lockfile{Version: lockfile.Version, Sources: []lockfile.ResolvedSource{row}}
+	c, err := bump.Compare(bump.Request{
+		Root:   s.Stacks[0].RootIn(fsys),
+		Lock:   lock,
+		Frozen: sourcestore.NewFrozenProvider(cache, lock),
+		Live:   live,
+		Move:   bump.Move{URL: row.URL, Ref: row.Ref, CandidateRef: "v1.1.0", CandidateSHA: newer},
+	})
+	if err != nil {
+		t.Fatalf("Compare: %v", err)
+	}
+	if !c.Reached || !c.Changed || !hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeModified, "foo") {
+		t.Errorf("comparison = %+v, want skill foo modified between the live-resolved tag and v1.1.0", c)
+	}
+	if c.UpstreamOnly || !slices.Equal(c.Origins, []string{""}) {
+		t.Errorf("origins = %v (upstream-only %v), want the scanned stack itself", c.Origins, c.UpstreamOnly)
+	}
+}
