@@ -16,6 +16,7 @@ func TestOriginOfReadsTheHostTheWayGitDoes(t *testing.T) {
 		{"git@github.com:o/r.git", "ssh://github.com", true},
 		{"https://GitHub.com:443/o/r.git", "https://github.com", true},
 		{"github.com/o/r.git", "https://github.com", true},
+		{"github.com:8443/o/r.git", "https://github.com", true},
 		{"file:///tmp/r", "file://", true},
 		{"evil.example:x@github.com/o/r.git/stacks/s.yaml", "ssh://evil.example", true},
 		{"https://evil.example#@github.com/o/r.git", "", false},
@@ -45,5 +46,14 @@ func TestPinnedOriginRefusesAURLThatSmugglesAPinnedHost(t *testing.T) {
 	}
 	if !p.pinnedOrigin("git@github.com:o/other.git") {
 		t.Error("an scp-like url on a pinned host is not pinned")
+	}
+}
+
+func TestPinnedOriginRefusesAnHTTPSURLWhenOnlyAnSSHRowIsPinned(t *testing.T) {
+	p := &Provider{rows: map[srcKey]lockfile.ResolvedSource{
+		{URL: "ssh://github.com/o/r.git", Ref: "v1"}: {URL: "ssh://github.com/o/r.git"},
+	}}
+	if p.pinnedOrigin("github.com:8443/o/r.git") {
+		t.Error("a scheme-less host:port url, fetched over https, is pinned by an ssh row")
 	}
 }

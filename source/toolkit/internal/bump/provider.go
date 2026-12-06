@@ -277,14 +277,16 @@ func (p *Provider) pinnedOrigin(url string) bool {
 	return false
 }
 
-// originOf returns the lower-cased scheme and host of a source url, in the
-// forms gitTransportURL accepts: a URI, the scp-like user@host:path, or a
+// originOf returns the lower-cased scheme and host of a source url as
+// sourcestore.TransportURL rewrites it, so the origin is the one git contacts.
+// It accepts the forms gitTransportURL accepts: a URI, the scp-like user@host:path, or a
 // scheme-less host/path that is fetched over https. It reports false for a
 // url with no host other than a file:// one, such as a local path, and for a
 // url git and curl could read a different host from than this does: one
 // holding '?', '#', a backslash or whitespace, or whose parsed host differs
 // from the naive split of its authority.
 func originOf(url string) (string, bool) {
+	url = sourcestore.TransportURL(url)
 	if strings.ContainsAny(url, "?#\\") || strings.IndexFunc(url, unicode.IsSpace) >= 0 {
 		return "", false
 	}

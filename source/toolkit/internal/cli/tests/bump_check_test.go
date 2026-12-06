@@ -617,7 +617,7 @@ func TestBumpCheckResolvesARefLessExtendsToTheDefaultBranchHead(t *testing.T) {
 }
 
 func TestBumpCheckDoesNotContactASourceOnAnUnpinnedOriginWhateverTheCandidateAge(t *testing.T) {
-	for _, missing := range []string{"ssh://git@unpinned.invalid/owner/repo.git", "git@unpinned.invalid:owner/repo.git"} {
+	for _, missing := range []string{"ssh://git@unpinned.invalid/owner/repo.git", "git@unpinned.invalid:owner/repo.git", "unpinned.invalid:8443/owner/repo.git"} {
 		r := fooRemote(t)
 		r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
 		dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())

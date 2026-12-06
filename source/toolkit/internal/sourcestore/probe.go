@@ -31,6 +31,12 @@ func NewProber(cache *Cache) *Prober {
 	return &Prober{cache: cache}
 }
 
+// TransportURL returns repoURL as git is given it: the form every probe and
+// fetch contacts, so a check on where a url points reads the same url.
+func TransportURL(repoURL string) string {
+	return gitTransportURL(repoURL)
+}
+
 // RemoteRef is one advertised ref of a remote.
 type RemoteRef struct {
 	// Name is the ref without its refs/tags/ or refs/heads/ prefix.
