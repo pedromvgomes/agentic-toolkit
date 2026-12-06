@@ -1,0 +1,122 @@
+package tests
+
+import (
+	"bytes"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+)
+
+// runUsageAccountList runs `usage account list` with the given config.yaml
+// content, under a HOME and an environment of its own.
+func runUsageAccountList(t *testing.T, configYAML, home string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	cfgHome := t.TempDir()
+	writeFile(t, filepath.Join(cfgHome, "agentic-toolkit", "config.yaml"), configYAML)
+	base := isolatedLookupEnv(t)
+	lookup := func(key string) (string, bool) {
+		switch key {
+		case "XDG_CONFIG_HOME":
+			return cfgHome, true
+		case "HOME":
+			return home, true
+		case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID", "CLAUDE_CODE_USER_EMAIL":
+			return "", false
+		}
+		return base(key)
+	}
+	var out, errb bytes.Buffer
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &out, &errb)
+	env.LookupEnv = lookup
+	code = cli.ExecuteApp(cli.Options{Env: env}, append([]string{"usage", "account", "list"}, args...))
+	return code, out.String(), errb.String()
+}
+
+func TestUsageAccountListShowsAnExistingAndAMissingRoot(t *testing.T) {
+	home := t.TempDir()
+	present := filepath.Join(t.TempDir(), "work")
+	writeFile(t, filepath.Join(present, "projects", "p", "s.jsonl"), "{}\n")
+	missing := filepath.Join(t.TempDir(), "absent")
+	cfg := "usage:\n  accounts:\n" +
+		"    - harness: claude-code\n      root: " + present + "\n      user_email: work@example.com\n" +
+		"    - harness: claude-code\n      root: " + missing + "\n      user_email: gone@example.com\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, home, "--json")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	var got struct {
+		Own   *struct{ Root, Source string } `json:"own"`
+		Roots []struct {
+			Root           string `json:"root"`
+			Exists         bool   `json:"exists"`
+			HasTranscripts bool   `json:"has_transcripts"`
+			Source         string `json:"source"`
+			Account        struct {
+				UserEmail *string `json:"user_email"`
+			} `json:"account"`
+		} `json:"roots"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	if len(got.Roots) != 2 {
+		t.Fatalf("roots = %d, want 2: %s", len(got.Roots), stdout)
+	}
+	if r := got.Roots[0]; !r.Exists || !r.HasTranscripts || r.Source != "map" || r.Account.UserEmail == nil || *r.Account.UserEmail != "work@example.com" {
+		t.Errorf("existing root = %+v", r)
+	}
+	if r := got.Roots[1]; r.Exists || r.HasTranscripts || r.Source != "map" {
+		t.Errorf("missing root = %+v", r)
+	}
+	if got.Own == nil || got.Own.Root != filepath.Join(home, ".claude") || got.Own.Source != "none" {
+		t.Errorf("own = %+v, want the default root with no account", got.Own)
+	}
+}
+
+func TestUsageAccountListReportsTheEnvironmentAsTheOwnRootsSource(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CODE_USER_EMAIL", "env@example.com")
+	cfgHome := t.TempDir()
+	writeFile(t, filepath.Join(cfgHome, "agentic-toolkit", "config.yaml"), "")
+	var out, errb bytes.Buffer
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &out, &errb)
+	base := env.LookupEnv
+	env.LookupEnv = func(key string) (string, bool) {
+		switch key {
+		case "XDG_CONFIG_HOME":
+			return cfgHome, true
+		case "HOME":
+			return home, true
+		case "CLAUDE_CONFIG_DIR":
+			return "", false
+		}
+		return base(key)
+	}
+
+	code := cli.ExecuteApp(cli.Options{Env: env}, []string{"usage", "account", "list"})
+
+	if code != 0 {
+		t.Fatalf("exit code = %d; stderr=%q", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "env@example.com (from environment)") {
+		t.Errorf("stdout = %q", out.String())
+	}
+}
+
+func TestUsageAccountListWithAnUnreadableConfigExitsOneNamingTheKey(t *testing.T) {
+	cfg := "usage:\n  accounts:\n    - harness: nope\n      root: /x\n"
+
+	code, _, stderr := runUsageAccountList(t, cfg, t.TempDir())
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "usage.accounts.0.harness") {
+		t.Errorf("stderr = %q, want it to name usage.accounts.0.harness", stderr)
+	}
+}
