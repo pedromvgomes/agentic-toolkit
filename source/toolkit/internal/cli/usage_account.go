@@ -111,29 +111,11 @@ func usageAccountList(cfg config.Usage, lookup usage.LookupEnv) (usageAccountLis
 	for _, root := range roots {
 		out.Roots = append(out.Roots, describeUsageRoot(root, accounts, lookup))
 	}
-	if own, ok := usageOwnRoot(lookup); ok {
+	if own, ok := usage.OwnRoot(lookup); ok {
 		d := describeUsageRoot(own, accounts, lookup)
 		out.Own = &d
 	}
 	return out, nil
-}
-
-// usageOwnRoot is the process's own root folder: CLAUDE_CONFIG_DIR, else
-// .claude in HOME.
-func usageOwnRoot(lookup usage.LookupEnv) (string, bool) {
-	dir, _ := lookup(usage.ConfigDirEnv)
-	if dir == "" {
-		home, _ := lookup(usage.HomeEnv)
-		if home == "" {
-			return "", false
-		}
-		dir = filepath.Join(home, ".claude")
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", false
-	}
-	return abs, true
 }
 
 func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.LookupEnv) usageRootJSON {
@@ -150,7 +132,7 @@ func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.Look
 	if acct == (usage.Account{}) {
 		return d
 	}
-	if own, ok := usageOwnRoot(lookup); ok && own == root {
+	if own, ok := usage.OwnRoot(lookup); ok && own == root {
 		if env := (usage.ResolveIdentity("", lookup)); env.AccountUUID != nil || env.OrganizationUUID != nil || env.UserEmail != nil {
 			d.Source = accountFromEnvironment
 			return d

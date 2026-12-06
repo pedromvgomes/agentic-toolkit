@@ -209,7 +209,7 @@ func ResolveAccount(path string, accounts AccountMap, lookup LookupEnv) Account 
 		}
 		return Account{}
 	}
-	if own, ok := ownRoot(lookup); ok && own == root && env.named() {
+	if own, ok := OwnRoot(lookup); ok && own == root && env.named() {
 		return env
 	}
 	if a, ok := accounts.at(root); ok {
@@ -234,9 +234,9 @@ func transcriptRoot(path string) (string, bool) {
 	}
 }
 
-// ownRoot is the process's own root folder, absolute and clean, and false
+// OwnRoot is the process's own root folder, absolute and clean, and false
 // when neither ConfigDirEnv nor HomeEnv names one.
-func ownRoot(lookup LookupEnv) (string, bool) {
+func OwnRoot(lookup LookupEnv) (string, bool) {
 	dir := ""
 	if v := envValue(lookup, ConfigDirEnv); v != nil {
 		dir = *v
