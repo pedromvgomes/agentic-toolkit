@@ -542,6 +542,13 @@ func (p *pusher) mayStage(path string) bool {
 // are left out: they are staged with their session. A path is listed under
 // the root as configured, not the target of a projects directory that is a
 // symlink, so the account resolved from it is the root's.
+//
+// A project directory whose own modification time is before since is skipped
+// without listing its files, so a run costs the projects touched recently
+// rather than the whole history. A directory's time moves when a transcript is
+// created in it, so a session started in the window is always found; a
+// transcript appended to in place more than since after its directory last
+// changed is not.
 func recentTranscripts(roots []string, since time.Time) []string {
 	type found struct {
 		path string
@@ -563,6 +570,11 @@ func recentTranscripts(roots []string, since time.Time) []string {
 			if e.IsDir() {
 				if e.Name() == subagentsDir {
 					return fs.SkipDir
+				}
+				if path != walk {
+					if info, err := e.Info(); err == nil && info.ModTime().Before(since) {
+						return fs.SkipDir
+					}
 				}
 				return nil
 			}
