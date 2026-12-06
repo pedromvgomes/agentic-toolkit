@@ -222,3 +222,45 @@ func TestABranchWhoseLockedCommitIsOffTheEligibleLineProposesNothing(t *testing.
 		t.Errorf("decision = %+v, want diverged with nothing proposed", d)
 	}
 }
+
+func TestAZeroCooldownProposesAVersionDatedAfterNow(t *testing.T) {
+	in := tagInput("v1.0.0", tag("v1.2.0", "b", -3))
+	in.Cooldown = 0
+	d := bump.Decide(in)
+	if d.Status != bump.StatusProposed || d.Target.Ref != "v1.2.0" {
+		t.Errorf("decision = %+v, want a version dated after now proposed under a zero cooldown", d)
+	}
+}
+
+func TestAVersionExactlyAsOldAsTheCooldownIsEligible(t *testing.T) {
+	d := bump.Decide(tagInput("v1.0.0", tag("v1.2.0", "b", 7)))
+	if d.Status != bump.StatusProposed || d.Target.Ref != "v1.2.0" {
+		t.Errorf("decision = %+v, want a version exactly a cooldown old proposed", d)
+	}
+}
+
+func TestAPrefixIsTheTagUpToItsLastSlash(t *testing.T) {
+	d := bump.Decide(tagInput("/v1.0.0", tag("/v1.1.0", "a", 30)))
+	if d.Kind != bump.KindSemver || d.Status != bump.StatusProposed || d.Target.Ref != "/v1.1.0" {
+		t.Errorf("decision = %+v, want a tag whose prefix is a lone slash managed as semver", d)
+	}
+	if got := bump.Newer("xa/v1.0.0", []bump.Tag{{Name: "xb/v1.1.0"}}); len(got) != 0 {
+		t.Errorf("newer = %+v, want prefixes that differ in their last character kept apart", got)
+	}
+	if got := bump.Newer("xa/v1.0.0", []bump.Tag{{Name: "xa/v1.1.0"}}); len(got) != 1 {
+		t.Errorf("newer = %+v, want the one tag sharing the prefix", got)
+	}
+}
+
+func TestVersionsEqualApartFromBuildMetadataAreOrderedByName(t *testing.T) {
+	got := bump.Newer("v1.0.0", []bump.Tag{{Name: "v1.1.0+b"}, {Name: "v1.1.0+a"}, {Name: "v1.1.0+c"}})
+	want := []string{"v1.1.0+a", "v1.1.0+b", "v1.1.0+c"}
+	if len(got) != len(want) {
+		t.Fatalf("newer = %+v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i].Name != want[i] {
+			t.Errorf("newer[%d] = %s, want %s", i, got[i].Name, want[i])
+		}
+	}
+}

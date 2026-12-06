@@ -23,6 +23,15 @@ func TestOriginOfReadsTheHostTheWayGitDoes(t *testing.T) {
 		{"https://evil.example?@github.com/o/r.git", "", false},
 		{"https://evil.example\\@github.com/o/r.git", "", false},
 		{"https://evil.example @github.com/o/r.git", "", false},
+		{" git@github.com:o/r.git", "", false},
+		{"https://@github.com/o/r.git", "https://github.com", true},
+		{"git@github.com:repo", "ssh://github.com", true},
+		{"https://[::1]:8443/o/r.git", "https://::1", true},
+		{"https://%zz/o/r.git", "", false},
+		{"https://a%2Eb/o/r.git", "", false},
+		{"https://host:port/o/r.git", "", false},
+		{"git@github.com/o/r.git", "", false},
+		{"a@:x", "", false},
 	} {
 		got, ok := originOf(tc.url)
 		if got != tc.want || ok != tc.wantOK {
