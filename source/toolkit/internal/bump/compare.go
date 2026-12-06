@@ -263,6 +263,22 @@ func Compare(req Request) (*Comparison, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hash the locked commit: %w", err)
 	}
+	if hasSource(base, candKey) && candKey != baseKey {
+		// Another lock row already provides what the candidate ref's own
+		// content resolves to; content it provides is not new.
+		other, err := locked.content(candKey)
+		if err != nil {
+			return nil, fmt.Errorf("hash the locked commit: %w", err)
+		}
+		merged := make(map[string]item, len(before)+len(other))
+		for k, v := range other {
+			merged[k] = v
+		}
+		for k, v := range before {
+			merged[k] = v
+		}
+		before = merged
+	}
 	after, err := contentOf(cand, candProv, candSet)
 	if err != nil {
 		return nil, fmt.Errorf("hash the candidate: %w", err)
@@ -592,8 +608,9 @@ func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (str
 // from an upstream tag nobody has vetted.
 const maxHashedFile = 16 << 20
 
-// lstatPath stats name without following a symlink in any component, so a
-// link in untrusted content can neither be read through nor escape the tree.
+// lstatPath stats name without following a symlink in any component below
+// fsys. A tree a Provider returns is already guarded from the repository
+// root, so a link above a definition's directory is refused before this runs.
 // It refuses a path that is, or passes through, anything but a regular file
 // or directory; symlinks inside a directory are hashed by hashTree as links.
 func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
