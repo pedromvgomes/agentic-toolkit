@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -147,6 +148,23 @@ func TestBumpCheckCatalogReportsAnUnresolvablePinAsAnErrorAndStillReportsTheRest
 	}
 	if p := rep.Pins[pinByID(t, rep, base.id())]; p.Status != "unchanged" {
 		t.Errorf("the locked pin = %s, want unchanged", p.Status)
+	}
+}
+
+func TestBumpCheckCatalogReportsAnUnreachableSourceOnlyARemoteStackExtends(t *testing.T) {
+	base := fooRemote(t)
+	broken := "file://" + filepath.Join(t.TempDir(), "missing.git")
+	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + broken + "/stacks/x.yaml@v1.0.0\n"})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+	})
+
+	res := runBumpCheck(t, dir)
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if !strings.Contains(res.stdout+res.stderr, broken) {
+		t.Errorf("the report does not name %s\n%s%s", broken, res.stdout, res.stderr)
 	}
 }
 

@@ -634,9 +634,7 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 	for i, r := range roots {
 		byName[r.name] = i
 		prov := bump.NewProvider(frozen, lock, c.live, nil)
-		if r.err = resolveBumpRoot(r.root, prov); r.err != nil {
-			continue
-		}
+		r.err = resolveBumpRoot(r.root, prov)
 		for _, reached := range prov.Reached() {
 			r.reached = append(r.reached, lockfile.ResolvedSource{URL: reached.URL, Ref: reached.Ref, SHA: reached.SHA})
 		}
@@ -664,15 +662,18 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 			add(row, i)
 		}
 	}
-	named := map[int]bool{}
+	// failed holds, per root, the urls of the Pins naming it that could not
+	// be resolved live; each is reported as a Pin, so a root error that only
+	// repeats them adds nothing.
+	failed := map[int][]string{}
 	for _, sp := range scan.Pins {
-		for _, o := range sp.Origins {
-			if i, ok := byName[o]; ok {
-				named[i] = true
-			}
-		}
 		row, err := c.live.Current(sp)
 		if err != nil {
+			for _, o := range sp.Origins {
+				if i, ok := byName[o]; ok {
+					failed[i] = append(failed[i], sp.URL)
+				}
+			}
 			add(lockfile.ResolvedSource{URL: sp.URL, Ref: sp.Ref}, -1).job.err = err
 			continue
 		}
@@ -709,11 +710,31 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 	}
 	var unresolved []error
 	for i, r := range roots {
-		if r.err != nil && !named[i] {
+		if r.err != nil && !onlyReportedPins(r.err, failed[i]) {
 			unresolved = append(unresolved, fmt.Errorf("%s: %w", r.name, r.err))
 		}
 	}
 	return jobs, unresolved, nil
+}
+
+// onlyReportedPins reports whether every leaf failure in err names one of
+// urls, the sources already reported as failed Pins. It descends joined
+// errors only: a wrapped error is judged by its whole message, so a failure
+// reached through a remote stack's own extends, which names a url no Pin
+// holds, is never taken for a duplicate.
+func onlyReportedPins(err error, urls []string) bool {
+	if err == nil {
+		return true
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range j.Unwrap() {
+			if !onlyReportedPins(e, urls) {
+				return false
+			}
+		}
+		return true
+	}
+	return slices.ContainsFunc(urls, func(u string) bool { return strings.Contains(err.Error(), u) })
 }
 
 // resolveBumpRoot resolves root through p, so p records every row-less
