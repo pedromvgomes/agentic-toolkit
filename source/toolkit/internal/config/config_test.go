@@ -45,7 +45,7 @@ func accountsKey(t *testing.T, accounts ...Account) string {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("Validate rejected usage accounts: %v", err)
 	}
-	if err := c.Usage.CheckRoots(os.UserHomeDir, false); !errors.As(err, &fe) {
+	if err := c.Usage.CheckRoots(os.UserHomeDir); !errors.As(err, &fe) {
 		t.Fatalf("got %v, want a field error", err)
 	}
 	return fe.Key
@@ -80,7 +80,7 @@ func TestValidateAcceptsAccountsOnDistinctAbsoluteRoots(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Errorf("valid accounts refused: %v", err)
 	}
-	if err := c.Usage.CheckRoots(os.UserHomeDir, false); err != nil {
+	if err := c.Usage.CheckRoots(os.UserHomeDir); err != nil {
 		t.Errorf("valid accounts refused by CheckRoots: %v", err)
 	}
 }
@@ -108,7 +108,7 @@ func TestValidateLoadsATildeRootWhenHomeCannotBeDetermined(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Errorf("a ~ root failed the load without HOME: %v", err)
 	}
-	if err := c.Usage.CheckRoots(os.UserHomeDir, false); err == nil {
+	if err := c.Usage.CheckRoots(os.UserHomeDir); err == nil {
 		t.Error("CheckRoots with an unresolvable home accepted a ~ root")
 	}
 }
@@ -116,7 +116,7 @@ func TestValidateLoadsATildeRootWhenHomeCannotBeDetermined(t *testing.T) {
 func TestCheckRootsRejectsRootsThatCollideUnderTheGivenHome(t *testing.T) {
 	u := Usage{Accounts: []Account{validAccount("~/.claude"), validAccount("/h/.claude")}}
 	home := func() (string, error) { return "/h", nil }
-	if err := u.CheckRoots(home, false); err == nil {
+	if err := u.CheckRoots(home); err == nil {
 		t.Error("two roots for /h/.claude accepted")
 	}
 }

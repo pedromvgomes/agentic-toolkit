@@ -107,10 +107,11 @@ func (c Config) Validate() error {
 }
 
 // CheckRoots rejects an account with an unknown harness, a root that is not
-// absolute once ~ is expanded against home, and two accounts for one root after expansion and cleaning. With
-// skipUnresolvedHome set, a ~ root is skipped when home fails; otherwise that
-// failure is an error.
-func (u Usage) CheckRoots(home func() (string, error), skipUnresolvedHome bool) error {
+// absolute once ~ is expanded against home (a home that cannot be resolved is
+// an error for a ~ root), and two accounts for one root after expansion and
+// cleaning. Roots are compared literally, so paths that differ only in case
+// are two roots even on a case-insensitive filesystem.
+func (u Usage) CheckRoots(home func() (string, error)) error {
 	seen := map[string]bool{}
 	for i, a := range u.Accounts {
 		if a.Harness != HarnessClaudeCode {
@@ -122,9 +123,6 @@ func (u Usage) CheckRoots(home func() (string, error), skipUnresolvedHome bool) 
 		key := fmt.Sprintf("usage.accounts.%d.root", i)
 		root, err := a.ExpandedRoot(home)
 		if err != nil {
-			if skipUnresolvedHome {
-				continue
-			}
 			return &vconfig.FieldError{Key: key, Err: err}
 		}
 		if !filepath.IsAbs(root) {
