@@ -1,0 +1,152 @@
+package usagestate
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const (
+	flushFileName = "flush.json"
+
+	// flushVersion is the `version` the flush document carries. A document
+	// with any other version is unreadable, not guessed at.
+	flushVersion = 1
+)
+
+// FlushState is when a flush last delivered every pending batch and when one
+// last failed. A zero time means it has not happened.
+type FlushState struct {
+	LastFlush   time.Time
+	LastFailure time.Time
+	// FailureReason is what the last failure reported, cut to a bound. The
+	// caller removes any secret from it before recording it.
+	FailureReason string
+}
+
+// flushDoc is the on-disk form:
+//
+//	{"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
+//
+// A time that has not happened is omitted.
+type flushDoc struct {
+	Version       int        `json:"version"`
+	LastFlush     *time.Time `json:"last_flush,omitempty"`
+	LastFailure   *time.Time `json:"last_failure,omitempty"`
+	FailureReason string     `json:"failure_reason,omitempty"`
+}
+
+func parseFlush(raw []byte) (FlushState, error) {
+	var doc flushDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return FlushState{}, err
+	}
+	if doc.Version != flushVersion {
+		return FlushState{}, fmt.Errorf("version %d, want %d", doc.Version, flushVersion)
+	}
+	var st FlushState
+	if doc.LastFlush != nil {
+		st.LastFlush = *doc.LastFlush
+	}
+	if doc.LastFailure != nil {
+		st.LastFailure = *doc.LastFailure
+	}
+	st.FailureReason = doc.FailureReason
+	return st, nil
+}
+
+func (st FlushState) marshal() ([]byte, error) {
+	doc := flushDoc{Version: flushVersion, FailureReason: st.FailureReason}
+	if !st.LastFlush.IsZero() {
+		t := st.LastFlush.UTC()
+		doc.LastFlush = &t
+	}
+	if !st.LastFailure.IsZero() {
+		t := st.LastFailure.UTC()
+		doc.LastFailure = &t
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("usagestate: marshal flush state: %w", err)
+	}
+	return append(raw, '\n'), nil
+}
+
+// FlushState reads the flush stamps without taking the lock, so a hook can
+// decide to return at once without waiting behind a running flush. The file
+// is only ever replaced whole, so the read sees one complete version of it. A
+// missing or unparsable file reads as the zero FlushState: losing a stamp
+// costs at most one flush that a stamp would have skipped. Any other read
+// failure is an error.
+func (s *Store) FlushState() (FlushState, error) {
+	path := filepath.Join(s.dir, flushFileName)
+	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own flush stamps in its state directory
+	if errors.Is(err, fs.ErrNotExist) {
+		return FlushState{}, nil
+	}
+	if err != nil {
+		return FlushState{}, fmt.Errorf("usagestate: read %s: %w", path, err)
+	}
+	st, perr := parseFlush(raw)
+	if perr != nil {
+		return FlushState{}, nil
+	}
+	return st, nil
+}
+
+// RecordFlush stamps at as the last flush that delivered every pending batch.
+// The last failure is kept.
+func (s *Store) RecordFlush(at time.Time) error {
+	return s.updateFlush(func(st *FlushState) { st.LastFlush = at })
+}
+
+// RecordFailure stamps at as the last failed flush, with reason cut to a
+// bound. The last successful flush is kept.
+func (s *Store) RecordFailure(at time.Time, reason string) error {
+	return s.updateFlush(func(st *FlushState) {
+		st.LastFailure = at
+		st.FailureReason = clip(reason)
+	})
+}
+
+// updateFlush applies change to the flush stamps under the lock and replaces
+// the file atomically. A corrupt file is moved aside to a quarantine name
+// first and the stamps start from zero.
+func (s *Store) updateFlush(change func(*FlushState)) (err error) {
+	lk, err := acquire(s.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rerr := lk.release(); rerr != nil && err == nil {
+			err = fmt.Errorf("usagestate: release lock: %w", rerr)
+		}
+	}()
+	path := filepath.Join(s.dir, flushFileName)
+	var st FlushState
+	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own flush stamps in its state directory
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err == nil:
+		if st, err = parseFlush(raw); err != nil {
+			st = FlushState{}
+			if _, err := quarantine(path); err != nil {
+				return err
+			}
+		}
+	default:
+		if _, err := quarantine(path); err != nil {
+			return err
+		}
+	}
+	change(&st)
+	data, err := st.marshal()
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
+}

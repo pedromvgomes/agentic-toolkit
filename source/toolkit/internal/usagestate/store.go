@@ -15,11 +15,15 @@ type Hooks struct {
 	// the Ledger is. A non-nil error makes Stage return it there, leaving the
 	// rows in the Outbox but not the Ledger, as a crash between the two would.
 	AfterBatchWrite func() error
+	// AfterRejectLog runs in AckRejected once the rejected rows are logged and
+	// before the batch is removed. A non-nil error makes AckRejected return it
+	// there, leaving the batch pending with its rejects already logged.
+	AfterRejectLog func() error
 }
 
-// Store is the Ledger and Outbox in one state directory. Every method takes
-// the directory's lock for its whole duration, so concurrent callers in this
-// process or any other see each operation whole.
+// Store is the Ledger and Outbox in one state directory. Every method but
+// FlushState and LogHook takes the directory's lock for its whole duration, so
+// concurrent callers in this process or any other see each operation whole.
 type Store struct {
 	dir   string
 	hooks Hooks
@@ -73,7 +77,21 @@ type StageResult struct {
 // exactly those, and returns ErrOutboxFull beside a result saying so.
 //
 // Stage also drops Ledger entries whose transcript no longer exists.
-func (s *Store) Stage(fileKey string, rows []usage.Row) (res StageResult, err error) {
+func (s *Store) Stage(fileKey string, rows []usage.Row) (StageResult, error) {
+	return s.stage(fileKey, rows, nil)
+}
+
+// StageScanned is Stage for rows parsed from fileKey when it had stamp, and
+// records stamp for fileKey once every row is in the Ledger, so a later scan
+// that finds the transcript unchanged skips it. The stamp is written after the
+// Ledger and only when Stage succeeds whole: a crash, an error or a full
+// Outbox leaves the earlier stamp, and the next scan parses the transcript
+// again. Stamps of transcripts that no longer exist are dropped.
+func (s *Store) StageScanned(fileKey string, stamp ScanStamp, rows []usage.Row) (StageResult, error) {
+	return s.stage(fileKey, rows, &stamp)
+}
+
+func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanStamp) (res StageResult, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return res, err
@@ -165,6 +183,15 @@ func (s *Store) Stage(fileKey string, rows []usage.Row) (res StageResult, err er
 	if full {
 		return res, ErrOutboxFull
 	}
+	if stamp != nil {
+		q, err := recordScan(s.dir, fileKey, *stamp)
+		if q != "" {
+			res.Quarantined = append(res.Quarantined, q)
+		}
+		if err != nil {
+			return res, err
+		}
+	}
 	return res, nil
 }
 
@@ -225,18 +252,10 @@ func (s *Store) Pending() (batches []Batch, err error) {
 
 // Ack removes b from the Outbox once Ingest has accepted it. Acknowledging a
 // batch that is already gone is not an error, and a later batch that reuses
-// b's number is never removed in b's place.
-func (s *Store) Ack(b Batch) (err error) {
-	lk, err := acquire(s.dir)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if rerr := lk.release(); rerr != nil && err == nil { // [lydite:exclude_from_mutation][the operator matters only when closing the lock descriptor fails, which needs fault injection to provoke]
-			err = fmt.Errorf("usagestate: release lock: %w", rerr)
-		}
-	}()
-	return removeBatch(s.dir, b)
+// b's number is never removed in b's place. A batch with rejected rows is
+// acknowledged through AckRejected, which also logs them.
+func (s *Store) Ack(b Batch) error {
+	return s.AckRejected(b, nil)
 }
 
 // Stats describes the state directory.
