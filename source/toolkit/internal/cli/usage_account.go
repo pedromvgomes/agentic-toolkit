@@ -96,6 +96,9 @@ func newUsageAccountListSpec() *spec.Command {
 // usageAccountList resolves each configured root, and the process's own, the
 // way a flush stamps a row.
 func usageAccountList(cfg config.Usage, lookup usage.LookupEnv, home func() (string, error)) (usageAccountListJSON, error) {
+	if err := cfg.CheckRoots(home, false); err != nil {
+		return usageAccountListJSON{}, err
+	}
 	accounts := usage.AccountMap{}
 	var roots []string
 	for _, a := range cfg.Accounts {

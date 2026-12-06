@@ -173,3 +173,30 @@ func TestUsageAccountListExpandsTildeAgainstTheInvocationsHome(t *testing.T) {
 		t.Errorf("own = %+v, want %q from the map", got.Own, want)
 	}
 }
+
+func TestUsageAccountListRejectsRootsThatCollideUnderTheInvocationsHome(t *testing.T) {
+	home := t.TempDir()
+	cfg := "usage:\n  accounts:\n" +
+		"    - harness: claude-code\n      root: ~/x\n      user_email: a@example.com\n" +
+		"    - harness: claude-code\n      root: " + filepath.Join(home, "x") + "\n      user_email: b@example.com\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, home)
+
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "more than one account for") {
+		t.Errorf("stderr does not name the duplicate root: %q", stderr)
+	}
+}
+
+func TestUsageAccountListRejectsARelativeHome(t *testing.T) {
+	cfg := "usage:\n  accounts:\n" +
+		"    - harness: claude-code\n      root: ~/x\n      user_email: a@example.com\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, "relative/home")
+
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
