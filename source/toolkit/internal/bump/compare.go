@@ -66,12 +66,15 @@ type Base struct {
 	err  error
 	done bool
 	hash map[srcKey]map[string]item
+	// local caches the sources each local stack file names, by path, so a
+	// file is parsed once however many Moves ask who references a Pin.
+	local map[string][]srcKey
 }
 
 // NewBase returns the locked side for root under lock. frozen and live are
 // the providers the Requests that share it carry.
 func NewBase(root Root, lock *lockfile.Lockfile, frozen resolver.SourceProvider, live *Live) *Base {
-	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}}
+	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}, local: map[string][]srcKey{}}
 }
 
 func (b *Base) resolve() (*resolver.Plan, error) {
@@ -80,6 +83,20 @@ func (b *Base) resolve() (*resolver.Plan, error) {
 		b.done = true
 	}
 	return b.plan, b.err
+}
+
+// localRefs returns the sources the local stack file p names. A file that
+// does not parse names none.
+func (b *Base) localRefs(fsys fs.FS, p string) []srcKey {
+	if refs, ok := b.local[p]; ok {
+		return refs
+	}
+	var refs []srcKey
+	if st, err := stack.ParseInFS(fsys, p); err == nil {
+		refs = stackRefs(st)
+	}
+	b.local[p] = refs
+	return refs
 }
 
 // content hashes what the locked side resolves from the source k.
@@ -235,7 +252,10 @@ func Compare(req Request) (*Comparison, error) {
 	cand, err := req.Root.resolve(candProv)
 	if err != nil {
 		unfetched, rest := splitUnfetched(err)
-		if len(rest) > 0 {
+		if len(rest) > 0 || len(unfetched) == 0 {
+			if len(rest) == 0 {
+				rest = []error{err}
+			}
 			return nil, fmt.Errorf("resolve at candidate %s (%s): %w", move.CandidateRef, move.CandidateSHA, errors.Join(rest...))
 		}
 		out := &Comparison{
@@ -244,7 +264,7 @@ func Compare(req Request) (*Comparison, error) {
 			Changed:   true,
 			Unfetched: unfetched,
 		}
-		out.Origins = origins(req, base, baseProv)
+		out.Origins = origins(req, locked, base, baseProv)
 		out.UpstreamOnly = upstreamOnly(out.Reached, out.Origins)
 		return out, nil
 	}
@@ -291,7 +311,7 @@ func Compare(req Request) (*Comparison, error) {
 		out.Children = append(out.Children, childOf(cand, candProv, k))
 	}
 	out.Shadowed = shadowed(move.URL, map[*resolver.Plan]string{base: move.Ref, cand: move.CandidateRef})
-	out.Origins = origins(req, base, baseProv)
+	out.Origins = origins(req, locked, base, baseProv)
 	out.UpstreamOnly = upstreamOnly(out.Reached, out.Origins)
 	return out, nil
 }
@@ -328,7 +348,14 @@ func splitUnfetched(err error) ([]Source, []error) {
 				walk(c)
 			}
 		case interface{ Unwrap() error }:
-			walk(x.Unwrap())
+			// An error whose Unwrap is nil, such as a ParseError built without
+			// a wrapped cause, is a leaf: dropping it would hide a candidate
+			// that cannot be resolved.
+			if inner := x.Unwrap(); inner != nil {
+				walk(inner)
+			} else {
+				rest = append(rest, e)
+			}
 		default:
 			rest = append(rest, e)
 		}
@@ -790,7 +817,7 @@ func winnerFrom(plan *resolver.Plan, r DefinitionRef, url, ref string) bool {
 // url has a single lock row; it is emitted only for the first reference,
 // which is why the references of the root and of every local stack are read
 // from their files as well.
-func origins(req Request, base *resolver.Plan, prov *Provider) []string {
+func origins(req Request, locked *Base, base *resolver.Plan, prov *Provider) []string {
 	move := req.Move
 	pinKey := srcKey{URL: move.URL, Ref: move.Ref}
 	set := map[string]bool{}
@@ -829,11 +856,7 @@ func origins(req Request, base *resolver.Plan, prov *Provider) []string {
 		if !ok || req.Root.FS == nil {
 			continue
 		}
-		st, err := stack.ParseInFS(req.Root.FS, p)
-		if err != nil {
-			continue
-		}
-		for _, r := range stackRefs(st) {
+		for _, r := range locked.localRefs(req.Root.FS, p) {
 			if names(r) {
 				set[id] = true
 			}

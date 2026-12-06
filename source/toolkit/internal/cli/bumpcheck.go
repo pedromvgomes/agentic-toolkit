@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 // BumpCheckProposedExitCode is the exit code of `agtk bump check` when at
@@ -23,8 +25,9 @@ import (
 // 8 (`pr wait`'s action needed) and 10 (`update --check`).
 const BumpCheckProposedExitCode = 11
 
-// A Pin's statuses, in precedence order: a Pin to which several apply
-// reports the first.
+// A Pin's statuses. check assigns the first that applies in the order error,
+// waiting, upstream-only, proposed, unmanaged, floating, unchanged; the
+// summary line counts them in pinStatusOrder.
 const (
 	pinError        = "error"
 	pinProposed     = "proposed"
@@ -67,10 +70,11 @@ const bumpCheckLong = "Reads the entry manifest and its lockfile and checks ever
 	"\n" +
 	"Each Pin is reported with the first status that applies:\n" +
 	"  error          the Pin could not be checked\n" +
-	"  proposed       a newer eligible version changes the content resting on it\n" +
 	"  waiting        a newer version changes it and is still inside the cooldown\n" +
-	"  upstream-only  a newer version changes it, and only stacks outside this\n" +
-	"                 repository reference the Pin\n" +
+	"  upstream-only  a newer eligible version changes it, and only stacks outside\n" +
+	"                 this repository reference the Pin\n" +
+	"  proposed       a newer eligible version changes the content resting on it,\n" +
+	"                 and a stack in this repository references the Pin\n" +
 	"  unmanaged      the ref is a tag with no version order (stable, v4, v1.2)\n" +
 	"  floating       the ref is a branch and no newer commit changes anything\n" +
 	"  unchanged      nothing newer changes the content resting on it\n" +
@@ -217,7 +221,14 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 			return err
 		}
 	} else {
-		c.printReport(env.Stdout, results)
+		var report bytes.Buffer
+		c.printReport(&report, results)
+		// The report quotes URLs, refs, paths and git's stderr, all taken from
+		// content nobody has reviewed; a control character among them could
+		// rewrite the line that says a Pin is proposed.
+		if _, err := io.WriteString(env.Stdout, termsafe.Visible(report.String())); err != nil {
+			return err
+		}
 	}
 	if failed > 0 {
 		return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d pins could not be checked; each is reported with status %s", failed, len(results), pinError)}

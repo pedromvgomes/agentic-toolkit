@@ -648,3 +648,29 @@ func TestBumpCheckServesARowlessSourceTheBaseSideResolvedToAWaitingCandidate(t *
 		t.Errorf("unfetched = %q, want none: the base side already resolved the row-less source", p.Unfetched)
 	}
 }
+
+func TestBumpCheckReportsACandidateThatCannotBeParsedAsAnError(t *testing.T) {
+	r := fooRemote(t)
+	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "no_such_field: 1\n" + bumpFooStack})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	p := bumpCheckJSON(t, dir, 1).Pins[0]
+	if p.Status != "error" || p.Error == "" {
+		t.Errorf("pin = %s (error %q), want an error for a candidate stack that does not parse", p.Status, p.Error)
+	}
+}
+
+func TestBumpCheckHumanReportEscapesControlCharactersFromACandidate(t *testing.T) {
+	missing := "file://" + filepath.Join(t.TempDir(), "never\x1b[2K\x1b[1A.git")
+	r := fooRemote(t)
+	r.release(2, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - \"" + strings.ReplaceAll(missing, "\x1b", "\\e") + "/stacks/s.yaml@v1.0.0\"\n" + bumpFooStack})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	res := runBumpCheck(t, dir)
+	if strings.Contains(res.stdout, "\x1b") {
+		t.Errorf("the human report carries a raw escape:\n%q", res.stdout)
+	}
+	if !strings.Contains(res.stdout, "\\x1b[2K") {
+		t.Errorf("the escape is not shown escaped:\n%q", res.stdout)
+	}
+}

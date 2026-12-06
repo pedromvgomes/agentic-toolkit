@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 // Render writes a review as the triage tables a person reads.
@@ -360,23 +361,4 @@ func (t terminalSafe) Write(p []byte) (int, error) {
 // visible replaces every control character in s other than tab and newline
 // with its escape — \x1b for a C0 control or DEL, \u009b for a C1 control —
 // and every byte that is not valid UTF-8 with its \x escape.
-func visible(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == utf8.RuneError && size == 1:
-			fmt.Fprintf(&b, "\\x%02x", s[i])
-		case r == '\t' || r == '\n':
-			b.WriteRune(r)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, "\\x%02x", r)
-		case r >= 0x80 && r <= 0x9f:
-			fmt.Fprintf(&b, "\\u%04x", r)
-		default:
-			b.WriteString(s[i : i+size])
-		}
-		i += size
-	}
-	return b.String()
-}
+func visible(s string) string { return termsafe.Visible(s) }
