@@ -280,6 +280,17 @@ func TestTheOwnRootIsDotClaudeInHomeWhenTheConfigDirIsUnset(t *testing.T) {
 	wantAccount(t, "another root", got, nil, nil, nil)
 }
 
+func TestTheOwnRootIsNoneWhenTheConfigDirOrHomeIsRelative(t *testing.T) {
+	for name, vars := range map[string]map[string]string{
+		"relative config dir": {"CLAUDE_CONFIG_DIR": "rel/.claude"},
+		"relative home":       {"HOME": "rel/home"},
+	} {
+		if root, ok := usage.OwnRoot(env(vars)); ok || root != "" {
+			t.Errorf("%s: OwnRoot = %q, %v; want none", name, root, ok)
+		}
+	}
+}
+
 func TestAnotherRootTakesItsMapEntryAndNeverTheEnvironment(t *testing.T) {
 	got := usage.ResolveAccount(underRoot(otherRoot), mapped, env(accountEnv(ownRoot, nil)))
 	wantAccount(t, "mapped root", got, ptr("work-acct"), ptr("work-org"), ptr("work@example.com"))

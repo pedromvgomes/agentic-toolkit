@@ -241,7 +241,8 @@ func transcriptRoot(path string) (string, bool) {
 }
 
 // OwnRoot is the process's own root folder, absolute and clean, and false
-// when neither ConfigDirEnv nor HomeEnv names one.
+// when neither ConfigDirEnv nor HomeEnv names one or the one named is
+// relative: a relative root depends on the working directory.
 func OwnRoot(lookup LookupEnv) (string, bool) {
 	dir := ""
 	if v := envValue(lookup, ConfigDirEnv); v != nil {
@@ -249,6 +250,9 @@ func OwnRoot(lookup LookupEnv) (string, bool) {
 	} else if home := envValue(lookup, HomeEnv); home != nil {
 		dir = filepath.Join(*home, ".claude")
 	} else {
+		return "", false
+	}
+	if !filepath.IsAbs(dir) {
 		return "", false
 	}
 	abs, err := filepath.Abs(dir)
