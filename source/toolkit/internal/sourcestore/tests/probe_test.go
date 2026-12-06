@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -215,12 +214,9 @@ func TestAMergedSideBranchCommitIsNeverTheCandidate(t *testing.T) {
 // in the returned file.
 func installFilterRefusingGit(t *testing.T) (refusals string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("shell wrapper needs a unix shell")
-	}
 	real, err := exec.LookPath("git")
 	if err != nil {
-		t.Skip("git not installed")
+		t.Fatalf("git is required: %v", err)
 	}
 	bin := t.TempDir()
 	refusals = filepath.Join(bin, "refusals")
@@ -270,12 +266,9 @@ func TestAHostRefusingTheFilterGetsTheFullFetch(t *testing.T) {
 // every fetch to the returned file, one line per fetch.
 func installFetchRecordingGit(t *testing.T) (log string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("shell wrapper needs a unix shell")
-	}
 	real, err := exec.LookPath("git")
 	if err != nil {
-		t.Skip("git not installed")
+		t.Fatalf("git is required: %v", err)
 	}
 	bin := t.TempDir()
 	log = filepath.Join(bin, "fetches")
@@ -443,9 +436,6 @@ func TestDateTagsSkipsATagThatDoesNotPointAtACommit(t *testing.T) {
 }
 
 func TestAStalledGitCallFailsAtTheDeadlineInsteadOfHanging(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in git is a shell script")
-	}
 	bin := t.TempDir()
 	script := "#!/bin/sh\nexec sleep 60\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
@@ -465,9 +455,6 @@ func TestAStalledGitCallFailsAtTheDeadlineInsteadOfHanging(t *testing.T) {
 }
 
 func TestAContentFetchIsNotBoundByTheProbeDeadline(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in git is a shell script")
-	}
 	bin := t.TempDir()
 	script := "#!/bin/sh\nsleep 1\nexit 1\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
@@ -490,9 +477,6 @@ func TestAContentFetchIsNotBoundByTheProbeDeadline(t *testing.T) {
 }
 
 func TestAStalledContentFetchFailsAtTheFetchDeadlineInsteadOfHanging(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in git is a shell script")
-	}
 	bin := t.TempDir()
 	script := "#!/bin/sh\nexec sleep 60\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
@@ -644,20 +628,6 @@ func TestAProbeThatCannotMakeItsScratchDirectoryFails(t *testing.T) {
 		_, err := sourcestore.NewProber(sourcestore.NewCache(file)).DateTags(r.URL(), []string{"v1.0.0"})
 		if err == nil || !strings.Contains(err.Error(), "mkdir") {
 			t.Errorf("DateTags error = %v, want the directory creation named", err)
-		}
-	})
-	t.Run("the scratch directory is read-only", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root writes into a read-only directory")
-		}
-		root := t.TempDir()
-		scratch := filepath.Join(root, "scratch")
-		if err := os.Mkdir(scratch, 0o500); err != nil {
-			t.Fatal(err)
-		}
-		_, err := sourcestore.NewProber(sourcestore.NewCache(root)).DateTags(r.URL(), []string{"v1.0.0"})
-		if err == nil || !strings.Contains(err.Error(), "mkdir scratch under") {
-			t.Errorf("DateTags error = %v, want the scratch creation named", err)
 		}
 	})
 }

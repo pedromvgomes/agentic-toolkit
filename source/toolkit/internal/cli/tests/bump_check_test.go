@@ -581,7 +581,7 @@ func (b bumpRemote) releaseWithSymlink(t *testing.T, tag, link, target string) {
 	}
 	run("clone", "--quiet", b.repo.Path(), ".")
 	if err := os.Symlink(target, filepath.Join(work, link)); err != nil {
-		t.Skipf("cannot create a symlink: %v", err)
+		t.Fatalf("create a symlink: %v", err)
 	}
 	run("add", "-A")
 	run("commit", "--quiet", "-m", tag)
