@@ -1,10 +1,11 @@
 package bump
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	neturl "net/url"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -360,11 +361,8 @@ func (p *Provider) Reached() []Reached {
 	for k := range p.liveKeys {
 		out = append(out, p.live.reached[k])
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].URL != out[j].URL {
-			return out[i].URL < out[j].URL
-		}
-		return out[i].Ref < out[j].Ref
+	slices.SortFunc(out, func(a, b Reached) int {
+		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
 	})
 	return out
 }

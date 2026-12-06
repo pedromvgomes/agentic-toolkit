@@ -46,8 +46,8 @@ func TestAnAgentHashesItsWholeBundleAndAHookOnlyItsOwnFile(t *testing.T) {
 }
 
 func TestHashDefinitionNeedsASourceFilesystem(t *testing.T) {
-	if _, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}); err == nil {
-		t.Error("a definition with no source filesystem hashed")
+	if h, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}); err == nil || h != "" {
+		t.Errorf("a definition with no source filesystem hashed to %q, %v", h, err)
 	}
 	if _, err := scriptsOfDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}); err == nil {
 		t.Error("a definition with no source filesystem hashed its scripts")

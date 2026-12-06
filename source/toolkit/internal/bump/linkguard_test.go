@@ -92,7 +92,13 @@ func TestLinkGuardRefusesEveryReadThroughALinkedDirectory(t *testing.T) {
 		"readdir":  func() error { _, err := g.ReadDir("link"); return err },
 		"stat":     func() error { _, err := g.Stat("link/f.txt"); return err },
 		"lstat":    func() error { _, err := g.Lstat("link/f.txt"); return err },
-		"readlink": func() error { _, err := g.ReadLink("link/f.txt"); return err },
+		"readlink": func() error {
+			target, err := g.ReadLink("link/f.txt")
+			if target != "" {
+				t.Errorf("readlink through a linked directory returned %q", target)
+			}
+			return err
+		},
 	} {
 		if err := read(); err == nil || !strings.Contains(err.Error(), "symbolic link") {
 			t.Errorf("%s through a linked directory: error = %v, want the link named", name, err)

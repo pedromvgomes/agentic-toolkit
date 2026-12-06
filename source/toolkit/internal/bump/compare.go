@@ -390,11 +390,8 @@ func newSources(base, cand *resolver.Plan, moved srcKey) []srcKey {
 		}
 		out = append(out, k)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].URL != out[j].URL {
-			return out[i].URL < out[j].URL
-		}
-		return out[i].Ref < out[j].Ref
+	slices.SortFunc(out, func(a, b srcKey) int {
+		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
 	})
 	return out
 }
@@ -787,11 +784,8 @@ func shadowed(url string, plans map[*resolver.Plan]string) []DefinitionRef {
 	for r := range seen {
 		out = append(out, r)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Category != out[j].Category {
-			return out[i].Category < out[j].Category
-		}
-		return out[i].Name < out[j].Name
+	slices.SortFunc(out, func(a, b DefinitionRef) int {
+		return cmp.Or(strings.Compare(string(a.Category), string(b.Category)), strings.Compare(a.Name, b.Name))
 	})
 	return out
 }
