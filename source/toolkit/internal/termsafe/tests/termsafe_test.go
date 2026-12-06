@@ -19,3 +19,11 @@ func TestVisibleEscapesWhatMovesATerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONControlsEscapesDELAndC1(t *testing.T) {
+	in := "{\"a\": \"x\u009b2Ky\u007fz\"}"
+	want := "{\"a\": \"x\\u009b2Ky\\u007fz\"}"
+	if got := termsafe.JSONControls(in); got != want {
+		t.Errorf("JSONControls(%q) = %q, want %q", in, got, want)
+	}
+}

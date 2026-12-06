@@ -674,3 +674,18 @@ func TestBumpCheckHumanReportEscapesControlCharactersFromACandidate(t *testing.T
 		t.Errorf("the escape is not shown escaped:\n%q", res.stdout)
 	}
 }
+
+func TestBumpCheckJSONEscapesC1ControlsFromACandidate(t *testing.T) {
+	missing := "file://" + filepath.Join(t.TempDir(), "never\u009b2K.git")
+	r := fooRemote(t)
+	r.release(2, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - \"" + missing + "/stacks/s.yaml@v1.0.0\"\n" + bumpFooStack})
+	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
+
+	res := runBumpCheck(t, dir, "--json")
+	if strings.ContainsRune(res.stdout, '\u009b') {
+		t.Errorf("the JSON report carries a raw C1 control:\n%q", res.stdout)
+	}
+	if !strings.Contains(res.stdout, `\u009b`) {
+		t.Errorf("the control is not written as an escape:\n%q", res.stdout)
+	}
+}

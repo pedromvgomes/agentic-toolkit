@@ -245,8 +245,8 @@ func runProbeGit(dir string, args ...string) (string, error) {
 // errors.Join) so the multi-line CLI renderer surfaces it on its own row
 // instead of folding it into the wrapper's line.
 func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.WaitDelay = time.Second // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
+	cmd.WaitDelay = time.Second
 	if dir != "" {
 		cmd.Dir = dir
 	}

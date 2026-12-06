@@ -31,7 +31,7 @@ func TestOriginOfReadsTheHostTheWayGitDoes(t *testing.T) {
 	}
 }
 
-func TestPinnedOriginRefusesAURLThatSmugglesAPinnedHost(t *testing.T) {
+func TestPinnedOriginIsTheRepositoryOfALockRow(t *testing.T) {
 	p := &Provider{rows: map[srcKey]lockfile.ResolvedSource{
 		{URL: "ssh://github.com/o/r.git", Ref: "v1"}:   {URL: "ssh://github.com/o/r.git"},
 		{URL: "https://github.com/o/r.git", Ref: "v1"}: {URL: "https://github.com/o/r.git"},
@@ -44,8 +44,11 @@ func TestPinnedOriginRefusesAURLThatSmugglesAPinnedHost(t *testing.T) {
 			t.Errorf("pinnedOrigin(%q) = true, want false", u)
 		}
 	}
-	if !p.pinnedOrigin("git@github.com:o/other.git") {
-		t.Error("an scp-like url on a pinned host is not pinned")
+	if p.pinnedOrigin("git@github.com:o/other.git") {
+		t.Error("another repository on a pinned host is pinned")
+	}
+	if !p.pinnedOrigin("https://github.com/o/r.git") {
+		t.Error("the repository of a lock row is not pinned")
 	}
 }
 

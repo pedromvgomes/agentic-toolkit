@@ -335,6 +335,15 @@ func checkLockedLine(dir, refspec, locked string, c *BranchCandidate) error {
 	if locked == "" || c.SHA == "" || locked == c.SHA || isAncestor(dir, locked, c.SHA) {
 		return nil
 	}
+	if isAncestor(dir, c.SHA, locked) {
+		// The window already holds both commits and the locked one is ahead of
+		// the candidate, as a branch locked inside the cooldown is; deepening
+		// would fetch the whole history to learn what this shows.
+		if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
+			c.LockedCommitted = d
+		}
+		return nil
+	}
 	if isShallow(dir) {
 		if err := fetchBlobless(dir, "--unshallow", refspec); err != nil {
 			return fmt.Errorf("deepen branch to place locked commit: %w", err)

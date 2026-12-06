@@ -100,10 +100,10 @@ func (r *Repo) write(files map[string]string) {
 	r.t.Helper()
 	for rel, content := range files {
 		full := filepath.Join(r.work, rel)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 			r.t.Fatalf("mkdir %s: %v", filepath.Dir(full), err)
 		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
 			r.t.Fatalf("write %s: %v", full, err)
 		}
 	}
@@ -132,7 +132,7 @@ func stamp(t time.Time) string {
 
 func (r *Repo) git(env []string, dir string, args ...string) string {
 	r.t.Helper()
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", args...) // #nosec G204 -- a test fixture: the arguments are literals written in this package
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t",

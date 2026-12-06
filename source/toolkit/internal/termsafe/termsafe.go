@@ -31,3 +31,19 @@ func Visible(s string) string {
 	}
 	return b.String()
 }
+
+// JSONControls rewrites DEL and the C1 controls in marshalled JSON as \u
+// escapes. encoding/json already escapes the C0 controls, and a raw DEL or
+// C1 character inside a string is valid JSON, so the rewrite keeps it valid
+// and decodes to the same value.
+func JSONControls(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			fmt.Fprintf(&b, "\\u%04x", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}

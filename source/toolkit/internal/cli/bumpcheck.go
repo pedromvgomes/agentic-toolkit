@@ -217,7 +217,7 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	}
 
 	if jsonOut {
-		if err := writeJSON(env, c.reportJSON(results, days)); err != nil {
+		if err := writeSafeJSON(env, c.reportJSON(results, days)); err != nil {
 			return err
 		}
 	} else {
@@ -296,6 +296,11 @@ func (c *bumpChecker) check(row lockfile.ResolvedSource) pinResult {
 // remote with many newer tags is not fetched whole.
 const tagDateBatch = 5
 
+// maxDatedTags bounds how many newer tags one Pin dates, so a remote
+// advertising thousands of tags inside the cooldown cannot drive thousands of
+// scratch fetches. Tags beyond it are not dated and are never proposed.
+const maxDatedTags = 50
+
 // decide gathers what the policy needs about row from its remote: a branch's
 // head and eligible commit, or the remote's tags with the newer ones dated,
 // newest first, until one is eligible.
@@ -329,6 +334,9 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		tags = append(tags, bump.Tag{Name: t.Name, SHA: t.SHA})
 	}
 	newer := bump.Newer(row.Ref, tags)
+	if len(newer) > maxDatedTags {
+		newer = newer[:maxDatedTags]
+	}
 	dated := make(map[string]time.Time, len(newer))
 	for start := 0; start < len(newer); start += tagDateBatch {
 		batch := newer[start:min(start+tagDateBatch, len(newer))]

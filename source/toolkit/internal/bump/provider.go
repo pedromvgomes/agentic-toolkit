@@ -43,7 +43,7 @@ type Move struct {
 
 // UnfetchedError is returned for a source a candidate introduces and no lock
 // row covers, when the candidate is still inside the cooldown or the source
-// is on an origin (scheme and host) no lock row pins. Resolving it would run
+// is a repository no lock row pins. Resolving it would run
 // ls-remote, fetch and clone, over whatever transport the url names and with
 // the operator's credentials, on the say-so of unreviewed content. A
 // candidate's age is its author's to set, so age alone never vouches for the
@@ -179,7 +179,7 @@ func hasRef(refs []sourcestore.RemoteRef, name string) bool {
 // through. A source matching the Move's lock row gets the candidate commit,
 // reported under the candidate ref; any other source with a lock row goes to
 // the frozen provider; a source with no lock row is resolved live, unless the Move
-// is waiting or the source is on an origin no lock row pins, and the shared
+// is waiting or the source is a repository no lock row pins, and the shared
 // Live has not already resolved it, in which case it is refused with an
 // *UnfetchedError. With no
 // Move it is the base side: every lock row frozen.
@@ -263,15 +263,16 @@ func (p *Provider) provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, boo
 	return fsys, resolver.ResolvedRef{Ref: r.Ref, SHA: r.SHA}, true, nil
 }
 
-// pinnedOrigin reports whether url is on an origin some lock row pins. A
-// source on any other origin is never contacted on a candidate's word.
+// pinnedOrigin reports whether url is the repository of some lock row. A
+// source at any other repository is never contacted on a candidate's word,
+// even on a host a row pins: the operator's credentials may read repositories
+// the consumer never chose.
 func (p *Provider) pinnedOrigin(url string) bool {
-	o, ok := originOf(url)
-	if !ok {
+	if _, ok := originOf(url); !ok {
 		return false
 	}
 	for _, row := range p.rows {
-		if po, ok := originOf(row.URL); ok && po == o {
+		if row.URL == url {
 			return true
 		}
 	}
