@@ -42,13 +42,16 @@ func accountsKey(t *testing.T, accounts ...Account) string {
 	c := Default()
 	c.Usage.Accounts = accounts
 	var fe *vconfig.FieldError
-	if err := c.Validate(); !errors.As(err, &fe) {
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate rejected usage accounts: %v", err)
+	}
+	if err := c.Usage.CheckRoots(os.UserHomeDir, false); !errors.As(err, &fe) {
 		t.Fatalf("got %v, want a field error", err)
 	}
 	return fe.Key
 }
 
-func TestValidateRejectsAnAccountWithAnUnknownHarnessNamingTheKey(t *testing.T) {
+func TestCheckRootsRejectsAnAccountWithAnUnknownHarnessNamingTheKey(t *testing.T) {
 	a := validAccount("/x")
 	a.Harness = "codex"
 	if got := accountsKey(t, a); got != "usage.accounts.0.harness" {
@@ -56,13 +59,13 @@ func TestValidateRejectsAnAccountWithAnUnknownHarnessNamingTheKey(t *testing.T) 
 	}
 }
 
-func TestValidateRejectsAnAccountRootThatIsNotAbsoluteNamingTheKey(t *testing.T) {
+func TestCheckRootsRejectsAnAccountRootThatIsNotAbsoluteNamingTheKey(t *testing.T) {
 	if got := accountsKey(t, validAccount("/x"), validAccount("relative/dir")); got != "usage.accounts.1.root" {
 		t.Errorf("key = %q", got)
 	}
 }
 
-func TestValidateRejectsTwoAccountsForOneRootAfterTildeExpansion(t *testing.T) {
+func TestCheckRootsRejectsTwoAccountsForOneRootAfterTildeExpansion(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	if got := accountsKey(t, validAccount("~/.claude"), validAccount(home+"/.claude")); got != "usage.accounts.1.root" {
@@ -76,6 +79,9 @@ func TestValidateAcceptsAccountsOnDistinctAbsoluteRoots(t *testing.T) {
 	c.Usage.Accounts = []Account{validAccount("~/.claude"), validAccount("/work/.claude")}
 	if err := c.Validate(); err != nil {
 		t.Errorf("valid accounts refused: %v", err)
+	}
+	if err := c.Usage.CheckRoots(os.UserHomeDir, false); err != nil {
+		t.Errorf("valid accounts refused by CheckRoots: %v", err)
 	}
 }
 

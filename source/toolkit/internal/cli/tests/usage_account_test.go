@@ -14,6 +14,13 @@ import (
 // content, under a HOME and an environment of its own.
 func runUsageAccountList(t *testing.T, configYAML, home string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	return runWithUsageConfig(t, configYAML, home, append([]string{"usage", "account", "list"}, args...))
+}
+
+// runWithUsageConfig runs the command line args with the given config.yaml
+// content, under a HOME and an environment of its own.
+func runWithUsageConfig(t *testing.T, configYAML, home string, args []string) (code int, stdout, stderr string) {
+	t.Helper()
 	cfgHome := t.TempDir()
 	writeFile(t, filepath.Join(cfgHome, "agentic-toolkit", "config.yaml"), configYAML)
 	base := isolatedLookupEnv(t)
@@ -31,7 +38,7 @@ func runUsageAccountList(t *testing.T, configYAML, home string, args ...string) 
 	var out, errb bytes.Buffer
 	env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &out, &errb)
 	env.LookupEnv = lookup
-	code = cli.ExecuteApp(cli.Options{Env: env}, append([]string{"usage", "account", "list"}, args...))
+	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, out.String(), errb.String()
 }
 
@@ -260,5 +267,23 @@ func TestUsageAccountListWithNoOwnRootOmitsIt(t *testing.T) {
 	}
 	if strings.Contains(stdout, "own root:") {
 		t.Errorf("stdout names an own root: %q", stdout)
+	}
+}
+
+func TestABadUsageAccountRootLoadsForACommandThatDoesNotReadIt(t *testing.T) {
+	cfg := "usage:\n  accounts:\n" +
+		"    - harness: claude-code\n      root: .claude-work\n      user_email: a@example.com\n"
+
+	code, stdout, stderr := runWithUsageConfig(t, cfg, t.TempDir(), []string{"version"})
+	if code != 0 {
+		t.Fatalf("version exit code = %d, want 0; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	code, _, stderr = runUsageAccountList(t, cfg, t.TempDir())
+	if code != 1 {
+		t.Errorf("usage account list exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "usage.accounts.0.root") {
+		t.Errorf("stderr = %q, want it to name usage.accounts.0.root", stderr)
 	}
 }

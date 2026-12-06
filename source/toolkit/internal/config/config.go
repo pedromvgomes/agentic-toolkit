@@ -21,7 +21,6 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -92,13 +91,11 @@ func Default() Config {
 	}
 }
 
-// Validate rejects a check interval under MinCheckInterval and an account with
-// an unknown harness. It then runs CheckRoots against the process's home. When
-// that home cannot be determined, a root written with a leading ~ is not
-// checked here, so a process started without HOME still loads its
-// configuration; the consumer that knows the invocation's home runs CheckRoots
-// with it. Each error is a field error naming the key, so the load error points
-// at the entry that set it.
+// Validate rejects a check interval under MinCheckInterval. The usage
+// accounts are not checked here: every command loads the configuration, and
+// only the usage commands read them, so they run CheckRoots with the
+// invocation's home. The error is a field error naming the key, so the load
+// error points at the entry that set it.
 func (c Config) Validate() error {
 	if c.AutoUpdate.CheckInterval < MinCheckInterval {
 		return &vconfig.FieldError{
@@ -106,24 +103,22 @@ func (c Config) Validate() error {
 			Err: fmt.Errorf("must be at least %v", MinCheckInterval),
 		}
 	}
-	for i, a := range c.Usage.Accounts {
+	return nil
+}
+
+// CheckRoots rejects an account with an unknown harness, a root that is not
+// absolute once ~ is expanded against home, and two accounts for one root after expansion and cleaning. With
+// skipUnresolvedHome set, a ~ root is skipped when home fails; otherwise that
+// failure is an error.
+func (u Usage) CheckRoots(home func() (string, error), skipUnresolvedHome bool) error {
+	seen := map[string]bool{}
+	for i, a := range u.Accounts {
 		if a.Harness != HarnessClaudeCode {
 			return &vconfig.FieldError{
 				Key: fmt.Sprintf("usage.accounts.%d.harness", i),
 				Err: fmt.Errorf("unknown harness %q, want %q", a.Harness, HarnessClaudeCode),
 			}
 		}
-	}
-	return c.Usage.CheckRoots(os.UserHomeDir, true)
-}
-
-// CheckRoots rejects a root that is not absolute once ~ is expanded against
-// home, and two accounts for one root after expansion and cleaning. With
-// skipUnresolvedHome set, a ~ root is skipped when home fails; otherwise that
-// failure is an error.
-func (u Usage) CheckRoots(home func() (string, error), skipUnresolvedHome bool) error {
-	seen := map[string]bool{}
-	for i, a := range u.Accounts {
 		key := fmt.Sprintf("usage.accounts.%d.root", i)
 		root, err := a.ExpandedRoot(home)
 		if err != nil {
