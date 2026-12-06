@@ -20,8 +20,10 @@ func TestGuardFootersExitCodesThroughTheBinary(t *testing.T) {
 	}
 }
 
-// A malformed command line is refused with usageErrorExit and nothing on
-// stdout, so a caller reading stdout never takes an error for output.
+// A flag or argument-count error is refused with usageErrorExit, 2, and
+// nothing on stdout, so a caller reading stdout never takes an error for
+// output. 1 is left to a command that ran and failed, such as `pr wait` on a
+// malformed pull request reference.
 func TestAMalformedCommandLineExitsWithTheUsageErrorCode(t *testing.T) {
 	for _, args := range [][]string{
 		{"--bogus"},

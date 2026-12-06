@@ -48,6 +48,17 @@ func TestBacklogClosesHelpCarriesTheUsageLine(t *testing.T) {
 	}
 }
 
+// prWaitExit8Probe is the fragment the implement-backlog-item and
+// merge-dependabot skills grep for before they act on `agtk pr wait` exit codes.
+const prWaitExit8Probe = "8  action needed:"
+
+func TestPRWaitHelpListsExit8AsActionNeeded(t *testing.T) {
+	res := runBinary(t, "pr", "wait", "--help")
+	if !strings.Contains(res.Stdout, prWaitExit8Probe) {
+		t.Errorf("pr wait --help does not carry %q on stdout:\n%s", prWaitExit8Probe, res.Stdout)
+	}
+}
+
 func TestMemoryHitsFoldHelpNamesCheck(t *testing.T) {
 	res := runBinary(t, "memory", "hits", "fold", "--help")
 	if !strings.Contains(res.Stdout+res.Stderr, "--check") {

@@ -1,0 +1,21 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "action": "wrote",
+  "path": "<work>/.agentic-toolkit.lock.yaml",
+  "lockfile": {
+    "version": 2,
+    "sources": [
+      {
+        "url": "<url>",
+        "ref": "main",
+        "sha": "<sha>",
+        "kind": ""
+      }
+    ]
+  }
+}
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml

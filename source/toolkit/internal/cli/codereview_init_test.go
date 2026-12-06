@@ -173,27 +173,22 @@ func TestInitDryRunReportsThePathWhenAManifestExists(t *testing.T) {
 // `initialize` is what registration was called and scripts hold that name, so
 // it still resolves — to the same command, not a second one.
 func TestRegisterKeepsInitializeAsAnAlias(t *testing.T) {
-	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: t.TempDir()}
-	root := NewRootCmd(env)
-
-	byName, _, err := root.Find([]string{"code-review", "register"})
-	if err != nil {
-		t.Fatalf("register: %v", err)
+	help := func(sub string) string {
+		t.Helper()
+		var out bytes.Buffer
+		env := isolatedSpecEnv(t, t.TempDir(), &out, io.Discard)
+		if code := ExecuteApp(Options{Env: env}, []string{"code-review", sub, "--help"}); code != 0 {
+			t.Fatalf("code-review %s --help exited %d", sub, code)
+		}
+		return out.String()
 	}
-	byAlias, _, err := root.Find([]string{"code-review", "initialize"})
-	if err != nil {
-		t.Fatalf("initialize: %v", err)
-	}
-	if byName != byAlias {
-		t.Error("initialize resolves to a different command than register")
+	byName := help("register")
+	if byAlias := help("initialize"); byAlias != byName {
+		t.Errorf("initialize resolves to a different command than register:\n%s\n---\n%s", byAlias, byName)
 	}
 	// init and register are unrelated jobs, and one of them stores a private
 	// key. The prefix must not resolve to the other.
-	byInit, _, err := root.Find([]string{"code-review", "init"})
-	if err != nil {
-		t.Fatalf("init: %v", err)
-	}
-	if byInit == byName {
+	if byInit := help("init"); byInit == byName {
 		t.Error("init resolves to the registration command")
 	}
 }

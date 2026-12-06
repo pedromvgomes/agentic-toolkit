@@ -1,0 +1,6 @@
+exit: 1
+--- stdout
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+agentic/workflows/release.yaml

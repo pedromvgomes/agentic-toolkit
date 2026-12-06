@@ -2,17 +2,20 @@
 # .goreleaser.yaml when a release's notes merge (see .github/workflows/auto-release.yml).
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X github.com/pedromvgomes/agentic-toolkit/internal/version.Version=$(VERSION)
+LDFLAGS := -s -w -X go.vipengele.org/cli/core/buildinfo.version=$(VERSION)
 
 # The module lives under source/toolkit, so every go invocation is run there.
 # -o and -coverprofile paths stay absolute, because a relative one would be
 # read against the module directory rather than the directory make ran in.
 GO := go -C source/toolkit
 
+# The binary `make build` writes; a caller may point it elsewhere.
+BIN ?= $(CURDIR)/bin/agtk
+
 .PHONY: build install test fmt vet check generate logo
 
 build:
-	$(GO) build -ldflags "$(LDFLAGS)" -o $(CURDIR)/bin/agtk ./cmd/agtk
+	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/agtk
 
 install:
 	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/agtk

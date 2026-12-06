@@ -1,0 +1,8 @@
+exit: 0
+--- stdout
+Wrote <work>/.agentic-toolkit/code-review/manifest.yaml.
+It is the built-in default verbatim.
+`agtk code-review panels` lists what it declares; `explain` says which one governs.
+--- files
+.agentic-toolkit/code-review/manifest.yaml
+README.md

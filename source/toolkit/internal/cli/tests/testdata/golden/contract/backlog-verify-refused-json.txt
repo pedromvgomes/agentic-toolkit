@@ -1,0 +1,9 @@
+exit: 1
+--- stdout
+{
+  "repo": "o/r",
+  "number": 7,
+  "kind": "could-not-determine",
+  "reason": "issue-unreadable",
+  "message": "could not read o/r#7: GitHub reports no such resource, or none this token can see: GitHub answered 404 to GET /repos/o/r/issues/7: Not Found"
+}

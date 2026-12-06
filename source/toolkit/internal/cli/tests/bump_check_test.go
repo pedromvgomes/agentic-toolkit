@@ -109,9 +109,9 @@ type bumpRun struct {
 func runBumpCheck(t *testing.T, dir string, args ...string) bumpRun {
 	t.Helper()
 	var out, errBuf bytes.Buffer
-	env := &cli.Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errBuf, WorkDir: dir}
+	env := isolatedEnv(t, dir, strings.NewReader(""), &out, &errBuf)
 	argv := append([]string{"bump", "check", "--cache", t.TempDir(), "--now", bumpNow.Format(time.RFC3339)}, args...)
-	code := cli.ExecuteArgs(env, argv)
+	code := cli.ExecuteApp(cli.Options{Env: env}, argv)
 	return bumpRun{code: code, stdout: out.String(), stderr: errBuf.String()}
 }
 

@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -128,9 +126,7 @@ func approvalRun(t *testing.T, marker reviewrun.ReviewMarker, threads ...string)
 
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := &cobra.Command{}
-	cmd.SetContext(context.Background())
-	err := runCodeReviewApprove(cmd, env, 7, clientSeam{dir: registration(t), doer: doer})
+	err := codeReviewApprove(context.Background(), env, 7, clientSeam{dir: registration(t), doer: doer})
 	return out.String(), doer, err
 }
 

@@ -150,10 +150,9 @@ func TestCodeReviewSignalsListsTheVocabulary(t *testing.T) {
 	}
 }
 
-// Cobra rejects an unknown subcommand only at the root: a non-root parent
-// takes it as an argument, prints help and exits 0. An agent told to run a
-// subcommand this binary does not have would read that help as the command's
-// output and report success.
+// An unknown subcommand of a group fails rather than printing the group's help
+// and exiting 0. An agent told to run a subcommand this binary does not have
+// would otherwise read that help as the command's output and report success.
 func TestAnUnknownCodeReviewSubcommandFails(t *testing.T) {
 	if _, _, err := runCLI(t, t.TempDir(), "code-review", "expalin"); err == nil {
 		t.Error("an unknown subcommand printed help and exited 0")

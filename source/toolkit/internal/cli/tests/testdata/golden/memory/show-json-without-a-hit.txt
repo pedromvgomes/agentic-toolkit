@@ -1,0 +1,23 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "name": "pins-shas",
+  "kind": "invariant",
+  "confidence": "verified",
+  "description": "Lock resolution pins commit SHAs, never tags.",
+  "stale": false,
+  "anchors": [
+    "internal/resolver/graph.go",
+    "internal/lockfile/*.go"
+  ],
+  "body": "See internal/resolver/graph.go:88."
+}
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

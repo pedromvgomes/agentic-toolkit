@@ -685,9 +685,12 @@ registered on GitHub only as a signing key, and rotate it. See
 ## Choosing where to apply from
 
 By default every command reads `./.agentic-toolkit.yaml`, writes the
-lockfile next to it, and renders into the current directory. Two global
-flags decouple *where the stack lives* from *where output lands* (they are
-mutually exclusive):
+lockfile next to it, and renders into the current directory. Two flags
+decouple *where the stack lives* from *where output lands* (they are
+mutually exclusive). They are accepted after the subcommand, and only on
+the commands that resolve a manifest (`init`, `lock`, `fetch`, `plan`,
+`render`, `sync`, `status`, `memory` and the other manifest-reading
+commands); before the subcommand they are a usage error (exit 2):
 
 - **`--config <path>`** — point at an entry manifest elsewhere. The lockfile
   lands next to that file and local `./…` refs resolve from its directory,
@@ -706,11 +709,45 @@ mutually exclusive):
   ```bash
   # render this repo's `rust` stack into the current project,
   # sourcing skills/agents/hooks from a sibling checkout:
-  agtk --source ../agentic-toolkit --stack rust sync
+  agtk sync --source ../agentic-toolkit --stack rust
   ```
 
   Use this for local development of a toolkit before pushing, or to apply a
   shared toolkit checkout without going through a git URL.
+
+## User configuration
+
+agtk's own preferences live in `${XDG_CONFIG_HOME:-~/.config}/agentic-toolkit/config.yaml`
+(`AGTK_HOME` relocates agtk's directories). The file is optional, and a key the schema does not
+hold is an error naming it and its line. Every key can be overridden by an `AGTK_<KEY>`
+environment variable.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `auto_update.enabled` | `true` | check for a newer release in the background while a command runs |
+| `auto_update.check_interval` | `24h` | minimum time between two background checks; at least `1h` |
+
+The background check runs only for a release build (never a dev build), outside CI (`CI` unset),
+with a terminal on stderr, with `auto_update.enabled` true and `AGTK_NO_UPDATE_CHECK` unset, and
+at most once per `check_interval`. `agtk update` runs it on demand: `--check` only reports
+(exit 10 when a newer release exists, 0 when up to date, 1 for a dev build), `--to <version>`
+installs a named release, `--allow-downgrade` lifts the refusal of one below the highest version
+applied or running, `--channel stable|beta|edge` follows a channel for one run, `-y` skips the
+confirmation and `--no-completion` skips refreshing shell completion. The update library keeps its
+bookkeeping in `update-state.json`.
+
+The `agtk config` commands work on this file:
+
+- `agtk config show` — every key, its value and where it came from (default, file or env)
+- `agtk config path` — the path of the file
+- `agtk config edit` — open the file in an editor
+- `agtk config validate` — check the file
+
+`agtk version` prints the version and build information; `agtk --version` is a usage error.
+
+Usage errors (a flag that does not parse, the wrong number of arguments) exit 2 on every command
+but `guard footers`, which exits 2 on purpose so a hook blocks (ADR 0036). A command that fails
+with empty standard output did not start.
 
 ## Recipes
 

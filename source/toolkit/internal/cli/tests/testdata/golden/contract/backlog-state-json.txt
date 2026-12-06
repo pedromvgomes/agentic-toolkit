@@ -1,0 +1,13 @@
+exit: 0
+--- stdout
+{
+  "number": 7,
+  "to": "none",
+  "added": [],
+  "removed": [
+    "agtk:queued"
+  ],
+  "failed": [],
+  "still_queued": false,
+  "no_state_label": false
+}

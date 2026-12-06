@@ -10,12 +10,13 @@ What each exit of `agtk pr wait` means here:
 | Exit | Meaning here |
 |---|---|
 | 0 | green. `referral_pending` says whether `lydite/referral` is still pending: `true` with exit 0 is **held only by referral**. |
-| 2 | `failing` names the failed checks and statuses → the fix loop. A `waiting_threads` entry is a review thread a person or a reviewer opened; the run never answers or resolves one, so the pull request is **needs a human fix**, linking each thread and never quoting it. |
 | 3 | the cap passed with `pending` still named, and `failing` possibly too → **needs a human fix**: a check nobody saw finish has not passed. |
 | 4 | the head moved: somebody pushed, dependabot itself included. Run the wait again on the new head. |
 | 5 | closed. Merged → **merged by someone else**. Closed unmerged → it leaves the table, with a line under it saying so. |
 | 6 | could not read. With no token at all, poll without the command (below). Reads that failed on three polls in a row are GitHub not answering → **needs a human fix**. A local session with no token is **blocked (credential)**. |
 | 7 | no checks on the head: there is no CI to wait for, and the rest of the evaluation decides. |
+| 1, 2 | with empty stdout, the command did not start (a malformed reference, a usage error): fix the invocation. Action needed is 8, never 2. |
+| 8 | `failing` names the failed checks and statuses → the fix loop. A `waiting_threads` entry is a review thread a person or a reviewer opened; the run never answers or resolves one, so the pull request is **needs a human fix**, linking each thread and never quoting it. |
 
 ## Reading the checks without a token
 

@@ -1,11 +1,12 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -22,77 +23,80 @@ type runFlags struct {
 	json        bool
 }
 
-func newCodeReviewRunCmd(env *Env) *cobra.Command {
-	var (
-		target reviewTarget
-		flags  runFlags
-	)
+const (
+	codeReviewRunSummary = "Run the panel over a change and report what survives"
+	codeReviewRunLong    = "Assembles the diff, the repo's convention documents and a detached copy of\n" +
+		"the code, runs the panel's reviewers in parallel, puts what they find to a\n" +
+		"validator and then to the judge, and prints what survives.\n" +
+		"\n" +
+		"Without --pr nothing is posted at all. The judge decides what the review\n" +
+		"says and agtk transmits it, which is why no model in the run holds a GitHub\n" +
+		"credential.\n" +
+		"\n" +
+		"--pr reviews an open pull request and posts what survives to it as one\n" +
+		"review, with event COMMENT. Nothing else is ever posted: approval is a\n" +
+		"separate act with its own subcommand, and no code path from here reaches it.\n" +
+		"\n" +
+		"On a machine holding no App registration at all, the panel still runs here,\n" +
+		"reading the pull request with a plain token instead of the App's; a relay\n" +
+		"named by AGTK_CODE_REVIEW_RELAY then posts the review this machine already\n" +
+		"computed, through a separate, already-registered machine's own `code-review\n" +
+		"post`, and this command waits on that run instead. A token's reads never\n" +
+		"carry this installation's own verdicts, so this path always reviews the pull\n" +
+		"request whole, exactly as --force and --full ask for whether or not either is\n" +
+		"passed; --json still refuses to relay, since a relayed run reports only how\n" +
+		"the relay's run ended, not the review --json promises.\n" +
+		"\n" +
+		"--dry-run prints the assembled prompts and the runs that would be made, and\n" +
+		"spends nothing. --no-post runs the panel for real and prints the exact\n" +
+		"request it would have made instead of making it.\n" +
+		"\n" +
+		"A head that already carries a review of the same commit is a no-op that says\n" +
+		"so and spends nothing; --force reviews it again. Findings the pull request\n" +
+		"already carries are withheld either way, so re-running after a push posts\n" +
+		"what is new and nothing else.\n" +
+		"\n" +
+		"After a push, a --pr review reads only what changed since the last head a\n" +
+		"review by this installation reached a verdict on, when that head is still an\n" +
+		"ancestor and the base has not been merged in since. The panel is sized from\n" +
+		"that narrower diff. --full reads the whole change regardless."
 
-	cmd := &cobra.Command{
-		Use:   "run",
-		Short: "Run the panel over a change and report what survives",
-		Long: "Assembles the diff, the repo's convention documents and a detached copy of\n" +
-			"the code, runs the panel's reviewers in parallel, puts what they find to a\n" +
-			"validator and then to the judge, and prints what survives.\n" +
-			"\n" +
-			"Without --pr nothing is posted at all. The judge decides what the review\n" +
-			"says and agtk transmits it, which is why no model in the run holds a GitHub\n" +
-			"credential.\n" +
-			"\n" +
-			"--pr reviews an open pull request and posts what survives to it as one\n" +
-			"review, with event COMMENT. Nothing else is ever posted: approval is a\n" +
-			"separate act with its own subcommand, and no code path from here reaches it.\n" +
-			"\n" +
-			"On a machine holding no App registration at all, the panel still runs here,\n" +
-			"reading the pull request with a plain token instead of the App's; a relay\n" +
-			"named by AGTK_CODE_REVIEW_RELAY then posts the review this machine already\n" +
-			"computed, through a separate, already-registered machine's own `code-review\n" +
-			"post`, and this command waits on that run instead. A token's reads never\n" +
-			"carry this installation's own verdicts, so this path always reviews the pull\n" +
-			"request whole, exactly as --force and --full ask for whether or not either is\n" +
-			"passed; --json still refuses to relay, since a relayed run reports only how\n" +
-			"the relay's run ended, not the review --json promises.\n" +
-			"\n" +
-			"--dry-run prints the assembled prompts and the runs that would be made, and\n" +
-			"spends nothing. --no-post runs the panel for real and prints the exact\n" +
-			"request it would have made instead of making it.\n" +
-			"\n" +
-			"A head that already carries a review of the same commit is a no-op that says\n" +
-			"so and spends nothing; --force reviews it again. Findings the pull request\n" +
-			"already carries are withheld either way, so re-running after a push posts\n" +
-			"what is new and nothing else.\n" +
-			"\n" +
-			"After a push, a --pr review reads only what changed since the last head a\n" +
-			"review by this installation reached a verdict on, when that head is still an\n" +
-			"ancestor and the base has not been merged in since. The panel is sized from\n" +
-			"that narrower diff. --full reads the whole change regardless.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCodeReviewRun(cmd, env, target, flags)
+	codeReviewRunTimeoutUsage  = "how long one run may take"
+	codeReviewRunParallelUsage = "how many runs may be in flight at once; a provider that reports its own limit is held to the lower of the two"
+	codeReviewRunDryRunUsage   = "print the assembled prompts and the runs that would be made, and spend nothing"
+	codeReviewRunNoPostUsage   = "run the panel and print the request that would post the review, without posting it"
+	codeReviewRunForceUsage    = "review a head that already carries a review, instead of stopping"
+	codeReviewRunFullUsage     = "with --pr, read the whole change even when an earlier review of this pull request reached a verdict"
+	codeReviewRunJSONUsage     = "emit the review as JSON"
+	codeReviewRunPRUsage       = "review this open pull request and post the result to it"
+)
+
+func newCodeReviewRunSpec() *spec.Command {
+	targets := newTargetSpecFlags(codeReviewRunPRUsage)
+	timeout := spec.DurationFlag("timeout", codeReviewRunTimeoutUsage, spec.Default(reviewrun.DefaultTimeout))
+	parallel := spec.IntFlag("max-parallel", codeReviewRunParallelUsage, spec.Default(reviewrun.DefaultParallel))
+	dryRun := spec.BoolFlag("dry-run", codeReviewRunDryRunUsage)
+	noPost := spec.BoolFlag("no-post", codeReviewRunNoPostUsage)
+	force := spec.BoolFlag("force", codeReviewRunForceUsage)
+	full := spec.BoolFlag("full", codeReviewRunFullUsage)
+	jsonOut := spec.BoolFlag("json", codeReviewRunJSONUsage)
+	return &spec.Command{
+		Name:        "run",
+		Summary:     codeReviewRunSummary,
+		Description: codeReviewRunLong,
+		Flags:       append(targets.all(), timeout, parallel, dryRun, noPost, force, full, jsonOut),
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codeReviewRun(ctx, invocationEnv(inv), targets.target(inv), runFlags{
+				timeout: timeout.Get(inv), maxParallel: parallel.Get(inv), dryRun: dryRun.Get(inv),
+				noPost: noPost.Get(inv), force: force.Get(inv), full: full.Get(inv), json: jsonOut.Get(inv),
+			})
 		},
 	}
-	targetFlags(cmd, &target)
-	cmd.Flags().DurationVar(&flags.timeout, "timeout", reviewrun.DefaultTimeout,
-		"how long one run may take")
-	cmd.Flags().IntVar(&flags.maxParallel, "max-parallel", reviewrun.DefaultParallel,
-		"how many runs may be in flight at once; a provider that reports its own limit is held to the lower of the two")
-	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false,
-		"print the assembled prompts and the runs that would be made, and spend nothing")
-	cmd.Flags().BoolVar(&flags.noPost, "no-post", false,
-		"run the panel and print the request that would post the review, without posting it")
-	cmd.Flags().BoolVar(&flags.force, "force", false,
-		"review a head that already carries a review, instead of stopping")
-	cmd.Flags().BoolVar(&flags.full, "full", false,
-		"with --pr, read the whole change even when an earlier review of this pull request reached a verdict")
-	cmd.Flags().BoolVar(&flags.json, "json", false, "emit the review as JSON")
-	cmd.Flags().IntVar(&target.pr, "pr", 0,
-		"review this open pull request and post the result to it")
-	return cmd
 }
 
-func runCodeReviewRun(cmd *cobra.Command, env *Env, target reviewTarget, flags runFlags) error {
-	if namedPullRequest(cmd, target) {
-		return runCodeReviewPR(cmd, env, target, flags, clientSeam{})
+func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags runFlags) error {
+	if namedPullRequest(target) {
+		return codeReviewPR(ctx, env, target, flags, clientSeam{})
 	}
 	// --no-post withholds the post a --pr review would make. Without --pr
 	// there is none, and a flag that is silently ignored reads as a flag that
@@ -142,7 +146,7 @@ func runCodeReviewRun(cmd *cobra.Command, env *Env, target reviewTarget, flags r
 	}
 
 	scrubDispatchSecrets()
-	result, err := reviewrun.Run(cmd.Context(), opts)
+	result, err := reviewrun.Run(ctx, opts)
 	if err != nil {
 		return err
 	}

@@ -94,15 +94,16 @@ enough to cover a quarter of an hour is reported, not waited out to the cap.
 | Code | Verdict |
 |---|---|
 | 0 | clean: every check run passed, every status succeeded but `lydite/referral`, no thread waiting |
-| 1 | the command did not start: a malformed argument or flag |
-| 2 | action needed: a check run or status failed, or a thread is waiting, and no check is still running (any poll with `--fail-fast`); each is named |
+| 1 | a malformed pull request reference, or an argument the command rejects before it starts polling (a non-positive `--poll` or `--cap`, an empty `--lydite-app`) |
+| 2 | a usage error: a flag that does not parse or the wrong number of arguments (ADR 0036) |
 | 3 | cap reached with something still pending; each pending item and each failure seen is named |
 | 4 | head moved: run again for the new head |
 | 5 | closed: the pull request is closed or merged |
 | 6 | could not read: no token, or reads failed on three polls in a row |
 | 7 | no checks on the head by the second poll |
+| 8 | action needed: a check run or status failed, or a thread is waiting, and no check is still running (any poll with `--fail-fast`); each is named |
 
-The session acts on the code without parsing prose: 0 goes on to the merge conditions, 2 is fixed
+A failure with empty standard output means the command did not start. The session acts on the code without parsing prose: 0 goes on to the merge conditions, 8 is fixed
 and pushed and the wait run again, 4 is run again, and 3, 5 and 6 stop the run. The guard that
 bounds the fixing — the same check or lydite row failing again after a fix aimed at it stops the
 run — stays with the session, which is the only party that knows what each fix was aimed at.

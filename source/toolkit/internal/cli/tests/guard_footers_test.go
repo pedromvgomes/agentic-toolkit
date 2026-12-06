@@ -11,14 +11,9 @@ import (
 func TestGuardFootersDeniesCommitWithFooter(t *testing.T) {
 	payload := `{"tool_name":"Bash","tool_input":{"command":"git commit -m \"subject\n\nCo-Authored-By: Someone <s@example.com>\""},"cwd":"/tmp"}`
 	var outBuf, errBuf bytes.Buffer
-	env := &cli.Env{
-		Stdin:   strings.NewReader(payload),
-		Stdout:  &outBuf,
-		Stderr:  &errBuf,
-		WorkDir: t.TempDir(),
-	}
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(payload), &outBuf, &errBuf)
 
-	code := cli.ExecuteArgs(env, []string{"guard", "footers"})
+	code := cli.ExecuteApp(cli.Options{Env: env}, []string{"guard", "footers"})
 
 	if code != cli.GuardFootersExitCode {
 		t.Fatalf("exit code = %d, want %d", code, cli.GuardFootersExitCode)
@@ -31,14 +26,9 @@ func TestGuardFootersDeniesCommitWithFooter(t *testing.T) {
 func TestGuardFootersAllowsCleanCommit(t *testing.T) {
 	payload := `{"tool_name":"Bash","tool_input":{"command":"git commit -m subject"},"cwd":"/tmp"}`
 	var outBuf, errBuf bytes.Buffer
-	env := &cli.Env{
-		Stdin:   strings.NewReader(payload),
-		Stdout:  &outBuf,
-		Stderr:  &errBuf,
-		WorkDir: t.TempDir(),
-	}
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(payload), &outBuf, &errBuf)
 
-	code := cli.ExecuteArgs(env, []string{"guard", "footers"})
+	code := cli.ExecuteApp(cli.Options{Env: env}, []string{"guard", "footers"})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr=%q", code, errBuf.String())

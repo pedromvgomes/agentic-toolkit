@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
@@ -48,81 +49,82 @@ const (
 	flagChildWaiting = "child-waiting"
 )
 
-func newBumpCheckCmd(env *Env) *cobra.Command {
-	var (
-		cacheRoot string
-		nowFlag   string
-		jsonOut   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "check",
-		Short: "Report every locked pin and whether a newer version of it is proposed",
-		Long: "Reads the entry manifest and its lockfile and checks every locked source, a\n" +
-			"Pin, against what its remote offers now. A tag that is a full semantic\n" +
-			"version (v1.2.3, or pkg/v1.2.3, compared only within its prefix) is compared\n" +
-			"with the newer tags, pre-releases only when the Pin is one; a branch with the\n" +
-			"commits on it after the locked one. A version is proposed only when it is at\n" +
-			"least bump.cooldown_days old (default 7; 0 disables the cooldown) and the\n" +
-			"content resting on the Pin differs: the Definitions it provides, the files\n" +
-			"their copy actions read, and the stack files read from it. Every other lock\n" +
-			"row stays at its locked commit. A newer version still inside the cooldown is\n" +
-			"reported waiting, with the date it becomes eligible.\n" +
-			"\n" +
-			"A tag's age is the later of its commit date and its annotated-tag date, and a\n" +
-			"branch commit's age is its committer date. Whoever made the commit or the tag\n" +
-			"sets those dates, not the push, so any tag, annotated ones included, can pass\n" +
-			"the cooldown.\n" +
-			"\n" +
-			"Each Pin is reported with the first status that applies:\n" +
-			"  error          the Pin could not be checked\n" +
-			"  proposed       a newer eligible version changes the content resting on it\n" +
-			"  waiting        a newer version changes it and is still inside the cooldown\n" +
-			"  upstream-only  a newer version changes it, and only stacks outside this\n" +
-			"                 repository reference the Pin\n" +
-			"  unmanaged      the ref is a tag with no version order (stable, v4, v1.2)\n" +
-			"  floating       the ref is a branch and no newer commit changes anything\n" +
-			"  unchanged      nothing newer changes the content resting on it\n" +
-			"and with flags: major; retagged (the remote's tag no longer points at the\n" +
-			"locked commit); shadowed (another entry overrides a Definition the Pin\n" +
-			"provides); executable (a changed or newly reached Definition is a hook, an MCP\n" +
-			"server, a settings fragment or a skill carrying hooks, or a Definition whose\n" +
-			"changed bundle or copied files include a non-markdown or executable file; the\n" +
-			"flag is not complete, so review a change that raises none); lock-only (a branch\n" +
-			"move, changing only the locked commit); upstream-only; child-waiting (a\n" +
-			"source the newer version newly reaches is still inside the cooldown).\n" +
-			"\n" +
-			"Nothing is written to the repository, the lockfile or GitHub. Candidate\n" +
-			"commits are fetched into the source cache.\n" +
-			"\n" +
-			"With --json, stdout is one object: {version, now, cooldown_days, pins}, each\n" +
-			"pin carrying id (git:<url>@<ref>), status, url, ref, kind, locked_sha,\n" +
-			"candidate_ref, candidate_sha, candidate_date, eligible_at, flags, origins,\n" +
-			"changes, children, shadowed_definitions and executable, with waiting,\n" +
-			"retag_sha and error when they apply. Dates are RFC3339 in UTC.\n" +
-			"\n" +
-			"Exit codes:\n" +
-			"  0   nothing is proposed\n" +
-			"  11  at least one Pin is proposed\n" +
-			"  1   the check could not finish; when a Pin errored, every other Pin is\n" +
-			"      still reported",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+const bumpCheckLong = "Reads the entry manifest and its lockfile and checks every locked source, a\n" +
+	"Pin, against what its remote offers now. A tag that is a full semantic\n" +
+	"version (v1.2.3, or pkg/v1.2.3, compared only within its prefix) is compared\n" +
+	"with the newer tags, pre-releases only when the Pin is one; a branch with the\n" +
+	"commits on it after the locked one. A version is proposed only when it is at\n" +
+	"least bump.cooldown_days old (default 7; 0 disables the cooldown) and the\n" +
+	"content resting on the Pin differs: the Definitions it provides, the files\n" +
+	"their copy actions read, and the stack files read from it. Every other lock\n" +
+	"row stays at its locked commit. A newer version still inside the cooldown is\n" +
+	"reported waiting, with the date it becomes eligible.\n" +
+	"\n" +
+	"A tag's age is the later of its commit date and its annotated-tag date, and a\n" +
+	"branch commit's age is its committer date. Whoever made the commit or the tag\n" +
+	"sets those dates, not the push, so any tag, annotated ones included, can pass\n" +
+	"the cooldown.\n" +
+	"\n" +
+	"Each Pin is reported with the first status that applies:\n" +
+	"  error          the Pin could not be checked\n" +
+	"  proposed       a newer eligible version changes the content resting on it\n" +
+	"  waiting        a newer version changes it and is still inside the cooldown\n" +
+	"  upstream-only  a newer version changes it, and only stacks outside this\n" +
+	"                 repository reference the Pin\n" +
+	"  unmanaged      the ref is a tag with no version order (stable, v4, v1.2)\n" +
+	"  floating       the ref is a branch and no newer commit changes anything\n" +
+	"  unchanged      nothing newer changes the content resting on it\n" +
+	"and with flags: major; retagged (the remote's tag no longer points at the\n" +
+	"locked commit); shadowed (another entry overrides a Definition the Pin\n" +
+	"provides); executable (a changed or newly reached Definition is a hook, an MCP\n" +
+	"server, a settings fragment or a skill carrying hooks, or a Definition whose\n" +
+	"changed bundle or copied files include a non-markdown or executable file; the\n" +
+	"flag is not complete, so review a change that raises none); lock-only (a branch\n" +
+	"move, changing only the locked commit); upstream-only; child-waiting (a\n" +
+	"source the newer version newly reaches is still inside the cooldown).\n" +
+	"\n" +
+	"Nothing is written to the repository, the lockfile or GitHub. Candidate\n" +
+	"commits are fetched into the source cache.\n" +
+	"\n" +
+	"With --json, stdout is one object: {version, now, cooldown_days, pins}, each\n" +
+	"pin carrying id (git:<url>@<ref>), status, url, ref, kind, locked_sha,\n" +
+	"candidate_ref, candidate_sha, candidate_date, eligible_at, flags, origins,\n" +
+	"changes, children, shadowed_definitions and executable, with waiting,\n" +
+	"retag_sha and error when they apply. Dates are RFC3339 in UTC.\n" +
+	"\n" +
+	"Exit codes:\n" +
+	"  0   nothing is proposed\n" +
+	"  11  at least one Pin is proposed\n" +
+	"  1   the check could not finish; when a Pin errored, every other Pin is\n" +
+	"      still reported"
+
+func newBumpCheckSpec() *spec.Command {
+	manifest := NewManifestFlags()
+	cache := spec.StringFlag("cache", cacheFlagUsage)
+	jsonOut := spec.BoolFlag("json", "emit machine-readable JSON output")
+	nowFlag := spec.StringFlag("now", "the time ages are judged at, RFC3339 (default: the current time)")
+	return &spec.Command{
+		Name:        "check",
+		Summary:     "Report every locked pin and whether a newer version of it is proposed",
+		Description: bumpCheckLong,
+		Flags:       append(manifest.Flags(), cache, jsonOut, nowFlag),
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: func(_ context.Context, inv *spec.Invocation) error {
+			env, err := manifest.Env(inv)
+			if err != nil {
+				return err
+			}
 			now := time.Now().UTC()
-			if nowFlag != "" {
-				t, err := time.Parse(time.RFC3339, nowFlag)
+			if v := nowFlag.Get(inv); v != "" {
+				t, err := time.Parse(time.RFC3339, v)
 				if err != nil {
-					return fmt.Errorf("--now %q is not an RFC3339 time: %w", nowFlag, err)
+					return fmt.Errorf("--now %q is not an RFC3339 time: %w", v, err)
 				}
 				now = t.UTC()
 			}
-			return runBumpCheck(env, cacheRoot, now, jsonOut)
+			return codedExit(runBumpCheck(env, cache.Get(inv), now, jsonOut.Get(inv)))
 		},
 	}
-	cmd.Flags().StringVar(&cacheRoot, "cache", "", "override cache root (defaults to $XDG_CACHE_HOME/agentic-toolkit)")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().StringVar(&nowFlag, "now", "", "the time ages are judged at, RFC3339 (default: the current time)")
-	_ = cmd.Flags().MarkHidden("now")
-	return cmd
 }
 
 // bumpChecker checks the Pins of one lockfile against one root. Its Live and

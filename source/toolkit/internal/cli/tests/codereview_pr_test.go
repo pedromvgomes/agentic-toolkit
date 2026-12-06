@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -14,27 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
-
-// runCLIWithStdin is runCLI with something on standard input, which is how a
-// private key arrives when it comes from a password manager rather than a
-// file.
-func runCLIWithStdin(t *testing.T, workDir, stdin string, args ...string) (stdout, stderr string, err error) {
-	t.Helper()
-	var outBuf, errBuf bytes.Buffer
-	env := &cli.Env{
-		Stdin:   strings.NewReader(stdin),
-		Stdout:  &outBuf,
-		Stderr:  &errBuf,
-		WorkDir: workDir,
-	}
-	root := cli.NewRootCmd(env)
-	root.SetArgs(args)
-	err = root.Execute()
-	return outBuf.String(), errBuf.String(), err
-}
 
 // keyPEM is a private key in the form GitHub hands out.
 func keyPEM(t *testing.T) string {
@@ -51,8 +31,8 @@ func keyPEM(t *testing.T) string {
 // isolatedConfig points agtk's config directory at a temporary one, so a test
 // never reads or writes the operator's own registration.
 //
-// This package runs the CLI as a black box, through NewRootCmd, with no seam
-// to hand it a fake environment — every variable clientSeam falls back to
+// This package runs the CLI as a black box, through the App, with no seam to
+// hand it a fake environment — every variable clientSeam falls back to
 // os.Getenv for is the operator's own, unless cleared here. Left set, a
 // GH_TOKEN or AGTK_CODE_REVIEW_RELAY the operator's own shell exports would
 // make a test that expects a plain refusal instead read a token or dispatch a

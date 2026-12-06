@@ -1,0 +1,22 @@
+exit: 0
+--- stdout
+root:        .memory
+notes:       1
+  invariant: 1
+  verified:  1
+anchors:     2 (2 files)
+stale:       0
+candidates:  0
+index:       359 B (~90 tokens) — the tax, loaded per delegation
+hits:        none recorded in this checkout (.hits.jsonl is gitignored)
+cold:        1 of 1 notes never read
+             (0 reads cannot warm more than 0 of 1 notes — not yet a prune signal)
+             pins-shas
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

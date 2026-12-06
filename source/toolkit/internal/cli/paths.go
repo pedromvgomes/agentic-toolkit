@@ -21,7 +21,7 @@ import (
 //     definitions resolve against the source's definitions/); lockfile and
 //     output at WorkDir, keeping the shared/read-only source tree clean.
 //
-// --source and --config are mutually exclusive (enforced in PersistentPreRunE).
+// --source and --config are mutually exclusive (ManifestFlags.Group).
 
 // configFilePath returns the absolute path to the manifest on disk: the
 // entry manifest normally, or the named stack file under --source --stack.

@@ -1,0 +1,9 @@
+exit: 0
+--- stdout
+sync: locking against the network
+wrote <work>/.claude/skills/foo/SKILL.md
+--- files
+.agentic-toolkit.lock.yaml
+.agentic-toolkit.yaml
+.claude/.agtk-manifest.json
+.claude/skills/foo/SKILL.md

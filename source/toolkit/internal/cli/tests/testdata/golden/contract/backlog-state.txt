@@ -1,0 +1,4 @@
+exit: 0
+--- stdout
+removed agtk:queued
+added agtk:in-progress

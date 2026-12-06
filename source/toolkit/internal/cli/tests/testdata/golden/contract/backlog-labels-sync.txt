@@ -1,0 +1,13 @@
+exit: 0
+--- stdout
+created agtk:stub
+created agtk:blocked
+created agtk:queued
+created agtk:in-progress
+created agtk:in-review
+created agtk:failed
+created agtk:needs-human
+created agtk:needs-info
+created agtk:initiative
+created agtk:feature
+created agtk:backlog-item

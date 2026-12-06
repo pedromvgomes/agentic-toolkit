@@ -1,0 +1,28 @@
+exit: 0
+--- stdout
+{
+  "version": 1,
+  "notes": [
+    {
+      "name": "pins-shas",
+      "changed": true,
+      "anchors": [
+        {
+          "path": "internal/resolver/graph.go",
+          "glob": false,
+          "blob": "d356a7b72834"
+        },
+        {
+          "path": "internal/lockfile/*.go",
+          "glob": true,
+          "matches": 1
+        }
+      ]
+    }
+  ]
+}
+--- files
+.agentic-toolkit.yaml
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

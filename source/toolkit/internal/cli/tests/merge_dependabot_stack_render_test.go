@@ -89,6 +89,30 @@ func TestMergeDependabotClearsOnlyWithNoHumanCaseOrAfterApproval(t *testing.T) {
 	}
 }
 
+// agtk exits 2 for a usage error on every command, so `agtk pr wait` reports
+// action needed as 8. An exit table that sends 2 to the fix loop reads a
+// mistyped flag as checks to fix, and leaves a real failure with no row.
+func TestMergeDependabotSendsPRWaitExit8ToTheFixLoop(t *testing.T) {
+	skill := readMergeDependabot(t)
+
+	if !strings.Contains(skill, "| 8 | `failing` names the failed checks and statuses → the fix loop.") {
+		t.Error("merge-dependabot's exit table does not send exit 8, action needed, to the fix loop")
+	}
+	if strings.Contains(skill, "| 2 | `failing`") {
+		t.Error("merge-dependabot's exit table still reads exit 2 as action needed")
+	}
+}
+
+func TestMergeDependabotProbesPRWaitHelpForExit8(t *testing.T) {
+	// Unlike readMergeDependabot, the text keeps its whitespace: the probe
+	// matches two spaces.
+	skill := readRendered(t, renderStack(t, "maintenance"), ".claude/skills/merge-dependabot/SKILL.md")
+
+	if !strings.Contains(skill, "agtk pr wait --help 2>/dev/null | grep -qF '"+prWaitExit8Probe+"'") {
+		t.Error("merge-dependabot does not probe `pr wait --help` for the exit-8 line")
+	}
+}
+
 // The default stack leaves the skills only some repositories want to the
 // maintenance stack, so a consumer who adopts the default does not carry their
 // descriptions in every session.

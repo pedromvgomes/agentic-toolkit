@@ -132,9 +132,7 @@ func runPR(t *testing.T, work string, flags runFlags, doer *graphQLDoer) (string
 	t.Helper()
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewPR(cmd, env, reviewTarget{pr: 7}, flags, clientSeam{dir: registration(t), doer: doer})
+	err := codeReviewPR(context.Background(), env, reviewTarget{pr: 7}, flags, clientSeam{dir: registration(t), doer: doer})
 	return out.String(), err
 }
 
@@ -422,9 +420,7 @@ func TestTheNoOpJSONSaysNoPanelRan(t *testing.T) {
 func TestForceWithoutAPullRequestIsRefused(t *testing.T) {
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: t.TempDir()}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-	err := runCodeReviewRun(cmd, env, reviewTarget{context: "worktree"}, runFlags{force: true})
+	err := codeReviewRun(context.Background(), env, reviewTarget{context: "worktree"}, runFlags{force: true})
 	if err == nil {
 		t.Fatal("--force was accepted without --pr")
 	}

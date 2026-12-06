@@ -1,0 +1,12 @@
+exit: 0
+--- stdout
+notes: 1 ok
+index: current
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

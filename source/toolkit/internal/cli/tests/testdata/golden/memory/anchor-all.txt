@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+anchored 1 note:
+  pins-shas
+    internal/resolver/graph.go                   -> d356a7b
+    internal/lockfile/*.go                       -> 1 match
+--- files
+.agentic-toolkit.yaml
+.memory/notes/pins-shas.md
+internal/lockfile/types.go
+internal/resolver/graph.go

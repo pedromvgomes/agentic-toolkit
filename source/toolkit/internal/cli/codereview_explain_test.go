@@ -28,10 +28,7 @@ func TestExplainPRAnswersForThePullRequestNotTheWorkingTree(t *testing.T) {
 
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-
-	err := runCodeReviewExplain(cmd, env, reviewTarget{pr: 7, context: "worktree"}, false,
+	err := codeReviewExplain(context.Background(), env, reviewTarget{pr: 7, context: "worktree"}, false,
 		clientSeam{dir: registration(t), doer: doer})
 	if err != nil {
 		t.Fatalf("explain --pr: %v", err)
@@ -57,10 +54,7 @@ func TestExplainPRRefusesAFlagThatNamesAnotherChange(t *testing.T) {
 	work, _, _ := prRepo(t)
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-
-	err := runCodeReviewExplain(cmd, env, reviewTarget{pr: 7, base: "main", context: "worktree"}, false,
+	err := codeReviewExplain(context.Background(), env, reviewTarget{pr: 7, base: "main", context: "worktree"}, false,
 		clientSeam{dir: registration(t)})
 	if err == nil {
 		t.Fatal("explain accepted --pr together with --base")
@@ -75,10 +69,7 @@ func TestExplainPRRefusesANumberThatIsNotAPullRequest(t *testing.T) {
 	work, _, _ := prRepo(t)
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
-
-	err := runCodeReviewExplain(cmd, env, reviewTarget{pr: -1, context: "worktree"}, false, clientSeam{})
+	err := codeReviewExplain(context.Background(), env, reviewTarget{pr: -1, context: "worktree"}, false, clientSeam{})
 	if err == nil {
 		t.Fatal("explain accepted a negative pull request number")
 	}
@@ -92,18 +83,9 @@ func TestExplainRefusesPRZeroRatherThanExplainingTheWorkingTree(t *testing.T) {
 	work, _, _ := prRepo(t)
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: work}
-	cmd := NewRootCmd(env)
-	cmd.SetContext(context.Background())
 	// The flag is named with its zero value, as a command line would.
-	explain, _, err := cmd.Find([]string{"code-review", "explain"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := explain.Flags().Set("pr", "0"); err != nil {
-		t.Fatal(err)
-	}
-
-	err = runCodeReviewExplain(explain, env, reviewTarget{pr: 0, base: "main", context: "worktree"}, false, clientSeam{})
+	err := codeReviewExplain(context.Background(), env,
+		reviewTarget{pr: 0, prNamed: true, base: "main", context: "worktree"}, false, clientSeam{})
 	if err == nil {
 		t.Fatalf("explain --pr 0 explained something instead of refusing:\n%s", out.String())
 	}

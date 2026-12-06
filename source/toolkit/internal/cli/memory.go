@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,52 +12,71 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/curator"
 	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
-// The memory command group is deliberately model-free. Curation and
-// exploration ship as agent definitions; everything here is deterministic
-// so it is safe on the path of hooks and CI. Only `anchor` writes notes.
-func newMemoryCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "memory",
-		Short: "Manage the repo-resident memory store",
-		Long: "Deterministic operations on " + memory.DefaultRoot + ": regenerate the index,\n" +
-			"stamp anchors, report stale notes, lint the store, search and read notes, and\n" +
-			"report whether the store is paying for itself.\n" +
-			"\n" +
-			"Staleness is never stored. It is recomputed from working-tree content on\n" +
-			"every run, so `audit` writes nothing and is safe to call from a hook.",
-		// Cobra rejects an unknown subcommand only at the ROOT: a non-root
-		// parent takes it as an argument, prints help and exits 0. An agent
-		// told to run a subcommand this binary does not have — a misspelling,
-		// or a definition newer than the installed `agtk` — would read that
-		// help text as the command's output and report success.
-		//
-		// NoArgs alone does not close it, because a command with no Run is
-		// not Runnable and cobra returns ErrHelp before it validates args. The
-		// RunE is what makes the validation reachable; bare `agtk memory`
-		// still prints help and exits 0.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+const (
+	memorySummary = "Manage the repo-resident memory store"
+	memoryLong    = "Deterministic operations on " + memory.DefaultRoot + ": regenerate the index,\n" +
+		"stamp anchors, report stale notes, lint the store, search and read notes, and\n" +
+		"report whether the store is paying for itself.\n" +
+		"\n" +
+		"Staleness is never stored. It is recomputed from working-tree content on\n" +
+		"every run, so `audit` writes nothing and is safe to call from a hook."
+)
+
+// newMemorySpec is the memory group. It runs nothing itself: bare `agtk
+// memory` prints its help and exits 0, and a word naming no subcommand is a
+// usage error rather than help read as the command's output.
+func newMemorySpec() *spec.Command {
+	manifest := NewManifestFlags()
+	return &spec.Command{
+		Name:        "memory",
+		Summary:     memorySummary,
+		Description: memoryLong,
+		Flags:       manifest.Flags(),
+		Commands: []*spec.Command{
+			newMemoryIndexSpec(manifest),
+			newMemoryAnchorSpec(manifest),
+			newMemoryAuditSpec(manifest),
+			newMemoryLintSpec(manifest),
+			newMemoryShowSpec(manifest),
+			newMemorySearchSpec(manifest),
+			newMemoryStatsSpec(manifest),
+			newMemoryHitsSpec(manifest),
+			newMemoryCandidatesSpec(manifest),
+			newMemoryCurateSpec(manifest),
+		},
 	}
-	cmd.AddCommand(
-		newMemoryIndexCmd(env),
-		newMemoryAnchorCmd(env),
-		newMemoryAuditCmd(env),
-		newMemoryLintCmd(env),
-		newMemoryShowCmd(env),
-		newMemorySearchCmd(env),
-		newMemoryStatsCmd(env),
-		newMemoryHitsCmd(env),
-		newMemoryCandidatesCmd(env),
-		newMemoryCurateCmd(env),
-	)
-	return cmd
+}
+
+// memorySpecRun is the Run of a memory subcommand: it builds the Env from the
+// manifest flags and hands it to body, whose sentinel errors exit 1 without
+// being printed, since each follows a report the command has already written.
+func memorySpecRun(manifest *ManifestFlags, body func(ctx context.Context, env *Env, inv *spec.Invocation) error) func(context.Context, *spec.Invocation) error {
+	return func(ctx context.Context, inv *spec.Invocation) error {
+		env, err := manifest.Env(inv)
+		if err != nil {
+			return err
+		}
+		return reportedMemoryErr(body(ctx, env, inv))
+	}
+}
+
+// reportedMemoryErr marks the memory sentinels as already reported: each is
+// returned after the command printed its own account, and only flips the exit
+// code to 1.
+func reportedMemoryErr(err error) error {
+	for _, sentinel := range []error{errMemoryStale, errMemoryLint, errMemoryCurate, errMemoryUnfolded} {
+		if errors.Is(err, sentinel) {
+			return spec.Coded(1, spec.Reported(err))
+		}
+	}
+	return err
 }
 
 // errMemoryStale and errMemoryLint flip the exit code after the command has
@@ -124,8 +144,8 @@ func memoryStore(env *Env) (*memory.Store, error) {
 		// wrong store — so refuse instead.
 		recovered, ok := stack.MemoryRootFromFile(memoryManifestPath(env))
 		if !ok {
-			// renderTopLevelError formats the ParseError structurally and
-			// drops anything wrapped around it, so the reason this is fatal
+			// The ParseError renders as the manifest's own labelled rows,
+			// which say nothing about the store, so the reason this is fatal
 			// for a memory command has to be said separately.
 			fmt.Fprintln(env.Stderr, "the manifest could not be read at all, so `memory.root` is unknown;")
 			fmt.Fprintln(env.Stderr, "refusing rather than guessing which store to operate on.")
@@ -189,125 +209,141 @@ func unreadableNotesErr(parseErrs []error) error {
 
 // ===== index =====
 
-func newMemoryIndexCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "index",
-		Short: "Regenerate INDEX.md from note frontmatter",
-		Long: "Walks notes/*.md and rewrites INDEX.md — name, kind, confidence, description\n" +
-			"and anchor paths. Nothing hand-writes the index, so it cannot drift from the\n" +
-			"notes and a merge conflict in it is resolved by regenerating.\n" +
-			"\n" +
-			"Creates the store (notes/, candidates/, .gitignore) when it does not exist.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, notes, parseErrs, err := loadStoreNotes(env, false)
-			if err != nil {
-				return err
-			}
-			if err := store.Scaffold(); err != nil {
-				return err
-			}
-			changed, err := store.WriteIndex(notes)
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				if err := writeJSON(env, memoryIndexJSON{
-					Version: jsonVersion,
-					Path:    relToWork(env, store.IndexPath()),
-					Notes:   len(notes),
-					Changed: changed,
-				}); err != nil {
-					return err
-				}
-			} else {
-				state := "unchanged"
-				if changed {
-					state = "rewritten"
-				}
-				fmt.Fprintf(env.Stdout, "%s: %s (%s)\n", relToWork(env, store.IndexPath()), plural(len(notes), "note"), state)
-			}
-			// The index is now written without the notes that failed to
-			// parse; report that as a failure rather than let the run
-			// look clean while the index silently narrowed.
-			if len(parseErrs) > 0 {
-				return unreadableNotesErr(parseErrs)
-			}
-			return nil
-		},
+const (
+	memoryIndexSummary = "Regenerate INDEX.md from note frontmatter"
+	memoryIndexLong    = "Walks notes/*.md and rewrites INDEX.md — name, kind, confidence, description\n" +
+		"and anchor paths. Nothing hand-writes the index, so it cannot drift from the\n" +
+		"notes and a merge conflict in it is resolved by regenerating.\n" +
+		"\n" +
+		"Creates the store (notes/, candidates/, .gitignore) when it does not exist."
+)
+
+func newMemoryIndexSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "index",
+		Summary:     memoryIndexSummary,
+		Description: memoryIndexLong,
+		Flags:       []spec.Flag{jsonOut},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryIndex(env, jsonOut.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	return cmd
+}
+
+func runMemoryIndex(env *Env, jsonOut bool) error {
+	store, notes, parseErrs, err := loadStoreNotes(env, false)
+	if err != nil {
+		return err
+	}
+	if err := store.Scaffold(); err != nil {
+		return err
+	}
+	changed, err := store.WriteIndex(notes)
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		if err := writeJSON(env, memoryIndexJSON{
+			Version: jsonVersion,
+			Path:    relToWork(env, store.IndexPath()),
+			Notes:   len(notes),
+			Changed: changed,
+		}); err != nil {
+			return err
+		}
+	} else {
+		state := "unchanged"
+		if changed {
+			state = "rewritten"
+		}
+		fmt.Fprintf(env.Stdout, "%s: %s (%s)\n", relToWork(env, store.IndexPath()), plural(len(notes), "note"), state)
+	}
+	// The index is now written without the notes that failed to parse;
+	// report that as a failure rather than let the run look clean while the
+	// index silently narrowed.
+	if len(parseErrs) > 0 {
+		return unreadableNotesErr(parseErrs)
+	}
+	return nil
 }
 
 // ===== anchor =====
 
-func newMemoryAnchorCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		all     bool
-	)
-	cmd := &cobra.Command{
-		Use:   "anchor [name...]",
-		Short: "Stamp current blob hashes into the notes you name",
-		Long: "Records each anchored file's git blob hash into the note, and expands glob\n" +
-			"anchors to the files they currently match. Stamps the notes you name; --all\n" +
-			"stamps every note in the store.\n" +
-			"\n" +
-			"This is the only command that writes to notes/. It exists so nothing has to\n" +
-			"produce a hash by hand: a wrong anchor is worse than no note, because it\n" +
-			"short-circuits the check a reader would otherwise have done.\n" +
-			"\n" +
-			"Naming notes is required rather than optional because stamping does not only\n" +
-			"record hashes — it clears the staleness signal, which is the one thing that\n" +
-			"tells the next reader nobody has checked a claim. Stamping the whole store\n" +
-			"marks notes fresh that nobody looked at, and no later audit will flag them\n" +
-			"again.",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 && !all {
-				return errors.New("name the notes to stamp, or pass --all to stamp every note in the store;\n" +
-					"stamping clears the staleness signal, so doing it to notes you have not checked\n" +
-					"marks them fresh on nobody's say-so")
-			}
-			if len(args) > 0 && all {
-				return errors.New("--all stamps every note; naming notes as well says two different things")
-			}
+const (
+	memoryAnchorSummary = "Stamp current blob hashes into the notes you name"
+	memoryAnchorLong    = "Records each anchored file's git blob hash into the note, and expands glob\n" +
+		"anchors to the files they currently match. Stamps the notes you name; --all\n" +
+		"stamps every note in the store.\n" +
+		"\n" +
+		"This is the only command that writes to notes/. It exists so nothing has to\n" +
+		"produce a hash by hand: a wrong anchor is worse than no note, because it\n" +
+		"short-circuits the check a reader would otherwise have done.\n" +
+		"\n" +
+		"Naming notes is required rather than optional because stamping does not only\n" +
+		"record hashes — it clears the staleness signal, which is the one thing that\n" +
+		"tells the next reader nobody has checked a claim. Stamping the whole store\n" +
+		"marks notes fresh that nobody looked at, and no later audit will flag them\n" +
+		"again."
+	memoryAnchorAllUsage = "stamp every note in the store"
+)
 
-			store, notes, parseErrs, err := loadStoreNotes(env, true)
-			if err != nil {
-				return err
-			}
-			selected, failed := selectNotes(store, notes, parseErrs, args)
-
-			results := make([]memory.StampResult, 0, len(selected))
-			for _, n := range selected {
-				res, err := store.Stamp(n)
-				if err != nil {
-					// Keep going: one unstampable note must not stop the
-					// rest of the store from being brought up to date.
-					fmt.Fprintf(env.Stderr, "error: %s: %v\n", n.Name, err)
-					failed = append(failed, n.Name)
-					continue
-				}
-				results = append(results, res)
-			}
-			if jsonOut {
-				if err := writeJSON(env, memoryAnchorJSON{Version: jsonVersion, Notes: anchorJSONNotes(results)}); err != nil {
-					return err
-				}
-			} else {
-				printAnchorReport(env, results, failed)
-			}
-			if len(failed) > 0 {
-				return fmt.Errorf("could not stamp %s", strings.Join(failed, ", "))
-			}
-			return nil
-		},
+func newMemoryAnchorSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	all := spec.BoolFlag("all", memoryAnchorAllUsage)
+	return &spec.Command{
+		Name:        "anchor",
+		Summary:     memoryAnchorSummary,
+		Description: synopsis("agtk memory anchor [name...]", memoryAnchorLong),
+		Args:        spec.AnyArgs(),
+		Flags:       []spec.Flag{jsonOut, all},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryAnchor(env, inv.Args, jsonOut.Get(inv), all.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().BoolVar(&all, "all", false, "stamp every note in the store")
-	return cmd
+}
+
+func runMemoryAnchor(env *Env, names []string, jsonOut, all bool) error {
+	if len(names) == 0 && !all {
+		return errors.New("name the notes to stamp, or pass --all to stamp every note in the store;\n" +
+			"stamping clears the staleness signal, so doing it to notes you have not checked\n" +
+			"marks them fresh on nobody's say-so")
+	}
+	if len(names) > 0 && all {
+		return errors.New("--all stamps every note; naming notes as well says two different things")
+	}
+
+	store, notes, parseErrs, err := loadStoreNotes(env, true)
+	if err != nil {
+		return err
+	}
+	selected, failed := selectNotes(store, notes, parseErrs, names)
+
+	results := make([]memory.StampResult, 0, len(selected))
+	for _, n := range selected {
+		res, err := store.Stamp(n)
+		if err != nil {
+			// Keep going: one unstampable note must not stop the rest of
+			// the store from being brought up to date.
+			fmt.Fprintf(env.Stderr, "error: %s: %v\n", n.Name, err)
+			failed = append(failed, n.Name)
+			continue
+		}
+		results = append(results, res)
+	}
+	if jsonOut {
+		if err := writeJSON(env, memoryAnchorJSON{Version: jsonVersion, Notes: anchorJSONNotes(results)}); err != nil {
+			return err
+		}
+	} else {
+		printAnchorReport(env, results, failed)
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("could not stamp %s", strings.Join(failed, ", "))
+	}
+	return nil
 }
 
 func printAnchorReport(env *Env, results []memory.StampResult, failed []string) {
@@ -360,52 +396,60 @@ func printAnchorReport(env *Env, results []memory.StampResult, failed []string) 
 
 // ===== audit =====
 
-func newMemoryAuditCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "audit",
-		Short: "Report notes whose anchored content has changed",
-		Long: "Compares each note's recorded blob hashes against the working tree and lists\n" +
-			"what moved: changed files, missing files, and files added to or removed from\n" +
-			"a glob anchor.\n" +
-			"\n" +
-			"Writes nothing — staleness is derived, not stored, so this leaves no diff and\n" +
-			"cannot destroy a curator's `confidence:` verdict. Exits non-zero when any note\n" +
-			"is stale.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, notes, parseErrs, err := loadStoreNotes(env, false)
-			if err != nil {
-				return err
-			}
-			audits := store.Audit(notes)
-			stale := staleOnly(audits)
+const (
+	memoryAuditSummary = "Report notes whose anchored content has changed"
+	memoryAuditLong    = "Compares each note's recorded blob hashes against the working tree and lists\n" +
+		"what moved: changed files, missing files, and files added to or removed from\n" +
+		"a glob anchor.\n" +
+		"\n" +
+		"Writes nothing — staleness is derived, not stored, so this leaves no diff and\n" +
+		"cannot destroy a curator's `confidence:` verdict. Exits non-zero when any note\n" +
+		"is stale."
+)
 
-			if jsonOut {
-				if err := writeJSON(env, memoryAuditJSON{
-					Version: jsonVersion,
-					Notes:   len(notes),
-					Stale:   auditJSONNotes(stale),
-				}); err != nil {
-					return err
-				}
-			} else {
-				printAuditReport(env, len(notes), stale)
-			}
-			// An unreadable note never reaches Audit, so it cannot show up
-			// as stale; report it as its own failure or the note's absence
-			// from the report reads as "fresh" instead of "unchecked".
-			if len(parseErrs) > 0 {
-				return unreadableNotesErr(parseErrs)
-			}
-			if len(stale) > 0 {
-				return errMemoryStale
-			}
-			return nil
-		},
+func newMemoryAuditSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "audit",
+		Summary:     memoryAuditSummary,
+		Description: memoryAuditLong,
+		Flags:       []spec.Flag{jsonOut},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryAudit(env, jsonOut.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	return cmd
+}
+
+func runMemoryAudit(env *Env, jsonOut bool) error {
+	store, notes, parseErrs, err := loadStoreNotes(env, false)
+	if err != nil {
+		return err
+	}
+	audits := store.Audit(notes)
+	stale := staleOnly(audits)
+
+	if jsonOut {
+		if err := writeJSON(env, memoryAuditJSON{
+			Version: jsonVersion,
+			Notes:   len(notes),
+			Stale:   auditJSONNotes(stale),
+		}); err != nil {
+			return err
+		}
+	} else {
+		printAuditReport(env, len(notes), stale)
+	}
+	// An unreadable note never reaches Audit, so it cannot show up as stale;
+	// report it as its own failure or the note's absence from the report
+	// reads as "fresh" instead of "unchecked".
+	if len(parseErrs) > 0 {
+		return unreadableNotesErr(parseErrs)
+	}
+	if len(stale) > 0 {
+		return errMemoryStale
+	}
+	return nil
 }
 
 func printAuditReport(env *Env, total int, stale []memory.NoteAudit) {
@@ -448,51 +492,59 @@ func driftDetail(d memory.Drift) string {
 
 // ===== lint =====
 
-func newMemoryLintCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "lint",
-		Short: "Structural check of the store, for CI",
-		Long: "Checks that notes parse, that names are kebab-case and match their filenames,\n" +
-			"that kind and confidence are in range, that every note has a description, a\n" +
-			"body and at least one stamped anchor, and that INDEX.md matches what `agtk\n" +
-			"memory index` would generate. It also reports each candidate in candidates/\n" +
-			"that cannot be parsed, with the file and the error, since such a candidate\n" +
-			"is otherwise dropped from the backlog in silence.\n" +
-			"\n" +
-			"It says nothing about whether a note is still TRUE — that is `audit`. Failing\n" +
-			"CI on staleness would turn every rename in an unrelated PR red, and the path\n" +
-			"of least resistance would become deleting the note.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, notes, parseErrs, err := loadStoreNotes(env, true)
-			if err != nil {
-				return err
-			}
-			issues := store.Lint(notes, parseErrs)
-			// Unreadable candidates are reported here and not by Lint, which
-			// the curator runs on its own work and cannot act on them.
-			issues = append(issues, store.LintCandidates()...)
+const (
+	memoryLintSummary = "Structural check of the store, for CI"
+	memoryLintLong    = "Checks that notes parse, that names are kebab-case and match their filenames,\n" +
+		"that kind and confidence are in range, that every note has a description, a\n" +
+		"body and at least one stamped anchor, and that INDEX.md matches what `agtk\n" +
+		"memory index` would generate. It also reports each candidate in candidates/\n" +
+		"that cannot be parsed, with the file and the error, since such a candidate\n" +
+		"is otherwise dropped from the backlog in silence.\n" +
+		"\n" +
+		"It says nothing about whether a note is still TRUE — that is `audit`. Failing\n" +
+		"CI on staleness would turn every rename in an unrelated PR red, and the path\n" +
+		"of least resistance would become deleting the note."
+)
 
-			if jsonOut {
-				if err := writeJSON(env, memoryLintJSON{
-					Version: jsonVersion,
-					Notes:   len(notes),
-					Issues:  lintJSONIssues(env, issues),
-				}); err != nil {
-					return err
-				}
-			} else {
-				printLintReport(env, len(notes), issues)
-			}
-			if len(issues) > 0 {
-				return errMemoryLint
-			}
-			return nil
-		},
+func newMemoryLintSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "lint",
+		Summary:     memoryLintSummary,
+		Description: memoryLintLong,
+		Flags:       []spec.Flag{jsonOut},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryLint(env, jsonOut.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	return cmd
+}
+
+func runMemoryLint(env *Env, jsonOut bool) error {
+	store, notes, parseErrs, err := loadStoreNotes(env, true)
+	if err != nil {
+		return err
+	}
+	issues := store.Lint(notes, parseErrs)
+	// Unreadable candidates are reported here and not by Lint, which the
+	// curator runs on its own work and cannot act on them.
+	issues = append(issues, store.LintCandidates()...)
+
+	if jsonOut {
+		if err := writeJSON(env, memoryLintJSON{
+			Version: jsonVersion,
+			Notes:   len(notes),
+			Issues:  lintJSONIssues(env, issues),
+		}); err != nil {
+			return err
+		}
+	} else {
+		printLintReport(env, len(notes), issues)
+	}
+	if len(issues) > 0 {
+		return errMemoryLint
+	}
+	return nil
 }
 
 func printLintReport(env *Env, total int, issues []memory.Issue) {
@@ -516,66 +568,73 @@ func printLintReport(env *Env, total int, issues []memory.Issue) {
 
 // ===== show =====
 
-func newMemoryShowCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		noHit   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "show <name>",
-		Short: "Print a note and record the read",
-		Long: "Prints one note with its freshness computed on the spot, and appends a line to\n" +
-			"the gitignored " + memory.HitsFile + " so `agtk memory stats` can tell whether\n" +
-			"the always-loaded index is being repaid.\n" +
-			"\n" +
-			"Reading notes through this command rather than opening the files is what makes\n" +
-			"that measurement honest: a separate \"record a hit\" step is the kind of\n" +
-			"bookkeeping an agent skips, and the denominator would quietly drift.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, notes, _, err := loadStoreNotes(env, true)
-			if err != nil {
-				return err
-			}
-			note := findNote(notes, args[0])
-			if note == nil {
-				return fmt.Errorf("no note named %q in %s", args[0], relToWork(env, store.NotesPath()))
-			}
-			audit := store.AuditNote(note)
+const (
+	memoryShowSummary = "Print a note and record the read"
+	memoryShowLong    = "Prints one note with its freshness computed on the spot, and appends a line to\n" +
+		"the gitignored " + memory.HitsFile + " so `agtk memory stats` can tell whether\n" +
+		"the always-loaded index is being repaid.\n" +
+		"\n" +
+		"Reading notes through this command rather than opening the files is what makes\n" +
+		"that measurement honest: a separate \"record a hit\" step is the kind of\n" +
+		"bookkeeping an agent skips, and the denominator would quietly drift."
+	memoryShowNoHitUsage = "do not record this read in " + memory.HitsFile
+)
 
-			if !noHit {
-				// Telemetry must never break a read.
-				if err := store.RecordHit(note.Name, time.Now()); err != nil {
-					fmt.Fprintf(env.Stderr, "warning: record hit: %v\n", err)
-				}
-			}
-			if jsonOut {
-				return writeJSON(env, memoryShowJSON{
-					Version:     jsonVersion,
-					Name:        note.Name,
-					Kind:        string(note.Kind),
-					Confidence:  string(note.Confidence),
-					Description: note.Description,
-					Stale:       audit.Stale(),
-					Anchors:     anchorPaths(note),
-					Body:        strings.TrimSpace(note.Body),
-				})
-			}
-			fmt.Fprintf(env.Stdout, "%s\n---\nkind: %s   confidence: %s   anchors: %d   stale: %s\n---\n%s\n",
-				note.Name, note.Kind, note.Confidence, len(note.Anchors), yesNo(audit.Stale()),
-				strings.TrimSpace(note.Body))
-			if audit.Stale() {
-				fmt.Fprintln(env.Stdout)
-				for _, d := range audit.Drifts {
-					fmt.Fprintf(env.Stdout, "stale: %-40s %s\n", d.Path, driftDetail(d))
-				}
-			}
-			return nil
-		},
+func newMemoryShowSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	noHit := spec.BoolFlag("no-hit", memoryShowNoHitUsage)
+	return &spec.Command{
+		Name:        "show",
+		Summary:     memoryShowSummary,
+		Description: synopsis("agtk memory show <name>", memoryShowLong),
+		Args:        spec.ExactArgs(1),
+		Flags:       []spec.Flag{jsonOut, noHit},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryShow(env, inv.Args[0], jsonOut.Get(inv), noHit.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().BoolVar(&noHit, "no-hit", false, "do not record this read in "+memory.HitsFile)
-	return cmd
+}
+
+func runMemoryShow(env *Env, name string, jsonOut, noHit bool) error {
+	store, notes, _, err := loadStoreNotes(env, true)
+	if err != nil {
+		return err
+	}
+	note := findNote(notes, name)
+	if note == nil {
+		return fmt.Errorf("no note named %q in %s", name, relToWork(env, store.NotesPath()))
+	}
+	audit := store.AuditNote(note)
+
+	if !noHit {
+		// Telemetry must never break a read.
+		if err := store.RecordHit(note.Name, time.Now()); err != nil {
+			fmt.Fprintf(env.Stderr, "warning: record hit: %v\n", err)
+		}
+	}
+	if jsonOut {
+		return writeJSON(env, memoryShowJSON{
+			Version:     jsonVersion,
+			Name:        note.Name,
+			Kind:        string(note.Kind),
+			Confidence:  string(note.Confidence),
+			Description: note.Description,
+			Stale:       audit.Stale(),
+			Anchors:     anchorPaths(note),
+			Body:        strings.TrimSpace(note.Body),
+		})
+	}
+	fmt.Fprintf(env.Stdout, "%s\n---\nkind: %s   confidence: %s   anchors: %d   stale: %s\n---\n%s\n",
+		note.Name, note.Kind, note.Confidence, len(note.Anchors), yesNo(audit.Stale()),
+		strings.TrimSpace(note.Body))
+	if audit.Stale() {
+		fmt.Fprintln(env.Stdout)
+		for _, d := range audit.Drifts {
+			fmt.Fprintf(env.Stdout, "stale: %-40s %s\n", d.Path, driftDetail(d))
+		}
+	}
+	return nil
 }
 
 // ===== search =====
@@ -603,69 +662,76 @@ type memorySearchResultJSON struct {
 	Show    string   `json:"show"`
 }
 
-func newMemorySearchCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		files   []string
-		limit   int
-	)
-	cmd := &cobra.Command{
-		Use:   "search [--files a,b] [words...]",
-		Short: "Rank notes against files and words, without recording a read",
-		Long: "Lists the notes that anchor the files you name and the notes that mention the\n" +
-			"words you give, best match first. A note anchoring a named file outranks any\n" +
-			"note matching on words alone.\n" +
-			"\n" +
-			"Reads the notes and nothing else: no model is invoked, no hit is recorded and\n" +
-			"nothing under the store is written, so it is safe on the path of a hook. Open\n" +
-			"a result with the `agtk memory show` command it prints — that read is the one\n" +
-			"that counts toward `stats`.\n" +
-			"\n" +
-			"--files takes paths relative to the working directory, or absolute, as a\n" +
-			"comma-separated list or repeated; a path outside the project root is refused.\n" +
-			"A `stale` label marks a note whose anchored content has changed; it does not\n" +
-			"move the note's rank.",
-		Args: cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if limit <= 0 {
-				return fmt.Errorf("--limit must be at least 1, got %d", limit)
-			}
-			if len(files) == 0 && len(args) == 0 {
-				return memory.ErrEmptyQuery
-			}
+const (
+	memorySearchSummary = "Rank notes against files and words, without recording a read"
+	memorySearchLong    = "Lists the notes that anchor the files you name and the notes that mention the\n" +
+		"words you give, best match first. A note anchoring a named file outranks any\n" +
+		"note matching on words alone.\n" +
+		"\n" +
+		"Reads the notes and nothing else: no model is invoked, no hit is recorded and\n" +
+		"nothing under the store is written, so it is safe on the path of a hook. Open\n" +
+		"a result with the `agtk memory show` command it prints — that read is the one\n" +
+		"that counts toward `stats`.\n" +
+		"\n" +
+		"--files takes paths relative to the working directory, or absolute, as a\n" +
+		"comma-separated list or repeated; a path outside the project root is refused.\n" +
+		"A `stale` label marks a note whose anchored content has changed; it does not\n" +
+		"move the note's rank."
+	memorySearchFilesUsage = "files to find anchoring notes for, comma-separated or repeated"
+	memorySearchLimitUsage = "return at most this many notes"
+)
 
-			store, err := memoryStore(env)
-			if err != nil {
-				return err
-			}
-			projectRoot := memoryProjectRoot(env)
-			query := memory.Query{Words: args, Limit: limit}
-			for _, f := range files {
-				if f == "" {
-					continue
-				}
-				rel, err := memory.NormaliseSearchPath(projectRoot, env.WorkDir, f)
-				if err != nil {
-					return err
-				}
-				query.Files = append(query.Files, rel)
-			}
-
-			results, err := memory.Search(memory.NewFileCorpus(store), query, env.Stderr)
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeJSON(env, memorySearchJSON{Version: jsonVersion, Results: searchJSONResults(results)})
-			}
-			printSearchResults(env, results)
-			return nil
-		},
+func newMemorySearchSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	files := spec.StringSliceFlag("files", memorySearchFilesUsage, spec.Complete(spec.CompleteFiles()))
+	limit := spec.IntFlag("limit", memorySearchLimitUsage, spec.Default(memory.DefaultSearchLimit))
+	return &spec.Command{
+		Name:        "search",
+		Summary:     memorySearchSummary,
+		Description: synopsis("agtk memory search [--files a,b] [words...]", memorySearchLong),
+		Args:        spec.AnyArgs(),
+		Flags:       []spec.Flag{jsonOut, files, limit},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemorySearch(env, inv.Args, files.Get(inv), limit.Get(inv), jsonOut.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().StringSliceVar(&files, "files", nil, "files to find anchoring notes for, comma-separated or repeated")
-	cmd.Flags().IntVar(&limit, "limit", memory.DefaultSearchLimit, "return at most this many notes")
-	return cmd
+}
+
+func runMemorySearch(env *Env, words, files []string, limit int, jsonOut bool) error {
+	if limit <= 0 {
+		return fmt.Errorf("--limit must be at least 1, got %d", limit)
+	}
+	if len(files) == 0 && len(words) == 0 {
+		return memory.ErrEmptyQuery
+	}
+
+	store, err := memoryStore(env)
+	if err != nil {
+		return err
+	}
+	projectRoot := memoryProjectRoot(env)
+	query := memory.Query{Words: words, Limit: limit}
+	for _, f := range files {
+		if f == "" {
+			continue
+		}
+		rel, err := memory.NormaliseSearchPath(projectRoot, env.WorkDir, f)
+		if err != nil {
+			return err
+		}
+		query.Files = append(query.Files, rel)
+	}
+
+	results, err := memory.Search(memory.NewFileCorpus(store), query, env.Stderr)
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		return writeJSON(env, memorySearchJSON{Version: jsonVersion, Results: searchJSONResults(results)})
+	}
+	printSearchResults(env, results)
+	return nil
 }
 
 func searchJSONResults(results []memory.Result) []memorySearchResultJSON {
@@ -711,36 +777,44 @@ func printSearchResults(env *Env, results []memory.Result) {
 
 // ===== stats =====
 
-func newMemoryStatsCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "stats",
-		Short: "Report store size, staleness and hit rate",
-		Long: "The index is a tax collected on every session; the notes pay out only on a\n" +
-			"hit. Hit rate is what says whether the tax is repaid — and if it stays low,\n" +
-			"the answer is to prune, never to store more.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, notes, _, err := loadStoreNotes(env, true)
-			if err != nil {
-				return err
-			}
-			st, err := store.Stats(notes)
-			if err != nil {
-				return err
-			}
-			for _, e := range st.UnreadableHits {
-				fmt.Fprintf(env.Stderr, "warning: skipping unreadable hit record: %v\n", e)
-			}
-			if jsonOut {
-				return writeJSON(env, statsJSON(env, store, st))
-			}
-			printStats(env, store, st)
-			return nil
-		},
+const (
+	memoryStatsSummary = "Report store size, staleness and hit rate"
+	memoryStatsLong    = "The index is a tax collected on every session; the notes pay out only on a\n" +
+		"hit. Hit rate is what says whether the tax is repaid — and if it stays low,\n" +
+		"the answer is to prune, never to store more."
+)
+
+func newMemoryStatsSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "stats",
+		Summary:     memoryStatsSummary,
+		Description: memoryStatsLong,
+		Flags:       []spec.Flag{jsonOut},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryStats(env, jsonOut.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	return cmd
+}
+
+func runMemoryStats(env *Env, jsonOut bool) error {
+	store, notes, _, err := loadStoreNotes(env, true)
+	if err != nil {
+		return err
+	}
+	st, err := store.Stats(notes)
+	if err != nil {
+		return err
+	}
+	for _, e := range st.UnreadableHits {
+		fmt.Fprintf(env.Stderr, "warning: skipping unreadable hit record: %v\n", e)
+	}
+	if jsonOut {
+		return writeJSON(env, statsJSON(env, store, st))
+	}
+	printStats(env, store, st)
+	return nil
 }
 
 func printStats(env *Env, store *memory.Store, st memory.Stats) {
@@ -818,20 +892,22 @@ func printStats(env *Env, store *memory.Store, st memory.Stats) {
 // holds reads no shard carries yet.
 var errMemoryUnfolded = errors.New("memory: the local hits log holds unfolded reads; run `agtk memory hits fold`")
 
-func newMemoryHitsCmd(env *Env) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "hits",
-		Short: "Share the hit record beyond this checkout",
-		Long: "`agtk memory show` records each read in the gitignored " + memory.HitsFile + ", which\n" +
-			"no other checkout sees. `fold` moves those reads into a committed shard under\n" +
-			memory.HitsDir + "/, so `stats` reports them from any clone of the branch.",
-		// The same guard as `agtk memory`: without a RunE, cobra takes an
-		// unknown subcommand as an argument, prints help and exits 0.
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+const (
+	memoryHitsSummary = "Share the hit record beyond this checkout"
+	memoryHitsLong    = "`agtk memory show` records each read in the gitignored " + memory.HitsFile + ", which\n" +
+		"no other checkout sees. `fold` moves those reads into a committed shard under\n" +
+		memory.HitsDir + "/, so `stats` reports them from any clone of the branch."
+)
+
+// newMemoryHitsSpec is a group like `agtk memory`: bare `agtk memory hits`
+// prints its help and exits 0.
+func newMemoryHitsSpec(manifest *ManifestFlags) *spec.Command {
+	return &spec.Command{
+		Name:        "hits",
+		Summary:     memoryHitsSummary,
+		Description: memoryHitsLong,
+		Commands:    []*spec.Command{newMemoryHitsFoldSpec(manifest)},
 	}
-	cmd.AddCommand(newMemoryHitsFoldCmd(env))
-	return cmd
 }
 
 // memoryHitsFoldJSON is `memory hits fold --json`'s output. Hits and Notes
@@ -847,81 +923,87 @@ type memoryHitsFoldJSON struct {
 	Shard   string `json:"shard,omitempty"`
 }
 
-func newMemoryHitsFoldCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		check   bool
-	)
-	cmd := &cobra.Command{
-		Use:   "fold",
-		Short: "Move the local hits log into a committed shard",
-		Long: "Writes the reads in " + memory.HitsFile + " to a shard of their own,\n" +
-			memory.HitsDir + "/<date>-<branch>-<suffix>.json, holding each note's read count and\n" +
-			"first and last read, then empties the log. The shard is written first, so a\n" +
-			"fold that cannot write it leaves the log as it was.\n" +
-			"\n" +
-			"Every fold writes a file no other fold names, so branches that both fold\n" +
-			"merge without a conflict. Nothing is committed: the shard is left in the\n" +
-			"working tree for your own commit.\n" +
-			"\n" +
-			"An empty or missing log writes nothing. --check writes nothing either, and\n" +
-			"exits non-zero when the log holds reads not yet folded.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := memoryStore(env)
-			if err != nil {
-				return err
-			}
-			log := relToWork(env, store.HitsPath())
-			if check {
-				hits, err := store.Hits()
-				if err != nil {
-					return err
-				}
-				notes := len(memory.TallyHits(hits))
-				if jsonOut {
-					if err := writeJSON(env, memoryHitsFoldJSON{
-						Version: jsonVersion, Check: true, Log: log, Hits: len(hits), Notes: notes,
-					}); err != nil {
-						return err
-					}
-				} else if len(hits) == 0 {
-					fmt.Fprintf(env.Stdout, "%s: nothing to fold\n", log)
-				} else {
-					fmt.Fprintf(env.Stdout, "%s: %s over %s not yet folded\n", log, plural(len(hits), "read"), plural(notes, "note"))
-				}
-				if len(hits) > 0 {
-					return errMemoryUnfolded
-				}
-				return nil
-			}
+const (
+	memoryHitsFoldSummary = "Move the local hits log into a committed shard"
+	memoryHitsFoldLong    = "Writes the reads in " + memory.HitsFile + " to a shard of their own,\n" +
+		memory.HitsDir + "/<date>-<branch>-<suffix>.json, holding each note's read count and\n" +
+		"first and last read, then empties the log. The shard is written first, so a\n" +
+		"fold that cannot write it leaves the log as it was.\n" +
+		"\n" +
+		"Every fold writes a file no other fold names, so branches that both fold\n" +
+		"merge without a conflict. Nothing is committed: the shard is left in the\n" +
+		"working tree for your own commit.\n" +
+		"\n" +
+		"An empty or missing log writes nothing. --check writes nothing either, and\n" +
+		"exits non-zero when the log holds reads not yet folded."
+	memoryHitsFoldCheckUsage = "write nothing; exit non-zero when the log holds unfolded reads"
+)
 
-			fold, err := store.FoldHits(memory.FoldOptions{
-				Now:    time.Now(),
-				Branch: currentBranch(store.ProjectRoot),
-			})
-			if err != nil {
+func newMemoryHitsFoldSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	check := spec.BoolFlag("check", memoryHitsFoldCheckUsage)
+	return &spec.Command{
+		Name:        "fold",
+		Summary:     memoryHitsFoldSummary,
+		Description: memoryHitsFoldLong,
+		Flags:       []spec.Flag{jsonOut, check},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryHitsFold(env, jsonOut.Get(inv), check.Get(inv))
+		}),
+	}
+}
+
+func runMemoryHitsFold(env *Env, jsonOut, check bool) error {
+	store, err := memoryStore(env)
+	if err != nil {
+		return err
+	}
+	log := relToWork(env, store.HitsPath())
+	if check {
+		hits, err := store.Hits()
+		if err != nil {
+			return err
+		}
+		notes := len(memory.TallyHits(hits))
+		if jsonOut {
+			if err := writeJSON(env, memoryHitsFoldJSON{
+				Version: jsonVersion, Check: true, Log: log, Hits: len(hits), Notes: notes,
+			}); err != nil {
 				return err
 			}
-			if jsonOut {
-				out := memoryHitsFoldJSON{Version: jsonVersion, Log: log, Hits: fold.Hits, Notes: fold.Notes}
-				if fold.Shard != "" {
-					out.Shard = relToWork(env, fold.Shard)
-				}
-				return writeJSON(env, out)
-			}
-			if fold.Shard == "" {
-				fmt.Fprintf(env.Stdout, "%s: nothing to fold\n", log)
-				return nil
-			}
-			fmt.Fprintf(env.Stdout, "folded %s over %s into %s; %s emptied\n",
-				plural(fold.Hits, "read"), plural(fold.Notes, "note"), relToWork(env, fold.Shard), log)
-			return nil
-		},
+		} else if len(hits) == 0 {
+			fmt.Fprintf(env.Stdout, "%s: nothing to fold\n", log)
+		} else {
+			fmt.Fprintf(env.Stdout, "%s: %s over %s not yet folded\n", log, plural(len(hits), "read"), plural(notes, "note"))
+		}
+		if len(hits) > 0 {
+			return errMemoryUnfolded
+		}
+		return nil
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().BoolVar(&check, "check", false, "write nothing; exit non-zero when the log holds unfolded reads")
-	return cmd
+
+	fold, err := store.FoldHits(memory.FoldOptions{
+		Now:    time.Now(),
+		Branch: currentBranch(store.ProjectRoot),
+	})
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		out := memoryHitsFoldJSON{Version: jsonVersion, Log: log, Hits: fold.Hits, Notes: fold.Notes}
+		if fold.Shard != "" {
+			out.Shard = relToWork(env, fold.Shard)
+		}
+		return writeJSON(env, out)
+	}
+	if fold.Shard == "" {
+		fmt.Fprintf(env.Stdout, "%s: nothing to fold\n", log)
+		return nil
+	}
+	fmt.Fprintf(env.Stdout, "folded %s over %s into %s; %s emptied\n",
+		plural(fold.Hits, "read"), plural(fold.Notes, "note"), relToWork(env, fold.Shard), log)
+	return nil
 }
 
 // currentBranch is the branch checked out at dir, or empty on a detached
@@ -954,49 +1036,57 @@ func approxTokens(n int64) int {
 
 // ===== candidates =====
 
-func newMemoryCandidatesCmd(env *Env) *cobra.Command {
-	var jsonOut bool
-	cmd := &cobra.Command{
-		Use:   "candidates",
-		Short: "List the findings staged for curation",
-		Long: "Prints what is waiting in candidates/: what each finding is about, the paths\n" +
-			"it came from, and — for a re-check of an existing note — which note it\n" +
-			"concerns and what the explorer concluded.\n" +
-			"\n" +
-			"Structural problems are reported alongside, because a candidate is the one\n" +
-			"input to curation nothing else checks: a malformed one becomes a bad note or\n" +
-			"a silently dropped finding.\n" +
-			"\n" +
-			"Reports only. Promoting, merging and rejecting are `agtk memory curate`, and\n" +
-			"the difference is that this one never invokes a model.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := memoryStore(env)
-			if err != nil {
-				return err
-			}
-			// Parse failures are part of the report rather than a warning on
-			// the side. A finding that cannot be read is still a finding that
-			// was staged, and reporting only what parsed would say "no
-			// candidates staged" over a directory holding three of them —
-			// which is the silent loss this command exists to surface.
-			candidates, parseErrs := store.LoadCandidates()
+const (
+	memoryCandidatesSummary = "List the findings staged for curation"
+	memoryCandidatesLong    = "Prints what is waiting in candidates/: what each finding is about, the paths\n" +
+		"it came from, and — for a re-check of an existing note — which note it\n" +
+		"concerns and what the explorer concluded.\n" +
+		"\n" +
+		"Structural problems are reported alongside, because a candidate is the one\n" +
+		"input to curation nothing else checks: a malformed one becomes a bad note or\n" +
+		"a silently dropped finding.\n" +
+		"\n" +
+		"Reports only. Promoting, merging and rejecting are `agtk memory curate`, and\n" +
+		"the difference is that this one never invokes a model."
+)
 
-			if jsonOut {
-				return writeJSON(env, memoryCandidatesJSON{
-					Version:    jsonVersion,
-					Path:       relToWork(env, store.CandidatesPath()),
-					Staged:     len(candidates) + len(parseErrs),
-					Candidates: candidateJSONEntries(env, candidates),
-					Unreadable: unreadableJSONEntries(parseErrs),
-				})
-			}
-			printCandidatesReport(env, candidates, parseErrs)
-			return nil
-		},
+func newMemoryCandidatesSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	return &spec.Command{
+		Name:        "candidates",
+		Summary:     memoryCandidatesSummary,
+		Description: memoryCandidatesLong,
+		Flags:       []spec.Flag{jsonOut},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryCandidates(env, jsonOut.Get(inv))
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	return cmd
+}
+
+func runMemoryCandidates(env *Env, jsonOut bool) error {
+	store, err := memoryStore(env)
+	if err != nil {
+		return err
+	}
+	// Parse failures are part of the report rather than a warning on the
+	// side. A finding that cannot be read is still a finding that was staged,
+	// and reporting only what parsed would say "no candidates staged" over a
+	// directory holding three of them — which is the silent loss this command
+	// exists to surface.
+	candidates, parseErrs := store.LoadCandidates()
+
+	if jsonOut {
+		return writeJSON(env, memoryCandidatesJSON{
+			Version:    jsonVersion,
+			Path:       relToWork(env, store.CandidatesPath()),
+			Staged:     len(candidates) + len(parseErrs),
+			Candidates: candidateJSONEntries(env, candidates),
+			Unreadable: unreadableJSONEntries(parseErrs),
+		})
+	}
+	printCandidatesReport(env, candidates, parseErrs)
+	return nil
 }
 
 func printCandidatesReport(env *Env, candidates []*memory.Candidate, parseErrs []error) {
@@ -1033,119 +1123,137 @@ func printCandidatesReport(env *Env, candidates []*memory.Candidate, parseErrs [
 
 // ===== curate =====
 
-// newMemoryCurateCmd is the one memory subcommand that invokes a model.
-//
-// Everything above it is deterministic and safe on the path of a hook; this
-// one spends money and reaches outside the machine, which is why it is a
-// separate command rather than a flag on `audit`. Nothing fires it implicitly.
-func newMemoryCurateCmd(env *Env) *cobra.Command {
-	var (
-		jsonOut bool
-		stale   bool
-		check   bool
-		dryRun  bool
-		timeout time.Duration
-		limit   int
-	)
-	cmd := &cobra.Command{
-		Use:   "curate [note...]",
-		Short: "Run the curator over staged candidates, or over stale notes",
-		Long: "Promotes, merges and rejects the findings in candidates/, then stamps and\n" +
-			"regenerates the index. With --stale, sweeps notes whose anchored content has\n" +
-			"moved instead.\n" +
-			"\n" +
-			"The curator runs in its own process with its own context, holding the store\n" +
-			"and the backlog and not this session's history. Its tool grant is constructed\n" +
-			"here and passed on the command line, so notes/ has one writer by\n" +
-			"construction rather than by instruction.\n" +
-			"\n" +
-			"Naming notes scopes the run to them and to the candidates targeting them,\n" +
-			"and narrows the stamping grant to those names — so a scoped run cannot clear\n" +
-			"the staleness signal on a note it was not asked to check.\n" +
-			"\n" +
-			"--dry-run reports what the curator would do and writes nothing. The grant it\n" +
-			"runs under has no writing tools at all, so this is a property of the run\n" +
-			"rather than a promise the model keeps.\n" +
-			"\n" +
-			"A candidate whose frontmatter does not parse is listed at the end and fails\n" +
-			"the run, since the curator cannot repair it; `agtk memory lint` names the error.\n" +
-			"\n" +
-			"Names its provider through `memory.agent` in the entry manifest. There is no\n" +
-			"default: this is the only memory command that costs anything.",
-		Args: cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if limit > 0 && len(args) > 0 {
-				return errors.New("--limit narrows the backlog by count; naming notes already narrows it by name")
-			}
-			if limit > 0 && stale {
-				return errors.New("--limit narrows the backlog by count; --stale already narrows it to the stale list")
-			}
+const (
+	memoryCurateSummary = "Run the curator over staged candidates, or over stale notes"
+	memoryCurateLong    = "Promotes, merges and rejects the findings in candidates/, then stamps and\n" +
+		"regenerates the index. With --stale, sweeps notes whose anchored content has\n" +
+		"moved instead.\n" +
+		"\n" +
+		"The curator runs in its own process with its own context, holding the store\n" +
+		"and the backlog and not this session's history. Its tool grant is constructed\n" +
+		"here and passed on the command line, so notes/ has one writer by\n" +
+		"construction rather than by instruction.\n" +
+		"\n" +
+		"Naming notes scopes the run to them and to the candidates targeting them,\n" +
+		"and narrows the stamping grant to those names — so a scoped run cannot clear\n" +
+		"the staleness signal on a note it was not asked to check.\n" +
+		"\n" +
+		"--dry-run reports what the curator would do and writes nothing. The grant it\n" +
+		"runs under has no writing tools at all, so this is a property of the run\n" +
+		"rather than a promise the model keeps.\n" +
+		"\n" +
+		"A candidate whose frontmatter does not parse is listed at the end and fails\n" +
+		"the run, since the curator cannot repair it; `agtk memory lint` names the error.\n" +
+		"\n" +
+		"Names its provider through `memory.agent` in the entry manifest. There is no\n" +
+		"default: this is the only memory command that costs anything."
+	memoryCurateStaleUsage   = "sweep stale notes instead of the candidate backlog"
+	memoryCurateCheckUsage   = "report what a run would use and start nothing"
+	memoryCurateDryRunUsage  = "report what the curator would do, under a grant with no writing tools"
+	memoryCurateTimeoutUsage = "bound the curation run (default 20m)"
+	memoryCurateLimitUsage   = "point the non-stale backlog job at the oldest N staged candidates by id, " +
+		"instead of the whole backlog; only shapes the job description — the model's tool grants are not " +
+		"narrowed, so a run that goes beyond N is possible and is not itself an error"
+)
 
-			store, err := memoryStore(env)
-			if err != nil {
-				return err
-			}
-			provider, err := memoryAgent(env)
-			if err != nil {
-				return err
-			}
+// memoryCurateFlags are the flags of `agtk memory curate`, as the command
+// reads them.
+type memoryCurateFlags struct {
+	jsonOut bool
+	stale   bool
+	check   bool
+	dryRun  bool
+	timeout time.Duration
+	limit   int
+}
 
-			if err := knownNotes(env, store, args); err != nil {
-				return err
-			}
-
-			if check {
-				ready, err := curator.Check(curator.Options{
-					Provider:      provider,
-					WorkDir:       store.ProjectRoot,
-					NotesDir:      store.NotesPath(),
-					CandidatesDir: store.CandidatesPath(),
-					StoreRoot:     store.Root,
-					AgtkPath:      selfPath(env),
-					DryRun:        dryRun,
-					Notes:         args,
-					Limit:         limit,
-				})
-				if err != nil {
-					return err
-				}
-				return reportCurateCheck(env, jsonOut, ready)
-			}
-
-			res, err := curator.Run(cmd.Context(), curator.Options{
-				Provider: provider,
-				// The curator resolves the store the way every other command
-				// does — by running `agtk` — so it has to start where agtk
-				// would have.
-				WorkDir: store.ProjectRoot,
-				// Scope the curator's write and deletion grants, so it can
-				// author notes and clear the backlog and nothing else.
-				NotesDir:      store.NotesPath(),
-				CandidatesDir: store.CandidatesPath(),
-				StoreRoot:     store.Root,
-				// The running binary, not whatever PATH resolves: a consumer
-				// installs agtk separately from the lockfile-pinned
-				// definitions, so the agtk on PATH can be older than this one
-				// and lack `memory` entirely.
-				AgtkPath: selfPath(env),
-				Stale:    stale,
-				DryRun:   dryRun,
-				Notes:    args,
-				Timeout:  timeout,
-				Limit:    limit,
+func newMemoryCurateSpec(manifest *ManifestFlags) *spec.Command {
+	jsonOut := spec.BoolFlag("json", jsonFlagUsage)
+	stale := spec.BoolFlag("stale", memoryCurateStaleUsage)
+	check := spec.BoolFlag("check", memoryCurateCheckUsage)
+	dryRun := spec.BoolFlag("dry-run", memoryCurateDryRunUsage)
+	timeout := spec.DurationFlag("timeout", memoryCurateTimeoutUsage)
+	limit := spec.IntFlag("limit", memoryCurateLimitUsage)
+	return &spec.Command{
+		Name:        "curate",
+		Summary:     memoryCurateSummary,
+		Description: synopsis("agtk memory curate [note...]", memoryCurateLong),
+		Args:        spec.AnyArgs(),
+		Flags:       []spec.Flag{jsonOut, stale, check, dryRun, timeout, limit},
+		FlagGroups:  []spec.FlagGroup{manifest.Group()},
+		Run: memorySpecRun(manifest, func(ctx context.Context, env *Env, inv *spec.Invocation) error {
+			return runMemoryCurate(ctx, env, inv.Args, memoryCurateFlags{
+				jsonOut: jsonOut.Get(inv),
+				stale:   stale.Get(inv),
+				check:   check.Get(inv),
+				dryRun:  dryRun.Get(inv),
+				timeout: timeout.Get(inv),
+				limit:   limit.Get(inv),
 			})
-			return reportCurateResult(env, jsonOut, stale, res, err)
-		},
+		}),
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit machine-readable JSON output")
-	cmd.Flags().BoolVar(&stale, "stale", false, "sweep stale notes instead of the candidate backlog")
-	cmd.Flags().BoolVar(&check, "check", false, "report what a run would use and start nothing")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what the curator would do, under a grant with no writing tools")
-	cmd.Flags().DurationVar(&timeout, "timeout", 0, "bound the curation run (default 20m)")
-	cmd.Flags().IntVar(&limit, "limit", 0, "point the non-stale backlog job at the oldest N staged candidates by id, "+
-		"instead of the whole backlog; only shapes the job description — the model's tool grants are not "+
-		"narrowed, so a run that goes beyond N is possible and is not itself an error")
-	return cmd
+}
+
+func runMemoryCurate(ctx context.Context, env *Env, names []string, f memoryCurateFlags) error {
+	if f.limit > 0 && len(names) > 0 {
+		return errors.New("--limit narrows the backlog by count; naming notes already narrows it by name")
+	}
+	if f.limit > 0 && f.stale {
+		return errors.New("--limit narrows the backlog by count; --stale already narrows it to the stale list")
+	}
+
+	store, err := memoryStore(env)
+	if err != nil {
+		return err
+	}
+	provider, err := memoryAgent(env)
+	if err != nil {
+		return err
+	}
+
+	if err := knownNotes(env, store, names); err != nil {
+		return err
+	}
+
+	if f.check {
+		ready, err := curator.Check(curator.Options{
+			Provider:      provider,
+			WorkDir:       store.ProjectRoot,
+			NotesDir:      store.NotesPath(),
+			CandidatesDir: store.CandidatesPath(),
+			StoreRoot:     store.Root,
+			AgtkPath:      selfPath(env),
+			DryRun:        f.dryRun,
+			Notes:         names,
+			Limit:         f.limit,
+		})
+		if err != nil {
+			return err
+		}
+		return reportCurateCheck(env, f.jsonOut, ready)
+	}
+
+	res, err := curator.Run(ctx, curator.Options{
+		Provider: provider,
+		// The curator resolves the store the way every other command does —
+		// by running `agtk` — so it has to start where agtk would have.
+		WorkDir: store.ProjectRoot,
+		// Scope the curator's write and deletion grants, so it can author
+		// notes and clear the backlog and nothing else.
+		NotesDir:      store.NotesPath(),
+		CandidatesDir: store.CandidatesPath(),
+		StoreRoot:     store.Root,
+		// The running binary, not whatever PATH resolves: a consumer installs
+		// agtk separately from the lockfile-pinned definitions, so the agtk on
+		// PATH can be older than this one and lack `memory` entirely.
+		AgtkPath: selfPath(env),
+		Stale:    f.stale,
+		DryRun:   f.dryRun,
+		Notes:    names,
+		Timeout:  f.timeout,
+		Limit:    f.limit,
+	})
+	return reportCurateResult(env, f.jsonOut, f.stale, res, err)
 }
 
 // knownNotes rejects a name the store does not hold.

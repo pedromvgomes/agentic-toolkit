@@ -1,0 +1,13 @@
+exit: 0
+--- stdout
+"agtk:stub" 57606a "Holds a goal and nothing to implement yet; never queued while it is a stub"
+"agtk:blocked" fbca04 "Waiting on a predecessor that is not done"
+"agtk:queued" 0e8a16 "Ready for the factory to dispatch"
+"agtk:in-progress" 1d76db "A session is working on it"
+"agtk:in-review" 5319e7 "Its pull request is open and awaiting review"
+"agtk:failed" b60205 "Its run ended without a pull request"
+"agtk:needs-human" d93f0b "Stopped until a person looks at it"
+"agtk:needs-info" f9a03f "Its body leaves something open; it is detailed again before it is queued"
+"agtk:initiative" 0052cc "A request planned into Features; never dispatched"
+"agtk:feature" 006b75 "One behaviour of the product, detailed for people; never dispatched"
+"agtk:backlog-item" bfdadc "One pull request's worth of a Feature's work"

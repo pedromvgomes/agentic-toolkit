@@ -1,0 +1,6 @@
+exit: 5
+--- stdout
+o/r#7: closed
+head: ""
+state: "closed"
+<timing>

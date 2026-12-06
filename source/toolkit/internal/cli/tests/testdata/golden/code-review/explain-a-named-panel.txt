@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+manifest: built-in default (this repo declares no .agentic-toolkit/code-review/manifest.yaml)
+range:    main...working tree
+change:  1 files, 2 lines · signals: none · referencing files: 0
+written: docs
+context: worktree
+default: quick (2 runs)
+fired:   nothing
+panel:   deep (3 reviewers × quorum 2 + 1 solo = 7 runs) (named on the command line; the rules above did not decide)
+         Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.
+validate: yes — the panel asks for it
+--- files
+README.md

@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+Rejected: re-derivable
+cleared: 20260901-pins-shas (resolved, left in candidates/ by the run)
+--- files
+.agentic-toolkit.yaml
+.memory/.gitignore
+.memory/INDEX.md
+.memory/candidates/.gitkeep
+internal/lockfile/types.go
+internal/resolver/graph.go
