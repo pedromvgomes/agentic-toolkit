@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -285,5 +286,42 @@ func TestABadUsageAccountRootLoadsForACommandThatDoesNotReadIt(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "usage.accounts.0.root") {
 		t.Errorf("stderr = %q, want it to name usage.accounts.0.root", stderr)
+	}
+}
+
+func TestUsageAccountListPrintsTheOwnRootAndAnEmptyConfiguration(t *testing.T) {
+	home := t.TempDir()
+
+	code, stdout, stderr := runUsageAccountList(t, "", home)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	want := "own root:\n  " + filepath.Join(home, ".claude") + " (missing)\n    account: none (from none)\n" +
+		"no roots configured in usage.accounts\n"
+	if stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestUsageAccountListFindsTranscriptsBehindASymlinkedProjectsDirectory(t *testing.T) {
+	synced := t.TempDir()
+	writeFile(t, filepath.Join(synced, "p", "x.jsonl"), "{}\n")
+	root := filepath.Join(t.TempDir(), "work")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(synced, filepath.Join(root, "projects")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	cfg := "usage:\n  accounts:\n    - harness: claude-code\n      root: " + root + "\n      user_email: work@example.com\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, t.TempDir())
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, root+" (has transcripts)") {
+		t.Errorf("stdout = %q, want the root to hold transcripts", stdout)
 	}
 }

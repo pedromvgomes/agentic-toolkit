@@ -66,7 +66,7 @@ func (a Account) ExpandedRoot(home func() (string, error)) (string, error) {
 	}
 	dir, err := home()
 	if err != nil {
-		return "", err
+		return "", err // [lydite:exclude_from_mutation][callers read the root only when err is nil]
 	}
 	return filepath.Join(dir, strings.TrimPrefix(a.Root, "~")), nil
 }

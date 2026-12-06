@@ -335,3 +335,17 @@ func TestATranscriptOutsideAnyProjectsDirectoryIsTheEnvironmentsOnlyWhenRunning(
 func TestNewAccountLeavesAnEmptyValueNil(t *testing.T) {
 	wantAccount(t, "partial", usage.NewAccount("a", "", "e"), ptr("a"), nil, ptr("e"))
 }
+
+func TestResolveAccountGivesTheRunningSessionTheEnvironmentWhenItsRootIsNeitherOwnNorHeld(t *testing.T) {
+	email := "env@example.com"
+	got := usage.ResolveAccount("/elsewhere/projects/p/sess-9.jsonl", usage.AccountMap{},
+		env(map[string]string{
+			usage.HomeEnv:      "/home/me",
+			usage.UserEmailEnv: email,
+			usage.SessionIDEnv: "sess-9",
+		}))
+
+	if got.UserEmail == nil || *got.UserEmail != email {
+		t.Errorf("account = %+v, want the environment's email", got)
+	}
+}

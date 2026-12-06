@@ -231,7 +231,7 @@ func transcriptRoot(path string) (string, bool) {
 	for {
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", false
+			return "", false // [lydite:exclude_from_mutation][callers read the root only when the second result is true]
 		}
 		if filepath.Base(dir) == projectsDir {
 			return parent, true
@@ -250,7 +250,7 @@ func OwnRoot(lookup LookupEnv) (string, bool) {
 	} else if home := envValue(lookup, HomeEnv); home != nil {
 		dir = filepath.Join(*home, ".claude")
 	} else {
-		return "", false
+		return "", false // [lydite:exclude_from_mutation][callers read the root only when the second result is true]
 	}
 	if !filepath.IsAbs(dir) {
 		return "", false

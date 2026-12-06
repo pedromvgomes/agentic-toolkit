@@ -149,6 +149,11 @@ func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.Look
 
 // holdsTranscripts reports whether dir holds a .jsonl file at any depth.
 func holdsTranscripts(dir string) bool {
+	// WalkDir does not follow a symlink passed as its starting point, so a
+	// projects directory that is itself a link is resolved first.
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	found := false
 	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
