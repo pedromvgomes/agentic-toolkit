@@ -1,0 +1,417 @@
+package usageingest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+// Retry and timeout bounds.
+const (
+	// DefaultRequestTimeout bounds one request, its response included, when
+	// Options sets none.
+	DefaultRequestTimeout = 10 * time.Second
+	// DefaultAttempts is how many times one request is made before the run
+	// gives up on it; HookAttempts is the same in hook mode, which must not
+	// hold a session up.
+	DefaultAttempts = 4
+	HookAttempts    = 2
+	// baseBackoff is the wait before the second attempt; each later wait
+	// doubles it. The wait is jittered to between half of it and all of it.
+	baseBackoff = time.Second
+)
+
+// IngestPath is the route a batch is posted to, under the token's endpoint.
+const IngestPath = "/v1/ingest"
+
+// maxResponseBytes bounds the response body read. A 2xx body larger than this
+// is not an answer.
+const maxResponseBytes = 1 << 20
+
+// maxReasonBytes bounds a rejection reason as it is returned.
+const maxReasonBytes = 256
+
+// redacted replaces the token's text, and its secret on its own, wherever
+// either appears in an error or a reason.
+const redacted = "[REDACTED]"
+
+// Doer sends one HTTP request. *http.Client satisfies it.
+type Doer interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+// NewHTTPClient returns the Doer the sender uses when given none. It follows
+// no redirect, so the token is never carried to a host other than the
+// endpoint it names; a redirect is a status the contract does not name, and
+// is retried as a failure.
+func NewHTTPClient() *http.Client {
+	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// Options configures a Sender. The zero Options sends over NewHTTPClient
+// with the default timeout and attempts, sleeping for real.
+type Options struct {
+	// Doer sends the requests. Nil is NewHTTPClient().
+	Doer Doer
+	// RequestTimeout bounds one request. Zero or negative is
+	// DefaultRequestTimeout.
+	RequestTimeout time.Duration
+	// Hook makes HookAttempts attempts rather than DefaultAttempts.
+	Hook bool
+	// Sleep waits d, returning early with ctx's error when ctx is done. Nil
+	// sleeps for real.
+	Sleep func(ctx context.Context, d time.Duration) error
+	// Rand returns a number in [0, 1) the backoff is jittered by. Nil is
+	// math/rand/v2's Float64.
+	Rand func() float64
+	// Now is the time an HTTP-date Retry-After is measured from. Nil is
+	// time.Now.
+	Now func() time.Time
+}
+
+// Sender posts rows to the endpoint a token names.
+type Sender struct {
+	token    usagetoken.Token
+	url      string
+	doer     Doer
+	timeout  time.Duration
+	attempts int
+	sleep    func(context.Context, time.Duration) error
+	rand     func() float64
+	now      func() time.Time
+}
+
+// NewSender returns a Sender for token, which must not be the zero Token.
+func NewSender(token usagetoken.Token, opts Options) (*Sender, error) {
+	if token.IsZero() {
+		return nil, errors.New("usageingest: no ingest token")
+	}
+	s := &Sender{
+		token:    token,
+		url:      token.Endpoint() + IngestPath,
+		doer:     opts.Doer,
+		timeout:  opts.RequestTimeout,
+		attempts: DefaultAttempts,
+		sleep:    opts.Sleep,
+		rand:     opts.Rand,
+		now:      opts.Now,
+	}
+	if s.doer == nil {
+		s.doer = NewHTTPClient()
+	}
+	if s.timeout <= 0 {
+		s.timeout = DefaultRequestTimeout
+	}
+	if opts.Hook {
+		s.attempts = HookAttempts
+	}
+	if s.sleep == nil {
+		s.sleep = sleep
+	}
+	if s.rand == nil {
+		s.rand = rand.Float64
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	return s, nil
+}
+
+// Kind says why a send stopped.
+type Kind int
+
+const (
+	// KindFailed is a transport error, a 5xx, a 429 or a status the contract
+	// does not name on the last attempt, or a context that ended. The batch
+	// is kept.
+	KindFailed Kind = iota + 1
+	// KindInvalidAnswer is a 2xx whose body is not a response, or whose
+	// counts do not add up to the rows sent, on the last attempt. The batch
+	// is kept.
+	KindInvalidAnswer
+	// KindAuth is a 401 or 403: the token is unknown, revoked or not
+	// allowed. The batch is kept.
+	KindAuth
+	// KindMisconfigured is a 404 or 405: the endpoint is wrong. The batch is
+	// kept.
+	KindMisconfigured
+)
+
+// Error is the error a send stops with. Its text never carries the token.
+type Error struct {
+	Kind Kind
+	// Status is the last HTTP status, 0 when the last attempt got none.
+	Status int
+	// Token is the revoked state a 401 body reported, nil when it carried
+	// none.
+	Token *TokenState
+	msg   string
+}
+
+func (e *Error) Error() string { return e.msg }
+
+// Result is what a send was answered with.
+type Result struct {
+	// Accepted is how many rows the endpoint stored or had already stored.
+	Accepted int
+	// Rejected are the rows acknowledged without being stored, each reason
+	// truncated and stripped of the token.
+	Rejected []Rejection
+	// Token is the token state the last answer reported, nil when no request
+	// was answered.
+	Token *TokenState
+}
+
+// Send posts rows, split into requests within MaxRows and MaxBodyBytes, and
+// returns once every request is answered. A row with no timestamp is not sent
+// and is rejected with ReasonNoTimestamp; when no row is left, nothing is
+// sent. On an error no part of rows may be acknowledged: rows already stored
+// are stored again when re-sent, which the endpoint counts once.
+func (s *Sender) Send(ctx context.Context, rows []usage.Row) (Result, error) {
+	var res Result
+	encoded := make([]encodedRow, 0, len(rows))
+	for _, r := range rows {
+		ref := usage.MessageRef{SessionID: r.SessionID, MessageID: r.MessageID}
+		w, ok := WireRow(r)
+		if !ok {
+			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonNoTimestamp})
+			continue
+		}
+		raw, err := json.Marshal(w)
+		if err != nil {
+			return Result{}, fmt.Errorf("usageingest: marshal row: %w", err)
+		}
+		encoded = append(encoded, encodedRow{ref: ref, json: raw})
+	}
+	for _, part := range split(encoded) {
+		if err := s.sendPart(ctx, part, &res); err != nil {
+			return Result{Token: res.Token}, err
+		}
+	}
+	return res, nil
+}
+
+// Probe posts a batch of zero rows, which proves the endpoint is reachable and
+// the token accepted and stores nothing, and returns the token's state.
+func (s *Sender) Probe(ctx context.Context) (TokenState, error) {
+	var res Result
+	if err := s.sendPart(ctx, nil, &res); err != nil {
+		return TokenState{}, err
+	}
+	return *res.Token, nil
+}
+
+// Flush sends each batch in turn and calls ack with the batch and its
+// rejections once every request of it is answered. ack is the only place a
+// batch's rejections are handed out, so a batch that is retried later never
+// has them recorded twice. Flush stops at the first batch that fails, or the
+// first error ack returns, leaving that batch and every later one
+// unacknowledged.
+func (s *Sender) Flush(ctx context.Context, batches []usagestate.Batch, ack func(usagestate.Batch, []Rejection) error) (FlushResult, error) {
+	var fr FlushResult
+	for _, b := range batches {
+		res, err := s.Send(ctx, b.Rows)
+		if res.Token != nil {
+			fr.Token = res.Token
+		}
+		if err != nil {
+			return fr, err
+		}
+		if err := ack(b, res.Rejected); err != nil {
+			return fr, err
+		}
+		fr.Acked++
+		fr.Accepted += res.Accepted
+		fr.Rejected += len(res.Rejected)
+	}
+	return fr, nil
+}
+
+// FlushResult counts what a Flush acknowledged.
+type FlushResult struct {
+	// Acked is how many batches were acknowledged.
+	Acked int
+	// Accepted and Rejected count the rows of the acknowledged batches.
+	Accepted int
+	Rejected int
+	// Token is the token state the last answer reported, nil when no request
+	// was answered.
+	Token *TokenState
+}
+
+// sendPart posts one request's rows until it is answered, adding the answer
+// to res. A 413 halves the rows and sends each half; a single row the
+// endpoint still finds too large is rejected with the status.
+func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) error {
+	payload := body(rows)
+	for attempt := 1; ; attempt++ {
+		var fail *Error
+		var wait time.Duration
+		var waitSet bool
+		status, header, respBody, err := s.post(ctx, payload)
+		if err != nil {
+			fail = s.fail(KindFailed, 0, "request failed: %s", err)
+		} else {
+			switch classify(status) {
+			case classAnswer:
+				resp, perr := ParseResponse(respBody)
+				if perr == nil && resp.Accepted+len(resp.Rejected) != len(rows) {
+					perr = fmt.Errorf("accepted %d and rejected %d for %d rows sent", resp.Accepted, len(resp.Rejected), len(rows))
+				}
+				if perr == nil {
+					res.Accepted += resp.Accepted
+					for _, r := range resp.Rejected {
+						r.Reason = s.reason(r.Reason)
+						res.Rejected = append(res.Rejected, r)
+					}
+					tok := resp.Token
+					res.Token = &tok
+					return nil
+				}
+				fail = s.fail(KindInvalidAnswer, status, "HTTP %d is not a valid answer: %s", status, perr)
+			case classRefused:
+				if len(rows) == 0 {
+					return s.fail(KindMisconfigured, status, "%s refused a batch of no rows with HTTP %d", s.url, status)
+				}
+				s.reject(rows, status, res)
+				return nil
+			case classAuth:
+				e := s.fail(KindAuth, status, "the endpoint refused %s (HTTP %d)", s.token.Redacted(), status)
+				if status == http.StatusUnauthorized {
+					if tok, perr := ParseUnauthorized(respBody); perr == nil {
+						e.Token = &tok
+						e.msg = s.scrub(fmt.Sprintf("usageingest: the endpoint refused %s as %s (HTTP %d)", s.token.Redacted(), tok.State, status))
+					}
+				}
+				return e
+			case classMisconfigured:
+				return s.fail(KindMisconfigured, status, "%s answered HTTP %d: the endpoint is wrong", s.url, status)
+			case classTooLarge:
+				if len(rows) == 0 {
+					return s.fail(KindMisconfigured, status, "%s refused a batch of no rows with HTTP %d", s.url, status)
+				}
+				if len(rows) == 1 {
+					s.reject(rows, status, res)
+					return nil
+				}
+				half := len(rows) / 2
+				if err := s.sendPart(ctx, rows[:half], res); err != nil {
+					return err
+				}
+				return s.sendPart(ctx, rows[half:], res)
+			case classRateLimited:
+				fail = s.fail(KindFailed, status, "HTTP %d: rate limited", status)
+				wait, waitSet = retryAfter(header.Get("Retry-After"), s.now())
+			default:
+				fail = s.fail(KindFailed, status, "HTTP %d", status)
+			}
+		}
+		if ctx.Err() != nil || attempt >= s.attempts {
+			fail.msg += fmt.Sprintf(" (attempt %d of %d)", attempt, s.attempts)
+			return fail
+		}
+		if !waitSet {
+			wait = s.backoff(attempt)
+		}
+		if err := s.sleep(ctx, wait); err != nil {
+			fail.msg += fmt.Sprintf(" (attempt %d of %d)", attempt, s.attempts)
+			return fail
+		}
+	}
+}
+
+// reject adds every row of a request the endpoint refused by status to res.
+func (s *Sender) reject(rows []encodedRow, status int, res *Result) {
+	for _, r := range rows {
+		res.Rejected = append(res.Rejected, Rejection{SessionID: r.ref.SessionID, MessageID: r.ref.MessageID, Reason: statusReason(status)})
+	}
+}
+
+// post makes one request under the request timeout and reads its body.
+func (s *Sender) post(ctx context.Context, payload []byte) (int, http.Header, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.token.String())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.doer.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return 0, nil, nil, fmt.Errorf("read response: %w", err)
+	}
+	if len(data) > maxResponseBytes {
+		data = nil
+	}
+	return resp.StatusCode, resp.Header, data, nil
+}
+
+// backoff is the jittered wait after attempt fails: baseBackoff doubled per
+// earlier attempt, scaled to between half of it and all of it.
+func (s *Sender) backoff(attempt int) time.Duration {
+	d := baseBackoff << (attempt - 1)
+	return d/2 + time.Duration(s.rand()*float64(d/2))
+}
+
+// fail builds an *Error whose text has the token removed.
+func (s *Sender) fail(kind Kind, status int, format string, args ...any) *Error {
+	return &Error{Kind: kind, Status: status, msg: s.scrub("usageingest: " + fmt.Sprintf(format, args...))}
+}
+
+// scrub removes the token's text, and its secret segment on its own, from
+// text.
+func (s *Sender) scrub(text string) string {
+	raw := s.token.String()
+	text = strings.ReplaceAll(text, raw, redacted)
+	if parts := strings.Split(raw, "."); len(parts) == 5 {
+		text = strings.ReplaceAll(text, parts[3], redacted)
+	}
+	return text
+}
+
+// reason prepares a reason the endpoint gave for writing: the token removed,
+// then truncated to maxReasonBytes on a rune boundary.
+func (s *Sender) reason(text string) string {
+	text = s.scrub(text)
+	if len(text) <= maxReasonBytes {
+		return text
+	}
+	cut := maxReasonBytes
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
+}
+
+// sleep waits d or until ctx is done.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
