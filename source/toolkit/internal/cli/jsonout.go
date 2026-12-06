@@ -13,6 +13,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 // jsonVersion is the schema version emitted by every --json output of
@@ -29,6 +30,18 @@ func writeJSON(env *Env, v any) error {
 		return err
 	}
 	return nil
+}
+
+// writeSafeJSON is writeJSON for a report that quotes content nobody has
+// reviewed. encoding/json leaves DEL and the C1 controls raw, and a terminal
+// showing the output could act on them, so they are written as \u escapes.
+func writeSafeJSON(env *Env, v any) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal json: %w", err)
+	}
+	_, err = fmt.Fprintln(env.Stdout, termsafe.JSONControls(string(raw)))
+	return err
 }
 
 // ===== plan =====

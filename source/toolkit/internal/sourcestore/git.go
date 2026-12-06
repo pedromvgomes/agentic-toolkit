@@ -1,12 +1,14 @@
 package sourcestore
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // gitResolveRef runs `git ls-remote --symref` against repoURL to map ref
@@ -30,7 +32,10 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
 	if probe == "" {
 		probe = "HEAD"
 	}
-	out, err := runGit("", "ls-remote", "--symref", gitTransportURL(repoURL), probe, probe+"^{}")
+	if err := checkRemoteURL(repoURL); err != nil {
+		return "", "", err
+	}
+	out, err := runProbeGit("", "ls-remote", "--symref", "--", gitTransportURL(repoURL), probe, probe+"^{}")
 	if err != nil {
 		return "", "", err
 	}
@@ -76,6 +81,9 @@ func gitResolveRef(repoURL, ref string) (sha, resolvedRef string, err error) {
 // verifies the checked-out commit equals expectedSHA. dest must not yet
 // exist; the function creates it atomically via tmp+rename.
 func gitFetch(repoURL, ref, expectedSHA, dest string) error {
+	if err := checkRemoteURL(repoURL); err != nil {
+		return err
+	}
 	if ref == "" {
 		ref = "HEAD"
 	}
@@ -109,6 +117,10 @@ func gitFetch(repoURL, ref, expectedSHA, dest string) error {
 	return nil
 }
 
+// fullHistoryDepth is the depth git documents for deepening a shallow clone to
+// its full history; unlike --unshallow it is accepted by a complete clone.
+const fullHistoryDepth = "2147483647"
+
 // fetchPinned leaves dir checked out at expectedSHA, or returns an error.
 //
 // The shallow fetch of ref is tried first because it is the cheapest thing
@@ -121,7 +133,7 @@ func gitFetch(repoURL, ref, expectedSHA, dest string) error {
 func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	url := gitTransportURL(repoURL)
 
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", url, ref); err != nil {
+	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, ref); err != nil {
 		return fmt.Errorf("fetch %s ref %q: %w", repoURL, ref, err)
 	}
 	got, err := checkoutFetchHead(dir)
@@ -135,7 +147,7 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	// Asking the remote for the commit itself. One round trip and still
 	// depth 1, but it needs the server to serve a sha nobody advertises —
 	// `uploadpack.allowReachableSHA1InWant`, which many forges leave off.
-	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", url, expectedSHA); err == nil {
+	if _, err := runGit(dir, "fetch", "--quiet", "--depth", "1", "--", url, expectedSHA); err == nil {
 		if got, err := checkoutFetchHead(dir); err == nil && got == expectedSHA {
 			return nil
 		}
@@ -143,7 +155,10 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 
 	// Fetching the ref's history and checking out the pin from it. This works
 	// against any server, and pays for that with the full history of one ref.
-	if _, err := runGit(dir, "fetch", "--quiet", url, ref); err == nil {
+	// The depth is raised explicitly because dir is already shallow from the
+	// fetches above, and a plain fetch adds nothing to a shallow clone whose
+	// tip it already has.
+	if _, err := runGit(dir, "fetch", "--quiet", "--depth", fullHistoryDepth, "--", url, ref); err == nil {
 		if _, err := runGit(dir, "checkout", "--quiet", expectedSHA); err == nil {
 			return nil
 		}
@@ -152,6 +167,20 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 	return fmt.Errorf("%w: %s@%s now points at %s, and the pinned commit %s is not reachable from it — "+
 		"the ref moved past the pin or the history was rewritten; re-run `agtk lock` to repin",
 		ErrSHAMismatch, repoURL, ref, got, expectedSHA)
+}
+
+// fetchBlobless fetches refspecs from the origin remote of the repository at
+// dir without blobs or tags; args go before the refspecs. A host that ignores
+// the filter sends blobs anyway and git warns; a host that refuses it fails
+// the fetch, and the same fetch is retried without the filter, so a probe
+// costs more against such a host but still answers.
+func fetchBlobless(dir string, args ...string) error {
+	filtered := append([]string{"fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin"}, args...)
+	if _, err := runProbeGit(dir, filtered...); err == nil {
+		return nil
+	}
+	_, err := runProbeGit(dir, append([]string{"fetch", "--quiet", "--no-tags", "origin"}, args...)...)
+	return err
 }
 
 // checkoutFetchHead checks out whatever the last fetch brought down and
@@ -167,12 +196,64 @@ func checkoutFetchHead(dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// runGit invokes `git <args...>`, optionally inside dir. Stdout is
-// returned (untrimmed); on failure stderr is wrapped as its own layer
-// (via errors.Join) so the multi-line CLI renderer surfaces it on its
-// own row instead of folding it into the wrapper's line.
+// GitTimeoutEnv overrides the per-call deadline of every probe git invocation
+// (ls-remote, ref resolution, tag and branch dating), as a Go duration
+// ("30s"). An unset, malformed or non-positive value leaves the default.
+// Content fetches (the pinned fetch behind render, lock, sync and bump) run
+// under the longer GitFetchTimeoutEnv deadline: a large repository
+// legitimately takes longer than a probe.
+const GitTimeoutEnv = "AGTK_GIT_TIMEOUT"
+
+// GitFetchTimeoutEnv overrides the per-call deadline of every content-fetch
+// git invocation, as a Go duration ("45m"). An unset, malformed or
+// non-positive value leaves the default.
+const GitFetchTimeoutEnv = "AGTK_GIT_FETCH_TIMEOUT"
+
+const (
+	defaultGitTimeout      = 5 * time.Minute
+	defaultGitFetchTimeout = 30 * time.Minute
+)
+
+func gitFetchTimeout() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(GitFetchTimeoutEnv)); err == nil && d > 0 {
+		return d
+	}
+	return defaultGitFetchTimeout
+}
+
+func gitTimeout() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(GitTimeoutEnv)); err == nil && d > 0 {
+		return d
+	}
+	return defaultGitTimeout
+}
+
+// runGit invokes `git <args...>`, optionally inside dir, under the content-fetch
+// deadline (gitFetchTimeout). It is for content fetches, which move as much
+// data as the repository holds; a remote that stops answering still fails the
+// call that contacted it instead of hanging the run.
 func runGit(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
+	ctx, cancel := context.WithTimeout(context.Background(), gitFetchTimeout())
+	defer cancel()
+	return runGitContext(ctx, dir, args...)
+}
+
+// runProbeGit is runGit under the probe deadline (gitTimeout), so a remote
+// that stops answering fails the one call that contacted it instead of
+// hanging the run.
+func runProbeGit(dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout())
+	defer cancel()
+	return runGitContext(ctx, dir, args...)
+}
+
+// runGitContext invokes `git <args...>` under ctx. Stdout is returned
+// (untrimmed); on failure stderr is wrapped as its own layer (via
+// errors.Join) so the multi-line CLI renderer surfaces it on its own row
+// instead of folding it into the wrapper's line.
+func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- args are built by this package, never interpolated from user input; git is resolved via PATH deliberately
+	cmd.WaitDelay = time.Second
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -195,6 +276,16 @@ func runGit(dir string, args ...string) (string, error) {
 // a hard failure: the caller should not silently proceed because the
 // upstream history has been rewritten or the ref points elsewhere.
 var ErrSHAMismatch = errors.New("sha mismatch")
+
+// checkRemoteURL refuses a repository URL git would read as an option. A URL
+// taken from stack YAML that begins with '-' (`--upload-pack=...`) would
+// otherwise run a command of the author's choosing.
+func checkRemoteURL(repoURL string) error {
+	if strings.HasPrefix(repoURL, "-") {
+		return fmt.Errorf("source URL %q begins with '-' and is not a repository URL", repoURL)
+	}
+	return nil
+}
 
 // gitTransportURL returns repoURL with a transport scheme suitable for
 // `git ls-remote` / `git fetch`. The canonical form stored in

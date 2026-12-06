@@ -48,6 +48,7 @@ The entry manifest is its own type, not a Stack (see ADR 0016). Its category fie
 | `stacks` | `[]ExtendsRef` | no | Shared stacks to compose into this entry manifest. Applied in declared order; later entries override earlier ones. Each entry is an external URL (with .git/ boundary) or a local path (./...). |
 | `platforms` | `[]Platform` | no | Rendering targets. Omit to render Claude Code only — today's behavior, unchanged. List additional platforms (e.g. codex) to also render their on-disk layout from the same definitions; each named platform must have a render adapter. |
 | `memory` | `MemoryConfig` | no | Repo-resident memory store settings. The store's location is a fact about the consumer repo, not about a shareable stack. |
+| `bump` | `BumpConfig` | no | Dependency-bump settings of this repo. |
 
 ### `memory`
 

@@ -56,6 +56,9 @@ func parseBytes(path string, raw []byte) (*Lockfile, error) {
 		if s.SHA == "" {
 			return nil, newErr(path, ErrMissingRequired, "sources[%d].sha is required", i)
 		}
+		if !IsCommitSHA(s.SHA) {
+			return nil, newErr(path, ErrInvalidValue, "sources[%d].sha %q is not a 40 or 64 character hex commit SHA", i, s.SHA)
+		}
 	}
 	return &lf, nil
 }
@@ -92,4 +95,18 @@ func cleanYAMLMessage(err error) string {
 		return strings.TrimSpace(s[:i])
 	}
 	return strings.TrimSpace(s)
+}
+
+// IsCommitSHA reports whether s is a full SHA-1 or SHA-256 commit id in
+// lower-case hex. A value that passes cannot be read by git as an option.
+func IsCommitSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }

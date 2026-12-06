@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -94,5 +95,46 @@ func TestParseEntryManifestBytes_WorkflowsListRejected(t *testing.T) {
 	}
 	if !stack.IsKind(err, stack.ErrUnknownField) {
 		t.Errorf("error kind != unknown_field: %v", err)
+	}
+}
+
+func TestParseEntryManifestBytes_BumpCooldownDays(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"omitted", "description: x\n", 7},
+		{"empty block", "bump: {}\n", 7},
+		{"zero disables", "bump:\n  cooldown_days: 0\n", 0},
+		{"explicit", "bump:\n  cooldown_days: 14\n", 14},
+		{"the largest count", fmt.Sprintf("bump:\n  cooldown_days: %d\n", stack.MaxBumpCooldownDays), stack.MaxBumpCooldownDays},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, err := stack.ParseEntryManifestBytes("t.yaml", []byte(c.body))
+			if err != nil {
+				t.Fatalf("err: %v", err)
+			}
+			if got := m.BumpCooldownDays(); got != c.want {
+				t.Errorf("BumpCooldownDays() = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+func TestParseEntryManifestBytes_BumpRejectsNegativeAndUnknownKeys(t *testing.T) {
+	for name, body := range map[string]string{
+		"negative":             "bump:\n  cooldown_days: -1\n",
+		"overflows a duration": "bump:\n  cooldown_days: 200000\n",
+		"one past the limit":   fmt.Sprintf("bump:\n  cooldown_days: %d\n", stack.MaxBumpCooldownDays+1),
+		"unknown key":          "bump:\n  cooldown: 3\n",
+		"not a count":          "bump:\n  cooldown_days: soon\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := stack.ParseEntryManifestBytes("t.yaml", []byte(body)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
 	}
 }
