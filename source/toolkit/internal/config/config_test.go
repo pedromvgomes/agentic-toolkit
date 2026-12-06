@@ -94,3 +94,23 @@ func TestAccountsRoundTripThroughTheFile(t *testing.T) {
 		t.Errorf("accounts = %+v, want [%+v]", got, want)
 	}
 }
+
+func TestValidateLoadsATildeRootWhenHomeCannotBeDetermined(t *testing.T) {
+	t.Setenv("HOME", "")
+	c := Default()
+	c.Usage.Accounts = []Account{validAccount("~/.claude-work"), validAccount("/work/.claude")}
+	if err := c.Validate(); err != nil {
+		t.Errorf("a ~ root failed the load without HOME: %v", err)
+	}
+	if err := c.Usage.CheckRoots(os.UserHomeDir, false); err == nil {
+		t.Error("CheckRoots with an unresolvable home accepted a ~ root")
+	}
+}
+
+func TestCheckRootsRejectsRootsThatCollideUnderTheGivenHome(t *testing.T) {
+	u := Usage{Accounts: []Account{validAccount("~/.claude"), validAccount("/h/.claude")}}
+	home := func() (string, error) { return "/h", nil }
+	if err := u.CheckRoots(home, false); err == nil {
+		t.Error("two roots for /h/.claude accepted")
+	}
+}
