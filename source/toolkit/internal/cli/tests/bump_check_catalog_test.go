@@ -251,3 +251,24 @@ func TestBumpCheckWithoutACatalogReportsOnlyTheLockfileUnchanged(t *testing.T) {
 		t.Errorf("the report mentions the catalog or its pins:\n%s", raw)
 	}
 }
+
+func TestBumpCheckCatalogComparesALockedPinReachedOnlyThroughAStackAPublishedStackExtends(t *testing.T) {
+	r := newBumpRemote(t, map[string]string{
+		"stacks/s.yaml":                   bumpFooStack,
+		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+	})
+	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/bar/SKILL.md": bumpSkill("bar", "two")})
+	y := newBumpRemote(t, map[string]string{
+		"stacks/y.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar@v1.0.0\n",
+	})
+	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "extends:\n  - " + y.repo.URL() + "/stacks/y.yaml@v1.0.0" + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	p := rep.Pins[pinByID(t, rep, r.id())]
+	if p.Status != "proposed" || p.CandidateSHA != cand {
+		t.Errorf("pin = %s to %s, want proposed to %s: the extended stack's skill changed", p.Status, p.CandidateSHA, cand)
+	}
+}

@@ -608,7 +608,10 @@ type scannedRoot struct {
 	// reached are the row-less sources the root's resolution reached, each
 	// at the commit it resolved to live.
 	reached []lockfile.ResolvedSource
-	err     error
+	// locked are the lock rows the root's resolution reached, directly or
+	// through a stack it extends.
+	locked []lockfile.ResolvedSource
+	err    error
 }
 
 // catalogJobs scans the Catalog and `stacks/` in fsys and returns a job per
@@ -641,6 +644,7 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		byName[r.name] = i
 		prov := bump.NewProvider(frozen, lock, c.live, nil)
 		r.err = resolveBumpRoot(r.root, prov)
+		r.locked = prov.LockedRows()
 		for _, reached := range prov.Reached() {
 			r.reached = append(r.reached, lockfile.ResolvedSource{URL: reached.URL, Ref: reached.Ref, SHA: reached.SHA})
 		}
@@ -681,6 +685,9 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		return p
 	}
 	for i, r := range roots {
+		for _, row := range r.locked {
+			reachLocked(pinID(row.URL, row.Ref), i)
+		}
 		for _, row := range r.reached {
 			if id := pinID(row.URL, row.Ref); locked[id] {
 				reachLocked(id, i)
