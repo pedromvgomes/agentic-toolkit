@@ -22,12 +22,13 @@ import (
 // that parsed come back beside an error joining one failure per file, each
 // naming its path.
 //
-// Every returned row, main transcript and subagent alike, carries the one
-// Identity ResolveIdentity gives for the session's cwd under os.LookupEnv.
-// The session's cwd is the first non-empty Row.Cwd in row order, so the main
-// transcript's wins and a subagent's stands in only when the main transcript
-// yields none.
-func ParseSession(mainPath string, opts Options) (Result, error) {
+// Every returned row, main transcript and subagent alike, carries one
+// Identity: the Project, Repo and Host ResolveIdentity gives for the
+// session's cwd under os.LookupEnv, and the account ResolveAccount gives for
+// mainPath under accounts and os.LookupEnv. The session's cwd is the first
+// non-empty Row.Cwd in row order, so the main transcript's wins and a
+// subagent's stands in only when the main transcript yields none.
+func ParseSession(mainPath string, opts Options, accounts AccountMap) (Result, error) {
 	var res Result
 	var errs []error
 
@@ -50,6 +51,8 @@ func ParseSession(mainPath string, opts Options) (Result, error) {
 	}
 
 	id := ResolveIdentity(sessionCwd(res.Rows), os.LookupEnv)
+	acct := ResolveAccount(mainPath, accounts, os.LookupEnv)
+	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
 	for i := range res.Rows {
 		res.Rows[i].Identity = id
 	}

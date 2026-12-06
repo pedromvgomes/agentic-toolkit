@@ -55,6 +55,9 @@ render: --cache --dry-run --force --scope
 status: --cache --json --scope
 sync: --cache --dry-run --force --scope
 update: --check --no-completion --yes
+usage:
+usage account:
+usage account list: --json
 version: --json
 workflow:
 workflow schema:
