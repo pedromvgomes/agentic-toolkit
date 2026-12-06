@@ -1,13 +1,16 @@
 package bump
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -290,13 +293,9 @@ func Compare(req Request) (*Comparison, error) {
 		if err != nil {
 			return nil, fmt.Errorf("hash the locked commit: %w", err)
 		}
-		merged := make(map[string]item, len(before)+len(other))
-		for k, v := range other {
-			merged[k] = v
-		}
-		for k, v := range before {
-			merged[k] = v
-		}
+		merged := make(map[string]item)
+		maps.Copy(merged, other)
+		maps.Copy(merged, before)
 		before = merged
 	}
 	after, err := contentOf(cand, candProv, candSet)
@@ -365,11 +364,8 @@ func splitUnfetched(err error) ([]Source, []error) {
 	for s := range seen {
 		out = append(out, s)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].URL != out[j].URL {
-			return out[i].URL < out[j].URL
-		}
-		return out[i].Ref < out[j].Ref
+	slices.SortFunc(out, func(a, b Source) int {
+		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
 	})
 	return out, rest
 }
@@ -514,12 +510,13 @@ func stackFile(id string, requested map[srcKey]srcKey) (srcKey, string, bool) {
 		return srcKey{}, "", false
 	}
 	if i := strings.Index(id, ".git/"); i >= 0 {
-		at := strings.LastIndex(id, "@")
-		if at < i {
+		rest := id[i+len(".git/"):]
+		at := strings.LastIndexByte(rest, '@')
+		if at < 0 {
 			return srcKey{}, "", false
 		}
-		k, ok := requested[srcKey{URL: id[:i+len(".git")], Ref: id[at+1:]}]
-		return k, strings.TrimRight(id[i+len(".git/"):at], "/"), ok
+		k, ok := requested[srcKey{URL: id[:i+len(".git")], Ref: rest[at+1:]}]
+		return k, strings.TrimRight(rest[:at], "/"), ok
 	}
 	if i := strings.Index(id, ".git@"); i >= 0 {
 		ref, p, ok := strings.Cut(id[i+len(".git@"):], ":")

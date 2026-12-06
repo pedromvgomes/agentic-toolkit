@@ -3,7 +3,8 @@
 package bump
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,7 +157,7 @@ func Decide(in Input) Decision {
 			EligibleAt: eligibleAt(t.Date, in.Cooldown),
 			Major:      semver.Major(v.version) != semver.Major(cur.version),
 		}
-		if eligible(t.Date, in.Now, in.Cooldown) {
+		if Eligible(t.Date, in.Now, in.Cooldown) {
 			d.Status, d.Target = StatusProposed, target
 			return d
 		}
@@ -192,13 +193,10 @@ func Newer(ref string, tags []Tag) []Tag {
 		}
 		out = append(out, t)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		vi, _ := parseVersion(out[i].Name)
-		vj, _ := parseVersion(out[j].Name)
-		if c := semver.Compare(vi.version, vj.version); c != 0 {
-			return c > 0
-		}
-		return out[i].Name < out[j].Name
+	slices.SortStableFunc(out, func(a, b Tag) int {
+		va, _ := parseVersion(a.Name)
+		vb, _ := parseVersion(b.Name)
+		return cmp.Or(semver.Compare(vb.version, va.version), strings.Compare(a.Name, b.Name))
 	})
 	return out
 }
@@ -253,13 +251,12 @@ func parseVersion(tag string) (version, bool) {
 	return version{prefix: prefix, version: v}, true
 }
 
-func eligible(date, now time.Time, cooldown time.Duration) bool {
+// Eligible reports whether a version dated date is old enough at now: a
+// cooldown of zero or less makes every version eligible.
+func Eligible(date, now time.Time, cooldown time.Duration) bool {
 	return cooldown <= 0 || !date.Add(cooldown).After(now)
 }
 
 func eligibleAt(date time.Time, cooldown time.Duration) time.Time {
-	if cooldown <= 0 {
-		return date
-	}
-	return date.Add(cooldown)
+	return date.Add(max(cooldown, 0))
 }

@@ -86,6 +86,8 @@ func TestStackFileReadsTheSourceAndPathOfAFetchedStack(t *testing.T) {
 		{"https://h/o/r.git@v2:stacks/s.yaml", srcKey{"https://h/o/r.git", "v2"}, "stacks/s.yaml", true},
 		{".git/stacks/s.yaml@v1", srcKey{".git", "pinned"}, "stacks/s.yaml", true},
 		{"https://h/o/r.git/stacks/s.yaml", srcKey{}, "", false},
+		{"https://h/o/r.git/@v1", srcKey{"https://h/o/r.git", "v1.0.0"}, "", true},
+		{"https://u@h/o/r.git/stacks/s.yaml", srcKey{}, "", false},
 		{"https://h/o/r.git/stacks/s.yaml@v9", srcKey{}, "stacks/s.yaml", false},
 		{"https://h/o/r.git@v2", srcKey{"https://h/o/r.git", "v2"}, "", false},
 		{"plain", srcKey{}, "", false},

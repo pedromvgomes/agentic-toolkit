@@ -159,7 +159,7 @@ func (l *Live) resolve(url, ref string) (Reached, error) {
 	}
 	r.EligibleAt = eligibleAt(r.Date, l.cooldown)
 	r.Status = ReachWaiting
-	if eligible(r.Date, l.now, l.cooldown) {
+	if Eligible(r.Date, l.now, l.cooldown) {
 		r.Status = ReachEligible
 	}
 	l.reached[key] = r
@@ -281,66 +281,64 @@ func (p *Provider) pinnedOrigin(url string) bool {
 
 // originOf returns the lower-cased scheme and host of a source url as
 // sourcestore.TransportURL rewrites it, so the origin is the one git contacts.
-// It accepts the forms gitTransportURL accepts: a URI, the scp-like user@host:path, or a
-// scheme-less host/path that is fetched over https. A file:// url has no host
-// to trust, so its origin is the whole url and only a lock row at that same
-// repository pins it. It reports false for a
-// url with no host, such as a local path, and for a
+// After the rewrite a url is either a URI or the scp-like user@host:path; a
+// scheme-less host/path has been given an https scheme. A file:// url has no
+// host to trust, so its origin is the whole url and only a lock row at that
+// same repository pins it. It reports false for a url with no host, and for a
 // url git and curl could read a different host from than this does: one
 // holding '?', '#', a backslash or whitespace, or whose parsed host differs
-// from the naive split of its authority.
+// from the authority's own host part.
 func originOf(url string) (string, bool) {
 	url = sourcestore.TransportURL(url)
-	if strings.ContainsAny(url, "?#\\") || strings.IndexFunc(url, unicode.IsSpace) >= 0 {
+	if strings.ContainsAny(url, "?#\\") || strings.ContainsFunc(url, unicode.IsSpace) {
 		return "", false
 	}
-	scheme, host := "https", ""
-	if i := strings.Index(url, "://"); i >= 0 {
-		scheme = strings.ToLower(url[:i])
-		if scheme == "file" {
-			return url, true
-		}
-		u, err := neturl.Parse(url)
-		if err != nil {
-			return "", false
-		}
-		host = u.Hostname()
-		auth := url[i+3:]
-		if j := strings.IndexByte(auth, '/'); j >= 0 {
-			auth = auth[:j]
-		}
-		if j := strings.LastIndexByte(auth, '@'); j >= 0 {
-			auth = auth[j+1:]
-		}
-		naive := auth
-		if strings.HasPrefix(naive, "[") {
-			if j := strings.IndexByte(naive, ']'); j >= 0 {
-				naive = naive[1:j]
-			}
-		} else if j := strings.LastIndexByte(naive, ':'); j >= 0 {
-			naive = naive[:j]
-		}
-		if !strings.EqualFold(host, naive) {
-			return "", false
-		}
-	} else if c := strings.IndexByte(url, ':'); c >= 0 && (strings.IndexByte(url, '/') < 0 || c < strings.IndexByte(url, '/')) {
-		scheme, host = "ssh", url[:c]
-		if j := strings.LastIndexByte(host, '@'); j >= 0 {
-			host = host[j+1:]
-		}
-	} else {
-		host = url
-		if j := strings.IndexByte(host, '/'); j >= 0 {
-			host = host[:j]
-		}
-		if strings.IndexByte(host, '@') >= 0 {
-			return "", false
-		}
+	if scheme, rest, ok := strings.Cut(url, "://"); ok {
+		return uriOrigin(url, strings.ToLower(scheme), rest)
 	}
-	if host == "" {
+	return scpOrigin(url)
+}
+
+// uriOrigin is originOf for a url written scheme://authority/path, rest being
+// everything after the scheme.
+func uriOrigin(url, scheme, rest string) (string, bool) {
+	if scheme == "file" {
+		return url, true
+	}
+	u, err := neturl.Parse(url)
+	if err != nil {
+		return "", false
+	}
+	auth, _, _ := strings.Cut(rest, "/")
+	auth = auth[strings.LastIndexByte(auth, '@')+1:]
+	// The host as the authority spells it: a bracketed address up to its
+	// closing bracket, otherwise everything before the last ':'.
+	naive := auth
+	if inner, ok := strings.CutPrefix(auth, "["); ok {
+		naive, _, _ = strings.Cut(inner, "]")
+	} else if tail := auth[strings.LastIndexByte(auth, ':')+1:]; tail != auth {
+		naive = auth[:len(auth)-len(tail)-1]
+	}
+	host := u.Hostname()
+	if !strings.EqualFold(host, naive) || host == "" {
 		return "", false
 	}
 	return scheme + "://" + strings.ToLower(host), true
+}
+
+// scpOrigin is originOf for the scp-like user@host:path, which TransportURL
+// leaves alone only when its '@' comes before any '/'. A form with no ':' in
+// front of its first '/' names no host.
+func scpOrigin(url string) (string, bool) {
+	hostPart, _, ok := strings.Cut(url, ":")
+	if !ok || strings.Contains(hostPart, "/") {
+		return "", false
+	}
+	host := hostPart[strings.LastIndexByte(hostPart, '@')+1:]
+	if host == "" {
+		return "", false
+	}
+	return "ssh://" + strings.ToLower(host), true
 }
 
 // lookup finds s's lock row the way the frozen provider does: by exact

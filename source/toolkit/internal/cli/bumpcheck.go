@@ -2,12 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -197,11 +198,8 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	c.base = bump.NewBase(c.root, c.lock, c.frozen, c.live)
 
 	rows := append([]lockfile.ResolvedSource(nil), lock.Sources...)
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].URL != rows[j].URL {
-			return rows[i].URL < rows[j].URL
-		}
-		return rows[i].Ref < rows[j].Ref
+	slices.SortFunc(rows, func(a, b lockfile.ResolvedSource) int {
+		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
 	})
 	results := make([]pinResult, 0, len(rows))
 	failed, proposed := 0, 0
@@ -334,12 +332,9 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		tags = append(tags, bump.Tag{Name: t.Name, SHA: t.SHA})
 	}
 	newer := bump.Newer(row.Ref, tags)
-	if len(newer) > maxDatedTags {
-		newer = newer[:maxDatedTags]
-	}
+	newer = newer[:min(len(newer), maxDatedTags)]
 	dated := make(map[string]time.Time, len(newer))
-	for start := 0; start < len(newer); start += tagDateBatch {
-		batch := newer[start:min(start+tagDateBatch, len(newer))]
+	for batch := range slices.Chunk(newer, tagDateBatch) {
 		names := make([]string, 0, len(batch))
 		for _, t := range batch {
 			names = append(names, t.Name)
@@ -351,7 +346,7 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		found := false
 		for name, td := range tagDates {
 			dated[name] = td.Date()
-			if c.cooldown <= 0 || !td.Date().Add(c.cooldown).After(c.now) {
+			if bump.Eligible(td.Date(), c.now, c.cooldown) {
 				found = true
 			}
 		}
