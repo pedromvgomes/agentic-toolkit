@@ -563,7 +563,9 @@ ones included, can pass the cooldown.
 
 `bump.catalog` is a directory of the repo, relative to its root, that holds the
 catalog the bump scan reads. An absolute path, or one that climbs out of the
-repo with `..`, is refused.
+repo with `..`, is refused. Every stack file under `stacks/` must resolve its bare
+names under the same root as `bump.catalog`; a stack whose root differs fails
+`bump check` with a `RootMismatchError`.
 
 `bump:` is an entry-manifest field only, and it is accepted from v0.27.0. A
 manifest carrying it is refused by every binary released before that, because
