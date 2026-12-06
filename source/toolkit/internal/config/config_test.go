@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -22,5 +24,73 @@ func TestValidateRejectsACheckIntervalUnderTheMinimumNamingTheKey(t *testing.T) 
 	var fe *vconfig.FieldError
 	if err := c.Validate(); !errors.As(err, &fe) || fe.Key != "auto_update.check_interval" {
 		t.Errorf("a check interval of %v gave %v, want a field error on auto_update.check_interval", c.AutoUpdate.CheckInterval, err)
+	}
+}
+
+func validAccount(root string) Account {
+	return Account{
+		Harness:          HarnessClaudeCode,
+		Root:             root,
+		AccountUUID:      "a",
+		OrganizationUUID: "o",
+		UserEmail:        "me@example.com",
+	}
+}
+
+func accountsKey(t *testing.T, accounts ...Account) string {
+	t.Helper()
+	c := Default()
+	c.Usage.Accounts = accounts
+	var fe *vconfig.FieldError
+	if err := c.Validate(); !errors.As(err, &fe) {
+		t.Fatalf("got %v, want a field error", err)
+	}
+	return fe.Key
+}
+
+func TestValidateRejectsAnAccountWithAnUnknownHarnessNamingTheKey(t *testing.T) {
+	a := validAccount("/x")
+	a.Harness = "codex"
+	if got := accountsKey(t, a); got != "usage.accounts.0.harness" {
+		t.Errorf("key = %q", got)
+	}
+}
+
+func TestValidateRejectsAnAccountRootThatIsNotAbsoluteNamingTheKey(t *testing.T) {
+	if got := accountsKey(t, validAccount("/x"), validAccount("relative/dir")); got != "usage.accounts.1.root" {
+		t.Errorf("key = %q", got)
+	}
+}
+
+func TestValidateRejectsTwoAccountsForOneRootAfterTildeExpansion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if got := accountsKey(t, validAccount("~/.claude"), validAccount(home+"/.claude")); got != "usage.accounts.1.root" {
+		t.Errorf("key = %q", got)
+	}
+}
+
+func TestValidateAcceptsAccountsOnDistinctAbsoluteRoots(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c := Default()
+	c.Usage.Accounts = []Account{validAccount("~/.claude"), validAccount("/work/.claude")}
+	if err := c.Validate(); err != nil {
+		t.Errorf("valid accounts refused: %v", err)
+	}
+}
+
+func TestAccountsRoundTripThroughTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	body := "usage:\n  accounts:\n    - harness: claude-code\n      root: ~/.claude\n      account_uuid: a\n      organization_uuid: o\n      user_email: me@example.com\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := vconfig.Load(Default(), vconfig.File(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := validAccount("~/.claude")
+	if got := res.Value().Usage.Accounts; len(got) != 1 || got[0] != want {
+		t.Errorf("accounts = %+v, want [%+v]", got, want)
 	}
 }

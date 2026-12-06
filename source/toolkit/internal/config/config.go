@@ -5,6 +5,13 @@
 //	auto_update:
 //	  enabled: true
 //	  check_interval: 24h
+//	usage:
+//	  accounts:
+//	    - harness: claude-code
+//	      root: ~/.claude-work
+//	      account_uuid: 00000000-0000-0000-0000-000000000000
+//	      organization_uuid: 00000000-0000-0000-0000-000000000001
+//	      user_email: me@example.com
 //
 // The file is optional: a missing, empty or comment-only file leaves every key
 // at its default. A key the schema does not hold is an error naming it and its
@@ -14,6 +21,9 @@ package config
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	vconfig "go.vipengele.org/config"
@@ -26,6 +36,38 @@ const MinCheckInterval = time.Hour
 // Config holds the user's agtk preferences.
 type Config struct {
 	AutoUpdate AutoUpdate `config:"auto_update" doc:"The background check for a newer agtk release."`
+	Usage      Usage      `config:"usage" doc:"Token-usage collection."`
+}
+
+// HarnessClaudeCode is the one harness an Account may name.
+const HarnessClaudeCode = "claude-code"
+
+// Usage configures token-usage collection.
+type Usage struct {
+	// Accounts maps a harness configuration root to the account that signs in
+	// there. A collection has no environment variable, so it is set in the file.
+	Accounts []Account `config:"accounts" doc:"The account each harness configuration root signs in to."`
+}
+
+// Account names the account behind one harness configuration root.
+type Account struct {
+	Harness          string `config:"harness" doc:"The harness the root belongs to: claude-code."`
+	Root             string `config:"root" doc:"The harness configuration directory: absolute, with a leading ~ expanded."`
+	AccountUUID      string `config:"account_uuid" doc:"The account's UUID."`
+	OrganizationUUID string `config:"organization_uuid" doc:"The organization's UUID."`
+	UserEmail        string `config:"user_email" doc:"The signed-in user's email address."`
+}
+
+// ExpandedRoot returns Root with a leading ~ replaced by the home directory.
+func (a Account) ExpandedRoot() (string, error) {
+	if a.Root != "~" && !strings.HasPrefix(a.Root, "~/") {
+		return a.Root, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, strings.TrimPrefix(a.Root, "~")), nil
 }
 
 // AutoUpdate gates the background update check that runs around a command.
@@ -48,14 +90,44 @@ func Default() Config {
 	}
 }
 
-// Validate rejects a check interval under MinCheckInterval, naming the key so
-// the load error points at the line that set it.
+// Validate rejects a check interval under MinCheckInterval, an account with an
+// unknown harness or a root that is not absolute once ~ is expanded, and two
+// accounts for one root. Each error is a field error naming the key, so the
+// load error points at the entry that set it.
 func (c Config) Validate() error {
 	if c.AutoUpdate.CheckInterval < MinCheckInterval {
 		return &vconfig.FieldError{
 			Key: "auto_update.check_interval",
 			Err: fmt.Errorf("must be at least %v", MinCheckInterval),
 		}
+	}
+	seen := map[string]bool{}
+	for i, a := range c.Usage.Accounts {
+		key := fmt.Sprintf("usage.accounts.%d", i)
+		if a.Harness != HarnessClaudeCode {
+			return &vconfig.FieldError{
+				Key: key + ".harness",
+				Err: fmt.Errorf("unknown harness %q, want %q", a.Harness, HarnessClaudeCode),
+			}
+		}
+		root, err := a.ExpandedRoot()
+		if err != nil {
+			return &vconfig.FieldError{Key: key + ".root", Err: err}
+		}
+		if !filepath.IsAbs(root) {
+			return &vconfig.FieldError{
+				Key: key + ".root",
+				Err: fmt.Errorf("%q must be an absolute path", a.Root),
+			}
+		}
+		root = filepath.Clean(root)
+		if seen[root] {
+			return &vconfig.FieldError{
+				Key: key + ".root",
+				Err: fmt.Errorf("more than one account for %q", root),
+			}
+		}
+		seen[root] = true
 	}
 	return nil
 }
