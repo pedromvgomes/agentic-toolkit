@@ -200,3 +200,65 @@ func TestUsageAccountListRejectsARelativeHome(t *testing.T) {
 		t.Fatalf("exit code = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
+
+func TestUsageAccountListPrintsAConfiguredRootWithItsStateAndAccountSource(t *testing.T) {
+	present := filepath.Join(t.TempDir(), "work")
+	writeFile(t, filepath.Join(present, "projects", "x.jsonl"), "{}\n")
+	cfg := "usage:\n  accounts:\n    - harness: claude-code\n      root: " + present + "\n      user_email: work@example.com\n"
+
+	code, stdout, stderr := runUsageAccountList(t, cfg, t.TempDir())
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	header := strings.Index(stdout, "configured roots:")
+	if header < 0 {
+		t.Fatalf("stdout has no configured roots header: %q", stdout)
+	}
+	section := stdout[header:]
+	want := present + " (has transcripts)\n    account: work@example.com (from map)\n"
+	if !strings.Contains(section, want) {
+		t.Errorf("configured roots section = %q, want it to contain %q", section, want)
+	}
+}
+
+func TestUsageAccountListWithNoOwnRootOmitsIt(t *testing.T) {
+	cfgHome := t.TempDir()
+	writeFile(t, filepath.Join(cfgHome, "agentic-toolkit", "config.yaml"), "")
+	base := isolatedLookupEnv(t)
+	run := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &out, &errb)
+		env.LookupEnv = func(key string) (string, bool) {
+			switch key {
+			case "XDG_CONFIG_HOME":
+				return cfgHome, true
+			case "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID", "CLAUDE_CODE_USER_EMAIL":
+				return "", false
+			}
+			return base(key)
+		}
+		code := cli.ExecuteApp(cli.Options{Env: env}, append([]string{"usage", "account", "list"}, args...))
+		return code, out.String(), errb.String()
+	}
+
+	code, stdout, stderr := run("--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	if own, ok := got["own"]; !ok || string(own) != "null" {
+		t.Errorf("own = %s (present=%v), want null", own, ok)
+	}
+
+	code, stdout, stderr = run()
+	if code != 0 {
+		t.Fatalf("text exit code = %d, want 0; stderr=%q", code, stderr)
+	}
+	if strings.Contains(stdout, "own root:") {
+		t.Errorf("stdout names an own root: %q", stdout)
+	}
+}
