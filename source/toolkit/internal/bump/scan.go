@@ -64,6 +64,11 @@ type Scan struct {
 	// Pins are the references with no lock row, from the stacks and the
 	// Catalog, one per url and ref, sorted by url and ref.
 	Pins []Pin
+	// Locked are the references an existing lock row covers, one per row,
+	// sorted by url and ref, each with the files that make it. A reference
+	// matches a row by its exact url and ref: one written without a ref names
+	// the remote's default branch and is never covered by the url's only row.
+	Locked []Pin
 }
 
 // CatalogNote says that the Catalog contributes nothing when none of its
@@ -143,21 +148,29 @@ func ScanCatalog(fsys fs.FS, catalog string, lock *lockfile.Lockfile) (*Scan, er
 		add(k, catalog)
 	}
 
-	locked := NewProvider(nil, lock, nil, nil)
-	for k, origins := range refs {
-		if _, ok := locked.lookup(sourceref.Source{URL: k.URL, Ref: k.Ref}); ok {
-			continue
+	rows := map[srcKey]bool{}
+	if lock != nil {
+		for _, row := range lock.Sources {
+			rows[srcKey{URL: row.URL, Ref: row.Ref}] = true
 		}
+	}
+	for k, origins := range refs {
 		p := Pin{URL: k.URL, Ref: k.Ref}
 		for o := range origins {
 			p.Origins = append(p.Origins, o)
 		}
 		slices.Sort(p.Origins)
-		out.Pins = append(out.Pins, p)
+		if rows[k] {
+			out.Locked = append(out.Locked, p)
+		} else {
+			out.Pins = append(out.Pins, p)
+		}
 	}
-	slices.SortFunc(out.Pins, func(a, b Pin) int {
-		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
-	})
+	for _, ps := range [][]Pin{out.Pins, out.Locked} {
+		slices.SortFunc(ps, func(a, b Pin) int {
+			return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
+		})
+	}
 	return out, nil
 }
 

@@ -242,20 +242,24 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	}
 	entry := c.side(target.name, bump.Root{Entry: target.manifest, Stack: target.single, FS: target.fsys, Path: target.name}, lock, false)
 
-	jobs := make([]pinJob, 0, len(lock.Sources))
-	for _, row := range lock.Sources {
-		jobs = append(jobs, pinJob{row: row, sides: []bumpSide{entry}})
-	}
-	var unchecked []error
+	var (
+		scanned   []pinJob
+		reachedBy map[string][]bumpSide
+		unchecked []error
+	)
 	if catalog := bumpCatalog(target.manifest); catalog != "" {
-		scanned, failed, err := c.catalogJobs(target.fsys, target.name, catalog, lock)
+		var err error
+		scanned, reachedBy, unchecked, err = c.catalogJobs(target.fsys, target.name, catalog, lock)
 		if err != nil {
 			return err
 		}
 		c.catalog = true
-		jobs = append(jobs, scanned...)
-		unchecked = failed
 	}
+	jobs := make([]pinJob, 0, len(lock.Sources)+len(scanned))
+	for _, row := range lock.Sources {
+		jobs = append(jobs, pinJob{row: row, sides: append([]bumpSide{entry}, reachedBy[pinID(row.URL, row.Ref)]...)})
+	}
+	jobs = append(jobs, scanned...)
 	slices.SortFunc(jobs, func(a, b pinJob) int {
 		return cmp.Or(strings.Compare(a.row.URL, b.row.URL), strings.Compare(a.row.Ref, b.row.Ref))
 	})
@@ -614,11 +618,13 @@ type scannedRoot struct {
 // or not. Each job is compared against the roots that reach it, under lock
 // plus the rows of the Pins that root reaches; nothing is written. A scanned
 // root that cannot be resolved fails each Pin it names, and is returned
-// among the errors when it names none.
-func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *lockfile.Lockfile) ([]pinJob, []error, error) {
+// among the errors when it names none. A reference a scanned root makes to a
+// row of lock is not a Pin; the roots that make it are returned by the row's
+// id, so the row is compared against them as well as the entry manifest.
+func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *lockfile.Lockfile) ([]pinJob, map[string][]bumpSide, []error, error) {
 	scan, err := bump.ScanCatalog(fsys, catalog, lock)
 	if err != nil {
-		return nil, nil, fmt.Errorf("bump.catalog: %w", err)
+		return nil, nil, nil, fmt.Errorf("bump.catalog: %w", err)
 	}
 	c.note = scan.CatalogNote()
 
@@ -708,13 +714,21 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		}
 		jobs = append(jobs, p.job)
 	}
+	reachedBy := map[string][]bumpSide{}
+	for _, lp := range scan.Locked {
+		for _, o := range lp.Origins {
+			if i, ok := byName[o]; ok {
+				reachedBy[lp.ID()] = append(reachedBy[lp.ID()], sides[i])
+			}
+		}
+	}
 	var unresolved []error
 	for i, r := range roots {
 		if r.err != nil && !onlyReportedPins(r.err, failed[i]) {
 			unresolved = append(unresolved, fmt.Errorf("%s: %w", r.name, r.err))
 		}
 	}
-	return jobs, unresolved, nil
+	return jobs, reachedBy, unresolved, nil
 }
 
 // onlyReportedPins reports whether every leaf failure in err names one of

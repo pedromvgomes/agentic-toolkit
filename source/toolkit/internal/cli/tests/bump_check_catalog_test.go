@@ -118,6 +118,40 @@ func TestBumpCheckCatalogDoesNotReportALockedPinTwice(t *testing.T) {
 	}
 }
 
+func TestBumpCheckCatalogComparesALockedPinAgainstThePublishedStacksThatReachIt(t *testing.T) {
+	r := newBumpRemote(t, map[string]string{
+		"stacks/s.yaml":                   bumpFooStack,
+		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+	})
+	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/bar/SKILL.md": bumpSkill("bar", "two")})
+	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar@v1.0.0\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	if len(rep.Pins) != 1 {
+		t.Fatalf("pins = %+v, want the locked pin once", rep.Pins)
+	}
+	if p := rep.Pins[0]; p.Status != "proposed" || p.CandidateSHA != cand {
+		t.Errorf("pin = %s to %s, want proposed to %s: the published stack's skill changed", p.Status, p.CandidateSHA, cand)
+	}
+}
+
+func TestBumpCheckCatalogReportsARefLessReferenceFloatingBesideTheUrlsOnlyLockRow(t *testing.T) {
+	base := fooRemote(t)
+	base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + base.repo.URL() + "/definitions/skills/foo\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	p := rep.Pins[pinByID(t, rep, "git:"+base.repo.URL()+"@main")]
+	if p.Status != "floating" {
+		t.Errorf("ref-less pin = %s, want floating on the default branch", p.Status)
+	}
+}
+
 func TestBumpCheckCatalogFoldsAPinEveryPublishedStackNames(t *testing.T) {
 	base := fooRemote(t)
 	r := fooRemote(t)

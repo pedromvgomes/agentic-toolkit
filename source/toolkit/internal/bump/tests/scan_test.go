@@ -73,16 +73,20 @@ func TestALockedPinIsNotReportedAndAPinNamedTwiceIsReportedOnce(t *testing.T) {
 	})
 	s := scan(t, fsys, "definitions",
 		lockfile.ResolvedSource{URL: "github.com/o/locked.git", Ref: "v1.0.0", SHA: "aaa"},
-		// A reference written without a ref is the url's only row.
+		// A reference written without a ref names the default branch, which
+		// the url's only row does not cover.
 		lockfile.ResolvedSource{URL: "github.com/o/bare.git", Ref: "main", SHA: "bbb"},
 	)
-	if len(s.Pins) != 1 {
-		t.Fatalf("pins = %v, want only the unlocked one", pinIDs(s.Pins))
+	if want := []string{"git:github.com/o/bare.git@", "git:github.com/o/open.git@v2.0.0"}; !slices.Equal(pinIDs(s.Pins), want) {
+		t.Fatalf("pins = %v, want %v", pinIDs(s.Pins), want)
 	}
-	p := s.Pins[0]
-	if p.ID() != "git:github.com/o/open.git@v2.0.0" {
-		t.Errorf("pin = %s, want git:github.com/o/open.git@v2.0.0", p.ID())
+	if want := []string{"git:github.com/o/locked.git@v1.0.0"}; !slices.Equal(pinIDs(s.Locked), want) {
+		t.Errorf("locked = %v, want %v", pinIDs(s.Locked), want)
 	}
+	if !slices.Equal(s.Locked[0].Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
+		t.Errorf("locked origins = %v, want both stacks naming it", s.Locked[0].Origins)
+	}
+	p := s.Pins[1]
 	if !slices.Equal(p.Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
 		t.Errorf("origins = %v, want both stacks naming it", p.Origins)
 	}
