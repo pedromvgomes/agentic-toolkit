@@ -140,6 +140,12 @@ func TestASkillGrantingToolsThroughTheClaudeExtensionIsExecutable(t *testing.T) 
 	}, execcontent.ReasonAllowedTools)
 }
 
+func TestASkillWithAClaudeExtensionGrantingNoToolsIsNotExecutable(t *testing.T) {
+	assertNotExecutable(t, &definitions.Skill{
+		Extensions: definitions.SkillExtensions{Claude: &definitions.ClaudeSkillExt{AllowedTools: []string{}}},
+	})
+}
+
 func TestASkillWithForeignAllowedToolsIsExecutable(t *testing.T) {
 	for _, key := range []string{"allowed-tools", "allowed_tools"} {
 		assertExecutable(t, &definitions.Skill{

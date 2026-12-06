@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
@@ -58,5 +59,26 @@ func TestParse_InvalidCases(t *testing.T) {
 				t.Errorf("got error kind != %s\n  err: %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestIsCommitSHAAcceptsOnlyFullLowerCaseHex(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{strings.Repeat("a", 40), true},
+		{strings.Repeat("0", 64), true},
+		{strings.Repeat("a", 39), false},
+		{strings.Repeat("a", 41), false},
+		{strings.Repeat("a", 63), false},
+		{"", false},
+		{strings.Repeat("A", 40), false},
+		{strings.Repeat("g", 40), false},
+		{"-" + strings.Repeat("a", 39), false},
+	} {
+		if got := lockfile.IsCommitSHA(tc.in); got != tc.want {
+			t.Errorf("IsCommitSHA(%q) = %v, want %v", tc.in, got, tc.want)
+		}
 	}
 }

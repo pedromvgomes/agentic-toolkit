@@ -577,3 +577,102 @@ func TestABranchThatStillContainsItsLockedCommitIsNotDiverged(t *testing.T) {
 		t.Error("LockedDiverged = true for a locked commit that lies beyond the window but on the branch")
 	}
 }
+
+func TestARemoteAdvertisingNothingListsNoRefs(t *testing.T) {
+	r := filteringRepo(t)
+
+	refs, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).ListRefs(r.URL())
+	if err != nil {
+		t.Fatalf("ListRefs: %v", err)
+	}
+	if len(refs.Tags) != 0 || len(refs.Heads) != 0 {
+		t.Errorf("refs = %+v, want none", refs)
+	}
+}
+
+func TestDefaultBranchOfAnUnreachableRemoteIsAnError(t *testing.T) {
+	missing := "file://" + filepath.Join(t.TempDir(), "gone.git")
+
+	_, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DefaultBranch(missing)
+	if err == nil || !strings.Contains(err.Error(), "resolve default branch of") {
+		t.Errorf("DefaultBranch error = %v, want one naming the default branch lookup", err)
+	}
+}
+
+func TestDateTagsOfNoTagsContactsNothing(t *testing.T) {
+	missing := "file://" + filepath.Join(t.TempDir(), "gone.git")
+
+	dates, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DateTags(missing, nil)
+	if err != nil || len(dates) != 0 {
+		t.Errorf("DateTags = %v, %v; want nothing and no error", dates, err)
+	}
+}
+
+func TestDateTagsOfATagTheRemoteLacksIsAnError(t *testing.T) {
+	r := filteringRepo(t)
+	r.Tag("v1.0.0", r.Commit(day(0), "one", map[string]string{"a": "1"}))
+	cache := t.TempDir()
+
+	_, err := sourcestore.NewProber(sourcestore.NewCache(cache)).DateTags(r.URL(), []string{"v1.0.0", "v9.9.9"})
+	if err == nil || !strings.Contains(err.Error(), "fetch 2 tags from") {
+		t.Errorf("DateTags error = %v, want the failed fetch named", err)
+	}
+	assertNoScratchLeft(t, cache)
+}
+
+func TestFindBranchCandidateOfABranchTheRemoteLacksIsAnError(t *testing.T) {
+	r := filteringRepo(t)
+	r.Commit(day(0), "one", map[string]string{"a": "1"})
+	cache := t.TempDir()
+
+	_, err := sourcestore.NewProber(sourcestore.NewCache(cache)).FindBranchCandidate(r.URL(), "gone", "", day(5))
+	if err == nil || !strings.Contains(err.Error(), `fetch branch "gone" from`) {
+		t.Errorf("FindBranchCandidate error = %v, want the branch fetch named", err)
+	}
+	assertNoScratchLeft(t, cache)
+}
+
+func TestAProbeThatCannotMakeItsScratchDirectoryFails(t *testing.T) {
+	r := filteringRepo(t)
+	r.Tag("v1.0.0", r.Commit(day(0), "one", map[string]string{"a": "1"}))
+
+	t.Run("the cache root is a file", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := sourcestore.NewProber(sourcestore.NewCache(file)).DateTags(r.URL(), []string{"v1.0.0"})
+		if err == nil || !strings.Contains(err.Error(), "mkdir") {
+			t.Errorf("DateTags error = %v, want the directory creation named", err)
+		}
+	})
+	t.Run("the scratch directory is read-only", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes into a read-only directory")
+		}
+		root := t.TempDir()
+		scratch := filepath.Join(root, "scratch")
+		if err := os.Mkdir(scratch, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		_, err := sourcestore.NewProber(sourcestore.NewCache(root)).DateTags(r.URL(), []string{"v1.0.0"})
+		if err == nil || !strings.Contains(err.Error(), "mkdir scratch under") {
+			t.Errorf("DateTags error = %v, want the scratch creation named", err)
+		}
+	})
+}
+
+func TestAnOptionShapedURLIsRefusedByEveryProbeThatContactsARemote(t *testing.T) {
+	url := "--upload-pack=true #://x.git"
+	prober := sourcestore.NewProber(sourcestore.NewCache(t.TempDir()))
+
+	if _, err := prober.DefaultBranch(url); err == nil || !strings.Contains(err.Error(), "begins with '-'") {
+		t.Errorf("DefaultBranch error = %v, want a refusal", err)
+	}
+	if _, err := prober.Fetch(url, "v1", strings.Repeat("a", 40)); err == nil || !strings.Contains(err.Error(), "begins with '-'") {
+		t.Errorf("Fetch error = %v, want a refusal", err)
+	}
+	if _, err := prober.DateTags(url, []string{"v1"}); err == nil || !strings.Contains(err.Error(), "begins with '-'") {
+		t.Errorf("DateTags error = %v, want a refusal", err)
+	}
+}
