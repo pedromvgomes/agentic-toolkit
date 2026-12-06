@@ -63,6 +63,7 @@ update: --check --no-completion --yes
 usage:
 usage account:
 usage account list: --json
+usage push: --all --hook --min-interval --session
 version: --json
 workflow:
 workflow schema:

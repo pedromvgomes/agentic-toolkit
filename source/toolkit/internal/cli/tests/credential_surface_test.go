@@ -1,10 +1,18 @@
 package tests
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/base64"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,9 +20,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // credentialPackage is where the GitHub App key and the installation tokens
@@ -36,8 +48,9 @@ var credentialSurface = []string{
 // which that token dispatches, cloud init, which reads an SSH signing key
 // from AGTK_SIGNING_KEY_B64, identity, which names the AGTK_ prefix the
 // command-line libraries read the environment under, selfupdate, whose update
-// library reads GH_TOKEN or GITHUB_TOKEN for its release requests, and config,
-// whose library reads the AGTK_ variables over config.yaml.
+// library reads GH_TOKEN or GITHUB_TOKEN for its release requests, config,
+// whose library reads the AGTK_ variables over config.yaml, usagetoken, which
+// reads the ingest token, and usageingest, which sends it.
 var environmentSurface = append(append([]string{}, credentialSurface...),
 	"source/toolkit/internal/cli",
 	"source/toolkit/internal/relay",
@@ -45,6 +58,8 @@ var environmentSurface = append(append([]string{}, credentialSurface...),
 	"source/toolkit/internal/selfupdate",
 	"source/toolkit/internal/config",
 	cloudInitPackage,
+	usageTokenPackage,
+	usageIngestPackage,
 )
 
 // cloudInitPackage writes the SSH signing key commits are signed with, as a
@@ -704,6 +719,294 @@ func TestALabelClientWritesLabelsAndNothingElse(t *testing.T) {
 	for _, name := range []string{"CreateLabel", "UpdateLabel", "DeleteLabel", "AddLabelToIssue", "RemoveLabelFromIssue"} {
 		if _, ok := client.MethodByName(name); ok {
 			t.Errorf("%s has %s, so a label is written outside the client that exists to write it", client, name)
+		}
+	}
+}
+
+// The ingest token packages, as paths from the repo root and as import paths.
+// The import paths are spelled out for the reason approvalImportPath is: the
+// module root is source/toolkit.
+const (
+	usageTokenPackage     = "source/toolkit/internal/usagetoken"
+	usageIngestPackage    = "source/toolkit/internal/usageingest"
+	usageTokenImportPath  = "github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+	usageIngestImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+)
+
+// The ingest token is a credential of its own, sent to a host that is not
+// GitHub's. A package that holds it and can reach the App's key could send
+// that key, or an installation token minted from it, to the same host; keeping
+// both out of reach of the credential package makes that a matter of adding an
+// import rather than forgetting to remove one.
+func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
+	mustResolve(t, credentialPackage)
+	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath} {
+		mustResolve(t, pkg)
+		out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
+		if err != nil {
+			t.Fatalf("go list %s: %v", pkg, err)
+		}
+		for dep := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+			if dep == credentialPackage {
+				t.Errorf("%s depends on %s, so the package holding the ingest token can reach the App's key", pkg, credentialPackage)
+			}
+		}
+	}
+}
+
+// usageTokenEnvVar is the variable the ingest token is read from.
+const usageTokenEnvVar = "AGTK_USAGE_TOKEN"
+
+// envReaders are the calls that read one environment variable by name.
+var envReaders = map[string]bool{"Getenv": true, "LookupEnv": true}
+
+// One package reads the ingest token from the environment, so one package
+// decides how it is trimmed, parsed and refused. Anywhere else the name is a
+// string literal, or usagetoken.EnvVar is passed to a call that reads a
+// variable, is a second reader whose token skips those checks.
+func TestOnlyTheTokenPackageReadsTheIngestToken(t *testing.T) {
+	if usagetoken.EnvVar != usageTokenEnvVar {
+		t.Fatalf("usagetoken.EnvVar is %q, want %q, so this guard looks for the wrong name", usagetoken.EnvVar, usageTokenEnvVar)
+	}
+	repo := repoRoot(t)
+	var offenders []string
+	readsInPackage := 0
+	fset := token.NewFileSet()
+	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, parseErr := parser.ParseFile(fset, path, nil, 0)
+		if parseErr != nil {
+			return parseErr
+		}
+		rel := filepath.ToSlash(mustRel(t, repo, path))
+		inPackage := strings.HasPrefix(rel, usageTokenPackage+"/")
+		tokenPkg := ""
+		for _, imp := range f.Imports {
+			if importPath, _ := strconv.Unquote(imp.Path.Value); importPath == usageTokenImportPath {
+				tokenPkg = "usagetoken"
+				if imp.Name != nil {
+					tokenPkg = imp.Name.Name
+				}
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if n == nil {
+				return false
+			}
+			at := rel + ":" + strconv.Itoa(fset.Position(n.Pos()).Line)
+			switch n := n.(type) {
+			case *ast.BasicLit:
+				if n.Kind == token.STRING && strings.Contains(n.Value, usageTokenEnvVar) && !inPackage {
+					offenders = append(offenders, at+" names "+usageTokenEnvVar)
+				}
+			case *ast.CallExpr:
+				sel, ok := n.Fun.(*ast.SelectorExpr)
+				if !ok || !envReaders[sel.Sel.Name] {
+					return true
+				}
+				for _, arg := range n.Args {
+					if inPackage {
+						if id, ok := arg.(*ast.Ident); ok && id.Name == "EnvVar" {
+							readsInPackage++
+						}
+						continue
+					}
+					if a, ok := arg.(*ast.SelectorExpr); ok && a.Sel.Name == "EnvVar" {
+						if x, ok := a.X.(*ast.Ident); ok && tokenPkg != "" && x.Name == tokenPkg {
+							offenders = append(offenders, at+" reads usagetoken.EnvVar")
+						}
+					}
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	if readsInPackage == 0 {
+		t.Fatalf("%s reads EnvVar nowhere this walk recognises, so the guard is not where it looks", usageTokenPackage)
+	}
+	if len(offenders) > 0 {
+		t.Errorf("the ingest token is read outside %s: %v", usageTokenPackage, offenders)
+	}
+}
+
+// githubAPI is the one host a GitHub credential is sent to.
+const githubAPI = "https://api.github.com"
+
+// authorizationSenders are the packages that set an Authorization header, and
+// the host each sends it to: GitHub's API, or for usageingest the endpoint
+// its token names, which TestTheIngestTokenGoesToTheHostItNames checks.
+var authorizationSenders = map[string]bool{
+	"source/toolkit/internal/githubapp":   true,
+	"source/toolkit/internal/relay":       true,
+	"source/toolkit/internal/usageingest": true,
+}
+
+// A credential sent to a host that is not GitHub's leaves GitHub's reach and
+// any revocation GitHub offers. One package does that on purpose, with the
+// ingest token, to the host the token itself names. Everywhere else a
+// credential goes to api.github.com: an Authorization header set in any other
+// package, a GitHub client pointed at another origin outside a test, or a
+// base URL other than GitHub's in the packages that send one, fails here. The
+// ingest sender names no URL of its own, so the host it sends to can only be
+// the one it is given.
+func TestOnlyTheIngestSenderSendsACredentialOffGitHub(t *testing.T) {
+	if githubapp.DefaultBaseURL != githubAPI {
+		t.Errorf("githubapp.DefaultBaseURL is %q, want %q", githubapp.DefaultBaseURL, githubAPI)
+	}
+	repo := repoRoot(t)
+	var offenders []string
+	setters := map[string]int{}
+	relayBase := ""
+	fset := token.NewFileSet()
+	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, parseErr := parser.ParseFile(fset, path, nil, 0)
+		if parseErr != nil {
+			return parseErr
+		}
+		rel := filepath.ToSlash(mustRel(t, repo, path))
+		pkg := filepath.ToSlash(filepath.Dir(rel))
+		ast.Inspect(f, func(n ast.Node) bool {
+			if n == nil {
+				return false
+			}
+			at := rel + ":" + strconv.Itoa(fset.Position(n.Pos()).Line)
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				sel, ok := n.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				switch sel.Sel.Name {
+				case "SetBasicAuth":
+					offenders = append(offenders, at+" sets basic auth")
+				case "Set", "Add":
+					if len(n.Args) == 2 {
+						if lit, ok := n.Args[0].(*ast.BasicLit); ok && strings.EqualFold(strings.Trim(lit.Value, "\"`"), "Authorization") {
+							setters[pkg]++
+							if !authorizationSenders[pkg] {
+								offenders = append(offenders, at+" sets an Authorization header")
+							}
+						}
+					}
+				case "WithBaseURL":
+					if pkg != "source/toolkit/internal/githubapp" {
+						offenders = append(offenders, at+" points a GitHub client at another origin")
+					}
+				}
+			case *ast.ValueSpec:
+				if pkg != "source/toolkit/internal/relay" {
+					return true
+				}
+				for i, name := range n.Names {
+					if name.Name == "baseURL" && i < len(n.Values) {
+						if lit, ok := n.Values[i].(*ast.BasicLit); ok {
+							relayBase, _ = strconv.Unquote(lit.Value)
+						}
+					}
+				}
+			case *ast.BasicLit:
+				if pkg == usageIngestPackage && n.Kind == token.STRING && strings.Contains(n.Value, "://") {
+					offenders = append(offenders, at+" names a URL in the ingest sender, which sends only to its token's endpoint")
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	if setters[usageIngestPackage] == 0 {
+		t.Fatalf("%s sets no Authorization header this walk recognises, so the guard is not where it looks", usageIngestPackage)
+	}
+	if relayBase != githubAPI {
+		t.Errorf("the relay's baseURL is %q, want %q", relayBase, githubAPI)
+	}
+	if len(offenders) > 0 {
+		t.Errorf("a credential can reach a host other than GitHub's outside %s: %v", usageIngestPackage, offenders)
+	}
+}
+
+// recordingDoer answers every request with an empty accepted batch and keeps
+// the URL and Authorization header of each.
+type recordingDoer struct {
+	urls  []*url.URL
+	auths []string
+}
+
+func (d *recordingDoer) Do(req *http.Request) (*http.Response, error) {
+	d.urls = append(d.urls, req.URL)
+	d.auths = append(d.auths, req.Header.Get("Authorization"))
+	n := 0
+	if req.Body != nil {
+		raw, _ := io.ReadAll(req.Body)
+		n = strings.Count(string(raw), `"message_id"`)
+	}
+	body := `{"schema_version":1,"accepted":` + strconv.Itoa(n) + `,"rejected":[],"token":{"state":"active","expires_at":null}}`
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    req,
+	}, nil
+}
+
+// ingestToken mints a v1 ingest token naming endpoint, as token.md lays it out.
+func ingestToken(t *testing.T, endpoint string) usagetoken.Token {
+	t.Helper()
+	b64 := base64.RawURLEncoding
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		t.Fatal(err)
+	}
+	body := "agtk_v1." + b64.EncodeToString([]byte(endpoint)) + ".k1." + b64.EncodeToString(secret)
+	sum := sha256.Sum256([]byte(body))
+	check := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:]))[:6]
+	tok, err := usagetoken.Parse(body + "." + check)
+	if err != nil {
+		t.Fatalf("mint a token for %s: %v", endpoint, err)
+	}
+	return tok
+}
+
+// The ingest token goes to the endpoint it names and to no other: two tokens
+// naming two hosts send to two hosts, each with its own token, so the host is
+// read from the token and not from anything the sender holds.
+func TestTheIngestTokenGoesToTheHostItNames(t *testing.T) {
+	row := usage.Row{SessionID: "s", MessageID: "m", Timestamp: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	for _, endpoint := range []string{"https://ingest.example.com", "https://usage.example.org/prefix"} {
+		tok := ingestToken(t, endpoint)
+		doer := &recordingDoer{}
+		sender, err := usageingest.NewSender(tok, usageingest.Options{Doer: doer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sender.Send(context.Background(), []usage.Row{row}); err != nil {
+			t.Fatalf("send to %s: %v", endpoint, err)
+		}
+		if len(doer.urls) == 0 {
+			t.Fatalf("nothing was sent to %s, so this guard asserts nothing", endpoint)
+		}
+		want, err := url.Parse(endpoint + usageingest.IngestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, got := range doer.urls {
+			if got.Scheme != want.Scheme || got.Host != want.Host || got.Path != want.Path {
+				t.Errorf("the token naming %s was sent to %s", endpoint, got)
+			}
+			if doer.auths[i] != "Bearer "+tok.String() {
+				t.Errorf("the request to %s carried another credential than the token naming it", got)
+			}
 		}
 	}
 }

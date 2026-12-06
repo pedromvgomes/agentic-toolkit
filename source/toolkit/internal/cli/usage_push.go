@@ -1,0 +1,804 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	vcli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/core/buildinfo"
+	vconfigcmd "go.vipengele.org/cli/core/command/config"
+	"go.vipengele.org/cli/spec"
+	"go.vipengele.org/cli/spec/paths"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/config"
+	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+const (
+	usagePushSummary = "Send unsent usage rows to the ingest endpoint"
+	usagePushLong    = "Stages the rows of the chosen transcripts that the Ledger has not recorded\n" +
+		"into the Outbox, then sends every pending Outbox batch to the endpoint the\n" +
+		"ingest token names. The token is " + usagetoken.EnvVar + ", else the token file\n" +
+		"in the usage state directory. With nothing pending, nothing is sent.\n" +
+		"\n" +
+		"--session stages one session: the main transcript it names and the\n" +
+		"subagent transcripts beside it. --all stages the transcripts under\n" +
+		"projects/ of the process's own root (CLAUDE_CONFIG_DIR, else ~/.claude) and\n" +
+		"of every usage.accounts root that were modified in the last 7 days, newest\n" +
+		"first, at most 50 per run, skipping one unchanged since its rows were last\n" +
+		"staged. Older history is not sent. Each row carries the account its\n" +
+		"transcript's root resolves to, as `agtk usage account list` shows it.\n" +
+		"\n" +
+		"A message still being written is held back and sent by a later flush, so\n" +
+		"a Stop hook's transcript that lacks its final message loses nothing.\n" +
+		"\n" +
+		"--hook runs as a Claude Code hook. The session is the transcript_path of\n" +
+		"the hook payload on stdin, the exit code is always 0, nothing is printed,\n" +
+		"and what happened is logged to hook.log in the usage state directory. A\n" +
+		"run that finds another holding the usage state skips. The whole run is\n" +
+		"bounded to 20s, and a flush that fails starts a 5 minute cool-down during\n" +
+		"which a hook run returns at once. A config.yaml that cannot be read does\n" +
+		"not stop a hook: it stages the own root alone, and only when the\n" +
+		"environment names its account.\n" +
+		"\n" +
+		"--min-interval returns at once when the last flush that delivered every\n" +
+		"pending batch is more recent than the interval.\n" +
+		"\n" +
+		"Exit codes:\n" +
+		"  0  done, or nothing to send\n" +
+		"  1  did not start: another run holds the usage state, config.yaml\n" +
+		"     cannot be read, or the usage state cannot be read or written\n" +
+		"  2  usage error: none of --session, --all and --hook, or a bad flag\n" +
+		"  3  misconfigured: no ingest token, a token that does not parse, an http\n" +
+		"     endpoint other than loopback, a token file wider than 0600, or an\n" +
+		"     endpoint that answers 404 or 405\n" +
+		"  4  the endpoint refused the token (401 or 403); the batches stay\n" +
+		"  5  some rows were rejected; they are logged to rejected.log and not\n" +
+		"     sent again\n" +
+		"  6  delivery failed after retries, the Outbox is full, or the answer was\n" +
+		"     not a valid response; the batches stay\n" +
+		"When several apply the first of 3, 4, 6 and 5 is the code. With --hook\n" +
+		"the code is always 0."
+	usagePushSessionUsage     = "stage the session whose main transcript is at this path"
+	usagePushAllUsage         = "stage every transcript modified in the last 7 days under the own root and each usage.accounts root"
+	usagePushHookUsage        = "run as a Claude Code hook: read the session from the payload on stdin, print nothing, always exit 0"
+	usagePushMinIntervalUsage = "return at once when the last complete flush is more recent than this"
+)
+
+// Exit codes of `agtk usage push`. 2 is the App's own, for a usage error.
+const (
+	pushExitNotStarted    = 1
+	pushExitMisconfigured = 3
+	pushExitAuth          = 4
+	pushExitRejected      = 5
+	pushExitDelivery      = 6
+)
+
+// pushExitRank orders the codes a run can end with when several apply: 3,
+// then 4, then 6, then 5.
+var pushExitRank = map[int]int{
+	0:                     0,
+	pushExitRejected:      1,
+	pushExitDelivery:      2,
+	pushExitAuth:          3,
+	pushExitMisconfigured: 4,
+}
+
+const (
+	// pushRecent is how far back --all looks. A transcript last modified
+	// before it is not sent.
+	pushRecent = 7 * 24 * time.Hour
+	// pushMaxSessions bounds the sessions one --all run stages.
+	pushMaxSessions = 50
+	// pushHookBudget bounds a whole hook-mode run.
+	pushHookBudget = 20 * time.Second
+	// pushCoolDown is how long after a failed flush a hook-mode run returns
+	// at once.
+	pushCoolDown = 5 * time.Minute
+	// maxHookPayload bounds the hook payload read from stdin.
+	maxHookPayload = 1 << 20
+	// subagentsDir holds a session's subagent transcripts, beside its main
+	// transcript.
+	subagentsDir = "subagents"
+)
+
+// pushOptions are the flags of `agtk usage push`.
+type pushOptions struct {
+	session     string
+	all         bool
+	hook        bool
+	minInterval time.Duration
+}
+
+func newUsagePushSpec() *spec.Command {
+	session := spec.StringFlag("session", usagePushSessionUsage)
+	all := spec.BoolFlag("all", usagePushAllUsage)
+	hook := spec.BoolFlag("hook", usagePushHookUsage)
+	minInterval := spec.DurationFlag("min-interval", usagePushMinIntervalUsage)
+	return &spec.Command{
+		Name:        "push",
+		Summary:     usagePushSummary,
+		Description: synopsis("agtk usage push (--session <transcript> | --all | --hook) [--min-interval <duration>]", usagePushLong),
+		Flags:       []spec.Flag{session, all, hook, minInterval},
+		// A config.yaml that does not load must not stop a hook, so the
+		// command reads the configuration itself.
+		Annotations: map[string]string{
+			spec.SkipConfig:      "",
+			spec.SkipUpdateCheck: "",
+		},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			opts := pushOptions{
+				session: session.Get(inv), all: all.Get(inv), hook: hook.Get(inv), minInterval: minInterval.Get(inv),
+			}
+			if opts.session == "" && !opts.all && !opts.hook {
+				return &flagUsageError{msg: "agtk usage push needs --session, --all or --hook"}
+			}
+			if opts.minInterval < 0 {
+				return &flagUsageError{msg: fmt.Sprintf("--min-interval must not be negative, got %s", opts.minInterval)}
+			}
+			return codedExit(runUsagePush(ctx, inv, opts))
+		},
+	}
+}
+
+// runUsagePush runs one push. In hook mode it returns nil whatever happened,
+// having logged it to hook.log; otherwise a run ending with a code other than
+// 0 returns an exitCodeError carrying it.
+func runUsagePush(ctx context.Context, inv *spec.Invocation, opts pushOptions) error {
+	env := invocationEnv(inv)
+	p := &pusher{
+		opts:   opts,
+		lookup: inv.Env.LookupEnv,
+		home:   homeOf(inv.Env),
+		now:    time.Now,
+		env:    env,
+	}
+	if opts.hook {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, pushHookBudget)
+		defer cancel()
+		p.readHookPayload(inv)
+	}
+	p.loadConfig = func() (config.Usage, error) { return loadUsageConfig(ctx, inv) }
+	res := p.run(ctx)
+	if opts.hook {
+		if res.err != nil {
+			p.log(res.err.Error())
+		}
+		return nil
+	}
+	if res.code != 0 {
+		return &exitCodeError{code: res.code, err: res.err}
+	}
+	return nil
+}
+
+// loadUsageConfig loads config.yaml the way the App loads it for a command
+// without spec.SkipConfig, and checks its usage.accounts roots.
+func loadUsageConfig(ctx context.Context, inv *spec.Invocation) (config.Usage, error) {
+	id := identity.Agtk()
+	dirs, err := paths.Resolve(id, paths.Options{
+		Layout:      vcli.PathsLayoutFrom(ctx),
+		LookupEnv:   inv.Env.LookupEnv,
+		UserHomeDir: homeOf(inv.Env),
+	}, paths.Config)
+	if err != nil {
+		return config.Usage{}, fmt.Errorf("config: %w", err)
+	}
+	res, err := vconfigcmd.Options[config.Config]{
+		Path:      filepath.Join(dirs.Config(), "config.yaml"),
+		Defaults:  config.Default(),
+		EnvPrefix: id.EnvPrefix,
+	}.Load(inv)
+	if err != nil {
+		return config.Usage{}, fmt.Errorf("load config: %w", err)
+	}
+	u := res.Value().Usage
+	if err := u.CheckRoots(homeOf(inv.Env)); err != nil {
+		return config.Usage{}, fmt.Errorf("load config: %w", err)
+	}
+	return u, nil
+}
+
+// pushResult is how a run ended. err says why when code is not 0.
+type pushResult struct {
+	code int
+	err  error
+}
+
+// pusher is one run of `agtk usage push`.
+type pusher struct {
+	opts       pushOptions
+	lookup     usage.LookupEnv
+	home       func() (string, error)
+	now        func() time.Time
+	env        *Env
+	loadConfig func() (config.Usage, error)
+
+	// hookTranscript and hookSession come from the hook payload.
+	hookTranscript string
+	hookSession    string
+	// deferredNote is a problem found before the state directory was open,
+	// logged once it is.
+	deferredNote string
+
+	store *usagestate.Store
+	// accounts and roots come from usage.accounts; degraded is set when the
+	// configuration could not be read in hook mode, which stages the own root
+	// alone.
+	accounts usage.AccountMap
+	roots    []string
+	degraded bool
+	// requestTimeout is usage.request_timeout; zero is the sender's default.
+	requestTimeout time.Duration
+}
+
+// hookPayload is the part of a Claude Code hook payload a push reads.
+type hookPayload struct {
+	TranscriptPath string `json:"transcript_path"`
+	SessionID      string `json:"session_id"`
+}
+
+// readHookPayload reads the hook payload from stdin. A terminal is not read,
+// so a hook-mode run typed by hand does not wait for input.
+func (p *pusher) readHookPayload(inv *spec.Invocation) {
+	if p.env.Stdin == nil || inv.Env.IsTerminal(spec.Stdin) {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(p.env.Stdin, maxHookPayload))
+	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
+		return
+	}
+	var payload hookPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		p.deferredNote = "the hook payload is not JSON; no session is staged from it"
+		return
+	}
+	p.hookTranscript = payload.TranscriptPath
+	p.hookSession = payload.SessionID
+}
+
+// say reports what the run did: on stdout, or to hook.log in hook mode.
+func (p *pusher) say(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if p.opts.hook {
+		p.log(msg)
+		return
+	}
+	fmt.Fprintln(p.env.Stdout, msg)
+}
+
+// warn reports a problem the run carries on past: on stderr, or to hook.log
+// in hook mode.
+func (p *pusher) warn(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if p.opts.hook {
+		p.log(msg)
+		return
+	}
+	fmt.Fprintln(p.env.Stderr, "warning: "+msg)
+}
+
+// log appends msg to hook.log. A hook has nowhere else to say anything, so a
+// log that cannot be written is dropped.
+func (p *pusher) log(msg string) {
+	if p.store != nil {
+		_ = p.store.LogHook("usage push: " + msg)
+	}
+}
+
+// run stages and sends. Every early return before the token is resolved
+// leaves the Outbox as it was.
+func (p *pusher) run(ctx context.Context) pushResult {
+	dir, err := usagestate.Dir()
+	if err != nil {
+		return pushResult{code: pushExitNotStarted, err: err}
+	}
+	if p.store, err = usagestate.Open(dir); err != nil {
+		return pushResult{code: pushExitNotStarted, err: err}
+	}
+	if p.deferredNote != "" {
+		p.warn("%s", p.deferredNote)
+	}
+
+	// The flush stamps are read without the lock, so a hook that is to
+	// return at once does not first wait behind a running flush.
+	st, err := p.store.FlushState()
+	if err != nil {
+		return pushResult{code: pushExitNotStarted, err: err}
+	}
+	now := p.now()
+	if p.opts.hook && st.LastFailure.After(st.LastFlush) && now.Sub(st.LastFailure) < pushCoolDown {
+		p.log(fmt.Sprintf("skipped: cooling down after the flush that failed at %s", st.LastFailure.UTC().Format(time.RFC3339)))
+		return pushResult{}
+	}
+	if p.opts.minInterval > 0 && !st.LastFlush.IsZero() && now.Sub(st.LastFlush) < p.opts.minInterval {
+		p.say("skipped: the last flush was at %s, within --min-interval %s", st.LastFlush.UTC().Format(time.RFC3339), p.opts.minInterval)
+		return pushResult{}
+	}
+
+	if res, ok := p.configure(); !ok {
+		return res
+	}
+
+	tok, _, err := usagetoken.Resolve()
+	if err != nil {
+		return p.failed(pushResult{code: pushExitMisconfigured, err: err})
+	}
+
+	staged, outboxFull, res, ok := p.stage(ctx)
+	if !ok {
+		return res
+	}
+	return p.send(ctx, tok, staged, outboxFull)
+}
+
+// configure reads usage.accounts. Outside hook mode a configuration that
+// cannot be read stops the run; in hook mode the run goes on degraded.
+func (p *pusher) configure() (pushResult, bool) {
+	u, err := p.loadConfig()
+	if err != nil {
+		if !p.opts.hook {
+			return pushResult{code: pushExitNotStarted, err: err}, false
+		}
+		p.degraded = true
+		p.accounts = usage.AccountMap{}
+		if p.envAccount() {
+			p.warn("%s; staging the own root alone, with the account the environment names", err)
+		} else {
+			p.warn("%s, and the environment names no account; staging nothing", err)
+		}
+		return pushResult{}, true
+	}
+	p.accounts = usage.AccountMap{}
+	for _, a := range u.Accounts {
+		root, err := a.ExpandedRoot(p.home)
+		if err != nil {
+			return pushResult{code: pushExitNotStarted, err: fmt.Errorf("usage.accounts: root %q: %w", a.Root, err)}, false
+		}
+		root = filepath.Clean(root)
+		p.accounts[root] = usage.NewAccount(a.AccountUUID, a.OrganizationUUID, a.UserEmail)
+		p.roots = append(p.roots, root)
+	}
+	p.requestTimeout = u.RequestTimeout
+	return pushResult{}, true
+}
+
+// envAccount reports whether the environment names any field of the account
+// the process runs under.
+func (p *pusher) envAccount() bool {
+	for _, key := range []string{usage.AccountUUIDEnv, usage.OrganizationUUIDEnv, usage.UserEmailEnv} {
+		if v, _ := p.lookup(key); v != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// sessionLookup is the environment a transcript's account is resolved under.
+// A hook payload's session_id stands in for CLAUDE_CODE_SESSION_ID when the
+// environment does not set it: the hook runs in the process of that session.
+func (p *pusher) sessionLookup() usage.LookupEnv {
+	if p.hookSession == "" {
+		return p.lookup
+	}
+	return func(key string) (string, bool) {
+		v, ok := p.lookup(key)
+		if key == usage.SessionIDEnv && v == "" {
+			return p.hookSession, true
+		}
+		return v, ok
+	}
+}
+
+// failed records a flush that failed, which starts the hook cool-down, and
+// returns res.
+func (p *pusher) failed(res pushResult) pushResult {
+	reason := ""
+	if res.err != nil {
+		reason = res.err.Error()
+	}
+	_ = p.store.RecordFailure(p.now(), reason)
+	return res
+}
+
+// busy is the result of a run that found another holding the usage state: a
+// quiet skip in hook mode, a run that did not start otherwise.
+func (p *pusher) busy() pushResult {
+	if p.opts.hook {
+		p.log("skipped: another run holds the usage state")
+		return pushResult{}
+	}
+	return pushResult{code: pushExitNotStarted, err: errors.New("another agtk usage push holds the usage state; run it again once that one ends")}
+}
+
+// stage stages the chosen sessions. outboxFull is set when the Outbox could
+// not take every row; the rows left out are offered again by a later run.
+// When ok is false the run ends with res.
+func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pushResult, ok bool) {
+	stamps, err := p.store.ScanStamps()
+	if errors.Is(err, usagestate.ErrBusy) {
+		return 0, false, p.busy(), false
+	}
+	if err != nil {
+		return 0, false, pushResult{code: pushExitNotStarted, err: err}, false
+	}
+	sessions, res, ok := p.sessions(stamps)
+	if !ok {
+		return 0, false, res, false
+	}
+	opts := usage.Options{AgtkVersion: buildinfo.Read().Version}
+	for _, main := range sessions {
+		if ctx.Err() != nil {
+			p.warn("stopped staging: %s", ctx.Err())
+			break
+		}
+		n, err := p.stageSession(main, stamps, opts)
+		staged += n
+		switch {
+		case errors.Is(err, usagestate.ErrOutboxFull):
+			p.warn("the Outbox is full; the rows left out are staged once it drains")
+			return staged, true, pushResult{}, true
+		case errors.Is(err, usagestate.ErrBusy):
+			return staged, false, p.busy(), false
+		case err != nil:
+			return staged, false, pushResult{code: pushExitNotStarted, err: err}, false
+		}
+	}
+	return staged, false, pushResult{}, true
+}
+
+// sessions lists the main transcripts the run stages. When ok is false the
+// run ends with res.
+func (p *pusher) sessions(stamps map[string]usagestate.ScanStamp) (out []string, res pushResult, ok bool) {
+	seen := map[string]bool{}
+	add := func(path string) {
+		if seen[path] || !p.mayStage(path) {
+			return
+		}
+		seen[path] = true
+		out = append(out, path)
+	}
+	named := p.opts.session
+	if named == "" && p.opts.hook {
+		named = p.hookTranscript
+	}
+	if named != "" {
+		path := named
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(p.env.WorkDir, path)
+		}
+		path = filepath.Clean(path)
+		if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+			err := fmt.Errorf("%s is not a transcript that can be read", path)
+			if !p.opts.hook {
+				return nil, pushResult{code: pushExitNotStarted, err: err}, false
+			}
+			p.warn("%s", err)
+		} else {
+			add(path)
+		}
+	}
+	if p.opts.all {
+		picked := 0
+		for _, path := range recentTranscripts(p.allRoots(), p.now().Add(-pushRecent)) {
+			if picked == pushMaxSessions {
+				p.warn("staged the %d most recent changed sessions; the rest are staged by a later run", pushMaxSessions)
+				break
+			}
+			if seen[path] || !p.mayStage(path) || !sessionChanged(path, stamps) {
+				continue
+			}
+			add(path)
+			picked++
+		}
+	}
+	return out, pushResult{}, true
+}
+
+// allRoots are the roots --all walks: the own root, then every
+// usage.accounts root. A degraded run walks the own root alone.
+func (p *pusher) allRoots() []string {
+	var roots []string
+	if own, ok := usage.OwnRoot(p.lookup); ok {
+		roots = append(roots, own)
+	}
+	if !p.degraded {
+		roots = append(roots, p.roots...)
+	}
+	return roots
+}
+
+// mayStage reports whether a degraded run may stage the session at path: it
+// may stage only a transcript under the own root, and only when the
+// environment names the account. A run that read its configuration may stage
+// any.
+func (p *pusher) mayStage(path string) bool {
+	if !p.degraded {
+		return true
+	}
+	own, ok := usage.OwnRoot(p.lookup)
+	if !ok || !p.envAccount() {
+		return false
+	}
+	return strings.HasPrefix(path, usage.TranscriptsDir(own)+string(filepath.Separator))
+}
+
+// recentTranscripts lists the main transcripts under each root's projects
+// directory modified at or after since, newest first. Subagent transcripts
+// are left out: they are staged with their session. A path is listed under
+// the root as configured, not the target of a projects directory that is a
+// symlink, so the account resolved from it is the root's.
+func recentTranscripts(roots []string, since time.Time) []string {
+	type found struct {
+		path string
+		mod  time.Time
+	}
+	var all []found
+	seen := map[string]bool{}
+	for _, root := range roots {
+		dir := usage.TranscriptsDir(root)
+		walk := dir
+		// WalkDir does not follow a symlink passed as its starting point.
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			walk = resolved
+		}
+		_ = filepath.WalkDir(walk, func(path string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if e.IsDir() {
+				if e.Name() == subagentsDir {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".jsonl") {
+				return nil
+			}
+			info, err := e.Info()
+			if err != nil || info.ModTime().Before(since) {
+				return nil
+			}
+			rel, err := filepath.Rel(walk, path)
+			if err != nil {
+				return nil
+			}
+			key := filepath.Join(dir, rel)
+			if seen[key] {
+				return nil
+			}
+			seen[key] = true
+			all = append(all, found{path: key, mod: info.ModTime()})
+			return nil
+		})
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].mod.After(all[j].mod) })
+	out := make([]string, len(all))
+	for i, f := range all {
+		out[i] = f.path
+	}
+	return out
+}
+
+// sessionFiles is the session's main transcript and then its subagent
+// transcripts in filename order, the order usage.ParseSession reads them in.
+func sessionFiles(mainPath string) []string {
+	files := []string{mainPath}
+	dir := filepath.Join(strings.TrimSuffix(mainPath, ".jsonl"), subagentsDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return files
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
+		}
+		if ok, _ := filepath.Match("agent-*.jsonl", e.Name()); ok {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files
+}
+
+// sessionChanged reports whether any file of the session has a scan stamp
+// other than the one recorded for it.
+func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) bool {
+	for _, f := range sessionFiles(mainPath) {
+		fi, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		if old, ok := stamps[f]; !ok || old != usagestate.StampOf(fi) {
+			return true
+		}
+	}
+	return false
+}
+
+// stageSession stages every file of the session whose scan stamp changed and
+// returns how many rows it staged. Each file is its own Ledger key, so each
+// is parsed and staged on its own; every row of the session carries the one
+// identity usage.ParseSession would stamp it with: the Project, Repo and Host
+// of the session's first cwd, and the account of the main transcript's root.
+// A file that cannot be read is reported and left for a later run.
+func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
+	type parsed struct {
+		path    string
+		stamp   usagestate.ScanStamp
+		rows    []usage.Row
+		changed bool
+	}
+	var files []parsed
+	var all []usage.Row
+	for _, f := range sessionFiles(mainPath) {
+		// The stamp is taken before the file is parsed, so rows appended
+		// while it parses change the file after the stamp and the next scan
+		// parses it again.
+		fi, err := os.Stat(f)
+		if err != nil {
+			p.warn("%s: %s", f, err)
+			continue
+		}
+		stamp := usagestate.StampOf(fi)
+		old, seen := stamps[f]
+		r, err := usage.ParseFile(f, opts)
+		if err != nil {
+			p.warn("%s: %s", f, err)
+			continue
+		}
+		all = append(all, r.Rows...)
+		files = append(files, parsed{path: f, stamp: stamp, rows: r.Rows, changed: !seen || old != stamp})
+	}
+
+	lookup := p.sessionLookup()
+	cwd := ""
+	for _, r := range all {
+		if r.Cwd != "" {
+			cwd = r.Cwd
+			break
+		}
+	}
+	id := usage.ResolveIdentity(cwd, lookup)
+	acct := usage.ResolveAccount(mainPath, p.accounts, lookup)
+	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
+
+	staged := 0
+	for _, f := range files {
+		if !f.changed {
+			continue
+		}
+		for i := range f.rows {
+			f.rows[i].Identity = id
+		}
+		res, err := p.store.StageScanned(f.path, f.stamp, f.rows)
+		staged += res.Staged
+		for _, q := range res.Quarantined {
+			p.warn("moved a corrupt state file aside to %s", q)
+		}
+		if err != nil {
+			return staged, err
+		}
+	}
+	return staged, nil
+}
+
+// send delivers every pending batch and decides the run's code.
+func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, outboxFull bool) pushResult {
+	if staged > 0 {
+		p.say("staged %d rows", staged)
+	}
+	pending, err := p.store.Pending()
+	if errors.Is(err, usagestate.ErrBusy) {
+		return p.busy()
+	}
+	if err != nil {
+		return pushResult{code: pushExitNotStarted, err: err}
+	}
+	if len(pending) == 0 {
+		p.say("nothing to send")
+		_ = p.store.RecordFlush(p.now())
+		return p.outboxFull(pushResult{}, outboxFull)
+	}
+	sender, err := usageingest.NewSender(tok, usageingest.Options{RequestTimeout: p.requestTimeout, Hook: p.opts.hook})
+	if err != nil {
+		return p.failed(pushResult{code: pushExitMisconfigured, err: err})
+	}
+	var ackErr error
+	fr, err := sender.Flush(ctx, pending, func(b usagestate.Batch, rejected []usageingest.Rejection) error {
+		rs := make([]usagestate.Rejected, len(rejected))
+		for i, r := range rejected {
+			rs[i] = usagestate.Rejected{SessionID: r.SessionID, MessageID: r.MessageID, Reason: r.Reason}
+		}
+		ackErr = p.store.AckRejected(b, rs)
+		return ackErr
+	})
+	if fr.Acked > 0 {
+		p.say("sent %d of %d batches to %s: %d rows accepted, %d rejected", fr.Acked, len(pending), tok.Redacted(), fr.Accepted, fr.Rejected)
+	}
+	p.reportToken(fr.Token)
+
+	var res pushResult
+	switch {
+	case err == nil:
+		_ = p.store.RecordFlush(p.now())
+		if fr.Rejected > 0 {
+			res = pushResult{code: pushExitRejected, err: fmt.Errorf("%d rows were rejected and are logged to rejected.log in the usage state directory", fr.Rejected)}
+		}
+	case ackErr != nil && errors.Is(ackErr, usagestate.ErrBusy):
+		return p.busy()
+	case ackErr != nil:
+		res = p.failed(pushResult{code: pushExitDelivery, err: fmt.Errorf("record a delivered batch: %w", ackErr)})
+	default:
+		res = p.failed(pushResult{code: sendExitCode(err), err: err})
+		var ie *usageingest.Error
+		if errors.As(err, &ie) && ie.Token != nil {
+			p.reportToken(ie.Token)
+		}
+	}
+	return p.outboxFull(res, outboxFull)
+}
+
+// outboxFull folds a full Outbox, which ends a run with 6, into res by the
+// codes' precedence.
+func (p *pusher) outboxFull(res pushResult, full bool) pushResult {
+	if !full {
+		return res
+	}
+	return worsePush(res, pushResult{code: pushExitDelivery, err: usagestate.ErrOutboxFull})
+}
+
+// worsePush returns whichever of a and b comes first in the precedence 3,
+// 4, 6, 5.
+func worsePush(a, b pushResult) pushResult {
+	if pushExitRank[b.code] > pushExitRank[a.code] {
+		return b
+	}
+	return a
+}
+
+// sendExitCode is the code a failed send ends the run with.
+func sendExitCode(err error) int {
+	var ie *usageingest.Error
+	if !errors.As(err, &ie) {
+		return pushExitDelivery
+	}
+	switch ie.Kind {
+	case usageingest.KindAuth:
+		return pushExitAuth
+	case usageingest.KindMisconfigured:
+		return pushExitMisconfigured
+	}
+	return pushExitDelivery
+}
+
+// reportToken warns when the endpoint reported the token expiring or
+// revoked.
+func (p *pusher) reportToken(t *usageingest.TokenState) {
+	if t == nil || t.State == usageingest.TokenActive {
+		return
+	}
+	when := "with no expiry given"
+	if t.ExpiresAt != nil {
+		when = "at " + t.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	switch t.State {
+	case usageingest.TokenExpiring:
+		p.warn("the ingest token expires %s; replace it before then", when)
+	case usageingest.TokenRevoked:
+		p.warn("the ingest token is revoked; replace it")
+	}
+}
