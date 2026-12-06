@@ -138,3 +138,35 @@ func TestParseEntryManifestBytes_BumpRejectsNegativeAndUnknownKeys(t *testing.T)
 		})
 	}
 }
+
+func TestParseEntryManifestBytes_BumpCatalog(t *testing.T) {
+	m, err := stack.ParseEntryManifestBytes("t.yaml", []byte("bump:\n  catalog: source/catalog\n"))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if m.Bump == nil || m.Bump.Catalog != "source/catalog" {
+		t.Errorf("Bump.Catalog = %+v, want source/catalog", m.Bump)
+	}
+	m, err = stack.ParseEntryManifestBytes("t.yaml", []byte("description: x\n"))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if m.Bump != nil {
+		t.Errorf("Bump = %+v, want nil when omitted", m.Bump)
+	}
+}
+
+func TestParseEntryManifestBytes_BumpCatalogMustStayInsideTheRepo(t *testing.T) {
+	for name, body := range map[string]string{
+		"absolute":       "bump:\n  catalog: /etc\n",
+		"climbs out":     "bump:\n  catalog: ../elsewhere\n",
+		"climbs midpath": "bump:\n  catalog: a/../../b\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := stack.ParseEntryManifestBytes("t.yaml", []byte(body))
+			if !stack.IsKind(err, stack.ErrInvalidEntry) {
+				t.Fatalf("error kind != invalid_entry: %v", err)
+			}
+		})
+	}
+}

@@ -54,6 +54,7 @@ memory:                        # optional, defaults shown
 
 bump:                          # optional, default shown
   cooldown_days: 7
+  catalog: source/catalog      # optional, no default
 ```
 
 | Field | Required | Meaning |
@@ -560,9 +561,15 @@ The age is the later of the commit's date and the annotated tag's date. Whoever
 made the commit or the tag sets those dates, not the push, so any tag, annotated
 ones included, can pass the cooldown.
 
+`bump.catalog` is a directory of the repo, relative to its root, that holds the
+catalog the bump scan reads. An absolute path, or one that climbs out of the
+repo with `..`, is refused.
+
 `bump:` is an entry-manifest field only, and it is accepted from v0.27.0. A
 manifest carrying it is refused by every binary released before that, because
-parsing is strict and an older binary does not know the key.
+parsing is strict and an older binary does not know the key. The same holds for
+`bump.catalog`: a manifest that sets it is refused by every binary released
+before that key existed.
 
 ### Hit counts
 

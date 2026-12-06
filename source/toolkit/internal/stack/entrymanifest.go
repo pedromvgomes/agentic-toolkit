@@ -3,6 +3,7 @@ package stack
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 
 	"github.com/goccy/go-yaml"
 
@@ -47,6 +48,8 @@ const MaxBumpCooldownDays = 36500
 // BumpConfig is the entry manifest's `bump:` block.
 type BumpConfig struct {
 	CooldownDays *int `yaml:"cooldown_days,omitempty" agtkdoc:"Minimum age in days a tag must have before a bump to it is accepted. Defaults to 7; 0 disables the cooldown; a negative value is refused. The age is the later of the commit's date and the annotated tag's date, and whoever made the commit or tag sets those dates, not the push, so any tag, annotated ones included, can pass."`
+
+	Catalog string `yaml:"catalog,omitempty" agtkdoc:"Directory of this repo, relative to the repo root, that holds the catalog the bump scan reads. It must stay inside the repo: an absolute path or one that climbs out with .. is refused."`
 }
 
 // BumpCooldownDays returns the configured cooldown in days, or
@@ -156,6 +159,10 @@ func ParseEntryManifestBytes(filePath string, raw []byte) (*EntryManifest, error
 	if m.Bump != nil && m.Bump.CooldownDays != nil && *m.Bump.CooldownDays < 0 {
 		return nil, newErr(filePath, ErrInvalidEntry,
 			"bump.cooldown_days must be 0 or greater, got %d", *m.Bump.CooldownDays)
+	}
+	if m.Bump != nil && m.Bump.Catalog != "" && !filepath.IsLocal(m.Bump.Catalog) {
+		return nil, newErr(filePath, ErrInvalidEntry,
+			"bump.catalog must be a relative path inside the repo, got %q", m.Bump.Catalog)
 	}
 
 	return &m, nil
