@@ -226,6 +226,7 @@ func (p *Provider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, err
 	if err != nil {
 		return nil, resolver.ResolvedRef{}, err
 	}
+	fsys = guardLinks(fsys)
 	key := srcKey{URL: s.URL, Ref: rr.Ref}
 	p.requested[srcKey{URL: s.URL, Ref: s.Ref}] = key
 	p.resolved[key] = fsys
@@ -280,8 +281,10 @@ func (p *Provider) pinnedOrigin(url string) bool {
 // originOf returns the lower-cased scheme and host of a source url as
 // sourcestore.TransportURL rewrites it, so the origin is the one git contacts.
 // It accepts the forms gitTransportURL accepts: a URI, the scp-like user@host:path, or a
-// scheme-less host/path that is fetched over https. It reports false for a
-// url with no host other than a file:// one, such as a local path, and for a
+// scheme-less host/path that is fetched over https. A file:// url has no host
+// to trust, so its origin is the whole url and only a lock row at that same
+// repository pins it. It reports false for a
+// url with no host, such as a local path, and for a
 // url git and curl could read a different host from than this does: one
 // holding '?', '#', a backslash or whitespace, or whose parsed host differs
 // from the naive split of its authority.
@@ -294,7 +297,7 @@ func originOf(url string) (string, bool) {
 	if i := strings.Index(url, "://"); i >= 0 {
 		scheme = strings.ToLower(url[:i])
 		if scheme == "file" {
-			return "file://", true
+			return url, true
 		}
 		u, err := neturl.Parse(url)
 		if err != nil {

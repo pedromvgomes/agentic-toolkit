@@ -429,17 +429,16 @@ func TestBumpCheckFlagsAChangedBundleScript(t *testing.T) {
 }
 
 func TestBumpCheckListsAYoungNewlyReachedSourceWithoutHoldingItsParent(t *testing.T) {
-	child := newBumpRemote(t, map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "true")})
-	child.release(2, "v1.1.0", map[string]string{"definitions/hooks/guard.yaml": bumpHook("guard", "false")})
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + child.stackRef("v1.1.0") + "\n" + bumpFooStack})
+	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + r.stackRef("c1.0.0") + "\n" + bumpFooStack})
+	r.release(2, "c1.0.0", map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "false")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
 	if p.Status != "proposed" || !hasFlag(p.Flags, "child-waiting") || !hasFlag(p.Flags, "executable") {
 		t.Errorf("pin = %s %q, want proposed with child-waiting and executable", p.Status, p.Flags)
 	}
-	wantChild := "git:" + child.repo.URL() + "@v1.1.0"
+	wantChild := "git:" + r.repo.URL() + "@c1.0.0"
 	if len(p.Children) != 1 || p.Children[0].ID != wantChild || p.Children[0].Status != "waiting" ||
 		p.Children[0].EligibleAt != bumpAgo(2).AddDate(0, 0, 7).Format(time.RFC3339) {
 		t.Errorf("children = %+v, want %s waiting with its eligible date", p.Children, wantChild)

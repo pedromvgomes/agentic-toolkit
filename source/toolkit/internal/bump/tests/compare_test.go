@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -213,16 +214,19 @@ func TestUnchangedExecutableContentIsNotFlagged(t *testing.T) {
 }
 
 func TestANewlyReachedSourceIsReportedWithItsOwnCooldown(t *testing.T) {
-	child := gitfixture.New(t)
-	childSHA := child.Commit(ago(2), "young", map[string]string{
+	r := gitfixture.New(t)
+	childURL := r.URL()
+	locked := r.Commit(ago(60), "locked", map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")})
+	r.Tag("v1.0.0", locked)
+	candidate := r.Commit(ago(30), "candidate", map[string]string{"stacks/s.yaml": "extends:\n  - " + childURL + "/stacks/c.yaml@c1.0.0\n" + fooStack})
+	r.Tag("v1.1.0", candidate)
+	childSHA := r.Commit(ago(2), "young", map[string]string{
 		"stacks/c.yaml":                "hooks:\n  - guard\n",
 		"definitions/hooks/guard.yaml": hookBody("guard", "true"),
 	})
-	child.Tag("v1.0.0", childSHA)
-
-	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"stacks/s.yaml": "extends:\n  - " + child.URL() + "/stacks/c.yaml@v1.0.0\n" + fooStack})
+	r.Tag("c1.0.0", childSHA)
+	p := pinned{repo: r, locked: locked, candidate: candidate}
+	child := r
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
 	if !c.Changed {
@@ -232,8 +236,8 @@ func TestANewlyReachedSourceIsReportedWithItsOwnCooldown(t *testing.T) {
 		t.Fatalf("Children = %+v, want the one newly reached source", c.Children)
 	}
 	got := c.Children[0]
-	if got.URL != child.URL() || got.Ref != "v1.0.0" || got.SHA != childSHA {
-		t.Errorf("child = %+v, want %s@v1.0.0 at %s", got, child.URL(), childSHA)
+	if got.URL != child.URL() || got.Ref != "c1.0.0" || got.SHA != childSHA {
+		t.Errorf("child = %+v, want %s@c1.0.0 at %s", got, child.URL(), childSHA)
 	}
 	if got.Status != bump.ReachWaiting || !got.EligibleAt.Equal(ago(2).AddDate(0, 0, 7)) {
 		t.Errorf("child status = %s eligible at %s, want waiting until %s", got.Status, got.EligibleAt, ago(2).AddDate(0, 0, 7))
@@ -441,5 +445,53 @@ func TestAnUnfetchedSourceBesideARealFailureIsAnError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "sha mismatch") {
 		t.Errorf("error %q does not carry the failure of the locked source", err)
+	}
+}
+
+func TestContentAnotherLockRowAlreadyProvidesIsNotNew(t *testing.T) {
+	r := gitfixture.New(t)
+	shared := map[string]string{"stacks/a.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")}
+	one := map[string]string{"stacks/b.yaml": "description: b\n" + fooStack}
+	for k, v := range shared {
+		one[k] = v
+	}
+	two := map[string]string{"stacks/b.yaml": "description: b\n" + fooStack}
+	for k, v := range shared {
+		two[k] = v
+	}
+	locked := r.Commit(ago(60), "v1.0.0", one)
+	r.Tag("v1.0.0", locked)
+	candidate := r.Commit(ago(30), "v1.1.0", two)
+	r.Tag("v1.1.0", candidate)
+	r.Tag("v1.2.0", candidate)
+
+	root := entryRoot(t, []string{r.URL() + "/stacks/a.yaml@v1.0.0", r.URL() + "/stacks/b.yaml@v1.1.0"}, nil)
+	move := bump.Move{URL: r.URL(), Ref: "v1.0.0", CandidateRef: "v1.1.0", CandidateSHA: candidate}
+	rows := []lockfile.ResolvedSource{
+		{URL: r.URL(), Ref: "v1.0.0", SHA: locked},
+		{URL: r.URL(), Ref: "v1.1.0", SHA: candidate},
+	}
+	c := compare(t, root, move, rows...)
+	if c.Changed {
+		t.Errorf("content the other row at the candidate ref already provides was counted as new: %+v", c.Changes)
+	}
+}
+
+func TestAFileSourceIsPinnedOnlyByARowAtItsOwnRepository(t *testing.T) {
+	moved := newPinned(t, map[string]string{"a": "1"}, map[string]string{"a": "2"})
+	stranger := newPinned(t, map[string]string{"b": "1"}, map[string]string{"b": "2"})
+	cache := sourcestore.NewCache(t.TempDir())
+	lock := &lockfile.Lockfile{Version: lockfile.Version, Sources: []lockfile.ResolvedSource{moved.row()}}
+	live := bump.NewLive(sourcestore.NewProber(cache), compareNow, 7*24*time.Hour)
+	m := moved.move()
+	p := bump.NewProvider(sourcestore.NewFrozenProvider(cache, lock), lock, live, &m)
+
+	_, _, err := p.Provide(sourceref.Source{URL: stranger.repo.URL(), Ref: "v1.0.0"})
+	var unfetched *bump.UnfetchedError
+	if !errors.As(err, &unfetched) {
+		t.Errorf("a file:// repository no lock row pins was resolved: %v", err)
+	}
+	if _, _, err := p.Provide(sourceref.Source{URL: moved.repo.URL(), Ref: "v1.1.0"}); err != nil {
+		t.Errorf("a row-less ref of a pinned file:// repository was refused: %v", err)
 	}
 }

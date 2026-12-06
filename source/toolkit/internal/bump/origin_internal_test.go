@@ -17,7 +17,7 @@ func TestOriginOfReadsTheHostTheWayGitDoes(t *testing.T) {
 		{"https://GitHub.com:443/o/r.git", "https://github.com", true},
 		{"github.com/o/r.git", "https://github.com", true},
 		{"github.com:8443/o/r.git", "https://github.com", true},
-		{"file:///tmp/r", "file://", true},
+		{"file:///tmp/r", "file:///tmp/r", true},
 		{"evil.example:x@github.com/o/r.git/stacks/s.yaml", "ssh://evil.example", true},
 		{"https://evil.example#@github.com/o/r.git", "", false},
 		{"https://evil.example?@github.com/o/r.git", "", false},
