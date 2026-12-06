@@ -1,0 +1,83 @@
+# Usage ingest contract
+
+The wire format between the Collector, which sends usage rows, and the Worker, which stores them.
+Both sides test against these files; neither generates them (ADR 0040). The ingest token is ADR
+0042.
+
+Each version is a directory. A change a v1 reader would misread adds `v2/` beside `v1/`. A
+change a v1 reader ignores is additive and stays in `v1/`: every object's `additionalProperties`
+is open, so a reader ignores a field it does not know.
+
+## v1
+
+| File | Holds |
+|---|---|
+| `v1/batch.schema.json` | The `POST /v1/ingest` request body and its row |
+| `v1/response.schema.json` | The 2xx response body, and `$defs/unauthorized`, the body a 401 may carry |
+| `v1/login.schema.json` | The device-flow bodies, one `$def` each |
+| `v1/token.md` | The ingest token's format and the endpoint it carries |
+| `v1/examples/valid/`, `v1/examples/invalid/` | Bodies the schemas must accept and must reject |
+| `v1/examples/tokens.json` | Token vectors: valid, invalid with a reason, endpoint comparisons |
+
+The schemas are JSON Schema 2020-12. An example's file name says which schema it is a body of:
+
+| Prefix | Schema |
+|---|---|
+| `batch-` | `batch.schema.json` |
+| `response-` | `response.schema.json` |
+| `unauthorized-` | `response.schema.json#/$defs/unauthorized` |
+| `device-request-` | `login.schema.json#/$defs/device_request` |
+| `device-response-` | `login.schema.json#/$defs/device_response` |
+| `token-request-` | `login.schema.json#/$defs/token_request` |
+| `token-response-` | `login.schema.json#/$defs/token_response` |
+| `token-error-` | `login.schema.json#/$defs/token_error` |
+
+The contract asserts `format`, which a 2020-12 validator treats as an annotation unless told
+otherwise, so a test validating against these files turns format assertion on:
+`examples/invalid/` holds a timestamp that matches its `pattern` and is not a date.
+`source/toolkit/internal/usageingest/contract_test.go` is the Collector's test.
+
+## Routes
+
+Every route is `POST`, under the endpoint the token names, which may carry a path prefix: the
+token for `https://example.com/agtk` sends to `https://example.com/agtk/v1/ingest`.
+
+| Route | Request | Answer |
+|---|---|---|
+| `/v1/ingest` | a batch, with `Authorization: Bearer <token>` | a response |
+| `/v1/login/device` | `{client_name, label}` | 200 `{device_code, user_code, verification_uri, expires_in, interval}` |
+| `/v1/login/token` | `{device_code}` | 200 `{token}`, or 400 `{error}` |
+
+The login routes are RFC 8628's device authorization and token requests, sent as JSON. A 400
+`error` is `authorization_pending` (poll again after `interval` seconds), `slow_down` (add 5
+seconds to the interval, then poll again), `access_denied` or `expired_token` (the flow is
+over).
+
+## Ingest
+
+A batch is `{schema_version: 1, rows: [...]}` with 0 to 500 rows and at most 1 MiB (1,048,576
+bytes) of body. The byte bound is not expressible in the schema; a sender splits a batch that
+exceeds either bound. A batch of zero rows is valid and authenticated: it proves reachability and
+the token, and stores nothing.
+
+A row never carries `cwd`, and the schema rejects a row that does. `project`, `repo`,
+`git_branch`, `account_uuid`, `organization_uuid` and `user_email` are present and may be null.
+`timestamp` is RFC 3339 in UTC, ending in `Z`.
+
+Every 2xx body is `{schema_version, accepted, rejected: [{session_id, message_id, reason}],
+token: {state, expires_at}}`, with `state` `active` or `expiring` and `expires_at` an RFC 3339
+time or null. A 2xx body that does not validate, or whose `accepted` plus the number of
+`rejected` differs from the rows sent, is not an answer: a proxy or captive portal can answer
+200.
+
+| Status | Meaning | The sender |
+|---|---|---|
+| 2xx | an answer | acknowledges the batch; `rejected` rows are logged and never re-sent |
+| 400, 422 | the request's rows are refused | treats every row of the request as rejected, with the status as the reason |
+| 401, 403 | the token is unknown, revoked or not allowed | stops and keeps the batch; a 401 body may be the response object with `state: revoked` |
+| 404, 405 | the endpoint is wrong | stops as misconfigured and keeps the batch |
+| 413 | the body is too large | halves the request and retries, down to one row |
+| 429 | rate limited | keeps the batch and retries after `Retry-After`, capped at 30 seconds |
+| 5xx | the Worker failed | keeps the batch and retries with backoff |
+
+A transport error is handled as a 5xx.

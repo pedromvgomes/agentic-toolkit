@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pedromvgomes/agentic-toolkit/contracts/usage-ingest/v1/response.schema.json",
+  "title": "Usage ingest response",
+  "description": "The body of every 2xx answer to POST /v1/ingest. A reader also checks that accepted plus the length of rejected equals the rows it sent; a body failing either check is not an answer.",
+  "type": "object",
+  "required": ["schema_version", "accepted", "rejected", "token"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "accepted": {
+      "description": "How many of the request's rows were stored or were already stored.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "rejected": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rejection" }
+    },
+    "token": {
+      "allOf": [
+        { "$ref": "#/$defs/token" },
+        {
+          "description": "A 2xx never reports a revoked token.",
+          "properties": { "state": { "enum": ["active", "expiring"] } }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "rejection": {
+      "description": "A row the endpoint refuses. It is invalid for this contract version, so re-sending it cannot succeed.",
+      "type": "object",
+      "required": ["session_id", "message_id", "reason"],
+      "properties": {
+        "session_id": { "type": "string" },
+        "message_id": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    },
+    "token": {
+      "description": "The state of the token the request was made with.",
+      "type": "object",
+      "required": ["state", "expires_at"],
+      "properties": {
+        "state": { "enum": ["active", "expiring", "revoked"] },
+        "expires_at": {
+          "description": "RFC 3339, or null when the token has no expiry.",
+          "type": ["string", "null"],
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      }
+    },
+    "unauthorized": {
+      "title": "Usage ingest 401 body",
+      "description": "The body a 401 may carry: the response object with the token revoked. accepted and rejected may be present and, when they are, have the 2xx shapes. A 401 may also carry no body or one in no particular shape.",
+      "type": "object",
+      "required": ["schema_version", "token"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "rejected": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rejection" }
+        },
+        "token": {
+          "allOf": [
+            { "$ref": "#/$defs/token" },
+            { "properties": { "state": { "const": "revoked" } } }
+          ]
+        }
+      }
+    }
+  }
+}
