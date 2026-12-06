@@ -117,6 +117,10 @@ func gitFetch(repoURL, ref, expectedSHA, dest string) error {
 	return nil
 }
 
+// fullHistoryDepth is the depth git documents for deepening a shallow clone to
+// its full history; unlike --unshallow it is accepted by a complete clone.
+const fullHistoryDepth = "2147483647"
+
 // fetchPinned leaves dir checked out at expectedSHA, or returns an error.
 //
 // The shallow fetch of ref is tried first because it is the cheapest thing
@@ -151,7 +155,10 @@ func fetchPinned(dir, repoURL, ref, expectedSHA string) error {
 
 	// Fetching the ref's history and checking out the pin from it. This works
 	// against any server, and pays for that with the full history of one ref.
-	if _, err := runGit(dir, "fetch", "--quiet", "--", url, ref); err == nil {
+	// The depth is raised explicitly because dir is already shallow from the
+	// fetches above, and a plain fetch adds nothing to a shallow clone whose
+	// tip it already has.
+	if _, err := runGit(dir, "fetch", "--quiet", "--depth", fullHistoryDepth, "--", url, ref); err == nil {
 		if _, err := runGit(dir, "checkout", "--quiet", expectedSHA); err == nil {
 			return nil
 		}

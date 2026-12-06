@@ -266,6 +266,14 @@ func TestAHostRefusingTheFilterGetsTheFullFetch(t *testing.T) {
 // every fetch to the returned file, one line per fetch.
 func installFetchRecordingGit(t *testing.T) (log string) {
 	t.Helper()
+	return installFetchGit(t, "")
+}
+
+// installFetchGit is installFetchRecordingGit that also fails, after
+// recording it, any fetch naming refuse as an argument, as a host that will
+// not serve a commit nobody advertises does. An empty refuse refuses nothing.
+func installFetchGit(t *testing.T, refuse string) (log string) {
+	t.Helper()
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatalf("git is required: %v", err)
@@ -273,7 +281,8 @@ func installFetchRecordingGit(t *testing.T) (log string) {
 	bin := t.TempDir()
 	log = filepath.Join(bin, "fetches")
 	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do case \"$a\" in fetch) echo \"$*\" >> '" + log + "'; break;; esac; done\n" +
+		"for a in \"$@\"; do case \"$a\" in fetch) echo \"$*\" >> '" + log + "'; " +
+		"for b in \"$@\"; do [ -n '" + refuse + "' ] && [ \"$b\" = '" + refuse + "' ] && exit 128; done; break;; esac; done\n" +
 		"exec '" + real + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatalf("write git wrapper: %v", err)
@@ -560,6 +569,9 @@ func TestABranchThatStillContainsItsLockedCommitIsNotDiverged(t *testing.T) {
 	if c.LockedDiverged {
 		t.Error("LockedDiverged = true for a locked commit that lies beyond the window but on the branch")
 	}
+	if !c.LockedCommitted.Equal(day(0)) {
+		t.Errorf("LockedCommitted = %v, want %v after the branch was deepened", c.LockedCommitted, day(0))
+	}
 }
 
 func TestARemoteAdvertisingNothingListsNoRefs(t *testing.T) {
@@ -577,9 +589,12 @@ func TestARemoteAdvertisingNothingListsNoRefs(t *testing.T) {
 func TestDefaultBranchOfAnUnreachableRemoteIsAnError(t *testing.T) {
 	missing := "file://" + filepath.Join(t.TempDir(), "gone.git")
 
-	_, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DefaultBranch(missing)
+	branch, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).DefaultBranch(missing)
 	if err == nil || !strings.Contains(err.Error(), "resolve default branch of") {
 		t.Errorf("DefaultBranch error = %v, want one naming the default branch lookup", err)
+	}
+	if branch != "" {
+		t.Errorf("DefaultBranch = %q on failure, want empty", branch)
 	}
 }
 
@@ -644,5 +659,95 @@ func TestAnOptionShapedURLIsRefusedByEveryProbeThatContactsARemote(t *testing.T)
 	}
 	if _, err := prober.DateTags(url, []string{"v1"}); err == nil || !strings.Contains(err.Error(), "begins with '-'") {
 		t.Errorf("DateTags error = %v, want a refusal", err)
+	}
+}
+
+func TestALockedCommitInsideTheWindowIsDated(t *testing.T) {
+	r := filteringRepo(t)
+	r.Commit(day(0), "one", map[string]string{"a": "1"})
+	r.Commit(day(3), "two", map[string]string{"a": "2"})
+	locked := r.Commit(day(9), "three", map[string]string{"a": "3"})
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", locked, day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if !c.LockedCommitted.Equal(day(9)) {
+		t.Errorf("LockedCommitted = %v, want %v", c.LockedCommitted, day(9))
+	}
+	if c.LockedDiverged {
+		t.Error("LockedDiverged = true for a locked commit that is the head")
+	}
+
+	c, err = sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", "", day(7))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if !c.LockedCommitted.IsZero() {
+		t.Errorf("LockedCommitted = %v with no locked commit, want zero", c.LockedCommitted)
+	}
+}
+
+func TestAPinBehindTheRefIsFetchedByItsOwnCommitAtDepthOne(t *testing.T) {
+	r := filteringRepo(t)
+	pin := r.Commit(day(0), "one", map[string]string{"a": "old"})
+	r.Commit(day(9), "two", map[string]string{"a": "new"})
+	fetches := installFetchRecordingGit(t)
+
+	fsys, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).Fetch(r.URL(), "main", pin)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if got := readFSFile(t, fsys, "a"); got != "old" {
+		t.Errorf("a = %q, want the pin's content", got)
+	}
+	b, _ := os.ReadFile(fetches)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], " main") || !strings.HasSuffix(lines[1], " "+pin) {
+		t.Fatalf("want a fetch of the ref then a fetch of the pin, got %q", lines)
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, "--depth 1") {
+			t.Errorf("fetch %q is not shallow", l)
+		}
+	}
+}
+
+func TestAPinTheHostWillNotServeByCommitIsFetchedFromItsRef(t *testing.T) {
+	r := filteringRepo(t)
+	pin := r.Commit(day(0), "one", map[string]string{"a": "old"})
+	r.Commit(day(9), "two", map[string]string{"a": "new"})
+	fetches := installFetchGit(t, pin)
+
+	fsys, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).Fetch(r.URL(), "main", pin)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if got := readFSFile(t, fsys, "a"); got != "old" {
+		t.Errorf("a = %q, want the pin's content", got)
+	}
+	b, _ := os.ReadFile(fetches)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[2], "--depth 2147483647") {
+		t.Errorf("want the ref, the refused pin, then the ref's whole history, got %q", lines)
+	}
+}
+
+func TestALockedCommitBeyondTheWindowIsDatedOnAHostWithoutPartialClone(t *testing.T) {
+	r := filteringRepo(t)
+	locked := r.Commit(day(0), "locked", map[string]string{"a": "1"})
+	r.Commit(day(1000), "next", map[string]string{"a": "2"})
+	r.Commit(day(1010), "head", map[string]string{"a": "3"})
+	installFilterRefusingGit(t)
+
+	c, err := sourcestore.NewProber(sourcestore.NewCache(t.TempDir())).FindBranchCandidate(r.URL(), "main", locked, day(1005))
+	if err != nil {
+		t.Fatalf("FindBranchCandidate: %v", err)
+	}
+	if c.LockedDiverged {
+		t.Error("LockedDiverged = true for a locked commit that is on the branch")
+	}
+	if !c.LockedCommitted.Equal(day(0)) {
+		t.Errorf("LockedCommitted = %v, want %v once the branch was deepened", c.LockedCommitted, day(0))
 	}
 }

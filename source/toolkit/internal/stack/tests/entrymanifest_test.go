@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -107,6 +108,7 @@ func TestParseEntryManifestBytes_BumpCooldownDays(t *testing.T) {
 		{"empty block", "bump: {}\n", 7},
 		{"zero disables", "bump:\n  cooldown_days: 0\n", 0},
 		{"explicit", "bump:\n  cooldown_days: 14\n", 14},
+		{"the largest count", fmt.Sprintf("bump:\n  cooldown_days: %d\n", stack.MaxBumpCooldownDays), stack.MaxBumpCooldownDays},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -125,6 +127,7 @@ func TestParseEntryManifestBytes_BumpRejectsNegativeAndUnknownKeys(t *testing.T)
 	for name, body := range map[string]string{
 		"negative":             "bump:\n  cooldown_days: -1\n",
 		"overflows a duration": "bump:\n  cooldown_days: 200000\n",
+		"one past the limit":   fmt.Sprintf("bump:\n  cooldown_days: %d\n", stack.MaxBumpCooldownDays+1),
 		"unknown key":          "bump:\n  cooldown: 3\n",
 		"not a count":          "bump:\n  cooldown_days: soon\n",
 	} {

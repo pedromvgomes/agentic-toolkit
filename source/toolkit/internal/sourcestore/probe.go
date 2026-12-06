@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,7 +109,7 @@ func parseRemoteRefs(out string) RemoteRefs {
 		}
 	}
 	byName := func(rs []RemoteRef) {
-		sort.Slice(rs, func(i, j int) bool { return rs[i].Name < rs[j].Name })
+		slices.SortFunc(rs, func(a, b RemoteRef) int { return strings.Compare(a.Name, b.Name) })
 	}
 	byName(refs.Tags)
 	byName(refs.Heads)
@@ -338,10 +338,8 @@ func checkLockedLine(dir, refspec, locked string, c *BranchCandidate) error {
 	if isAncestor(dir, c.SHA, locked) {
 		// The window already holds both commits and the locked one is ahead of
 		// the candidate, as a branch locked inside the cooldown is; deepening
-		// would fetch the whole history to learn what this shows.
-		if _, d, err := commitAndDate(dir, locked+"^{commit}"); err == nil {
-			c.LockedCommitted = d
-		}
+		// would fetch the whole history to learn what this shows. Its date was
+		// read with the candidate.
 		return nil
 	}
 	if isShallow(dir) {
