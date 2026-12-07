@@ -618,6 +618,33 @@ func TestUsagePushStagesSubagentTranscriptsWithTheSessionIdentityAndOwnStamps(t 
 	}
 }
 
+func TestUsagePushStampsSubagentRowsWithTheMainTranscriptCwdWhileItsMessageStreams(t *testing.T) {
+	t.Parallel()
+	srv := newIngestServer(t, acceptEvery)
+	token, _ := pushToken(t, srv.URL)
+	home := t.TempDir()
+	streaming := `{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:42:53.777Z","isSidechain":false,"entrypoint":"cli","cwd":"/work/example","gitBranch":"main","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":100}}}` + "\n"
+
+	run := runBinaryWith(t, binaryOptions{
+		Home:  home,
+		Token: token,
+		Transcripts: map[string]string{
+			pushTranscriptRel: streaming,
+			pushSubagentRel:   pushSubagentLine("msg_s1"),
+		},
+	}, "usage", "push", "--all")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", run.Code, run.Stdout, run.Stderr)
+	}
+	rows := srv.sentRows()
+	if len(rows) != 1 || rows[0].MessageID != "msg_s1" {
+		t.Fatalf("rows sent = %+v, want only msg_s1", rows)
+	}
+	if rows[0].Project == nil || *rows[0].Project != "example" {
+		t.Errorf("project = %v, want the main transcript's cwd identity", rows[0].Project)
+	}
+}
+
 func TestUsagePushRecoversFromStateFilesThatCannotBeRead(t *testing.T) {
 	forEachPushMode(t, func(t *testing.T, mode pushMode) {
 		srv := newIngestServer(t, acceptEvery)

@@ -115,3 +115,25 @@ func TestFirstCwdMatchesTheCwdOfTheFirstRowParseFileEmits(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordCwdTakesTheFirstRecordWithACwdWhetherOrNotItIsARow(t *testing.T) {
+	cases := map[string]struct{ body, want string }{
+		"unstopped message": {`{"type":"assistant","cwd":"/one","message":{"id":"a","model":"m","stop_reason":null,"usage":{"input_tokens":1}}}` + "\n", "/one"},
+		"non-assistant":     {`{"type":"user","cwd":"/one"}` + "\n" + `{"type":"user","cwd":"/two"}` + "\n", "/one"},
+		"skips a torn line": {"{not json\n" + `{"type":"user","cwd":"/one"}` + "\n", "/one"},
+		"no cwd":            {`{"type":"user"}` + "\n", ""},
+		"empty":             {"", ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "t.jsonl")
+			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := recordCwd(path)
+			if err != nil || got != c.want {
+				t.Errorf("recordCwd = %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}

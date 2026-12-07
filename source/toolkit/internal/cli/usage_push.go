@@ -724,9 +724,18 @@ func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.Scan
 	}
 
 	lookup := p.sessionLookup()
-	cwd := ""
+	// The main transcript's first cwd wins even while its only message is
+	// still streaming and has emitted no row: a subagent's rows are otherwise
+	// staged under the subagent's own cwd and never re-stamped.
+	cwd, err := recordCwd(mainPath)
+	if err != nil {
+		p.warn("%s: %s", mainPath, err)
+	}
 find:
 	for _, f := range files {
+		if cwd != "" {
+			break
+		}
 		if !f.changed {
 			c, err := firstCwd(f.path)
 			if err != nil {
@@ -768,6 +777,33 @@ find:
 		}
 	}
 	return staged, nil
+}
+
+// recordCwd returns the cwd of the first record of the transcript that carries
+// one, whether or not that record has become a row, or "" when none does.
+func recordCwd(path string) (string, error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	r := bufio.NewReader(f)
+	for {
+		line, readErr := r.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return "", readErr
+		}
+		var rec struct {
+			Cwd string `json:"cwd"`
+		}
+		if len(bytes.TrimSpace(line)) > 0 && json.Unmarshal(line, &rec) == nil && rec.Cwd != "" {
+			return rec.Cwd, nil
+		}
+		if readErr != nil {
+			return "", nil
+		}
+	}
 }
 
 // firstCwd returns the cwd usage.ParseFile would give the first row of the
