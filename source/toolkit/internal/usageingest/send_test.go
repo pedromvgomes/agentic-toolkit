@@ -208,6 +208,23 @@ func TestA400Or422RejectsOnlyTheRowItRefusesByHalvingTheRequest(t *testing.T) {
 	}
 }
 
+func TestAnEndpointAnswering400ToEverythingIsNotBisectedToSingleRows(t *testing.T) {
+	doer := &fakeDoer{}
+	doer.answer = func(req *http.Request, n int) reply { return reply{status: 400} }
+	s, _ := newTestSender(t, doer, false)
+	rows := testRows(500)
+	res, err := s.Send(context.Background(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Rejected) != len(rows) || res.Accepted != 0 {
+		t.Errorf("%d rejected and %d accepted, want all %d rejected", len(res.Rejected), res.Accepted, len(rows))
+	}
+	if limit := 2*maxRefusalSplits + 1; len(doer.requests) > limit {
+		t.Errorf("%d requests, want at most %d", len(doer.requests), limit)
+	}
+}
+
 func TestA401Or403StopsWithoutRetryingOrNamingTheToken(t *testing.T) {
 	for _, status := range []int{401, 403} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {

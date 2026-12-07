@@ -174,7 +174,13 @@ type Result struct {
 	// Token is the token state the last answer reported, nil when no request
 	// was answered.
 	Token *TokenState
+
+	// refusalSplits counts the halvings a 400 or 422 caused in this Send.
+	refusalSplits int
 }
+
+// maxRefusalSplits caps the halvings a 400 or 422 may cause in one Send.
+const maxRefusalSplits = 32
 
 // ReasonInvalid is the reason a row breaking a per-row constraint of the
 // schema is rejected under. One such row fails the whole request it is posted
@@ -284,7 +290,10 @@ type FlushResult struct {
 // sendPart posts one request's rows until it is answered, adding the answer
 // to res. A 413, 400 or 422 halves the rows and sends each half, so one
 // refused row among many does not reject the rest; a single row the endpoint
-// still refuses is rejected with the status.
+// still refuses is rejected with the status. A Send halves for 400 and 422 at
+// most maxRefusalSplits times: an endpoint that refuses everything is not
+// bisected down to single rows, and the rows of the request that exhausts the
+// budget are rejected with its status.
 func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) error {
 	payload := body(rows)
 	for attempt := 1; ; attempt++ {
@@ -330,6 +339,13 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 				if len(rows) == 1 {
 					s.reject(rows, status, res)
 					return nil
+				}
+				if status != http.StatusRequestEntityTooLarge {
+					if res.refusalSplits >= maxRefusalSplits {
+						s.reject(rows, status, res)
+						return nil
+					}
+					res.refusalSplits++
 				}
 				half := len(rows) / 2
 				if err := s.sendPart(ctx, rows[:half], res); err != nil {
