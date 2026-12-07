@@ -308,12 +308,19 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   its heading, `path` and `start_line` from its thread. The checker accepts that shape as it
   accepts `run --json`'s. A pass with no such thread is still begun and recorded, with an empty
   list.
+- **A prompt-injection thread is in every pass's review file.** Every unresolved agtk finding
+  thread whose category is `security:prompt-injection` or a sub-category of it is listed, even
+  when the ledger has an entry for it and even when its latest comment is this account's
+  left-for-a-person reply. That reply is what the rule above skips, so without this a lost `pr`
+  ledger drops the finding and the phase reads clean while it stands; listed, it is recorded
+  `escalate`/`person`/`left` again and the phase ends **left for a person**.
 - A dismissal is also a reply on the finding's thread, in the shape
   `references/responding.md` gives, first line `agtk: false positive: <reason>`. An improbable
   dismissal says `Improbable because:` with the cited callers or conditions in place of
   `Impossible because:`. A `no-repro` dismissal says what the attempt tried.
 - A prompt-injection finding left for a person gets a reply that says so, with the triager's
-  reason and no `agtk: false positive` line, so it keeps blocking approval. Its thread stays
+  reason and no `agtk: false positive` line, so it keeps blocking approval. It gets that reply
+  once: a thread that already carries it gets no second one. Its thread stays
   waiting for a person, the run reports it by link, and the phase ends **left for a person**,
   never clean, while it stands.
 - Dismissal replies are posted once the Dismissal check agrees; an overturned dismissal gets the

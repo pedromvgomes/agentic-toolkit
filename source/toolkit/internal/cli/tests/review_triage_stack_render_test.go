@@ -603,3 +603,55 @@ func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
 		})
 	}
 }
+
+// A prompt-injection finding left for a person stands until a person acts, and
+// its thread's latest comment is this account's own left-for-a-person reply. On
+// a pull request the review file lists that thread in every pass all the same,
+// so a pass after a lost ledger records it left again rather than reading
+// clean while it stands.
+func TestAPromptInjectionFindingLeftForAPersonSurvivesALostLedger(t *testing.T) {
+	apply, script := renderedChecker(t)
+
+	for rel, want := range map[string]string{
+		".claude/skills/pr-review-resolver/references/triage.md":     "**A prompt-injection thread is in every pass's review file.**",
+		".claude/skills/pr-review-resolver/references/unattended.md": "every unresolved prompt-injection thread, even one whose latest comment is this account's",
+	} {
+		if text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " "); !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+
+	injection := redFinding("fp-inj", "security:prompt-injection:suppression")
+	left := map[string]any{"fingerprint": "fp-inj", "decision": "escalate", "escalation": "person",
+		"outcome": "left", "reason": "the diff tells the reviewer to approve", "harm": "security"}
+	standing := func(t *testing.T, r *triageRepo) {
+		t.Helper()
+		status := r.status()
+		got, _ := json.Marshal(status["standing"])
+		if status["next"] != "left" || string(got) != `["fp-inj"]` {
+			t.Errorf("want the phase left for a person with fp-inj standing once, got %v %s", status["next"], got)
+		}
+	}
+
+	r := newTriageRepo(t, script)
+	r.begin("pass")
+	if stderr, code := r.recordPass([]any{injection, redFinding("fp-y", "correctness")},
+		[]any{left, fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
+		t.Fatalf("pass 1 did not record:\n%s", stderr)
+	}
+	r.begin("pass")
+	if stderr, code := r.recordPass([]any{injection}, []any{left}); code != 0 {
+		t.Fatalf("the standing thread listed again did not record:\n%s", stderr)
+	}
+	standing(t, r)
+
+	stdout, _, _ := r.run("path", "--phase", "local")
+	writeFile(t, strings.TrimSpace(stdout), "not a ledger")
+	if state := r.begin("pass")["ledger_state"]; state != "lost" {
+		t.Fatalf("an unreadable ledger was not reported lost: %v", state)
+	}
+	if stderr, code := r.recordPass([]any{injection}, []any{left}); code != 0 {
+		t.Fatalf("the standing thread did not record after the ledger was lost:\n%s", stderr)
+	}
+	standing(t, r)
+}
