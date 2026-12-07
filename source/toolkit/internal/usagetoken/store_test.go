@@ -335,3 +335,22 @@ func TestWithholdRemovesTheTokenFromTheEnvironment(t *testing.T) {
 		t.Errorf("%s is still set after Withhold", usagetoken.EnvVar)
 	}
 }
+
+func TestDenyToolsCoverTheTokenFile(t *testing.T) {
+	path := isolate(t)
+	got, err := usagetoken.DenyTools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := "/" + filepath.ToSlash(filepath.Dir(path)) + "/**"
+	for _, tool := range []string{"Read", "Grep", "Glob"} {
+		want := tool + "(" + dir + ")"
+		found := false
+		for _, g := range got {
+			found = found || g == want
+		}
+		if !found {
+			t.Errorf("DenyTools = %v, want %q", got, want)
+		}
+	}
+}

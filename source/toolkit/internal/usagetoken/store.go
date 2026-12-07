@@ -26,6 +26,21 @@ func Withhold() {
 	_ = os.Unsetenv(EnvVar)
 }
 
+// DenyTools returns the deny-list entries that keep a model run's file tools
+// out of the usage state directory, which holds the token file. Withhold
+// covers the environment variable only; these cover the file. The paths are
+// absolute in the CLI's `//` spelling, so they hold whatever the run's working
+// directory is. A provider that cannot deny individual tools cannot apply
+// them.
+func DenyTools() ([]string, error) {
+	dir, err := usagestate.Dir()
+	if err != nil {
+		return nil, err
+	}
+	pattern := "/" + filepath.ToSlash(dir) + "/**"
+	return []string{"Read(" + pattern + ")", "Grep(" + pattern + ")", "Glob(" + pattern + ")"}, nil
+}
+
 // fileName is the token file's name inside usagestate.Dir().
 const fileName = "token"
 
