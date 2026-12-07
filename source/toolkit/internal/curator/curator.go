@@ -28,6 +28,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // prompt is the curator's instructions, and their single home. It ships with
@@ -532,6 +533,7 @@ const permissionMode = ""
 // nothing the curator can do repairs it and a run that passed over it in
 // silence would read as a backlog handled.
 func Run(ctx context.Context, opts Options) (Result, error) {
+	usagetoken.Withhold()
 	provider, err := newProvider(opts.Provider)
 	if err != nil {
 		return Result{}, err

@@ -16,6 +16,15 @@ import (
 // without a writable state directory supplies one.
 const EnvVar = "AGTK_USAGE_TOKEN"
 
+// Withhold removes AGTK_USAGE_TOKEN from this process's environment. The
+// model CLIs agtk spawns inherit that environment, and a model steered by
+// prompt injection could read the ingest token out of it and post usage rows
+// as the user. A command that hands work to a model calls it before the first
+// spawn; the token file is not affected, and the command does not push usage.
+func Withhold() {
+	_ = os.Unsetenv(EnvVar)
+}
+
 // fileName is the token file's name inside usagestate.Dir().
 const fileName = "token"
 

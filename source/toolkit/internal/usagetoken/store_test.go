@@ -327,3 +327,11 @@ func TestSaveLeavesTheOldTokenWhenTheWriteFails(t *testing.T) {
 		t.Errorf("token after a failed Save is %s, want the old one", back.Redacted())
 	}
 }
+
+func TestWithholdRemovesTheTokenFromTheEnvironment(t *testing.T) {
+	t.Setenv(usagetoken.EnvVar, "secret-token")
+	usagetoken.Withhold()
+	if _, ok := os.LookupEnv(usagetoken.EnvVar); ok {
+		t.Errorf("%s is still set after Withhold", usagetoken.EnvVar)
+	}
+}

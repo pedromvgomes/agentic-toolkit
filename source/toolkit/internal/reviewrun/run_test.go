@@ -376,6 +376,27 @@ func TestRunReviewsARealRepoThroughTheSeam(t *testing.T) {
 	}
 }
 
+// A reviewer reads untrusted text, so the ingest token is gone from the
+// environment every spawned model process inherits.
+func TestRunKeepsTheIngestTokenFromTheModelProcesses(t *testing.T) {
+	t.Setenv("AGTK_USAGE_TOKEN", "secret-token")
+	r, base := reviewedRepo(t)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		reviewer:  []string{findingJSONFor("a.go", "correctness", "AMBER", "x")},
+		validator: []string{`{"verdict":"upheld","severity":"RED","reason":"confirmed"}`},
+		judge:     `{"findings":[],"good":[]}`,
+	}
+	if _, err := Run(context.Background(), Options{
+		Dir: r.dir, Base: base, Context: review.ContextPR, invoker: inv,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := os.LookupEnv("AGTK_USAGE_TOKEN"); ok {
+		t.Errorf("AGTK_USAGE_TOKEN is still in the environment a model process inherits: %q", v)
+	}
+}
+
 // The review root is removed on every exit path, including the one where the
 // review could not reach a verdict.
 func TestRunRemovesTheReviewRootEvenWhenTheJudgeFails(t *testing.T) {
