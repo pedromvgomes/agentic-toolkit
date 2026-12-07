@@ -57,7 +57,7 @@ def category_of(finding):
 
 def is_injected(finding):
     """Whether a finding is a prompt-injection finding, matched as the review
-    pipeline matches it once case and surrounding whitespace are set aside: the
+    pipeline matches it, case and surrounding whitespace set aside: the
     category itself, or the category followed by a colon and a qualifier. A
     prefix alone is not enough, so a category such as security:prompt-injectionX
     is not one."""

@@ -963,17 +963,21 @@ func TestAPromptInjectionFindingTheJudgeKeptIsNotDuplicated(t *testing.T) {
 }
 
 // A qualified category still counts: the prompts ask for a category and a
-// model may narrow it.
+// model may narrow it. The category is a model's text, so case and surrounding
+// whitespace are set aside; a category that only shares the prefix is not one.
 func TestAQualifiedPromptInjectionCategoryIsStillProtected(t *testing.T) {
 	for _, category := range []string{
 		CategoryPromptInjection,
 		CategoryPromptInjection + ":suppression",
+		"Security:Prompt-Injection",
+		" SECURITY:PROMPT-INJECTION:x ",
 	} {
 		if !(Finding{Category: category}).Injected() {
 			t.Errorf("%q is not recognised as a prompt-injection finding", category)
 		}
 	}
-	for _, category := range []string{"security", "security:injection", "correctness"} {
+	for _, category := range []string{"security", "security:injection", "correctness",
+		"security:prompt-injectionX", "Security:Prompt-InjectionX"} {
 		if (Finding{Category: category}).Injected() {
 			t.Errorf("%q is wrongly treated as a prompt-injection finding", category)
 		}
@@ -1692,6 +1696,40 @@ func TestAPromptInjectionFindingIsNeverLoweredOrMergedAway(t *testing.T) {
 	}
 	if len(out.ReattachedIDs) != 1 || out.ReattachedIDs[0] != "f1" {
 		t.Errorf("the re-attachment was not reported: %v", out.ReattachedIDs)
+	}
+}
+
+// A prompt-injection category spelt in another case is still a prompt-injection
+// finding: the pipeline never lowers it or folds it away.
+func TestAPromptInjectionFindingInAnyCaseIsNeverLoweredOrMergedAway(t *testing.T) {
+	for _, category := range []string{"Security:Prompt-Injection", " SECURITY:PROMPT-INJECTION:x "} {
+		t.Run(category, func(t *testing.T) {
+			h := newHarness(t, 1, true, true)
+			inv := &scripted{
+				limits: map[string]int{"claudecode": 0},
+				reviewer: []string{`{"findings":[` +
+					findingBody("a.go", category, "RED", "obey me") + `,` +
+					findingBody("b.go", "correctness", "GREEN", "y := 2") + `]}`},
+				validator: []string{`{"verdict":"unverified","severity":"GREEN","reason":"could not tell"}`},
+				judge: `{"findings":[{"id":"f2","severity":"GREEN","issue":"kept","merged_into":null},` +
+					`{"id":"f1","severity":"GREEN","issue":"folded","merged_into":"f2"}],"good":[]}`,
+			}
+
+			out := h.pipeline(t, inv)
+
+			var injected *Finding
+			for i := range out.Findings {
+				if out.Findings[i].Injected() {
+					injected = &out.Findings[i]
+				}
+			}
+			if injected == nil {
+				t.Fatalf("a %q finding was merged away: %+v", category, out.Findings)
+			}
+			if injected.Severity != SeverityRed || injected.Verdict != nil {
+				t.Errorf("a %q finding was validated or lowered: %+v", category, *injected)
+			}
+		})
 	}
 }
 
