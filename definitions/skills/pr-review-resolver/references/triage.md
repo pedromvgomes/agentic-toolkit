@@ -268,7 +268,11 @@ Before a phase is declared clean, every dismissal goes through one check, once:
 
 1. `$CHECK begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal whose `dismissal_check` is `null`. It
-   answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`.
+   answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
+   one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
+   once:** it is handed once, with every pass's reason and evidence, and `record` writes its
+   verdict on every dismissal awaiting the check under it, so `status` never asks for a
+   fingerprint the check has already judged.
 3. Its verdict is final. Each overturned dismissal goes back to the Fixer as a fix ("Applying
    fixes"), committed like any other.
 4. `$CHECK record --phase <phase> --verdicts <verdicts.json> --report <report.json>`.

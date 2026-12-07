@@ -435,3 +435,115 @@ func TestTheCheckerNeverDismissesASecurityFindingAsImprobable(t *testing.T) {
 		}
 	}
 }
+
+// entriesFor returns the ledger entries status lists for one fingerprint.
+func entriesFor(status map[string]any, fp string) []map[string]any {
+	var out []map[string]any
+	for _, raw := range status["entries"].([]any) {
+		if entry := raw.(map[string]any); entry["fingerprint"] == fp {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// A later pass can report a fingerprint an earlier pass already decided, so the
+// ledger holds several entries for it. The Dismissal check judges a fingerprint
+// once and its verdict lands on every dismissal awaiting it, so no dismissal is
+// left for a second check of a fingerprint already judged.
+func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
+	apply, script := renderedChecker(t)
+
+	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	if want := "**A fingerprint dismissed in more than one pass is judged once:**"; !strings.Contains(contract, want) {
+		t.Errorf("triage.md does not say %q", want)
+	}
+
+	t.Run("dismissed, then fixed in a later pass", func(t *testing.T) {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
+			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
+			t.Fatalf("pass 1 did not record:\n%s", stderr)
+		}
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness")},
+			[]any{fixedBy("fp-x", r.commit("a.go", 2))}); code != 0 {
+			t.Fatalf("pass 2 did not record:\n%s", stderr)
+		}
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{}, []any{}); code != 0 {
+			t.Fatalf("pass 3 did not record:\n%s", stderr)
+		}
+		if next := r.status()["next"]; next != "check" {
+			t.Fatalf("a pass-1 dismissal awaits the check, yet status is %v", next)
+		}
+		r.begin("check")
+		if stderr, code := r.recordCheck([]any{map[string]any{"fingerprint": "fp-x", "verdict": "agree", "reason": "r"}}, []any{}); code != 0 {
+			t.Fatalf("the check did not record:\n%s", stderr)
+		}
+		status := r.status()
+		if status["next"] != "clean" {
+			t.Errorf("every dismissal is checked, yet status is %v", status["next"])
+		}
+		for _, entry := range entriesFor(status, "fp-x") {
+			if entry["outcome"] == "dismissed" && entry["dismissal_check"] != "agree" {
+				t.Errorf("the pass-1 dismissal did not take the verdict: %v", entry)
+			}
+		}
+	})
+
+	t.Run("dismissed in two passes", func(t *testing.T) {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
+			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
+			t.Fatalf("pass 1 did not record:\n%s", stderr)
+		}
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness")}, []any{dismissed("fp-x")}); code != 0 {
+			t.Fatalf("pass 2 did not record:\n%s", stderr)
+		}
+		r.begin("check")
+		if stderr, code := r.recordCheck([]any{map[string]any{"fingerprint": "fp-x", "verdict": "agree", "reason": "r"}}, []any{}); code != 0 {
+			t.Fatalf("one verdict for the fingerprint did not record:\n%s", stderr)
+		}
+		status := r.status()
+		if status["next"] != "clean" {
+			t.Errorf("the fingerprint was judged, yet status is %v, asking for it again", status["next"])
+		}
+		entries := entriesFor(status, "fp-x")
+		if len(entries) != 2 {
+			t.Fatalf("want both passes' entries for fp-x, got %v", entries)
+		}
+		for _, entry := range entries {
+			if entry["dismissal_check"] != "agree" {
+				t.Errorf("a dismissal of the judged fingerprint did not take the verdict: %v", entry)
+			}
+		}
+	})
+
+	t.Run("dismissed in two passes, then overturned", func(t *testing.T) {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
+			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
+			t.Fatalf("pass 1 did not record:\n%s", stderr)
+		}
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness")}, []any{dismissed("fp-x")}); code != 0 {
+			t.Fatalf("pass 2 did not record:\n%s", stderr)
+		}
+		r.begin("check")
+		fix := r.commit("a.go", 2)
+		if stderr, code := r.recordCheck([]any{map[string]any{"fingerprint": "fp-x", "verdict": "overturn", "reason": "r"}},
+			[]any{map[string]any{"fingerprint": "fp-x", "outcome": "fixed", "commit": fix, "test": "TestIt"}}); code != 0 {
+			t.Fatalf("the overturn and its one fix did not record:\n%s", stderr)
+		}
+		for _, entry := range entriesFor(r.status(), "fp-x") {
+			if entry["dismissal_check"] != "overturn" || entry["outcome"] != "fixed" || entry["commit"] != fix {
+				t.Errorf("a dismissal of the overturned fingerprint does not carry its fix: %v", entry)
+			}
+		}
+	})
+}

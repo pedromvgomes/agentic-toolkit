@@ -253,7 +253,8 @@ def check_citations(fp, evidence, errors):
 
 
 def check_commits(open_step, fixed, paths, errors):
-    """fixed: {fingerprint: commit-ish}. paths: {fingerprint: path}."""
+    """fixed: {fingerprint: commit-ish}. paths: {fingerprint: [path, ...]},
+    every file a fix of that fingerprint must touch."""
     after = head()
     if not is_ancestor(open_step["head"], after):
         errors.append("HEAD %s does not descend from the step's start %s" % (after[:12], open_step["head"][:12]))
@@ -269,8 +270,9 @@ def check_commits(open_step, fixed, paths, errors):
             errors.append("%s: fixed by %s, which is not in this step's range" % (fp, sha[:12]))
             continue
         named.add(sha)
-        if paths.get(fp) and paths[fp] not in touched(sha):
-            errors.append("%s: fixed by %s, which does not touch %s" % (fp, sha[:12], paths[fp]))
+        for path in sorted(set(p for p in paths.get(fp, []) if p)):
+            if path not in touched(sha):
+                errors.append("%s: fixed by %s, which does not touch %s" % (fp, sha[:12], path))
     for sha in landed:
         if sha not in named:
             errors.append("commit %s is in this step's range and no reported fix names it" % sha[:12])
@@ -343,7 +345,7 @@ def record_pass(ledger, args):
             continue
         if outcome == "fixed":
             fixed[fp] = e.get("commit")
-            paths[fp] = f.get("path")
+            paths[fp] = [f.get("path")]
         if outcome == "dismissed":
             check_citations(fp, e.get("evidence"), errors)
         if e.get("improbable"):
@@ -398,8 +400,15 @@ def record_check(ledger, args):
     _, verdicts = read_json(args.verdicts, "verdicts")
     _, entries = read_json(args.report, "entries")
     errors = []
-    pending = {e["fingerprint"]: e for e in ledger["entries"]
-               if e["outcome"] == "dismissed" and e["dismissal_check"] is None}
+    # A later pass can dismiss a fingerprint an earlier pass dismissed too, so
+    # several entries can await the check under one fingerprint. The verifier
+    # judges the fingerprint once, and its verdict lands on every one of them:
+    # an entry left unjudged would send the same fingerprint to a second check.
+    pending_entries = [e for e in ledger["entries"]
+                       if e["outcome"] == "dismissed" and e["dismissal_check"] is None]
+    pending = {}
+    for e in pending_entries:
+        pending.setdefault(e["fingerprint"], []).append(e)
     got = {}
     for v in verdicts:
         fp = v.get("fingerprint")
@@ -430,13 +439,14 @@ def record_check(ledger, args):
         if fp not in done:
             errors.append("%s: overturned, and no fix is reported for it" % fp)
     fixed = {fp: e.get("commit") for fp, e in done.items() if e["outcome"] == "fixed"}
-    paths = {fp: pending[fp]["path"] for fp in fixed}
+    paths = {fp: [e.get("path") for e in pending[fp]] for fp in fixed}
     after, landed = check_commits(open_step, fixed, paths, errors)
     if errors:
         return errors
 
-    for fp, v in got.items():
-        entry = pending[fp]
+    for entry in pending_entries:
+        fp = entry["fingerprint"]
+        v = got[fp]
         entry["dismissal_check"] = v["verdict"]
         entry["check_reason"] = v.get("reason", "")
         if fp in done:
@@ -496,7 +506,7 @@ def state(ledger):
             return {"next": "capped", "unreviewed": unreviewed, "clean_at": last["head_after"]}
         return {"next": "review", "base": last["head_after"], "head": current,
                 "reopened": True, "clean_at": last["head_after"]}
-    left = sorted(e["fingerprint"] for e in ledger["entries"] if e["outcome"] == "left")
+    left = sorted(set(e["fingerprint"] for e in ledger["entries"] if e["outcome"] == "left"))
     if left:
         return {"next": "left", "standing": left}
     return {"next": "clean"}
