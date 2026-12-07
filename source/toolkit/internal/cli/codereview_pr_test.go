@@ -886,7 +886,7 @@ func TestExplainPRReadsWithAnEnvironmentTokenOnAMachineHoldingNoRegistration(t *
 	if err != nil {
 		t.Fatalf("explain --pr with only GH_TOKEN: %v", err)
 	}
-	for _, want := range []string{"context: pr", "panel:   quick-codex", headSHA} {
+	for _, want := range []string{"context: pr", "panel:   default-codex", headSHA} {
 		if !strings.Contains(out, want) {
 			t.Errorf("explain --pr did not report %q:\n%s", want, out)
 		}

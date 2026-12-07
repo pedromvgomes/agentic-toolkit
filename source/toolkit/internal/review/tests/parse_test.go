@@ -349,8 +349,7 @@ defaults: {worktree: focused, pr: focused}
 // than after a panel has been spent.
 func TestAManifestThatCannotRunIsRefused(t *testing.T) {
 	cases := []struct{ name, src, mentions string }{
-		{"no judge", removeLine(complete, "judge:"), "judge"},
-		{"no validator", removeLine(complete, "validator:"), "posts always validates"},
+		{"no validator", removeLine(complete, "validator:"), "does not set validate: false"},
 		{"no reviewers", removeBlock(complete, "reviewers:", "judge:"), "at least one reviewer"},
 		{"panel staffs nobody", strings.Replace(complete, "  quick:    {reviewers: [correctness]}", "  quick:    {reviewers: []}", 1), "cannot staff itself"},
 	}
@@ -437,5 +436,98 @@ func TestAnApprovalFloorThatIsNotASeverityIsRefused(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not carry %q: %v", want, err)
 		}
+	}
+}
+
+// A manifest may name no judge: each panel's reviewers' findings are then the
+// review, so nothing resolves for EffectiveJudge and nothing is refused.
+func TestAManifestWithNoJudgeParses(t *testing.T) {
+	m := mustParse(t, removeLine(complete, "judge:"))
+	for name := range m.Panels {
+		if j := m.EffectiveJudge(name); j != nil {
+			t.Errorf("panel %s resolves judge %+v, want none", name, *j)
+		}
+	}
+}
+
+// A panel's own judge still overrides on a manifest that names none, and a
+// panel beside it that declares none stays judge-less.
+func TestAPanelJudgeOverridesOnAManifestWithNoJudge(t *testing.T) {
+	src := strings.Replace(removeLine(complete, "judge:"),
+		"  standard: {reviewers: [correctness, security]}",
+		"  standard: {reviewers: [correctness, security], judge: {provider: claudecode, prompt: builtin:judge}}", 1)
+	m := mustParse(t, src)
+	if j := m.EffectiveJudge("standard"); j == nil || j.Prompt.Name != "judge" {
+		t.Errorf("standard resolves judge %+v, want its own", j)
+	}
+	if j := m.EffectiveJudge("quick"); j != nil {
+		t.Errorf("quick resolves judge %+v, want none", *j)
+	}
+}
+
+// A panel that sets validate: false needs no validator, even where the
+// context posts: its reviewers' findings are the review, unchecked.
+func TestAPanelThatOptsOutOfValidationNeedsNoValidator(t *testing.T) {
+	src := strings.NewReplacer(
+		"{reviewers: [correctness]}", "{reviewers: [correctness], validate: false}",
+		"{reviewers: [correctness, security]}", "{reviewers: [correctness, security], validate: false}",
+		"quorum: 2}", "quorum: 2, validate: false}",
+	).Replace(removeLine(removeLine(complete, "validator:"), "judge:"))
+	m := mustParse(t, src)
+	if m.Validator != nil || m.Judge != nil {
+		t.Fatalf("the manifest resolved a judge or validator it does not declare")
+	}
+}
+
+// A panel that leaves validate unset still needs a validator when a context
+// posts, whether or not it has a judge.
+func TestAnUnsetValidateInAPostingContextStillNeedsAValidator(t *testing.T) {
+	src := strings.Replace(removeLine(removeLine(complete, "validator:"), "judge:"),
+		"{reviewers: [correctness]}", "{reviewers: [correctness], validate: false}", 1)
+	err := expectFailure(t, src)
+	if !review.IsKind(err, review.ErrMissingRequired) {
+		t.Fatalf("kind = %v, want missing_required", err)
+	}
+	if !strings.Contains(err.Error(), "panels.deep.validator") {
+		t.Errorf("error = %q, want it to name the first panel that validates", err)
+	}
+}
+
+// validate: true asks for a validator, and one that resolves none is refused
+// in every context, including on a judge-less manifest.
+func TestAPanelThatAsksForValidationWithNoValidatorIsRefused(t *testing.T) {
+	src := strings.NewReplacer(
+		"{reviewers: [correctness]}", "{reviewers: [correctness], validate: true}",
+		"{reviewers: [correctness, security]}", "{reviewers: [correctness, security], validate: false}",
+		"quorum: 2}", "quorum: 2, validate: false}",
+	).Replace(removeLine(removeLine(complete, "validator:"), "judge:"))
+	err := expectFailure(t, src)
+	if !review.IsKind(err, review.ErrMissingRequired) {
+		t.Fatalf("kind = %v, want missing_required", err)
+	}
+	if !strings.Contains(err.Error(), "panels.quick.validate") {
+		t.Errorf("error = %q, want it to name panels.quick.validate", err)
+	}
+}
+
+// Two judge-less panels on disjoint providers may fall back to each other:
+// with no judge or validator, a panel's providers are its reviewers'.
+func TestJudgeLessPanelsOnDisjointProvidersMayFallBackToEachOther(t *testing.T) {
+	const src = `
+version: 1
+reviewers:
+  unified:       {provider: claudecode, model: opus, prompt: builtin:unified}
+  unified-codex: {provider: codex, prompt: builtin:unified}
+panels:
+  solo:       {reviewers: [unified], validate: false, fallback: solo-codex}
+  solo-codex: {reviewers: [unified-codex], validate: false, fallback: solo}
+defaults: {worktree: solo, pr: solo}
+`
+	m := mustParse(t, src)
+	if got := m.Providers("solo"); len(got) != 1 || !got["claudecode"] {
+		t.Errorf("solo runs on %v, want claudecode alone", got)
+	}
+	if got := m.Providers("solo-codex"); len(got) != 1 || !got["codex"] {
+		t.Errorf("solo-codex runs on %v, want codex alone", got)
 	}
 }

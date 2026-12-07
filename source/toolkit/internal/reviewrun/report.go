@@ -111,9 +111,12 @@ type Review struct {
 	// to the review that read the rest.
 	Since string
 
-	// Findings are what survived the judge, in report order.
+	// Findings are what survived the judge, in report order. On a panel with
+	// no judge they are what survived suppression and validation, folded by
+	// foldOverlapping.
 	Findings []Finding
-	// Good is what the judge thought was done well.
+	// Good is what the judge thought was done well, and is empty on a panel
+	// with no judge.
 	Good []string
 
 	// Reports is every run that was made, keyed by the label it was made
@@ -138,6 +141,11 @@ type Review struct {
 	// nor merged into a finding it kept, which agtk put back as they stood.
 	// The judge may merge an unverified finding but never drop it.
 	ReattachedUnverifiedIDs []string
+	// Validates reports whether the panel asked for its findings to be put to
+	// a validator in this review's context. A panel that set `validate:
+	// false`, or a local review of a panel that leaves it unset, did not ask,
+	// and its unchecked findings are what it asked for rather than a gap.
+	Validates bool
 	// Validated is true only when a validator ran and answered for the
 	// candidate findings, or when there was nothing to put to one. False means
 	// the findings below were not checked, whether the panel does not validate
@@ -162,8 +170,9 @@ type Review struct {
 	// reported a cost.
 	CostUSD float64
 
-	// Available reports whether the review reached a verdict at all. A
-	// failing judge makes it false; a failing reviewer only makes it partial.
+	// Available reports whether the review reached a verdict at all. No
+	// reviewer answering, or a failing judge on a panel that has one, makes it
+	// false; a failing reviewer only makes it partial.
 	Available bool
 	// Reason says why it did not, and is empty when it did.
 	Reason string

@@ -31,8 +31,16 @@ without it.
 
 These are outside the review's scope, and grounds to reject whatever the scenario:
 
-- Pre-existing issues on lines the change did not touch.
 - Formatting and style.
 - Anything a linter would catch, unless it was run and does not.
+
+# Scope
+
+The whole tree is in scope, not only the lines the diff touches. A defect in code the change
+calls, relies on, exposes or leaves unguarded is a finding when the change makes it reachable
+or leaves it reachable on a path the change is responsible for, whoever wrote the line. That
+the defective line is outside the diff is never a reason to reject: a finding the diff only
+relies on is rejected, like any other, only by quoting the code that makes its failure
+scenario impossible.
 
 Cite the code you read in your reason. A verdict that quotes nothing is not a verification.

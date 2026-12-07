@@ -20,17 +20,14 @@ exit: 0
   },
   "context": "worktree",
   "default": {
-    "name": "quick",
-    "description": "One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.",
+    "name": "default",
+    "description": "One Claude reviewer over all three axes. The local pass.",
     "reviewers": [
-      "unified",
-      "attacker"
+      "unified"
     ],
     "quorum": 1,
-    "solo": [
-      "attacker"
-    ],
-    "runs": 2,
+    "solo": [],
+    "runs": 1,
     "default_for": [
       "worktree"
     ]
@@ -38,24 +35,21 @@ exit: 0
   "fired": [],
   "skipped": [],
   "panel": {
-    "name": "quick",
-    "description": "One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.",
+    "name": "default",
+    "description": "One Claude reviewer over all three axes. The local pass.",
     "reviewers": [
-      "unified",
-      "attacker"
+      "unified"
     ],
     "quorum": 1,
-    "solo": [
-      "attacker"
-    ],
-    "runs": 2,
+    "solo": [],
+    "runs": 1,
     "default_for": [
       "worktree"
     ]
   },
   "overridden": false,
-  "validates": true,
-  "validation_reason": "the panel asks for it"
+  "validates": false,
+  "validation_reason": ""
 }
 --- files
 README.md

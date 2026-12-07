@@ -23,16 +23,19 @@ func TestTheEmbeddedDefaultParses(t *testing.T) {
 	}
 }
 
-// The panels a default escalates between have to be ordered by what they
-// spend, or "rules only raise" is a sentence rather than a property. The
-// attacker runs once in every panel, so it raises each by one run and leaves
-// the order — and with it every escalation — as it was.
+// The default escalates from one reviewer to that reviewer with a security
+// reviewer beside it, on either provider. Escalation picks the costlier
+// target, so the secured panels have to cost more than the defaults they
+// raise from, or "rules only raise" is a sentence rather than a property.
 func TestTheDefaultPanelsAreOrderedByCost(t *testing.T) {
 	m, err := review.DefaultManifest()
 	if err != nil {
 		t.Fatalf("DefaultManifest: %v", err)
 	}
-	want := map[string]int{"quick": 2, "focused": 3, "standard": 3, "deep": 7}
+	want := map[string]int{"default": 1, "secured": 2}
+	if len(m.Panels) != 2*len(want) {
+		t.Errorf("the default declares %d panels, want %d", len(m.Panels), 2*len(want))
+	}
 	for name, cost := range want {
 		for _, panel := range []string{name, name + "-codex"} {
 			if got := m.Panels[panel].Cost(); got != cost {
@@ -40,39 +43,72 @@ func TestTheDefaultPanelsAreOrderedByCost(t *testing.T) {
 			}
 		}
 	}
-	quick, focused := m.Panels["quick"].Cost(), m.Panels["focused"].Cost()
-	standard, deep := m.Panels["standard"].Cost(), m.Panels["deep"].Cost()
-	if !(quick < standard && standard == focused && standard < deep) {
-		t.Errorf("costs quick=%d focused=%d standard=%d deep=%d, want quick < standard = focused < deep",
-			quick, focused, standard, deep)
-	}
 }
 
-// Every built-in panel runs one attacker beside its axis reviewers, on the
-// panel's own provider, and runs it once whatever the quorum.
-func TestEveryDefaultPanelRunsOneAttacker(t *testing.T) {
+// The default review is its reviewers' findings, unweighed: weighing them is
+// the fixer's job. The manifest declares no judge and no validator, no panel
+// declares either or validates, and none runs an attacker, a quorum or a solo
+// reviewer.
+func TestTheDefaultReviewHasNoJudgeValidatorOrAttacker(t *testing.T) {
 	m, err := review.DefaultManifest()
 	if err != nil {
 		t.Fatalf("DefaultManifest: %v", err)
 	}
+	if m.Judge != nil || m.Validator != nil {
+		t.Errorf("the default declares judge %+v and validator %+v, want neither", m.Judge, m.Validator)
+	}
 	for name, panel := range m.Panels {
-		var attackers []string
-		for _, reviewer := range panel.Reviewers {
-			if m.Reviewers[reviewer].Prompt.Name == "attacker" {
-				attackers = append(attackers, reviewer)
+		if m.EffectiveJudge(name) != nil || m.EffectiveValidator(name) != nil {
+			t.Errorf("%s resolves a judge or a validator", name)
+		}
+		if !panel.OptsOutOfValidation() {
+			t.Errorf("%s does not set validate: false", name)
+		}
+		for _, ctx := range review.Contexts {
+			if panel.ValidatesIn(ctx) {
+				t.Errorf("%s validates in the %s context", name, ctx)
 			}
 		}
-		if len(attackers) != 1 {
-			t.Errorf("%s names attackers %v, want exactly one", name, attackers)
+		if panel.EffectiveQuorum() != 1 || len(panel.Solo) != 0 {
+			t.Errorf("%s runs quorum %d with solo %v, want one instance of each reviewer", name, panel.EffectiveQuorum(), panel.Solo)
+		}
+		for _, reviewer := range panel.Reviewers {
+			if m.Reviewers[reviewer].Prompt.Name == "attacker" {
+				t.Errorf("%s runs the attacker %s", name, reviewer)
+			}
+		}
+	}
+}
+
+// A fallback exists for a provider that blocks a run, so a fallback sharing
+// any provider with the panel it stands in for would only meet the block
+// again. Every default panel falls back to its twin on the other provider.
+func TestEveryDefaultPanelFallsBackToAnotherProvider(t *testing.T) {
+	m, err := review.DefaultManifest()
+	if err != nil {
+		t.Fatalf("DefaultManifest: %v", err)
+	}
+	providers := func(panel review.Panel) map[string]bool {
+		seen := map[string]bool{}
+		for _, reviewer := range panel.Reviewers {
+			seen[m.Reviewers[reviewer].Provider] = true
+		}
+		return seen
+	}
+	for name, panel := range m.Panels {
+		fallback, ok := m.Panels[panel.Fallback]
+		if !ok {
+			t.Errorf("%s falls back to %q, which the default does not declare", name, panel.Fallback)
 			continue
 		}
-		attacker := attackers[0]
-		if !panel.IsSolo(attacker) || panel.Instances(attacker) != 1 {
-			t.Errorf("%s runs %s %d time(s) and does not name it solo", name, attacker, panel.Instances(attacker))
+		if fallback.Fallback != name {
+			t.Errorf("%s falls back to %s, which falls back to %s rather than to %s", name, panel.Fallback, fallback.Fallback, name)
 		}
-		axis := m.Reviewers[panel.Reviewers[0]].Provider
-		if got := m.Reviewers[attacker].Provider; got != axis {
-			t.Errorf("%s attacks on %s and reviews on %s; the twin on the panel's provider is the one it names", name, got, axis)
+		theirs := providers(fallback)
+		for provider := range providers(panel) {
+			if theirs[provider] {
+				t.Errorf("%s and its fallback %s both run on %s", name, panel.Fallback, provider)
+			}
 		}
 	}
 }

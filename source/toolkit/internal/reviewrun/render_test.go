@@ -550,3 +550,36 @@ func TestTerminalSafeReportsTheBytesItWasGiven(t *testing.T) {
 		t.Errorf("wrote %q", b.String())
 	}
 }
+
+// A plan with no judge run says its reviewers' findings are the review, and a
+// plan with one does not.
+func TestThePlanSaysWhenThePanelRunsNoJudge(t *testing.T) {
+	plan := &Plan{
+		Panel:    "solo",
+		Material: Material{Root: &Root{Code: "/r", Work: "/w"}},
+		Runs:     []PlannedRun{{Label: "unified", Role: RoleReviewer, Provider: "claudecode"}},
+	}
+	var b bytes.Buffer
+	RenderPlan(&b, plan)
+	if !strings.Contains(b.String(), "runs no judge") {
+		t.Errorf("a judge-less plan does not say so:\n%s", b.String())
+	}
+
+	if strings.Contains(b.String(), "validated") {
+		t.Errorf("a plan with no validator says its findings are validated:\n%s", b.String())
+	}
+
+	plan.Validator = &PlannedRun{Label: "validator", Role: RoleValidator, Provider: "claudecode"}
+	b.Reset()
+	RenderPlan(&b, plan)
+	if !strings.Contains(b.String(), "once suppressed and validated") {
+		t.Errorf("a validating judge-less plan does not say its findings are validated:\n%s", b.String())
+	}
+
+	plan.Runs = append(plan.Runs, PlannedRun{Label: "judge", Role: RoleJudge, Provider: "claudecode"})
+	b.Reset()
+	RenderPlan(&b, plan)
+	if strings.Contains(b.String(), "runs no judge") {
+		t.Errorf("a judged plan says it runs no judge:\n%s", b.String())
+	}
+}

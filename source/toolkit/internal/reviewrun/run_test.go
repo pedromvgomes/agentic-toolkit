@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	agentic "github.com/pedromvgomes/agentic-driver"
+	"github.com/pedromvgomes/agentic-driver/agentictest"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
@@ -389,7 +390,7 @@ func TestRunReviewsARealRepoThroughTheSeam(t *testing.T) {
 	if len(out.Conventions) == 0 {
 		t.Error("no convention documents were reported as read")
 	}
-	// A PR context posts, and a context that posts always validates.
+	// A PR context posts, and validates a panel that leaves validate unset.
 	var validators int
 	for _, run := range out.Reports {
 		if run.Role == RoleValidator {
@@ -813,27 +814,73 @@ func TestPrepareRefusesAMalformedManifest(t *testing.T) {
 	}
 }
 
-// A manifest with no judge is refused when it is read, so a review never
-// reaches the pipeline without one.
-func TestAManifestWithNoJudgeIsRefusedWhenItIsRead(t *testing.T) {
-	r := newGitRepo(t)
-	nojudge := strings.Replace(testManifest,
-		"judge:     {provider: claudecode, model: opus,   prompt: \"builtin:judge\"}\n", "", 1)
-	r.write(review.ManifestRelPath, nojudge)
-	r.write("a.go", "package main\n")
-	base := r.commit("base")
-	r.write("a.go", "package main\n\nvar x = 1\n")
-	r.commit("change")
+// A judge-less manifest of one reviewer that opts out of validation: its
+// reviewer's findings are the review, in every context.
+const judgeLessManifest = `version: 1
+reviewers:
+  unified: {provider: claudecode, model: opus, prompt: "builtin:unified"}
+panels:
+  solo: {reviewers: [unified], validate: false}
+defaults:
+  worktree: solo
+  pr:       solo
+`
 
-	_, _, _, root, err := Prepare(Options{Dir: r.dir, Base: base, Context: review.ContextWorktree})
-	if root != nil {
-		_ = root.Close()
+// A manifest with no judge plans none, so a preview counts exactly the runs
+// a review makes.
+func TestAManifestWithNoJudgePlansNoJudgeRun(t *testing.T) {
+	r, base := repoWithManifest(t, judgeLessManifest)
+
+	plan, m, sel, root, err := Prepare(Options{Dir: r.dir, Base: base, Context: review.ContextPR})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err == nil {
-		t.Fatal("a manifest with no judge was accepted")
+	defer func() { _ = root.Close() }()
+
+	if m.EffectiveJudge(sel.Panel) != nil {
+		t.Fatal("the manifest resolved a judge it does not declare")
 	}
-	if !strings.Contains(err.Error(), "judge") {
-		t.Errorf("the refusal does not name the missing judge: %v", err)
+	if len(plan.Runs) != 1 || plan.Runs[0].Role != RoleReviewer {
+		t.Fatalf("want the one reviewer and nothing else, got %+v", plan.Runs)
+	}
+	if plan.Judged() {
+		t.Error("a judge-less plan reports a judge")
+	}
+	if plan.Validator != nil || sel.Validates {
+		t.Error("a panel that set validate: false is validated in a posting context")
+	}
+}
+
+// A judge-less, one-reviewer review end to end through the real driver: the
+// one run the plan names is the one run made, and its finding is the review.
+func TestAJudgeLessReviewRunsEndToEndThroughTheDriver(t *testing.T) {
+	r, base := repoWithManifest(t, judgeLessManifest)
+	fake := (&agentictest.Fake{Stdout: `{"type":"result","subtype":"success","is_error":false,` +
+		`"session_id":"s","result":"","structured_output":{"findings":[{"path":"a.go","start_line":3,"end_line":3,` +
+		`"category":"correctness","severity":"RED","confidence":"high","issue":"main panics",` +
+		`"failure_scenario":"any run of the program","evidence":"func main() { panic(\"boom\") }","suggestion":""}],"attacks":[]}}`}).Build(t)
+
+	out, err := Run(context.Background(), Options{
+		Dir: r.dir, Base: base, Context: review.ContextPR, Binary: fake.Path(),
+		Threads: ThreadsRead(nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Available {
+		t.Fatalf("the review reached no verdict: %s", out.Reason)
+	}
+	if len(out.Reports) != 1 || out.Reports[0].Role != RoleReviewer {
+		t.Fatalf("want the one reviewer run, got %+v", out.Reports)
+	}
+	if len(out.Findings) != 1 || out.Findings[0].Severity != SeverityRed || out.Findings[0].Reviewer != "unified" {
+		t.Fatalf("the reviewer's finding is not the review: %+v", out.Findings)
+	}
+	if out.Partial() || out.Validates || out.Validated {
+		t.Errorf("partial %v, validates %v, validated %v", out.Partial(), out.Validates, out.Validated)
+	}
+	if stdin := fake.Stdin(t); !strings.Contains(stdin, "panic(") {
+		t.Errorf("the reviewer was not sent the change: %q", stdin)
 	}
 }
 

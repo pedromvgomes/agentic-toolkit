@@ -26,12 +26,15 @@ type runFlags struct {
 const (
 	codeReviewRunSummary = "Run the panel over a change and report what survives"
 	codeReviewRunLong    = "Assembles the diff, the repo's convention documents and a detached copy of\n" +
-		"the code, runs the panel's reviewers in parallel, puts what they find to a\n" +
-		"validator and then to the judge, and prints what survives.\n" +
+		"the code, runs the panel's reviewers in parallel, and prints what survives.\n" +
+		"What they find is put to a validator where the panel validates, and then\n" +
+		"to the judge where the panel has a judge. A panel with no judge reports\n" +
+		"its reviewers' findings, with findings from different runs that make one\n" +
+		"claim about one region folded into one.\n" +
 		"\n" +
-		"Without --pr nothing is posted at all. The judge decides what the review\n" +
-		"says and agtk transmits it, which is why no model in the run holds a GitHub\n" +
-		"credential.\n" +
+		"Without --pr nothing is posted at all. A model — the judge, or the reviewers\n" +
+		"on a panel with none — decides what the review says and agtk transmits it,\n" +
+		"which is why no model in the run holds a GitHub credential.\n" +
 		"\n" +
 		"--pr reviews an open pull request and posts what survives to it as one\n" +
 		"review, with event COMMENT. Nothing else is ever posted: approval is a\n" +

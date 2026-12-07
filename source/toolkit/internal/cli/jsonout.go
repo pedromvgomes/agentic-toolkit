@@ -466,6 +466,11 @@ type reviewOutJSON struct {
 	// disproof. Never omitted, so a consumer reads an empty list rather than
 	// telling absent from none.
 	Rejected []rejectedJSON `json:"rejected"`
+	// Validates reports whether the panel asked for its findings to be
+	// validated in this context. Validated false beside Validates true is a
+	// validator that did not answer; beside Validates false it is the panel's
+	// own choice.
+	Validates bool `json:"validates"`
 	// Validated is false when nothing checked the findings: the panel does not
 	// validate, or no validator run answered.
 	Validated bool `json:"validated"`
@@ -578,6 +583,7 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 
 		ReattachedUnverified: r.ReattachedUnverifiedIDs,
 		Rejected:             []rejectedJSON{},
+		Validates:            r.Validates,
 		Validated:            r.Validated,
 		Refused:              r.Refused(),
 	}

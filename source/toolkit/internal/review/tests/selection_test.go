@@ -181,22 +181,34 @@ func TestARuleOverAnUndeterminedSignalIsRefused(t *testing.T) {
 	}
 }
 
-// A context that posts validates whatever its panel says, because a false
-// finding there is published and blocks approval.
-func TestAPostingContextAlwaysValidates(t *testing.T) {
-	src := strings.Replace(complete,
-		"  standard: {reviewers: [correctness, security]}",
-		"  standard: {reviewers: [correctness, security], validate: false}", 1)
-	m := mustParse(t, src)
-
-	pr := selectPanel(t, m, review.ContextPR, profile(1, 10, review.AvailableCount(0)), "")
-	if !pr.Validates {
-		t.Error("the pr context must validate even against a panel that says not to")
+// An explicit `validate` is honoured in every context, posting included, and
+// an unset one validates only where the review posts.
+func TestValidationFollowsThePanelAndFallsBackToTheContext(t *testing.T) {
+	cases := []struct {
+		name     string
+		validate string
+		pr, wt   bool
+	}{
+		{"unset", "", true, false},
+		{"true", ", validate: true", true, true},
+		{"false", ", validate: false", false, false},
 	}
-
-	worktree := selectPanel(t, m, review.ContextWorktree, profile(1, 10, review.AvailableCount(0)), "")
-	if worktree.Validates {
-		t.Error("the worktree context follows the panel, which said not to")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(complete,
+				"  standard: {reviewers: [correctness, security]}",
+				"  standard: {reviewers: [correctness, security]"+tc.validate+"}", 1)
+			m := mustParse(t, src)
+			for ctx, want := range map[review.Context]bool{review.ContextPR: tc.pr, review.ContextWorktree: tc.wt} {
+				sel := selectPanel(t, m, ctx, profile(1, 10, review.AvailableCount(0)), "standard")
+				if sel.Validates != want {
+					t.Errorf("%s context: Validates = %v, want %v", ctx, sel.Validates, want)
+				}
+				if want != (sel.ValidationReason() != "") {
+					t.Errorf("%s context: reason %q disagrees with Validates = %v", ctx, sel.ValidationReason(), want)
+				}
+			}
+		})
 	}
 }
 
@@ -366,7 +378,7 @@ func TestExplainSummarisesExclusions(t *testing.T) {
 // A signal that could not be determined only blocks an answer it could still
 // change. `in:` is satisfied by any one member, so a change that demonstrably
 // carries concurrency escalates even when fix-revert's budget ran out — which
-// is what happens on exactly the large changes the deep panel exists for.
+// is what happens on exactly the large changes a history budget runs out on.
 func TestAnUndeterminedSignalDoesNotMaskOneThatIsPresent(t *testing.T) {
 	m, err := review.DefaultManifest()
 	if err != nil {
@@ -378,14 +390,13 @@ func TestAnUndeterminedSignalDoesNotMaskOneThatIsPresent(t *testing.T) {
 	set.MarkUndetermined(review.SignalFixRevert, "the 200-hunk history budget ran out")
 	p := &review.Profile{ChangedFiles: 3, ChangedLines: 400, Signals: set, ReferencingFiles: review.AvailableCount(0)}
 
-	// A change this large raises to deep on the signal alone; which context is
-	// not what this test is about.
+	// Which context is not what this test is about.
 	sel, err := review.Select(m, review.ContextWorktree, p, "")
 	if err != nil {
 		t.Fatalf("Select: %v", err)
 	}
-	if sel.Panel != "deep" {
-		t.Errorf("panel = %q, want deep — concurrency is present and the rule is any/in", sel.Panel)
+	if sel.Panel != "secured" {
+		t.Errorf("panel = %q, want secured — concurrency is present and the rule is any/in", sel.Panel)
 	}
 	if len(sel.Skipped) != 0 {
 		t.Errorf("skipped = %v, want the rule evaluated rather than abandoned", sel.Skipped)
@@ -495,85 +506,49 @@ func TestTheBuiltInPanelsAreAllDescribed(t *testing.T) {
 }
 
 // With nothing else about it, a change stays on the context's own default —
-// the same panel a pull request runs on the codex roster that a worktree runs
-// on Claude.
+// the same one reviewer, on Claude for a worktree and on codex for a pull
+// request.
 func TestASmallUnremarkableChangeRunsEachContextsOwnDefault(t *testing.T) {
-	m, err := review.DefaultManifest()
-	if err != nil {
-		t.Fatalf("DefaultManifest: %v", err)
-	}
-	p := &review.Profile{
+	assertPanels(t, &review.Profile{
 		ChangedFiles: 1, ChangedLines: 10, Signals: review.NewSignalSet(),
 		ReferencingFiles: review.AvailableCount(0),
-	}
+	}, "default", "default-codex")
+}
 
-	if sel, err := review.Select(m, review.ContextWorktree, p, ""); err != nil {
-		t.Fatalf("Select: %v", err)
-	} else if sel.Panel != "quick" {
-		t.Errorf("worktree panel = %q, want quick", sel.Panel)
-	}
-
-	if sel, err := review.Select(m, review.ContextPR, p, ""); err != nil {
-		t.Fatalf("Select: %v", err)
-	} else if sel.Panel != "quick-codex" {
-		t.Errorf("pr panel = %q, want quick-codex", sel.Panel)
+// Size alone raises nothing: a bigger change is the same reviewer reading more
+// of it, however many lines or files it spans.
+func TestSizeAloneKeepsEachContextsOwnDefault(t *testing.T) {
+	for _, size := range []struct{ files, lines int }{{3, 400}, {50, 200}, {120, 5000}} {
+		assertPanels(t, &review.Profile{
+			ChangedFiles: size.files, ChangedLines: size.lines, Signals: review.NewSignalSet(),
+			ReferencingFiles: review.AvailableCount(0),
+		}, "default", "default-codex")
 	}
 }
 
-// A risky signal always earns a strong reviewer a read, twice, even at its
-// smallest; `changed_lines` decides how far past that the reading goes. Under
-// 20 lines that is `focused`/`focused-codex`; from 20 up to 300, `standard`/
-// `standard-codex`; at or above 300, `deep`/`deep-codex`. The threshold is the
-// same on both contexts, so which one differs is the panel's provider, not
-// its depth.
-func TestARiskySignalsDepthTracksChangedLines(t *testing.T) {
-	m, err := review.DefaultManifest()
-	if err != nil {
-		t.Fatalf("DefaultManifest: %v", err)
-	}
-
+// Every risk signal raises to the secured panels at any size, on each
+// context's own roster: the signal decides that a security reviewer reads the
+// change, and the context decides on which provider.
+func TestEveryRiskSignalRaisesToTheSecuredPanels(t *testing.T) {
 	for _, signal := range []review.Signal{
 		review.SignalAuth,
 		review.SignalCrypto,
 		review.SignalConcurrency,
 		review.SignalSensitiveData,
 		review.SignalFixRevert,
+		review.SignalMigrations,
+		review.SignalCICD,
+		review.SignalIaC,
+		review.SignalBugfixLines,
 	} {
 		t.Run(string(signal), func(t *testing.T) {
-			for _, tc := range []struct {
-				name         string
-				lines        int
-				wantWorktree string
-				wantPR       string
-			}{
-				{"under the focused threshold", 5, "focused", "focused-codex"},
-				{"between the thresholds", 40, "standard", "standard-codex"},
-				{"at the deep threshold", 300, "deep", "deep-codex"},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					set := review.NewSignalSet()
-					set.Add(signal)
-					p := &review.Profile{
-						ChangedFiles: 3, ChangedLines: tc.lines, Signals: set,
-						ReferencingFiles: review.AvailableCount(0),
-					}
-
-					worktree, err := review.Select(m, review.ContextWorktree, p, "")
-					if err != nil {
-						t.Fatalf("Select: %v", err)
-					}
-					if worktree.Panel != tc.wantWorktree {
-						t.Errorf("worktree panel = %q, want %q", worktree.Panel, tc.wantWorktree)
-					}
-
-					pr, err := review.Select(m, review.ContextPR, p, "")
-					if err != nil {
-						t.Fatalf("Select: %v", err)
-					}
-					if pr.Panel != tc.wantPR {
-						t.Errorf("pr panel = %q, want %q", pr.Panel, tc.wantPR)
-					}
-				})
+			for _, lines := range []int{5, 40, 300} {
+				set := review.NewSignalSet()
+				set.Add(signal)
+				assertPanels(t, &review.Profile{
+					ChangedFiles: 3, ChangedLines: lines, Signals: set,
+					ReferencingFiles: review.AvailableCount(0),
+				}, "secured", "secured-codex")
 			}
 		})
 	}
@@ -582,54 +557,33 @@ func TestARiskySignalsDepthTracksChangedLines(t *testing.T) {
 // Widely used code raises the same way on both contexts, on each context's
 // own roster.
 func TestAWidelyReferencedChangeRaisesOnBothContexts(t *testing.T) {
-	m, err := review.DefaultManifest()
-	if err != nil {
-		t.Fatalf("DefaultManifest: %v", err)
-	}
-	p := &review.Profile{
+	assertPanels(t, &review.Profile{
 		ChangedFiles: 3, ChangedLines: 40, Signals: review.NewSignalSet(),
 		ReferencingFiles: review.AvailableCount(200),
-	}
-
-	if sel, err := review.Select(m, review.ContextWorktree, p, ""); err != nil {
-		t.Fatalf("Select: %v", err)
-	} else if sel.Panel != "deep" {
-		t.Errorf("worktree panel = %q, want deep", sel.Panel)
-	}
-
-	if sel, err := review.Select(m, review.ContextPR, p, ""); err != nil {
-		t.Fatalf("Select: %v", err)
-	} else if sel.Panel != "deep-codex" {
-		t.Errorf("pr panel = %q, want deep-codex", sel.Panel)
-	}
+	}, "secured", "secured-codex")
 }
 
-// Bulk raises the same way on both contexts too: a change wide enough to
-// matter on a worktree is exactly as wide on the pull request that follows.
-func TestAWideChangeRaisesOnBothContexts(t *testing.T) {
+// assertPanels selects from the built-in default in both contexts and checks
+// the panel each lands on.
+func assertPanels(t *testing.T, p *review.Profile, wantWorktree, wantPR string) {
+	t.Helper()
 	m, err := review.DefaultManifest()
 	if err != nil {
 		t.Fatalf("DefaultManifest: %v", err)
 	}
-	p := &review.Profile{
-		ChangedFiles: 50, ChangedLines: 200, Signals: review.NewSignalSet(),
-		ReferencingFiles: review.AvailableCount(0),
-	}
-
 	if sel, err := review.Select(m, review.ContextWorktree, p, ""); err != nil {
 		t.Fatalf("Select: %v", err)
-	} else if sel.Panel != "standard" {
-		t.Errorf("worktree panel = %q, want standard", sel.Panel)
+	} else if sel.Panel != wantWorktree {
+		t.Errorf("%d files, %d lines: worktree panel = %q, want %q", p.ChangedFiles, p.ChangedLines, sel.Panel, wantWorktree)
 	}
-
 	if sel, err := review.Select(m, review.ContextPR, p, ""); err != nil {
 		t.Fatalf("Select: %v", err)
-	} else if sel.Panel != "standard-codex" {
-		t.Errorf("pr panel = %q, want standard-codex", sel.Panel)
+	} else if sel.Panel != wantPR {
+		t.Errorf("%d files, %d lines: pr panel = %q, want %q", p.ChangedFiles, p.ChangedLines, sel.Panel, wantPR)
 	}
 }
 
-// The built-in default itself loads and validates with the new panels and
+// The built-in default itself loads and validates with its panels and
 // fallbacks wired in — a description or a fallback naming a panel that does
 // not exist would otherwise only surface the first time a repo without its
 // own manifest ran a review.
@@ -641,7 +595,7 @@ func TestTheBuiltInDefaultLoadsWithItsFullPanelSet(t *testing.T) {
 	if err := review.CheckCapabilities("<built-in default>", m); err != nil {
 		t.Fatalf("CheckCapabilities: %v", err)
 	}
-	for _, name := range []string{"quick", "focused", "standard", "deep", "quick-codex", "focused-codex", "standard-codex", "deep-codex"} {
+	for _, name := range []string{"default", "secured", "default-codex", "secured-codex"} {
 		if _, ok := m.Panels[name]; !ok {
 			t.Errorf("the built-in default declares no %q panel", name)
 		}

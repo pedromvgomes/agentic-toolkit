@@ -5,10 +5,10 @@ range:    main...working tree
 change:  1 files, 2 lines · signals: none · referencing files: 0
 written: docs
 context: worktree
-default: quick (2 runs)
+default: default (1 run)
 fired:   nothing
-panel:   quick (2 runs)
-         One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.
-validate: yes — the panel asks for it
+panel:   default (1 run)
+         One Claude reviewer over all three axes. The local pass.
+validate: no — this panel's findings are not checked by a validator
 --- files
 README.md

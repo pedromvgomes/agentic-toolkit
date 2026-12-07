@@ -96,8 +96,8 @@ const (
 
 // Whether a run reached a verdict, as the marker spells it.
 const (
-	// VerdictComplete: the judge answered, every reviewer answered, and the
-	// pull request's threads were readable.
+	// VerdictComplete: the judge answered where the panel has one, every
+	// reviewer answered, and the pull request's threads were readable.
 	VerdictComplete = "complete"
 	// VerdictIncomplete: one of those did not hold. What the missing part
 	// would have found is unknown rather than absent, which is the one thing

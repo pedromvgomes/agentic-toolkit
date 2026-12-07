@@ -5,10 +5,10 @@ range:    main...working tree
 change:  1 files, 2 lines · signals: none · referencing files: 0
 written: docs
 context: worktree
-default: quick (2 runs)
+default: default (1 run)
 fired:   nothing
-panel:   deep (3 reviewers × quorum 2 + 1 solo = 7 runs) (named on the command line; the rules above did not decide)
-         Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.
-validate: yes — the panel asks for it
+panel:   secured (2 runs) (named on the command line; the rules above did not decide)
+         The Claude reviewer with a dedicated security reviewer beside it. A change carrying a risk signal.
+validate: no — this panel's findings are not checked by a validator
 --- files
 README.md

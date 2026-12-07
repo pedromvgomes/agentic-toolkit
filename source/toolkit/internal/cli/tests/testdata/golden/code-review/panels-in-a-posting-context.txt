@@ -2,28 +2,16 @@ exit: 0
 --- stdout
 manifest: built-in default (this repo declares no .agentic-toolkit/code-review/manifest.yaml)
 
-quick (2 runs) — default for worktree
-    One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.
+default (1 run) — default for worktree
+    One Claude reviewer over all three axes. The local pass.
 
-quick-codex (2 runs) — default for pr
-    One codex reviewer over all three axes.
+default-codex (1 run) — default for pr
+    One codex reviewer over all three axes. The pull request's pass.
 
-focused (1 reviewer × quorum 2 + 1 solo = 3 runs)
-    One strong reviewer over all three axes, run twice. A small change carrying a risky signal.
+secured (2 runs)
+    The Claude reviewer with a dedicated security reviewer beside it. A change carrying a risk signal.
 
-focused-codex (1 reviewer × quorum 2 + 1 solo = 3 runs)
-    One strong codex reviewer over all three axes, run twice. The second model's read of a small change carrying a risky signal.
-
-standard (3 runs)
-    Correctness and security on Claude, each with its own scope.
-
-standard-codex (3 runs)
-    Correctness and security on codex, each with its own scope. The second model's first look at the change.
-
-deep (3 reviewers × quorum 2 + 1 solo = 7 runs)
-    Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.
-
-deep-codex (3 reviewers × quorum 2 + 1 solo = 7 runs)
-    Every axis on codex, run twice, so agreement between independent instances is the confidence signal.
+secured-codex (2 runs)
+    The codex reviewer with a dedicated security reviewer beside it. A pull request carrying a risk signal.
 --- files
 README.md

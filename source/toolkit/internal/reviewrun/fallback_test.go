@@ -532,3 +532,51 @@ func TestUnansweredCause(t *testing.T) {
 		})
 	}
 }
+
+// Two judge-less panels on disjoint providers, each the other's fallback: the
+// shape a manifest whose review is one reviewer alone, on either provider,
+// takes.
+const testJudgeLessManifestWithFallback = `version: 1
+reviewers:
+  unified:       {provider: claudecode, model: opus, prompt: "builtin:unified"}
+  unified-codex: {provider: codex,      model: sol,  prompt: "builtin:unified"}
+panels:
+  solo:       {reviewers: [unified],       validate: false, fallback: solo-codex}
+  solo-codex: {reviewers: [unified-codex], validate: false, fallback: solo}
+defaults:
+  worktree: solo
+  pr:       solo
+`
+
+// A judge-less panel blocked end to end falls back like a judged one, and
+// the fallback's reviewer's findings are the review: no judge runs on either
+// panel, and the blocked first attempt is superseded rather than a gap.
+func TestABlockedJudgeLessPanelFallsBackToItsTwin(t *testing.T) {
+	r, base := repoWithManifest(t, testJudgeLessManifestWithFallback)
+	inv := &scripted{
+		limits:           map[string]int{"claudecode": 0, "codex": 1},
+		blockedProviders: map[string]bool{"claudecode": true},
+		reviewer:         []string{findingJSONFor("a.go", "correctness", "AMBER", "panic(\\\"boom\\\")")},
+	}
+	out, err := Run(context.Background(), Options{
+		Dir: r.dir, Base: base, Context: review.ContextPR, invoker: inv,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Available {
+		t.Fatalf("the fallback panel did not reach a verdict: %s", out.Reason)
+	}
+	if out.Panel != "solo-codex" || out.FallbackFrom != "solo" {
+		t.Errorf("panel %q from %q, want solo-codex from solo", out.Panel, out.FallbackFrom)
+	}
+	if len(inv.prompts(RoleJudge)) != 0 {
+		t.Error("a judge-less fallback ran a judge")
+	}
+	if len(out.Findings) != 1 {
+		t.Errorf("want the fallback reviewer's finding, got %+v", out.Findings)
+	}
+	if out.Partial() || out.Blocked {
+		t.Errorf("a review that recovered on its fallback is partial %v, blocked %v", out.Partial(), out.Blocked)
+	}
+}

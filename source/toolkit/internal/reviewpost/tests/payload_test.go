@@ -45,7 +45,7 @@ func finding(path string, start, end *int, category string) reviewrun.Finding {
 func reviewWith(findings ...reviewrun.Finding) *reviewrun.Review {
 	return &reviewrun.Review{
 		Panel: "standard", Manifest: "builtin", Range: "main..HEAD",
-		Available: true, Findings: findings, Threads: reviewrun.ThreadsRead(nil),
+		Available: true, Validates: true, Findings: findings, Threads: reviewrun.ThreadsRead(nil),
 		Reports: []reviewrun.RunReport{{
 			Label: "correctness", Role: reviewrun.RoleReviewer,
 			Provider: "claudecode", Report: reviewrun.Answered(findings),

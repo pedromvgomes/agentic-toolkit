@@ -67,7 +67,7 @@ func TestCodeReviewExplainNeedsNoProvider(t *testing.T) {
 	for _, want := range []string{
 		"manifest: built-in default",
 		"context: worktree",
-		"default: quick",
+		"default: default",
 		"panel:",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -303,15 +303,15 @@ func TestCodeReviewPanelsListsTheBuiltInDefaultAndSaysSo(t *testing.T) {
 	}
 	for _, want := range []string{
 		"manifest: built-in default",
-		"quick (2 runs)",
-		"focused (1 reviewer × quorum 2 + 1 solo = 3 runs)",
-		"standard (3 runs)",
-		"deep (3 reviewers × quorum 2 + 1 solo = 7 runs)",
+		"default (1 run)",
+		"default-codex (1 run)",
+		"secured (2 runs)",
+		"secured-codex (2 runs)",
 		"default for worktree",
 		"default for pr",
 		// The description is the one line that says what a panel is for,
 		// which is what a person choosing between panels chooses on.
-		"The pre-push pass",
+		"The local pass",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("panels output missing %q:\n%s", want, stdout)
@@ -323,8 +323,8 @@ func TestCodeReviewPanelsListsTheBuiltInDefaultAndSaysSo(t *testing.T) {
 		t.Errorf("version is %d", got.Version)
 	}
 	for _, p := range got.Panels {
-		if len(p.Solo) != 1 || !strings.HasPrefix(p.Solo[0], "attacker") {
-			t.Errorf("%s does not list its attacker as solo: %v", p.Name, p.Solo)
+		if len(p.Solo) != 0 || p.Quorum != 1 {
+			t.Errorf("%s runs quorum %d with solo %v, want one instance of each reviewer", p.Name, p.Quorum, p.Solo)
 		}
 	}
 	if !strings.Contains(got.Manifest, "built-in default") {

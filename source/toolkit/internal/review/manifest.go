@@ -42,8 +42,8 @@ const SchemaVersion = 1
 type Manifest struct {
 	Version   int               `yaml:"version"   agtkdoc:"required;Manifest schema version. Currently always 1."`
 	Reviewers map[string]Runner `yaml:"reviewers" agtkdoc:"required;The reviewers this repo can staff a panel with, keyed by name. The name is what a panel lists and what a finding is attributed to."`
-	Judge     *Runner           `yaml:"judge,omitempty"     agtkdoc:"required;The single run that merges findings, sets final severity and decides which survive. It decides; it does not transmit."`
-	Validator *Runner           `yaml:"validator,omitempty" agtkdoc:"required;The run handed one candidate finding and asked whether it holds. A context that posts always validates, so this is required whatever the panels say."`
+	Judge     *Runner           `yaml:"judge,omitempty"     agtkdoc:"The single run that merges findings, sets final severity and decides which survive. It decides; it does not transmit. Absent, together with every panel's own, means a panel's reviewers are the review: the findings that survive suppression and validation are what it reports."`
+	Validator *Runner           `yaml:"validator,omitempty" agtkdoc:"The run handed one candidate finding and asked whether it holds. A context that posts validates every panel that does not set validate: false, so such a panel needs a validator, its own or this one."`
 	Panels    map[string]Panel  `yaml:"panels"    agtkdoc:"required;Named sets of reviewers, keyed by name. Exactly one panel runs per review."`
 	Defaults  Defaults          `yaml:"defaults"  agtkdoc:"required;The panel each context starts from, before escalation."`
 	Escalate  []Escalation      `yaml:"escalate,omitempty" agtkdoc:"Rules that raise the panel above a context's default. Every rule is evaluated and the highest target wins, so their order carries no meaning."`
@@ -156,7 +156,7 @@ type Panel struct {
 	// different kind. Keeping it at one run is also what keeps the panels'
 	// relative cost, and with it every escalation, the order it was.
 	Solo     []string `yaml:"solo,omitempty" agtkdoc:"Names from this panel's reviewers that run one instance whatever the quorum. A name the panel does not list is refused. A finding a solo reviewer shares with another reviewer is still corroborated."`
-	Validate *bool    `yaml:"validate,omitempty" agtkdoc:"Whether findings are put to the validator. Unset leaves it to the context, and a context that posts validates regardless: a false finding on a PR is published and blocks approval."`
+	Validate *bool    `yaml:"validate,omitempty" agtkdoc:"Whether findings are put to the validator. true validates in every context; false validates in none, posting included; unset validates in a context that posts and not otherwise, because a false finding on a PR is published and blocks approval."`
 
 	// Judge and Validator override the manifest's own, for reviews this panel
 	// produces.
@@ -171,7 +171,7 @@ type Panel struct {
 	// An override rather than a requirement: the manifest's own judge is what
 	// a panel that says nothing uses, so declaring these on every panel is
 	// never the price of declaring them on one.
-	Judge     *Runner `yaml:"judge,omitempty"     agtkdoc:"Judge for reviews this panel produces, instead of the manifest's. Unset uses the manifest's."`
+	Judge     *Runner `yaml:"judge,omitempty"     agtkdoc:"Judge for reviews this panel produces, instead of the manifest's. Unset uses the manifest's, and with neither the panel runs no judge."`
 	Validator *Runner `yaml:"validator,omitempty" agtkdoc:"Validator for reviews this panel produces, instead of the manifest's. Unset uses the manifest's."`
 
 	// Fallback names the panel to retry, whole, when every run this panel
@@ -201,7 +201,9 @@ type Panel struct {
 }
 
 // EffectiveJudge is the judge that reconciles a review the named panel
-// produced: the panel's own, or the manifest's.
+// produced: the panel's own, or the manifest's. Nil when neither declares
+// one, which makes the panel judge-less: its reviewers' findings, once
+// suppressed and validated, are the review.
 //
 // Resolution has one home because the fallback is a rule rather than a
 // convenience. Two callers reading `panel.Judge` and deciding for themselves
@@ -287,6 +289,25 @@ func (p Panel) Instances(name string) int {
 	return p.EffectiveQuorum()
 }
 
+// ValidatesIn reports whether this panel's findings go to the validator in
+// ctx.
+//
+// An explicit `validate` is honoured in every context, posting included: a
+// panel whose author has said its findings are the review, unchecked, is
+// taken at its word. Unset validates where the review posts, because there a
+// false finding is published and blocks approval, and nowhere else.
+func (p Panel) ValidatesIn(ctx Context) bool {
+	if p.Validate != nil {
+		return *p.Validate
+	}
+	return ctx.Posts()
+}
+
+// OptsOutOfValidation reports whether this panel says `validate: false`.
+func (p Panel) OptsOutOfValidation() bool {
+	return p.Validate != nil && !*p.Validate
+}
+
 // EffectiveQuorum is Quorum, or 1 when the panel does not set one.
 func (p Panel) EffectiveQuorum() int {
 	if p.Quorum < 1 {
@@ -310,7 +331,7 @@ const (
 	// terminal.
 	ContextWorktree Context = "worktree"
 	// ContextPR is a review of an open pull request, posted to it. A context
-	// that posts always validates.
+	// that posts validates every panel that does not opt out.
 	ContextPR Context = "pr"
 )
 
@@ -319,7 +340,8 @@ var Contexts = []Context{ContextWorktree, ContextPR}
 
 // Posts reports whether a review in this context is published where a false
 // finding blocks approval, rather than printed where it merely clutters a
-// terminal. It is what forces validation on.
+// terminal. It is what turns validation on for a panel that leaves
+// `validate` unset.
 func (c Context) Posts() bool { return c == ContextPR }
 
 // Default returns the panel this context starts from.

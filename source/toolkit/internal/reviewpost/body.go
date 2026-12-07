@@ -303,10 +303,12 @@ func newMarker(r *reviewrun.Review, pr githubapp.PullRequest, findings []markedF
 	marker := reviewrun.ReviewMarker{
 		Head:  pr.HeadSHA,
 		Since: r.Since,
-		// A verdict is the judge answering, every reviewer answering, and the
-		// pull request's threads being readable. A run missing any of those
-		// found less than it would have, and "found nothing" is the one thing
-		// approval must never read that as.
+		// A verdict is the judge answering where the panel has one, every
+		// reviewer answering, and the pull request's threads being readable.
+		// A run missing any of those found less than it would have, and "found
+		// nothing" is the one thing approval must never read that as. A panel
+		// with no judge reaches Available once a reviewer answers, so the same
+		// Partial and Threads clauses decide it.
 		Complete: r.Available && !r.Partial() && r.Threads.Available,
 	}
 	for _, m := range findings {
@@ -358,16 +360,19 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// writeUnchecked says that nothing tried to disprove the findings, when
-// nothing did.
+// writeUnchecked says that nothing tried to disprove the findings, when the
+// panel asked for that and did not get it.
 //
 // A finding a validator never saw reads exactly like one it upheld, and only
-// the second has survived an attempt to disprove it.
+// the second has survived an attempt to disprove it. A panel that opted out
+// with `validate: false` asked for its reviewers' findings unchecked, so its
+// findings being unchecked is the review it asked for rather than a gap to
+// report.
 func writeUnchecked(b *strings.Builder, r *reviewrun.Review) {
-	if r.Validated {
+	if r.Validated || !r.Validates {
 		return
 	}
-	b.WriteString("**These findings were not checked.** This panel does not validate, or no validator run " +
+	b.WriteString("**These findings were not checked.** This panel validates, but no validator run " +
 		"answered, so nothing tried to disprove them.\n\n")
 }
 
@@ -405,7 +410,8 @@ func writeRejected(b *strings.Builder, rejected []reviewrun.Finding, c caps) {
 }
 
 // writeGood lists what the judge found good, each entry on one line, through
-// prose and capped like every other list a model writes.
+// prose and capped like every other list a model writes. A review with no
+// such entries, which every review of a judge-less panel is, has no section.
 func writeGood(b *strings.Builder, good []string, c caps) {
 	if len(good) == 0 {
 		return

@@ -339,24 +339,7 @@ func corroborate(instances [][]Finding) []Finding {
 // same whatever order the merges arrive in, and a verdict it carries always
 // states the severity it ends at.
 func (f *Finding) absorb(merged Finding) {
-	if len(f.runs) > 0 && len(merged.runs) > 0 {
-		union := map[int]bool{}
-		for _, r := range f.runs {
-			union[r] = true
-		}
-		for _, r := range merged.runs {
-			union[r] = true
-		}
-		runs := make([]int, 0, len(union))
-		for r := range union {
-			runs = append(runs, r)
-		}
-		sort.Ints(runs)
-		f.runs = runs
-		f.Corroboration = len(runs)
-	} else {
-		f.Corroboration += merged.Corroboration
-	}
+	f.corroborateWith(merged)
 	if !f.doubt.held && f.Unverified() {
 		f.doubt = doubt{held: true, at: f.Severity, own: *f.Verdict, filed: f.FiledSeverity}
 	}

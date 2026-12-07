@@ -359,27 +359,56 @@ in [CONTEXT.md](../CONTEXT.md).
 
 ## A custom review manifest
 
-A repo that declares no review manifest gets the built-in one. One that writes
-`.agentic-toolkit/code-review/manifest.yaml` replaces it whole; the field
-reference is in [`definitions/CONFIG-SCHEMA.md`](../definitions/CONFIG-SCHEMA.md).
-Three things in a panel decide how adversarial its review is and whether its
-findings are checked.
+A repo that declares no review manifest gets the built-in one, and `agtk
+code-review init` writes that same manifest into the repo for you to edit. One
+that writes `.agentic-toolkit/code-review/manifest.yaml` replaces it whole; the
+field reference is in [`definitions/CONFIG-SCHEMA.md`](../definitions/CONFIG-SCHEMA.md).
 
-- **`validate: true`** puts every candidate finding to the manifest's
-  `validator`. A panel that leaves it unset validates only in a context that
+The built-in review is one reviewer: a `unified` run covering correctness,
+security and performance, with no judge, no validator and no attacker. Its
+findings go to whoever fixes the change, which weighs each one against the code
+(see ADR 0043). It declares four panels:
+
+| Panel | Reviewers | Used for |
+|---|---|---|
+| `default` | `unified` on Claude Opus | a local review (`worktree`) |
+| `default-codex` | `unified` on codex | a pull request (`pr`) |
+| `secured` | `unified` and `security` on Claude Opus | a local review of a change carrying a risk signal |
+| `secured-codex` | `unified` and `security` on codex | a pull request carrying a risk signal |
+
+Each panel falls back to its twin on the other provider when its own provider
+blocks or is missing. Every risk signal (`auth`, `crypto`, `concurrency`,
+`sensitive-data`, `fix-revert`, `migrations`, `ci-cd`, `iac`, `bugfix-lines`)
+and a change referenced from 20 or more files raises to the `secured` panel of
+the context; size alone raises nothing.
+
+A custom manifest may still name a judge, a validator, an attacker and a
+quorum. Four things in a panel decide how its findings are weighed and whether
+they are checked.
+
+- **`judge`** is optional, on the manifest and on each panel. A panel that
+  resolves none reports its reviewers' findings as the review: findings from
+  different runs on the same path whose line ranges overlap (share at least one
+  line), under the same category axis, are folded into the most severe of them;
+  ranges that only touch are not. Two findings
+  from one run are never folded together.
+- **`validate`** decides whether every candidate finding is put to a
+  `validator`. `true` validates in every context. `false` validates in none,
+  pull requests included. Left unset, it validates only in a context that
   posts, because a false finding on a pull request is published and blocks
-  approval. On a local run an unset `validate` means nothing checks the
-  findings, and the output says so: `These findings were not checked: this
-  panel does not validate, or no validator run answered.` The same is reported
-  as `"validated": false` in `--json`, and the plan says the panel does not
-  validate. A finding the validator was asked about and did not answer is
-  marked `not_validated`. Set `validate: true` on every panel you review
-  locally with.
+  approval, so a panel that leaves it unset needs a validator, its own or the
+  manifest's. When nothing checked the findings, a local run says so: `These
+  findings were not checked: this panel does not validate, or no validator run
+  answered.` The same is reported as `"validated": false` in `--json`, beside
+  `"validates"`, which says whether the panel asked. A posted review carries
+  its "These findings were not checked" banner only when the panel asked for
+  validation and no validator answered; a panel set to `validate: false` asked
+  for its findings unchecked. A finding the validator was asked about and did
+  not answer is marked `not_validated`.
 - **The attacker is a reviewer like any other.** `builtin:attacker` is a prompt
   that starts from "how do I make this fail in production?" and files each
   finding under the axis the failure belongs to. Declare it under `reviewers:`
-  and list it in a panel to run it. A manifest without one still runs, with
-  axis reviewers only.
+  and list it in a panel to run it.
 - **`solo:` names reviewers that run one instance whatever the `quorum`.** The
   attacker belongs there: its corroboration comes from the axis reviewers
   beside it, so a second copy adds cost and no vote of a different kind. Every
@@ -387,10 +416,13 @@ findings are checked.
   refused. A panel's cost is one run per solo reviewer plus `quorum` runs for
   every other.
 
+A manifest that declares a judge and a validator runs both, as here:
+
 ```yaml
 reviewers:
   correctness: {provider: claudecode, model: sonnet, prompt: builtin:correctness}
   attacker:    {provider: claudecode, model: opus,   prompt: builtin:attacker}
+judge:     {provider: claudecode, model: opus,   prompt: builtin:judge}
 validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
 
 panels:
