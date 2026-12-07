@@ -144,3 +144,42 @@ func TestAHashIsKeyedOnlyWhenTheCommitAndTheDirectoriesAreKnown(t *testing.T) {
 		t.Error("a Definition outside the repository's tree is keyed")
 	}
 }
+
+func TestLocationInReturnsNoDirectoryWhenItCannotLocateTheSubtree(t *testing.T) {
+	tree := &openOnly{fstest.MapFS{"a/SKILL.md": file("x")}}
+	sub, err := fs.Sub(tree, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := fs.Sub(&openOnly{sub}, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]fs.FS{"not a subtree": comparableFS{1}, "a subtree over another filesystem": nested} {
+		if dir, ok := locationIn(got, tree); ok || dir != "" {
+			t.Errorf("%s: locationIn = %q, %v, want an empty directory and false", name, dir, ok)
+		}
+	}
+}
+
+func TestSelectionIsEmptyWhenADefinitionCannotBeLocated(t *testing.T) {
+	tree := cacheSkills(map[string]string{"a": "1"})
+	plan := &resolver.Plan{Definitions: []resolver.PlannedDefinition{{
+		Category: definitions.CategorySkill, Name: "a", SourceURL: cacheSrc.URL, SourceRef: cacheSrc.Ref,
+		SourceFS: fstest.MapFS{}, RepoFS: tree, EntryPath: "SKILL.md",
+	}}}
+	if sel, ok := selection(plan, &Provider{}, cacheSrc); ok || sel != "" {
+		t.Errorf("selection = %q, %v, want an empty selection and false", sel, ok)
+	}
+}
+
+func TestCountCatalogDefinitionsCountsNothingWhenTheCatalogFails(t *testing.T) {
+	fsys := fstest.MapFS{"definitions/skills/bad/SKILL.md": file("---\nname: [unterminated\n---\n")}
+	if n, err := countCatalogDefinitions(fsys, "definitions"); err == nil || n != 0 {
+		t.Errorf("count = %d, err = %v, want 0 and an error", n, err)
+	}
+	ok := fstest.MapFS{"definitions/skills/a/SKILL.md": file("---\nname: a\ndescription: d\n---\nbody\n")}
+	if n, err := countCatalogDefinitions(ok, "definitions"); err != nil || n != 1 {
+		t.Errorf("count = %d, err = %v, want 1", n, err)
+	}
+}
