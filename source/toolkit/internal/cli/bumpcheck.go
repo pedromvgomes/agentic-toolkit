@@ -389,16 +389,34 @@ func (c *bumpChecker) warmLives(tasks []func(*bump.Live)) {
 	wg.Wait()
 }
 
-// serialProvider lets concurrent resolutions share one provider that is not
-// safe for concurrent use.
+// serialProvider lets concurrent resolutions share one provider whose fetches
+// into one repository's cache directory must not overlap. Sources of one
+// repository, whatever their ref or sub-path, are provided one at a time;
+// sources of different repositories are provided in parallel, so a slow fetch
+// holds up only its own repository.
 type serialProvider struct {
-	mu sync.Mutex
-	p  resolver.SourceProvider
+	mu    sync.Mutex
+	repos map[string]*sync.Mutex
+	p     resolver.SourceProvider
 }
 
 func (s *serialProvider) Provide(src sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	repo := src.URL
+	if i := strings.Index(repo, ".git/"); i >= 0 {
+		repo = repo[:i+len(".git")]
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.repos == nil {
+		s.repos = map[string]*sync.Mutex{}
+	}
+	lock, ok := s.repos[repo]
+	if !ok {
+		lock = &sync.Mutex{}
+		s.repos[repo] = lock
+	}
+	s.mu.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
 	return s.p.Provide(src)
 }
 

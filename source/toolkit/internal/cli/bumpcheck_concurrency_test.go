@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
 
@@ -180,5 +183,123 @@ func TestAStalledRemoteDoesNotHoldUpTheLivesResolvedBehindIt(t *testing.T) {
 		if n != 1 {
 			t.Errorf("%s listed %d times, want 1", url, n)
 		}
+	}
+}
+
+// gateProvider blocks Provide for one URL until released and records the
+// sources it provided.
+type gateProvider struct {
+	gated   string
+	release chan struct{}
+	done    chan string
+}
+
+func (g *gateProvider) Provide(src sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	if src.URL == g.gated {
+		<-g.release
+	}
+	g.done <- src.URL
+	return nil, resolver.ResolvedRef{}, nil
+}
+
+func TestAStalledFetchDoesNotHoldUpOtherRepositoriesBehindTheFrozenProvider(t *testing.T) {
+	g := &gateProvider{gated: "github.com/o/stalled", release: make(chan struct{}), done: make(chan string, 8)}
+	sp := &serialProvider{p: g}
+
+	var wg sync.WaitGroup
+	for _, url := range []string{"github.com/o/stalled", "github.com/o/a", "github.com/o/b"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _ = sp.Provide(sourceref.Source{URL: url, Ref: "v1.0.0"})
+		}()
+	}
+	for range 2 {
+		select {
+		case url := <-g.done:
+			if url == g.gated {
+				t.Fatal("the stalled fetch finished before it was released")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a fetch of another repository was blocked behind the stalled one")
+		}
+	}
+	close(g.release)
+	wg.Wait()
+}
+
+// overlapProvider counts the Provide calls in flight per repository and
+// records the highest count seen. Each call holds for a short while so
+// overlapping calls are observed.
+type overlapProvider struct {
+	mu      sync.Mutex
+	active  map[string]int
+	peak    map[string]int
+	total   int
+	totalHi int
+}
+
+func (o *overlapProvider) Provide(src sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	repo := src.URL
+	if i := strings.Index(repo, ".git/"); i >= 0 {
+		repo = repo[:i+len(".git")]
+	}
+	o.mu.Lock()
+	o.active[repo]++
+	o.total++
+	o.peak[repo] = max(o.peak[repo], o.active[repo])
+	o.totalHi = max(o.totalHi, o.total)
+	o.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	o.mu.Lock()
+	o.active[repo]--
+	o.total--
+	o.mu.Unlock()
+	return nil, resolver.ResolvedRef{}, nil
+}
+
+func provideAll(sp *serialProvider, urls []string) {
+	var wg sync.WaitGroup
+	for _, url := range urls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _ = sp.Provide(sourceref.Source{URL: url, Ref: "v1.0.0"})
+		}()
+	}
+	wg.Wait()
+}
+
+func TestProvideCallsForOneRepositoryNeverOverlap(t *testing.T) {
+	o := &overlapProvider{active: map[string]int{}, peak: map[string]int{}}
+	sp := &serialProvider{p: o}
+	urls := []string{}
+	for range 4 {
+		urls = append(urls,
+			"github.com/o/r.git",
+			"github.com/o/r.git/skills/a",
+			"github.com/o/r.git/agents/b",
+			"git@github.com:o/r.git/skills/c",
+		)
+	}
+	// The scp-form URLs name a different repository string than the https
+	// ones; each repository on its own must stay serial.
+	provideAll(sp, urls)
+	for repo, peak := range o.peak {
+		if peak != 1 {
+			t.Errorf("%s: %d provide calls overlapped", repo, peak)
+		}
+	}
+	if len(o.peak) != 2 {
+		t.Errorf("repositories keyed = %v, want the https and scp forms apart", o.peak)
+	}
+}
+
+func TestProvideCallsForDifferentRepositoriesOverlap(t *testing.T) {
+	o := &overlapProvider{active: map[string]int{}, peak: map[string]int{}}
+	sp := &serialProvider{p: o}
+	provideAll(sp, []string{"github.com/o/a.git", "github.com/o/b.git", "github.com/o/c.git"})
+	if o.totalHi < 2 {
+		t.Errorf("provide calls for different repositories ran one at a time (peak %d)", o.totalHi)
 	}
 }
