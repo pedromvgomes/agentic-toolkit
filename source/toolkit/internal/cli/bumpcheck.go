@@ -429,7 +429,10 @@ type memoProber struct {
 	tagDate  memo[[2]string, sourcestore.TagDate]
 	dates    memo[string, map[string]sourcestore.TagDate]
 	branches memo[branchKey, sourcestore.BranchCandidate]
-	fetches  memo[[3]string, fs.FS]
+	fetches  memo[[2]string, fs.FS]
+
+	mu       sync.Mutex
+	fetching map[string]*sync.Mutex
 }
 
 func newMemoProber(inner bump.Prober) *memoProber { return &memoProber{inner: inner} }
@@ -457,8 +460,26 @@ func (m *memoProber) FindBranchCandidate(url, branch, locked string, cutoff time
 	})
 }
 
+// Fetch is keyed by commit, not ref: the cache directory it fills is a
+// function of (repository, commit), so two refs at one commit share one fetch.
+// Fetches of one repository run one at a time; a failed fetch is not kept, so
+// the next asker retries it.
 func (m *memoProber) Fetch(url, ref, sha string) (fs.FS, error) {
-	return m.fetches.get([3]string{url, ref, sha}, func() (fs.FS, error) { return m.inner.Fetch(url, ref, sha) })
+	return m.fetches.get([2]string{url, sha}, func() (fs.FS, error) {
+		m.mu.Lock()
+		if m.fetching == nil {
+			m.fetching = map[string]*sync.Mutex{}
+		}
+		lock, ok := m.fetching[url]
+		if !ok {
+			lock = &sync.Mutex{}
+			m.fetching[url] = lock
+		}
+		m.mu.Unlock()
+		lock.Lock()
+		defer lock.Unlock()
+		return m.inner.Fetch(url, ref, sha)
+	})
 }
 
 // check compares the content resting on the decided newer version of a Pin

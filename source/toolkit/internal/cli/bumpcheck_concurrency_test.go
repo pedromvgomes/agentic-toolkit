@@ -343,3 +343,46 @@ func TestAFailedLookupIsRetriedAndASuccessfulOneIsKept(t *testing.T) {
 		t.Fatalf("ListRefs called %d times, want 2 (one failure, one retained success)", n)
 	}
 }
+
+// fetchProber detects overlapping Fetch calls and counts them.
+type fetchProber struct {
+	slowProber
+	active, overlaps, fetches int
+}
+
+func (p *fetchProber) Fetch(string, string, string) (fs.FS, error) {
+	p.mu.Lock()
+	p.active++
+	p.fetches++
+	if p.active > 1 {
+		p.overlaps++
+	}
+	p.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	p.mu.Lock()
+	p.active--
+	p.mu.Unlock()
+	return nil, nil
+}
+
+func TestTwoRefsAtOneCommitShareOneFetchOfTheRepository(t *testing.T) {
+	inner := &fetchProber{}
+	m := newMemoProber(inner)
+	var wg sync.WaitGroup
+	for _, ref := range []string{"v1.2.0", "main"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := m.Fetch("repo", ref, "abc"); err != nil {
+				t.Errorf("Fetch(%s): %v", ref, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if inner.overlaps != 0 {
+		t.Errorf("fetches of one repository and commit overlapped %d times", inner.overlaps)
+	}
+	if inner.fetches != 1 {
+		t.Errorf("inner Fetch ran %d times, want 1", inner.fetches)
+	}
+}
