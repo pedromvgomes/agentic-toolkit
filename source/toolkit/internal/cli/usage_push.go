@@ -660,6 +660,8 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // is parsed and staged on its own; every row of the session carries the one
 // identity usage.ParseSession would stamp it with: the Project, Repo and Host
 // of the session's first cwd, and the account of the main transcript's root.
+// A file whose stamp matches the recorded one is not opened, except to find
+// the session's first cwd when no earlier file of a changed session names one.
 // A file that cannot be read is reported and left for a later run.
 func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
 	type parsed struct {
@@ -669,7 +671,7 @@ func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.Scan
 		changed bool
 	}
 	var files []parsed
-	var all []usage.Row
+	anyChanged := false
 	for _, f := range sessionFiles(mainPath) {
 		// The stamp is taken before the file is parsed, so rows appended
 		// while it parses change the file after the stamp and the next scan
@@ -681,21 +683,40 @@ func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.Scan
 		}
 		stamp := usagestate.StampOf(fi)
 		old, seen := stamps[f]
-		r, err := usage.ParseFile(f, opts)
-		if err != nil {
-			p.warn("%s: %s", f, err)
-			continue
+		file := parsed{path: f, stamp: stamp, changed: !seen || old != stamp}
+		if file.changed {
+			r, err := usage.ParseFile(f, opts)
+			if err != nil {
+				p.warn("%s: %s", f, err)
+				continue
+			}
+			file.rows = r.Rows
+			anyChanged = true
 		}
-		all = append(all, r.Rows...)
-		files = append(files, parsed{path: f, stamp: stamp, rows: r.Rows, changed: !seen || old != stamp})
+		files = append(files, file)
+	}
+	if !anyChanged {
+		return 0, nil
 	}
 
 	lookup := p.sessionLookup()
 	cwd := ""
-	for _, r := range all {
-		if r.Cwd != "" {
-			cwd = r.Cwd
-			break
+find:
+	for _, f := range files {
+		rows := f.rows
+		if !f.changed {
+			r, err := usage.ParseFile(f.path, opts)
+			if err != nil {
+				p.warn("%s: %s", f.path, err)
+				continue
+			}
+			rows = r.Rows
+		}
+		for _, r := range rows {
+			if r.Cwd != "" {
+				cwd = r.Cwd
+				break find
+			}
 		}
 	}
 	id := usage.ResolveIdentity(cwd, lookup)
