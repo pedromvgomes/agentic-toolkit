@@ -27,8 +27,11 @@ overlapping lines meant two claims, and a claim never holds two findings one run
 chain stops where its next link would bring a run in twice rather than bridging two of that
 run's findings through another run's. The survivor is the most severe finding of the claim,
 then the more confident, then the one quoting more evidence, and it is kept whole,
-**Fingerprint** included, so a thread already carrying it still suppresses it on the next
-review. Its corroboration is the number of distinct runs that reached any finding in the claim.
+**Fingerprint** included, and only its fingerprint is posted. A later review whose runs report
+the claim again reports every finding of it again, and the ones that lost the fold have no
+survivor to fold into, so a judge-less panel's suppression groups the candidate findings into claims
+first and withholds a whole claim when any finding of it matches a thread. Its corroboration is
+the number of distinct runs that reached any finding in the claim.
 A finding with no line is never folded, and a `security:prompt-injection` finding is never
 folded away or into another.
 
@@ -66,6 +69,11 @@ a validator runs both.
 - **Fold a run's own findings too.** One reviewer filing two findings on overlapping lines under
   one axis has said they are two defects; folding them silently drops one, and no other run's
   agreement is evidence they were the same.
+- **Record the folded findings' fingerprints in the survivor's fingerprint marker.** It
+  withholds the claim only through the exact findings the first review folded, needs a marker
+  format that every reader of a thread, approval included, has to learn, and still posts a
+  finding the first review never saw. Grouping the candidate findings into claims before suppressing
+  needs nothing the pull request does not already carry.
 - **Make `validate: false` mean "unset" in a posting context.** A context overriding an explicit
   setting leaves a manifest author no way to say the findings are the review, and forces a
   validator on a panel that asked for none.

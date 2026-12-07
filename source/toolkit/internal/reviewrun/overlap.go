@@ -28,9 +28,13 @@ import (
 //
 // The survivor of a claim is its most serious finding, then the more
 // confident, then the one quoting more evidence; a tie past that keeps the
-// earlier one. It is kept whole, fingerprint included, so a thread already
-// carrying it still suppresses it on the next review. Its Corroboration
-// becomes the number of distinct runs that reached any finding in the claim.
+// earlier one. It is kept whole, fingerprint included, and only its
+// fingerprint is posted. A later review whose runs report the claim again
+// reports every finding of it again, so suppression withholds the whole claim
+// when any finding of it matches a thread (suppressClaims): matching the
+// survivor alone would post the findings that lost the fold, which no longer
+// have a survivor to fold into. Its Corroboration becomes the number of
+// distinct runs that reached any finding in the claim.
 //
 // A finding with no line has no range to overlap and is never merged, and a
 // prompt-injection finding is never merged away or into: the pipeline may not
@@ -38,6 +42,39 @@ import (
 //
 // The result keeps the input order of the survivors.
 func foldOverlapping(findings []Finding) []Finding {
+	dropped := make([]bool, len(findings))
+	out := make([]Finding, len(findings))
+	copy(out, findings)
+
+	for _, members := range overlapClaims(findings) {
+		keep := members[0]
+		for _, m := range members[1:] {
+			if outweighs(findings[m], findings[keep]) {
+				keep = m
+			}
+		}
+		for _, m := range members {
+			if m == keep {
+				continue
+			}
+			out[keep].corroborateWith(findings[m])
+			dropped[m] = true
+		}
+	}
+
+	kept := make([]Finding, 0, len(out))
+	for i, f := range out {
+		if !dropped[i] {
+			kept = append(kept, f)
+		}
+	}
+	return kept
+}
+
+// overlapClaims groups the findings foldOverlapping folds into one claim, by
+// index into findings, under the rules it states. Only claims of two or more
+// findings are returned, each in ascending index order.
+func overlapClaims(findings []Finding) [][]int {
 	type entry struct {
 		at    int
 		start int
@@ -59,10 +96,7 @@ func foldOverlapping(findings []Finding) []Finding {
 		groups[k] = append(groups[k], entry{at: i, start: start, end: end})
 	}
 
-	dropped := make([]bool, len(findings))
-	out := make([]Finding, len(findings))
-	copy(out, findings)
-
+	var claims [][]int
 	keys := make([]key, 0, len(groups))
 	for k := range groups {
 		keys = append(keys, k)
@@ -115,39 +149,25 @@ func foldOverlapping(findings []Finding) []Finding {
 			}
 		}
 
-		claims := map[int][]int{}
+		byRoot := map[int][]int{}
+		var roots []int
 		for i, e := range entries {
 			r := root(i)
-			claims[r] = append(claims[r], e.at)
+			if _, seen := byRoot[r]; !seen {
+				roots = append(roots, r)
+			}
+			byRoot[r] = append(byRoot[r], e.at)
 		}
-		for _, members := range claims {
+		for _, r := range roots {
+			members := byRoot[r]
 			if len(members) < 2 {
 				continue
 			}
 			sort.Ints(members)
-			keep := members[0]
-			for _, m := range members[1:] {
-				if outweighs(findings[m], findings[keep]) {
-					keep = m
-				}
-			}
-			for _, m := range members {
-				if m == keep {
-					continue
-				}
-				out[keep].corroborateWith(findings[m])
-				dropped[m] = true
-			}
+			claims = append(claims, members)
 		}
 	}
-
-	kept := make([]Finding, 0, len(out))
-	for i, f := range out {
-		if !dropped[i] {
-			kept = append(kept, f)
-		}
-	}
-	return kept
+	return claims
 }
 
 // sharesRun reports whether one run reached a finding of both claims.

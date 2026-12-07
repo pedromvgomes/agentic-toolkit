@@ -505,7 +505,19 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	// withheld finding is never issued an id, and applyJudgement discards
 	// every id agtk did not issue. Suppression narrows, the judge narrows
 	// further, and nothing widens.
-	candidates, suppressed := opts.Threads.suppress(candidates)
+	//
+	// A judge-less panel folds overlapping findings into one claim and posts
+	// only the survivor's fingerprint, so its suppression withholds a whole
+	// claim whenever any finding of it matches a thread. The claims are taken
+	// over the candidate findings as they stand here, before validation,
+	// because a thread says what is already on the pull request whatever a
+	// validator would make of the findings beside it.
+	judge := m.EffectiveJudge(sel.Panel)
+	var claims [][]int
+	if judge == nil {
+		claims = overlapClaims(candidates)
+	}
+	candidates, suppressed := opts.Threads.suppressClaims(candidates, claims)
 	out.Suppressed = suppressed
 	candidates = assignIDs(candidates)
 
@@ -534,7 +546,6 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 		}
 	}
 
-	judge := m.EffectiveJudge(sel.Panel)
 	if judge == nil {
 		// A judge-less panel's findings are the review: what survived
 		// suppression and validation, with the findings that make one claim

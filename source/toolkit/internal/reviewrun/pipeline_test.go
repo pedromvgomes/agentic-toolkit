@@ -649,6 +649,83 @@ func TestAJudgeLessQuorumFoldsOverlappingClaimsIntoOne(t *testing.T) {
 	}
 }
 
+// A thread carries the claim its survivor was folded from, not only the
+// survivor. A later review whose runs report the claim's findings again
+// withholds every one of them, because the finding that lost the fold has no
+// survivor of its own to fold into and would otherwise be posted as a second
+// thread for a claim already answered.
+func TestAJudgeLessPanelWithholdsEveryFindingOfAClaimAThreadCarries(t *testing.T) {
+	for _, resolved := range []bool{false, true} {
+		h := newHarness(t, 2, false, false)
+		h.threads = alreadyPosted(t, "a.go", "correctness:nil", "return *x", resolved)
+		inv := &scripted{
+			limits: map[string]int{"claudecode": 0},
+			reviewer: []string{
+				findingJSONFor("a.go", "correctness", "AMBER", "x := nil"),
+				findingJSONFor("a.go", "correctness:nil", "RED", "return *x"),
+			},
+		}
+
+		out := h.pipeline(t, inv)
+
+		if !out.Available {
+			t.Fatalf("resolved=%v: no verdict: %s", resolved, out.Reason)
+		}
+		if len(out.Findings) != 0 {
+			t.Errorf("resolved=%v: a finding of a claim already on the pull request was posted again: %+v", resolved, out.Findings)
+		}
+		if len(out.Suppressed) != 2 {
+			t.Errorf("resolved=%v: want both findings of the claim reported as withheld, got %+v", resolved, out.Suppressed)
+		}
+	}
+}
+
+// A thread withholds the claim it carries and nothing beside it: a finding on
+// another axis of the same lines is a different claim and is posted.
+func TestAClaimAThreadCarriesDoesNotWithholdAnUnrelatedFinding(t *testing.T) {
+	h := newHarness(t, 2, false, false)
+	h.threads = alreadyPosted(t, "a.go", "correctness:nil", "return *x", false)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{
+			`{"findings":[` +
+				findingBody("a.go", "correctness", "AMBER", "x := nil") + `,` +
+				findingBody("a.go", "security", "AMBER", "exec(x)") + `]}`,
+			findingJSONFor("a.go", "correctness:nil", "RED", "return *x"),
+		},
+	}
+
+	out := h.pipeline(t, inv)
+
+	if !out.Available {
+		t.Fatalf("no verdict: %s", out.Reason)
+	}
+	if len(out.Findings) != 1 || out.Findings[0].Category != "security" {
+		t.Errorf("want the unrelated finding alone, got %+v", out.Findings)
+	}
+}
+
+// A judged panel never folds, so a thread there withholds only the finding
+// whose fingerprint it carries and leaves the judge to reconcile the rest.
+func TestAJudgedPanelWithholdsOnlyTheFindingAThreadCarries(t *testing.T) {
+	h := newHarness(t, 2, false, true)
+	h.threads = alreadyPosted(t, "a.go", "correctness:nil", "return *x", false)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{
+			findingJSONFor("a.go", "correctness", "AMBER", "x := nil"),
+			findingJSONFor("a.go", "correctness:nil", "RED", "return *x"),
+		},
+		judge: `{"findings":[{"id":"f1","severity":"AMBER","issue":"kept"}],"good":[]}`,
+	}
+
+	out := h.pipeline(t, inv)
+
+	if len(out.Suppressed) != 1 || out.Suppressed[0].Finding.Evidence != "return *x" {
+		t.Errorf("want only the thread's own finding withheld, got %+v", out.Suppressed)
+	}
+}
+
 // On a judge-less panel the validator is still the one stage that drops a
 // finding, and a prompt-injection finding still never reaches it.
 func TestAJudgeLessPanelDropsWhatTheValidatorRejectsAndKeepsAnInjection(t *testing.T) {

@@ -218,6 +218,12 @@ const (
 	// finding whose quoted code is byte-identical to one somebody resolved is
 	// withheld, and that is the case where withholding is right.
 	SuppressedResolved = "a thread quoting this exact code was resolved"
+	// SuppressedClaimOpen: the finding makes one claim with another an open
+	// thread carries, so it would be folded into that thread's finding.
+	SuppressedClaimOpen = "an open thread already carries the claim it makes"
+	// SuppressedClaimResolved: the finding makes one claim with another a
+	// person resolved the thread of.
+	SuppressedClaimResolved = "a thread carrying the claim it makes was resolved"
 )
 
 // suppress splits findings into what to post and what an existing thread
@@ -227,6 +233,21 @@ const (
 // suppression agtk's; the judge only ever narrows further, and it narrows what
 // this returns.
 func (t Threads) suppress(findings []Finding) (keep []Finding, suppressed []Suppression) {
+	return t.suppressClaims(findings, nil)
+}
+
+// suppressClaims is suppress for findings that a judge-less panel's fold
+// makes claims of: claims groups them by index into findings, as
+// overlapClaims returns them.
+//
+// A claim is withheld whole when any of its findings matches a thread, by the
+// most suppressing thread any of them matches. Its survivor is the only
+// fingerprint a review posts, and which finding survives depends on what the
+// other runs filed, so the thread an earlier review opened for the claim may
+// carry any one of its findings. Matched one finding at a time, the rest would
+// each be posted as a second thread for a claim the pull request already
+// answers.
+func (t Threads) suppressClaims(findings []Finding, claims [][]int) (keep []Finding, suppressed []Suppression) {
 	threads, read := t.All()
 	if !read {
 		// Nothing was read, so nothing is known to be already said. Posting a
@@ -249,8 +270,30 @@ func (t Threads) suppress(findings []Finding) (keep []Finding, suppressed []Supp
 		}
 	}
 
+	// byClaim holds, for every finding of a claim, the most suppressing thread
+	// any finding of that claim matches.
+	byClaim := map[int]Thread{}
+	for _, members := range claims {
+		var (
+			held  Thread
+			found bool
+		)
+		for _, m := range members {
+			thread, matched := byFingerprint[findings[m].Fingerprint()]
+			if matched && (!found || thread.state() < held.state()) {
+				held, found = thread, true
+			}
+		}
+		if !found {
+			continue
+		}
+		for _, m := range members {
+			byClaim[m] = held
+		}
+	}
+
 	keep = make([]Finding, 0, len(findings))
-	for _, f := range findings {
+	for i, f := range findings {
 		// A prompt-injection finding is never withheld. ADR 0008 carves it out
 		// of the judge's reach because a dropped one converts an injected
 		// instruction into a clean review; a suppressor that removed it before
@@ -260,15 +303,25 @@ func (t Threads) suppress(findings []Finding) (keep []Finding, suppressed []Supp
 			continue
 		}
 		thread, matched := byFingerprint[f.Fingerprint()]
+		if claimed, ok := byClaim[i]; ok && (!matched || claimed.state() < thread.state()) {
+			thread, matched = claimed, true
+		}
 		if !matched {
 			keep = append(keep, f)
 			continue
 		}
-		switch thread.state() {
-		case threadResolved:
+		// A thread carrying this finding's own fingerprint is the finding
+		// itself; any other carries the claim it was folded into.
+		own := thread.Fingerprint == f.Fingerprint()
+		switch {
+		case thread.state() == threadResolved && own:
 			suppressed = append(suppressed, Suppression{Finding: f, Reason: SuppressedResolved})
-		case threadOpen:
+		case thread.state() == threadResolved:
+			suppressed = append(suppressed, Suppression{Finding: f, Reason: SuppressedClaimResolved})
+		case thread.state() == threadOpen && own:
 			suppressed = append(suppressed, Suppression{Finding: f, Reason: SuppressedOpen})
+		case thread.state() == threadOpen:
+			suppressed = append(suppressed, Suppression{Finding: f, Reason: SuppressedClaimOpen})
 		default:
 			keep = append(keep, f)
 		}
