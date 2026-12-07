@@ -761,17 +761,33 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		}
 		jobs = append(jobs, p.job)
 	}
-	reachedBy := map[string][]bumpSide{}
+	// A published stack that names a locked row is both an origin of the scan's
+	// pin and a root whose own rows hold it; each root counts once per row.
+	reached := map[string]map[int]bool{}
 	for _, lp := range scan.Locked {
 		for _, o := range lp.Origins {
 			if i, ok := byName[o]; ok {
-				reachedBy[lp.ID()] = append(reachedBy[lp.ID()], sides[i])
+				if reached[lp.ID()] == nil {
+					reached[lp.ID()] = map[int]bool{}
+				}
+				reached[lp.ID()][i] = true
 			}
 		}
 	}
 	for id, rs := range lockedRoots {
 		for i := range roots {
 			if rs[i] {
+				if reached[id] == nil {
+					reached[id] = map[int]bool{}
+				}
+				reached[id][i] = true
+			}
+		}
+	}
+	reachedBy := map[string][]bumpSide{}
+	for id, set := range reached {
+		for i := range roots {
+			if set[i] {
 				reachedBy[id] = append(reachedBy[id], sides[i])
 			}
 		}
