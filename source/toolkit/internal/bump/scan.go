@@ -54,13 +54,10 @@ func (s ScannedStack) RootIn(fsys fs.FS) Root {
 type Scan struct {
 	Catalog string
 	Stacks  []ScannedStack
-	// CatalogDefinitions counts the Definitions the Catalog holds. It is set
-	// only when none of them makes a remote reference: a reference the
-	// resolver is refused stops the resolution before it can count.
+	// CatalogDefinitions counts the Definitions the Catalog holds. A
+	// Definition makes no remote reference: one the resolver is refused fails
+	// the scan.
 	CatalogDefinitions int
-	// CatalogPins counts the remote references the Catalog's Definitions
-	// make, locked or not.
-	CatalogPins int
 	// Pins are the references with no lock row, from the stacks and the
 	// Catalog, one per url and ref, sorted by url and ref.
 	Pins []Pin
@@ -71,12 +68,9 @@ type Scan struct {
 	Locked []Pin
 }
 
-// CatalogNote says that the Catalog contributes nothing when none of its
-// Definitions makes a remote reference, and is "" otherwise.
+// CatalogNote says that the Catalog contributes nothing: its Definitions make
+// no remote reference, so the Pins a scan finds are those of the stacks.
 func (s *Scan) CatalogNote() string {
-	if s.CatalogPins > 0 {
-		return ""
-	}
 	return fmt.Sprintf("catalog %s: no definition carries a pin (%d scanned), so the catalog contributes nothing", s.Catalog, s.CatalogDefinitions)
 }
 
@@ -139,14 +133,11 @@ func ScanCatalog(fsys fs.FS, catalog string, lock *lockfile.Lockfile) (*Scan, er
 			add(k, s.Path)
 		}
 	}
-	catalogRefs, n, err := catalogRefs(fsys, catalog)
+	n, err := countCatalogDefinitions(fsys, catalog)
 	if err != nil {
 		return nil, err
 	}
-	out.CatalogDefinitions, out.CatalogPins = n, len(catalogRefs)
-	for _, k := range catalogRefs {
-		add(k, catalog)
-	}
+	out.CatalogDefinitions = n
 
 	rows := map[srcKey]bool{}
 	if lock != nil {
@@ -205,26 +196,17 @@ func scanStacks(fsys fs.FS) ([]ScannedStack, error) {
 	return out, nil
 }
 
-// catalogRefs resolves the Catalog the way the resolver scans a convention
-// root, with a provider that refuses every source, and returns the sources
-// the refusals name and the number of Definitions resolved. The resolver
-// asks for a source only when a Definition references one, so a Catalog
-// whose Definitions reference nothing resolves in full and returns none.
-func catalogRefs(fsys fs.FS, catalog string) ([]srcKey, int, error) {
+// countCatalogDefinitions resolves the Catalog the way the resolver scans a
+// convention root, with a provider that refuses every source, and returns the
+// number of Definitions resolved. The resolver asks for a source only when a
+// Definition references one, so a source it is refused fails the count.
+func countCatalogDefinitions(fsys fs.FS, catalog string) (int, error) {
 	const entry = ".agentic-toolkit.yaml"
 	plan, err := resolver.Resolve(&stack.EntryManifest{Root: catalog}, fsys, entry, refuseAll{})
-	if err == nil {
-		return nil, len(plan.Definitions), nil
+	if err != nil {
+		return 0, fmt.Errorf("catalog %s: %w", catalog, err)
 	}
-	unfetched, rest := splitUnfetched(err)
-	if len(rest) > 0 {
-		return nil, 0, fmt.Errorf("catalog %s: %w", catalog, errors.Join(rest...))
-	}
-	out := make([]srcKey, 0, len(unfetched))
-	for _, s := range unfetched {
-		out = append(out, srcKey(s))
-	}
-	return out, 0, nil
+	return len(plan.Definitions), nil
 }
 
 // refuseAll is a resolver.SourceProvider that contacts nothing: it refuses

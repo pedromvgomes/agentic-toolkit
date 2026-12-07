@@ -417,7 +417,7 @@ func TestACatalogPinIsListedAndDatedOnceAcrossDiscoveryAndDecision(t *testing.T)
 		"stacks/pub.yaml":                   {Data: []byte("root: definitions\nskills:\n  - " + url + "/definitions/skills/foo@v1.0.0\n")},
 	}
 	lock := &lockfile.Lockfile{}
-	jobs, _, _, err := c.catalogJobs(fsys, "entry.yaml", "definitions", lock)
+	jobs, _, _, err := c.catalogJobs(fsys, "definitions", lock)
 	if err != nil {
 		t.Fatal(err)
 	}

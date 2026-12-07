@@ -226,30 +226,26 @@ func selection(plan *resolver.Plan, prov *Provider, k srcKey) (string, bool) {
 
 // locationIn returns the directory of repo that sub is the subtree of, "." when
 // sub is repo itself. fs.Sub keeps the directory in an unexported field, which
-// is read by reflection; a sub that is not a chain of such subtrees over repo
+// is read by reflection. fs.Sub flattens a subtree of a subtree into one, so
+// sub is either repo or a single subtree directly over it; anything else
 // reports false.
 func locationIn(sub, repo fs.FS) (string, bool) {
-	var dirs []string
-	for cur := sub; ; {
-		if sameFS(cur, repo) {
-			slices.Reverse(dirs)
-			return path.Join(append([]string{"."}, dirs...)...), true
-		}
-		v := reflect.ValueOf(cur)
-		if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct || v.Type().Elem().Name() != "subFS" {
-			return "", false
-		}
-		inner, dir := v.Elem().FieldByName("fsys"), v.Elem().FieldByName("dir")
-		if !inner.IsValid() || !dir.IsValid() || dir.Kind() != reflect.String || inner.Kind() != reflect.Interface || inner.IsNil() {
-			return "", false
-		}
-		next, ok := reflect.NewAt(inner.Type(), inner.Addr().UnsafePointer()).Elem().Interface().(fs.FS)
-		if !ok {
-			return "", false
-		}
-		dirs = append(dirs, dir.String())
-		cur = next
+	if sameFS(sub, repo) {
+		return ".", true
 	}
+	v := reflect.ValueOf(sub)
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct || v.Type().Elem().Name() != "subFS" {
+		return "", false
+	}
+	inner, dir := v.Elem().FieldByName("fsys"), v.Elem().FieldByName("dir")
+	if !inner.IsValid() || !dir.IsValid() || dir.Kind() != reflect.String || inner.Kind() != reflect.Interface || inner.IsNil() {
+		return "", false
+	}
+	next, ok := reflect.NewAt(inner.Type(), inner.Addr().UnsafePointer()).Elem().Interface().(fs.FS)
+	if !ok || !sameFS(next, repo) {
+		return "", false
+	}
+	return path.Clean(dir.String()), true
 }
 
 // sameFS reports whether a and b are the same filesystem value. Filesystem

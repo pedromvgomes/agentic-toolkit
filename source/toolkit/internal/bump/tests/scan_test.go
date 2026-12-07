@@ -2,6 +2,7 @@ package tests
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -164,8 +165,8 @@ func TestACatalogWhoseDefinitionsCarryNoPinContributesNothingAndSaysSo(t *testin
 		"definitions/skills/bar/SKILL.md": skillBody("bar", "two"),
 	})
 	s := scan(t, fsys, "definitions")
-	if len(s.Pins) != 0 || s.CatalogPins != 0 {
-		t.Errorf("pins = %v (%d from the catalog), want none", pinIDs(s.Pins), s.CatalogPins)
+	if len(s.Pins) != 0 {
+		t.Errorf("pins = %v, want none", pinIDs(s.Pins))
 	}
 	if s.CatalogDefinitions != 2 {
 		t.Errorf("catalog definitions = %d, want 2", s.CatalogDefinitions)
@@ -259,5 +260,69 @@ func TestAnUnlockedPinComparesFromItsLiveResolvedRef(t *testing.T) {
 	}
 	if c.UpstreamOnly || !slices.Equal(c.Origins, []string{""}) {
 		t.Errorf("origins = %v (upstream-only %v), want the scanned stack itself", c.Origins, c.UpstreamOnly)
+	}
+}
+
+func TestAPinNamedByManyStacksListsItsOriginsSorted(t *testing.T) {
+	files := map[string]string{"definitions/.keep": ""}
+	var want []string
+	for i := range 10 {
+		p := fmt.Sprintf("stacks/s%02d.yaml", i)
+		files[p] = "skills:\n  - github.com/o/shared.git/skills/x@v1.0.0\n"
+		want = append(want, p)
+	}
+	s := scan(t, catalogRepo(files), "definitions")
+	if len(s.Pins) != 1 || !slices.Equal(s.Pins[0].Origins, want) {
+		t.Errorf("pins = %+v, want one pin whose origins are the stacks in order", s.Pins)
+	}
+}
+
+func TestBothYamlSpellingsOfAStackFileAreScannedAndOtherFilesAreNot(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/a.yaml":     "skills:\n  - github.com/o/a.git/skills/x@v1.0.0\n",
+		"stacks/b.yml":      "skills:\n  - github.com/o/b.git/skills/x@v1.0.0\n",
+		"stacks/notes.txt":  "skills:\n  - github.com/o/c.git/skills/x@v1.0.0\n",
+		"definitions/.keep": "",
+	})
+	s := scan(t, fsys, "definitions")
+	want := []string{"git:github.com/o/a.git@v1.0.0", "git:github.com/o/b.git@v1.0.0"}
+	if got := pinIDs(s.Pins); !slices.Equal(got, want) {
+		t.Errorf("pins = %v, want %v", got, want)
+	}
+}
+
+// unreadableDir is a repository tree whose directory dir cannot be listed.
+type unreadableDir struct {
+	fstest.MapFS
+	dir string
+}
+
+func (u unreadableDir) ReadDir(name string) ([]fs.DirEntry, error) {
+	if name == u.dir {
+		return nil, errors.New("permission denied")
+	}
+	return u.MapFS.ReadDir(name)
+}
+
+func TestAScanFailsWhenItsInputsCannotBeRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fsys fs.FS
+		want string
+	}{
+		"the catalog is a file": {catalogRepo(map[string]string{"definitions": "x"}), "is not a directory"},
+		"a stack file does not parse": {catalogRepo(map[string]string{
+			"stacks/a.yaml": "skills: [unterminated\n", "definitions/.keep": "",
+		}), "stacks/a.yaml"},
+		"a catalog definition does not parse": {catalogRepo(map[string]string{
+			"definitions/skills/bad/SKILL.md": "---\nname: [unterminated\n---\n",
+		}), "catalog definitions"},
+		"a directory under stacks cannot be listed": {unreadableDir{catalogRepo(map[string]string{
+			"stacks/sub/a.yaml": "skills:\n  - foo\n", "definitions/.keep": "",
+		}), "stacks/sub"}, "permission denied"},
+	} {
+		_, err := bump.ScanCatalog(tc.fsys, "definitions", nil)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want one naming %q", name, err, tc.want)
+		}
 	}
 }

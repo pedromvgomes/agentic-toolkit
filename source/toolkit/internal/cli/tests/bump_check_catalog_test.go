@@ -368,3 +368,77 @@ func TestBumpCheckCatalogReportsALockedPinAsAnErrorWhenTheEntrySideDoesNotCompar
 		t.Errorf("pin = %s (error %q), want an error carrying its cause", p.Status, p.Error)
 	}
 }
+
+func TestBumpCheckCatalogReportsAPublishedStackThatDoesNotCompareAtTheCandidate(t *testing.T) {
+	r := newBumpRemote(t, map[string]string{
+		"stacks/s.yaml":                   bumpFooStack,
+		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+	})
+	cand := r.release(30, "v1.1.0", map[string]string{
+		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two"),
+		"definitions/skills/bar/SKILL.md": "---\nname: [unterminated\n---\n",
+	})
+	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar@v1.0.0\n",
+	})
+
+	res := runBumpCheck(t, dir, "--json")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1: the published stack breaks at the candidate\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	var rep bumpReport
+	if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, res.stdout)
+	}
+	if p := rep.Pins[pinByID(t, rep, r.id())]; p.Status != "proposed" || p.CandidateSHA != cand {
+		t.Errorf("pin = %s to %s, want the entry's own comparison kept: proposed to %s", p.Status, p.CandidateSHA, cand)
+	}
+	for _, want := range []string{"stacks/pub.yaml", r.id(), "v1.1.0", "sequence end token"} {
+		if !strings.Contains(res.stderr, want) {
+			t.Errorf("stderr does not carry %q: %q", want, res.stderr)
+		}
+	}
+}
+
+func TestBumpCheckCatalogReportsTheNoteOnStderrBesideJSON(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{})
+	res := runBumpCheck(t, dir, "--json")
+	if res.code != 0 {
+		t.Fatalf("exit %d, want 0\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if !strings.Contains(res.stderr, "the catalog contributes nothing") || strings.Contains(res.stdout, "contributes nothing") {
+		t.Errorf("the note is not on stderr alone:\nstdout: %s\nstderr: %s", res.stdout, res.stderr)
+	}
+}
+
+func TestBumpCheckCatalogReportsEveryKindOfFailureTogether(t *testing.T) {
+	base := fooRemote(t)
+	missing := "file://" + filepath.Join(t.TempDir(), "missing.git")
+	broken := "file://" + filepath.Join(t.TempDir(), "never.git")
+	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + broken + "/stacks/x.yaml@v1.0.0\n"})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+		"stacks/b.yaml": "skills:\n  - " + missing + "/definitions/skills/foo@v1.0.0\n",
+	})
+	res := runBumpCheck(t, dir)
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	for _, want := range []string{"pins could not be checked", "a scanned root could not be resolved", "stacks/a.yaml"} {
+		if !strings.Contains(res.stderr, want) {
+			t.Errorf("stderr does not carry %q: %q", want, res.stderr)
+		}
+	}
+}
+
+func TestBumpCheckCatalogWithNothingLockedReportsNoPins(t *testing.T) {
+	dir := bumpConsumer(t, nil, catalogSetting, map[string]string{
+		"definitions/skills/local/SKILL.md": bumpSkill("local", "mine"),
+	}, []lockfile.ResolvedSource{}...)
+	res := runBumpCheck(t, dir)
+	if res.code != 0 || !strings.Contains(res.stdout, "no pins") || !strings.Contains(res.stdout, "the catalog contributes nothing") {
+		t.Errorf("exit %d, want 0 and a report of no pins with the catalog note\n%s%s", res.code, res.stdout, res.stderr)
+	}
+}
