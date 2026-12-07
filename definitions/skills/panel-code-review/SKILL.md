@@ -2,14 +2,19 @@
 name: panel-code-review
 description: |
   Review a change with agtk's reviewer panel — the working tree against its parent branch, or a GitHub PR by number, URL, or the PR
-  for the current branch. Runs `agtk code-review`, which sizes the panel from the repo's review manifest, reviews in parallel,
-  validates and judges what they find, and on a PR posts one review with inline comments. Findings come back numbered RED/AMBER/GREEN
-  and the user picks what gets fixed. Trigger on "review my branch", "review my changes", "review before push", "panel review",
-  "review PR 123", "review this PR", "review <github PR url>", "code review the open PR".
+  for the current branch. Runs `agtk code-review`, which picks the panel from the repo's review manifest, runs its reviewer, and on
+  a PR posts one review with inline comments. Findings come back numbered RED/AMBER/GREEN and the user picks what gets fixed, or
+  `--auto-fix` triages and fixes them under the Fixer's triage contract. Trigger on "review my branch", "review my changes",
+  "review before push", "panel review", "review PR 123", "review this PR", "review <github PR url>", "code review the open PR".
 requires:
   # Fixing a pull request's findings is routed here, so a stack carrying one
   # without the other offers a fix path that does not exist.
   - skills/pr-review-resolver
+  # --auto-fix on the local target triages, fixes and checks dismissals
+  # through these, under pr-review-resolver's references/triage.md.
+  - agents/review-triager
+  - agents/dismissal-verifier
+  - agents/task-implementer
 ---
 
 # Panel code review
@@ -44,10 +49,14 @@ Read from the invocation, in any order:
 
 - a **PR number** (`123`), a **PR URL**, a **commit** (`HEAD~1`, a SHA, "the last commit"),
   a **commit range** (`A..B`), or nothing
-- `--auto-fix` — do not ask whether to fix; go straight to fixing
-- `--no-fix` — do not fix and do not offer to; report and stop
-- a **panel name**, bare (`quick`, `deep-codex`) or asked for in words ("review this deeply").
-  `agtk code-review panels` lists the ones this repo declares; pass it through as `--panel`.
+- `--auto-fix` — for a person at the keyboard: do not ask whether to fix; triage and fix (step 5)
+- `--no-fix` — do not fix and do not offer to; report and stop. A loop such as
+  `review-implementation` always passes it: the loop does its own fixing.
+- a **panel name**, bare (`default`, `secured-codex`) or asked for in words ("review this with
+  the security panel"). `agtk code-review panels --json` lists the ones this repo declares; pass
+  it through as `--panel`.
+- a **path to save the JSON to**, when a caller gives one: redirect the local run's stdout there
+  (`> <path>`) and render from that file.
 
 `--auto-fix` and `--no-fix` contradict each other. If both appear, say so and ask which.
 
@@ -118,9 +127,9 @@ promise that `run --pr` in step 4 will post.
 
 **A named panel silences the rules.** `--panel` wins outright, so an escalation that fired does
 not raise past it. When the output shows a rule fired and the panel is the one the user named,
-say so in that line — "auth escalates this to deep; you asked for quick, so it runs with one
-reviewer." Do not refuse it and do not ask again: the person overrode the rules on purpose, and
-they are entitled to. They are not entitled to do it without being told.
+say so in that line — "this touches auth, which escalates it to secured; you asked for default,
+so it runs as default." Do not refuse it and do not ask again: the person overrode the rules on
+purpose, and they are entitled to. They are not entitled to do it without being told.
 
 ## 4 — Run
 
@@ -132,9 +141,10 @@ agtk code-review run --pr <N> [--panel <name>]
 
 Show what it printed. Do not re-list the findings: they are on the pull request now, each on
 its own comment thread, and a second copy in the terminal is a second place they are recorded.
-Each inline comment reads: severity, category and, when the validator neither confirmed nor
-disproved it, an `unverified` mark with the severity it was filed at; the issue; `Fails when:`
-with the failure scenario; the suggestion; a `Validator:` line; and the fingerprint marker last.
+Each inline comment reads: severity and category; the issue; `Fails when:` with the failure
+scenario; the suggestion; and the fingerprint marker last. Under a custom manifest that names a
+validator, a comment also carries a `Validator:` line, and an `unverified` mark with the
+severity it was filed at when the validator neither confirmed nor disproved it.
 Report the posted review's URL, how many findings landed, and anything the engine said it
 could not attach.
 
@@ -145,23 +155,30 @@ user asks for a re-review of an unchanged head.
 **Local target** — nothing is posted:
 
 ```bash
-agtk code-review run --json [--panel <name>]
+agtk code-review run --json [--base <sha> [--head <sha>]] [--panel <name>] [> <path>]
 ```
 
 Render the result as `references/findings.md` prescribes. Read that file before writing the
 report. Map the JSON straight onto it: `severity`, `category`, `path` with `start_line`/
 `end_line`, `issue`, `failure_scenario` as `Fails when:`, `evidence` as the quote, `suggestion`
-as the fix, and `reviewer` with `corroboration`, `verdict` and `verdict_reason` on the
-`Found by:` line. A finding with `unverified` true is shown at its `severity`, which is already
-lowered, with `filed_severity` beside it; one with `not_validated` true says nothing checked it.
-Report `good` as **What's good**, and build **Record** from `panel`, `runs`,
-`dropped_by_validator` with each `rejected` entry's `disproof`, `conventions` and `cost_usd`.
-Also state, in the Record:
+as the fix, and `reviewer` with `corroboration` on the `Found by:` line. Report `good` as
+**What's good**, and build **Record** from `panel`, `runs`, `conventions` and `cost_usd`. Also
+state, in the Record:
 
-- `validated` false: nothing checked these findings.
 - top-level `refused` above zero: findings dropped for stating no failure scenario.
-- `reattached_unverified_ids`: unverified findings the judge dropped and agtk put back.
 - per run, `attacks` (what the reviewer tried and how each ended) and `refused`.
+
+The default panels name no validator and no judge, so their findings are the reviewer's own.
+Only under a custom review manifest that names a validator or a judge do these fields carry
+anything, and then each is reported:
+
+- `verdict` and `verdict_reason` join the `Found by:` line. A finding with `unverified` true is
+  shown at its `severity`, which is already lowered, with `filed_severity` beside it; one with
+  `not_validated` true says nothing checked it.
+- `dropped_by_validator`, with each `rejected` entry's `disproof`, goes in the Record.
+- `validates` true and `validated` false: the validator was asked and did not answer, so nothing
+  checked these findings.
+- `reattached_unverified_ids`: unverified findings the judge dropped and agtk put back.
 
 Say what the engine says about itself, in every case: a reviewer that could not answer, a
 reviewer that ran and found nothing, and files absent from the reviewed copy. A run that
@@ -176,23 +193,27 @@ now, and approval later requires each one answered — code changed without a re
 thread leaves the pull request no better off than before.
 
 - `--no-fix`: stop here.
-- `--auto-fix`: invoke `pr-review-resolver` for this PR without asking. It still shows its own
-  plan and waits for approval before writing code; `--auto-fix` answers the question about
-  *whether* to fix, not the one about *what* to change. Fixing with nobody at the keyboard,
-  pass after pass, is `review-pull-request`'s, which runs the resolver with `--unattended`.
+- `--auto-fix`: invoke `pr-review-resolver` for this PR without asking; its fixing follows the
+  triage contract below. It still shows its own plan and waits for approval before writing
+  code; `--auto-fix` answers the question about *whether* to fix, not the one about *what* to
+  change. Fixing with nobody at the keyboard, pass after pass, is `review-pull-request`'s.
 - otherwise: ask whether to run `pr-review-resolver` on the PR now, and invoke it on yes.
 
 **Local target.** There are no threads and nothing posted, so fix here.
 
 - `--no-fix`: stop after the report.
-- `--auto-fix`: fix every RED and AMBER finding without asking. Say which you are taking and
-  that GREEN was left.
-- otherwise: end with the choice `references/findings.md` gives, and wait.
-
-Then implement only what was selected, and run the project's own checks — a command the repo
-documents or its CI runs, falling back to the stack default (`go test ./...` and `go vet
-./...`, `cargo test` and `cargo clippy`, `gradle test`, `npm test`) only when the repo names
-none. Report what changed and which findings you left.
+- `--auto-fix`: triage and fix every RED and AMBER finding under
+  `pr-review-resolver/references/triage.md` (paths relative to the rendered skills directory),
+  phase `local`, for this one review: read that file first. The `review-triager` decides fix,
+  dismiss or escalate; escalations are settled and fixes applied as it says; the
+  `dismissal-verifier` checks every dismissal before you call the change done. Report the
+  fixes, the dismissals with their evidence, and that GREEN was left. Reviewing the fix commits
+  again, pass after pass, is `review-implementation`'s.
+- otherwise: end with the choice `references/findings.md` gives, and wait. Implement only what
+  was selected, and run the project's own checks — a command the repo documents or its CI runs,
+  falling back to the stack default (`go test ./...` and `go vet ./...`, `cargo test` and
+  `cargo clippy`, `gradle test`, `npm test`) only when the repo names none. Report what changed
+  and which findings you left.
 
 ## 6 — What this skill never does
 

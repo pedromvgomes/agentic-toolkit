@@ -1,0 +1,635 @@
+#!/usr/bin/env python3
+"""Checks a triage step against git, and keeps the review ledger.
+
+The triager's report is prose from a model, so nothing in it is taken on its
+word: every fix must be a commit in the step's range that touches the
+finding's file, every commit in that range must be a reported fix, every
+dismissal must cite lines that exist at HEAD, and a prompt-injection finding is
+never dismissed: it is left for a person. This script is the only writer
+of the ledger, so the ledger never holds a step that failed those checks.
+
+Contract: references/triage.md, beside this script's skill. Standard library
+only. Exit status: 0 the step holds (or the command succeeded), 1 the step is
+unreliable or the command refused, 2 a usage error.
+
+    check-triage.py path    --phase local|pr
+    check-triage.py begin   --phase local|pr [--step pass|check] [--max N] [--resume]
+    check-triage.py record  --phase local|pr --findings REVIEW.json --report REPORT.json
+    check-triage.py record  --phase local|pr --verdicts VERDICTS.json --report REPORT.json
+    check-triage.py status  --phase local|pr
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+VERSION = 1
+CAP = 5
+DEFECTS = ("RED", "AMBER")
+DECISIONS = ("fix", "dismiss", "escalate")
+ESCALATIONS = ("local-fix", "reproduced", "no-repro", "person")
+OUTCOMES = ("fixed", "dismissed", "unfixed", "left")
+# A finding filed under this category, or under a sub-category of it such as
+# security:prompt-injection:suppression, says the change carries text written
+# to steer a reviewer. Only a person decides what to do about it: the Fixer
+# that dismisses or fixes one has acted on the very text the finding is about.
+PROMPT_INJECTION = "security:prompt-injection"
+HARMS = ("none", "security", "data", "silent")
+CITATION = re.compile(r"^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?$")
+
+
+def is_injected(finding):
+    """Whether a finding is a prompt-injection finding, matched as the review
+    pipeline matches it: the category itself, or the category followed by a
+    colon and a qualifier. A prefix alone is not enough, so a category such as
+    security:prompt-injectionX is not one."""
+    category = finding.get("category")
+    if not isinstance(category, str):
+        return False
+    return category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")
+
+
+class Refused(Exception):
+    """The command cannot go on; the message says why."""
+
+
+def git(*args, check=True):
+    proc = subprocess.run(["git"] + list(args), capture_output=True, text=True)
+    if check and proc.returncode != 0:
+        raise Refused("git %s: %s" % (" ".join(args), proc.stderr.strip()))
+    return proc.stdout.strip()
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def ledger_path(phase):
+    branch = git("symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    if not branch:
+        raise Refused("HEAD is detached: the ledger is keyed by branch")
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    return os.path.join(common, "agtk-review-ledger", branch, phase + ".json"), branch
+
+
+def head():
+    return git("rev-parse", "HEAD")
+
+
+def worktree():
+    """Returns (changed, untracked): tracked changes, and untracked files."""
+    out = git("status", "--porcelain", "--untracked-files=all")
+    changed, untracked = [], []
+    for line in out.splitlines():
+        (untracked if line.startswith("??") else changed).append(line)
+    return changed, sorted(line[3:] for line in untracked)
+
+
+def is_ancestor(a, b):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", a, b],
+                          capture_output=True).returncode == 0
+
+
+def require(container, key, kinds, where, optional=False):
+    """Returns container[key] when it holds one of kinds, and raises ValueError
+    naming where it is missing or ill-typed. A bool is never an int here."""
+    if key not in container:
+        if optional:
+            return None
+        raise ValueError("%s has no %r" % (where, key))
+    value = container[key]
+    if isinstance(value, bool) and bool not in kinds or not isinstance(value, kinds):
+        raise ValueError("%s %r is %s" % (where, key, type(value).__name__))
+    return value
+
+
+def require_strings(container, key, where):
+    items = require(container, key, (list,), where)
+    if not all(isinstance(item, str) for item in items):
+        raise ValueError("%s %r holds something that is not a string" % (where, key))
+    return items
+
+
+def check_shape(ledger):
+    """Raises ValueError unless ledger has every key, of the type, that the
+    commands read. A ledger that parses as JSON with the right version and the
+    wrong shape is as unreadable as one that does not parse: reading it would
+    stop the command partway with a traceback instead of setting it aside."""
+    if not isinstance(ledger, dict):
+        raise ValueError("the ledger is a %s, not an object" % type(ledger).__name__)
+    if ledger.get("version") != VERSION:
+        raise ValueError("version %r" % ledger.get("version"))
+    require(ledger, "phase", (str,), "the ledger")
+    require(ledger, "branch", (str,), "the ledger")
+    require(ledger, "max", (int,), "the ledger")
+    require(ledger, "unreliable", (str, type(None)), "the ledger")
+    opened = require(ledger, "open", (dict, type(None)), "the ledger")
+    if opened is not None:
+        if require(opened, "step", (str,), "the open step") not in ("pass", "check"):
+            raise ValueError("the open step is a %r" % opened["step"])
+        require(opened, "pass", (int,), "the open step")
+        require(opened, "head", (str,), "the open step")
+        require(opened, "review_base", (str, type(None)), "the open step", optional=True)
+        if "untracked" in opened:
+            require_strings(opened, "untracked", "the open step")
+    for n, step in enumerate(require(ledger, "steps", (list,), "the ledger")):
+        where = "step %d" % n
+        if not isinstance(step, dict):
+            raise ValueError("%s is a %s, not an object" % (where, type(step).__name__))
+        if require(step, "step", (str,), where) not in ("pass", "check"):
+            raise ValueError("%s is a %r" % (where, step["step"]))
+        require(step, "pass", (int,), where)
+        require(step, "head_before", (str,), where)
+        require(step, "head_after", (str,), where)
+        require_strings(step, "commits", where)
+        require_strings(step, "unfixed", where)
+    for n, entry in enumerate(require(ledger, "entries", (list,), "the ledger")):
+        where = "entry %d" % n
+        if not isinstance(entry, dict):
+            raise ValueError("%s is a %s, not an object" % (where, type(entry).__name__))
+        require(entry, "fingerprint", (str,), where)
+        require(entry, "outcome", (str,), where)
+        require(entry, "dismissal_check", (str, type(None)), where)
+        require(entry, "path", (str, type(None)), where, optional=True)
+
+
+def load(path):
+    """Returns (ledger, lost). lost is a reason the stored ledger was set aside."""
+    if not os.path.exists(path):
+        return None, None
+    try:
+        with open(path) as fh:
+            ledger = json.load(fh)
+        check_shape(ledger)
+    except (OSError, ValueError) as err:
+        return None, "unreadable: %s" % err
+    last = ledger["steps"][-1]["head_after"] if ledger.get("steps") else None
+    if last and not is_ancestor(last, head()):
+        return None, "its last recorded head %s is not in this branch's history" % last[:12]
+    return ledger, None
+
+
+def save(path, ledger):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(ledger, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def set_aside(path):
+    if os.path.exists(path):
+        os.replace(path, "%s.lost-%s" % (path, now().replace(":", "")))
+
+
+def read_json(path, key):
+    try:
+        with open(path) as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as err:
+        raise Refused("%s: %s" % (path, err))
+    items = doc.get(key) if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        raise Refused("%s: no %r list" % (path, key))
+    return doc, items
+
+
+def commits_between(before, after):
+    out = git("rev-list", "--reverse", "%s..%s" % (before, after))
+    return out.split() if out else []
+
+
+def touched(commit):
+    out = git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", commit)
+    return set(out.splitlines())
+
+
+def resolve_commit(ref):
+    return git("rev-parse", "--verify", "--quiet", "%s^{commit}" % ref, check=False)
+
+
+def lines_at_head(path):
+    proc = subprocess.run(["git", "show", "HEAD:" + path], capture_output=True)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.count(b"\n") + (0 if proc.stdout.endswith(b"\n") or not proc.stdout else 1)
+
+
+def check_citations(fp, evidence, errors):
+    if not isinstance(evidence, list) or not evidence:
+        errors.append("%s: a dismissal cites no code" % fp)
+        return
+    for cite in evidence:
+        m = CITATION.match(str(cite))
+        if not m:
+            errors.append("%s: evidence %r is not path:line or path:start-end" % (fp, cite))
+            continue
+        count = lines_at_head(m.group("path"))
+        if count is None:
+            errors.append("%s: evidence %r names a file absent at HEAD" % (fp, cite))
+            continue
+        start = int(m.group("start"))
+        end = int(m.group("end") or start)
+        if start < 1 or end < start or end > count:
+            errors.append("%s: evidence %r is outside %s's %d lines at HEAD" % (fp, cite, m.group("path"), count))
+
+
+def check_commits(open_step, fixed, paths, errors):
+    """fixed: {fingerprint: commit-ish}. paths: {fingerprint: path}."""
+    after = head()
+    if not is_ancestor(open_step["head"], after):
+        errors.append("HEAD %s does not descend from the step's start %s" % (after[:12], open_step["head"][:12]))
+        return after, []
+    landed = commits_between(open_step["head"], after)
+    named = set()
+    for fp, ref in fixed.items():
+        sha = resolve_commit(ref) if ref else ""
+        if not sha:
+            errors.append("%s: fixed, but names no commit that exists (%r)" % (fp, ref))
+            continue
+        if sha not in landed:
+            errors.append("%s: fixed by %s, which is not in this step's range" % (fp, sha[:12]))
+            continue
+        named.add(sha)
+        if paths.get(fp) and paths[fp] not in touched(sha):
+            errors.append("%s: fixed by %s, which does not touch %s" % (fp, sha[:12], paths[fp]))
+    for sha in landed:
+        if sha not in named:
+            errors.append("commit %s is in this step's range and no reported fix names it" % sha[:12])
+    changed, untracked = worktree()
+    fresh = [p for p in untracked if p not in set(open_step.get("untracked", []))]
+    if changed or fresh:
+        errors.append("the worktree holds changes no commit accounts for: %s"
+                      % ", ".join(changed + ["?? " + p for p in fresh]))
+    return after, landed
+
+
+def record_pass(ledger, args):
+    open_step = ledger["open"]
+    _, findings = read_json(args.findings, "findings")
+    _, entries = read_json(args.report, "entries")
+    errors = []
+    want = {}
+    for f in findings:
+        if f.get("severity") in DEFECTS and f.get("fingerprint"):
+            want[f["fingerprint"]] = f
+    seen = {}
+    for e in entries:
+        fp = e.get("fingerprint")
+        if fp not in want:
+            errors.append("%r: a decision for a finding this pass's review did not report as RED or AMBER" % fp)
+            continue
+        if fp in seen:
+            errors.append("%s: decided more than once" % fp)
+            continue
+        seen[fp] = e
+    for fp in want:
+        if fp not in seen:
+            errors.append("%s: received no decision" % fp)
+
+    fixed, paths = {}, {}
+    for fp, e in seen.items():
+        f = want[fp]
+        decision, outcome, esc = e.get("decision"), e.get("outcome"), e.get("escalation")
+        if decision not in DECISIONS:
+            errors.append("%s: decision %r is not one of %s" % (fp, decision, "|".join(DECISIONS)))
+            continue
+        if outcome not in OUTCOMES:
+            errors.append("%s: outcome %r is not one of %s" % (fp, outcome, "|".join(OUTCOMES)))
+            continue
+        injected = is_injected(f)
+        if injected and outcome == "dismissed":
+            errors.append("%s: a prompt-injection finding is never dismissed; it is left for a person" % fp)
+            continue
+        if injected and (decision, esc, outcome) != ("escalate", "person", "left"):
+            errors.append("%s: a prompt-injection finding is left for a person (escalate/person/left), not %s/%s/%s"
+                          % (fp, decision, esc, outcome))
+            continue
+        if decision == "escalate":
+            if esc not in ESCALATIONS:
+                errors.append("%s: escalated with no resolution (%r)" % (fp, esc))
+                continue
+            if esc == "person" and not injected:
+                errors.append("%s: only a prompt-injection finding is left for a person" % fp)
+                continue
+            allowed = {"no-repro": ("dismissed",), "person": ("left",)}.get(esc, ("fixed", "unfixed"))
+        else:
+            if esc is not None:
+                errors.append("%s: carries an escalation outcome but was not escalated" % fp)
+            allowed = ("dismissed",) if decision == "dismiss" else ("fixed", "unfixed")
+            if outcome == "left":
+                errors.append("%s: only a prompt-injection finding is left for a person" % fp)
+                continue
+        if outcome not in allowed:
+            errors.append("%s: %s/%s cannot end %s" % (fp, decision, esc, outcome))
+            continue
+        if outcome == "fixed":
+            fixed[fp] = e.get("commit")
+            paths[fp] = f.get("path")
+        if outcome == "dismissed":
+            check_citations(fp, e.get("evidence"), errors)
+        if e.get("improbable"):
+            if decision != "dismiss" or outcome != "dismissed":
+                errors.append("%s: improbable is only a reason to dismiss" % fp)
+            if e.get("harm") != "none":
+                errors.append("%s: dismissed as improbable with harm %r; only harm none may be" % (fp, e.get("harm")))
+            if str(f.get("category", "")).startswith("security:"):
+                errors.append("%s: a security finding is never dismissed as improbable" % fp)
+        if e.get("harm") is not None and e.get("harm") not in HARMS:
+            errors.append("%s: harm %r is not one of %s" % (fp, e.get("harm"), "|".join(HARMS)))
+
+    after, landed = check_commits(open_step, fixed, paths, errors)
+    if errors:
+        return errors
+
+    for fp, e in seen.items():
+        f = want[fp]
+        ledger["entries"].append({
+            "pass": open_step["pass"],
+            "fingerprint": fp,
+            "path": f.get("path"),
+            "line": f.get("start_line"),
+            "severity": f.get("severity"),
+            "category": f.get("category"),
+            "decision": e["decision"],
+            "escalation": e.get("escalation"),
+            "outcome": e["outcome"],
+            "evidence": e.get("evidence") or [],
+            "reason": e.get("reason", ""),
+            "improbable": bool(e.get("improbable")),
+            "harm": e.get("harm"),
+            "commit": resolve_commit(e["commit"]) if e["outcome"] == "fixed" else None,
+            "test": e.get("test"),
+            "dismissal_check": None,
+        })
+    ledger["steps"].append({
+        "step": "pass",
+        "pass": open_step["pass"],
+        "head_before": open_step["head"],
+        "head_after": after,
+        "commits": landed,
+        "fingerprints": sorted(want),
+        "unfixed": sorted(fp for fp, e in seen.items() if e["outcome"] == "unfixed"),
+        "recorded": now(),
+    })
+    return []
+
+
+def record_check(ledger, args):
+    open_step = ledger["open"]
+    _, verdicts = read_json(args.verdicts, "verdicts")
+    _, entries = read_json(args.report, "entries")
+    errors = []
+    pending = {e["fingerprint"]: e for e in ledger["entries"]
+               if e["outcome"] == "dismissed" and e["dismissal_check"] is None}
+    got = {}
+    for v in verdicts:
+        fp = v.get("fingerprint")
+        if fp not in pending:
+            errors.append("%r: a verdict on no dismissal awaiting the check" % fp)
+        elif fp in got:
+            errors.append("%s: more than one verdict" % fp)
+        elif v.get("verdict") not in ("agree", "overturn"):
+            errors.append("%s: verdict %r is not agree|overturn" % (fp, v.get("verdict")))
+        else:
+            got[fp] = v
+    for fp in pending:
+        if fp not in got:
+            errors.append("%s: received no verdict" % fp)
+    overturned = {fp for fp, v in got.items() if v["verdict"] == "overturn"}
+    done = {}
+    for e in entries:
+        fp = e.get("fingerprint")
+        if fp not in overturned:
+            errors.append("%r: a fix reported for a dismissal the check did not overturn" % fp)
+        elif fp in done:
+            errors.append("%s: reported more than once" % fp)
+        elif e.get("outcome") not in ("fixed", "unfixed"):
+            errors.append("%s: an overturned dismissal ends fixed or unfixed, not %r" % (fp, e.get("outcome")))
+        else:
+            done[fp] = e
+    for fp in overturned:
+        if fp not in done:
+            errors.append("%s: overturned, and no fix is reported for it" % fp)
+    fixed = {fp: e.get("commit") for fp, e in done.items() if e["outcome"] == "fixed"}
+    paths = {fp: pending[fp]["path"] for fp in fixed}
+    after, landed = check_commits(open_step, fixed, paths, errors)
+    if errors:
+        return errors
+
+    for fp, v in got.items():
+        entry = pending[fp]
+        entry["dismissal_check"] = v["verdict"]
+        entry["check_reason"] = v.get("reason", "")
+        if fp in done:
+            entry["outcome"] = done[fp]["outcome"]
+            entry["commit"] = resolve_commit(done[fp]["commit"]) if done[fp]["outcome"] == "fixed" else None
+            entry["test"] = done[fp].get("test")
+    ledger["steps"].append({
+        "step": "check",
+        "pass": open_step["pass"],
+        "head_before": open_step["head"],
+        "head_after": after,
+        "commits": landed,
+        "fingerprints": sorted(got),
+        "unfixed": sorted(fp for fp, e in done.items() if e["outcome"] == "unfixed"),
+        "recorded": now(),
+    })
+    return []
+
+
+def passes(ledger):
+    return sum(1 for s in ledger["steps"] if s["step"] == "pass")
+
+
+def state(ledger):
+    """What the phase does next. One of review, check, clean, left, stalled,
+    capped, unreliable, open.
+
+    Left is clean but for findings left for a person: the phase has nothing
+    more to do, and it is not clean while one of them stands.
+
+    Clean holds for the head it was reached at. Commits past that head are
+    unreviewed, and a later review of them can report findings the ledger has
+    no entry for, so a clean phase whose HEAD has moved on reopens: the next
+    pass reviews from the clean head to HEAD and counts against the cap.
+    """
+    if ledger.get("unreliable"):
+        return {"next": "unreliable", "reason": ledger["unreliable"]}
+    if ledger.get("open"):
+        current = head()
+        return {"next": "open", "step": ledger["open"]["step"], "began_at": ledger["open"]["head"],
+                "head_moved": current != ledger["open"]["head"]}
+    if not ledger["steps"]:
+        return {"next": "review", "base": None}
+    last = ledger["steps"][-1]
+    if last["unfixed"]:
+        return {"next": "stalled", "standing": last["unfixed"]}
+    if last["commits"]:
+        if passes(ledger) >= ledger["max"]:
+            return {"next": "capped", "unreviewed": last["commits"]}
+        return {"next": "review", "base": last["head_before"], "head": last["head_after"]}
+    if any(e["outcome"] == "dismissed" and e["dismissal_check"] is None for e in ledger["entries"]):
+        return {"next": "check"}
+    current = head()
+    if current != last["head_after"]:
+        unreviewed = commits_between(last["head_after"], current)
+        if passes(ledger) >= ledger["max"]:
+            return {"next": "capped", "unreviewed": unreviewed, "clean_at": last["head_after"]}
+        return {"next": "review", "base": last["head_after"], "head": current,
+                "reopened": True, "clean_at": last["head_after"]}
+    left = sorted(e["fingerprint"] for e in ledger["entries"] if e["outcome"] == "left")
+    if left:
+        return {"next": "left", "standing": left}
+    return {"next": "clean"}
+
+
+def summary(ledger, path, extra=None):
+    out = {
+        "ledger": path,
+        "phase": ledger["phase"],
+        "branch": ledger["branch"],
+        "max": ledger["max"],
+        "passes": passes(ledger),
+        "dismissals_unchecked": sum(1 for e in ledger["entries"]
+                                    if e["outcome"] == "dismissed" and e["dismissal_check"] is None),
+    }
+    out.update(state(ledger))
+    if extra:
+        out.update(extra)
+    return out
+
+
+def cmd_path(args):
+    path, _ = ledger_path(args.phase)
+    print(path)
+    return 0
+
+
+def cmd_begin(args):
+    path, branch = ledger_path(args.phase)
+    ledger, lost = load(path)
+    extra = {}
+    if lost:
+        set_aside(path)
+        extra = {"ledger_state": "lost", "lost_reason": lost}
+    elif ledger is None:
+        extra = {"ledger_state": "created"}
+    else:
+        extra = {"ledger_state": "resumed"}
+    if ledger is None:
+        if args.max < 1 or args.max > CAP:
+            raise Refused("--max must be between 1 and %d" % CAP)
+        ledger = {"version": VERSION, "phase": args.phase, "branch": branch, "max": args.max,
+                  "created": now(), "unreliable": None, "open": None, "steps": [], "entries": []}
+    changed, untracked = worktree()
+    if changed:
+        raise Refused("tracked files are modified: commit before a step begins, so every change in it is a commit")
+    current = state(ledger)
+    if current["next"] == "open":
+        opened = ledger["open"]
+        if opened["step"] != args.step:
+            raise Refused("a %s step is open and recorded nothing; begin that step, not a %s"
+                          % (opened["step"], args.step))
+        if opened["head"] != head():
+            if not args.resume:
+                raise Refused("a %s step is open and HEAD has moved since it began at %s: "
+                              "begin --step %s --resume to keep its start, so the commits made since "
+                              "are accounted for when it is recorded" % (opened["step"], opened["head"][:12], opened["step"]))
+            if not is_ancestor(opened["head"], head()):
+                raise Refused("the open %s step began at %s, which is not in this branch's history; "
+                              "the commits it made cannot be accounted for" % (opened["step"], opened["head"][:12]))
+        # Resuming keeps the step's start and the untracked files that existed
+        # then, so whatever the step produced since is still checked at record.
+        opened["resumed"] = now()
+        save(path, ledger)
+        print(json.dumps(summary(ledger, path, dict(extra, pass_number=opened["pass"], step_state="resumed",
+                                                    review_base=opened.get("review_base"))),
+                         indent=2, sort_keys=True))
+        return 0
+    if args.resume:
+        raise Refused("no step is open to resume; the phase is %s" % current["next"])
+    if args.step == "pass" and current["next"] != "review":
+        raise Refused("the phase is %s; a pass begins only when it is review" % current["next"])
+    if args.step == "check" and current["next"] != "check":
+        raise Refused("the phase is %s; the check begins only when it is check" % current["next"])
+    number = passes(ledger) + (1 if args.step == "pass" else 0)
+    ledger["open"] = {"step": args.step, "pass": number, "head": head(), "started": now(),
+                      "untracked": untracked, "review_base": current.get("base")}
+    save(path, ledger)
+    print(json.dumps(summary(ledger, path, dict(extra, pass_number=number, step_state="opened",
+                                                review_base=current.get("base"),
+                                                reopened=bool(current.get("reopened")))),
+                     indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_record(args):
+    path, _ = ledger_path(args.phase)
+    ledger, lost = load(path)
+    if ledger is None:
+        raise Refused("no ledger to record into (%s)" % (lost or "absent"))
+    if not ledger.get("open"):
+        raise Refused("no step is open: run begin first")
+    if bool(args.findings) == bool(args.verdicts):
+        raise Refused("give exactly one of --findings (a pass) or --verdicts (the check)")
+    want = "pass" if args.findings else "check"
+    if ledger["open"]["step"] != want:
+        raise Refused("the open step is a %s, not a %s" % (ledger["open"]["step"], want))
+    errors = record_pass(ledger, args) if want == "pass" else record_check(ledger, args)
+    if errors:
+        ledger["unreliable"] = "%s %d: %s" % (want, ledger["open"]["pass"], "; ".join(errors))
+        save(path, ledger)
+        print("triage unreliable:", file=sys.stderr)
+        for err in errors:
+            print("  - " + err, file=sys.stderr)
+        return 1
+    ledger["open"] = None
+    save(path, ledger)
+    print(json.dumps(summary(ledger, path), indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_status(args):
+    path, _ = ledger_path(args.phase)
+    ledger, lost = load(path)
+    if ledger is None:
+        print(json.dumps({"ledger": path, "ledger_state": "lost" if lost else "absent",
+                          "lost_reason": lost, "next": "review", "base": None, "passes": 0},
+                         indent=2, sort_keys=True))
+        return 0
+    out = summary(ledger, path)
+    out["entries"] = ledger["entries"]
+    print(json.dumps(out, indent=2, sort_keys=True))
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="check-triage.py")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("path", "begin", "record", "status"):
+        p = sub.add_parser(name)
+        p.add_argument("--phase", choices=("local", "pr"), required=True)
+        if name == "begin":
+            p.add_argument("--step", choices=("pass", "check"), default="pass")
+            p.add_argument("--max", type=int, default=CAP)
+            p.add_argument("--resume", action="store_true")
+        if name == "record":
+            p.add_argument("--findings")
+            p.add_argument("--verdicts")
+            p.add_argument("--report", required=True)
+    args = parser.parse_args(argv)
+    try:
+        return {"path": cmd_path, "begin": cmd_begin, "record": cmd_record, "status": cmd_status}[args.command](args)
+    except Refused as err:
+        print("refused: %s" % err, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

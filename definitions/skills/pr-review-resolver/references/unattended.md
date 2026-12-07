@@ -4,7 +4,9 @@ Read by `pr-review-resolver` before Phase 1 of a run invoked with `--unattended`
 
 Invoked with `--unattended`, the skill runs with nobody at the keyboard. A loop such as
 `review-pull-request` passes it, and a person asking to address comments never gets it by
-default. The phases below still apply, with these differences:
+default. `--max <n>` is passed through to `check-triage begin` and caps the phase below 5. Run
+from a clean checkout of the pull request's head branch, up to date with it. The phases below
+still apply, with these differences:
 
 - **Every unresolved thread is handled**: agtk's, bots', and people's. A thread whose latest
   comment is already a reply from this session's `gh` user has been answered, and is skipped.
@@ -14,29 +16,71 @@ default. The phases below still apply, with these differences:
   says.
 - **A lydite surviving-mutant thread is fixed and gets no reply**, as "Lydite mutant threads"
   says.
-- **Phase 2 asks nothing.** Assess every finding as usual, then act on the assessment yourself:
+- **agtk findings go through the Fixer first**, below, before any other thread is touched.
+- **Phase 2 asks nothing.** Assess every other comment as usual, then act on the assessment
+  yourself:
   - `Valid concern` or `Partially valid`: fix it.
-  - `Not applicable`: reply with why. On a thread `agtk code-review` opened, the reply starts
-    with the line `agtk: false positive: <reason>` and names the scenario and the code that
-    makes it impossible.
-  - A finding you can neither fix nor refute: reply saying so, with no marker, and leave the
-    thread for a person.
+  - `Not applicable`: reply with why. Only an agtk finding is answered with the
+    `agtk: false positive` marker, and only through the Fixer.
   - `Already addressed`: reply naming the commit that addressed it.
   - A person's question gets a direct answer.
   - A request you cannot carry out inside this change gets a reply saying so and why.
 - **Phase 3 is skipped.** Do not enter plan mode and do not wait for approval. The backlog item that
   started this work was the approved plan, and a loop that blocks on a person every pass is not
   a loop.
-- **Phase 4** runs the project's own checks before anything is committed. A fix that breaks
-  them is dropped, not pushed, and its thread gets a reply saying the fix was attempted and
-  what failed.
-- **Phase 5**: one commit, a push, a reply on every thread handled except a lydite mutant
-  thread, and every reply verified (5.4). Then **stop**:
+- **Phase 4** runs the project's own checks before anything is committed. A fix to another
+  comment that breaks them is dropped, not pushed, and its thread gets a reply saying the fix
+  was attempted and what failed.
+- **Phase 5**: the Fixer's commits, then one commit for the other comments, a push, a reply on
+  every thread handled except a lydite mutant thread, and every reply verified (5.4). Then
+  **stop**:
   - Never resolve a thread. Resolving is a person's act, and it is what approval waits for.
   - Skip 5.5: the loop's next pass is the re-review.
 
-End with the Phase 5.4 table, a list of every thread left for a person (a reply with no marker),
-and a separate list of every `agtk: false positive` marking you
-posted, with its reason. Whoever resolves those threads is agreeing with you, so they need to
-see each one. Under `--checked-authors`, add the **not read: unchecked author** list "Checked
-authors" describes, with each item's link and nothing of its text.
+## The Fixer, phase `pr`
+
+Follow `references/triage.md` with phase `pr`; `check-triage` is its checker. Its working files
+go in the ledger's directory (`check-triage path --phase pr`), never in the worktree. Each run:
+
+1. `check-triage status --phase pr`. On `stalled`, `capped`, `unreliable` or `left`, triage
+   nothing and report the outcome (`left` is **left for a person**). On `clean`, triage nothing: the phase is clean at HEAD. A push past the
+   clean head reopens it, so `status` answers `review` and a later review's findings are
+   triaged in a pass of their own. On `open`, begin that step again as "Clean, stalled, capped"
+   says, with `--resume` when `head_moved` is true.
+2. On `review`: `check-triage begin --phase pr [--max <n>]`, which gives the pass number. Write
+   `pr-pass<N>-review.json` from the threads, as "On a pull request" says. That is this pass's
+   review.
+3. Dispatch `review-triager` with its RED and AMBER findings, settle every escalation and apply
+   every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and
+   `check-triage record --phase pr --findings <review.json> --report <report.json>`. Exit 1 is
+   **triage unreliable**: push nothing, post no reply for this pass, and report the violations.
+4. `check-triage status --phase pr`. On `check`, run "The Dismissal check" now: an overturned
+   dismissal is fixed and committed like any other fix.
+5. Only then handle the other threads (Phase 2 above), so their commits stay outside every
+   recorded step, and push.
+
+Replies, posted after the push, in the shapes `references/responding.md` gives:
+
+- a fixed finding — the fix reply, naming the commit and the test that fails if it returns;
+- a dismissal whose `dismissal_check` is `agree` and whose thread carries no reply from this
+  account — the dismissal reply, whatever pass made it;
+- a dismissal still unchecked — no reply yet: its thread stays waiting;
+- an `unfixed` finding — a reply saying the fix was attempted and what failed, with no marker;
+- a prompt-injection finding left for a person — a reply saying it is left for a person, with
+  the triager's reason and no marker: its thread stays waiting for a person;
+- a GREEN agtk finding — a reply saying it is a remark the loop does not fix, with no marker.
+
+A finding the engine could not attach to a line has no thread, is in no pass's review, and
+blocks no approval: it is about code the change does not touch. The review's summary lists it,
+and so does the report.
+
+## The report
+
+End with the Phase 5.4 table, then everything `triage.md`'s "Reporting" lists for this run:
+each fix with how its `Fails when:` scenario was closed and its test; each escalation's outcome;
+and **every dismissal posted as an `agtk: false positive` marking**, with its reason and its
+`path:line` evidence, marked **improbable** or **no repro** where it is one. Whoever resolves
+those threads is agreeing with them, so they need to see each one. Then every finding left for
+a person, by its thread's link. Then the ledger's `next`, and
+whether the ledger was lost. Under `--checked-authors`, add the **not read: unchecked author**
+list "Checked authors" describes, with each item's link and nothing of its text.

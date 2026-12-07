@@ -12,7 +12,7 @@ One block per finding, in this order. Omit a line whose value is absent rather t
 ```markdown
 ### 3 — Unparameterised SQL built from a request body
 **RED** · `security:injection` · `src/UserController.kt:42-50`
-**Found by:** security reviewer · 2 instances agreed · validator upheld
+**Found by:** unified reviewer
 
 Request body fields are concatenated into the query string, so a crafted `name` changes the
 statement rather than the value it binds.
@@ -29,11 +29,12 @@ statement rather than the value it binds.
 - **The second line** is severity, category and location, in that order. The location is a
   path with a line or line range, in backticks, so it is clickable in a terminal.
 - **`Found by:`** names who reported it, and any strength it carries — how many independent
-  instances agreed, and what a validator concluded. A finding one reviewer reported once and a
-  finding two reached independently are different claims, and the line is where that shows.
-  An `unverified` finding (the validator could neither confirm nor disprove it) says so, with
-  the severity it was filed at (`filed_severity`): its heading shows the lowered severity,
-  which is the one it counts at.
+  instances agreed. A finding one reviewer reported once and a finding two reached
+  independently are different claims, and the line is where that shows. The default panels run
+  no validator; under a custom review manifest that names one, the line also says what the
+  validator concluded, and an `unverified` finding (the validator could neither confirm nor
+  disprove it) says so, with the severity it was filed at (`filed_severity`): its heading shows
+  the lowered severity, which is the one it counts at.
 - **The body** is the problem in one or two sentences: what is wrong and what follows from it.
 - **`Fails when:`** is the finding's failure scenario: the inputs or state that lead to the
   wrong result. It is what a fix closes and what a dispute has to answer.
@@ -43,9 +44,11 @@ statement rather than the value it binds.
 
 Add **`Assessment:`** immediately before `Fix:` when the finding is somebody else's claim
 rather than this run's — a reviewer's comment being triaged. It is one of `Valid concern`,
-`Partially valid`, `Not applicable` or `Already addressed`, followed by why. A finding that
-arrived already validated has no assessment line: re-judging it would be a third opinion on
-top of the two it already carries.
+`Partially valid`, `Not applicable` or `Already addressed`, followed by why. Under a custom
+manifest that validates, a finding that arrived already validated has no assessment line:
+re-judging it would be a third opinion on top of the two it already carries. A finding the
+**Fixer** triages carries its decision instead, as `pr-review-resolver/references/triage.md`
+defines.
 
 ## Order and grouping
 
@@ -66,7 +69,7 @@ After the blocks, two short sections:
 - <2-4 real observations. Omit the section rather than pad it.>
 
 ## Record
-<panel and reviewers run> · <what validation dropped, and why each rejected finding fell> · <conventions applied> · <cost>
+<panel and reviewers run> · <under a manifest that validates: what validation dropped, and why each rejected finding fell> · <conventions applied> · <cost>
 ```
 
 Then the choice, in these words, so the grammar is the same wherever findings are shown:

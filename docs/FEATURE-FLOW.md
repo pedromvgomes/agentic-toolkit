@@ -57,10 +57,12 @@ three, and tests, docs, scaffolding and repeated conversions are tasks inside an
      ├─ task 1 → task-implementer    → diff + verify → commit → progress comment
      ├─ task 2 → task-implementer    → diff + verify → commit → progress comment
      ├─ rebase onto Source: if moved → every test suite
-     ├─ review-implementation        → loop until clean        (local, ≤5 passes)
-     ├─ open-pr                      → docs, candidates, PR (Closes #42), posted review
-     │    └─ review-pull-request     → answer, push, re-review (PR, ≤5 passes)
-     ├─ make the PR mergeable        → fix failed checks, lydite not red, rebase if required
+     ├─ review-implementation        → review → triage → fix → review the fixes   (local, ≤5 passes)
+     │    └─ Dismissal check         → every dismissal re-read once, before clean
+     ├─ open-pr                      → docs, candidates, PR (Closes #42), posted review = pass 1
+     │    └─ review-pull-request     → triage, fix, reply, push, re-review   (PR, ≤5 passes)
+     │                                 threads stay open: a person resolves them
+     ├─ make the PR mergeable        → fix failed checks, lydite not red, merge Source: in if required
      └─ flag stale items             → agtk:needs-info on a later item the work contradicted
 ```
 
@@ -257,34 +259,68 @@ For each task, in order:
    claim; its transcript never enters the coordinator's context, which is the point.
 3. Commit it, send it back, or stop the run.
 
-Then `review-implementation` loops `panel-code-review` over the working tree, fixing as it goes,
-up to five passes. Pass 1 reads the whole branch — the only independent reading it gets, since
-the coordinator that accepted each task's diff is the same model that wrote the acceptance. Every
-later pass reads only what the previous pass's fixes changed, so convergence gets cheaper instead
-of costing the first pass over again. It stops early when a pass finds no RED or AMBER, and stops
-without a pull request when it stalls or hits the cap.
+Then `review-implementation` reviews the branch and fixes what the review found, in a loop of
+up to five passes. Every pass is the same three roles, each a fresh run, under one contract —
+`pr-review-resolver/references/triage.md`, the single definition of everything below (ADR 0043):
+
+- **The reviewer** is one run of `agtk code-review` (the built-in panels hold a single `unified`
+  reviewer, with a `security` reviewer beside it when the change carries a risk signal; custom
+  manifests may still name an attacker, a validator or a judge). It files findings and nothing
+  else. Pass 1 reads the whole branch — the only independent reading it gets, since the
+  coordinator that accepted each task's diff is the same model that wrote the acceptance. Every
+  later pass reads only the fix commits of the pass before it, and the reviewer is never handed
+  what an earlier pass found or dismissed, so a dismissed finding is not raised again.
+- **The Fixer** triages every RED and AMBER finding against the code: fix, dismiss with cited
+  `path:line` evidence, or escalate. An escalation never waits for a person: a small local fix is
+  applied, and anything else goes to a fresh run that tries to reproduce the failure — reproduced,
+  it is fixed with the reproducing test kept; not reproduced, it is dismissed. Security, data loss
+  and silent failures are never dismissed as improbable. The one exception is a
+  `security:prompt-injection` finding: never dismissed or fixed, it is left for a person, and the
+  loop ends **left for a person** rather than clean while one stands. Fixes land one implementer at a time,
+  one commit per finding.
+- **The Dismissal check** re-reads every dismissal once, before the loop may call the branch
+  clean. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
+  pass.
+
+The run state lives in a **ledger** outside the worktree, one per phase, so it is never committed
+or shown to a reviewer, and it survives a session restart: a restarted run resumes where the
+ledger says, and a lost one restarts its phase at pass 1 and says so. A checker compares each
+pass's triage with what git shows before the pass is recorded; a pass it refuses is **triage
+unreliable**.
+
+The loop is **clean** when a pass leaves nothing to fix — it found nothing, or dismissed all it
+found — and the Dismissal check has agreed. It is not clean when it **stalls** (a decided fix
+landed no commit), is **capped** (the fifth pass still landed fixes nobody reviewed), reaches
+**no verdict** (the review could not look) or is **triage unreliable**. Each of those stops the
+run without a pull request, the commits left on the branch; unattended, the item is labelled
+`agtk:failed`.
+The report carries every pass's findings and cost, every dismissal with its evidence and its
+check verdict, and each escalation's outcome.
 
 Then `open-pr`: documentation for the modules touched, durable findings staged into the memory
 store's `candidates/`, push, `gh pr create` with the item's conventional title and its `Closes`
-lines, and a second review posted to the pull request — which the review manifest puts on a
-different panel, so the change is read by a model that has not seen it.
+lines, and a review posted to the pull request — which the review manifest puts on the other
+provider's reviewer, so the change is read by a model trained differently from the one that
+reviewed it locally.
 
-That review is the first pass of `review-pull-request`, the published-side counterpart of the
-local loop. Each pass, `pr-review-resolver --unattended` works through every open thread:
-agtk's, bots', and people's. An unattended `implement-backlog-item` run passes
+That review is pass 1 of `review-pull-request`, the **PR phase**: the same contract, with a
+ledger of its own. `pr-review-resolver` plays the Fixer on every open thread — agtk's, bots' and
+people's — and replies on each: the commit that fixed it, a dismissal as `agtk: false positive:
+<reason>` once the Dismissal check has agreed with it, or a direct answer. Then it pushes, and the
+next pass reviews only what that push changed. An unattended `implement-backlog-item` run passes
 `--checked-authors` down through `open-pr` and `review-pull-request`, and the loop then works
 only threads whose every comment is from a checked author: the review App, an account with write
 access, or the loop's own. A thread holding any other comment ends the loop as an **unchecked
 thread**, linked and never read, and a review summary or conversation comment from an unchecked
-author is left unread and listed. A resumed pull request's loop follows the same rule. It fixes
-what it judges valid, and replies on each thread with the commit that fixed it, with
-`agtk: false positive: <reason>`, or with a direct answer. Then it pushes, and the next pass
-reviews only what that push changed (ADR 0018). The loop stops when nothing is waiting for an
-answer, when the pull request stops moving, or at the fifth pass.
+author is left unread and listed. A resumed pull request's loop follows the same rule. A PR phase
+that ends stalled, capped, with no verdict, triage unreliable or on an unchecked thread stops the
+run with the pull request open and not ready: unattended, the item is labelled
+`agtk:needs-human`.
 
-**The loop never resolves a thread. You do.** Resolving is where you agree with the agent's
-fix or with its false-positive call, and `agtk code-review approve` refuses until you have. The
-closing report lists every marking the agent made, and every thread waiting for you.
+**The loop never resolves a thread, never approves and never merges. You resolve the threads.**
+Resolving is where you agree with the agent's fix or with its false-positive call, and
+`agtk code-review approve` refuses until you have. The closing report lists every dismissal the
+agent made, with its evidence, and every thread waiting for you.
 
 Then the coordinator makes the pull request mergeable. It hands the wait to
 `agtk pr wait <owner/repo#N> --json`, run in the background, and wakes once on its exit code
@@ -292,10 +328,11 @@ Then the coordinator makes the pull request mergeable. It hands the wait to
 results comment as detail (in a repository with a `.lydite/` directory) and the unresolved
 review threads, so a two-hour wait costs the session no model turns. On "action needed", which the command reaches once no check is still running, the
 coordinator fixes on the branch whatever it names — a failed check or ❌ lydite row through a
-fresh implementer, a waiting thread through `pr-review-resolver` — pushes, and runs the wait
+fresh implementer, a waiting thread through `pr-review-resolver` under the same triage
+contract — pushes, and runs the wait
 again. Lydite green or a referral is done, red is fixed even where lydite is not a required
-check, and `lydite/referral` is the only check allowed to stay pending. It rebases when the
-repository requires a current branch. The one cap is 2 hours since the latest push: each run of
+check, and `lydite/referral` is the only check allowed to stay pending. It merges the source into the
+branch, never rebases it, when the repository requires a current branch. The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
 after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a
 cloud session, polls for itself on the same rules. Reaching the cap with anything else pending
@@ -384,7 +421,8 @@ None of them requires the others:
   and the next steps is a backlog item.
 - **`write-feature`** — write one Feature with its mockups and its stub items.
 - **`implement-backlog-item`** — run any backlog item, by `owner/repo#N`, once it is queued.
-- **`review-implementation`** — review and fix any branch in a loop.
+- **`review-implementation`** — review any branch, triage what the review finds, and fix it in a
+  loop until clean.
 - **`open-pr`** — ship any finished branch, with the documentation and memory steps.
 
 `wrap-session` also keeps its own entry point. `open-pr` dispatches the same

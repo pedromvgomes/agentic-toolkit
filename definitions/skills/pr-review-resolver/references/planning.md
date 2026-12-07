@@ -9,6 +9,9 @@ The plan should include:
 - How fixes that interact with each other (e.g., two comments about the same function) will be
   coordinated
 - Any potential risks or side effects of the changes
+- For an agtk finding: the triager's decision, each escalation's settlement (the local fix, or
+  the reproduction to try first), and the dismissals the Dismissal check agreed with, which are
+  answered and not changed.
 
 This checkpoint exists because the cost of implementing the wrong fix is much higher than the cost
 of reviewing a plan. The user knows the codebase context that you might not — let them catch issues

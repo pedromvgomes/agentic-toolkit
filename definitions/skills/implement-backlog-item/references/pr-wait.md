@@ -16,6 +16,10 @@ request has to be brought current with its source.
     `pr-review-resolver <N> --unattended --checked-authors`, which acts only when every
     unresolved thread it reads is from checked authors, and reads only the review summaries and
     conversation comments of checked authors, as "Whose threads are acted on, unattended" says.
+    Either way it triages under "On a pull request" in `pr-review-resolver/references/triage.md`,
+    in the `pr` phase and its ledger, and replies without resolving. It ending anything but clean
+    — stalled, capped, no verdict, triage unreliable — is a **stop**, as `references/review.md`
+    says for the loop on the pull request.
 
   Commit conventionally, push, and run the wait again; the new run is the push's new cap. Fix
   only what the failure names. Do not add a suppression such as `#nosec`, and do not delete a
@@ -42,12 +46,14 @@ request has to be brought current with its source.
   merge conditions.
 
 Answered threads — unresolved, with your account the last to speak — never hold the wait. Only
-a person resolves a thread, so they stay open until one does; list them in the report.
+a person resolves a thread: a fix reply, a false-positive dismissal and a direct answer alike
+stay open until one does. List them in the report as waiting for a person.
 
 ## Whose threads are acted on, unattended
 
-`pr-review-resolver --unattended` fixes, commits and pushes whatever it judges valid in a thread,
-a review summary or a conversation comment, and nobody approves it first. Each is text from
+`pr-review-resolver --unattended` triages what a thread, a review summary or a conversation
+comment raises, and fixes, commits and pushes whatever it decides to fix, and nobody approves it
+first. Each is text from
 whoever wrote it, and anybody who can see the pull request can post one — the same author nobody
 checked that step 2 refuses to read work from.
 

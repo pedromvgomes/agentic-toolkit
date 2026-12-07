@@ -2,8 +2,8 @@
 name: open-pr
 description: |
   Ship the current branch: update the documentation for the modules it touched, stage what the work taught into the memory store,
-  push, open the pull request under the repo's git rules, and put it through a posted panel review that loops until every
-  thread is answered. Usable on its own for any finished branch, and the step `implement-backlog-item` forks to once its review loop
+  push, open the pull request under the repo's git rules, and put it through a posted panel review that loops until nothing
+  is left to fix and every thread is answered. Usable on its own for any finished branch, and the step `implement-backlog-item` forks to once its review loop
   comes back clean. Trigger on "open a PR", "open the PR for this branch", "ship this branch", "raise a pull request", "let's get
   this reviewed".
 requires:
@@ -178,16 +178,21 @@ Report the URL.
 
 Invoke `panel-code-review` on the pull request just opened, with `--no-fix`: fixing is the next
 step's, and a question here about whether to fix would stop a run that has nobody to answer it.
+Name no panel. The review manifest's defaults put a pull request on its own panel, so the change
+is read by a model trained differently from the one that read it locally, and an escalation
+rule that fires still applies; a named panel would silence both.
 
-This is a second reading, not a repeat of any local one: the review manifest's defaults put a
-pull request on a different panel from a working tree, so the change is read by a model that
-has not seen it. Report the posted review's URL and how many findings landed.
+This review is pass 1 of the next step's loop and counts against its cap: a second reading, not
+a repeat of any local one. Report the posted review's URL, the panel that ran, and how many
+RED, AMBER and GREEN findings landed.
 
 ## 6 — Converge it
 
-Invoke `review-pull-request <N>`. The review just posted is its first pass: every thread it
-opened gets fixed or answered, the fixes are pushed, and the next pass reads only what they
-changed, until nothing is waiting or the loop stops for another reason.
+Invoke `review-pull-request <N>`. The review just posted is its first pass: each finding it
+posted is triaged — fixed, dismissed with cited evidence, or escalated and settled — every other
+thread is answered, the fixes are pushed, and the next pass reads only what they changed, until
+nothing is left to fix, the Dismissal check has agreed and nothing is waiting, or the loop stops
+for another reason.
 
 When the caller passes `--checked-authors`, invoke `review-pull-request <N> --checked-authors`
 instead. The loop then ends with **unchecked thread**, linking each such thread, when an
@@ -196,9 +201,11 @@ not check, and leaves a review summary or conversation comment from one unread a
 **not read: unchecked author**. This skill never
 adds the argument on its own; the caller knows whether anybody is there to approve a fix.
 
-Report its outcome as it gave it: the passes, what each cost, every false-positive marking the
-agent posted, and the threads waiting for a person to resolve. Anything but clean means the
-pull request is open and not ready, so say that and do not describe the branch as shipped.
+Report its outcome as it gave it: the passes, what each cost, what was fixed and how, each
+escalation's outcome, every dismissal posted as a false-positive marking with its evidence
+(the improbable ones marked so), and the threads waiting for a person to resolve. Anything but
+clean means the pull request is open and not ready, so say that and do not describe the branch
+as shipped.
 
 ## What this skill never does
 
