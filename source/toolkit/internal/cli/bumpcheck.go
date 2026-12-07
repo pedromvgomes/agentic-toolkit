@@ -301,14 +301,21 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 			return err
 		}
 	}
-	if failed > 0 {
-		return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d pins could not be checked; each is reported with status %s", failed, len(results), pinError)}
-	}
+	// The joined errors quote source URLs and git stderr from stacks resolved
+	// upstream; a control character among them could rewrite the terminal line.
+	var uncheckedMsg string
 	if len(unchecked) > 0 {
-		// The joined errors quote source URLs and git stderr from stacks resolved
-		// upstream; a control character among them could rewrite the terminal line.
-		msg := "a scanned root could not be resolved, so the pins it reaches are not reported: " + errors.Join(unchecked...).Error()
+		uncheckedMsg = "a scanned root could not be resolved, so the pins it reaches are not reported: " + errors.Join(unchecked...).Error()
+	}
+	if failed > 0 {
+		msg := fmt.Sprintf("%d of %d pins could not be checked; each is reported with status %s", failed, len(results), pinError)
+		if uncheckedMsg != "" {
+			msg += "\n" + uncheckedMsg
+		}
 		return &exitCodeError{code: 1, err: errors.New(termsafe.Visible(msg))}
+	}
+	if uncheckedMsg != "" {
+		return &exitCodeError{code: 1, err: errors.New(termsafe.Visible(uncheckedMsg))}
 	}
 	if proposed > 0 {
 		return &exitCodeError{code: BumpCheckProposedExitCode}
@@ -708,16 +715,16 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 			add(row, i)
 		}
 	}
-	// failed holds, per root, the urls of the Pins naming it that could not
-	// be resolved live; each is reported as a Pin, so a root error that only
-	// repeats them adds nothing.
-	failed := map[int][]string{}
+	// failed holds, per root, the Pins naming it that could not be resolved
+	// live; each is reported as a Pin, so a root error that only repeats one
+	// of them adds nothing.
+	failed := map[int][]failedPin{}
 	for _, sp := range scan.Pins {
 		row, err := c.live.Current(sp)
 		if err != nil {
 			for _, o := range sp.Origins {
 				if i, ok := byName[o]; ok {
-					failed[i] = append(failed[i], sp.URL)
+					failed[i] = append(failed[i], failedPin{url: sp.URL, cause: rootCause(err)})
 				}
 			}
 			add(lockfile.ResolvedSource{URL: sp.URL, Ref: sp.Ref}, -1).job.err = err
@@ -808,31 +815,55 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 	}
 	var unresolved []error
 	for i, r := range roots {
-		if r.err != nil && !onlyReportedPins(r.err, failed[i]) {
-			unresolved = append(unresolved, fmt.Errorf("%s: %w", r.name, r.err))
+		if rest := unreportedFailures(r.err, failed[i]); len(rest) > 0 {
+			unresolved = append(unresolved, fmt.Errorf("%s: %w", r.name, errors.Join(rest...)))
 		}
 	}
 	return jobs, reachedBy, unresolved, nil
 }
 
-// onlyReportedPins reports whether every leaf failure in err names one of
-// urls, the sources already reported as failed Pins. It descends joined
-// errors only: a wrapped error is judged by its whole message, so a failure
-// reached through a remote stack's own extends, which names a url no Pin
-// holds, is never taken for a duplicate.
-func onlyReportedPins(err error, urls []string) bool {
+// failedPin is a Pin that could not be resolved live: its source and the
+// failure it was reported with.
+type failedPin struct {
+	url   string
+	cause string
+}
+
+// rootCause is the message of the innermost error in err's chain, the failure
+// itself without the stack identifiers resolution wrapped around it.
+func rootCause(err error) string {
+	for {
+		next := errors.Unwrap(err)
+		if next == nil {
+			return err.Error()
+		}
+		err = next
+	}
+}
+
+// unreportedFailures returns the leaf failures of err that are not the
+// failure of one of pins, the Pins already reported as failed. A leaf is
+// that failure when its innermost cause is the Pin's own and names the Pin's
+// url; a url that merely contains the Pin's, or a failure reached through
+// another stack of the same repository, is not. It descends joined errors
+// only, so a failure reached through a remote stack's own extends is judged
+// by its cause rather than by the stack identifiers around it.
+func unreportedFailures(err error, pins []failedPin) []error {
 	if err == nil {
-		return true
+		return nil
 	}
 	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var rest []error
 		for _, e := range j.Unwrap() {
-			if !onlyReportedPins(e, urls) {
-				return false
-			}
+			rest = append(rest, unreportedFailures(e, pins)...)
 		}
-		return true
+		return rest
 	}
-	return slices.ContainsFunc(urls, func(u string) bool { return strings.Contains(err.Error(), u) })
+	cause := rootCause(err)
+	if slices.ContainsFunc(pins, func(p failedPin) bool { return p.cause == cause && strings.Contains(cause, p.url) }) {
+		return nil
+	}
+	return []error{err}
 }
 
 // resolveBumpRoot resolves root through p, so p records every row-less
