@@ -317,12 +317,16 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   its heading, `path` and `start_line` from its thread. The checker accepts that shape as it
   accepts `run --json`'s. A pass with no such thread is still begun and recorded, with an empty
   list.
-- **A prompt-injection thread is in every pass's review file.** Every unresolved agtk finding
-  thread whose category is `security:prompt-injection` or a sub-category of it is listed, even
-  when the ledger has an entry for it and even when its latest comment is this account's
+- **A prompt-injection thread is in every pass's review file.** Every agtk finding thread whose
+  category is `security:prompt-injection` or a sub-category of it is listed, resolved or not,
+  even when the ledger has an entry for it and even when its latest comment is this account's
   left-for-a-person reply. That reply is what the rule above skips, so without this a lost `pr`
   ledger drops the finding and the phase reads clean while it stands; listed, it is recorded
   `escalate`/`person`/`left` again and the phase ends **left for a person**.
+- **A resolved prompt-injection thread still stands.** The pull request's author can resolve a
+  thread on their own change, so a resolved one is no sign that a person settled the finding.
+  It is recorded `left` like any other and reported with a note that someone resolved it, and
+  the phase is never clean while it stands.
 - A dismissal is also a reply on the finding's thread, in the shape
   `references/responding.md` gives, first line `agtk: false positive: <reason>`. An improbable
   dismissal says `Improbable because:` with the cited callers or conditions in place of
@@ -345,6 +349,7 @@ escalation's outcome), and the cost from the engine's record. Per fixed finding:
 dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
 check reached it. Then every finding left for a
-person, by its file and line (and its thread's link on a pull request). Then the outcome:
+person, by its file and line (and on a pull request its thread's link, with a note when someone
+resolved the thread). Then the outcome:
 `clean`, `left for a person`, `stalled`, `capped`, `unreliable` or no verdict, and whether the
 ledger was lost.

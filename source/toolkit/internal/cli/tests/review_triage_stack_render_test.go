@@ -705,6 +705,45 @@ func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
 	}
 }
 
+// A pull request's author can resolve a thread on their own change, so a
+// resolved prompt-injection thread is no sign that a person settled it. Every
+// pass lists it all the same, the run reports it left with a note that someone
+// resolved it, and the phase is never clean while it stands.
+func TestAResolvedPromptInjectionThreadStillStands(t *testing.T) {
+	apply := renderDefaultStack(t)
+	flat := func(rel string) string {
+		return strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	}
+
+	contract := flat(".claude/skills/pr-review-resolver/references/triage.md")
+	for _, want := range []string{
+		"Every agtk finding thread whose category is `security:prompt-injection` or a sub-category of it is listed, resolved or not,",
+		"**A resolved prompt-injection thread still stands.**",
+		"recorded `left` like any other and reported with a note that someone resolved it",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("triage.md does not say %q", want)
+		}
+	}
+	if strings.Contains(contract, "Every unresolved agtk finding thread whose category is `security:prompt-injection`") {
+		t.Error("triage.md lists only unresolved prompt-injection threads, so one its author resolved reads clean")
+	}
+
+	resolver := flat(".claude/skills/pr-review-resolver/references/unattended.md")
+	for _, want := range []string{
+		"every prompt-injection thread, resolved or not,",
+		"a prompt-injection finding's thread, resolved or not, which the Fixer lists in every pass",
+		"noting each whose thread someone resolved",
+	} {
+		if !strings.Contains(resolver, want) {
+			t.Errorf("unattended.md does not say %q", want)
+		}
+	}
+	if strings.Contains(resolver, "every unresolved prompt-injection thread") {
+		t.Error("unattended.md lists only unresolved prompt-injection threads, so one its author resolved reads clean")
+	}
+}
+
 // A prompt-injection finding left for a person stands until a person acts, and
 // its thread's latest comment is this account's own left-for-a-person reply. On
 // a pull request the review file lists that thread in every pass all the same,
@@ -715,7 +754,7 @@ func TestAPromptInjectionFindingLeftForAPersonSurvivesALostLedger(t *testing.T) 
 
 	for rel, want := range map[string]string{
 		".claude/skills/pr-review-resolver/references/triage.md":     "**A prompt-injection thread is in every pass's review file.**",
-		".claude/skills/pr-review-resolver/references/unattended.md": "every unresolved prompt-injection thread, even one whose latest comment is this account's",
+		".claude/skills/pr-review-resolver/references/unattended.md": "every prompt-injection thread, resolved or not, even one whose latest comment is this account's",
 	} {
 		if text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " "); !strings.Contains(text, want) {
 			t.Errorf("%s does not say %q", rel, want)
