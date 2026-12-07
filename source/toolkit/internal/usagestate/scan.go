@@ -86,16 +86,13 @@ func loadScan(dir string) (stamps map[string]ScanStamp, quarantined string, err 
 }
 
 // peekScan reads dir's scan stamps without moving a corrupt file aside: a
-// missing or unparsable file reads as no stamps. Any other read failure is an
-// error.
+// missing, unreadable or unparsable file reads as no stamps: an error here
+// would stop the run that moves the file aside.
 func peekScan(dir string) (map[string]ScanStamp, error) {
 	path := filepath.Join(dir, scanFileName)
 	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own scan stamps in its state directory
-	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]ScanStamp{}, nil
-	}
 	if err != nil {
-		return nil, fmt.Errorf("usagestate: read %s: %w", path, err)
+		return map[string]ScanStamp{}, nil
 	}
 	stamps, perr := parseScan(raw)
 	if perr != nil {

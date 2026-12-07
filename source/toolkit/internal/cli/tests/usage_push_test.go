@@ -617,3 +617,30 @@ func TestUsagePushStagesSubagentTranscriptsWithTheSessionIdentityAndOwnStamps(t 
 		t.Errorf("%d requests after nothing changed, want %d", n, calls)
 	}
 }
+
+func TestUsagePushRecoversFromStateFilesThatCannotBeRead(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, _ := pushToken(t, srv.URL)
+		home := t.TempDir()
+		stateDir := filepath.Join(home, ".state", "agentic-toolkit", "usage")
+		// A directory under a state file's name fails the read with EISDIR.
+		for _, name := range []string{"flush.json", "scan.json"} {
+			if err := os.MkdirAll(filepath.Join(stateDir, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Home: home, Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		if got := strings.Join(srv.messageIDs(), ","); got != "msg_1,msg_2" {
+			t.Errorf("rows sent = %q, want msg_1,msg_2", got)
+		}
+		for _, name := range []string{"flush.json", "scan.json"} {
+			if fi, err := os.Stat(filepath.Join(stateDir, name)); err != nil || fi.IsDir() {
+				t.Errorf("%s was not replaced by a file: %v", name, err)
+			}
+		}
+	})
+}

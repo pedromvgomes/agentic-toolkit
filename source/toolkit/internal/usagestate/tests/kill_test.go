@@ -141,9 +141,6 @@ func TestEveryAddedOperationFailsWhenTheStateDirectoryIsReplacedByAFile(t *testi
 	if _, err := s.ScanStamps(); err == nil {
 		t.Error("ScanStamps returned no error")
 	}
-	if _, err := s.FlushState(); err == nil {
-		t.Error("FlushState returned no error")
-	}
 	if err := s.RecordFlush(time.Now()); err == nil {
 		t.Error("RecordFlush returned no error")
 	}
@@ -167,8 +164,11 @@ func TestStateFileUnderADirectoryNameIsQuarantinedLikeTheLedger(t *testing.T) {
 			t.Fatalf("mkdir: %v", err)
 		}
 	}
-	if _, err := s.FlushState(); err == nil {
-		t.Error("FlushState over a directory returned no error")
+	if st, err := s.FlushState(); err != nil || !st.LastFlush.IsZero() {
+		t.Errorf("FlushState over a directory = %+v, %v, want the zero state and no error", st, err)
+	}
+	if stamps, err := s.ScanStamps(); err != nil || len(stamps) != 0 {
+		t.Errorf("ScanStamps over a directory = %v, %v, want no stamps and no error", stamps, err)
 	}
 
 	res := mustStageScanned(t, s, file, "msg_1")

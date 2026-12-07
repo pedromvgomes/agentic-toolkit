@@ -79,17 +79,15 @@ func (st FlushState) marshal() ([]byte, error) {
 // FlushState reads the flush stamps without taking the lock, so a hook can
 // decide to return at once without waiting behind a running flush. The file
 // is only ever replaced whole, so the read sees one complete version of it. A
-// missing or unparsable file reads as the zero FlushState: losing a stamp
-// costs at most one flush that a stamp would have skipped. Any other read
-// failure is an error.
+// missing, unreadable or unparsable file reads as the zero FlushState: losing
+// a stamp costs at most one flush that a stamp would have skipped, and an
+// error here would stop the flush that moves the file aside. The error return
+// is always nil.
 func (s *Store) FlushState() (FlushState, error) {
 	path := filepath.Join(s.dir, flushFileName)
 	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own flush stamps in its state directory
-	if errors.Is(err, fs.ErrNotExist) {
-		return FlushState{}, nil
-	}
 	if err != nil {
-		return FlushState{}, fmt.Errorf("usagestate: read %s: %w", path, err)
+		return FlushState{}, nil
 	}
 	st, perr := parseFlush(raw)
 	if perr != nil {
