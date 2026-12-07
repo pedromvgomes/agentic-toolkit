@@ -377,8 +377,9 @@ func TestRunReviewsARealRepoThroughTheSeam(t *testing.T) {
 }
 
 // A reviewer reads untrusted text, so the ingest token is gone from the
-// environment every spawned model process inherits.
-func TestRunKeepsTheIngestTokenFromTheModelProcesses(t *testing.T) {
+// environment every spawned model process inherits. The token file is not
+// covered: a model with file-read access could still open it.
+func TestRunRemovesTheIngestTokenVariableFromTheModelEnvironment(t *testing.T) {
 	t.Setenv("AGTK_USAGE_TOKEN", "secret-token")
 	r, base := reviewedRepo(t)
 	inv := &scripted{
