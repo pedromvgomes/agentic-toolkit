@@ -40,9 +40,25 @@ func TestRecentTranscriptsJudgesEachTranscriptByItsOwnTime(t *testing.T) {
 		}
 	}
 
-	got := recentTranscripts([]string{root}, since)
+	got := recentTranscripts(context.Background(), []string{root}, since)
 	if len(got) != 2 || got[0] != recent || got[1] != continued {
 		t.Errorf("recentTranscripts = %v, want [%s %s]", got, recent, continued)
+	}
+}
+
+func TestRecentTranscriptsStopsWhenTheContextHasEnded(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "projects", "-p", "a.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := recentTranscripts(ctx, []string{root}, time.Time{}); len(got) != 0 {
+		t.Errorf("recentTranscripts under an ended context = %v, want none", got)
 	}
 }
 

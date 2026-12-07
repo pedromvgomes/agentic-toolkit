@@ -460,7 +460,7 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 	if err != nil {
 		return 0, false, pushResult{code: pushExitNotStarted, err: err}, false
 	}
-	sessions, res, ok := p.sessions(stamps)
+	sessions, res, ok := p.sessions(ctx, stamps)
 	if !ok {
 		return 0, false, res, false
 	}
@@ -500,7 +500,7 @@ func (p *pusher) pruneStamps() {
 
 // sessions lists the main transcripts the run stages. When ok is false the
 // run ends with res.
-func (p *pusher) sessions(stamps map[string]usagestate.ScanStamp) (out []string, res pushResult, ok bool) {
+func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanStamp) (out []string, res pushResult, ok bool) {
 	seen := map[string]bool{}
 	add := func(path string) {
 		if seen[path] || !p.mayStage(path) {
@@ -531,7 +531,7 @@ func (p *pusher) sessions(stamps map[string]usagestate.ScanStamp) (out []string,
 	}
 	if p.opts.all {
 		picked := 0
-		for _, path := range recentTranscripts(p.allRoots(), p.now().Add(-pushRecent)) {
+		for _, path := range recentTranscripts(ctx, p.allRoots(), p.now().Add(-pushRecent)) {
 			if picked == pushMaxSessions {
 				p.warn("staged the %d most recent changed sessions; the rest are staged by a later run", pushMaxSessions)
 				break
@@ -542,6 +542,9 @@ func (p *pusher) sessions(stamps map[string]usagestate.ScanStamp) (out []string,
 			add(path)
 			picked++
 		}
+	}
+	if p.opts.all && ctx.Err() != nil {
+		p.warn("stopped looking for sessions: %s", ctx.Err())
 	}
 	return out, pushResult{}, true
 }
@@ -583,7 +586,10 @@ func (p *pusher) mayStage(path string) bool {
 // A directory's time moves when a transcript is created in it, but not when
 // one is appended to in place, so the walk judges each transcript by its own
 // time and never prunes a directory by its own.
-func recentTranscripts(roots []string, since time.Time) []string {
+//
+// The walk ends when ctx does and returns what it found by then, so a
+// deadline bounds a large projects tree.
+func recentTranscripts(ctx context.Context, roots []string, since time.Time) []string {
 	type found struct {
 		path string
 		mod  time.Time
@@ -598,6 +604,9 @@ func recentTranscripts(roots []string, since time.Time) []string {
 			walk = resolved
 		}
 		_ = filepath.WalkDir(walk, func(path string, e fs.DirEntry, err error) error {
+			if ctx.Err() != nil {
+				return fs.SkipAll
+			}
 			if err != nil {
 				return nil
 			}
