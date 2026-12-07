@@ -272,3 +272,23 @@ func TestBumpCheckCatalogComparesALockedPinReachedOnlyThroughAStackAPublishedSta
 		t.Errorf("pin = %s to %s, want proposed to %s: the extended stack's skill changed", p.Status, p.CandidateSHA, cand)
 	}
 }
+
+func TestBumpCheckCatalogEscapesControlCharactersInAnUnresolvedRootError(t *testing.T) {
+	base := fooRemote(t)
+	broken := "file://" + filepath.Join(t.TempDir(), "never\x1b[2K.git")
+	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - \"" + strings.ReplaceAll(broken, "\x1b", "\\e") + "/stacks/x.yaml@v1.0.0\"\n"})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+	})
+
+	res := runBumpCheck(t, dir)
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if strings.Contains(res.stderr, "\x1b") {
+		t.Errorf("stderr carries a raw escape:\n%q", res.stderr)
+	}
+	if !strings.Contains(res.stderr, "\\x1b[2K") {
+		t.Errorf("the escape is not shown escaped:\n%q", res.stderr)
+	}
+}

@@ -297,7 +297,10 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		return &exitCodeError{code: 1, err: fmt.Errorf("%d of %d pins could not be checked; each is reported with status %s", failed, len(results), pinError)}
 	}
 	if len(unchecked) > 0 {
-		return &exitCodeError{code: 1, err: fmt.Errorf("a scanned root could not be resolved, so the pins it reaches are not reported: %w", errors.Join(unchecked...))}
+		// The joined errors quote source URLs and git stderr from stacks resolved
+		// upstream; a control character among them could rewrite the terminal line.
+		msg := "a scanned root could not be resolved, so the pins it reaches are not reported: " + errors.Join(unchecked...).Error()
+		return &exitCodeError{code: 1, err: errors.New(termsafe.Visible(msg))}
 	}
 	if proposed > 0 {
 		return &exitCodeError{code: BumpCheckProposedExitCode}
