@@ -201,15 +201,54 @@ def set_aside(path):
 
 
 def read_json(path, key):
+    """Returns what path holds under key, of whatever type. A file that cannot
+    be read or parsed is refused; what it holds is judged by shaped()."""
     try:
         with open(path) as fh:
             doc = json.load(fh)
     except (OSError, ValueError) as err:
         raise Refused("%s: %s" % (path, err))
-    items = doc.get(key) if isinstance(doc, dict) else None
+    return doc.get(key) if isinstance(doc, dict) else None
+
+
+NONE = type(None)
+# The fields a record reads from each document's items, and the types each may
+# hold. fingerprint is required; every other field may be absent.
+FINDING_FIELDS = {"fingerprint": (str,), "severity": (str, NONE), "category": (str, NONE),
+                  "path": (str, NONE), "start_line": (int, NONE)}
+DECISION_FIELDS = {"fingerprint": (str,), "decision": (str, NONE), "outcome": (str, NONE),
+                   "escalation": (str, NONE), "evidence": (list, NONE), "reason": (str, NONE),
+                   "improbable": (bool, NONE), "harm": (str, NONE), "commit": (str, NONE),
+                   "test": (str, NONE)}
+VERDICT_FIELDS = {"fingerprint": (str,), "verdict": (str, NONE), "reason": (str, NONE)}
+CHECK_FIX_FIELDS = {"fingerprint": (str,), "outcome": (str, NONE), "commit": (str, NONE),
+                    "test": (str, NONE)}
+
+
+def shaped(items, name, fields, errors):
+    """Appends to errors every way items is not a list of objects whose
+    fields hold the types fields names, and returns whether it is. A document
+    of the wrong shape is a violation of the step, not a crash: the record
+    marks the step unreliable as for any other violation."""
     if not isinstance(items, list):
-        raise Refused("%s: no %r list" % (path, key))
-    return doc, items
+        errors.append("the %s are a %s, not a list" % (name, type(items).__name__))
+        return False
+    ok = True
+    for n, item in enumerate(items):
+        where = "%s %d" % (name, n)
+        if not isinstance(item, dict):
+            errors.append("%s is a %s, not an object" % (where, type(item).__name__))
+            ok = False
+            continue
+        for key, kinds in fields.items():
+            try:
+                value = require(item, key, kinds, where, optional=key != "fingerprint")
+                if key == "evidence" and value is not None:
+                    require_strings(item, key, where)
+            except ValueError as err:
+                errors.append(str(err))
+                ok = False
+    return ok
 
 
 def commits_between(before, after):
@@ -286,9 +325,13 @@ def check_commits(open_step, fixed, paths, errors):
 
 def record_pass(ledger, args):
     open_step = ledger["open"]
-    _, findings = read_json(args.findings, "findings")
-    _, entries = read_json(args.report, "entries")
+    findings = read_json(args.findings, "findings")
+    entries = read_json(args.report, "entries")
     errors = []
+    # Both documents are judged, so the report names every ill-shaped item.
+    if not all([shaped(findings, "findings", FINDING_FIELDS, errors),
+                shaped(entries, "report entries", DECISION_FIELDS, errors)]):
+        return errors
     want = {}
     for f in findings:
         if f.get("severity") in DEFECTS and f.get("fingerprint"):
@@ -397,9 +440,12 @@ def record_pass(ledger, args):
 
 def record_check(ledger, args):
     open_step = ledger["open"]
-    _, verdicts = read_json(args.verdicts, "verdicts")
-    _, entries = read_json(args.report, "entries")
+    verdicts = read_json(args.verdicts, "verdicts")
+    entries = read_json(args.report, "entries")
     errors = []
+    if not all([shaped(verdicts, "verdicts", VERDICT_FIELDS, errors),
+                shaped(entries, "report entries", CHECK_FIX_FIELDS, errors)]):
+        return errors
     # A later pass can dismiss a fingerprint an earlier pass dismissed too, so
     # several entries can await the check under one fingerprint. The verifier
     # judges the fingerprint once, and its verdict lands on every one of them:

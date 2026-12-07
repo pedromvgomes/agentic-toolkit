@@ -547,3 +547,59 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 		}
 	})
 }
+
+// A review file, a report or a set of verdicts is written by a session or a
+// model, and its shape is as untrusted as its content. One the checker cannot
+// read as a list of objects with string fingerprints is a violation like any
+// other: the step is unreliable and the checker says why, never a traceback
+// that leaves the step open.
+func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
+	apply, script := renderedChecker(t)
+
+	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	if want := "An ill-shaped document fails the step like any other violation."; !strings.Contains(contract, want) {
+		t.Errorf("triage.md does not say %q", want)
+	}
+
+	unreliable := func(t *testing.T, r *triageRepo, stderr string, code int) {
+		t.Helper()
+		if code != 1 || !strings.Contains(stderr, "triage unreliable") || strings.Contains(stderr, "Traceback") {
+			t.Errorf("an ill-shaped step was not marked unreliable (exit %d):\n%s", code, stderr)
+		}
+		if next := r.status()["next"]; next != "unreliable" {
+			t.Errorf("the ledger is %v after an ill-shaped step, not unreliable", next)
+		}
+	}
+
+	for name, step := range map[string]struct{ findings, entries any }{
+		"a report entry that is a string":        {[]any{redFinding("fp-1", "correctness")}, []any{"fp-1"}},
+		"a report entry with a list fingerprint": {[]any{redFinding("fp-1", "correctness")}, []any{map[string]any{"fingerprint": []string{"fp-1"}, "decision": "dismiss", "outcome": "dismissed", "evidence": []string{"a.go:3"}}}},
+		"a finding that is a string":             {[]any{"fp-1"}, []any{}},
+		"a finding with a list fingerprint":      {[]any{map[string]any{"fingerprint": []string{"fp-1"}, "severity": "RED", "path": "a.go", "start_line": 3}}, []any{}},
+		"a finding whose line is a string":       {[]any{map[string]any{"fingerprint": "fp-1", "severity": "RED", "path": "a.go", "start_line": "3"}}, []any{dismissed("fp-1")}},
+		"a report that is not a list":            {[]any{}, map[string]any{"fp-1": "dismiss"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newTriageRepo(t, script)
+			r.begin("pass")
+			stderr, code := r.recordPass(step.findings, step.entries)
+			unreliable(t, r, stderr, code)
+		})
+	}
+
+	for name, verdicts := range map[string]any{
+		"a verdict that is a string":        []any{"fp-1"},
+		"a verdict with a list fingerprint": []any{map[string]any{"fingerprint": []string{"fp-1"}, "verdict": "agree"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newTriageRepo(t, script)
+			r.begin("pass")
+			if stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{dismissed("fp-1")}); code != 0 {
+				t.Fatalf("the pass did not record:\n%s", stderr)
+			}
+			r.begin("check")
+			stderr, code := r.recordCheck(verdicts, []any{})
+			unreliable(t, r, stderr, code)
+		})
+	}
+}

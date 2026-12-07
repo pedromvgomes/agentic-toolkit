@@ -187,6 +187,10 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 
 `record` fails the step when any of these does not hold:
 
+- The review file's `findings`, the report's `entries` and the check's `verdicts` are each a
+  list of objects with a string `fingerprint`, and every other field the checker reads holds
+  its type when present: strings, `start_line` an integer, `improbable` a boolean, `evidence` a
+  list of strings. An ill-shaped document fails the step like any other violation.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
   decision names a fingerprint it did not report.
 - Decision, escalation and outcome agree: `dismiss` ends `dismissed`; `fix`, `local-fix` and
@@ -203,7 +207,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 
 Exit 0: the step is recorded. Exit 1: printed on stderr, and the ledger is marked
 `unreliable` — **triage unreliable**: stop and report the violations; never proceed on that
-step, and never re-run it to get a different answer. A refusal (`refused:`) recorded nothing.
+step, and never re-run it to get a different answer. A refusal (`refused:`) recorded nothing:
+it is a command that could not run, such as a file that does not parse as JSON.
 
 ## Passes, and what each reviews
 
