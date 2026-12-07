@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
@@ -61,7 +62,7 @@ func (p *slowProber) FindBranchCandidate(string, string, string, time.Time) (sou
 func (p *slowProber) Fetch(string, string, string) (fs.FS, error) { return nil, errors.New("unused") }
 
 func newSlowChecker(p *slowProber) *bumpChecker {
-	return &bumpChecker{prober: p, now: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), cooldown: 24 * time.Hour}
+	return &bumpChecker{liveProber: newMemoProber(p), now: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), cooldown: 24 * time.Hour}
 }
 
 func TestPinsSharingAnOriginListItsRefsOnce(t *testing.T) {
@@ -144,7 +145,7 @@ func TestAStalledRemoteDoesNotHoldUpTheLivesResolvedBehindIt(t *testing.T) {
 		done:       make(chan string, 16),
 	}
 	c := newSlowChecker(&p.slowProber)
-	c.prober = p
+	c.liveProber = newMemoProber(p)
 	c.liveProber = newMemoProber(p)
 
 	var tasks []func(*bump.Live)
@@ -323,7 +324,7 @@ func (p *flakyProber) ListRefs(url string) (sourcestore.RemoteRefs, error) {
 func TestAFailedLookupIsRetriedAndASuccessfulOneIsKept(t *testing.T) {
 	p := &flakyProber{slowProber{lists: map[string]int{}}}
 	c := newSlowChecker(&p.slowProber)
-	c.prober = p
+	c.liveProber = newMemoProber(p)
 	job := func() pinJob {
 		return pinJob{row: lockfile.ResolvedSource{URL: "github.com/o/shared", Ref: "v1.0.0", SHA: strings.Repeat("a", 40)}}
 	}
@@ -384,5 +385,54 @@ func TestTwoRefsAtOneCommitShareOneFetchOfTheRepository(t *testing.T) {
 	}
 	if inner.fetches != 1 {
 		t.Errorf("inner Fetch ran %d times, want 1", inner.fetches)
+	}
+}
+
+// datingProber counts DateTags calls per URL and serves a skill from Fetch.
+type datingProber struct {
+	slowProber
+	dated map[string]int
+}
+
+func (p *datingProber) DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error) {
+	p.mu.Lock()
+	p.dated[url]++
+	p.mu.Unlock()
+	return p.slowProber.DateTags(url, tags)
+}
+
+func (p *datingProber) Fetch(string, string, string) (fs.FS, error) {
+	return fstest.MapFS{"definitions/skills/foo/SKILL.md": {Data: []byte("---\nname: foo\ndescription: foo\n---\nbody\n")}}, nil
+}
+
+func TestACatalogPinIsListedAndDatedOnceAcrossDiscoveryAndDecision(t *testing.T) {
+	const url = "github.com/o/unlocked.git"
+	p := &datingProber{slowProber: slowProber{lists: map[string]int{}}, dated: map[string]int{}}
+	c := newSlowChecker(&p.slowProber)
+	c.liveProber = newMemoProber(p)
+	c.live = bump.NewLive(c.liveProber, c.now, c.cooldown)
+	c.hashes = bump.NewHashCache()
+	fsys := fstest.MapFS{
+		"definitions/skills/local/SKILL.md": {Data: []byte("---\nname: local\ndescription: mine\n---\nbody\n")},
+		"stacks/pub.yaml":                   {Data: []byte("root: definitions\nskills:\n  - " + url + "/definitions/skills/foo@v1.0.0\n")},
+	}
+	lock := &lockfile.Lockfile{}
+	jobs, _, _, err := c.catalogJobs(fsys, "entry.yaml", "definitions", lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || jobs[0].row.URL != url {
+		t.Fatalf("jobs = %+v, want the one unlocked pin %s", jobs, url)
+	}
+	for i, o := range c.decideAll(jobs) {
+		if o.err != nil {
+			t.Fatalf("job %d: %v", i, o.err)
+		}
+	}
+	if n := p.lists[url]; n != 1 {
+		t.Errorf("ListRefs called %d times for the pin, want 1", n)
+	}
+	if n := p.dated[url]; n != 1 {
+		t.Errorf("DateTags called %d times for the pin, want 1", n)
 	}
 }

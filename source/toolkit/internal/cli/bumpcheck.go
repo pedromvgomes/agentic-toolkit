@@ -156,12 +156,8 @@ type bumpChecker struct {
 	// hashes shares the content hashed from a source between the roots that
 	// select the same Definitions from it.
 	hashes   *bump.HashCache
-	prober   bump.Prober
 	now      time.Time
 	cooldown time.Duration
-	// probes memoises what the remotes answer, so Pins sharing an origin
-	// ask once however many are decided at the same time.
-	probes probeCache
 	// catalog reports catalog mode; note is what the scan says about the
 	// Catalog, "" when it says nothing.
 	catalog bool
@@ -252,7 +248,6 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		liveProber: liveProber,
 		live:       bump.NewLive(liveProber, now, cooldown),
 		hashes:     bump.NewHashCache(),
-		prober:     prober,
 		now:        now,
 		cooldown:   cooldown,
 		consumer:   lock,
@@ -546,7 +541,7 @@ const maxDatedTags = 50
 // head and eligible commit, or the remote's tags with the newer ones dated,
 // newest first, until one is eligible.
 func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error) {
-	refs, err := c.probes.listRefs(c.prober, row.URL)
+	refs, err := c.liveProber.ListRefs(row.URL)
 	if err != nil {
 		return bump.Decision{}, err
 	}
@@ -555,7 +550,7 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 	}
 	in := bump.Input{Ref: row.Ref, LockedSHA: row.SHA, Now: c.now, Cooldown: c.cooldown}
 	if !hasRemoteRef(refs.Tags, row.Ref) && hasRemoteRef(refs.Heads, row.Ref) {
-		bc, err := c.probes.branchCandidate(c.prober, row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))
+		bc, err := c.liveProber.FindBranchCandidate(row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))
 		if err != nil {
 			return bump.Decision{}, err
 		}
@@ -578,7 +573,7 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		for _, t := range batch {
 			names = append(names, t.Name)
 		}
-		tagDates, err := c.probes.dateTags(c.prober, row.URL, names)
+		tagDates, err := c.liveProber.DateTags(row.URL, names)
 		if err != nil {
 			return bump.Decision{}, fmt.Errorf("date tags: %w", err)
 		}
@@ -643,29 +638,6 @@ func (m *memo[K, V]) get(k K, fn func() (V, error)) (V, error) {
 type branchKey struct {
 	url, branch, locked string
 	cutoff              time.Time
-}
-
-// probeCache memoises the remote lookups a Pin's decision makes. The maps it
-// returns are shared between callers and are only read.
-type probeCache struct {
-	refs     memo[string, sourcestore.RemoteRefs]
-	dates    memo[string, map[string]sourcestore.TagDate]
-	branches memo[branchKey, sourcestore.BranchCandidate]
-}
-
-func (p *probeCache) listRefs(prober bump.Prober, url string) (sourcestore.RemoteRefs, error) {
-	return p.refs.get(url, func() (sourcestore.RemoteRefs, error) { return prober.ListRefs(url) })
-}
-
-func (p *probeCache) dateTags(prober bump.Prober, url string, names []string) (map[string]sourcestore.TagDate, error) {
-	key := url + "\x00" + strings.Join(names, "\x00")
-	return p.dates.get(key, func() (map[string]sourcestore.TagDate, error) { return prober.DateTags(url, names) })
-}
-
-func (p *probeCache) branchCandidate(prober bump.Prober, url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error) {
-	return p.branches.get(branchKey{url, branch, locked, cutoff}, func() (sourcestore.BranchCandidate, error) {
-		return prober.FindBranchCandidate(url, branch, locked, cutoff)
-	})
 }
 
 func hasRemoteRef(refs []sourcestore.RemoteRef, name string) bool {
