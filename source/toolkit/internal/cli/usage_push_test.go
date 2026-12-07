@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestRecentTranscriptsSkipsProjectDirectoriesUntouchedSinceTheCutoff(t *testing.T) {
+func TestRecentTranscriptsJudgesEachTranscriptByItsOwnTime(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now()
 	since := now.Add(-pushRecent)
@@ -31,18 +31,18 @@ func TestRecentTranscriptsSkipsProjectDirectoriesUntouchedSinceTheCutoff(t *test
 	}
 	recent := write("-recent/a.jsonl", now.Add(-time.Hour))
 	write("-recent/stale.jsonl", old)
-	skipped := write("-quiet/b.jsonl", now.Add(-time.Hour))
+	continued := write("-continued/b.jsonl", now.Add(-2*time.Hour))
 	write("-ancient/c.jsonl", old)
 	// Directory times are set last: writing a file moves its directory's time.
-	for dir, mod := range map[string]time.Time{"-recent": now, "-quiet": old, "-ancient": old} {
+	for dir, mod := range map[string]time.Time{"-recent": now, "-continued": old, "-ancient": old} {
 		if err := os.Chtimes(filepath.Join(root, "projects", dir), mod, mod); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	got := recentTranscripts([]string{root}, since)
-	if len(got) != 1 || got[0] != recent {
-		t.Errorf("recentTranscripts = %v, want only %s (not %s)", got, recent, skipped)
+	if len(got) != 2 || got[0] != recent || got[1] != continued {
+		t.Errorf("recentTranscripts = %v, want [%s %s]", got, recent, continued)
 	}
 }
 
