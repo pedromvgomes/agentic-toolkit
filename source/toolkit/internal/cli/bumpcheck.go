@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"go.vipengele.org/cli/spec"
@@ -153,7 +154,9 @@ type bumpChecker struct {
 	prober   bump.Prober
 	now      time.Time
 	cooldown time.Duration
-	refs     map[string]sourcestore.RemoteRefs
+	// probes memoises what the remotes answer, so Pins sharing an origin
+	// ask once however many are decided at the same time.
+	probes probeCache
 	// catalog reports catalog mode; note is what the scan says about the
 	// Catalog, "" when it says nothing.
 	catalog bool
@@ -245,7 +248,6 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		prober:   prober,
 		now:      now,
 		cooldown: cooldown,
-		refs:     map[string]sourcestore.RemoteRefs{},
 		consumer: lock,
 	}
 	entry := c.side(target.name, bump.Root{Entry: target.manifest, Stack: target.single, FS: target.fsys, Path: target.name}, lock, false)
@@ -271,10 +273,11 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	slices.SortFunc(jobs, func(a, b pinJob) int {
 		return cmp.Or(strings.Compare(a.row.URL, b.row.URL), strings.Compare(a.row.Ref, b.row.Ref))
 	})
+	decisions := c.decideAll(jobs)
 	results := make([]pinResult, 0, len(jobs))
 	failed, proposed := 0, 0
-	for _, job := range jobs {
-		r := c.check(job)
+	for i, job := range jobs {
+		r := c.check(job, decisions[i])
 		switch r.status {
 		case pinError:
 			failed++
@@ -323,19 +326,55 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	return nil
 }
 
-// check decides row's newer version and compares the content resting on it
-// at that version with the content at the locked commit. The eligible target
-// is compared first; when it changes nothing, the waiting version is.
-func (c *bumpChecker) check(job pinJob) pinResult {
+// bumpWorkers bounds how many Pins are decided at once: each decision makes
+// several git round trips, and a stalled remote must not hold up the Pins
+// queued behind it.
+const bumpWorkers = 6
+
+// pinDecision is what deciding one Pin yielded.
+type pinDecision struct {
+	d   bump.Decision
+	err error
+}
+
+// decideAll decides every job that is not already an error, concurrently, and
+// returns the outcomes at the index of their job so the report order does not
+// depend on which remote answers first. Only the decision runs concurrently:
+// comparing shares unsynchronised state and runs one Pin at a time.
+func (c *bumpChecker) decideAll(jobs []pinJob) []pinDecision {
+	out := make([]pinDecision, len(jobs))
+	idx := make(chan int)
+	var wg sync.WaitGroup
+	for range min(bumpWorkers, len(jobs)) {
+		wg.Go(func() {
+			for i := range idx {
+				out[i].d, out[i].err = c.decide(jobs[i].row)
+			}
+		})
+	}
+	for i, job := range jobs {
+		if job.err == nil {
+			idx <- i
+		}
+	}
+	close(idx)
+	wg.Wait()
+	return out
+}
+
+// check compares the content resting on the decided newer version of a Pin
+// with the content at the locked commit. The eligible target is compared
+// first; when it changes nothing, the waiting version is.
+func (c *bumpChecker) check(job pinJob, dec pinDecision) pinResult {
 	row := job.row
 	r := pinResult{row: row}
 	if job.err != nil {
 		r.status, r.err = pinError, job.err
 		return r
 	}
-	d, err := c.decide(row)
-	if err != nil {
-		r.status, r.err = pinError, err
+	d := dec.d
+	if dec.err != nil {
+		r.status, r.err = pinError, dec.err
 		return r
 	}
 	r.decision = d
@@ -387,20 +426,16 @@ const maxDatedTags = 50
 // head and eligible commit, or the remote's tags with the newer ones dated,
 // newest first, until one is eligible.
 func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error) {
-	refs, ok := c.refs[row.URL]
-	if !ok {
-		var err error
-		if refs, err = c.prober.ListRefs(row.URL); err != nil {
-			return bump.Decision{}, err
-		}
-		c.refs[row.URL] = refs
+	refs, err := c.probes.listRefs(c.prober, row.URL)
+	if err != nil {
+		return bump.Decision{}, err
 	}
 	if row.Ref != "" && row.Ref != row.SHA && !hasRemoteRef(refs.Tags, row.Ref) && !hasRemoteRef(refs.Heads, row.Ref) {
 		return bump.Decision{}, fmt.Errorf("locked ref %s is no longer advertised by %s", row.Ref, row.URL)
 	}
 	in := bump.Input{Ref: row.Ref, LockedSHA: row.SHA, Now: c.now, Cooldown: c.cooldown}
 	if !hasRemoteRef(refs.Tags, row.Ref) && hasRemoteRef(refs.Heads, row.Ref) {
-		bc, err := c.prober.FindBranchCandidate(row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))
+		bc, err := c.probes.branchCandidate(c.prober, row.URL, row.Ref, row.SHA, c.now.Add(-c.cooldown))
 		if err != nil {
 			return bump.Decision{}, err
 		}
@@ -423,7 +458,7 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 		for _, t := range batch {
 			names = append(names, t.Name)
 		}
-		tagDates, err := c.prober.DateTags(row.URL, names)
+		tagDates, err := c.probes.dateTags(c.prober, row.URL, names)
 		if err != nil {
 			return bump.Decision{}, fmt.Errorf("date tags: %w", err)
 		}
@@ -443,6 +478,63 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 	}
 	in.Tags = tags
 	return bump.Decide(in), nil
+}
+
+// memo computes the value of each key once; concurrent callers of one key wait
+// for the first and share its result, error included.
+type memo[K comparable, V any] struct {
+	mu sync.Mutex
+	m  map[K]*memoEntry[V]
+}
+
+type memoEntry[V any] struct {
+	once sync.Once
+	v    V
+	err  error
+}
+
+func (m *memo[K, V]) get(k K, fn func() (V, error)) (V, error) {
+	m.mu.Lock()
+	if m.m == nil {
+		m.m = map[K]*memoEntry[V]{}
+	}
+	e, ok := m.m[k]
+	if !ok {
+		e = &memoEntry[V]{}
+		m.m[k] = e
+	}
+	m.mu.Unlock()
+	e.once.Do(func() { e.v, e.err = fn() })
+	return e.v, e.err
+}
+
+// branchKey is what a branch candidate is a function of.
+type branchKey struct {
+	url, branch, locked string
+	cutoff              time.Time
+}
+
+// probeCache memoises the remote lookups a Pin's decision makes. The maps it
+// returns are shared between callers and are only read.
+type probeCache struct {
+	refs     memo[string, sourcestore.RemoteRefs]
+	dates    memo[string, map[string]sourcestore.TagDate]
+	branches memo[branchKey, sourcestore.BranchCandidate]
+}
+
+func (p *probeCache) listRefs(prober bump.Prober, url string) (sourcestore.RemoteRefs, error) {
+	return p.refs.get(url, func() (sourcestore.RemoteRefs, error) { return prober.ListRefs(url) })
+}
+
+func (p *probeCache) dateTags(prober bump.Prober, url string, names []string) (map[string]sourcestore.TagDate, error) {
+	key := url + "\x00" + strings.Join(names, "\x00")
+	return p.dates.get(key, func() (map[string]sourcestore.TagDate, error) { return prober.DateTags(url, names) })
+}
+
+func (p *probeCache) branchCandidate(prober bump.Prober, url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error) {
+	return p.branches.get(branchKey{url, branch, locked, cutoff}, func() (sourcestore.BranchCandidate, error) {
+		return prober.FindBranchCandidate(url, branch, locked, cutoff)
+	})
 }
 
 func hasRemoteRef(refs []sourcestore.RemoteRef, name string) bool {
