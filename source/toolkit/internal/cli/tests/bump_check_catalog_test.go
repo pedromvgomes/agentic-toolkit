@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -327,5 +328,43 @@ func TestBumpCheckCatalogProposesALockedPinWhenOnlyARefLessReferenceInAPublished
 	p := rep.Pins[pinByID(t, rep, r.id())]
 	if p.Status != "proposed" || p.CandidateSHA != cand {
 		t.Errorf("pin = %s to %s, want proposed to %s: the published stack's ref-less skill changed", p.Status, p.CandidateSHA, cand)
+	}
+}
+
+func TestBumpCheckCatalogComparesALockedPinOnTheEntryWhenAPublishedStackDoesNotResolve(t *testing.T) {
+	base := fooRemote(t)
+	cand := base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	broken := "file://" + filepath.Join(t.TempDir(), "missing.git")
+	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + broken + "/stacks/x.yaml@v1.0.0\n"})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\nskills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+	})
+
+	res := runBumpCheck(t, dir, "--json")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1: the stack that did not resolve is unchecked\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	var rep bumpReport
+	if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, res.stdout)
+	}
+	if p := rep.Pins[pinByID(t, rep, base.id())]; p.Status != "proposed" || p.CandidateSHA != cand {
+		t.Errorf("pin = %s to %s (error %q), want proposed to %s", p.Status, p.CandidateSHA, p.Error, cand)
+	}
+	if !strings.Contains(res.stderr, "stacks/pub.yaml") || !strings.Contains(res.stderr, broken) {
+		t.Errorf("stderr does not name the unchecked stack and its failure: %q", res.stderr)
+	}
+}
+
+func TestBumpCheckCatalogReportsALockedPinAsAnErrorWhenTheEntrySideDoesNotCompare(t *testing.T) {
+	base := fooRemote(t)
+	base.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "no_such_field: 1\n" + bumpFooStack})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, 1)
+	if p := rep.Pins[pinByID(t, rep, base.id())]; p.Status != "error" || p.Error == "" {
+		t.Errorf("pin = %s (error %q), want an error carrying its cause", p.Status, p.Error)
 	}
 }

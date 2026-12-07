@@ -718,8 +718,12 @@ func jsonTime(t time.Time) string {
 func day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
 // compare compares move against every side and folds the comparisons into
-// one, its origins named for the report.
+// one, its origins named for the report. A Pin the entry manifest reaches is
+// compared on the sides that resolve: a scanned root that fails is reported
+// through the unchecked roots, and must not hide the entry's own comparison.
+// A Pin only scanned roots reach has no other side, so any failure fails it.
 func (c *bumpChecker) compare(sides []bumpSide, move bump.Move) (*bump.Comparison, error) {
+	entryReaches := slices.ContainsFunc(sides, func(s bumpSide) bool { return !s.scanned })
 	cmps := make([]*bump.Comparison, 0, len(sides))
 	for _, s := range sides {
 		cmp, err := bump.Compare(bump.Request{
@@ -732,6 +736,9 @@ func (c *bumpChecker) compare(sides []bumpSide, move bump.Move) (*bump.Compariso
 			Move:     move,
 		})
 		if err != nil {
+			if s.scanned && entryReaches {
+				continue
+			}
 			if s.scanned {
 				err = fmt.Errorf("%s: %w", s.name, err)
 			}
@@ -743,6 +750,9 @@ func (c *bumpChecker) compare(sides []bumpSide, move bump.Move) (*bump.Compariso
 			named.Origins = append(named.Origins, s.origin(o))
 		}
 		cmps = append(cmps, &named)
+	}
+	if len(cmps) == 0 {
+		return nil, errors.New("no root could be compared")
 	}
 	return foldComparisons(cmps), nil
 }
