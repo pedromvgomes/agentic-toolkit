@@ -101,6 +101,12 @@ func TestFirstCwdMatchesTheCwdOfTheFirstRowParseFileEmits(t *testing.T) {
 		"skips rows with no cwd": {usageLine("a", "", `"end_turn"`) + usageLine("b", "/two", `"end_turn"`), "/two"},
 		"skips a torn line":      {"{not json\n" + usageLine("a", "/one", `"end_turn"`), "/one"},
 		"empty":                  {"", ""},
+		"split id, stop on an earlier record": {
+			usageLine("a", "", `"end_turn"`) + usageLine("b", "/two", `null`) + usageLine("a", "/one", `null`) + usageLine("c", "/three", `null`), "/one"},
+		"split id, last record's cwd wins": {
+			usageLine("a", "/early", `null`) + usageLine("b", "", `null`) + usageLine("a", "/late", `"end_turn"`), "/late"},
+		"split id, stop on a later record": {
+			usageLine("a", "/one", `null`) + usageLine("b", "/two", `null`) + usageLine("a", "/one", `"end_turn"`) + usageLine("b", "/two", `null`), "/one"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

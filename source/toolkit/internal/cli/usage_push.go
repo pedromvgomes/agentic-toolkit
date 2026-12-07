@@ -806,55 +806,22 @@ func recordCwd(path string) (string, error) {
 	}
 }
 
-// firstCwd returns the cwd usage.ParseFile would give the first row of the
-// transcript that has one, or "" when no row does. It stops reading at that
-// row: a usable assistant message becomes a row once its stop reason is set or
-// a different message follows it, and the file's final unstopped message is
-// held rather than emitted.
+// firstCwd returns the cwd of the first row usage.ParseFile emits for the
+// transcript that has one, or "" when no row does. It parses the file with
+// ParseFile itself: a message split across non-adjacent records takes its
+// stop reason from any of them and its cwd from the last, and a reimplemented
+// scan would disagree with the rows that are staged.
 func firstCwd(path string) (string, error) {
-	f, err := os.Open(filepath.Clean(path))
+	res, err := usage.ParseFile(path, usage.Options{})
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-
-	type record struct {
-		Type    string `json:"type"`
-		Cwd     string `json:"cwd"`
-		Message *struct {
-			ID         string          `json:"id"`
-			Model      string          `json:"model"`
-			StopReason json.RawMessage `json:"stop_reason"`
-			Usage      *struct{}       `json:"usage"`
-		} `json:"message"`
-	}
-	var candID, candCwd string
-	r := bufio.NewReader(f)
-	for {
-		line, readErr := r.ReadBytes('\n')
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return "", readErr
-		}
-		var rec record
-		if len(bytes.TrimSpace(line)) > 0 && json.Unmarshal(line, &rec) == nil &&
-			rec.Type == "assistant" && rec.Message != nil && rec.Message.ID != "" {
-			m := rec.Message
-			reason := bytes.TrimSpace(m.StopReason)
-			stopped := len(reason) > 0 && !bytes.Equal(reason, []byte("null"))
-			if candID != "" && m.ID != candID {
-				return candCwd, nil
-			}
-			if candID == "" && m.Usage != nil && m.Model != "<synthetic>" && rec.Cwd != "" {
-				candID, candCwd = m.ID, rec.Cwd
-			}
-			if candID != "" && stopped {
-				return candCwd, nil
-			}
-		}
-		if readErr != nil {
-			return "", nil
+	for _, r := range res.Rows {
+		if r.Cwd != "" {
+			return r.Cwd, nil
 		}
 	}
+	return "", nil
 }
 
 // send delivers every pending batch and decides the run's code.
