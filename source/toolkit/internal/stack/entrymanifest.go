@@ -2,8 +2,9 @@ package stack
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
-	"path/filepath"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 
@@ -160,9 +161,9 @@ func ParseEntryManifestBytes(filePath string, raw []byte) (*EntryManifest, error
 		return nil, newErr(filePath, ErrInvalidEntry,
 			"bump.cooldown_days must be 0 or greater, got %d", *m.Bump.CooldownDays)
 	}
-	if m.Bump != nil && m.Bump.Catalog != "" && !filepath.IsLocal(m.Bump.Catalog) {
+	if m.Bump != nil && m.Bump.Catalog != "" && (strings.Contains(m.Bump.Catalog, `\`) || !fs.ValidPath(m.Bump.Catalog) || m.Bump.Catalog == ".") {
 		return nil, newErr(filePath, ErrInvalidEntry,
-			"bump.catalog must be a relative path inside the repo, got %q", m.Bump.Catalog)
+			"bump.catalog must be a forward-slash relative path inside the repo, got %q", m.Bump.Catalog)
 	}
 
 	return &m, nil
