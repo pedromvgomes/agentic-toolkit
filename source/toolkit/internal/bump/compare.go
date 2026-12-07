@@ -54,6 +54,12 @@ type Request struct {
 	// candidate commit.
 	Live *Live
 	Move Move
+	// Consumer is the lockfile the repository commits. A reference written
+	// without a ref is credited to a Pin this lock holds only when it holds
+	// one row for the url, so rows Lock adds for the unlocked sources a scan
+	// reaches do not change the count. A Pin it does not hold is counted
+	// against Lock. Nil uses Lock.
+	Consumer *lockfile.Lockfile
 	// Base is the locked side of the comparison. It is the same for every
 	// Move of one Root and Lock, so a caller comparing many shares one; nil
 	// resolves it for this request alone.
@@ -965,8 +971,14 @@ func origins(req Request, locked *Base, base *resolver.Plan, prov *Provider) []s
 	pinKey := srcKey{URL: move.URL, Ref: move.Ref}
 	set := map[string]bool{}
 	rows := 0
-	if req.Lock != nil {
-		for _, s := range req.Lock.Sources {
+	count := req.Lock
+	if req.Consumer != nil && slices.ContainsFunc(req.Consumer.Sources, func(s lockfile.ResolvedSource) bool {
+		return s.URL == move.URL && s.Ref == move.Ref
+	}) {
+		count = req.Consumer
+	}
+	if count != nil {
+		for _, s := range count.Sources {
 			if s.URL == move.URL {
 				rows++
 			}

@@ -158,6 +158,9 @@ type bumpChecker struct {
 	// Catalog, "" when it says nothing.
 	catalog bool
 	note    string
+	// consumer is the lockfile the repository commits, as opposed to the
+	// per-root lockfiles catalog mode builds over it.
+	consumer *lockfile.Lockfile
 }
 
 // bumpSide is one root Pins are compared against: the lockfile its
@@ -243,6 +246,7 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 		now:      now,
 		cooldown: cooldown,
 		refs:     map[string]sourcestore.RemoteRefs{},
+		consumer: lock,
 	}
 	entry := c.side(target.name, bump.Root{Entry: target.manifest, Stack: target.single, FS: target.fsys, Path: target.name}, lock, false)
 
@@ -517,12 +521,13 @@ func (c *bumpChecker) compare(sides []bumpSide, move bump.Move) (*bump.Compariso
 	cmps := make([]*bump.Comparison, 0, len(sides))
 	for _, s := range sides {
 		cmp, err := bump.Compare(bump.Request{
-			Root:   s.root,
-			Lock:   s.lock,
-			Frozen: s.frozen,
-			Live:   c.live,
-			Base:   s.base,
-			Move:   move,
+			Root:     s.root,
+			Lock:     s.lock,
+			Consumer: c.consumer,
+			Frozen:   s.frozen,
+			Live:     c.live,
+			Base:     s.base,
+			Move:     move,
 		})
 		if err != nil {
 			if s.scanned {

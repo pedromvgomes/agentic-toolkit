@@ -292,3 +292,22 @@ func TestBumpCheckCatalogEscapesControlCharactersInAnUnresolvedRootError(t *test
 		t.Errorf("the escape is not shown escaped:\n%q", res.stderr)
 	}
 }
+
+func TestBumpCheckCatalogCreditsARefLessExtendOfAPinLockedOnceDespiteAnotherUnlockedRefOfTheRepository(t *testing.T) {
+	base := fooRemote(t)
+	cand := base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	base.repo.Tag("v0.9.0", base.locked)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "extends:\n  - " + base.repo.URL() + "/stacks/s.yaml\n" +
+			"skills:\n  - " + skillRef(base.repo, "v0.9.0") + "\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	p := rep.Pins[pinByID(t, rep, base.id())]
+	if p.Status != "proposed" || p.CandidateSHA != cand {
+		t.Errorf("pin = %s to %s, want proposed to %s", p.Status, p.CandidateSHA, cand)
+	}
+	if !slices.Contains(p.Origins, "stacks/pub.yaml") {
+		t.Errorf("origins = %q, want the published stack that extends the repository without a ref", p.Origins)
+	}
+}
