@@ -38,6 +38,9 @@ OUTCOMES = ("fixed", "dismissed", "unfixed", "left")
 # to steer a reviewer. Only a person decides what to do about it: the Fixer
 # that dismisses or fixes one has acted on the very text the finding is about.
 PROMPT_INJECTION = "security:prompt-injection"
+# The security axis: a finding filed under it, bare or qualified, is never
+# dismissed as improbable, however unlikely its scenario.
+SECURITY = "security"
 HARMS = ("none", "security", "data", "silent")
 CITATION = re.compile(r"^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?$")
 
@@ -51,6 +54,16 @@ def is_injected(finding):
     if not isinstance(category, str):
         return False
     return category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")
+
+
+def is_security(finding):
+    """Whether a finding is filed under the security axis: the bare category,
+    or the category followed by a colon and a qualifier. A category that only
+    shares the letters, such as securitymodel, is not."""
+    category = finding.get("category")
+    if not isinstance(category, str):
+        return False
+    return category == SECURITY or category.startswith(SECURITY + ":")
 
 
 class Refused(Exception):
@@ -338,7 +351,7 @@ def record_pass(ledger, args):
                 errors.append("%s: improbable is only a reason to dismiss" % fp)
             if e.get("harm") != "none":
                 errors.append("%s: dismissed as improbable with harm %r; only harm none may be" % (fp, e.get("harm")))
-            if str(f.get("category", "")).startswith("security:"):
+            if is_security(f):
                 errors.append("%s: a security finding is never dismissed as improbable" % fp)
         if e.get("harm") is not None and e.get("harm") not in HARMS:
             errors.append("%s: harm %r is not one of %s" % (fp, e.get("harm"), "|".join(HARMS)))

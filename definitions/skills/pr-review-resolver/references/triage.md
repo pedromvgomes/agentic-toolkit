@@ -75,8 +75,8 @@ A finding may be dismissed as improbable only when **all** of these hold:
 3. The impact is limited: `harm` is `none`.
 
 Security, data loss or corruption, and silent production failures are **never** dismissed as
-improbable, however unlikely: they are escalated. A finding whose category starts `security:` is
-refused by the checker if marked improbable. Every improbable dismissal carries
+improbable, however unlikely: they are escalated. A finding whose category is `security` or
+starts `security:` is refused by the checker if marked improbable. Every improbable dismissal carries
 `improbable: true` in the ledger and is named as improbable in every report and reply.
 
 ## Resolving an escalation
@@ -196,7 +196,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 - Every `fixed` entry names a commit in this step's range that touches the finding's file, and
   every commit in the range is named by a `fixed` entry.
 - Every dismissal's cited `path:line` (or range) exists in the tree at HEAD.
-- No improbable dismissal has `harm` other than `none` or a `security:` category.
+- No improbable dismissal has `harm` other than `none`, or a category that is `security` or
+  starts `security:`.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 

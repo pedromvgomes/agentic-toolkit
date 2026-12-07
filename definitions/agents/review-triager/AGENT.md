@@ -52,7 +52,8 @@ through — the callers that reach it and the callees it relies on. Then:
 - **dismiss as improbable** (`improbable: true`) only under every condition "Improbable edge
   cases" lists: cite the callers or the code behind each unlikely condition, and only when
   `harm` is `none`. Security, data loss or corruption and silent production failures are never
-  improbable; escalate them.
+  improbable; escalate them. A finding whose category is `security` or starts `security:` is
+  never improbable either, whatever its `harm`.
 - **escalate** when the code does not settle it. Set `local_fix: true` only when the fix stays
   inside the finding's own file, changes no exported signature, adds no dependency and is a few
   lines.

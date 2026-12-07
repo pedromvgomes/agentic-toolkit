@@ -1,7 +1,11 @@
 package tests
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -242,5 +246,192 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 	}
 	if strings.Contains(skill, "finds the local ledger `clean` at a head that is not HEAD") {
 		t.Error("implement-backlog-item stops on a clean ledger past its head, which the checker reopens as a pass")
+	}
+}
+
+// renderedChecker renders the default stack and returns the consumer it
+// rendered into and the path of the check-triage.py it ships, skipping the
+// test where no python3 can run it.
+func renderedChecker(t *testing.T) (string, string) {
+	t.Helper()
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed, so the checker cannot run")
+	}
+	apply := renderDefaultStack(t)
+	return apply, filepath.Join(apply, ".claude/skills/pr-review-resolver/scripts/check-triage.py")
+}
+
+// triageRepo is a throwaway repository on a branch, with a ten-line a.go, that
+// the rendered checker runs in. Its working files live outside the worktree, as
+// triage.md requires, so they never count as untracked changes.
+type triageRepo struct {
+	t      *testing.T
+	script string
+	dir    string
+	files  string
+	env    []string
+}
+
+func newTriageRepo(t *testing.T, script string) *triageRepo {
+	t.Helper()
+	home := t.TempDir()
+	r := &triageRepo{t: t, script: script, dir: t.TempDir(), files: t.TempDir(),
+		env: append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_CONFIG_GLOBAL="+filepath.Join(home, "gitconfig"))}
+	r.git("init", "--quiet", "-b", "feat")
+	r.commit("a.go", 0)
+	return r
+}
+
+func (r *triageRepo) git(args ...string) string {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir, cmd.Env = r.dir, r.env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		r.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit rewrites path as ten numbered lines tagged with n, commits it, and
+// returns the commit's sha.
+func (r *triageRepo) commit(path string, n int) string {
+	r.t.Helper()
+	var body strings.Builder
+	for line := 1; line <= 10; line++ {
+		fmt.Fprintf(&body, "// %d.%d\n", n, line)
+	}
+	writeIn(r.t, r.dir, path, body.String())
+	r.git("add", "-A")
+	r.git("commit", "--quiet", "-m", fmt.Sprintf("fix: change %d", n))
+	return r.git("rev-parse", "HEAD")
+}
+
+// write stores v as JSON among the working files and returns its path.
+func (r *triageRepo) write(name string, v any) string {
+	r.t.Helper()
+	body, err := json.Marshal(v)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	path := filepath.Join(r.files, name)
+	writeFile(r.t, path, string(body))
+	return path
+}
+
+// run runs the checker and returns its stdout, stderr and exit status.
+func (r *triageRepo) run(args ...string) (string, string, int) {
+	r.t.Helper()
+	cmd := exec.Command("python3", append([]string{r.script}, args...)...)
+	cmd.Dir, cmd.Env = r.dir, r.env
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	} else if err != nil {
+		r.t.Fatalf("run the checker: %v", err)
+	}
+	return stdout.String(), stderr.String(), code
+}
+
+// must runs the checker, fails the test unless it exits 0, and returns the
+// JSON it printed.
+func (r *triageRepo) must(args ...string) map[string]any {
+	r.t.Helper()
+	stdout, stderr, code := r.run(args...)
+	if code != 0 {
+		r.t.Fatalf("check-triage %v exited %d:\n%s", args, code, stderr)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		r.t.Fatalf("check-triage %v printed no JSON: %v\n%s", args, err, stdout)
+	}
+	return out
+}
+
+func (r *triageRepo) begin(step string) map[string]any {
+	r.t.Helper()
+	return r.must("begin", "--phase", "local", "--step", step)
+}
+
+// recordPass records the open pass from a review file and a report.
+func (r *triageRepo) recordPass(findings, entries any) (string, int) {
+	r.t.Helper()
+	_, stderr, code := r.run("record", "--phase", "local",
+		"--findings", r.write("review.json", map[string]any{"findings": findings}),
+		"--report", r.write("report.json", map[string]any{"entries": entries}))
+	return stderr, code
+}
+
+// recordCheck records the open Dismissal check from verdicts and a report.
+func (r *triageRepo) recordCheck(verdicts, entries any) (string, int) {
+	r.t.Helper()
+	_, stderr, code := r.run("record", "--phase", "local",
+		"--verdicts", r.write("verdicts.json", map[string]any{"verdicts": verdicts}),
+		"--report", r.write("check-report.json", map[string]any{"entries": entries}))
+	return stderr, code
+}
+
+func (r *triageRepo) status() map[string]any {
+	r.t.Helper()
+	return r.must("status", "--phase", "local")
+}
+
+func redFinding(fp, category string) map[string]any {
+	return map[string]any{"fingerprint": fp, "severity": "RED", "category": category, "path": "a.go", "start_line": 3}
+}
+
+func dismissed(fp string) map[string]any {
+	return map[string]any{"fingerprint": fp, "decision": "dismiss", "outcome": "dismissed",
+		"evidence": []string{"a.go:3"}, "reason": "line 3 stops it", "harm": "none"}
+}
+
+func fixedBy(fp, sha string) map[string]any {
+	return map[string]any{"fingerprint": fp, "decision": "fix", "outcome": "fixed",
+		"commit": sha, "test": "TestIt", "harm": "none"}
+}
+
+// A finding filed under the bare security axis is as much a security finding as
+// one under a sub-category of it, so neither is ever dismissed as improbable. A
+// category that only shares the letters is not one.
+func TestTheCheckerNeverDismissesASecurityFindingAsImprobable(t *testing.T) {
+	apply, script := renderedChecker(t)
+
+	for category, refused := range map[string]bool{"security": true, "security:crypto": true, "securitymodel": false} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		entry := dismissed("fp-1")
+		entry["improbable"] = true
+		stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{entry})
+		if refused && (code != 1 || !strings.Contains(stderr, "never dismissed as improbable")) {
+			t.Errorf("a %q finding dismissed as improbable recorded (exit %d):\n%s", category, code, stderr)
+		}
+		if !refused && code != 0 {
+			t.Errorf("a %q finding is not a security finding, yet its improbable dismissal was refused:\n%s", category, stderr)
+		}
+	}
+
+	for rel, wants := range map[string][]string{
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"A finding whose category is `security` or starts `security:` is refused by the checker if marked improbable.",
+			"No improbable dismissal has `harm` other than `none`, or a category that is `security` or starts `security:`.",
+		},
+		".claude/agents/review-triager/AGENT.md": {
+			"A finding whose category is `security` or starts `security:` is never improbable either, whatever its `harm`.",
+		},
+		".claude/agents/dismissal-verifier/AGENT.md": {
+			"or the finding's category is `security` or starts `security:`;",
+		},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
 	}
 }

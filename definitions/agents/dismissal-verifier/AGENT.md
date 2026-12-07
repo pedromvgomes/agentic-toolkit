@@ -46,8 +46,8 @@ Overturn when:
   reaches it;
 - the scenario reaches the failure by a caller or a state the evidence does not account for;
 - it is an improbable dismissal and any condition fails: the callers can produce the input, the
-  unlikely conditions are not independent, or the harm is security, data loss or corruption, or
-  a silent production failure;
+  unlikely conditions are not independent, the harm is security, data loss or corruption, or
+  a silent production failure, or the finding's category is `security` or starts `security:`;
 - it is a `no repro` dismissal and the code plainly shows the failure the attempt missed;
 - it dismisses a `security:prompt-injection` finding, or one filed under a sub-category of it. None is ever dismissed: it is left for a
   person, so one reaching you is overturned whatever its evidence, with a `reason` saying so.
