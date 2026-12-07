@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
@@ -111,5 +112,73 @@ func TestDecisionsLandAtTheirJobIndexWhateverTheCompletionOrder(t *testing.T) {
 	}
 	if got[7].err != nil || !reflect.DeepEqual(got[7].d, pinDecision{}.d) {
 		t.Fatal("a job that was already an error was decided")
+	}
+}
+
+// stallProber blocks ListRefs for one URL until released and counts the calls
+// that complete for every other URL.
+type stallProber struct {
+	slowProber
+	stalled string
+	release chan struct{}
+	done    chan string
+}
+
+func (p *stallProber) ListRefs(url string) (sourcestore.RemoteRefs, error) {
+	if url == p.stalled {
+		<-p.release
+	}
+	refs, err := p.slowProber.ListRefs(url)
+	p.done <- url
+	return refs, err
+}
+
+func TestAStalledRemoteDoesNotHoldUpTheLivesResolvedBehindIt(t *testing.T) {
+	p := &stallProber{
+		slowProber: slowProber{lists: map[string]int{}},
+		stalled:    "github.com/o/stalled",
+		release:    make(chan struct{}),
+		done:       make(chan string, 16),
+	}
+	c := newSlowChecker(&p.slowProber)
+	c.prober = p
+	c.liveProber = newMemoProber(p)
+
+	var tasks []func(*bump.Live)
+	for _, url := range []string{"github.com/o/stalled", "github.com/o/a", "github.com/o/b", "github.com/o/c"} {
+		tasks = append(tasks, func(live *bump.Live) { _, _ = live.Current(bump.Pin{URL: url, Ref: "v1.0.0"}) })
+	}
+	finished := make(chan struct{})
+	go func() {
+		c.warmLives(tasks)
+		close(finished)
+	}()
+
+	for range 3 {
+		select {
+		case url := <-p.done:
+			if url == p.stalled {
+				t.Fatal("the stalled remote answered before it was released")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a later pin was blocked behind the stalled remote")
+		}
+	}
+	select {
+	case <-finished:
+		t.Fatal("warmLives returned while a remote was still stalled")
+	default:
+	}
+	close(p.release)
+	<-finished
+
+	// The shared live resolves from the memoised answers without asking again.
+	for _, task := range tasks {
+		task(bump.NewLive(c.liveProber, c.now, c.cooldown))
+	}
+	for url, n := range p.lists {
+		if n != 1 {
+			t.Errorf("%s listed %d times, want 1", url, n)
+		}
 	}
 }

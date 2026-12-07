@@ -18,6 +18,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/bump"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
@@ -148,6 +149,10 @@ func newBumpCheckSpec() *spec.Command {
 type bumpChecker struct {
 	cache *sourcestore.Cache
 	live  *bump.Live
+	// liveProber is what every Live of this check probes through. It answers
+	// each lookup once however many Lives ask, so Lives resolving in parallel
+	// and the shared live replaying their work make one round trip between them.
+	liveProber bump.Prober
 	// hashes shares the content hashed from a source between the roots that
 	// select the same Definitions from it.
 	hashes   *bump.HashCache
@@ -241,14 +246,16 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	}
 	cooldown := time.Duration(days) * 24 * time.Hour
 	prober := sourcestore.NewProber(cache)
+	liveProber := newMemoProber(prober)
 	c := &bumpChecker{
-		cache:    cache,
-		live:     bump.NewLive(prober, now, cooldown),
-		hashes:   bump.NewHashCache(),
-		prober:   prober,
-		now:      now,
-		cooldown: cooldown,
-		consumer: lock,
+		cache:      cache,
+		liveProber: liveProber,
+		live:       bump.NewLive(liveProber, now, cooldown),
+		hashes:     bump.NewHashCache(),
+		prober:     prober,
+		now:        now,
+		cooldown:   cooldown,
+		consumer:   lock,
 	}
 	entry := c.side(target.name, bump.Root{Entry: target.manifest, Stack: target.single, FS: target.fsys, Path: target.name}, lock, false)
 
@@ -360,6 +367,80 @@ func (c *bumpChecker) decideAll(jobs []pinJob) []pinDecision {
 	close(idx)
 	wg.Wait()
 	return out
+}
+
+// warmLives runs every task, at most bumpWorkers at a time, each with a Live
+// of its own over liveProber: a Live's maps are unsynchronised, and one
+// stalled remote must not hold up the tasks queued behind it.
+func (c *bumpChecker) warmLives(tasks []func(*bump.Live)) {
+	idx := make(chan int)
+	var wg sync.WaitGroup
+	for range min(bumpWorkers, len(tasks)) {
+		wg.Go(func() {
+			for i := range idx {
+				tasks[i](bump.NewLive(c.liveProber, c.now, c.cooldown))
+			}
+		})
+	}
+	for i := range tasks {
+		idx <- i
+	}
+	close(idx)
+	wg.Wait()
+}
+
+// serialProvider lets concurrent resolutions share one provider that is not
+// safe for concurrent use.
+type serialProvider struct {
+	mu sync.Mutex
+	p  resolver.SourceProvider
+}
+
+func (s *serialProvider) Provide(src sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.p.Provide(src)
+}
+
+// memoProber is a bump.Prober that asks its inner Prober each question once;
+// concurrent askers of one question share the first answer, error included.
+type memoProber struct {
+	inner    bump.Prober
+	refs     memo[string, sourcestore.RemoteRefs]
+	defaults memo[string, string]
+	tagDate  memo[[2]string, sourcestore.TagDate]
+	dates    memo[string, map[string]sourcestore.TagDate]
+	branches memo[branchKey, sourcestore.BranchCandidate]
+	fetches  memo[[3]string, fs.FS]
+}
+
+func newMemoProber(inner bump.Prober) *memoProber { return &memoProber{inner: inner} }
+
+func (m *memoProber) ListRefs(url string) (sourcestore.RemoteRefs, error) {
+	return m.refs.get(url, func() (sourcestore.RemoteRefs, error) { return m.inner.ListRefs(url) })
+}
+
+func (m *memoProber) DefaultBranch(url string) (string, error) {
+	return m.defaults.get(url, func() (string, error) { return m.inner.DefaultBranch(url) })
+}
+
+func (m *memoProber) DateTag(url, tag string) (sourcestore.TagDate, error) {
+	return m.tagDate.get([2]string{url, tag}, func() (sourcestore.TagDate, error) { return m.inner.DateTag(url, tag) })
+}
+
+func (m *memoProber) DateTags(url string, tags []string) (map[string]sourcestore.TagDate, error) {
+	key := url + "\x00" + strings.Join(tags, "\x00")
+	return m.dates.get(key, func() (map[string]sourcestore.TagDate, error) { return m.inner.DateTags(url, tags) })
+}
+
+func (m *memoProber) FindBranchCandidate(url, branch, locked string, cutoff time.Time) (sourcestore.BranchCandidate, error) {
+	return m.branches.get(branchKey{url, branch, locked, cutoff}, func() (sourcestore.BranchCandidate, error) {
+		return m.inner.FindBranchCandidate(url, branch, locked, cutoff)
+	})
+}
+
+func (m *memoProber) Fetch(url, ref, sha string) (fs.FS, error) {
+	return m.fetches.get([3]string{url, ref, sha}, func() (fs.FS, error) { return m.inner.Fetch(url, ref, sha) })
 }
 
 // check compares the content resting on the decided newer version of a Pin
@@ -750,7 +831,21 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, entryName, catalog string, lock *l
 		roots = append(roots, &scannedRoot{name: scan.Catalog, root: bump.Root{Entry: &stack.EntryManifest{Root: scan.Catalog}, FS: fsys, Path: entryName}})
 	}
 	byName := map[string]int{}
-	frozen := sourcestore.NewFrozenProvider(c.cache, lock)
+	frozen := &serialProvider{p: sourcestore.NewFrozenProvider(c.cache, lock)}
+	// The remotes the roots and Pins reach are probed concurrently, each task
+	// through a Live of its own; the shared live then resolves the same
+	// sources serially from the memoised answers, so its state is built in a
+	// fixed order and no remote is asked twice.
+	var warm []func(*bump.Live)
+	for _, r := range roots {
+		warm = append(warm, func(live *bump.Live) {
+			_ = resolveBumpRoot(r.root, bump.NewProvider(frozen, lock, live, nil))
+		})
+	}
+	for _, sp := range scan.Pins {
+		warm = append(warm, func(live *bump.Live) { _, _ = live.Current(sp) })
+	}
+	c.warmLives(warm)
 	for i, r := range roots {
 		byName[r.name] = i
 		prov := bump.NewProvider(frozen, lock, c.live, nil)
