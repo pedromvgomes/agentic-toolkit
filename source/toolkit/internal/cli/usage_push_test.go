@@ -73,3 +73,29 @@ func TestReadUntilDoneReadsAClosedStream(t *testing.T) {
 		t.Fatalf("readUntilDone = %q, %v; want %q", raw, err, "abcd")
 	}
 }
+
+func TestFirstCwdMatchesTheCwdOfTheFirstRowParseFileEmits(t *testing.T) {
+	usageLine := func(id, cwd, stop string) string {
+		return `{"type":"assistant","cwd":"` + cwd + `","message":{"id":"` + id + `","model":"m","stop_reason":` + stop + `,"usage":{"input_tokens":1}}}` + "\n"
+	}
+	cases := map[string]struct{ body, want string }{
+		"stopped":                {usageLine("a", "/one", `"end_turn"`), "/one"},
+		"followed by another":    {usageLine("a", "/one", `null`) + usageLine("b", "/two", `null`), "/one"},
+		"final unstopped held":   {usageLine("a", "/one", `null`), ""},
+		"skips rows with no cwd": {usageLine("a", "", `"end_turn"`) + usageLine("b", "/two", `"end_turn"`), "/two"},
+		"skips a torn line":      {"{not json\n" + usageLine("a", "/one", `"end_turn"`), "/one"},
+		"empty":                  {"", ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "t.jsonl")
+			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := firstCwd(path)
+			if err != nil || got != c.want {
+				t.Errorf("firstCwd = %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}

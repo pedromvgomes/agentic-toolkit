@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -670,8 +672,8 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // is parsed and staged on its own; every row of the session carries the one
 // identity usage.ParseSession would stamp it with: the Project, Repo and Host
 // of the session's first cwd, and the account of the main transcript's root.
-// A file whose stamp matches the recorded one is not opened, except to find
-// the session's first cwd when no earlier file of a changed session names one.
+// A file whose stamp matches the recorded one is read only as far as its
+// first row's cwd, and only when no earlier file of a changed session names one.
 // A file that cannot be read is reported and left for a later run.
 func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
 	type parsed struct {
@@ -713,16 +715,19 @@ func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.Scan
 	cwd := ""
 find:
 	for _, f := range files {
-		rows := f.rows
 		if !f.changed {
-			r, err := usage.ParseFile(f.path, opts)
+			c, err := firstCwd(f.path)
 			if err != nil {
 				p.warn("%s: %s", f.path, err)
 				continue
 			}
-			rows = r.Rows
+			if c != "" {
+				cwd = c
+				break find
+			}
+			continue
 		}
-		for _, r := range rows {
+		for _, r := range f.rows {
 			if r.Cwd != "" {
 				cwd = r.Cwd
 				break find
@@ -751,6 +756,57 @@ find:
 		}
 	}
 	return staged, nil
+}
+
+// firstCwd returns the cwd usage.ParseFile would give the first row of the
+// transcript that has one, or "" when no row does. It stops reading at that
+// row: a usable assistant message becomes a row once its stop reason is set or
+// a different message follows it, and the file's final unstopped message is
+// held rather than emitted.
+func firstCwd(path string) (string, error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	type record struct {
+		Type    string `json:"type"`
+		Cwd     string `json:"cwd"`
+		Message *struct {
+			ID         string          `json:"id"`
+			Model      string          `json:"model"`
+			StopReason json.RawMessage `json:"stop_reason"`
+			Usage      *struct{}       `json:"usage"`
+		} `json:"message"`
+	}
+	var candID, candCwd string
+	r := bufio.NewReader(f)
+	for {
+		line, readErr := r.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return "", readErr
+		}
+		var rec record
+		if len(bytes.TrimSpace(line)) > 0 && json.Unmarshal(line, &rec) == nil &&
+			rec.Type == "assistant" && rec.Message != nil && rec.Message.ID != "" {
+			m := rec.Message
+			reason := bytes.TrimSpace(m.StopReason)
+			stopped := len(reason) > 0 && !bytes.Equal(reason, []byte("null"))
+			if candID != "" && m.ID != candID {
+				return candCwd, nil
+			}
+			if candID == "" && m.Usage != nil && m.Model != "<synthetic>" && rec.Cwd != "" {
+				candID, candCwd = m.ID, rec.Cwd
+			}
+			if candID != "" && stopped {
+				return candCwd, nil
+			}
+		}
+		if readErr != nil {
+			return "", nil
+		}
+	}
 }
 
 // send delivers every pending batch and decides the run's code.
