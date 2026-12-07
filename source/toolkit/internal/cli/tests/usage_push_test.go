@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +38,9 @@ type ingestRow struct {
 	SessionID string  `json:"session_id"`
 	MessageID string  `json:"message_id"`
 	UserEmail *string `json:"user_email"`
+	Project   *string `json:"project"`
+	Repo      *string `json:"repo"`
+	Host      string  `json:"host"`
 }
 
 // ingestAnswer answers the call-th request (from 1) carrying rows. A stalling
@@ -99,6 +103,13 @@ func (s *ingestServer) messageIDs() []string {
 		ids[i] = r.MessageID
 	}
 	return ids
+}
+
+// sentRows copies every row the server was sent.
+func (s *ingestServer) sentRows() []ingestRow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]ingestRow(nil), s.rows...)
 }
 
 // answerBody is a 2xx body accepting every row but those named in rejected,
@@ -508,4 +519,101 @@ func TestUsagePushHookFlushesTheOwnRootWhenConfigCannotBeRead(t *testing.T) {
 		t.Errorf("hook.log = %q, want the unread configuration logged", stateFile(t, run, "hook.log"))
 	}
 	wantNoSecret(t, run, token, secret)
+}
+
+// pushSubagentRel is a subagent transcript of the session pushTranscript
+// belongs to.
+const pushSubagentRel = "-work-example/sess-1/subagents/agent-a1.jsonl"
+
+// pushSubagentLine is one finished sidechain message in the session, with the
+// cwd of a directory other than the main transcript's.
+func pushSubagentLine(id string) string {
+	return `{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:43:00.000Z","isSidechain":true,"entrypoint":"cli","cwd":"/work/elsewhere","gitBranch":"main","message":{"id":"` + id + `","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":4}}}` + "\n"
+}
+
+// scanStamps reads the scan stamps the run left in the state directory, keyed
+// by transcript path.
+func scanStamps(t *testing.T, run binaryRun) map[string]struct {
+	Size    int64 `json:"size"`
+	ModTime int64 `json:"mtime_ns"`
+} {
+	t.Helper()
+	var doc struct {
+		Files map[string]struct {
+			Size    int64 `json:"size"`
+			ModTime int64 `json:"mtime_ns"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(stateFile(t, run, "scan.json")), &doc); err != nil {
+		t.Fatalf("parse scan.json: %v", err)
+	}
+	return doc.Files
+}
+
+func TestUsagePushStagesSubagentTranscriptsWithTheSessionIdentityAndOwnStamps(t *testing.T) {
+	t.Parallel()
+	srv := newIngestServer(t, acceptEvery)
+	token, _ := pushToken(t, srv.URL)
+	home := t.TempDir()
+	mainPath := filepath.Join(home, ".claude", "projects", pushTranscriptRel)
+	subPath := filepath.Join(home, ".claude", "projects", pushSubagentRel)
+
+	first := runBinaryWith(t, binaryOptions{
+		Home:  home,
+		Token: token,
+		Transcripts: map[string]string{
+			pushTranscriptRel: pushTranscript,
+			pushSubagentRel:   pushSubagentLine("msg_s1"),
+		},
+	}, "usage", "push", "--all")
+	if first.Code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", first.Code, first.Stdout, first.Stderr)
+	}
+
+	ids := srv.messageIDs()
+	sorted := append([]string(nil), ids...)
+	sort.Strings(sorted)
+	if got := strings.Join(sorted, ","); got != "msg_1,msg_2,msg_s1" {
+		t.Fatalf("rows sent = %q, want each of msg_1,msg_2,msg_s1 once", got)
+	}
+	for _, r := range srv.sentRows() {
+		if r.Project == nil || *r.Project != "example" || r.Host != "local" {
+			t.Errorf("row %s: project %v, host %q; want the main transcript's cwd identity", r.MessageID, r.Project, r.Host)
+		}
+	}
+	stamps := scanStamps(t, first)
+	if len(stamps) != 2 {
+		t.Fatalf("scan stamps = %v, want one per transcript file", stamps)
+	}
+	mainStamp, subStamp := stamps[mainPath], stamps[subPath]
+
+	writeFileMode(t, subPath, pushSubagentLine("msg_s1")+pushSubagentLine("msg_s2"), 0o600)
+	second := runBinaryWith(t, binaryOptions{Home: home, Token: token}, "usage", "push", "--all")
+	if second.Code != 0 {
+		t.Fatalf("second run: exit %d, stdout %q, stderr %q", second.Code, second.Stdout, second.Stderr)
+	}
+	if got := srv.messageIDs()[len(ids):]; strings.Join(got, ",") != "msg_s2" {
+		t.Errorf("second run sent %v, want only msg_s2", got)
+	}
+	for _, r := range srv.sentRows() {
+		if r.Project == nil || *r.Project != "example" {
+			t.Errorf("row %s: project %v, want the main transcript's cwd identity", r.MessageID, r.Project)
+		}
+	}
+	after := scanStamps(t, second)
+	if after[mainPath] != mainStamp {
+		t.Errorf("main transcript stamp changed from %v to %v with the file untouched", mainStamp, after[mainPath])
+	}
+	if after[subPath] == subStamp {
+		t.Errorf("subagent transcript stamp %v did not follow the file", subStamp)
+	}
+
+	calls := srv.requests()
+	third := runBinaryWith(t, binaryOptions{Home: home, Token: token}, "usage", "push", "--all")
+	if third.Code != 0 {
+		t.Fatalf("third run: exit %d, stderr %q", third.Code, third.Stderr)
+	}
+	if n := srv.requests(); n != calls {
+		t.Errorf("%d requests after nothing changed, want %d", n, calls)
+	}
 }
