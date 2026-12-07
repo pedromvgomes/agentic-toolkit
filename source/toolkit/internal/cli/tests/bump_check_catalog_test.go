@@ -311,3 +311,21 @@ func TestBumpCheckCatalogCreditsARefLessExtendOfAPinLockedOnceDespiteAnotherUnlo
 		t.Errorf("origins = %q, want the published stack that extends the repository without a ref", p.Origins)
 	}
 }
+
+func TestBumpCheckCatalogProposesALockedPinWhenOnlyARefLessReferenceInAPublishedStackReachesTheChange(t *testing.T) {
+	r := newBumpRemote(t, map[string]string{
+		"stacks/s.yaml":                   bumpFooStack,
+		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+	})
+	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/bar/SKILL.md": bumpSkill("bar", "two")})
+	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
+		"stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar\n",
+	})
+
+	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
+	p := rep.Pins[pinByID(t, rep, r.id())]
+	if p.Status != "proposed" || p.CandidateSHA != cand {
+		t.Errorf("pin = %s to %s, want proposed to %s: the published stack's ref-less skill changed", p.Status, p.CandidateSHA, cand)
+	}
+}
