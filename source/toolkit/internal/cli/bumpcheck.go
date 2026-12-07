@@ -580,7 +580,9 @@ func (c *bumpChecker) decide(row lockfile.ResolvedSource) (bump.Decision, error)
 }
 
 // memo computes the value of each key once; concurrent callers of one key wait
-// for the first and share its result, error included.
+// for the first and share its result. Only a success is retained: a failed
+// call is handed to the callers already waiting on it and then forgotten, so a
+// later caller asks again instead of inheriting a transient failure.
 type memo[K comparable, V any] struct {
 	mu sync.Mutex
 	m  map[K]*memoEntry[V]
@@ -603,7 +605,16 @@ func (m *memo[K, V]) get(k K, fn func() (V, error)) (V, error) {
 		m.m[k] = e
 	}
 	m.mu.Unlock()
-	e.once.Do(func() { e.v, e.err = fn() })
+	e.once.Do(func() {
+		e.v, e.err = fn()
+		if e.err != nil {
+			m.mu.Lock()
+			if m.m[k] == e {
+				delete(m.m, k)
+			}
+			m.mu.Unlock()
+		}
+	})
 	return e.v, e.err
 }
 

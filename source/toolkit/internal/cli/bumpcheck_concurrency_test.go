@@ -303,3 +303,43 @@ func TestProvideCallsForDifferentRepositoriesOverlap(t *testing.T) {
 		t.Errorf("provide calls for different repositories ran one at a time (peak %d)", o.totalHi)
 	}
 }
+
+// flakyProber fails the first ListRefs of each URL and answers the rest.
+type flakyProber struct {
+	slowProber
+}
+
+func (p *flakyProber) ListRefs(url string) (sourcestore.RemoteRefs, error) {
+	p.mu.Lock()
+	first := p.lists[url] == 0
+	p.mu.Unlock()
+	refs, err := p.slowProber.ListRefs(url)
+	if first {
+		return sourcestore.RemoteRefs{}, errors.New("transient")
+	}
+	return refs, err
+}
+
+func TestAFailedLookupIsRetriedAndASuccessfulOneIsKept(t *testing.T) {
+	p := &flakyProber{slowProber{lists: map[string]int{}}}
+	c := newSlowChecker(&p.slowProber)
+	c.prober = p
+	job := func() pinJob {
+		return pinJob{row: lockfile.ResolvedSource{URL: "github.com/o/shared", Ref: "v1.0.0", SHA: strings.Repeat("a", 40)}}
+	}
+	first := c.decideAll([]pinJob{job()})
+	if first[0].err == nil {
+		t.Fatal("the first lookup should have failed")
+	}
+	second := c.decideAll([]pinJob{job()})
+	if second[0].err != nil {
+		t.Fatalf("the second job inherited the first lookup's failure: %v", second[0].err)
+	}
+	third := c.decideAll([]pinJob{job()})
+	if third[0].err != nil {
+		t.Fatalf("third job: %v", third[0].err)
+	}
+	if n := p.lists["github.com/o/shared"]; n != 2 {
+		t.Fatalf("ListRefs called %d times, want 2 (one failure, one retained success)", n)
+	}
+}
