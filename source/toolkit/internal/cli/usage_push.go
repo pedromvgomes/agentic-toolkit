@@ -465,7 +465,9 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 		return 0, false, res, false
 	}
 	opts := usage.Options{AgtkVersion: buildinfo.Read().Version}
-	defer p.pruneStamps()
+	if p.opts.all {
+		defer p.pruneStamps()
+	}
 	for _, main := range sessions {
 		if ctx.Err() != nil {
 			p.warn("stopped staging: %s", ctx.Err())
@@ -486,8 +488,9 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 	return staged, false, pushResult{}, true
 }
 
-// pruneStamps drops the scan stamps of transcripts that no longer exist, once
-// per run. A failure is only warned about: the stamps it would drop cost
+// pruneStamps drops the scan stamps of transcripts that no longer exist. Only
+// an --all run prunes: it stats every stamped transcript, a cost that grows
+// with the stamps kept and does not belong in a per-session hook. A failure is only warned about: the stamps it would drop cost
 // nothing but space.
 func (p *pusher) pruneStamps() {
 	if _, err := p.store.PruneScanStamps(); err != nil && !errors.Is(err, usagestate.ErrBusy) {

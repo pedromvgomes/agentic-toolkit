@@ -644,3 +644,44 @@ func TestUsagePushRecoversFromStateFilesThatCannotBeRead(t *testing.T) {
 		}
 	})
 }
+
+func TestUsagePushPrunesScanStampsOnlyOnAnAllRun(t *testing.T) {
+	t.Parallel()
+	srv := newIngestServer(t, acceptEvery)
+	token, _ := pushToken(t, srv.URL)
+	home := t.TempDir()
+	mainPath := filepath.Join(home, ".claude", "projects", pushTranscriptRel)
+	subPath := filepath.Join(home, ".claude", "projects", pushSubagentRel)
+
+	first := runBinaryWith(t, binaryOptions{
+		Home:  home,
+		Token: token,
+		Transcripts: map[string]string{
+			pushTranscriptRel: pushTranscript,
+			pushSubagentRel:   pushSubagentLine("msg_s1"),
+		},
+	}, "usage", "push", "--all")
+	if first.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", first.Code, first.Stderr)
+	}
+	if err := os.Remove(subPath); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := `{"session_id":"sess-1","hook_event_name":"Stop","transcript_path":"` + mainPath + `"}`
+	hook := runBinaryWith(t, binaryOptions{Home: home, Token: token, Stdin: payload}, "usage", "push", "--hook")
+	if hook.Code != 0 {
+		t.Fatalf("hook: exit %d, stderr %q", hook.Code, hook.Stderr)
+	}
+	if _, ok := scanStamps(t, hook)[subPath]; !ok {
+		t.Errorf("a hook run pruned the stamp of a transcript it was not given")
+	}
+
+	all := runBinaryWith(t, binaryOptions{Home: home, Token: token}, "usage", "push", "--all")
+	if all.Code != 0 {
+		t.Fatalf("--all: exit %d, stderr %q", all.Code, all.Stderr)
+	}
+	if _, ok := scanStamps(t, all)[subPath]; ok {
+		t.Errorf("an --all run kept the stamp of a transcript that no longer exists")
+	}
+}
