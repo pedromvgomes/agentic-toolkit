@@ -145,8 +145,11 @@ func newBumpCheckSpec() *spec.Command {
 // them. Its Live is shared by every Pin, so a remote is listed once and a
 // row-less source resolves to the same commit for each.
 type bumpChecker struct {
-	cache    *sourcestore.Cache
-	live     *bump.Live
+	cache *sourcestore.Cache
+	live  *bump.Live
+	// hashes shares the content hashed from a source between the roots that
+	// select the same Definitions from it.
+	hashes   *bump.HashCache
 	prober   bump.Prober
 	now      time.Time
 	cooldown time.Duration
@@ -174,7 +177,7 @@ type bumpSide struct {
 
 func (c *bumpChecker) side(name string, root bump.Root, lock *lockfile.Lockfile, scanned bool) bumpSide {
 	frozen := sourcestore.NewFrozenProvider(c.cache, lock)
-	return bumpSide{name: name, root: root, lock: lock, frozen: frozen, base: bump.NewBase(root, lock, frozen, c.live), scanned: scanned}
+	return bumpSide{name: name, root: root, lock: lock, frozen: frozen, base: bump.NewBase(root, lock, frozen, c.live, c.hashes), scanned: scanned}
 }
 
 // origin names a stack that references a Pin: the side's root by its name,
@@ -235,6 +238,7 @@ func runBumpCheck(env *Env, cacheRoot string, now time.Time, jsonOut bool) error
 	c := &bumpChecker{
 		cache:    cache,
 		live:     bump.NewLive(prober, now, cooldown),
+		hashes:   bump.NewHashCache(),
 		prober:   prober,
 		now:      now,
 		cooldown: cooldown,

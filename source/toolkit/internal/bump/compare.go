@@ -69,15 +69,43 @@ type Base struct {
 	err  error
 	done bool
 	hash map[srcKey]map[string]item
+	// shared holds hashes across the Bases of several roots; see HashCache.
+	shared *HashCache
 	// local caches the sources each local stack file names, by path, so a
 	// file is parsed once however many Moves ask who references a Pin.
 	local map[string][]srcKey
 }
 
+// HashCache shares the content hashed from a source between the Bases of
+// several roots. A root's hash of a source depends on which of the source's
+// Definitions and stack files the root selects and on the commit it reads
+// them at, so an entry is keyed by the source, its locked commit and that
+// selection: two roots share one only when all three are equal, and a root
+// selecting a different set of Definitions from the same commit hashes its
+// own. It is not safe for concurrent use.
+type HashCache struct {
+	m      map[hashKey]map[string]item
+	hashed int
+}
+
+// hashKey is what a hashed source's content is a function of.
+type hashKey struct {
+	src srcKey
+	sha string
+	// selection is the Definitions and stack files the root takes from src.
+	selection string
+}
+
+// NewHashCache returns an empty HashCache.
+func NewHashCache() *HashCache {
+	return &HashCache{m: map[hashKey]map[string]item{}}
+}
+
 // NewBase returns the locked side for root under lock. frozen and live are
-// the providers the Requests that share it carry.
-func NewBase(root Root, lock *lockfile.Lockfile, frozen resolver.SourceProvider, live *Live) *Base {
-	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}, local: map[string][]srcKey{}}
+// the providers the Requests that share it carry. cache, when not nil, shares
+// hashed content with the Bases of other roots; nil hashes for this Base alone.
+func NewBase(root Root, lock *lockfile.Lockfile, frozen resolver.SourceProvider, live *Live, cache *HashCache) *Base {
+	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}, shared: cache, local: map[string][]srcKey{}}
 }
 
 func (b *Base) resolve() (*resolver.Plan, error) {
@@ -107,12 +135,72 @@ func (b *Base) content(k srcKey) (map[string]item, error) {
 	if c, ok := b.hash[k]; ok {
 		return c, nil
 	}
+	var (
+		key       hashKey
+		shareable bool
+	)
+	if b.shared != nil {
+		key, shareable = b.hashKey(k)
+	}
+	if shareable {
+		if c, ok := b.shared.m[key]; ok {
+			b.hash[k] = c
+			return c, nil
+		}
+	}
 	c, err := contentOf(b.plan, b.prov, map[srcKey]bool{k: true})
 	if err != nil {
 		return nil, err
 	}
 	b.hash[k] = c
+	if b.shared != nil {
+		b.shared.hashed++
+		if shareable {
+			b.shared.m[key] = c
+		}
+	}
 	return c, nil
+}
+
+// hashKey names the content content(k) hashes. It reports false when the
+// commit k was read at is unknown, which leaves the hash unshared.
+func (b *Base) hashKey(k srcKey) (hashKey, bool) {
+	sha := ""
+	if row, ok := b.prov.lockedRows[k]; ok {
+		sha = row.SHA
+	} else if r, ok := b.prov.reachedLive(k); ok {
+		sha = r.SHA
+	}
+	if sha == "" {
+		return hashKey{}, false
+	}
+	return hashKey{src: k, sha: sha, selection: selection(b.plan, b.prov, k)}, true
+}
+
+// selection lists what contentOf takes from the source k: each Definition
+// with its entry path and the files its copy actions read, and each stack
+// file. Two plans with the same selection from the same commit hash the same.
+func selection(plan *resolver.Plan, prov *Provider, k srcKey) string {
+	var parts []string
+	for _, d := range plan.Definitions {
+		if (srcKey{URL: d.SourceURL, Ref: d.SourceRef}) != k {
+			continue
+		}
+		part := []string{"definition", string(d.Category), d.Name, d.EntryPath}
+		for _, a := range d.Actions {
+			if a.Copy != nil {
+				part = append(part, a.Copy.From)
+			}
+		}
+		parts = append(parts, strings.Join(part, "\x00"))
+	}
+	for _, id := range plan.StackOrder {
+		if sk, p, ok := stackFile(id, prov.requested); ok && sk == k {
+			parts = append(parts, "stack\x00"+p)
+		}
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, "\x01")
 }
 
 // ChangeKind is what part of a Pin's content a Change is in.
@@ -243,7 +331,7 @@ func Compare(req Request) (*Comparison, error) {
 	}
 	locked := req.Base
 	if locked == nil {
-		locked = NewBase(req.Root, req.Lock, req.Frozen, req.Live)
+		locked = NewBase(req.Root, req.Lock, req.Frozen, req.Live, nil)
 	}
 	baseProv := locked.prov
 	base, err := locked.resolve()
