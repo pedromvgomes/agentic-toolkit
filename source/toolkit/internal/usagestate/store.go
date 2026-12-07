@@ -86,7 +86,8 @@ func (s *Store) Stage(fileKey string, rows []usage.Row) (StageResult, error) {
 // that finds the transcript unchanged skips it. The stamp is written after the
 // Ledger and only when Stage succeeds whole: a crash, an error or a full
 // Outbox leaves the earlier stamp, and the next scan parses the transcript
-// again. Stamps of transcripts that no longer exist are dropped.
+// again. It never stats a transcript, so stamps of deleted transcripts stay
+// until PruneScanStamps runs.
 func (s *Store) StageScanned(fileKey string, stamp ScanStamp, rows []usage.Row) (StageResult, error) {
 	return s.stage(fileKey, rows, &stamp)
 }
