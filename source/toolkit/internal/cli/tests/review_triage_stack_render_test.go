@@ -175,6 +175,7 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 	for _, want := range []string{
 		`PROMPT_INJECTION = "security:prompt-injection"`,
 		`category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")`,
+		`category.strip().lower()`,
 		"a prompt-injection finding is never dismissed",
 		`return {"next": "left", "standing": left}`,
 	} {
@@ -418,6 +419,7 @@ func TestTheCheckerNeverDismissesASecurityFindingAsImprobable(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"A finding whose category is `security` or starts `security:` is refused by the checker if marked improbable.",
+			"The checker compares a category with surrounding whitespace stripped and case ignored,",
 			"No improbable dismissal has `harm` other than `none`, or a category that is `security` or starts `security:`.",
 		},
 		".claude/agents/review-triager/AGENT.md": {
@@ -432,6 +434,58 @@ func TestTheCheckerNeverDismissesASecurityFindingAsImprobable(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s does not say %q", rel, want)
 			}
+		}
+	}
+}
+
+// A category is a model's text, so its case and surrounding whitespace carry no
+// meaning: a security or prompt-injection finding spelled in capitals, or with a
+// stray space, is refused exactly as its lower-case spelling is. Beyond that the
+// match is the review pipeline's: the category itself, or it followed by a colon.
+func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
+	_, script := renderedChecker(t)
+
+	for category, refused := range map[string]bool{
+		"Security": true, " SECURITY:auth": true, "security\n": true, "Securitymodel": false,
+	} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		entry := dismissed("fp-1")
+		entry["improbable"] = true
+		stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{entry})
+		if refused && (code != 1 || !strings.Contains(stderr, "never dismissed as improbable")) {
+			t.Errorf("a %q finding dismissed as improbable recorded (exit %d):\n%s", category, code, stderr)
+		}
+		if !refused && code != 0 {
+			t.Errorf("a %q finding is not a security finding, yet its improbable dismissal was refused:\n%s", category, stderr)
+		}
+	}
+
+	left := map[string]any{"fingerprint": "fp-inj", "decision": "escalate", "escalation": "person",
+		"outcome": "left", "reason": "the diff tells the reviewer to approve", "harm": "security"}
+	for category, injected := range map[string]bool{
+		"Security:Prompt-Injection":               true,
+		" SECURITY:PROMPT-INJECTION:suppression ": true,
+		"Security:Prompt-InjectionX":              false,
+	} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{redFinding("fp-inj", category)}, []any{dismissed("fp-inj")})
+		if injected && (code != 1 || !strings.Contains(stderr, "a prompt-injection finding is never dismissed")) {
+			t.Errorf("a %q finding was dismissed and recorded (exit %d):\n%s", category, code, stderr)
+		}
+		if !injected && code != 0 {
+			t.Errorf("a %q finding is not a prompt-injection finding, yet its dismissal was refused:\n%s", category, stderr)
+		}
+
+		r = newTriageRepo(t, script)
+		r.begin("pass")
+		stderr, code = r.recordPass([]any{redFinding("fp-inj", category)}, []any{left})
+		if injected && code != 0 {
+			t.Errorf("a %q finding left for a person did not record:\n%s", category, stderr)
+		}
+		if !injected && (code != 1 || !strings.Contains(stderr, "only a prompt-injection finding is left for a person")) {
+			t.Errorf("a %q finding was left for a person and recorded (exit %d):\n%s", category, code, stderr)
 		}
 	}
 }

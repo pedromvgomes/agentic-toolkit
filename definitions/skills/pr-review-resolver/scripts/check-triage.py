@@ -45,23 +45,35 @@ HARMS = ("none", "security", "data", "silent")
 CITATION = re.compile(r"^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?$")
 
 
-def is_injected(finding):
-    """Whether a finding is a prompt-injection finding, matched as the review
-    pipeline matches it: the category itself, or the category followed by a
-    colon and a qualifier. A prefix alone is not enough, so a category such as
-    security:prompt-injectionX is not one."""
+def category_of(finding):
+    """A finding's category with surrounding whitespace stripped and lower-cased,
+    or None when it has none. The category is a model's text: a refusal keyed
+    on its exact spelling lets Security or a trailing space walk past it."""
     category = finding.get("category")
     if not isinstance(category, str):
+        return None
+    return category.strip().lower()
+
+
+def is_injected(finding):
+    """Whether a finding is a prompt-injection finding, matched as the review
+    pipeline matches it once case and surrounding whitespace are set aside: the
+    category itself, or the category followed by a colon and a qualifier. A
+    prefix alone is not enough, so a category such as security:prompt-injectionX
+    is not one."""
+    category = category_of(finding)
+    if category is None:
         return False
     return category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")
 
 
 def is_security(finding):
-    """Whether a finding is filed under the security axis: the bare category,
-    or the category followed by a colon and a qualifier. A category that only
-    shares the letters, such as securitymodel, is not."""
-    category = finding.get("category")
-    if not isinstance(category, str):
+    """Whether a finding is filed under the security axis, case and surrounding
+    whitespace set aside: the bare category, or the category followed by a
+    colon and a qualifier. A category that only shares the letters, such as
+    securitymodel, is not."""
+    category = category_of(finding)
+    if category is None:
         return False
     return category == SECURITY or category.startswith(SECURITY + ":")
 

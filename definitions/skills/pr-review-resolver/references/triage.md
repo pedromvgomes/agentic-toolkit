@@ -76,7 +76,11 @@ A finding may be dismissed as improbable only when **all** of these hold:
 
 Security, data loss or corruption, and silent production failures are **never** dismissed as
 improbable, however unlikely: they are escalated. A finding whose category is `security` or
-starts `security:` is refused by the checker if marked improbable. Every improbable dismissal carries
+starts `security:` is refused by the checker if marked improbable. The checker compares a
+category with surrounding whitespace stripped and case ignored, so `Security` and
+` SECURITY:auth` are security findings and `Security:Prompt-Injection` is a prompt-injection
+finding; beyond that it matches as the review pipeline does, the category itself or the category
+followed by `:`. Every improbable dismissal carries
 `improbable: true` in the ledger and is named as improbable in every report and reply.
 
 ## Resolving an escalation
