@@ -282,8 +282,9 @@ type FlushResult struct {
 }
 
 // sendPart posts one request's rows until it is answered, adding the answer
-// to res. A 413 halves the rows and sends each half; a single row the
-// endpoint still finds too large is rejected with the status.
+// to res. A 413, 400 or 422 halves the rows and sends each half, so one
+// refused row among many does not reject the rest; a single row the endpoint
+// still refuses is rejected with the status.
 func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) error {
 	payload := body(rows)
 	for attempt := 1; ; attempt++ {
@@ -311,12 +312,6 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 					return nil
 				}
 				fail = s.fail(KindInvalidAnswer, status, "HTTP %d is not a valid answer: %s", status, perr)
-			case classRefused:
-				if len(rows) == 0 {
-					return s.fail(KindMisconfigured, status, "%s refused a batch of no rows with HTTP %d", s.url, status)
-				}
-				s.reject(rows, status, res)
-				return nil
 			case classAuth:
 				e := s.fail(KindAuth, status, "the endpoint refused %s (HTTP %d)", s.token.Redacted(), status)
 				if status == http.StatusUnauthorized {
@@ -328,7 +323,7 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 				return e
 			case classMisconfigured:
 				return s.fail(KindMisconfigured, status, "%s answered HTTP %d: the endpoint is wrong", s.url, status)
-			case classTooLarge:
+			case classTooLarge, classRefused:
 				if len(rows) == 0 {
 					return s.fail(KindMisconfigured, status, "%s refused a batch of no rows with HTTP %d", s.url, status)
 				}

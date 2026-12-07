@@ -156,10 +156,10 @@ func TestTheEndpointsRejectionsAreReturnedScrubbedAndTruncated(t *testing.T) {
 	}
 }
 
-func TestA400Or422RejectsEveryRowOfTheRequestWithoutRetrying(t *testing.T) {
+func TestA400Or422OnEveryRowRejectsEachRowWithoutRetrying(t *testing.T) {
 	for _, status := range []int{400, 422} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			doer := &fakeDoer{replies: []reply{{status: status, body: "nope"}}}
+			doer := &fakeDoer{replies: []reply{{status: status, body: "nope"}, {status: status}, {status: status}}}
 			s, sl := newTestSender(t, doer, false)
 			rows := testRows(2)
 			res, err := s.Send(context.Background(), rows)
@@ -174,8 +174,35 @@ func TestA400Or422RejectsEveryRowOfTheRequestWithoutRetrying(t *testing.T) {
 			if !reflect.DeepEqual(res.Rejected, want) || res.Accepted != 0 {
 				t.Errorf("result %+v, want %+v", res, want)
 			}
-			if len(doer.requests) != 1 || len(sl.waits) != 0 {
-				t.Errorf("%d requests and waits %v, want one request and no wait", len(doer.requests), sl.waits)
+			if len(doer.requests) != 3 || len(sl.waits) != 0 {
+				t.Errorf("%d requests and waits %v, want the request and its two halves with no wait", len(doer.requests), sl.waits)
+			}
+		})
+	}
+}
+
+func TestA400Or422RejectsOnlyTheRowItRefusesByHalvingTheRequest(t *testing.T) {
+	for _, status := range []int{400, 422} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			rows := testRows(4)
+			bad := rows[2].MessageID
+			doer := &fakeDoer{}
+			doer.answer = func(req *http.Request, n int) reply {
+				last := doer.requests[len(doer.requests)-1]
+				if strings.Contains(string(last.body), bad) {
+					return reply{status: status, body: "<html>bad gateway page</html>"}
+				}
+				return reply{status: 200, body: accepted(last.rows)}
+			}
+			s, _ := newTestSender(t, doer, false)
+			res, err := s.Send(context.Background(), rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason := fmt.Sprintf("HTTP %d %s", status, http.StatusText(status))
+			want := []Rejection{{SessionID: rows[2].SessionID, MessageID: bad, Reason: reason}}
+			if res.Accepted != 3 || !reflect.DeepEqual(res.Rejected, want) {
+				t.Errorf("result %+v, want 3 accepted and %+v", res, want)
 			}
 		})
 	}
@@ -513,7 +540,7 @@ func TestFlushHandsEachBatchsRejectionsToAckAndStopsWhenAckFails(t *testing.T) {
 	first := testRows(2)
 	first[0].Timestamp = time.Time{}
 	batches := []usagestate.Batch{{ID: "a", Rows: first}, {ID: "b", Rows: testRows(2)}, {ID: "c", Rows: testRows(1)}}
-	doer := &fakeDoer{replies: []reply{{status: 200, body: accepted(1)}, {status: 422}}}
+	doer := &fakeDoer{replies: []reply{{status: 200, body: accepted(1)}, {status: 422}, {status: 422}, {status: 422}}}
 	s, _ := newTestSender(t, doer, false)
 	got := map[string][]Rejection{}
 	stop := errors.New("disk full")
@@ -533,7 +560,7 @@ func TestFlushHandsEachBatchsRejectionsToAckAndStopsWhenAckFails(t *testing.T) {
 	if fr.Acked != 1 || fr.Accepted != 1 || fr.Rejected != 1 {
 		t.Errorf("flush result %+v", fr)
 	}
-	if _, ok := got["c"]; ok || len(doer.requests) != 2 {
+	if _, ok := got["c"]; ok || len(doer.requests) != 4 {
 		t.Errorf("flush went on past a failed ack: %d requests", len(doer.requests))
 	}
 }
