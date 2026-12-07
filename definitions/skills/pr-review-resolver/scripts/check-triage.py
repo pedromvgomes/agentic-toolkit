@@ -447,6 +447,7 @@ def record_pass(ledger, args):
         "unfixed": sorted(fp for fp, e in seen.items() if e["outcome"] == "unfixed"),
         "recorded": now(),
     })
+    supersede(ledger)
     return []
 
 
@@ -462,8 +463,9 @@ def record_check(ledger, args):
     # several entries can await the check under one fingerprint. The verifier
     # judges the fingerprint once, and its verdict lands on every one of them:
     # an entry left unjudged would send the same fingerprint to a second check.
-    pending_entries = [e for e in ledger["entries"]
-                       if e["outcome"] == "dismissed" and e["dismissal_check"] is None]
+    # Only standing dismissals are judged: awaiting_check leaves out one that
+    # a later fix of its fingerprint superseded.
+    pending_entries = awaiting_check(ledger)
     pending = {}
     for e in pending_entries:
         pending.setdefault(e["fingerprint"], []).append(e)
@@ -524,6 +526,27 @@ def record_check(ledger, args):
     return []
 
 
+def supersede(ledger):
+    """Marks superseded every dismissal awaiting the check whose fingerprint
+    has a later entry that ends fixed. The fix replaced it, so it no longer
+    stands: a check of it would judge a decision nothing acts on, and an
+    overturn would ask for a fix that has already landed."""
+    entries = ledger["entries"]
+    for n, entry in enumerate(entries):
+        if entry["outcome"] != "dismissed" or entry["dismissal_check"] is not None:
+            continue
+        if any(later["fingerprint"] == entry["fingerprint"] and later["outcome"] == "fixed"
+               for later in entries[n + 1:]):
+            entry["dismissal_check"] = "superseded"
+
+
+def awaiting_check(ledger):
+    """The standing dismissals no check has judged yet."""
+    supersede(ledger)
+    return [e for e in ledger["entries"]
+            if e["outcome"] == "dismissed" and e["dismissal_check"] is None]
+
+
 def passes(ledger):
     return sum(1 for s in ledger["steps"] if s["step"] == "pass")
 
@@ -555,7 +578,7 @@ def state(ledger):
         if passes(ledger) >= ledger["max"]:
             return {"next": "capped", "unreviewed": last["commits"]}
         return {"next": "review", "base": last["head_before"], "head": last["head_after"]}
-    if any(e["outcome"] == "dismissed" and e["dismissal_check"] is None for e in ledger["entries"]):
+    if awaiting_check(ledger):
         return {"next": "check"}
     current = head()
     if current != last["head_after"]:
@@ -577,8 +600,7 @@ def summary(ledger, path, extra=None):
         "branch": ledger["branch"],
         "max": ledger["max"],
         "passes": passes(ledger),
-        "dismissals_unchecked": sum(1 for e in ledger["entries"]
-                                    if e["outcome"] == "dismissed" and e["dismissal_check"] is None),
+        "dismissals_unchecked": len(awaiting_check(ledger)),
     }
     out.update(state(ledger))
     if extra:

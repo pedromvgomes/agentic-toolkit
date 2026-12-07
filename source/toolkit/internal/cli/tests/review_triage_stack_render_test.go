@@ -509,10 +509,19 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 	apply, script := renderedChecker(t)
 
 	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
-	if want := "**A fingerprint dismissed in more than one pass is judged once:**"; !strings.Contains(contract, want) {
-		t.Errorf("triage.md does not say %q", want)
+	for _, want := range []string{
+		"**A fingerprint dismissed in more than one pass is judged once:**",
+		"**The check judges only standing dismissals.**",
+		"`dismissal_check` `superseded`",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("triage.md does not say %q", want)
+		}
 	}
 
+	// A dismissal a later pass's fix superseded no longer stands: there is
+	// nothing left for the check to agree with, so it is marked superseded and
+	// never sent to the check.
 	t.Run("dismissed, then fixed in a later pass", func(t *testing.T) {
 		r := newTriageRepo(t, script)
 		r.begin("pass")
@@ -529,8 +538,42 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 		if stderr, code := r.recordPass([]any{}, []any{}); code != 0 {
 			t.Fatalf("pass 3 did not record:\n%s", stderr)
 		}
-		if next := r.status()["next"]; next != "check" {
-			t.Fatalf("a pass-1 dismissal awaits the check, yet status is %v", next)
+		status := r.status()
+		if status["next"] != "clean" || status["dismissals_unchecked"] != float64(0) {
+			t.Errorf("the only dismissal was superseded by a fix, yet status is %v with %v unchecked",
+				status["next"], status["dismissals_unchecked"])
+		}
+		for _, entry := range entriesFor(status, "fp-x") {
+			if entry["outcome"] == "dismissed" && entry["dismissal_check"] != "superseded" {
+				t.Errorf("the pass-1 dismissal a later fix superseded is not marked superseded: %v", entry)
+			}
+		}
+		if _, stderr, code := r.run("begin", "--phase", "local", "--step", "check"); code != 1 || !strings.Contains(stderr, "the phase is clean") {
+			t.Errorf("a check began with nothing but a superseded dismissal (exit %d):\n%s", code, stderr)
+		}
+	})
+
+	// A fingerprint dismissed again after its fix stands once more: that
+	// dismissal is judged, and the one the fix superseded stays out of it.
+	t.Run("dismissed, fixed, then dismissed again", func(t *testing.T) {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
+			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
+			t.Fatalf("pass 1 did not record:\n%s", stderr)
+		}
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness")},
+			[]any{fixedBy("fp-x", r.commit("a.go", 2))}); code != 0 {
+			t.Fatalf("pass 2 did not record:\n%s", stderr)
+		}
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness")}, []any{dismissed("fp-x")}); code != 0 {
+			t.Fatalf("pass 3 did not record:\n%s", stderr)
+		}
+		if status := r.status(); status["next"] != "check" || status["dismissals_unchecked"] != float64(1) {
+			t.Fatalf("the pass-3 dismissal stands alone, yet status is %v with %v unchecked",
+				status["next"], status["dismissals_unchecked"])
 		}
 		r.begin("check")
 		if stderr, code := r.recordCheck([]any{map[string]any{"fingerprint": "fp-x", "verdict": "agree", "reason": "r"}}, []any{}); code != 0 {
@@ -538,12 +581,16 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 		}
 		status := r.status()
 		if status["next"] != "clean" {
-			t.Errorf("every dismissal is checked, yet status is %v", status["next"])
+			t.Errorf("the standing dismissal is checked, yet status is %v", status["next"])
 		}
+		var checks []any
 		for _, entry := range entriesFor(status, "fp-x") {
-			if entry["outcome"] == "dismissed" && entry["dismissal_check"] != "agree" {
-				t.Errorf("the pass-1 dismissal did not take the verdict: %v", entry)
+			if entry["outcome"] == "dismissed" {
+				checks = append(checks, entry["dismissal_check"])
 			}
+		}
+		if got := fmt.Sprint(checks); got != "[superseded agree]" {
+			t.Errorf("want the superseded pass-1 dismissal and the agreed pass-3 one, got %s", got)
 		}
 	})
 

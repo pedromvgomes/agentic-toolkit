@@ -154,7 +154,8 @@ file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N
 
 `escalation` is `null`, `local-fix`, `reproduced`, `no-repro` or `person`; `outcome` `left` goes
 with `person` alone, and both with a `security:prompt-injection` finding alone. `dismissal_check` is `null`
-until the check has run, then `agree` or `overturn`.
+until the check has run, then `agree` or `overturn`, or `superseded` when a later entry for the
+same fingerprint ended `fixed` before any check reached it.
 
 **A lost ledger** — absent when a phase was already under way, unreadable (not JSON, another
 version, or a key the checker reads missing or of the wrong type), or recording a head
@@ -281,7 +282,11 @@ Before a phase is declared clean, every dismissal goes through one check, once:
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
    once:** it is handed once, with every pass's reason and evidence, and `record` writes its
    verdict on every dismissal awaiting the check under it, so `status` never asks for a
-   fingerprint the check has already judged.
+   fingerprint the check has already judged. **The check judges only standing dismissals.** A
+   dismissal whose fingerprint has a later entry that ended `fixed` was superseded by that fix:
+   the checker marks it `dismissal_check` `superseded`, never hands it to the check, and
+   `status` never answers `check` for it. A fingerprint dismissed again after its fix stands
+   again, and that later dismissal is judged.
 3. Its verdict is final. Each overturned dismissal goes back to the Fixer as a fix ("Applying
    fixes"), committed like any other.
 4. `$CHECK record --phase <phase> --verdicts <verdicts.json> --report <report.json>`.
@@ -289,8 +294,8 @@ Before a phase is declared clean, every dismissal goes through one check, once:
 The check is not a pass and does not count against the cap. The fixes it caused are covered by
 the next review of the fix commits, which is a pass; their findings are triaged as usual, and an
 overturned dismissal is never checked again. A dismissal made after the check gets the check on
-the next clean exit, so each dismissal is checked exactly once. With no pass left for the
-overturned fixes, the phase ends `capped`.
+the next clean exit, so each dismissal still standing then is checked exactly once. With no
+pass left for the overturned fixes, the phase ends `capped`.
 
 A phase that ends `stalled`, `capped` or `unreliable` never reaches the check. Its dismissals
 that no check has reached are reported as **unchecked**, and on a pull request get no reply:
@@ -338,7 +343,8 @@ Per pass: the panel, the findings, how many were fixed, dismissed and escalated 
 escalation's outcome), and the cost from the engine's record. Per fixed finding: how its
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
 dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
-Dismissal check verdict, or **unchecked** when no check reached it. Then every finding left for a
+Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
+check reached it. Then every finding left for a
 person, by its file and line (and its thread's link on a pull request). Then the outcome:
 `clean`, `left for a person`, `stalled`, `capped`, `unreliable` or no verdict, and whether the
 ledger was lost.
