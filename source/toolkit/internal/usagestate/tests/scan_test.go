@@ -117,6 +117,16 @@ func TestStampOfADeletedTranscriptIsDropped(t *testing.T) {
 	}
 
 	mustStageScanned(t, s, kept, "msg_2")
+	if _, ok := mustStamps(t, s)[gone]; !ok {
+		t.Error("StageScanned dropped a stamp, want pruning left to PruneScanStamps")
+	}
+	dropped, err := s.PruneScanStamps()
+	if err != nil {
+		t.Fatalf("PruneScanStamps: %v", err)
+	}
+	if dropped != 1 {
+		t.Errorf("PruneScanStamps dropped %d, want 1", dropped)
+	}
 	stamps := mustStamps(t, s)
 	if _, ok := stamps[gone]; ok {
 		t.Error("the deleted transcript's stamp is still recorded")

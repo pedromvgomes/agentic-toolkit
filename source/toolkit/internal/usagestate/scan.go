@@ -104,14 +104,12 @@ func peekScan(dir string) (map[string]ScanStamp, error) {
 	return stamps, nil
 }
 
-// saveScan drops the stamp of every transcript that no longer exists and
-// writes the rest to dir's scan file atomically.
+// saveScan writes stamps to dir's scan file atomically. It touches no
+// transcript: dropping the stamps of vanished transcripts is pruneScan's job,
+// so a write costs one marshal and one rename however many stamps are held.
 func saveScan(dir string, stamps map[string]ScanStamp) error {
 	doc := scanDoc{Version: scanVersion, Files: make(map[string]scanEntryDoc, len(stamps))}
 	for path, st := range stamps {
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
 		doc.Files[path] = scanEntryDoc(st)
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
@@ -119,6 +117,26 @@ func saveScan(dir string, stamps map[string]ScanStamp) error {
 		return fmt.Errorf("usagestate: marshal scan stamps: %w", err)
 	}
 	return writeFileAtomic(filepath.Join(dir, scanFileName), append(raw, '\n'))
+}
+
+// pruneScan drops the stamp of every transcript that no longer exists and
+// rewrites the scan file only when something was dropped. It returns how many
+// stamps it dropped and the name a corrupt scan file was moved aside to.
+func pruneScan(dir string) (dropped int, quarantined string, err error) {
+	stamps, q, err := loadScan(dir)
+	if err != nil {
+		return 0, "", err
+	}
+	for path := range stamps {
+		if _, serr := os.Stat(path); errors.Is(serr, fs.ErrNotExist) {
+			delete(stamps, path)
+			dropped++
+		}
+	}
+	if dropped == 0 {
+		return 0, q, nil
+	}
+	return dropped, q, saveScan(dir, stamps)
 }
 
 // recordScan sets fileKey's stamp in dir's scan file. A corrupt scan file is
@@ -146,4 +164,22 @@ func (s *Store) ScanStamps() (stamps map[string]ScanStamp, err error) {
 		}
 	}()
 	return peekScan(s.dir)
+}
+
+// PruneScanStamps drops the stamp of every transcript that no longer exists
+// and returns how many it dropped. StageScanned never stats a transcript, so
+// stamps of deleted transcripts stay until a caller runs this pass, once per
+// run.
+func (s *Store) PruneScanStamps() (dropped int, err error) {
+	lk, err := acquire(s.dir)
+	if err != nil {
+		return 0, err
+	}
+	defer func() {
+		if rerr := lk.release(); rerr != nil && err == nil {
+			err = fmt.Errorf("usagestate: release lock: %w", rerr)
+		}
+	}()
+	dropped, _, err = pruneScan(s.dir)
+	return dropped, err
 }
