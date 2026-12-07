@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -174,19 +175,33 @@ func (b *Base) hashKey(k srcKey) (hashKey, bool) {
 	if sha == "" {
 		return hashKey{}, false
 	}
-	return hashKey{src: k, sha: sha, selection: selection(b.plan, b.prov, k)}, true
+	sel, ok := selection(b.plan, b.prov, k)
+	if !ok {
+		return hashKey{}, false
+	}
+	return hashKey{src: k, sha: sha, selection: sel}, true
 }
 
 // selection lists what contentOf takes from the source k: each Definition
-// with its entry path and the files its copy actions read, and each stack
+// with its directory in the repository, its entry path and the files its copy actions read, and each stack
 // file. Two plans with the same selection from the same commit hash the same.
-func selection(plan *resolver.Plan, prov *Provider, k srcKey) string {
+//
+// A Definition's EntryPath is relative to its SourceFS, and a bundle's
+// SourceFS is a subtree of the repository: same-named bundles at different
+// paths of one commit differ only by that directory, so it is part of the
+// selection. It reports false when a Definition's directory in its repository
+// cannot be determined, so that selection is never shared.
+func selection(plan *resolver.Plan, prov *Provider, k srcKey) (string, bool) {
 	var parts []string
 	for _, d := range plan.Definitions {
 		if (srcKey{URL: d.SourceURL, Ref: d.SourceRef}) != k {
 			continue
 		}
-		part := []string{"definition", string(d.Category), d.Name, d.EntryPath}
+		dir, ok := locationIn(d.SourceFS, d.RepoFS)
+		if !ok {
+			return "", false
+		}
+		part := []string{"definition", string(d.Category), d.Name, dir, d.EntryPath}
 		for _, a := range d.Actions {
 			if a.Copy != nil {
 				part = append(part, a.Copy.From)
@@ -200,7 +215,56 @@ func selection(plan *resolver.Plan, prov *Provider, k srcKey) string {
 		}
 	}
 	slices.Sort(parts)
-	return strings.Join(parts, "\x01")
+	return strings.Join(parts, "\x01"), true
+}
+
+// locationIn returns the directory of repo that sub is the subtree of, "." when
+// sub is repo itself. fs.Sub keeps the directory in an unexported field, which
+// is read by reflection; a sub that is not a chain of such subtrees over repo
+// reports false.
+func locationIn(sub, repo fs.FS) (string, bool) {
+	var dirs []string
+	for cur := sub; ; {
+		if sameFS(cur, repo) {
+			slices.Reverse(dirs)
+			return path.Join(append([]string{"."}, dirs...)...), true
+		}
+		v := reflect.ValueOf(cur)
+		if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct || v.Type().Elem().Name() != "subFS" {
+			return "", false
+		}
+		inner, dir := v.Elem().FieldByName("fsys"), v.Elem().FieldByName("dir")
+		if !inner.IsValid() || !dir.IsValid() || dir.Kind() != reflect.String || inner.Kind() != reflect.Interface || inner.IsNil() {
+			return "", false
+		}
+		next, ok := reflect.NewAt(inner.Type(), inner.Addr().UnsafePointer()).Elem().Interface().(fs.FS)
+		if !ok {
+			return "", false
+		}
+		dirs = append(dirs, dir.String())
+		cur = next
+	}
+}
+
+// sameFS reports whether a and b are the same filesystem value. Filesystem
+// types such as fstest.MapFS are not comparable, so those are compared by the
+// identity of their backing storage.
+func sameFS(a, b fs.FS) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Type() != vb.Type() {
+		return false
+	}
+	switch va.Kind() {
+	case reflect.Map, reflect.Pointer, reflect.Slice, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return va.Pointer() == vb.Pointer()
+	}
+	if !va.Type().Comparable() {
+		return false
+	}
+	return a == b
 }
 
 // ChangeKind is what part of a Pin's content a Change is in.

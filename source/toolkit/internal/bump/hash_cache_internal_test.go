@@ -1,6 +1,7 @@
 package bump
 
 import (
+	"io/fs"
 	"reflect"
 	"testing"
 	"testing/fstest"
@@ -12,25 +13,32 @@ import (
 
 var cacheSrc = srcKey{URL: "https://h/o/r.git", Ref: "v1"}
 
+// openOnly is a repository tree that offers nothing but Open, as a source's
+// checkout does, so fs.Sub over it yields a plain subtree.
+type openOnly struct{ fs.FS }
+
 // cacheSkills is a source's tree: one bundle per name, each with its own text.
-func cacheSkills(texts map[string]string) fstest.MapFS {
+func cacheSkills(texts map[string]string) *openOnly {
 	fsys := fstest.MapFS{}
 	for name, text := range texts {
 		fsys[name+"/SKILL.md"] = file(text)
 	}
-	return fsys
+	return &openOnly{fsys}
 }
 
 // cacheBase is the locked side of a root that selects the named skills from
 // cacheSrc, read at sha, without resolving anything.
-func cacheBase(t *testing.T, cache *HashCache, sha string, tree fstest.MapFS, names ...string) *Base {
+func cacheBase(t *testing.T, cache *HashCache, sha string, tree *openOnly, names ...string) *Base {
 	t.Helper()
 	plan := &resolver.Plan{}
 	for _, n := range names {
-		sub := fstest.MapFS{"SKILL.md": tree[n+"/SKILL.md"]}
+		sub, err := fs.Sub(tree, n)
+		if err != nil {
+			t.Fatal(err)
+		}
 		plan.Definitions = append(plan.Definitions, resolver.PlannedDefinition{
 			Category: definitions.CategorySkill, Name: n, SourceURL: cacheSrc.URL, SourceRef: cacheSrc.Ref,
-			SourceFS: sub, EntryPath: "SKILL.md",
+			SourceFS: sub, RepoFS: tree, EntryPath: "SKILL.md",
 		})
 	}
 	b := NewBase(Root{}, nil, nil, nil, cache)
@@ -97,5 +105,53 @@ func TestSharedHashesEqualUnsharedOnes(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("root %d: shared content differs from unshared content", i)
 		}
+	}
+}
+
+// bundleBase is the locked side of a root that selects one skill named foo from
+// cacheSrc at sha, read from the bundle directory dir of tree.
+func bundleBase(t *testing.T, cache *HashCache, tree *openOnly, dir string) *Base {
+	t.Helper()
+	sub, err := fs.Sub(tree, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := NewBase(Root{}, nil, nil, nil, cache)
+	b.plan = &resolver.Plan{Definitions: []resolver.PlannedDefinition{{
+		Category: definitions.CategorySkill, Name: "foo", SourceURL: cacheSrc.URL, SourceRef: cacheSrc.Ref,
+		SourceFS: sub, RepoFS: tree, EntryPath: "SKILL.md",
+	}}}
+	b.done = true
+	b.prov.lockedRows[cacheSrc] = lockfile.ResolvedSource{URL: cacheSrc.URL, Ref: cacheSrc.Ref, SHA: "s1"}
+	return b
+}
+
+func TestSameNamedBundlesAtDifferentPathsDoNotShareAHash(t *testing.T) {
+	tree := &openOnly{fstest.MapFS{
+		"skills/foo/SKILL.md":              file("stable"),
+		"experimental/skills/foo/SKILL.md": file("experimental"),
+	}}
+	cache := NewHashCache()
+	stable := hashed(t, bundleBase(t, cache, tree, "skills/foo"))
+	experimental := hashed(t, bundleBase(t, cache, tree, "experimental/skills/foo"))
+	if cache.hashed != 2 {
+		t.Errorf("the source was hashed %d times, want once per bundle path", cache.hashed)
+	}
+	if reflect.DeepEqual(stable, experimental) {
+		t.Error("bundles at different paths got the same content")
+	}
+	want := hashed(t, bundleBase(t, nil, tree, "experimental/skills/foo"))
+	if !reflect.DeepEqual(experimental, want) {
+		t.Error("the second root's content differs from hashing it unshared")
+	}
+}
+
+func TestBundlesAtTheSamePathShareAHash(t *testing.T) {
+	tree := &openOnly{fstest.MapFS{"skills/foo/SKILL.md": file("stable")}}
+	cache := NewHashCache()
+	hashed(t, bundleBase(t, cache, tree, "skills/foo"))
+	hashed(t, bundleBase(t, cache, tree, "skills/foo"))
+	if cache.hashed != 1 {
+		t.Errorf("the source was hashed %d times, want once", cache.hashed)
 	}
 }
