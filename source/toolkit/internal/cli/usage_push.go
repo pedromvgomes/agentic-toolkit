@@ -170,7 +170,7 @@ func runUsagePush(ctx context.Context, inv *spec.Invocation, opts pushOptions) e
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, pushHookBudget)
 		defer cancel()
-		p.readHookPayload(inv)
+		p.readHookPayload(ctx, inv)
 	}
 	p.loadConfig = func() (config.Usage, error) { return loadUsageConfig(ctx, inv) }
 	res := p.run(ctx)
@@ -253,12 +253,13 @@ type hookPayload struct {
 }
 
 // readHookPayload reads the hook payload from stdin. A terminal is not read,
-// so a hook-mode run typed by hand does not wait for input.
-func (p *pusher) readHookPayload(inv *spec.Invocation) {
+// so a hook-mode run typed by hand does not wait for input. The read ends with
+// ctx: a stdin left open must not hold the run past the hook budget.
+func (p *pusher) readHookPayload(ctx context.Context, inv *spec.Invocation) {
 	if p.env.Stdin == nil || inv.Env.IsTerminal(spec.Stdin) {
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(p.env.Stdin, maxHookPayload))
+	raw, err := readUntilDone(ctx, p.env.Stdin, maxHookPayload)
 	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
 		return
 	}
@@ -269,6 +270,27 @@ func (p *pusher) readHookPayload(inv *spec.Invocation) {
 	}
 	p.hookTranscript = payload.TranscriptPath
 	p.hookSession = payload.SessionID
+}
+
+// readUntilDone reads at most limit bytes from r, returning ctx's error when
+// ctx ends first. A blocking read cannot be interrupted, so it runs in a
+// goroutine that is abandoned on cancellation; the process exits soon after.
+func readUntilDone(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
+	type result struct {
+		raw []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		raw, err := io.ReadAll(io.LimitReader(r, limit))
+		done <- result{raw, err}
+	}()
+	select {
+	case res := <-done:
+		return res.raw, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // say reports what the run did: on stdout, or to hook.log in hook mode.

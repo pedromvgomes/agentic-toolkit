@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,5 +43,33 @@ func TestRecentTranscriptsSkipsProjectDirectoriesUntouchedSinceTheCutoff(t *test
 	got := recentTranscripts([]string{root}, since)
 	if len(got) != 1 || got[0] != recent {
 		t.Errorf("recentTranscripts = %v, want only %s (not %s)", got, recent, skipped)
+	}
+}
+
+func TestReadUntilDoneReturnsWhenTheContextEndsOnAnOpenPipe(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	finished := make(chan error, 1)
+	go func() {
+		_, err := readUntilDone(ctx, pr, 1024)
+		finished <- err
+	}()
+	select {
+	case err := <-finished:
+		if err == nil {
+			t.Fatal("readUntilDone returned no error on an expired context")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("readUntilDone blocked on a pipe that never closes")
+	}
+}
+
+func TestReadUntilDoneReadsAClosedStream(t *testing.T) {
+	raw, err := readUntilDone(context.Background(), strings.NewReader("abcdef"), 4)
+	if err != nil || string(raw) != "abcd" {
+		t.Fatalf("readUntilDone = %q, %v; want %q", raw, err, "abcd")
 	}
 }
