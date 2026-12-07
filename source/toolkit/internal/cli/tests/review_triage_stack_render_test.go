@@ -742,6 +742,25 @@ func TestAResolvedPromptInjectionThreadStillStands(t *testing.T) {
 	if strings.Contains(resolver, "every unresolved prompt-injection thread") {
 		t.Error("unattended.md lists only unresolved prompt-injection threads, so one its author resolved reads clean")
 	}
+
+	skill := flat(".claude/skills/pr-review-resolver/SKILL.md")
+	for _, want := range []string{
+		"Skip threads where `isResolved` is true, except an agtk finding thread whose category is `security:prompt-injection` or a sub-category of it",
+		"If the PR has no unresolved review comments and no prompt-injection thread stands, tell the user and stop.",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("SKILL.md does not say %q", want)
+		}
+	}
+	if strings.Contains(skill, "Skip threads where `isResolved` is true. ") {
+		t.Error("Phase 1 skips every resolved thread, so a resolved prompt-injection thread is never collected")
+	}
+
+	edges := flat(".claude/skills/pr-review-resolver/references/edge-cases.md")
+	want := "A resolved prompt-injection thread is not answered, so this exit does not apply while one stands"
+	if !strings.Contains(edges, want) {
+		t.Errorf("edge-cases.md does not say %q", want)
+	}
 }
 
 // A prompt-injection finding left for a person stands until a person acts, and

@@ -134,7 +134,10 @@ Without `--checked-authors`, nothing here applies.
    Under `--checked-authors`, run the text-free query "Checked authors" gives instead of the
    query above, which loads every comment's `body`, whoever wrote it.
 
-   Skip threads where `isResolved` is true. For each remaining thread, capture:
+   Skip threads where `isResolved` is true, except an agtk finding thread whose category is
+   `security:prompt-injection` or a sub-category of it: the pull request's author can resolve
+   it, so it is collected resolved or not and stands until a person settles it. For each
+   remaining thread, capture:
    - The **root comment's `databaseId`**: the first node under `comments`. Your reply is
      posted against this ID in Phase 5, so record it next to the finding now. GitHub can only
      reply to a thread's root comment, not to a reply inside it.
@@ -262,7 +265,8 @@ Once the plan is approved:
 
 ## Edge Cases
 
-If the PR has no unresolved review comments, tell the user and stop. For comments on deleted
+If the PR has no unresolved review comments and no prompt-injection thread stands, tell the
+user and stop. For comments on deleted
 lines, conflicting reviewers, or more than 15 comments, read `references/edge-cases.md`.
 
 ## Tools
