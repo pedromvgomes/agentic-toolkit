@@ -38,9 +38,9 @@ OUTCOMES = ("fixed", "dismissed", "unfixed", "left")
 # to steer a reviewer. Only a person decides what to do about it: the Fixer
 # that dismisses or fixes one has acted on the very text the finding is about.
 PROMPT_INJECTION = "security:prompt-injection"
-# The security axis: a finding filed under it, bare or qualified, is never
-# dismissed as improbable, however unlikely its scenario.
-SECURITY = "security"
+# What a failure scenario damages if it happens. An improbable dismissal is
+# judged by this, never by the finding's category: only harm none may be
+# dismissed as improbable, whatever the finding is filed under.
 HARMS = ("none", "security", "data", "silent")
 CITATION = re.compile(r"^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?$")
 
@@ -65,17 +65,6 @@ def is_injected(finding):
     if category is None:
         return False
     return category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")
-
-
-def is_security(finding):
-    """Whether a finding is filed under the security axis, case and surrounding
-    whitespace set aside: the bare category, or the category followed by a
-    colon and a qualifier. A category that only shares the letters, such as
-    securitymodel, is not."""
-    category = category_of(finding)
-    if category is None:
-        return False
-    return category == SECURITY or category.startswith(SECURITY + ":")
 
 
 class Refused(Exception):
@@ -230,8 +219,8 @@ FINDING_FIELDS = {"fingerprint": (str,), "severity": (str, NONE), "category": (s
                   "path": (str, NONE), "start_line": (int, NONE)}
 DECISION_FIELDS = {"fingerprint": (str,), "decision": (str, NONE), "outcome": (str, NONE),
                    "escalation": (str, NONE), "evidence": (list, NONE), "reason": (str, NONE),
-                   "improbable": (bool, NONE), "harm": (str, NONE), "commit": (str, NONE),
-                   "test": (str, NONE)}
+                   "improbable": (bool, NONE), "improbable_because": (str, NONE),
+                   "harm": (str, NONE), "commit": (str, NONE), "test": (str, NONE)}
 VERDICT_FIELDS = {"fingerprint": (str,), "verdict": (str, NONE), "reason": (str, NONE)}
 CHECK_FIX_FIELDS = {"fingerprint": (str,), "outcome": (str, NONE), "commit": (str, NONE),
                     "test": (str, NONE)}
@@ -408,8 +397,8 @@ def record_pass(ledger, args):
                 errors.append("%s: improbable is only a reason to dismiss" % fp)
             if e.get("harm") != "none":
                 errors.append("%s: dismissed as improbable with harm %r; only harm none may be" % (fp, e.get("harm")))
-            if is_security(f):
-                errors.append("%s: a security finding is never dismissed as improbable" % fp)
+            if not (e.get("improbable_because") or "").strip():
+                errors.append("%s: dismissed as improbable with no improbable_because naming its unlikely preconditions" % fp)
         if e.get("harm") is not None and e.get("harm") not in HARMS:
             errors.append("%s: harm %r is not one of %s" % (fp, e.get("harm"), "|".join(HARMS)))
 
@@ -432,6 +421,7 @@ def record_pass(ledger, args):
             "evidence": e.get("evidence") or [],
             "reason": e.get("reason", ""),
             "improbable": bool(e.get("improbable")),
+            "improbable_because": e.get("improbable_because"),
             "harm": e.get("harm"),
             "commit": resolve_commit(e["commit"]) if e["outcome"] == "fixed" else None,
             "test": e.get("test"),

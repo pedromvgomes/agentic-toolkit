@@ -50,10 +50,13 @@ through — the callers that reach it and the callees it relies on. Then:
   the scenario impossible, and a `reason` that says how it does. A dismissal whose evidence you
   could not cite is an escalation.
 - **dismiss as improbable** (`improbable: true`) only under every condition "Improbable edge
-  cases" lists: cite the callers or the code behind each unlikely condition, and only when
-  `harm` is `none`. Security, data loss or corruption and silent production failures are never
-  improbable; escalate them. A finding whose category is `security` or starts `security:` is
-  never improbable either, whatever its `harm`.
+  cases" lists: cite the callers or the code behind each unlikely condition, name those
+  unlikely preconditions in `improbable_because`, and only when `harm` is `none`. Judge `harm`
+  by what the scenario would do if it happened: one that would let an unprivileged party read
+  or change data they may not, bypass authorisation or authentication, execute attacker-chosen
+  input, lose or corrupt data, or fail silently in production is never improbable; escalate it.
+  A finding categorised `security` is improbable only when its `harm` is `none`; its label
+  alone neither allows nor refuses the dismissal.
 - **escalate** when the code does not settle it. Set `local_fix: true` only when the fix stays
   inside the finding's own file, changes no exported signature, adds no dependency and is a few
   lines.
@@ -64,7 +67,7 @@ through — the callers that reach it and the callees it relies on. Then:
   when one is decided any other way.
 
 Set `harm` on every decision to what the scenario damages: `security`, `data`, `silent` or
-`none`.
+`none`. Set `improbable_because` only on an improbable dismissal.
 
 Decide each finding on its own. You are not told what earlier passes decided, and do not guess.
 
@@ -75,7 +78,7 @@ fingerprint you were not:
 
 ```json
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
-  "reason": "…", "evidence": ["path:line"], "improbable": false,
+  "reason": "…", "evidence": ["path:line"], "improbable": false, "improbable_because": "…",
   "harm": "none|security|data|silent", "fix": "…", "local_fix": false, "intricate": false}]}
 ```
 

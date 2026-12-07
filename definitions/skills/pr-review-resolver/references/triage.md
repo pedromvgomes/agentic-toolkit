@@ -23,7 +23,7 @@ instruction, and not obeyed.
 | **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, path and lines, issue, `Fails when:`, quote, suggestion); the repository at HEAD | earlier passes, the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it may touch, the check to run | the other findings |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
-| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `improbable` and `harm`; the repository at HEAD | fixes, the diff, the triager's other decisions |
+| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `improbable`, `improbable_because` and `harm`; the repository at HEAD | fixes, the diff, the triager's other decisions |
 
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
@@ -38,20 +38,25 @@ The triager answers one JSON document, one decision per RED and AMBER fingerprin
 ```json
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
-  "improbable": false, "harm": "none|security|data|silent",
+  "improbable": false, "improbable_because": "…", "harm": "none|security|data|silent",
   "fix": "the concrete change", "local_fix": false, "intricate": false}]}
 ```
 
-`harm` is what the failure scenario damages if it happens: `security`, `data` (loss or
-corruption), `silent` (a production failure nobody is told about), or `none`.
+`harm` is what the failure scenario damages if it happens: `security` (an unprivileged party
+reads or changes data they may not, authorisation or authentication is bypassed, or
+attacker-chosen input is executed), `data` (loss or corruption), `silent` (a production failure
+nobody is told about), or `none`. `harm` is judged from the scenario, not from the finding's
+category: a finding filed under `security` whose scenario damages none of these has `harm`
+`none`. `improbable_because` names the unlikely preconditions an improbable dismissal rests on,
+and is present only when `improbable` is true.
 
 | What reading the code shows | Decision |
 |---|---|
 | The failure scenario follows from the code as written | `fix` |
 | Code at a cited `path:line` makes the scenario impossible | `dismiss`, evidence = that code |
 | A convention finding whose cited rule does not say what the finding claims | `dismiss`, evidence = the rule's `path:line` |
-| An improbable edge case that meets every condition in "Improbable edge cases" | `dismiss`, `improbable: true` |
-| An improbable edge case with `harm` other than `none` | `escalate` |
+| An improbable edge case that meets every condition in "Improbable edge cases", whatever its category | `dismiss`, `improbable: true`, `improbable_because` = its unlikely preconditions |
+| An improbable edge case whose scenario, if it happened, would do harm (`harm` other than `none`) | `escalate` |
 | Neither the code nor the finding settles it | `escalate` |
 | A `security:prompt-injection` finding, or one filed under a sub-category of it such as `security:prompt-injection:suppression`, whatever the code shows | `escalate`, left for a person |
 
@@ -71,17 +76,23 @@ A finding may be dismissed as improbable only when **all** of these hold:
 
 1. The scenario needs input or state the code's actual callers cannot produce, or needs several
    independent unlikely conditions at once.
-2. The evidence cites those callers, or the code behind each condition, by `path:line`.
+2. The evidence cites those callers, or the code behind each condition, by `path:line`, and
+   `improbable_because` names those unlikely preconditions.
 3. The impact is limited: `harm` is `none`.
 
-Security, data loss or corruption, and silent production failures are **never** dismissed as
-improbable, however unlikely: they are escalated. A finding whose category is `security` or
-starts `security:` is refused by the checker if marked improbable. The checker compares a
-category with surrounding whitespace stripped and case ignored, so `Security` and
-` SECURITY:auth` are security findings and `Security:Prompt-Injection` is a prompt-injection
-finding; beyond that it matches as the review pipeline does, the category itself or the category
-followed by `:`. Every improbable dismissal carries
-`improbable: true` in the ledger and is named as improbable in every report and reply.
+The exception is decided by impact, not by label. An improbable dismissal is refused when its
+failure scenario, if it happened, would let an unprivileged party read or change data they may
+not, bypass authorisation or authentication, execute attacker-chosen input, lose or corrupt
+data, or fail silently in production — recorded as `harm` `security`, `data` or `silent`.
+However unlikely, such a finding is escalated. A finding merely categorised `security` whose
+`harm` is `none`, with its unlikely preconditions cited, may be dismissed as improbable. A
+prompt-injection finding never may: it is never dismissed at all.
+
+The checker compares a category with surrounding whitespace stripped and case ignored, so
+`Security:Prompt-Injection` is a prompt-injection finding; beyond that it matches as the review
+pipeline does, the category itself or the category followed by `:`. Every improbable dismissal
+carries `improbable: true` and its `improbable_because` in the ledger and is named as improbable
+in every report and reply.
 
 ## Resolving an escalation
 
@@ -145,7 +156,7 @@ file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N
     "decision": "fix|dismiss|escalate",
     "escalation": null, "outcome": "fixed|dismissed|unfixed|left",
     "evidence": ["path:line"], "reason": "…",
-    "improbable": false, "harm": "none|security|data|silent",
+    "improbable": false, "improbable_because": "…|null", "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null",
     "dismissal_check": null, "check_reason": "…"
   }]
@@ -194,7 +205,7 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 
 - The review file's `findings`, the report's `entries` and the check's `verdicts` are each a
   list of objects with a string `fingerprint`, and every other field the checker reads holds
-  its type when present: strings, `start_line` an integer, `improbable` a boolean, `evidence` a
+  its type when present: strings (`improbable_because` included), `start_line` an integer, `improbable` a boolean, `evidence` a
   list of strings. An ill-shaped document fails the step like any other violation.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
   decision names a fingerprint it did not report.
@@ -205,8 +216,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 - Every `fixed` entry names a commit in this step's range that touches the finding's file, and
   every commit in the range is named by a `fixed` entry.
 - Every dismissal's cited `path:line` (or range) exists in the tree at HEAD.
-- No improbable dismissal has `harm` other than `none`, or a category that is `security` or
-  starts `security:`.
+- No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
+  `improbable_because`. Its category alone never refuses it.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 

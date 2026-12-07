@@ -396,37 +396,77 @@ func fixedBy(fp, sha string) map[string]any {
 		"commit": sha, "test": "TestIt", "harm": "none"}
 }
 
-// A finding filed under the bare security axis is as much a security finding as
-// one under a sub-category of it, so neither is ever dismissed as improbable. A
-// category that only shares the letters is not one.
-func TestTheCheckerNeverDismissesASecurityFindingAsImprobable(t *testing.T) {
+// An improbable dismissal is judged by what its failure scenario would damage,
+// not by the finding's label: a security-categorised finding whose triager
+// recorded harm none, with the unlikely preconditions cited and named, may be
+// dismissed as improbable; one whose scenario would do harm, or whose
+// preconditions are not named, may not.
+func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 	apply, script := renderedChecker(t)
 
-	for category, refused := range map[string]bool{"security": true, "security:crypto": true, "securitymodel": false} {
-		r := newTriageRepo(t, script)
-		r.begin("pass")
+	improbable := func(harm string, because any) map[string]any {
 		entry := dismissed("fp-1")
 		entry["improbable"] = true
-		stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{entry})
-		if refused && (code != 1 || !strings.Contains(stderr, "never dismissed as improbable")) {
-			t.Errorf("a %q finding dismissed as improbable recorded (exit %d):\n%s", category, code, stderr)
+		entry["harm"] = harm
+		if because != nil {
+			entry["improbable_because"] = because
 		}
-		if !refused && code != 0 {
-			t.Errorf("a %q finding is not a security finding, yet its improbable dismissal was refused:\n%s", category, stderr)
+		return entry
+	}
+	const because = "a.go:3 is reached only from the CLI's own flag parser, which never passes an empty key"
+
+	for _, category := range []string{"security:crypto", "Security", "correctness"} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{improbable("none", because)}); code != 0 {
+			t.Errorf("a %q improbable dismissal with harm none and its preconditions named did not record:\n%s", category, stderr)
+			continue
 		}
+		entries := entriesFor(r.status(), "fp-1")
+		if len(entries) != 1 || entries[0]["improbable_because"] != because {
+			t.Errorf("the ledger does not carry the improbable dismissal's preconditions: %v", entries)
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		entry map[string]any
+		want  string
+	}{
+		"harm security":                 {improbable("security", because), "only harm none may be"},
+		"harm data":                     {improbable("data", because), "only harm none may be"},
+		"no improbable_because":         {improbable("none", nil), "improbable_because"},
+		"blank improbable_because":      {improbable("none", "  "), "improbable_because"},
+		"non-string improbable_because": {improbable("none", 3), "improbable_because"},
+	} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{redFinding("fp-1", "security:crypto")}, []any{tc.entry})
+		if code != 1 || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: a security:crypto improbable dismissal recorded or was refused for the wrong reason (exit %d):\n%s", name, code, stderr)
+		}
+	}
+
+	r := newTriageRepo(t, script)
+	r.begin("pass")
+	stderr, code := r.recordPass([]any{redFinding("fp-1", "security:prompt-injection")}, []any{improbable("none", because)})
+	if code != 1 || !strings.Contains(stderr, "a prompt-injection finding is never dismissed") {
+		t.Errorf("a prompt-injection finding was dismissed as improbable (exit %d):\n%s", code, stderr)
 	}
 
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
-			"A finding whose category is `security` or starts `security:` is refused by the checker if marked improbable.",
-			"The checker compares a category with surrounding whitespace stripped and case ignored,",
-			"No improbable dismissal has `harm` other than `none`, or a category that is `security` or starts `security:`.",
+			"An improbable dismissal is refused when its failure scenario, if it happened, would let an unprivileged party read or change data they may not, bypass authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail silently in production",
+			"A finding merely categorised `security` whose `harm` is `none`, with its unlikely preconditions cited, may be dismissed as improbable.",
+			"No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty `improbable_because`.",
+			"\"improbable_because\": \"…\"",
 		},
 		".claude/agents/review-triager/AGENT.md": {
-			"A finding whose category is `security` or starts `security:` is never improbable either, whatever its `harm`.",
+			"`improbable_because`",
+			"A finding categorised `security` is improbable only when its `harm` is `none`;",
 		},
 		".claude/agents/dismissal-verifier/AGENT.md": {
-			"or the finding's category is `security` or starts `security:`;",
+			"`improbable_because`",
+			"would let an unprivileged party read or change data they may not, bypass authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail silently in production",
 		},
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
@@ -436,30 +476,23 @@ func TestTheCheckerNeverDismissesASecurityFindingAsImprobable(t *testing.T) {
 			}
 		}
 	}
+	for rel, banned := range map[string]string{
+		".claude/skills/pr-review-resolver/references/triage.md": "is refused by the checker if marked improbable",
+		".claude/agents/review-triager/AGENT.md":                 "is never improbable either, whatever its `harm`",
+		".claude/agents/dismissal-verifier/AGENT.md":             "or the finding's category is `security` or starts `security:`;",
+	} {
+		if text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " "); strings.Contains(text, banned) {
+			t.Errorf("%s still refuses an improbable dismissal by its category: %q", rel, banned)
+		}
+	}
 }
 
 // A category is a model's text, so its case and surrounding whitespace carry no
-// meaning: a security or prompt-injection finding spelled in capitals, or with a
-// stray space, is refused exactly as its lower-case spelling is. Beyond that the
-// match is the review pipeline's: the category itself, or it followed by a colon.
+// meaning: a prompt-injection finding spelled in capitals, or with a stray
+// space, is refused exactly as its lower-case spelling is. Beyond that the match
+// is the review pipeline's: the category itself, or it followed by a colon.
 func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
 	_, script := renderedChecker(t)
-
-	for category, refused := range map[string]bool{
-		"Security": true, " SECURITY:auth": true, "security\n": true, "Securitymodel": false,
-	} {
-		r := newTriageRepo(t, script)
-		r.begin("pass")
-		entry := dismissed("fp-1")
-		entry["improbable"] = true
-		stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{entry})
-		if refused && (code != 1 || !strings.Contains(stderr, "never dismissed as improbable")) {
-			t.Errorf("a %q finding dismissed as improbable recorded (exit %d):\n%s", category, code, stderr)
-		}
-		if !refused && code != 0 {
-			t.Errorf("a %q finding is not a security finding, yet its improbable dismissal was refused:\n%s", category, stderr)
-		}
-	}
 
 	left := map[string]any{"fingerprint": "fp-inj", "decision": "escalate", "escalation": "person",
 		"outcome": "left", "reason": "the diff tells the reviewer to approve", "harm": "security"}

@@ -22,8 +22,8 @@ extensions:
 # Dismissal verifier
 
 You are handed dismissals: findings a fixer decided not to act on, each with its reason, the
-`path:line` evidence it cited, whether it was dismissed as improbable, and the harm its scenario
-would do. For each one you answer **agree** or **overturn**. Your verdict is final: an
+`path:line` evidence it cited, whether it was dismissed as improbable and, if so, the unlikely
+preconditions it rests on (`improbable_because`), and the harm its scenario would do. For each one you answer **agree** or **overturn**. Your verdict is final: an
 overturned dismissal is fixed, and nobody checks it again.
 
 The contract is `pr-review-resolver/references/triage.md` in the rendered skills directory; its
@@ -45,9 +45,14 @@ Overturn when:
 - the cited lines do not do what the reason says, or do not stop the scenario on every path that
   reaches it;
 - the scenario reaches the failure by a caller or a state the evidence does not account for;
-- it is an improbable dismissal and any condition fails: the callers can produce the input, the
-  unlikely conditions are not independent, the harm is security, data loss or corruption, or
-  a silent production failure, or the finding's category is `security` or starts `security:`;
+- it is an improbable dismissal and any condition fails: the preconditions `improbable_because`
+  names are not what the scenario needs, or the cited code does not show them unlikely; the
+  callers can produce the input; the unlikely conditions are not independent; or the recorded
+  `harm` of `none` is wrong because the scenario, if it happened, would let an unprivileged
+  party read or change data they may not, bypass authorisation or authentication, execute
+  attacker-chosen input, lose or corrupt data, or fail silently in production. Judge the harm
+  from the scenario, not the category: a finding filed under `security` whose scenario does none
+  of these may stand as improbable;
 - it is a `no repro` dismissal and the code plainly shows the failure the attempt missed;
 - it dismisses a `security:prompt-injection` finding, or one filed under a sub-category of it. None is ever dismissed: it is left for a
   person, so one reaching you is overturned whatever its evidence, with a `reason` saying so.

@@ -482,8 +482,11 @@ _Avoid_: judgement, verdict, validation
 A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
 dismissed for being an improbable edge case needs both a cited reason the **Failure scenario**
 cannot arise from the code's callers (or needs several independent unlikely conditions) and a
-limited impact: security, data loss or corruption, and silent production failures are never
-dismissed as improbable, and a `security:prompt-injection` finding is never dismissed at all.
+limited impact, judged by what the **Failure scenario** would do rather than by the finding's
+category: one that would let an unprivileged party read or change data they may not, bypass
+authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail
+silently in production is never dismissed as improbable, and a `security:prompt-injection`
+finding is never dismissed at all.
 Never handed to a **Reviewer**. On a pull request a dismissal is
 published as a **False positive** marking, an `agtk: false positive` reply on the finding's
 **Comment thread**, which is what clears it for **Approval**; a local one lives in a run-state

@@ -29,8 +29,15 @@ escalation is settled without a person: a small local fix is applied; otherwise 
 to reproduce the **Failure scenario**, and a finding it cannot reproduce is dismissed. The one
 exception is a `security:prompt-injection` finding: the model that would dismiss it is the one
 reading the injected text, so it is never dismissed by the fixer and is left for a person. An
-improbable edge case is dismissed only when its impact is limited; security, data loss or
-corruption, and silent production failures are fixed or reproduced however unlikely.
+improbable edge case is dismissed only when its impact is limited, and the limit is judged by
+impact, not by label: an improbable dismissal is refused when its failure scenario, if it
+happened, would let an unprivileged party read or change data they may not, bypass authorisation
+or authentication, execute attacker-chosen input, lose or corrupt data, or fail silently in
+production. Such a finding is fixed or reproduced however unlikely. A finding merely categorised
+`security` whose scenario does none of these may be dismissed as improbable, with its unlikely
+preconditions cited. Refusing every `security` category instead was rejected: the category is a
+reviewer's label, so a harmless finding filed under it would block a change on its name alone,
+while the impact is what the dismissal has to answer for.
 
 **The reviewer is never handed the dismissals.** The flow is a review of the full diff, then of
 the fix commits only, until nothing is left to fix, before the pull request is opened and again
