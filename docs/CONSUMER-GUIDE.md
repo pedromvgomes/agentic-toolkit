@@ -723,7 +723,11 @@ does not hold; the hook reapplies the identity each session.
    script may also call `agtk cloud init --render` itself.
 
 Whether the setup script re-runs at session start or only when the environment is built is not
-verified; the recipe works either way. The hook renders nothing, so if the script runs only at
+verified. The recipe works when the script re-runs per session. When it runs only at build time,
+the recipe works only if the session runs in the checkout the script rendered and that
+checkout's gitignored `.claude/` is still there: a session on a fresh clone has no `.claude/`,
+and so no hook and no identity, with nothing reporting it, until the setup script has rendered
+that checkout before Claude starts. The hook renders nothing, so if the script runs only at
 build time, a session on an environment built before a lockfile change runs the output rendered
 at build time. After a lockfile bump, run `agtk render` in the session, or rebuild the
 environment; this is harmless when the script has already re-rendered. Without a key, commits show as Unverified on GitHub.
