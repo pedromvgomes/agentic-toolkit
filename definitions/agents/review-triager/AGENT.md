@@ -79,8 +79,13 @@ fingerprint you were not:
 ```json
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line"], "improbable": false, "improbable_because": "…",
-  "harm": "none|security|data|silent", "fix": "…", "local_fix": false, "intricate": false}]}
+  "harm": "none|security|data|silent", "fix": "…", "fix_files": ["path"],
+  "local_fix": false, "intricate": false}]}
 ```
+
+For a `fix` decision, `fix_files` lists the files the fix changes, relative to the repository
+root. A fix does not have to change the finding's own file (it can be a document, a test or the
+caller), and naming where it lands is how the report shows that.
 
 Paths are relative to the repository root. Every cited line must exist at HEAD: the checker
 refuses the whole pass when one does not, and a pass it refuses is reported as triage
