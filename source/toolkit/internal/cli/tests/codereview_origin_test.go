@@ -87,26 +87,37 @@ func TestTheOriginBaseIsTheMergeBaseOfTheNamedRefAndTheHead(t *testing.T) {
 }
 
 // An origin base newer than the base would call code the diff shows
-// pre-existing, so it is refused as a usage error.
+// pre-existing, and one that names no commit anchors to nothing, so each is
+// refused as a usage error.
 func TestAnOriginBaseThatIsNotAnAncestorOfTheBaseIsRefused(t *testing.T) {
 	dir, base := reviewRepo(t)
-	res := runBinaryIn(t, dir, "", "code-review", "run", "--dry-run", "--base", base, "--origin-base", "HEAD")
-	if res.Code != usageErrorExit {
-		t.Errorf("exited %d, want %d; stderr: %s", res.Code, usageErrorExit, res.Stderr)
+	for ref, want := range map[string]string{
+		"HEAD":        "--origin-base HEAD resolves to ",
+		"no-such-ref": "--origin-base no-such-ref: anchor it to the head: ",
+	} {
+		stdout, _, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base, "--origin-base", ref)
+		if code := exitCodeOf(t, err); code != usageErrorExit {
+			t.Errorf("--origin-base %s exited %d, want %d: %v", ref, code, usageErrorExit, err)
+		}
+		if err == nil || !strings.Contains(err.Error(), want) || stdout != "" {
+			t.Errorf("--origin-base %s: stdout %q, error %v, want it to say %q", ref, stdout, err, want)
+		}
 	}
-	if !strings.Contains(res.Stderr, "not an ancestor of the base") || res.Stdout != "" {
-		t.Errorf("stdout %q, stderr %q", res.Stdout, res.Stderr)
+	if _, _, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base, "--origin-base", "HEAD"); err == nil ||
+		!strings.Contains(err.Error(), "not an ancestor of the base") {
+		t.Errorf("an origin base past the base was not refused as one: %v", err)
 	}
 }
 
-// A pull request's origin base is its merge base, so the flag is refused.
+// A pull request's origin base is its merge base, so the flag is refused
+// before anything is read from GitHub.
 func TestTheOriginBaseIsRefusedWithAPullRequest(t *testing.T) {
 	dir, base := reviewRepo(t)
-	res := runBinaryIn(t, dir, "", "code-review", "run", "--pr", "7", "--origin-base", base)
-	if res.Code != usageErrorExit {
-		t.Errorf("exited %d, want %d; stderr: %s", res.Code, usageErrorExit, res.Stderr)
+	_, _, err := runCLI(t, dir, "code-review", "run", "--pr", "7", "--origin-base", base)
+	if code := exitCodeOf(t, err); code != usageErrorExit {
+		t.Errorf("exited %d, want %d: %v", code, usageErrorExit, err)
 	}
-	if !strings.Contains(res.Stderr, "--origin-base") {
-		t.Errorf("the refusal does not name the flag: %s", res.Stderr)
+	if err == nil || err.Error() != "--origin-base names the base of a local change; a --pr review judges origin against the pull request's merge base" {
+		t.Errorf("the refusal does not name the flag: %v", err)
 	}
 }

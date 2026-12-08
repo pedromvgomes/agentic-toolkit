@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,5 +53,20 @@ func TestLock_MissingConfig_Errors(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), ".agentic-toolkit/manifest.yaml") {
 		t.Errorf("error should reference the missing config: %v", err)
+	}
+}
+
+// A lockfile that cannot be written fails the command, naming the path.
+func TestLock_AnUnwritableLockfileFails(t *testing.T) {
+	url, _ := fixtureRepoFromDir(t, "testdata/primary")
+	work := t.TempDir()
+	writeEntryManifest(t, work, url, "main")
+	lockPath := filepath.Join(work, ".agentic-toolkit", "lock.yaml")
+	if err := os.MkdirAll(lockPath, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := runCLI(t, work, "lock", "--cache", t.TempDir())
+	if err == nil || !strings.HasPrefix(err.Error(), "write "+lockPath+": ") {
+		t.Errorf("lock over a directory = %v, want a failure to write %s", err, lockPath)
 	}
 }

@@ -171,16 +171,26 @@ func (c *checker) allForm(errs []string) bool {
 	return true
 }
 
+// errReported is a step that was refused or marked unreliable and has
+// already written its own account to stderr.
+var errReported = errors.New("the step was refused or is unreliable")
+
 // finish turns a command's outcome into its exit status. A refusal prints
-// `refused:` and its reason and exits 1; any other error is returned for the
-// caller to report.
-func (c *checker) finish(status int, err error) (int, error) {
+// `refused:` and its reason and exits 1, as does a step that reported its own
+// failure; any other error is returned for the caller to report.
+func (c *checker) finish(err error) (int, error) {
 	var r *refusal
-	if errors.As(err, &r) {
+	switch {
+	case err == nil:
+		return 0, nil
+	case errors.As(err, &r):
 		fmt.Fprintf(c.Stderr, "refused: %s\n", r.msg)
 		return 1, nil
+	case errors.Is(err, errReported):
+		return 1, nil
+	default:
+		return 0, err
 	}
-	return status, err
 }
 
 func now() string {
@@ -240,26 +250,8 @@ func checkShape(doc any) error {
 		return err
 	}
 	if open, ok := opened.(obj); ok {
-		step, err := require(open, "step", []string{kindStr}, "the open step", false)
-		if err != nil {
+		if err := checkOpenShape(open); err != nil {
 			return err
-		}
-		if !contains(Steps, step.(string)) {
-			return fmt.Errorf("the open step is a %s", repr(step))
-		}
-		if _, err := require(open, "pass", []string{kindInt}, "the open step", false); err != nil {
-			return err
-		}
-		if _, err := require(open, "head", []string{kindStr}, "the open step", false); err != nil {
-			return err
-		}
-		if _, err := require(open, "review_base", []string{kindStr, kindNone}, "the open step", true); err != nil {
-			return err
-		}
-		if _, present := open["untracked"]; present {
-			if err := requireStrings(open, "untracked", "the open step"); err != nil {
-				return err
-			}
 		}
 	}
 	steps, err := require(ledger, "steps", []string{kindList}, "the ledger", false)
@@ -267,30 +259,8 @@ func checkShape(doc any) error {
 		return err
 	}
 	for n, raw := range steps.([]any) {
-		where := fmt.Sprintf("step %d", n)
-		step, ok := raw.(obj)
-		if !ok {
-			return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
-		}
-		name, err := require(step, "step", []string{kindStr}, where, false)
-		if err != nil {
+		if err := checkStepShape(n, raw); err != nil {
 			return err
-		}
-		if !contains(Steps, name.(string)) {
-			return fmt.Errorf("%s is a %s", where, repr(name))
-		}
-		for _, f := range []struct {
-			key  string
-			kind string
-		}{{"pass", kindInt}, {"head_before", kindStr}, {"head_after", kindStr}} {
-			if _, err := require(step, f.key, []string{f.kind}, where, false); err != nil {
-				return err
-			}
-		}
-		for _, key := range []string{"commits", "unfixed"} {
-			if err := requireStrings(step, key, where); err != nil {
-				return err
-			}
 		}
 	}
 	entries, err := require(ledger, "entries", []string{kindList}, "the ledger", false)
@@ -298,24 +268,88 @@ func checkShape(doc any) error {
 		return err
 	}
 	for n, raw := range entries.([]any) {
-		where := fmt.Sprintf("entry %d", n)
-		entry, ok := raw.(obj)
-		if !ok {
-			return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
+		if err := checkEntryShape(n, raw); err != nil {
+			return err
 		}
-		for _, f := range []struct {
-			key      string
-			kinds    []string
-			optional bool
-		}{
-			{"fingerprint", []string{kindStr}, false},
-			{"outcome", []string{kindStr}, false},
-			{"dismissal_check", []string{kindStr, kindNone}, false},
-			{"path", []string{kindStr, kindNone}, true},
-		} {
-			if _, err := require(entry, f.key, f.kinds, where, f.optional); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+// checkOpenShape fails unless the open step has every key the commands read.
+func checkOpenShape(open obj) error {
+	step, err := require(open, "step", []string{kindStr}, "the open step", false)
+	if err != nil {
+		return err
+	}
+	if !contains(Steps, step.(string)) {
+		return fmt.Errorf("the open step is a %s", repr(step))
+	}
+	if _, err := require(open, "pass", []string{kindInt}, "the open step", false); err != nil {
+		return err
+	}
+	if _, err := require(open, "head", []string{kindStr}, "the open step", false); err != nil {
+		return err
+	}
+	if _, err := require(open, "review_base", []string{kindStr, kindNone}, "the open step", true); err != nil {
+		return err
+	}
+	if _, present := open["untracked"]; present {
+		return requireStrings(open, "untracked", "the open step")
+	}
+	return nil
+}
+
+// checkStepShape fails unless recorded step n has every key the commands
+// read.
+func checkStepShape(n int, raw any) error {
+	where := fmt.Sprintf("step %d", n)
+	step, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
+	}
+	name, err := require(step, "step", []string{kindStr}, where, false)
+	if err != nil {
+		return err
+	}
+	if !contains(Steps, name.(string)) {
+		return fmt.Errorf("%s is a %s", where, repr(name))
+	}
+	for _, f := range []struct {
+		key  string
+		kind string
+	}{{"pass", kindInt}, {"head_before", kindStr}, {"head_after", kindStr}} {
+		if _, err := require(step, f.key, []string{f.kind}, where, false); err != nil {
+			return err
+		}
+	}
+	for _, key := range []string{"commits", "unfixed"} {
+		if err := requireStrings(step, key, where); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkEntryShape fails unless ledger entry n has every key the commands
+// read.
+func checkEntryShape(n int, raw any) error {
+	where := fmt.Sprintf("entry %d", n)
+	entry, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
+	}
+	for _, f := range []struct {
+		key      string
+		kinds    []string
+		optional bool
+	}{
+		{"fingerprint", []string{kindStr}, false},
+		{"outcome", []string{kindStr}, false},
+		{"dismissal_check", []string{kindStr, kindNone}, false},
+		{"path", []string{kindStr, kindNone}, true},
+	} {
+		if _, err := require(entry, f.key, f.kinds, where, f.optional); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -444,17 +478,21 @@ func supersede(ledger obj) {
 	entries := asList(ledger["entries"])
 	for n, raw := range entries {
 		entry := raw.(obj)
-		if !contains(checked, asString(entry["outcome"])) || entry["dismissal_check"] != nil {
-			continue
-		}
-		for _, later := range entries[n+1:] {
-			l := later.(obj)
-			if l["fingerprint"] == entry["fingerprint"] && l["outcome"] == "fixed" {
-				entry["dismissal_check"] = "superseded"
-				break
-			}
+		if contains(checked, asString(entry["outcome"])) && entry["dismissal_check"] == nil &&
+			fixedLater(entries[n+1:], entry["fingerprint"]) {
+			entry["dismissal_check"] = "superseded"
 		}
 	}
+}
+
+// fixedLater reports whether an entry of later ends fixed under fingerprint.
+func fixedLater(later []any, fingerprint any) bool {
+	for _, raw := range later {
+		if l := raw.(obj); l["fingerprint"] == fingerprint && l["outcome"] == "fixed" {
+			return true
+		}
+	}
+	return false
 }
 
 // awaitingCheck is the standing dismissals no check has judged yet.
@@ -494,7 +532,7 @@ func (c *checker) state(ledger obj) (obj, error) {
 	if truthy(ledger["unreliable"]) {
 		return obj{"next": "unreliable", "reason": ledger["unreliable"]}, nil
 	}
-	if open, ok := ledger["open"].(obj); ok && len(open) > 0 {
+	if open, ok := ledger["open"].(obj); ok {
 		current, err := c.head()
 		if err != nil {
 			return nil, err
@@ -584,13 +622,13 @@ func (c *checker) summary(ledger obj, path string, extra obj) (obj, error) {
 // Path prints the phase's ledger path.
 func Path(o Options, phase string) (int, error) {
 	c := newChecker(o)
-	return c.finish(func() (int, error) {
+	return c.finish(func() error {
 		path, _, err := c.ledgerPath(phase)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		_, err = fmt.Fprintln(c.Stdout, path)
-		return 0, err
+		return err
 	}())
 }
 
@@ -612,20 +650,65 @@ func Begin(o Options, b BeginOptions) (int, error) {
 	return c.finish(c.begin(b))
 }
 
-func (c *checker) begin(b BeginOptions) (int, error) {
+func (c *checker) begin(b BeginOptions) error {
+	path, ledger, extra, err := c.beginLedger(b)
+	if err != nil {
+		return err
+	}
+	changed, untracked, err := c.worktree()
+	if err != nil {
+		return err
+	}
+	if len(changed) > 0 {
+		return refuse("tracked files are modified: commit before a step begins, so every change in it is a commit")
+	}
+	current, err := c.state(ledger)
+	if err != nil {
+		return err
+	}
+	if current["next"] == "open" {
+		return c.resumeStep(b, ledger, path, extra)
+	}
+	if err := canOpen(b, current); err != nil {
+		return err
+	}
+	number := passes(ledger)
+	if b.Step == "pass" {
+		number++
+	}
+	head, err := c.head()
+	if err != nil {
+		return err
+	}
+	ledger["open"] = obj{"step": b.Step, "pass": number, "head": head, "started": now(),
+		"untracked": strsToAny(untracked), "review_base": current["base"]}
+	if err := save(path, ledger); err != nil {
+		return err
+	}
+	extra["pass_number"] = number
+	extra["step_state"] = "opened"
+	extra["review_base"] = current["base"]
+	extra["reopened"] = truthy(current["reopened"])
+	return c.printSummary(ledger, path, extra)
+}
+
+// beginLedger is the phase's ledger path, its ledger and the ledger_state
+// begin reports. A lost ledger is set aside, and a missing one is created
+// with b.Max as its cap.
+func (c *checker) beginLedger(b BeginOptions) (string, obj, obj, error) {
 	path, branch, err := c.ledgerPath(b.Phase)
 	if err != nil {
-		return 0, err
+		return "", nil, nil, err
 	}
 	ledger, lost, err := c.load(path)
 	if err != nil {
-		return 0, err
+		return "", nil, nil, err
 	}
 	var extra obj
 	switch {
 	case lost != "":
 		if err := setAside(path); err != nil {
-			return 0, err
+			return "", nil, nil, err
 		}
 		extra = obj{"ledger_state": "lost", "lost_reason": lost}
 	case ledger == nil:
@@ -635,91 +718,72 @@ func (c *checker) begin(b BeginOptions) (int, error) {
 	}
 	if ledger == nil {
 		if b.Max < 1 || b.Max > Cap {
-			return 0, refuse("--max must be between 1 and %d", Cap)
+			return "", nil, nil, refuse("--max must be between 1 and %d", Cap)
 		}
 		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
 	}
-	changed, untracked, err := c.worktree()
-	if err != nil {
-		return 0, err
-	}
-	if len(changed) > 0 {
-		return 0, refuse("tracked files are modified: commit before a step begins, so every change in it is a commit")
-	}
-	current, err := c.state(ledger)
-	if err != nil {
-		return 0, err
-	}
-	if current["next"] == "open" {
-		opened := ledger["open"].(obj)
-		step := asString(opened["step"])
-		start := asString(opened["head"])
-		if step != b.Step {
-			return 0, refuse("a %s step is open and recorded nothing; begin that step, not a %s", step, b.Step)
-		}
-		head, err := c.head()
-		if err != nil {
-			return 0, err
-		}
-		if start != head {
-			if !b.Resume {
-				return 0, refuse("a %s step is open and HEAD has moved since it began at %s: "+
-					"begin --step %s --resume to keep its start, so the commits made since "+
-					"are accounted for when it is recorded", step, prefix(start, 12), step)
-			}
-			if !c.isAncestor(start, head) {
-				return 0, refuse("the open %s step began at %s, which is not in this branch's history; "+
-					"the commits it made cannot be accounted for", step, prefix(start, 12))
-			}
-		}
-		// Resuming keeps the step's start and the untracked files that
-		// existed then, so whatever the step produced since is still checked
-		// at record.
-		opened["resumed"] = now()
-		if err := save(path, ledger); err != nil {
-			return 0, err
-		}
-		extra["pass_number"] = opened["pass"]
-		extra["step_state"] = "resumed"
-		extra["review_base"] = opened["review_base"]
-		return c.printSummary(ledger, path, extra)
-	}
-	if b.Resume {
-		return 0, refuse("no step is open to resume; the phase is %s", str(current["next"]))
-	}
-	if b.Step == "pass" && current["next"] != "review" {
-		return 0, refuse("the phase is %s; a pass begins only when it is review", str(current["next"]))
-	}
-	if b.Step == "check" && current["next"] != "check" {
-		return 0, refuse("the phase is %s; the check begins only when it is check", str(current["next"]))
-	}
-	number := passes(ledger)
-	if b.Step == "pass" {
-		number++
+	return path, ledger, extra, nil
+}
+
+// resumeStep resumes the open step when b begins that step and HEAD is where
+// it began, or has moved on from there and b resumes it.
+func (c *checker) resumeStep(b BeginOptions, ledger obj, path string, extra obj) error {
+	opened := ledger["open"].(obj)
+	step := asString(opened["step"])
+	start := asString(opened["head"])
+	if step != b.Step {
+		return refuse("a %s step is open and recorded nothing; begin that step, not a %s", step, b.Step)
 	}
 	head, err := c.head()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	ledger["open"] = obj{"step": b.Step, "pass": number, "head": head, "started": now(),
-		"untracked": strsToAny(untracked), "review_base": current["base"]}
+	if start != head {
+		if !b.Resume {
+			return refuse("a %s step is open and HEAD has moved since it began at %s: "+
+				"begin --step %s --resume to keep its start, so the commits made since "+
+				"are accounted for when it is recorded", step, prefix(start, 12), step)
+		}
+		if !c.isAncestor(start, head) {
+			return refuse("the open %s step began at %s, which is not in this branch's history; "+
+				"the commits it made cannot be accounted for", step, prefix(start, 12))
+		}
+	}
+	// Resuming keeps the step's start and the untracked files that existed
+	// then, so whatever the step produced since is still checked at record.
+	opened["resumed"] = now()
 	if err := save(path, ledger); err != nil {
-		return 0, err
+		return err
 	}
-	extra["pass_number"] = number
-	extra["step_state"] = "opened"
-	extra["review_base"] = current["base"]
-	extra["reopened"] = truthy(current["reopened"])
+	extra["pass_number"] = opened["pass"]
+	extra["step_state"] = "resumed"
+	extra["review_base"] = opened["review_base"]
 	return c.printSummary(ledger, path, extra)
 }
 
-func (c *checker) printSummary(ledger obj, path string, extra obj) (int, error) {
+// canOpen refuses a step the phase's state does not open: a resume with no
+// step open, a pass unless the phase is review, and the check unless it is
+// check.
+func canOpen(b BeginOptions, current obj) error {
+	if b.Resume {
+		return refuse("no step is open to resume; the phase is %s", str(current["next"]))
+	}
+	if b.Step == "pass" && current["next"] != "review" {
+		return refuse("the phase is %s; a pass begins only when it is review", str(current["next"]))
+	}
+	if b.Step == "check" && current["next"] != "check" {
+		return refuse("the phase is %s; the check begins only when it is check", str(current["next"]))
+	}
+	return nil
+}
+
+func (c *checker) printSummary(ledger obj, path string, extra obj) error {
 	out, err := c.summary(ledger, path, extra)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return 0, c.print(out)
+	return c.print(out)
 }
 
 // RecordOptions name a step's documents. A pass is recorded from Findings, the
@@ -740,34 +804,34 @@ func Record(o Options, r RecordOptions) (int, error) {
 	return c.finish(c.record(r))
 }
 
-func (c *checker) record(r RecordOptions) (int, error) {
+func (c *checker) record(r RecordOptions) error {
 	path, _, err := c.ledgerPath(r.Phase)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	ledger, lost, err := c.load(path)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if ledger == nil {
 		if lost == "" {
 			lost = "absent"
 		}
-		return 0, refuse("no ledger to record into (%s)", lost)
+		return refuse("no ledger to record into (%s)", lost)
 	}
 	open, _ := ledger["open"].(obj)
 	if len(open) == 0 {
-		return 0, refuse("no step is open: run begin first")
+		return refuse("no step is open: run begin first")
 	}
 	if (r.Findings != "") == (r.Verdicts != "") {
-		return 0, refuse("give exactly one of --findings (a pass) or --verdicts (the check)")
+		return refuse("give exactly one of --findings (a pass) or --verdicts (the check)")
 	}
 	want := "check"
 	if r.Findings != "" {
 		want = "pass"
 	}
 	if open["step"] != want {
-		return 0, refuse("the open step is a %s, not a %s", str(open["step"]), want)
+		return refuse("the open step is a %s, not a %s", str(open["step"]), want)
 	}
 	var errs []string
 	if want == "pass" {
@@ -776,7 +840,7 @@ func (c *checker) record(r RecordOptions) (int, error) {
 		errs, err = c.recordCheck(ledger, r)
 	}
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if c.allForm(errs) {
 		fmt.Fprintln(c.Stderr, "refused: the report does not hold together; nothing was recorded and the step is still open.")
@@ -784,22 +848,22 @@ func (c *checker) record(r RecordOptions) (int, error) {
 		for _, e := range errs {
 			fmt.Fprintln(c.Stderr, "  - "+e)
 		}
-		return 1, nil
+		return errReported
 	}
 	if len(errs) > 0 {
 		ledger["unreliable"] = fmt.Sprintf("%s %d: %s", want, asInt(open["pass"]), strings.Join(errs, "; "))
 		if err := save(path, ledger); err != nil {
-			return 0, err
+			return err
 		}
 		fmt.Fprintln(c.Stderr, "triage unreliable:")
 		for _, e := range errs {
 			fmt.Fprintln(c.Stderr, "  - "+e)
 		}
-		return 1, nil
+		return errReported
 	}
 	ledger["open"] = nil
 	if err := save(path, ledger); err != nil {
-		return 0, err
+		return err
 	}
 	for _, w := range c.warnings {
 		fmt.Fprintln(c.Stderr, "warning: "+w)
@@ -814,28 +878,28 @@ func (c *checker) record(r RecordOptions) (int, error) {
 // Status prints the ledger and what the phase does next.
 func Status(o Options, phase string) (int, error) {
 	c := newChecker(o)
-	return c.finish(func() (int, error) {
+	return c.finish(func() error {
 		path, _, err := c.ledgerPath(phase)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		ledger, lost, err := c.load(path)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if ledger == nil {
 			state, reason := "absent", any(nil)
 			if lost != "" {
 				state, reason = "lost", lost
 			}
-			return 0, c.print(obj{"ledger": path, "ledger_state": state, "lost_reason": reason,
+			return c.print(obj{"ledger": path, "ledger_state": state, "lost_reason": reason,
 				"next": "review", "base": nil, "passes": 0})
 		}
 		out, err := c.summary(ledger, path, nil)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		out["entries"] = ledger["entries"]
-		return 0, c.print(out)
+		return c.print(out)
 	}())
 }

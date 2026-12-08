@@ -55,11 +55,7 @@ func (c *checker) worktree() ([]string, []string, error) {
 	changed, untracked := []string{}, []string{}
 	for _, line := range splitLines(out) {
 		if strings.HasPrefix(line, "??") {
-			if len(line) > 3 {
-				untracked = append(untracked, line[3:])
-			} else {
-				untracked = append(untracked, "")
-			}
+			untracked = append(untracked, line[min(3, len(line)):])
 		} else {
 			changed = append(changed, line)
 		}
@@ -100,25 +96,34 @@ func (c *checker) resolveCommit(ref string) string {
 	return c.gitQuiet("rev-parse", "--verify", "--quiet", ref+"^{commit}")
 }
 
-// linesAtHead is how many lines path has at HEAD, and false when HEAD has no
-// such file.
-func (c *checker) linesAtHead(path string) (int64, bool) {
+// fileAtHead is what path holds at HEAD, and false when HEAD has no such
+// file.
+func (c *checker) fileAtHead(path string) ([]byte, bool) {
 	cmd := exec.Command("git", "show", "HEAD:"+path) // #nosec G204 -- the HEAD: prefix makes the cited path an object name, so it cannot be read as an option
 	cmd.Dir = c.Dir
 	out, err := cmd.Output()
-	if err != nil {
-		return 0, false
-	}
-	n := int64(bytes.Count(out, []byte("\n")))
-	if len(out) > 0 && !bytes.HasSuffix(out, []byte("\n")) {
-		n++
-	}
-	return n, true
+	return out, err == nil
 }
 
-// gh runs gh in the repository. It returns gh's stdout and stderr and its exit
+// countLines is how many lines body holds, a last line with no line break
+// included.
+func countLines(body []byte) int64 {
+	n := int64(bytes.Count(body, []byte("\n")))
+	if len(body) > 0 && !bytes.HasSuffix(body, []byte("\n")) {
+		n++
+	}
+	return n
+}
+
+// ghResult is what one gh call printed and the status it exited with.
+type ghResult struct {
+	stdout, stderr string
+	code           int
+}
+
+// gh runs gh in the repository. It returns what gh printed and its exit
 // status, or an error when gh could not be run or did not answer in time.
-func (c *checker) gh(args ...string) (string, string, int, error) {
+func (c *checker) gh(args ...string) (ghResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...) // #nosec G204 -- every call site passes a fixed gh api endpoint built from a parsed owner/repo and issue number
@@ -127,16 +132,19 @@ func (c *checker) gh(args ...string) (string, string, int, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return "", "", 0, fmt.Errorf("gh %s timed out after %s", strings.Join(args, " "), ghTimeout)
+		return ghResult{}, fmt.Errorf("gh %s timed out after %s", strings.Join(args, " "), ghTimeout)
 	}
-	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			return "", "", 0, err
-		}
-		return stdout.String(), stderr.String(), exit.ExitCode(), nil
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return ghResult{}, err
 	}
-	return stdout.String(), stderr.String(), 0, nil
+	return ghResult{stdout: stdout.String(), stderr: stderr.String(), code: cmd.ProcessState.ExitCode()}, nil
+}
+
+// complaint is the first line of gh's complaint: its stderr, or its stdout
+// when stderr is empty, or its exit status when it said nothing.
+func (r ghResult) complaint() string {
+	return firstLine(r.stdout, r.stderr, r.code)
 }
 
 // firstLine is the first line of gh's complaint: its stderr, or its stdout

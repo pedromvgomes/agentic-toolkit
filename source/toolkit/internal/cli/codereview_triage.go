@@ -75,15 +75,24 @@ func triageChoice(inv *spec.Invocation, f *spec.FlagOf[string], choices []string
 	return v, nil
 }
 
-func triageSubcommand(name, summary string, flags []spec.Flag, run func(inv *spec.Invocation, o triagecheck.Options) (int, error)) *spec.Command {
+// triageCall runs one checker command against where it runs and writes.
+type triageCall func(o triagecheck.Options) (int, error)
+
+// triageSubcommand is a triage subcommand: bind reads its flags into the
+// checker call it makes, or fails with a usage error before anything runs.
+func triageSubcommand(name, summary string, flags []spec.Flag, bind func(inv *spec.Invocation) (triageCall, error)) *spec.Command {
 	return &spec.Command{
 		Name:        name,
 		Summary:     summary,
 		Description: summary + ".\n\n" + codeReviewTriageLong,
 		Flags:       flags,
 		Run: func(_ context.Context, inv *spec.Invocation) error {
+			call, err := bind(inv)
+			if err != nil {
+				return err
+			}
 			env := invocationEnv(inv)
-			status, err := run(inv, triagecheck.Options{Dir: env.WorkDir, Stdout: env.Stdout, Stderr: env.Stderr})
+			status, err := call(triagecheck.Options{Dir: env.WorkDir, Stdout: env.Stdout, Stderr: env.Stderr})
 			if err != nil {
 				return err
 			}
@@ -98,12 +107,12 @@ func triageSubcommand(name, summary string, flags []spec.Flag, run func(inv *spe
 func newCodeReviewTriagePathSpec() *spec.Command {
 	phase := triagePhaseFlag()
 	return triageSubcommand("path", codeReviewTriagePathSummary, []spec.Flag{phase},
-		func(inv *spec.Invocation, o triagecheck.Options) (int, error) {
+		func(inv *spec.Invocation) (triageCall, error) {
 			p, err := triageChoice(inv, phase, triagecheck.Phases, "")
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
-			return triagecheck.Path(o, p)
+			return func(o triagecheck.Options) (int, error) { return triagecheck.Path(o, p) }, nil
 		})
 }
 
@@ -113,16 +122,17 @@ func newCodeReviewTriageBeginSpec() *spec.Command {
 	max := spec.IntFlag("max", codeReviewTriageMaxUsage, spec.Default(triagecheck.Cap))
 	resume := spec.BoolFlag("resume", codeReviewTriageResumeUsage)
 	return triageSubcommand("begin", codeReviewTriageBeginSummary, []spec.Flag{phase, step, max, resume},
-		func(inv *spec.Invocation, o triagecheck.Options) (int, error) {
+		func(inv *spec.Invocation) (triageCall, error) {
 			p, err := triageChoice(inv, phase, triagecheck.Phases, "")
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
 			s, err := triageChoice(inv, step, triagecheck.Steps, "pass")
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
-			return triagecheck.Begin(o, triagecheck.BeginOptions{Phase: p, Step: s, Max: max.Get(inv), Resume: resume.Get(inv)})
+			b := triagecheck.BeginOptions{Phase: p, Step: s, Max: max.Get(inv), Resume: resume.Get(inv)}
+			return func(o triagecheck.Options) (int, error) { return triagecheck.Begin(o, b) }, nil
 		})
 }
 
@@ -132,27 +142,27 @@ func newCodeReviewTriageRecordSpec() *spec.Command {
 	verdicts := spec.StringFlag("verdicts", codeReviewTriageVerdictsUsage, spec.Complete(spec.CompleteFiles("json")))
 	report := spec.StringFlag("report", codeReviewTriageReportUsage, spec.Complete(spec.CompleteFiles("json")))
 	return triageSubcommand("record", codeReviewTriageRecordSummary, []spec.Flag{phase, findings, verdicts, report},
-		func(inv *spec.Invocation, o triagecheck.Options) (int, error) {
+		func(inv *spec.Invocation) (triageCall, error) {
 			p, err := triageChoice(inv, phase, triagecheck.Phases, "")
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
 			if !report.IsSet(inv) {
-				return 0, &flagUsageError{msg: "--report is required"}
+				return nil, &flagUsageError{msg: "--report is required"}
 			}
-			return triagecheck.Record(o, triagecheck.RecordOptions{Phase: p,
-				Findings: findings.Get(inv), Verdicts: verdicts.Get(inv), Report: report.Get(inv)})
+			r := triagecheck.RecordOptions{Phase: p, Findings: findings.Get(inv), Verdicts: verdicts.Get(inv), Report: report.Get(inv)}
+			return func(o triagecheck.Options) (int, error) { return triagecheck.Record(o, r) }, nil
 		})
 }
 
 func newCodeReviewTriageStatusSpec() *spec.Command {
 	phase := triagePhaseFlag()
 	return triageSubcommand("status", codeReviewTriageStatusSummary, []spec.Flag{phase},
-		func(inv *spec.Invocation, o triagecheck.Options) (int, error) {
+		func(inv *spec.Invocation) (triageCall, error) {
 			p, err := triageChoice(inv, phase, triagecheck.Phases, "")
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
-			return triagecheck.Status(o, p)
+			return func(o triagecheck.Options) (int, error) { return triagecheck.Status(o, p) }, nil
 		})
 }

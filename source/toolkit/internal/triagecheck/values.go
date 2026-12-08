@@ -221,10 +221,8 @@ func sortedKeys(set map[string]bool) []string {
 
 // prefix is s's first n characters, or s when it is shorter.
 func prefix(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n])
+	r := []rune(s)
+	return string(r[:min(n, len(r))])
 }
 
 // repr renders a value as the checker's messages quote it: a string in
@@ -304,10 +302,8 @@ func quote(s string) string {
 			b.WriteString(`\r`)
 		case r == '\t':
 			b.WriteString(`\t`)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, `\x%02x`, r)
 		case !unicode.IsPrint(r) && r != ' ':
-			if r <= 0xff {
+			if r <= 0xff { // [lydite:exclude_from_mutation][U+00FF prints, so no rune at the boundary reaches this case]
 				fmt.Fprintf(&b, `\x%02x`, r)
 			} else if r <= 0xffff {
 				fmt.Fprintf(&b, `\u%04x`, r)

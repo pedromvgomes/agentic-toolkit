@@ -2,7 +2,6 @@ package tests
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +9,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
 // The triager and the Dismissal check weigh findings; neither may act on
@@ -318,27 +321,47 @@ func (r *triageRepo) write(name string, v any) string {
 	return path
 }
 
-// run runs `agtk code-review triage` and returns its stdout, stderr and exit
-// status.
+// run runs `agtk code-review triage` in the test process and returns its
+// stdout, stderr and exit status. The checker runs git and gh as children,
+// which read the process environment, so for the run the process holds r.env
+// and nothing else: a variable of the developer's own never reaches them. That
+// rules out t.Parallel for every test that runs the checker. The binary's own
+// wiring of the same command, exit codes included, is covered by
+// codereview_triage_test.go.
 func (r *triageRepo) run(args ...string) (string, string, int) {
 	r.t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		r.t.Fatalf("locate the test binary: %v", err)
-	}
-	cmd := exec.Command(exe, append([]string{"code-review", "triage"}, args...)...)
-	cmd.Dir, cmd.Env = r.dir, append(append([]string{}, r.env...), actAsAgtk+"=1")
+	env := r.useEnv()
 	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
-	code := 0
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		code = exit.ExitCode()
-	} else if err != nil {
-		r.t.Fatalf("run agtk code-review triage: %v", err)
-	}
+	code := cli.ExecuteApp(cli.Options{Env: &spec.Env{
+		Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, WorkDir: r.dir,
+		LookupEnv: func(key string) (string, bool) { v, ok := env[key]; return v, ok },
+	}}, append([]string{"code-review", "triage"}, args...))
 	return stdout.String(), stderr.String(), code
+}
+
+// useEnv makes r.env the whole process environment until the test ends, and
+// returns it as a map. A later entry for a name wins, as it does for a child
+// given r.env.
+func (r *triageRepo) useEnv() map[string]string {
+	r.t.Helper()
+	env := map[string]string{}
+	for _, kv := range r.env {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, keep := env[k]; !keep && k != "" {
+			r.t.Setenv(k, "")
+			if err := os.Unsetenv(k); err != nil {
+				r.t.Fatal(err)
+			}
+		}
+	}
+	for k, v := range env {
+		r.t.Setenv(k, v)
+	}
+	return env
 }
 
 // must runs the checker, fails the test unless it exits 0, and returns the

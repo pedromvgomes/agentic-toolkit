@@ -45,13 +45,39 @@ func TestCodeReviewTriageExitsWithTheCheckersStatus(t *testing.T) {
 		!strings.Contains(res.Stderr, "invalid choice") {
 		t.Errorf("a phase the checker does not know exited %d, want %d:\n%s", res.Code, usageErrorExit, res.Stderr)
 	}
+}
+
+// Each subcommand reads its flags before it runs the checker: a required flag
+// left out, or one naming a choice the checker does not know, is a usage
+// error, and an optional one left out takes its default.
+func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
+	work := gitProject(t, nil)
 	for _, args := range [][]string{
 		{"path"},
+		{"begin"},
 		{"begin", "--phase", "local", "--step", "neither"},
+		{"record"},
 		{"record", "--phase", "local", "--findings", "review.json"},
+		{"status"},
+		{"status", "--phase", "neither"},
 	} {
-		if res := runBinaryIn(t, work, "", append([]string{"code-review", "triage"}, args...)...); res.Code != usageErrorExit {
-			t.Errorf("code-review triage %v exited %d, want %d:\n%s", args, res.Code, usageErrorExit, res.Stderr)
+		_, stderr, err := runCLI(t, work, append([]string{"code-review", "triage"}, args...)...)
+		if code := exitCodeOf(t, err); code != usageErrorExit {
+			t.Errorf("code-review triage %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
 		}
+	}
+	stdout, stderr, err := runCLI(t, work, "code-review", "triage", "begin", "--phase", "local")
+	if err != nil || !strings.Contains(stdout, `"step_state": "opened"`) {
+		t.Fatalf("begin with its defaults failed: %v\n%s%s", err, stdout, stderr)
+	}
+	for _, sub := range []string{"status", "path"} {
+		if stdout, stderr, err := runCLI(t, work, "code-review", "triage", sub, "--phase", "local"); err != nil || stdout == "" {
+			t.Errorf("code-review triage %s failed: %v\n%s", sub, err, stderr)
+		}
+	}
+	_, stderr, err = runCLI(t, work, "code-review", "triage", "record", "--phase", "local",
+		"--findings", "missing.json", "--report", "missing.json")
+	if code := exitCodeOf(t, err); code != 1 || !strings.Contains(stderr, "refused: missing.json") {
+		t.Errorf("a record from missing documents exited %d:\n%s", code, stderr)
 	}
 }
