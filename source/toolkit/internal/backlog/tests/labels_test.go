@@ -12,7 +12,7 @@ import (
 
 var hexColour = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
-func TestTheLabelSetIsTheElevenCanonicalLabelsInOrder(t *testing.T) {
+func TestTheLabelSetIsTheFifteenCanonicalLabelsInOrder(t *testing.T) {
 	var names []string
 	for _, label := range backlog.Labels() {
 		names = append(names, label.Name)
@@ -20,7 +20,8 @@ func TestTheLabelSetIsTheElevenCanonicalLabelsInOrder(t *testing.T) {
 	want := []string{
 		backlog.LabelStub, backlog.LabelBlocked, backlog.LabelQueued, backlog.LabelInProgress,
 		backlog.LabelInReview, backlog.LabelFailed, backlog.LabelNeedsHuman, backlog.LabelNeedsInfo,
-		backlog.LabelInitiative, backlog.LabelFeature, backlog.LabelBacklogItem,
+		backlog.LabelInitiative, backlog.LabelFeature, backlog.LabelBacklogItem, backlog.LabelDeferred,
+		backlog.LabelSeverityRed, backlog.LabelSeverityAmber, backlog.LabelSeverityGreen,
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("labels = %v, want %v", names, want)
@@ -54,6 +55,16 @@ func TestTheStubAndNeedsInfoLabelsCarryTheirColours(t *testing.T) {
 		if colour, ok := want[label.Name]; ok && label.Color != colour {
 			t.Errorf("%s colour = %q, want %q", label.Name, label.Color, colour)
 		}
+	}
+}
+
+func TestNoTwoLabelsShareAColour(t *testing.T) {
+	seen := map[string]string{}
+	for _, label := range backlog.Labels() {
+		if other, ok := seen[label.Color]; ok {
+			t.Errorf("%s and %s share the colour %s", other, label.Name, label.Color)
+		}
+		seen[label.Color] = label.Name
 	}
 }
 

@@ -107,10 +107,15 @@ determined wrapper that supplies a pseudo-terminal and the `y`. The harness's pe
 the backstop: `Bash(agtk backlog labels sync*)` does not match a command wrapped in another
 program, so in default permission mode that prompt still catches it. A Factory still applying a retired label by name fails once it is deleted.
 
-- **Kind:** `agtk:initiative`, `agtk:feature`, `agtk:backlog-item`. Every issue the flow writes
-  carries exactly one. An open issue with a state label and no kind label is read as a backlog
-  item, so items written before the kinds existed stay on the backlog. `agtk backlog list` skips
-  Initiatives and Features, and `agtk backlog verify` refuses them as `not-a-backlog-item`.
+- **Kind:** `agtk:initiative`, `agtk:feature`, `agtk:backlog-item`, `agtk:deferred`. Every issue
+  the flow writes carries exactly one. An open issue with a state label and no kind label is read
+  as a backlog item, so items written before the kinds existed stay on the backlog. `agtk backlog
+  list` skips Initiatives, Features and deferred findings, and `agtk backlog verify` refuses them
+  as `not-a-backlog-item`. `agtk:deferred` marks the issue a review finding is deferred to
+  (ADR 0048); an existing backlog item a finding is deferred to carries it beside
+  `agtk:backlog-item` and stays on the backlog.
+- **Severity:** `agtk:severity-red`, `agtk:severity-amber`, `agtk:severity-green`. An issue
+  carrying `agtk:deferred` carries exactly one, the severity of the finding deferred to it.
 - **State:** `agtk:blocked`, `agtk:queued`, `agtk:in-progress`, `agtk:in-review`, `agtk:failed`,
   `agtk:needs-human`. An item carries at most one.
 - **Flags:** `agtk:stub` (a goal and nothing to implement) and `agtk:needs-info` (a body that

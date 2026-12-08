@@ -579,17 +579,35 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 	}
 }
 
-// withGH puts a gh on the checker's PATH that knows three issues: 339 is open,
-// 340 is closed and every other number does not exist.
+// withGH puts a gh on the checker's PATH that answers the REST read of an
+// issue for these numbers and no other:
+//
+//   - 339: open, carrying agtk:deferred and agtk:severity-amber
+//   - 340: closed, carrying the same labels
+//   - 341: open, carrying no label
+//   - 342: open, carrying agtk:severity-amber without agtk:deferred
+//   - 343: open, carrying agtk:deferred and agtk:severity-green
+//   - 344: open, carrying agtk:backlog-item, agtk:deferred and agtk:severity-red
+//   - 345: a pull request
 func (r *triageRepo) withGH() {
 	r.t.Helper()
 	bin := r.t.TempDir()
 	writeFile(r.t, filepath.Join(bin, "gh"), `#!/bin/sh
-[ "$1" = issue ] && [ "$2" = view ] || exit 2
-case "$3" in
-339) echo OPEN ;;
-340) echo CLOSED ;;
-*) echo "no issue $3" >&2; exit 1 ;;
+[ "$1" = api ] && [ $# -eq 2 ] || exit 2
+case "$2" in
+repos/*/issues/*) ;;
+*) exit 2 ;;
+esac
+label() { printf '{"name":"%s"}' "$1"; }
+case "${2##*/}" in
+339) echo '{"state":"open","labels":['"$(label agtk:deferred),$(label agtk:severity-amber)"']}' ;;
+340) echo '{"state":"closed","labels":['"$(label agtk:deferred),$(label agtk:severity-amber)"']}' ;;
+341) echo '{"state":"open","labels":[]}' ;;
+342) echo '{"state":"open","labels":['"$(label agtk:severity-amber)"']}' ;;
+343) echo '{"state":"open","labels":['"$(label agtk:deferred),$(label agtk:severity-green)"']}' ;;
+344) echo '{"state":"open","labels":['"$(label agtk:backlog-item),$(label agtk:deferred),$(label agtk:severity-red)"']}' ;;
+345) echo '{"state":"open","labels":[],"pull_request":{"url":"x"}}' ;;
+*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 `)
 	if err := os.Chmod(filepath.Join(bin, "gh"), 0o755); err != nil {
@@ -682,6 +700,7 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *tes
 		"a malformed issue":          {amberFinding("fp-1", "correctness"), deferred("fp-1", "issue 339"), "names an issue"},
 		"a closed issue":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "#340"), "not open"},
 		"an issue gh denies":         {amberFinding("fp-1", "correctness"), deferred("fp-1", "#999"), "could not confirm"},
+		"a pull request":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "#345"), "is a pull request"},
 		"a reasonless defer":         {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "#339"); e["reason"] = " "; return e }(), "no reason"},
 	} {
 		r := newTriageRepo(t, script)
@@ -704,6 +723,65 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *tes
 	}
 }
 
+// Every deferral's issue carries agtk:deferred and the label of the finding's
+// severity, and no other severity label, so a repository's deferrals and how
+// much each matters are found by label. An issue missing a label is refused
+// with the labels it lacks and the command that applies them; one carrying
+// another severity's label is refused outright.
+func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *testing.T) {
+	_, script := renderedChecker(t)
+
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		issue   string
+		missing []string
+	}{
+		"no label":         {amberFinding("fp-1", "correctness"), "#341", []string{"agtk:deferred", "agtk:severity-amber"}},
+		"no agtk:deferred": {amberFinding("fp-1", "correctness"), "#342", []string{"agtk:deferred"}},
+	} {
+		r := newTriageRepo(t, script)
+		r.withGH()
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{deferred("fp-1", tc.issue)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") {
+			t.Errorf("%s: the deferral was not refused (exit %d):\n%s", name, code, stderr)
+			continue
+		}
+		want := "does not carry " + strings.Join(tc.missing, ", ") + ";"
+		if !strings.Contains(stderr, want) || !strings.Contains(stderr, "gh api -X POST repos/{owner}/{repo}/issues/"+tc.issue[1:]+"/labels") {
+			t.Errorf("%s: the refusal does not name %q and the command that labels the issue:\n%s", name, want, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused deferral, not open", name, next)
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		issue   string
+	}{
+		"a GREEN label on an AMBER": {amberFinding("fp-1", "correctness"), "#343"},
+		"an AMBER label on a RED":   {withOrigin(redFinding("fp-1", "correctness"), "preexisting"), "#339"},
+	} {
+		r := newTriageRepo(t, script)
+		r.withGH()
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{deferred("fp-1", tc.issue)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || !strings.Contains(stderr, "a finding of another severity") {
+			t.Errorf("%s: want a refusal naming the other severity's label (exit %d):\n%s", name, code, stderr)
+		}
+	}
+
+	r := newTriageRepo(t, script)
+	r.withGH()
+	r.begin("pass")
+	finding := amberFinding("fp-1", "correctness")
+	finding["severity"] = " amber "
+	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "https://github.com/owner/repo/issues/339")}); code != 0 {
+		t.Errorf("a deferral behind an issue labelled for its severity did not record:\n%s", stderr)
+	}
+}
+
 func withOrigin(f map[string]any, origin string) map[string]any {
 	f["origin"] = origin
 	return f
@@ -718,7 +796,7 @@ func TestAPreexistingRedFindingMayBeDeferred(t *testing.T) {
 	r.begin("pass")
 
 	finding := withOrigin(redFinding("fp-1", "correctness"), " Preexisting ")
-	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "#339")}); code != 0 {
+	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "#344")}); code != 0 {
 		t.Fatalf("a pre-existing RED deferred behind an open issue did not record:\n%s", stderr)
 	}
 	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || got[0]["outcome"] != "deferred" || got[0]["origin"] != "preexisting" {
@@ -775,6 +853,9 @@ func TestTheContractDescribesDeferral(t *testing.T) {
 			"never an introduced RED finding, never a `security:prompt-injection` finding",
 			"a RED one only when its **Origin** is `preexisting`",
 			"its thread gets no `agtk: false positive` marking",
+			"Every deferral's issue carries `agtk:deferred` and exactly one severity label",
+			"gh api -X POST repos/{owner}/{repo}/issues/<N>/labels",
+			"run `agtk backlog labels sync --repo owner/repo` first",
 		},
 		".claude/skills/pr-review-resolver/references/responding.md": {"## Reply to a deferral", "Tracked in: <the issue>"},
 		".claude/agents/review-triager/AGENT.md":                     {"Never answer `defer`"},

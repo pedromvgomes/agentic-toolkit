@@ -11,3 +11,7 @@ created agtk:needs-info
 created agtk:initiative
 created agtk:feature
 created agtk:backlog-item
+created agtk:deferred
+created agtk:severity-red
+created agtk:severity-amber
+created agtk:severity-green

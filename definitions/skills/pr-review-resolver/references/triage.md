@@ -100,11 +100,38 @@ change that made it, and a finding with no origin is introduced. The Fixer recor
 it, not the triager, because the triager reads the repository and not the change's scope: the
 triager answers `fix`, and the Fixer records `defer` in its place. A deferral carries:
 
-- `issue`: an open issue that records the finding (`#N`, `owner/repo#N` or an issue URL). The
-  Fixer creates one when none exists. The checker asks `gh` whether it exists and is open, and
-  refuses the deferral when it cannot confirm it;
+- `issue`: an open issue that records the finding (`#N`, `owner/repo#N` or an issue URL),
+  labelled as below. The Fixer creates one when none exists. The checker reads it through
+  `gh api repos/{owner}/{repo}/issues/N` and refuses the deferral unless it is an open issue
+  carrying both labels, naming any label it lacks;
 - a `reason` it is not fixed here, and `evidence` the checker finds at HEAD, as a dismissal's;
 - never an introduced RED finding, never a `security:prompt-injection` finding.
+
+**The issue's labels.** Every deferral's issue carries `agtk:deferred` and exactly one severity
+label, the finding's severity in lower case: `agtk:severity-red`, `agtk:severity-amber` or
+`agtk:severity-green`. The Fixer applies them to the issue it names, whether it created the issue
+or the issue already existed, so the repository's open deferrals and how much each matters are
+read off its labels (ADR 0048). An issue carrying `agtk:deferred` is off the backlog unless it
+also carries `agtk:backlog-item`, so deferring to an existing backlog item leaves the item where it
+was. When the repository lacks the labels, run `agtk backlog labels sync --repo owner/repo` first.
+Write through REST; `gh issue create` and `gh issue edit` go through GraphQL, which a network may
+refuse. To create the issue:
+
+```bash
+gh api repos/{owner}/{repo}/issues -f title='<the finding, in one line>' \
+  -f body='<the finding, its location and why it is not fixed in this change>' \
+  -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber' --jq .number
+```
+
+To label an issue that already exists, which keeps the labels it carries:
+
+```bash
+gh api -X POST repos/{owner}/{repo}/issues/<N>/labels \
+  -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber'
+```
+
+An issue that already carries another severity label records a finding of that severity: defer
+this finding to an issue of its own instead. The checker refuses an issue carrying more than one.
 
 The outcome is `deferred`. The Dismissal check judges a deferral as it judges a dismissal, and
 an overturned one is fixed. A deferral is not a dismissal: its thread gets no `agtk: false

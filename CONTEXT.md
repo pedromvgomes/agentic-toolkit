@@ -222,7 +222,9 @@ A **Finding** the **Fixer** records as real and not fixed in this change, becaus
 code or behaviour the change is not about. It names an open issue that records the finding, is
 never of a RED finding unless that finding's **Origin** is pre-existing, and goes through the
 **Dismissal check** like a dismissal. It is not a
-dismissal: its thread gets no false-positive marking and keeps waiting for a person.
+dismissal: its thread gets no false-positive marking and keeps waiting for a person. Its issue
+carries `agtk:deferred` and the finding's **Severity** label (`agtk:severity-red`, `-amber` or
+`-green`), and is off the **Backlog** unless it also carries `agtk:backlog-item`.
 _Avoid_: postponement, won't-fix, waiver
 
 **Hit**:

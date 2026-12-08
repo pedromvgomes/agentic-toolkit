@@ -11,7 +11,8 @@ finding's file nor a file the entry's fix_files names is recorded with a
 warning, because a finding can be closed by a change elsewhere.
 
 A finding that is not fixed here may be deferred when an open issue records
-it, with the issue confirmed through gh: an AMBER or GREEN finding whatever its
+it, with the issue confirmed through gh to be open and to carry agtk:deferred
+and the label of the finding's severity: an AMBER or GREEN finding whatever its
 origin, a RED one only when its origin is preexisting. A finding with no origin
 is introduced, so an introduced RED is never deferred. The Dismissal check
 judges a deferral as it judges a dismissal.
@@ -57,6 +58,12 @@ DEFERRABLE_ONLY_IF_PREEXISTING = ("RED",)
 # finding that carries no origin is introduced: uncertainty never lets a
 # regression the change made be deferred.
 ORIGINS = ("introduced", "preexisting")
+# Every issue a finding is deferred to carries DEFERRED_LABEL and the label of
+# the finding's severity, so the open deferrals of a repository and how much
+# each matters are read off its labels.
+SEVERITIES = ("RED", "AMBER", "GREEN")
+DEFERRED_LABEL = "agtk:deferred"
+SEVERITY_LABEL = "agtk:severity-%s"
 ISSUE = re.compile(r"^(?:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(?P<number>[0-9]+)$"
                    r"|^https://github\.com/(?P<urlrepo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<urlnumber>[0-9]+)$")
 # A finding filed under this category, or under a sub-category of it such as
@@ -374,19 +381,30 @@ def check_citations(fp, evidence, errors, what="dismissal"):
             errors.append("%s: evidence %r is outside %s's %d lines at HEAD" % (fp, cite, m.group("path"), count))
 
 
-def check_issue(fp, ref, errors):
-    """A deferral names an issue that exists and is open. The lookup goes
-    through gh, so a deferral recorded where gh cannot answer is refused and
-    can be recorded again, never accepted on faith."""
+def deferral_labels(finding):
+    """The labels the issue a finding is deferred to must carry: agtk:deferred
+    and the severity label of the finding. A severity that is none of the three
+    counts as AMBER, as it does for whether the finding needs a decision."""
+    severity = severity_of(finding)
+    if severity not in SEVERITIES:
+        severity = "AMBER"
+    return [DEFERRED_LABEL, SEVERITY_LABEL % severity.lower()]
+
+
+def check_issue(fp, finding, ref, errors):
+    """A deferral names an issue that exists, is open, and carries agtk:deferred
+    and the label of the finding's severity and no other severity's. The lookup goes through gh's REST
+    call, so a deferral recorded where gh cannot answer is refused and can be
+    recorded again, never accepted on faith."""
     m = ISSUE.match(ref.strip()) if isinstance(ref, str) else None
     if not m:
         form(errors, "%s: a deferral names an issue as #N, owner/repo#N or an issue URL, not %r" % (fp, ref))
         return
     number = m.group("number") or m.group("urlnumber")
-    repo = m.group("repo") or m.group("urlrepo")
-    cmd = ["gh", "issue", "view", number, "--json", "state", "--jq", ".state"] + (["-R", repo] if repo else [])
+    repo = m.group("repo") or m.group("urlrepo") or "{owner}/{repo}"
+    path = "repos/%s/issues/%s" % (repo, number)
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as err:
         form(errors, "%s: could not confirm issue %s exists: %s" % (fp, ref, err))
         return
@@ -394,8 +412,35 @@ def check_issue(fp, ref, errors):
         lines = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
         form(errors, "%s: could not confirm issue %s exists: %s" % (fp, ref, lines[0] if lines else "gh exited %d" % proc.returncode))
         return
-    if proc.stdout.strip().upper() != "OPEN":
-        form(errors, "%s: issue %s is %s, not open" % (fp, ref, proc.stdout.strip() or "in no known state"))
+    try:
+        issue = json.loads(proc.stdout)
+    except ValueError:
+        issue = None
+    if not isinstance(issue, dict):
+        form(errors, "%s: could not confirm issue %s exists: gh did not answer with an issue" % (fp, ref))
+        return
+    if issue.get("pull_request"):
+        form(errors, "%s: %s is a pull request, not an issue" % (fp, ref))
+        return
+    state = issue.get("state")
+    if not isinstance(state, str) or state.strip().upper() != "OPEN":
+        form(errors, "%s: issue %s is %s, not open" % (fp, ref, state or "in no known state"))
+        return
+    carried = {l.get("name") for l in issue.get("labels") or [] if isinstance(l, dict)}
+    want = deferral_labels(finding)
+    missing = [name for name in want if name not in carried]
+    others = sorted(SEVERITY_LABEL % sev.lower() for sev in SEVERITIES
+                    if SEVERITY_LABEL % sev.lower() in carried and SEVERITY_LABEL % sev.lower() not in want)
+    if others:
+        form(errors, "%s: issue %s carries %s, the label of a finding of another severity; an issue carries one "
+             "severity label, so defer this finding to an issue of its own" % (fp, ref, ", ".join(others)))
+        return
+    if missing:
+        form(errors, "%s: issue %s does not carry %s; every deferral's issue carries %s. Label it with "
+             "gh api -X POST %s/labels %s (run agtk backlog labels sync --repo OWNER/REPO first "
+             "when the repository lacks the labels)"
+             % (fp, ref, ", ".join(missing), " and ".join(want), path,
+                " ".join("-f 'labels[]=%s'" % name for name in want)))
 
 
 def check_commits(open_step, fixed, paths, errors):
@@ -512,7 +557,7 @@ def record_pass(ledger, args):
             if not (e.get("reason") or "").strip():
                 form(errors, "%s: a deferral gives no reason it is not fixed here" % fp)
             check_citations(fp, e.get("evidence"), errors, "deferral")
-            check_issue(fp, e.get("issue"), errors)
+            check_issue(fp, f, e.get("issue"), errors)
         if e.get("improbable"):
             if decision != "dismiss" or outcome != "dismissed":
                 errors.append("%s: improbable is only a reason to dismiss" % fp)
