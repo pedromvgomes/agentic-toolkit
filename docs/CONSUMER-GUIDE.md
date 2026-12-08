@@ -725,9 +725,8 @@ does not hold; the hook reapplies the identity each session.
 Whether the setup script re-runs at session start or only when the environment is built is not
 verified; the recipe works either way. The hook renders nothing, so if the script runs only at
 build time, a session on an environment built before a lockfile change runs the output rendered
-at build time. After a lockfile bump, run `agtk render` (or `agtk cloud init --render`) in the
-session, or rebuild the environment; this is harmless when the script has already re-rendered.
-Without a key, commits show as Unverified on GitHub.
+at build time. After a lockfile bump, run `agtk render` in the session, or rebuild the
+environment; this is harmless when the script has already re-rendered. Without a key, commits show as Unverified on GitHub.
 
 **Limit.** The agent runs as the same user as the command, so it can read the key, from the
 variable and from the file. The mitigation is blast radius, not secrecy: use a signing-only key,
