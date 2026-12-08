@@ -105,6 +105,11 @@ type Review struct {
 	Manifest string
 	// Range is what the change was measured over.
 	Range string
+	// Base is the resolved commit the change is measured against.
+	Base string
+	// OriginBase is the resolved commit each finding's origin was judged
+	// against.
+	OriginBase string
 	// Since is the head of the earlier complete review a pull request
 	// re-review read on from, and is empty when the review read the whole
 	// change. It is what the posted marker records, so approval can walk back

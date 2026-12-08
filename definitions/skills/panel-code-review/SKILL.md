@@ -155,12 +155,15 @@ user asks for a re-review of an unchanged head.
 **Local target** — nothing is posted:
 
 ```bash
-agtk code-review run --json [--base <sha> [--head <sha>]] [--panel <name>] [> <path>]
+agtk code-review run --json [--base <sha> [--head <sha>]] [--origin-base <sha>] [--panel <name>] [> <path>]
 ```
+
+When `--base` narrows the review to part of a branch, pass the base of the whole branch as
+`--origin-base`: each finding's `origin` is judged against it, and it defaults to `--base`.
 
 Render the result as `references/findings.md` prescribes. Read that file before writing the
 report. Map the JSON straight onto it: `severity`, `category`, `path` with `start_line`/
-`end_line`, `issue`, `failure_scenario` as `Fails when:`, `evidence` as the quote, `suggestion`
+`end_line`, `origin` (`pre-existing` on the second line when it is `preexisting`), `issue`, `failure_scenario` as `Fails when:`, `evidence` as the quote, `suggestion`
 as the fix, and `reviewer` with `corroboration` on the `Found by:` line. Report `good` as
 **What's good**, and build **Record** from `panel`, `runs`, `conventions` and `cost_usd`. Also
 state, in the Record:

@@ -350,6 +350,17 @@ func writeSummaryLine(b *strings.Builder, r *reviewrun.Review, place Placement) 
 			unverified, plural(unverified, "is", "are"), plural(unverified, "it", "them"),
 			plural(unverified, "it counts", "each counts"))
 	}
+	preexisting := 0
+	for _, f := range r.Findings {
+		if f.Origin == reviewrun.OriginPreexisting {
+			preexisting++
+		}
+	}
+	if preexisting > 0 {
+		fmt.Fprintf(b, "%d of these %s pre-existing: the same input already failed the same way "+
+			"before the change.\n\n",
+			preexisting, plural(preexisting, "is", "are"))
+	}
 }
 
 // plural picks the word that agrees with n.

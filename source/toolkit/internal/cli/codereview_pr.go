@@ -669,6 +669,7 @@ func (t *pullRequestTarget) options(root string, target reviewTarget, flags runF
 		Dir:         root,
 		Base:        t.mergeBase,
 		BaseLabel:   t.pr.BaseRef,
+		OriginBase:  t.mergeBase,
 		Head:        t.pr.HeadSHA,
 		Since:       t.scope.since,
 		Context:     review.ContextPR,

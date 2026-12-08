@@ -403,3 +403,34 @@ func TestExplainJSONNamesTheExcludedFilesAndWhy(t *testing.T) {
 		t.Errorf("a reviewable file is listed as excluded: %+v", out.Change.Excluded)
 	}
 }
+
+// A finding's origin and the two commits it was decided between travel in the
+// review's JSON, so a consumer acting on origin can see what it was judged
+// against.
+func TestReviewJSONCarriesEachFindingsOriginAndTheBases(t *testing.T) {
+	pre := reviewrun.Finding{ID: "f1", Path: "a.go", Evidence: "x", Severity: reviewrun.SeverityRed, Origin: reviewrun.OriginPreexisting}
+	in := reviewrun.Finding{ID: "f2", Path: "b.go", Evidence: "y", Severity: reviewrun.SeverityRed, Origin: reviewrun.OriginIntroduced}
+	raw, err := json.Marshal(reviewJSON(&reviewrun.Review{
+		Available: true, Base: "b4se", OriginBase: "0r1g",
+		Findings: []reviewrun.Finding{pre, in},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Base       string `json:"base"`
+		OriginBase string `json:"origin_base"`
+		Findings   []struct {
+			Origin string `json:"origin"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Base != "b4se" || got.OriginBase != "0r1g" {
+		t.Errorf("the bases are %q and %q", got.Base, got.OriginBase)
+	}
+	if len(got.Findings) != 2 || got.Findings[0].Origin != "preexisting" || got.Findings[1].Origin != "introduced" {
+		t.Errorf("the origins are %+v", got.Findings)
+	}
+}

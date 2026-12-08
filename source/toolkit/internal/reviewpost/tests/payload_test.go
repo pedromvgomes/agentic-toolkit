@@ -454,6 +454,47 @@ func TestAnUnverifiedFindingIsMarkedInItsCommentAndCountedInTheSummary(t *testin
 	}
 }
 
+// A pre-existing finding says so after the bold severity-and-category span a
+// reader of the comment parses, and the summary counts it. An introduced one
+// carries no tag.
+func TestAPreexistingFindingIsTaggedAfterItsHeadingAndCountedInTheSummary(t *testing.T) {
+	pre := finding("a.go", at(10), at(10), "correctness")
+	pre.Origin = reviewrun.OriginPreexisting
+	in := finding("a.go", at(11), at(11), "security")
+	in.Origin = reviewrun.OriginIntroduced
+	payload, _ := reviewpost.Build(reviewWith(pre, in), pr, added)
+
+	bodies := map[string]string{}
+	for _, c := range payload.Comments {
+		bodies[strconv.Itoa(c.Line)] = c.Body
+	}
+	if body := bodies["10"]; !strings.HasPrefix(body, "**RED — correctness** · _pre-existing_\n") {
+		t.Errorf("the pre-existing finding's heading is not tagged after its bold span:\n%s", body)
+	}
+	if body := bodies["11"]; strings.Contains(body, "pre-existing") {
+		t.Errorf("an introduced finding is tagged:\n%s", body)
+	}
+	if !strings.Contains(payload.Body, "1 of these is pre-existing") {
+		t.Errorf("the summary does not count the pre-existing finding:\n%s", payload.Body)
+	}
+}
+
+// An unverified pre-existing finding carries both tags, each after the bold
+// span.
+func TestAnUnverifiedPreexistingFindingCarriesBothTags(t *testing.T) {
+	f := finding("a.go", at(10), at(10), "correctness")
+	f.Severity, f.FiledSeverity = reviewrun.SeverityAmber, reviewrun.SeverityRed
+	f.Verdict = &reviewrun.Verdict{Verdict: reviewrun.VerdictUnverified, Severity: reviewrun.SeverityAmber}
+	f.Origin = reviewrun.OriginPreexisting
+	r := reviewWith(f)
+	r.Validated = true
+	payload, _ := reviewpost.Build(r, pr, added)
+	want := "**AMBER — correctness** · _unverified, filed at RED_ · _pre-existing_"
+	if body := payload.Comments[0].Body; !strings.HasPrefix(body, want) {
+		t.Errorf("the heading is not %q:\n%s", want, body)
+	}
+}
+
 // A rejection stands only on the code it cites, so the summary lists each
 // rejected finding beside its disproof.
 func TestTheSummaryListsRejectedFindingsWithTheirDisproof(t *testing.T) {

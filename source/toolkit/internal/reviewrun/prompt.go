@@ -158,6 +158,12 @@ type Material struct {
 	Root *Root
 	// Range describes what the change was measured over.
 	Range string
+	// Base is the commit the change is measured against, resolved.
+	Base string
+	// OriginBase is the commit a finding's origin is judged against,
+	// resolved: the base of the whole change, which a narrowed pass's diff
+	// does not start from. Empty means Base.
+	OriginBase string
 }
 
 // judgeTail lays out everything the judge is given beyond the material: the
@@ -189,8 +195,43 @@ func (m Material) ConventionPaths() []string {
 
 // compose assembles a reviewer's prompt: the axis body, the repo's rules, the
 // change, and the material on disk.
+//
+// The origin rule goes into the material rather than into the preamble, so a
+// repo-local body that never sees the preamble is still told how to judge a
+// finding's origin.
 func (m Material) compose(body string) string {
-	return m.composeWith(body, "", reviewerInjectionClause)
+	return m.composeWith(body, m.originClause(), reviewerInjectionClause)
+}
+
+// originClause tells a reviewer which commit a finding's origin is judged
+// against, and how.
+//
+// The origin base is named apart from the diff's base because the two differ
+// on a narrowed pass: judged against the diff's base, everything the branch
+// added before the narrowed range would read as pre-existing, and a regression
+// the change made could be deferred as one it only sits beside.
+func (m Material) originClause() string {
+	var b strings.Builder
+	b.WriteString("\n---\n\n# Origin\n\n")
+	origin := m.originBase()
+	if m.Base != "" {
+		fmt.Fprintf(&b, "The diff above is measured against %s. A finding's origin is decided against "+
+			"the origin base, %s, the base of the whole change.\n\n", m.Base, origin)
+	}
+	b.WriteString("Every finding states its origin. It is introduced when the defect, or the path " +
+		"that reaches it, does not exist at the origin base, and pre-existing only when the same " +
+		"input already failed the same way there. Decide it against the origin base, never against " +
+		"the diff's base. Code the change itself added is introduced even where this diff does " +
+		"not touch it. When you cannot tell, it is introduced.\n")
+	return b.String()
+}
+
+// originBase is the commit origin is judged against.
+func (m Material) originBase() string {
+	if m.OriginBase != "" {
+		return m.OriginBase
+	}
+	return m.Base
 }
 
 // composeWith assembles a prompt that carries its own trailing section — the

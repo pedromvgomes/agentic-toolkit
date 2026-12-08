@@ -353,6 +353,35 @@ func TestAnUnverifiedFindingIsMarkedWithTheSeverityItWasFiledAt(t *testing.T) {
 	}
 }
 
+// A pre-existing finding is tagged in the terminal report, and an introduced
+// one is not.
+func TestAPreexistingFindingIsTaggedInTheReport(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep",
+		Findings: []Finding{
+			{Severity: SeverityRed, Path: "a.go", StartLine: ptr(4), Category: "old", Issue: "was broken",
+				FailureScenario: "x", Origin: OriginPreexisting},
+			{Severity: SeverityRed, Path: "b.go", StartLine: ptr(5), Category: "new", Issue: "is broken",
+				FailureScenario: "y", Origin: OriginIntroduced},
+		},
+	})
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.Contains(line, "a.go:4"):
+			if !strings.Contains(line, "[pre-existing]") {
+				t.Errorf("the pre-existing finding is not tagged: %q", line)
+			}
+		case strings.Contains(line, "b.go:5"):
+			if strings.Contains(line, "pre-existing") {
+				t.Errorf("an introduced finding is tagged: %q", line)
+			}
+		}
+	}
+	if !strings.Contains(out, "[pre-existing]") {
+		t.Errorf("no finding is tagged:\n%s", out)
+	}
+}
+
 // A rejection stands only on the code it cites, so the rejected finding is
 // listed beside its disproof rather than only counted.
 func TestARejectedFindingIsListedWithItsDisproof(t *testing.T) {

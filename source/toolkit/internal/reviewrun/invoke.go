@@ -241,6 +241,12 @@ func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, int, error
 		if !severity.Valid() {
 			severity = SeverityAmber
 		}
+		// An origin the answer omits or misspells is introduced: the reading
+		// that can only cost a fix, never defer a defect the change made.
+		origin := f.Origin
+		if !origin.Valid() {
+			origin = OriginIntroduced
+		}
 		finding := Finding{
 			Reviewer:        reviewer,
 			Path:            f.Path,
@@ -249,6 +255,7 @@ func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, int, error
 			Category:        f.Category,
 			Severity:        severity,
 			Confidence:      f.Confidence,
+			Origin:          origin,
 			Issue:           f.Issue,
 			FailureScenario: f.FailureScenario,
 			Evidence:        f.Evidence,

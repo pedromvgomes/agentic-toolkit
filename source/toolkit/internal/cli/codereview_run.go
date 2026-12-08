@@ -21,6 +21,10 @@ type runFlags struct {
 	force       bool
 	full        bool
 	json        bool
+	// originBase is the ref --origin-base named, and originBaseNamed says
+	// whether the command line named it at all.
+	originBase      string
+	originBaseNamed bool
 }
 
 const (
@@ -59,6 +63,14 @@ const (
 		"already carries are withheld either way, so re-running after a push posts\n" +
 		"what is new and nothing else.\n" +
 		"\n" +
+		"Every finding says whether the change introduced its defect or the defect\n" +
+		"was already there, judged against the origin base. --origin-base names it,\n" +
+		"anchored to the head the way --base is, and must be an ancestor of the base:\n" +
+		"a pass that reviews only the latest commits of a branch passes the base of\n" +
+		"the whole branch here, so code the branch added earlier is not read as\n" +
+		"pre-existing. It defaults to the base. A --pr review judges origin against\n" +
+		"the pull request's merge base and refuses the flag.\n" +
+		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +
 		"ancestor and the base has not been merged in since. The panel is sized from\n" +
@@ -72,6 +84,7 @@ const (
 	codeReviewRunFullUsage     = "with --pr, read the whole change even when an earlier review of this pull request reached a verdict"
 	codeReviewRunJSONUsage     = "emit the review as JSON"
 	codeReviewRunPRUsage       = "review this open pull request and post the result to it"
+	codeReviewRunOriginUsage   = "ref each finding's origin is judged against, an ancestor of the base (default: the base)"
 )
 
 func newCodeReviewRunSpec() *spec.Command {
@@ -83,15 +96,17 @@ func newCodeReviewRunSpec() *spec.Command {
 	force := spec.BoolFlag("force", codeReviewRunForceUsage)
 	full := spec.BoolFlag("full", codeReviewRunFullUsage)
 	jsonOut := spec.BoolFlag("json", codeReviewRunJSONUsage)
+	originBase := spec.StringFlag("origin-base", codeReviewRunOriginUsage)
 	return &spec.Command{
 		Name:        "run",
 		Summary:     codeReviewRunSummary,
 		Description: codeReviewRunLong,
-		Flags:       append(targets.all(), timeout, parallel, dryRun, noPost, force, full, jsonOut),
+		Flags:       append(targets.all(), timeout, parallel, dryRun, noPost, force, full, jsonOut, originBase),
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			return codeReviewRun(ctx, invocationEnv(inv), targets.target(inv), runFlags{
 				timeout: timeout.Get(inv), maxParallel: parallel.Get(inv), dryRun: dryRun.Get(inv),
 				noPost: noPost.Get(inv), force: force.Get(inv), full: full.Get(inv), json: jsonOut.Get(inv),
+				originBase: originBase.Get(inv), originBaseNamed: originBase.IsSet(inv),
 			})
 		},
 	}
@@ -99,6 +114,12 @@ func newCodeReviewRunSpec() *spec.Command {
 
 func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags runFlags) error {
 	if namedPullRequest(target) {
+		// A pull request's origin base is its merge base, the base of the
+		// whole change whichever range a re-review narrows to, so there is
+		// nothing for the flag to choose.
+		if flags.originBaseNamed {
+			return &flagUsageError{msg: "--origin-base names the base of a local change; a --pr review judges origin against the pull request's merge base"}
+		}
 		return codeReviewPR(ctx, env, target, flags, clientSeam{})
 	}
 	// --no-post withholds the post a --pr review would make. Without --pr
@@ -122,11 +143,16 @@ func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags run
 	if err != nil {
 		return err
 	}
+	originBase, err := resolveOriginBase(root, flags.originBase, target.head, mergeBase)
+	if err != nil {
+		return err
+	}
 
 	opts := reviewrun.Options{
 		Dir:         root,
 		Base:        mergeBase,
 		BaseLabel:   base,
+		OriginBase:  originBase,
 		Head:        target.head,
 		Context:     review.Context(target.context),
 		Panel:       target.panel,
@@ -169,4 +195,27 @@ func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags run
 		return fmt.Errorf("the review could not reach a verdict: %s", result.Reason)
 	}
 	return nil
+}
+
+// resolveOriginBase turns --origin-base into the commit a finding's origin is
+// judged against: the base when the flag names nothing, and otherwise the
+// merge base of the named ref and the head, the same anchoring --base gets.
+//
+// It has to be an ancestor of the base. An origin base past the base would
+// call code the diff shows pre-existing, which is what lets a defect the change
+// made be deferred as one it only sits beside.
+func resolveOriginBase(root, ref, head, mergeBase string) (string, error) {
+	if ref == "" {
+		return mergeBase, nil
+	}
+	origin, err := review.MergeBase(root, ref, head)
+	if err != nil {
+		return "", &flagUsageError{msg: fmt.Sprintf("--origin-base %s: anchor it to the head: %v", ref, err)}
+	}
+	if !review.IsAncestor(root, origin, mergeBase) {
+		return "", &flagUsageError{msg: fmt.Sprintf(
+			"--origin-base %s resolves to %s, which is not an ancestor of the base %s; the origin base is the base of the whole change, never newer than the range under review",
+			ref, origin, mergeBase)}
+	}
+	return origin, nil
 }

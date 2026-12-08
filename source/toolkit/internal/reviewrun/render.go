@@ -76,7 +76,9 @@ func Render(w io.Writer, r *Review) {
 // The failure scenario and the quoted code sit beside the claim, so a reader
 // can check one against the other without opening the file. An unverified
 // finding is marked and names the severity it was filed at: it counts one step
-// lower, and a reader weighing it needs both.
+// lower, and a reader weighing it needs both. A pre-existing finding is marked
+// too; an introduced one carries no tag, since that is what a finding is unless
+// it says otherwise.
 func renderFinding(w io.Writer, n int, f Finding) {
 	head := fmt.Sprintf("  %2d. %s  %s", n, location(f), f.Category)
 	if f.Unverified() {
@@ -85,6 +87,9 @@ func renderFinding(w io.Writer, n int, f Finding) {
 			head += ", filed " + string(f.FiledSeverity)
 		}
 		head += "]"
+	}
+	if f.Origin == OriginPreexisting {
+		head += "  [pre-existing]"
 	}
 	fmt.Fprintln(w, head)
 	writeIndented(w, "      ", "", f.Issue)

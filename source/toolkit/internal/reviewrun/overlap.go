@@ -189,8 +189,10 @@ func confidenceRank(c string) int {
 // corroborateWith counts the runs that reached other toward f: their union
 // where both carry them, so one run that filed both halves of a claim
 // corroborates nothing, and the sum of their counts where either does not.
+// f's origin becomes introduced if other's is, since the two are one claim.
 // Nothing else of f changes.
 func (f *Finding) corroborateWith(other Finding) {
+	f.Origin = mergeOrigin(f.Origin, other.Origin)
 	if len(f.runs) == 0 || len(other.runs) == 0 {
 		f.Corroboration += other.Corroboration
 		return

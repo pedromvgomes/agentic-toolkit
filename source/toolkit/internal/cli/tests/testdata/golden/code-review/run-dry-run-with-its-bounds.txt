@@ -59,9 +59,8 @@ The whole tree is in scope, not only the lines the diff touches. A defect in cod
 calls, relies on, exposes or leaves unguarded is a finding when the change makes it reachable
 or leaves it reachable on a path the change is responsible for — and so is a gap in a security
 check, a missing validation or a broken rule the change's feature depends on, whoever wrote the
-line. Say in the finding whether the diff introduced the defect or only relies on it: it
-introduced it when the defect, or the path that reaches it, does not exist at the base ref;
-it relies on it when the same input already failed the same way before the change.
+line. The finding's origin says whether the change introduced the defect or only relies on
+it, decided as the "Origin" section below describes.
 
 # The failure scenario
 
@@ -243,6 +242,14 @@ Your working directory is elsewhere and is empty. That is deliberate and is not 
 These paths are absent from that copy, so you cannot read them. Do not file findings about their contents:
 
 - instruction file: a CLI would read it as instructions before the prompt — CLAUDE.md
+
+---
+
+# Origin
+
+The diff above is measured against <sha>. A finding's origin is decided against the origin base, <sha>, the base of the whole change.
+
+Every finding states its origin. It is introduced when the defect, or the path that reaches it, does not exist at the origin base, and pre-existing only when the same input already failed the same way there. Decide it against the origin base, never against the diff's base. Code the change itself added is introduced even where this diff does not touch it. When you cannot tell, it is introduced.
 
 ---
 

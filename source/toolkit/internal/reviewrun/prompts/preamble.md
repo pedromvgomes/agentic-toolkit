@@ -40,9 +40,8 @@ The whole tree is in scope, not only the lines the diff touches. A defect in cod
 calls, relies on, exposes or leaves unguarded is a finding when the change makes it reachable
 or leaves it reachable on a path the change is responsible for — and so is a gap in a security
 check, a missing validation or a broken rule the change's feature depends on, whoever wrote the
-line. Say in the finding whether the diff introduced the defect or only relies on it: it
-introduced it when the defect, or the path that reaches it, does not exist at the base ref;
-it relies on it when the same input already failed the same way before the change.
+line. The finding's origin says whether the change introduced the defect or only relies on
+it, decided as the "Origin" section below describes.
 
 # The failure scenario
 

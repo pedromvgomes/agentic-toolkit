@@ -445,6 +445,8 @@ type reviewOutJSON struct {
 	Version      int             `json:"version"`
 	Manifest     string          `json:"manifest"`
 	Range        string          `json:"range"`
+	Base         string          `json:"base"`
+	OriginBase   string          `json:"origin_base"`
 	Panel        string          `json:"panel"`
 	Available    bool            `json:"available"`
 	Reason       string          `json:"reason,omitempty"`
@@ -497,8 +499,11 @@ type findingJSON struct {
 	Severity    string `json:"severity"`
 	// FiledSeverity is the severity an unverified finding was filed at,
 	// before it was lowered one step to Severity.
-	FiledSeverity   string `json:"filed_severity,omitempty"`
-	Confidence      string `json:"confidence,omitempty"`
+	FiledSeverity string `json:"filed_severity,omitempty"`
+	Confidence    string `json:"confidence,omitempty"`
+	// Origin is introduced or preexisting, judged against the review's
+	// origin base.
+	Origin          string `json:"origin"`
 	Issue           string `json:"issue"`
 	FailureScenario string `json:"failure_scenario"`
 	Evidence        string `json:"evidence"`
@@ -520,7 +525,8 @@ func findingRow(f reviewrun.Finding) findingJSON {
 		ID: f.ID, Fingerprint: f.Fingerprint(), Reviewer: f.Reviewer,
 		Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine,
 		Category: f.Category, Severity: string(f.Severity), Confidence: f.Confidence,
-		Issue: f.Issue, FailureScenario: f.FailureScenario,
+		Origin: string(f.Origin),
+		Issue:  f.Issue, FailureScenario: f.FailureScenario,
 		Evidence: f.Evidence, Suggestion: f.Suggestion,
 		Corroboration: f.Corroboration,
 		Unverified:    f.Unverified(), NotValidated: f.NotValidated,
@@ -566,6 +572,8 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 		Version:      jsonVersion,
 		Manifest:     r.Manifest,
 		Range:        r.Range,
+		Base:         r.Base,
+		OriginBase:   r.OriginBase,
 		Panel:        r.Panel,
 		Available:    r.Available,
 		Reason:       r.Reason,
@@ -615,6 +623,8 @@ type reviewPlanJSON struct {
 	Version     int              `json:"version"`
 	Manifest    string           `json:"manifest"`
 	Range       string           `json:"range"`
+	Base        string           `json:"base"`
+	OriginBase  string           `json:"origin_base"`
 	Panel       string           `json:"panel"`
 	Root        string           `json:"review_root"`
 	WorkDir     string           `json:"review_workdir"`
@@ -637,6 +647,8 @@ func planRunJSON(p *reviewrun.Plan) reviewPlanJSON {
 		Version:     jsonVersion,
 		Manifest:    p.Manifest,
 		Range:       p.Range,
+		Base:        p.Base,
+		OriginBase:  p.OriginBase,
 		Panel:       p.Panel,
 		Root:        p.Material.Root.Code,
 		WorkDir:     p.Material.Root.Work,

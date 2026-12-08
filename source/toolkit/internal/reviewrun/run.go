@@ -57,6 +57,11 @@ type Options struct {
 	// review, and reading the rules there would let a change write the rules
 	// it is judged by — ADR 0007.
 	Since string
+	// OriginBase is the commit a finding's origin is judged against, already
+	// resolved by the caller: the base of the whole change, an ancestor of
+	// Base. Empty means Base. Only the origin rule reads it; the diff, the
+	// manifest and the convention documents are read as Base and Since say.
+	OriginBase string
 	// Context is what the review runs against.
 	Context review.Context
 	// Panel overrides the panel the rules would choose.
@@ -86,8 +91,12 @@ type Plan struct {
 	Panel    string
 	Manifest string
 	Range    string
-	Material Material
-	Runs     []PlannedRun
+	// Base is the resolved commit the change is measured against, and
+	// OriginBase the one each finding's origin is judged against.
+	Base       string
+	OriginBase string
+	Material   Material
+	Runs       []PlannedRun
 	// MissingConventions are documents the manifest named that the base ref
 	// does not hold.
 	MissingConventions []string
@@ -192,6 +201,8 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		Conventions:  conventions,
 		Root:         root,
 		Range:        opts.rangeLabel(),
+		Base:         opts.diffBase(),
+		OriginBase:   opts.originBase(),
 	}
 	return &preparedMaterial{
 		m: m, manifestLbl: manifestLbl, profile: profile, root: root,
@@ -212,6 +223,8 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 		Panel:              sel.Panel,
 		Manifest:           pm.manifestLbl,
 		Range:              pm.material.Range,
+		Base:               opts.Base,
+		OriginBase:         opts.originBase(),
 		Material:           pm.material,
 		MissingConventions: pm.missing,
 	}
@@ -457,6 +470,8 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 		Panel:              plan.Panel,
 		Manifest:           plan.Manifest,
 		Range:              plan.Range,
+		Base:               plan.Base,
+		OriginBase:         plan.OriginBase,
 		Since:              opts.Since,
 		Skipped:            pm.root.Skipped,
 		Conventions:        plan.Material.ConventionPaths(),
@@ -1107,6 +1122,7 @@ func renderCandidateFinding(f Finding, withID bool) string {
 	fmt.Fprintf(&b, "- category: %s\n", f.Category)
 	fmt.Fprintf(&b, "- severity: %s\n", f.Severity)
 	fmt.Fprintf(&b, "- confidence: %s\n", f.Confidence)
+	fmt.Fprintf(&b, "- origin: %s\n", f.Origin)
 	if withID {
 		fmt.Fprintf(&b, "- reached independently by: %d reviewer instance(s)\n", f.Corroboration)
 		switch {
@@ -1219,6 +1235,14 @@ func manifestLabel(path string, builtin bool) string {
 func (o Options) baseLabel() string {
 	if o.BaseLabel != "" {
 		return o.BaseLabel
+	}
+	return o.Base
+}
+
+// originBase is the commit a finding's origin is judged against.
+func (o Options) originBase() string {
+	if o.OriginBase != "" {
+		return o.OriginBase
 	}
 	return o.Base
 }
