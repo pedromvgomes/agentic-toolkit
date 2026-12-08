@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -53,6 +54,12 @@ type Request struct {
 	// candidate commit.
 	Live *Live
 	Move Move
+	// Consumer is the lockfile the repository commits. A reference written
+	// without a ref is credited to a Pin this lock holds only when it holds
+	// one row for the url, so rows Lock adds for the unlocked sources a scan
+	// reaches do not change the count. A Pin it does not hold is counted
+	// against Lock. Nil uses Lock.
+	Consumer *lockfile.Lockfile
 	// Base is the locked side of the comparison. It is the same for every
 	// Move of one Root and Lock, so a caller comparing many shares one; nil
 	// resolves it for this request alone.
@@ -69,15 +76,43 @@ type Base struct {
 	err  error
 	done bool
 	hash map[srcKey]map[string]item
+	// shared holds hashes across the Bases of several roots; see HashCache.
+	shared *HashCache
 	// local caches the sources each local stack file names, by path, so a
 	// file is parsed once however many Moves ask who references a Pin.
 	local map[string][]srcKey
 }
 
+// HashCache shares the content hashed from a source between the Bases of
+// several roots. A root's hash of a source depends on which of the source's
+// Definitions and stack files the root selects and on the commit it reads
+// them at, so an entry is keyed by the source, its locked commit and that
+// selection: two roots share one only when all three are equal, and a root
+// selecting a different set of Definitions from the same commit hashes its
+// own. It is not safe for concurrent use.
+type HashCache struct {
+	m      map[hashKey]map[string]item
+	hashed int
+}
+
+// hashKey is what a hashed source's content is a function of.
+type hashKey struct {
+	src srcKey
+	sha string
+	// selection is the Definitions and stack files the root takes from src.
+	selection string
+}
+
+// NewHashCache returns an empty HashCache.
+func NewHashCache() *HashCache {
+	return &HashCache{m: map[hashKey]map[string]item{}}
+}
+
 // NewBase returns the locked side for root under lock. frozen and live are
-// the providers the Requests that share it carry.
-func NewBase(root Root, lock *lockfile.Lockfile, frozen resolver.SourceProvider, live *Live) *Base {
-	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}, local: map[string][]srcKey{}}
+// the providers the Requests that share it carry. cache, when not nil, shares
+// hashed content with the Bases of other roots; nil hashes for this Base alone.
+func NewBase(root Root, lock *lockfile.Lockfile, frozen resolver.SourceProvider, live *Live, cache *HashCache) *Base {
+	return &Base{root: root, prov: NewProvider(frozen, lock, live, nil), hash: map[srcKey]map[string]item{}, shared: cache, local: map[string][]srcKey{}}
 }
 
 func (b *Base) resolve() (*resolver.Plan, error) {
@@ -107,12 +142,131 @@ func (b *Base) content(k srcKey) (map[string]item, error) {
 	if c, ok := b.hash[k]; ok {
 		return c, nil
 	}
+	var (
+		key       hashKey
+		shareable bool
+	)
+	if b.shared != nil {
+		key, shareable = b.hashKey(k)
+	}
+	if shareable {
+		if c, ok := b.shared.m[key]; ok {
+			b.hash[k] = c
+			return c, nil
+		}
+	}
 	c, err := contentOf(b.plan, b.prov, map[srcKey]bool{k: true})
 	if err != nil {
 		return nil, err
 	}
 	b.hash[k] = c
+	if b.shared != nil {
+		b.shared.hashed++
+		if shareable {
+			b.shared.m[key] = c
+		}
+	}
 	return c, nil
+}
+
+// hashKey names the content content(k) hashes. It reports false when the
+// commit k was read at is unknown, which leaves the hash unshared.
+func (b *Base) hashKey(k srcKey) (hashKey, bool) {
+	sha := ""
+	if row, ok := b.prov.lockedRows[k]; ok {
+		sha = row.SHA
+	} else if r, ok := b.prov.reachedLive(k); ok {
+		sha = r.SHA
+	}
+	if sha == "" {
+		return hashKey{}, false
+	}
+	sel, ok := selection(b.plan, b.prov, k)
+	if !ok {
+		return hashKey{}, false
+	}
+	return hashKey{src: k, sha: sha, selection: sel}, true
+}
+
+// selection lists what contentOf takes from the source k: each Definition
+// with its directory in the repository, its entry path and the files its copy actions read, and each stack
+// file. Two plans with the same selection from the same commit hash the same.
+//
+// A Definition's EntryPath is relative to its SourceFS, and a bundle's
+// SourceFS is a subtree of the repository: same-named bundles at different
+// paths of one commit differ only by that directory, so it is part of the
+// selection. It reports false when a Definition's directory in its repository
+// cannot be determined, so that selection is never shared.
+func selection(plan *resolver.Plan, prov *Provider, k srcKey) (string, bool) {
+	var parts []string
+	for _, d := range plan.Definitions {
+		if (srcKey{URL: d.SourceURL, Ref: d.SourceRef}) != k {
+			continue
+		}
+		dir, ok := locationIn(d.SourceFS, d.RepoFS)
+		if !ok {
+			return "", false
+		}
+		part := []string{"definition", string(d.Category), d.Name, dir, d.EntryPath}
+		for _, a := range d.Actions {
+			if a.Copy != nil {
+				part = append(part, a.Copy.From)
+			}
+		}
+		parts = append(parts, strings.Join(part, "\x00"))
+	}
+	for _, id := range plan.StackOrder {
+		if sk, p, ok := stackFile(id, prov.requested); ok && sk == k {
+			parts = append(parts, "stack\x00"+p)
+		}
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, "\x01"), true
+}
+
+// locationIn returns the directory of repo that sub is the subtree of, "." when
+// sub is repo itself. fs.Sub keeps the directory in an unexported field, which
+// is read by reflection. fs.Sub flattens a subtree of a subtree into one, so
+// sub is either repo or a single subtree directly over it; anything else
+// reports false.
+func locationIn(sub, repo fs.FS) (string, bool) {
+	if sameFS(sub, repo) {
+		return ".", true
+	}
+	v := reflect.ValueOf(sub)
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct || v.Type().Elem().Name() != "subFS" {
+		return "", false
+	}
+	inner, dir := v.Elem().FieldByName("fsys"), v.Elem().FieldByName("dir")
+	if !inner.IsValid() || !dir.IsValid() || dir.Kind() != reflect.String || inner.Kind() != reflect.Interface || inner.IsNil() {
+		return "", false
+	}
+	next, ok := reflect.NewAt(inner.Type(), inner.Addr().UnsafePointer()).Elem().Interface().(fs.FS)
+	if !ok || !sameFS(next, repo) {
+		return "", false
+	}
+	return path.Clean(dir.String()), true
+}
+
+// sameFS reports whether a and b are the same filesystem value. Filesystem
+// types such as fstest.MapFS are not comparable, so those are compared by the
+// identity of their backing storage.
+func sameFS(a, b fs.FS) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Type() != vb.Type() {
+		return false
+	}
+	switch va.Kind() {
+	case reflect.Map, reflect.Pointer, reflect.Slice, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return va.Pointer() == vb.Pointer()
+	}
+	if !va.Type().Comparable() {
+		return false
+	}
+	return a == b
 }
 
 // ChangeKind is what part of a Pin's content a Change is in.
@@ -243,7 +397,7 @@ func Compare(req Request) (*Comparison, error) {
 	}
 	locked := req.Base
 	if locked == nil {
-		locked = NewBase(req.Root, req.Lock, req.Frozen, req.Live)
+		locked = NewBase(req.Root, req.Lock, req.Frozen, req.Live, nil)
 	}
 	baseProv := locked.prov
 	base, err := locked.resolve()
@@ -813,8 +967,14 @@ func origins(req Request, locked *Base, base *resolver.Plan, prov *Provider) []s
 	pinKey := srcKey{URL: move.URL, Ref: move.Ref}
 	set := map[string]bool{}
 	rows := 0
-	if req.Lock != nil {
-		for _, s := range req.Lock.Sources {
+	count := req.Lock
+	if req.Consumer != nil && slices.ContainsFunc(req.Consumer.Sources, func(s lockfile.ResolvedSource) bool {
+		return s.URL == move.URL && s.Ref == move.Ref
+	}) {
+		count = req.Consumer
+	}
+	if count != nil {
+		for _, s := range count.Sources {
 			if s.URL == move.URL {
 				rows++
 			}

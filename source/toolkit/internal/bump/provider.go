@@ -197,6 +197,9 @@ type Provider struct {
 	requested map[srcKey]srcKey
 	resolved  map[srcKey]fs.FS
 	liveKeys  map[srcKey]bool
+	// lockedRows are the lock rows the resolution asked for, whichever
+	// provider served them.
+	lockedRows map[srcKey]lockfile.ResolvedSource
 }
 
 // NewProvider returns the provider for one side of a comparison. move is nil
@@ -211,6 +214,8 @@ func NewProvider(frozen resolver.SourceProvider, lock *lockfile.Lockfile, live *
 		requested: map[srcKey]srcKey{},
 		resolved:  map[srcKey]fs.FS{},
 		liveKeys:  map[srcKey]bool{},
+
+		lockedRows: map[srcKey]lockfile.ResolvedSource{},
 	}
 	if lock != nil {
 		for _, s := range lock.Sources {
@@ -233,6 +238,8 @@ func (p *Provider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, err
 	p.resolved[key] = fsys
 	if isLive {
 		p.liveKeys[key] = true
+	} else if row, ok := p.lookup(s); ok {
+		p.lockedRows[srcKey{URL: row.URL, Ref: row.Ref}] = row
 	}
 	return fsys, rr, nil
 }
@@ -362,6 +369,20 @@ func (p *Provider) Reached() []Reached {
 		out = append(out, p.live.reached[k])
 	}
 	slices.SortFunc(out, func(a, b Reached) int {
+		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
+	})
+	return out
+}
+
+// LockedRows returns the lock rows this provider resolved a source to,
+// sorted by url and ref. A row reached only through a stack another stack
+// extends is listed here and not by Reached.
+func (p *Provider) LockedRows() []lockfile.ResolvedSource {
+	out := make([]lockfile.ResolvedSource, 0, len(p.lockedRows))
+	for _, row := range p.lockedRows {
+		out = append(out, row)
+	}
+	slices.SortFunc(out, func(a, b lockfile.ResolvedSource) int {
 		return cmp.Or(strings.Compare(a.URL, b.URL), strings.Compare(a.Ref, b.Ref))
 	})
 	return out
