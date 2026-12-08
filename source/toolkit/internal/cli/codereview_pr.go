@@ -661,8 +661,8 @@ func reportUnchangedHead(env *Env, t *pullRequestTarget, asJSON bool) error {
 // request.
 //
 // The context is the posting one, which is what makes the manifest, the
-// prompts and the convention documents come from the base ref rather than
-// from the branch under review — the closure ADR 0007 makes structural.
+// prompts and the Review notes come from the base ref rather than from the
+// branch under review — the closure ADR 0007 makes structural.
 func (t *pullRequestTarget) options(root string, target reviewTarget, flags runFlags, threads reviewrun.Threads) reviewrun.Options {
 	return reviewrun.Options{
 		Threads:     threads,

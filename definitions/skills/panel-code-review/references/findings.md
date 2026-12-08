@@ -71,7 +71,7 @@ After the blocks, two short sections:
 - <2-4 real observations. Omit the section rather than pad it.>
 
 ## Record
-<panel and reviewers run> · <under a manifest that validates: what validation dropped, and why each rejected finding fell> · <conventions applied> · <cost>
+<panel and reviewers run> · <under a manifest that validates: what validation dropped, and why each rejected finding fell> · <review notes applied> · <cost>
 ```
 
 Then the choice, in these words, so the grammar is the same wherever findings are shown:

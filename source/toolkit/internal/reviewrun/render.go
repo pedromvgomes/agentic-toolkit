@@ -312,14 +312,14 @@ func RenderPlan(w io.Writer, p *Plan) {
 	fmt.Fprintf(w, "panel:    %s\n", p.Panel)
 	fmt.Fprintf(w, "root:     %s\n", p.Material.Root.Code)
 	fmt.Fprintf(w, "workdir:  %s\n", p.Material.Root.Work)
-	if docs := p.Material.ConventionPaths(); len(docs) > 0 {
-		fmt.Fprintf(w, "rules:    %s\n", strings.Join(docs, ", "))
+	if notes := p.Material.NotePaths(); len(notes) > 0 {
+		fmt.Fprintf(w, "notes:    %s\n", strings.Join(notes, ", "))
 	} else {
-		fmt.Fprintf(w, "rules:    none found at the base ref\n")
+		fmt.Fprintf(w, "notes:    none apply at the origin base\n")
 	}
-	if len(p.MissingConventions) > 0 {
-		fmt.Fprintf(w, "missing: %s (named by the manifest, absent at the base ref)\n",
-			strings.Join(p.MissingConventions, ", "))
+	if len(p.MissingIncludes) > 0 {
+		fmt.Fprintf(w, "missing:  %s (absent at the origin base)\n",
+			strings.Join(p.MissingIncludes, ", "))
 	}
 	fmt.Fprintf(w, "\n%d run(s) would be made, and nothing was spent:\n", len(p.Runs))
 	if v := p.Validator; v != nil {

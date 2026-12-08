@@ -15,11 +15,11 @@ import (
 // again under tighter caps.
 const bodyLimit = 60000
 
-// overflowing names a convention document long enough that no set of caps
-// fits the body, which sends it to the reduced body. The reduced body states
-// no convention document, so nothing else about it changes.
+// overflowing names a missing include long enough that no set of caps fits
+// the body, which sends it to the reduced body. The reduced body states no
+// missing include, so nothing else about it changes.
 func overflowing(r *reviewrun.Review) *reviewrun.Review {
-	r.MissingConventions = []string{strings.Repeat("c", 70000)}
+	r.MissingIncludes = []string{strings.Repeat("c", 70000)}
 	return r
 }
 
@@ -254,7 +254,7 @@ func TestAReducedBodyRecordingEveryFindingIsComplete(t *testing.T) {
 	r := overflowing(reviewWith(findings...))
 	body := reviewpost.Body(r, pr, reviewpost.Placement{Inline: findings})
 
-	if strings.Contains(body, "Convention documents") || runes(body) > bodyLimit {
+	if strings.Contains(body, "a review note includes") || runes(body) > bodyLimit {
 		t.Fatalf("the reduced body was not exercised")
 	}
 	marker, ok := reviewrun.ParseReviewMarker(body)
@@ -283,7 +283,7 @@ func TestAReducedBodyRecordingEveryFindingIsComplete(t *testing.T) {
 // A reduced body for a review with no findings does not call them too many.
 func TestAReducedBodyWithNoFindingsDoesNotCallThemTooMany(t *testing.T) {
 	body := reviewpost.Body(overflowing(reviewWith()), pr, reviewpost.Placement{})
-	if strings.Contains(body, "Convention documents") || runes(body) > bodyLimit {
+	if strings.Contains(body, "a review note includes") || runes(body) > bodyLimit {
 		t.Fatalf("the reduced body was not exercised")
 	}
 	if strings.Contains(body, "too many") {

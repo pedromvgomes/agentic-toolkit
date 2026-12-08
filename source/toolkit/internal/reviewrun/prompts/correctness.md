@@ -70,16 +70,16 @@ a rewrite that states what the code does now. Deleting the comment is a legitima
 Do not flag changelogs, release notes or migration guides — narration is their job — and do
 not flag a comment the change merely moved.
 
-# Repo conventions
+# Holding the change to its review notes
 
-Where the conventions section is present, hold the change against it. Every convention finding
-must quote two things: the rule text with its source, and the offending line. A convention
-finding that cannot quote the written rule it violates does not get filed. Use AMBER by
-default and RED only where the violation is destructive. Category
+Where the review notes section is present, hold the change against it. Every finding against
+a note's rule must quote two things: the rule text with the note or document it comes from,
+and the offending line. A finding that cannot quote the written rule it violates does not get
+filed. Use AMBER by default and RED only where the violation is destructive. Category
 `conventions:<short-rule-slug>`.
 
-Do not infer a rule from surrounding code and file it as a convention, and do not file style
-preferences unless the documents state them as hard rules.
+Do not infer a rule from surrounding code and file it as a note's, and do not file style
+preferences unless the notes state them as hard rules.
 
 # Tests
 

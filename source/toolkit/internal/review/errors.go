@@ -44,6 +44,10 @@ const (
 	// embedded default there reviews a repo under a roster it did not write,
 	// for as long as the ignore rule stands.
 	ErrIgnoredManifest ErrorKind = "ignored_manifest"
+	// ErrRetiredField is the refusal of a key whose job another mechanism
+	// does. Reading past it would run the repo's reviews without the rules
+	// it believes it named.
+	ErrRetiredField ErrorKind = "retired_field"
 )
 
 func (e *ParseError) Error() string {

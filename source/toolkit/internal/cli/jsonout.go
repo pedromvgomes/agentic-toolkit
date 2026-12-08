@@ -457,9 +457,12 @@ type reviewOutJSON struct {
 	Good         []string        `json:"good,omitempty"`
 	Runs         []runReportJSON `json:"runs"`
 	Skipped      []skippedJSON   `json:"skipped,omitempty"`
-	Conventions  []string        `json:"conventions,omitempty"`
-	Discarded    []string        `json:"discarded_judge_ids,omitempty"`
-	Reattached   []string        `json:"reattached_injection_ids,omitempty"`
+	Notes        []string        `json:"notes,omitempty"`
+	// MissingIncludes are documents an applied note includes that the origin
+	// base does not hold, each naming the note.
+	MissingIncludes []string `json:"missing_includes,omitempty"`
+	Discarded       []string `json:"discarded_judge_ids,omitempty"`
+	Reattached      []string `json:"reattached_injection_ids,omitempty"`
 	// ReattachedUnverified are unverified findings the judge dropped without
 	// naming a finding it merged them into, which agtk put back as they stood.
 	ReattachedUnverified []string `json:"reattached_unverified_ids,omitempty"`
@@ -569,25 +572,26 @@ type skippedJSON struct {
 // later review of the same change.
 func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 	out := reviewOutJSON{
-		Version:      jsonVersion,
-		Manifest:     r.Manifest,
-		Range:        r.Range,
-		Base:         r.Base,
-		OriginBase:   r.OriginBase,
-		Panel:        r.Panel,
-		Available:    r.Available,
-		Reason:       r.Reason,
-		Blocked:      r.Blocked,
-		FallbackFrom: r.FallbackFrom,
-		Partial:      r.Partial(),
-		Findings:     []findingJSON{},
-		Runs:         []runReportJSON{},
-		Good:         r.Good,
-		Conventions:  r.Conventions,
-		Discarded:    r.DiscardedIDs,
-		Reattached:   r.ReattachedIDs,
-		Dropped:      r.DroppedByValidator,
-		CostUSD:      r.CostUSD,
+		Version:         jsonVersion,
+		Manifest:        r.Manifest,
+		Range:           r.Range,
+		Base:            r.Base,
+		OriginBase:      r.OriginBase,
+		Panel:           r.Panel,
+		Available:       r.Available,
+		Reason:          r.Reason,
+		Blocked:         r.Blocked,
+		FallbackFrom:    r.FallbackFrom,
+		Partial:         r.Partial(),
+		Findings:        []findingJSON{},
+		Runs:            []runReportJSON{},
+		Good:            r.Good,
+		Notes:           r.Notes,
+		MissingIncludes: r.MissingIncludes,
+		Discarded:       r.DiscardedIDs,
+		Reattached:      r.ReattachedIDs,
+		Dropped:         r.DroppedByValidator,
+		CostUSD:         r.CostUSD,
 
 		ReattachedUnverified: r.ReattachedUnverifiedIDs,
 		Rejected:             []rejectedJSON{},
@@ -620,16 +624,17 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 }
 
 type reviewPlanJSON struct {
-	Version     int              `json:"version"`
-	Manifest    string           `json:"manifest"`
-	Range       string           `json:"range"`
-	Base        string           `json:"base"`
-	OriginBase  string           `json:"origin_base"`
-	Panel       string           `json:"panel"`
-	Root        string           `json:"review_root"`
-	WorkDir     string           `json:"review_workdir"`
-	Conventions []string         `json:"conventions,omitempty"`
-	Runs        []plannedRunJSON `json:"runs"`
+	Version         int              `json:"version"`
+	Manifest        string           `json:"manifest"`
+	Range           string           `json:"range"`
+	Base            string           `json:"base"`
+	OriginBase      string           `json:"origin_base"`
+	Panel           string           `json:"panel"`
+	Root            string           `json:"review_root"`
+	WorkDir         string           `json:"review_workdir"`
+	Notes           []string         `json:"notes,omitempty"`
+	MissingIncludes []string         `json:"missing_includes,omitempty"`
+	Runs            []plannedRunJSON `json:"runs"`
 }
 
 type plannedRunJSON struct {
@@ -644,16 +649,17 @@ type plannedRunJSON struct {
 // withheld them would not be a preview of what gets sent.
 func planRunJSON(p *reviewrun.Plan) reviewPlanJSON {
 	out := reviewPlanJSON{
-		Version:     jsonVersion,
-		Manifest:    p.Manifest,
-		Range:       p.Range,
-		Base:        p.Base,
-		OriginBase:  p.OriginBase,
-		Panel:       p.Panel,
-		Root:        p.Material.Root.Code,
-		WorkDir:     p.Material.Root.Work,
-		Conventions: p.Material.ConventionPaths(),
-		Runs:        []plannedRunJSON{},
+		Version:         jsonVersion,
+		Manifest:        p.Manifest,
+		Range:           p.Range,
+		Base:            p.Base,
+		OriginBase:      p.OriginBase,
+		Panel:           p.Panel,
+		Root:            p.Material.Root.Code,
+		WorkDir:         p.Material.Root.Work,
+		Notes:           p.Material.NotePaths(),
+		MissingIncludes: p.MissingIncludes,
+		Runs:            []plannedRunJSON{},
 	}
 	for _, r := range p.Runs {
 		out.Runs = append(out.Runs, plannedRunJSON{

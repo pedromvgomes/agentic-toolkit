@@ -41,6 +41,8 @@ func reviewRepo(t *testing.T) (dir, base string) {
 	// signing key present for this fixture to commit at all.
 	run("config", "commit.gpgsign", "false")
 	write("CLAUDE.md", "# House rules\n\nNever narrate the change.\n")
+	write(".agentic-toolkit/code-review/notes/house-rules.md",
+		"---\ninclude: [CLAUDE.md]\n---\nThe rules every change here is held to.\n")
 	write("a.go", "package main\n\nfunc main() {}\n")
 	run("add", "-A")
 	run("commit", "-m", "base")

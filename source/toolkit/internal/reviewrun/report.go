@@ -129,12 +129,13 @@ type Review struct {
 	Reports []RunReport
 	// Skipped lists what the review root does not hold.
 	Skipped []Skipped
-	// Conventions names the convention documents that were read.
-	Conventions []string
-	// MissingConventions names documents the manifest asked for that the base
-	// ref does not hold. A repo that believes it is being held to its own
-	// rules and is not needs to be told.
-	MissingConventions []string
+	// Notes names the Review notes that applied.
+	Notes []string
+	// MissingIncludes names documents an applied note includes that the
+	// origin base does not hold, each with the note that includes it. A repo
+	// that believes it is being held to its own rules and is not needs to be
+	// told.
+	MissingIncludes []string
 	// DiscardedIDs are ids the judge returned that agtk did not issue.
 	DiscardedIDs []string
 	// ReattachedIDs are prompt-injection findings the judge dropped and agtk
@@ -382,8 +383,8 @@ func (r *Review) Record() string {
 	if n := len(r.Suppressed); n > 0 {
 		fmt.Fprintf(&b, ", %d already on the pull request", n)
 	}
-	if n := len(r.Conventions); n > 0 {
-		fmt.Fprintf(&b, ", %d convention docs read", n)
+	if n := len(r.Notes); n > 0 {
+		fmt.Fprintf(&b, ", %d review notes applied", n)
 	}
 	if r.CostUSD > 0 {
 		fmt.Fprintf(&b, ", $%.4f", r.CostUSD)

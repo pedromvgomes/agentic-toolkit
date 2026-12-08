@@ -29,8 +29,8 @@ type runFlags struct {
 
 const (
 	codeReviewRunSummary = "Run the panel over a change and report what survives"
-	codeReviewRunLong    = "Assembles the diff, the repo's convention documents and a detached copy of\n" +
-		"the code, runs the panel's reviewers in parallel, and prints what survives.\n" +
+	codeReviewRunLong    = "Assembles the diff, the repo's review notes and a detached copy of the code,\n" +
+		"runs the panel's reviewers in parallel, and prints what survives.\n" +
 		"What they find is put to a validator where the panel validates, and then\n" +
 		"to the judge where the panel has a judge. A panel with no judge reports\n" +
 		"its reviewers' findings, with findings from different runs that make one\n" +
@@ -70,6 +70,11 @@ const (
 		"the whole branch here, so code the branch added earlier is not read as\n" +
 		"pre-existing. It defaults to the base. A --pr review judges origin against\n" +
 		"the pull request's merge base and refuses the flag.\n" +
+		"\n" +
+		"The repo's review notes are the Markdown files directly in\n" +
+		".agentic-toolkit/code-review/notes/, read at the origin base, with what\n" +
+		"they include. A note whose front matter names paths: reaches the review\n" +
+		"only when the change since the origin base touches one of them.\n" +
 		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +

@@ -35,7 +35,8 @@ func TestReviewJSONCarriesTheFingerprintAlongsideTheRunLocalID(t *testing.T) {
 				Report: reviewrun.Unavailable("timed out")},
 		},
 		Skipped:            []reviewrun.Skipped{{Path: "AGENTS.md", Reason: reviewrun.SkipInstructionFile}},
-		Conventions:        []string{"CLAUDE.md"},
+		Notes:              []string{".agentic-toolkit/code-review/notes/rules.md"},
+		MissingIncludes:    []string{"docs/RULES.md (included by .agentic-toolkit/code-review/notes/rules.md)"},
 		DiscardedIDs:       []string{"f99"},
 		DroppedByValidator: 1,
 		CostUSD:            0.5,
@@ -43,6 +44,9 @@ func TestReviewJSONCarriesTheFingerprintAlongsideTheRunLocalID(t *testing.T) {
 
 	if out.Version != jsonVersion {
 		t.Errorf("version is %d, want %d", out.Version, jsonVersion)
+	}
+	if len(out.Notes) != 1 || len(out.MissingIncludes) != 1 {
+		t.Errorf("the applied notes and missing includes were not carried: %v, %v", out.Notes, out.MissingIncludes)
 	}
 	if len(out.Findings) != 1 {
 		t.Fatalf("want one finding, got %d", len(out.Findings))

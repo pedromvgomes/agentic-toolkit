@@ -250,6 +250,19 @@ refs like `@main` live and writes whatever hooks and MCP servers they now point 
 an unreviewed repo safe. Trusting a repo's committed automation is the platform's workspace-trust
 decision, not something this hook choice settles.
 
+## 3f. Give the code review this repo's rules
+
+A review's repo rules are **Review notes**: Markdown files directly in
+`.agentic-toolkit/code-review/notes/` (a subdirectory is not read), applied in filename order and
+independent of the review manifest. Optional front matter may set only `paths:` (globs; the note
+applies only when the change since its origin base touches a matching, non-excluded file) and
+`include:` (repo-relative file paths injected beneath the note; an absolute, `..`-escaping or
+directory include is refused, a missing one is reported). Any other key is refused. Notes and
+their includes are read at the origin base, so a note committed on the branch under review does
+not apply to that branch's own review. Nothing is read by default, and a review manifest that sets
+`conventions:` is refused: name those documents in a note's `include:` instead. Fuller reference:
+`docs/CONSUMER-GUIDE.md`, "Review notes".
+
 ## 4. Gotchas
 
 **Your own scanned content wins every collision.** The entry manifest's `stacks:` are walked

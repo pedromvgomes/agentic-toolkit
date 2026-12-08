@@ -449,6 +449,50 @@ A finding without one is refused and counted, and a reviewer whose findings were
 all refused is reported as not having answered. A finding the validator can
 neither confirm nor disprove is kept one severity lower and marked unverified.
 
+## Review notes
+
+A repo's own review rules are **Review notes** (see [CONTEXT.md](../CONTEXT.md)):
+Markdown files directly in `.agentic-toolkit/code-review/notes/`. They are
+independent of the review manifest, so a repo on the built-in panels writes
+notes and nothing else. Each note that applies is injected raw into every
+reviewer's prompt under `# Review notes`, in filename order; a subdirectory of
+`notes/` is not read. A rule a reviewer finds broken is filed under the
+category `conventions:<short-rule-slug>`.
+
+A note may open with front matter, which may set two keys and no other:
+
+```markdown
+---
+paths: ["source/**/*.go"]   # globs; the note applies only when the change touches one
+include: [CONTEXT.md, docs/ARCHITECTURE.md]   # repo files injected beneath the note
+---
+What a Go change in this repo is held to, and the documents that state it.
+```
+
+- **No front matter** means the note applies to every review.
+- **`paths:`** globs (`**` spans path segments, `*` and `?` stay within one) are
+  matched against everything the change touches since its origin base, after
+  the review's exclusions. A later pass that reviews only the latest commits of
+  a branch is held to the notes the whole branch is, and an excluded file
+  brings in no note.
+- **`include:`** names files by their path from the repo root. An absolute
+  path, one that climbs out through `..`, or one naming a directory is refused.
+  An include the origin base does not hold is reported — in the dry run, the
+  `--json` output's `missing_includes` and the posted review — and the review
+  goes on without it.
+- Any other key, or front matter that is never closed, is refused.
+
+Notes and everything they include are **read at the origin base**, never from
+the branch under review or the working tree: a branch must not write the rules
+its own change is judged against (ADR 0045). A note the branch adds is
+therefore not read until it has merged. `--dry-run` names the notes that apply,
+and `--json` lists them under `notes`.
+
+Nothing is read by default. A repo with no notes gets no repo section in its
+prompts; the reviewer still reads the whole tree. A review manifest that sets
+`conventions:` is refused: move each document it lists into a note's
+`include:`.
+
 ## Memory store
 
 `agtk memory` manages a repo-resident store of durable notes about your

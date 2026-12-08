@@ -32,6 +32,9 @@ func ParseFile(filePath string) (*Manifest, error) {
 // ignored field. A manifest is read whole, and a typo silently dropped is a
 // reviewer that never runs on a repo that believes it declared one.
 func ParseBytes(filePath string, raw []byte) (*Manifest, error) {
+	if err := refuseRetiredFields(filePath, raw); err != nil {
+		return nil, err
+	}
 	var m Manifest
 	dec := yaml.NewDecoder(bytes.NewReader(raw), yaml.Strict())
 	if err := dec.Decode(&m); err != nil {
@@ -49,6 +52,28 @@ func ParseBytes(filePath string, raw []byte) (*Manifest, error) {
 		return nil, err
 	}
 	return &m, nil
+}
+
+// refuseRetiredFields names the replacement for a key the manifest no longer
+// reads, where the strict decode would only call it unknown.
+//
+// A review's own rules are the Review notes in NotesDir, so `conventions:` is
+// refused with that fix in the message. The strict decode alone would tell a
+// repo setting it only that its manifest has a field this build does not
+// know, and say nothing of where its rules belong.
+func refuseRetiredFields(filePath string, raw []byte) error {
+	var top map[string]interface{}
+	if err := yaml.Unmarshal(raw, &top); err != nil {
+		// The strict decode reports the syntax error with its position.
+		return nil
+	}
+	if _, ok := top["conventions"]; ok {
+		return fieldErr(filePath, "conventions", ErrRetiredField,
+			"a review's own rules are Review notes: move each document into a note in %s/, "+
+				"one Markdown file per note, naming the document under `include:` in its front matter",
+			NotesDir)
+	}
+	return nil
 }
 
 // validate checks everything the type system and the strict decode cannot:

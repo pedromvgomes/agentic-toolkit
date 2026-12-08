@@ -5,8 +5,8 @@
 #
 # A manifest is used whole. Prompt bodies stay shareable through `builtin:`
 # references rather than through a merge algorithm, so there is one roster per
-# repo and never half of two — which is why `conventions:` below is the whole
-# list and not an addition to the default seven.
+# repo and never half of two. The rules a change is held against are not here:
+# they are the Review notes in notes/ beside this file.
 #
 # The panels, reviewers and rules are the built-in default's, less the
 # referencing_files rule: the review is one reviewer, one `unified` run with no
@@ -109,16 +109,3 @@ escalate:
       - signals: {in: [migrations, ci-cd, iac, bugfix-lines]}
       - context: {in: [pr]}
 
-# This repo's own written rules. Nominating them replaces the built-in default
-# list, which names CLAUDE.md and AGENTS.md — both rendered from this catalog
-# and both untracked, so at a base ref they are absent and a reviewer sees none
-# of what they carry. The definitions below are the tracked sources those files
-# are rendered from, and a nominated document that goes missing is reported
-# rather than skipped.
-conventions:
-  - CONTEXT.md
-  - agentic/instructions/agentic-toolkit-repo.md
-  - definitions/instructions/git.md
-  - definitions/instructions/comments-describe-code-not-its-history.md
-  - definitions/instructions/memory-first-exploration.md
-  - definitions/instructions/plan-approval.md

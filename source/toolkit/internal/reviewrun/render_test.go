@@ -267,8 +267,8 @@ func TestThePlanPrintsThePromptsAndTheRuns(t *testing.T) {
 	RenderPlan(&b, &Plan{
 		Panel: "quick", Manifest: "m", Range: "main...HEAD",
 		Material: Material{
-			Root:        &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"},
-			Conventions: []ConventionDoc{{Path: "CLAUDE.md"}},
+			Root:  &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"},
+			Notes: []Note{{Path: "notes/rules.md"}},
 		},
 		Runs: []PlannedRun{{
 			Label: "correctness", Role: RoleReviewer, Provider: "claudecode",
@@ -276,7 +276,7 @@ func TestThePlanPrintsThePromptsAndTheRuns(t *testing.T) {
 		}},
 	})
 	out := b.String()
-	for _, want := range []string{"quick", "/tmp/x/root", "/tmp/x/work", "CLAUDE.md",
+	for _, want := range []string{"quick", "/tmp/x/root", "/tmp/x/work", "notes/rules.md",
 		"1 run(s) would be made", "nothing was spent", "correctness", "claudecode",
 		"sonnet", "THE ASSEMBLED PROMPT"} {
 		if !strings.Contains(out, want) {
@@ -285,14 +285,14 @@ func TestThePlanPrintsThePromptsAndTheRuns(t *testing.T) {
 	}
 }
 
-func TestThePlanSaysWhenNoConventionDocsWereFound(t *testing.T) {
+func TestThePlanSaysWhenNoReviewNoteApplies(t *testing.T) {
 	var b bytes.Buffer
 	RenderPlan(&b, &Plan{
 		Panel:    "quick",
 		Material: Material{Root: &Root{Code: "/r", Work: "/w"}},
 	})
-	if !strings.Contains(b.String(), "none found") {
-		t.Errorf("an empty conventions list is not reported:\n%s", b.String())
+	if !strings.Contains(b.String(), "notes:    none apply") {
+		t.Errorf("an empty notes list is not reported:\n%s", b.String())
 	}
 }
 
