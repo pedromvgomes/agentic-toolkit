@@ -166,6 +166,9 @@ file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N
 }
 ```
 
+`decision` is the triager's own answer and never changes: a finding that was escalated stays
+`escalate` after it is settled, and `escalation` records how (`local-fix`, `reproduced`,
+`no-repro` or `person`), with `outcome` the result. `dismiss` and `fix` carry `escalation` `null`.
 `escalation` is `null`, `local-fix`, `reproduced`, `no-repro` or `person`; `outcome` `left` goes
 with `person` alone, and both with a `security:prompt-injection` finding alone. `dismissal_check` is `null`
 until the check has run, then `agree` or `overturn`, or `superseded` when a later entry for the

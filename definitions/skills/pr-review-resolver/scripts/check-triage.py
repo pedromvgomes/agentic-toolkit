@@ -399,7 +399,8 @@ def record_pass(ledger, args):
             allowed = {"no-repro": ("dismissed",), "person": ("left",)}.get(esc, ("fixed", "unfixed"))
         else:
             if esc is not None:
-                errors.append("%s: carries an escalation outcome but was not escalated" % fp)
+                errors.append("%s: carries escalation %r but its decision is %r; a finding settled through an escalation keeps decision "
+                              "'escalate' and records the settlement in `escalation`" % (fp, esc, decision))
             allowed = ("dismissed",) if decision == "dismiss" else ("fixed", "unfixed")
             if outcome == "left":
                 errors.append("%s: only a prompt-injection finding is left for a person" % fp)

@@ -487,6 +487,47 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 	}
 }
 
+// A finding the triager escalated keeps decision escalate once it is settled;
+// the settlement lives in escalation. Recording the settlement as the decision
+// (dismiss with no-repro, fix with local-fix) is refused, and the refusal says
+// which field holds what.
+func TestTheCheckerWantsAnEscalatedFindingsDecisionToStayEscalate(t *testing.T) {
+	apply, script := renderedChecker(t)
+
+	settled := func(decision, esc, outcome string) map[string]any {
+		entry := dismissed("fp-1")
+		entry["decision"], entry["escalation"], entry["outcome"] = decision, esc, outcome
+		if outcome == "fixed" {
+			delete(entry, "evidence")
+		}
+		return entry
+	}
+
+	r := newTriageRepo(t, script)
+	r.begin("pass")
+	if stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{settled("escalate", "no-repro", "dismissed")}); code != 0 {
+		t.Errorf("an escalated finding settled as no-repro did not record:\n%s", stderr)
+	}
+
+	for name, entry := range map[string]map[string]any{
+		"dismiss with no-repro": settled("dismiss", "no-repro", "dismissed"),
+		"fix with local-fix":    settled("fix", "local-fix", "fixed"),
+	} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{entry})
+		if code != 1 || !strings.Contains(stderr, "keeps decision 'escalate'") || !strings.Contains(stderr, "`escalation`") {
+			t.Errorf("%s: refused without saying where the settlement belongs (exit %d):\n%s", name, code, stderr)
+		}
+	}
+
+	text := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	want := "a finding that was escalated stays `escalate` after it is settled"
+	if !strings.Contains(text, want) {
+		t.Errorf("triage.md does not say %q", want)
+	}
+}
+
 // A category is a model's text, so its case and surrounding whitespace carry no
 // meaning: a prompt-injection finding spelled in capitals, or with a stray
 // space, is refused exactly as its lower-case spelling is. Beyond that the match
