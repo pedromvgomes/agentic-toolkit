@@ -135,6 +135,8 @@ func TestTheSurvivorIsChosenBySeverityThenConfidenceThenEvidence(t *testing.T) {
 			claim("a.go", "c", 1, 1, SeverityRed, "low", "b", 1), "b"},
 		{"confidence", claim("a.go", "c", 1, 1, SeverityAmber, "medium", "aaaaaaa", 0),
 			claim("a.go", "c", 1, 1, SeverityAmber, "high", "b", 1), "b"},
+		{"a confidence off the schema ranks below low", claim("a.go", "c", 1, 1, SeverityAmber, "certain", "aaaaaaa", 0),
+			claim("a.go", "c", 1, 1, SeverityAmber, "low", "b", 1), "b"},
 		{"evidence", claim("a.go", "c", 1, 1, SeverityAmber, "high", "a", 0),
 			claim("a.go", "c", 1, 1, SeverityAmber, "high", "bbbb", 1), "bbbb"},
 		{"a full tie keeps the earlier", claim("a.go", "c", 1, 1, SeverityAmber, "high", "a", 0),

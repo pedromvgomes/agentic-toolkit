@@ -649,6 +649,33 @@ func TestAJudgeLessQuorumFoldsOverlappingClaimsIntoOne(t *testing.T) {
 	}
 }
 
+// A judge-less review's findings come out most serious first, then by path
+// and line, whatever order the reviewer filed them in.
+func TestAJudgeLessReviewOrdersItsFindingsBySeverityThenPlace(t *testing.T) {
+	h := newHarness(t, 1, false, false)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[` +
+			findingBody("b.go", "correctness:nil", "AMBER", "amber in b") + `,` +
+			findingBody("a.go", "correctness:bounds", "AMBER", "amber in a") + `,` +
+			findingBody("b.go", "correctness:race", "RED", "red in b") + `]}`},
+	}
+
+	out := h.pipeline(t, inv)
+
+	if !out.Available {
+		t.Fatalf("no verdict: %s", out.Reason)
+	}
+	var got []string
+	for _, f := range out.Findings {
+		got = append(got, f.Evidence)
+	}
+	want := []string{"red in b", "amber in a", "amber in b"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("findings in order %q, want %q", got, want)
+	}
+}
+
 // On a judge-less panel the validator is still the one stage that drops a
 // finding, and a prompt-injection finding still never reaches it.
 func TestAJudgeLessPanelDropsWhatTheValidatorRejectsAndKeepsAnInjection(t *testing.T) {
