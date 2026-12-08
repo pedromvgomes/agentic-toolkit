@@ -18,7 +18,7 @@ const ghTimeout = 60 * time.Second
 // git runs git in the repository and returns its output, trimmed. A git that
 // fails refuses the command, naming the call and git's own complaint.
 func (c *checker) git(args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = c.Dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -35,7 +35,7 @@ func (c *checker) git(args ...string) (string, error) {
 // gitQuiet runs git and returns its output, trimmed, whether or not it
 // succeeded.
 func (c *checker) gitQuiet(args ...string) string {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = c.Dir
 	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
@@ -69,7 +69,7 @@ func (c *checker) worktree() ([]string, []string, error) {
 }
 
 func (c *checker) isAncestor(a, b string) bool {
-	cmd := exec.Command("git", "merge-base", "--is-ancestor", a, b)
+	cmd := exec.Command("git", "merge-base", "--is-ancestor", a, b) // #nosec G204 -- a and b are commits read from git or the ledger, passed as arguments to a fixed subcommand
 	cmd.Dir = c.Dir
 	return cmd.Run() == nil
 }
@@ -103,7 +103,7 @@ func (c *checker) resolveCommit(ref string) string {
 // linesAtHead is how many lines path has at HEAD, and false when HEAD has no
 // such file.
 func (c *checker) linesAtHead(path string) (int64, bool) {
-	cmd := exec.Command("git", "show", "HEAD:"+path)
+	cmd := exec.Command("git", "show", "HEAD:"+path) // #nosec G204 -- the HEAD: prefix makes the cited path an object name, so it cannot be read as an option
 	cmd.Dir = c.Dir
 	out, err := cmd.Output()
 	if err != nil {
@@ -121,7 +121,7 @@ func (c *checker) linesAtHead(path string) (int64, bool) {
 func (c *checker) gh(args ...string) (string, string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd := exec.CommandContext(ctx, "gh", args...) // #nosec G204 -- every call site passes a fixed gh api endpoint built from a parsed owner/repo and issue number
 	cmd.Dir = c.Dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

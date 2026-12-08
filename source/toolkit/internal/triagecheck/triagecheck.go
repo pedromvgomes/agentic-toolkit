@@ -356,7 +356,7 @@ func (c *checker) load(path string) (obj, string, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, "", nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the ledger at the path this package derives from the git common directory
 	if err != nil {
 		return nil, "unreadable: " + err.Error(), nil
 	}
@@ -384,7 +384,7 @@ func (c *checker) load(path string) (obj, string, error) {
 }
 
 func save(path string, ledger obj) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	body, err := dumps(ledger)
@@ -392,7 +392,7 @@ func save(path string, ledger obj) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(body, '\n'), 0o666); err != nil {
+	if err := os.WriteFile(tmp, append(body, '\n'), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -413,7 +413,7 @@ func (c *checker) readDoc(path string) (any, error) {
 	if !filepath.IsAbs(full) && c.Dir != "" {
 		full = filepath.Join(c.Dir, full)
 	}
-	data, err := os.ReadFile(full)
+	data, err := os.ReadFile(full) // #nosec G304 -- a review, report or verdicts document the invoker named on the command line
 	if err == nil {
 		var doc any
 		if doc, err = parseJSON(data); err == nil {
