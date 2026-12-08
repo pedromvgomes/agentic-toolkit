@@ -37,10 +37,10 @@ func TestSync_SourceFlag_RendersFromSourceIntoApplyDir(t *testing.T) {
 	}
 
 	// Lockfile lands in the apply dir, never in the shared source tree.
-	if _, err := os.Stat(filepath.Join(apply, ".agentic-toolkit.lock.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(apply, ".agentic-toolkit", "lock.yaml")); err != nil {
 		t.Errorf("expected lockfile in apply dir: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(source, ".agentic-toolkit.lock.yaml")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(source, ".agentic-toolkit", "lock.yaml")); !os.IsNotExist(err) {
 		t.Errorf("source tree must stay clean, but a lockfile exists there (err=%v)", err)
 	}
 	// And no stray .claude/ written into the source tree.

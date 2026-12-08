@@ -23,7 +23,7 @@ func TestSync_FromCleanState_LocksFetchesRenders(t *testing.T) {
 		t.Fatalf("sync: %v", err)
 	}
 
-	lockPath := filepath.Join(work, ".agentic-toolkit.lock.yaml")
+	lockPath := filepath.Join(work, ".agentic-toolkit", "lock.yaml")
 	if _, err := os.Stat(lockPath); err != nil {
 		t.Errorf("lockfile not written: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestSync_EditedConfig_Relocks(t *testing.T) {
 		t.Fatalf("first sync: %v", err)
 	}
 
-	configPath := filepath.Join(work, ".agentic-toolkit.yaml")
+	configPath := filepath.Join(work, ".agentic-toolkit", "manifest.yaml")
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestSync_TouchedConfig_DoesNotRelock(t *testing.T) {
 		t.Fatalf("first sync: %v", err)
 	}
 
-	configPath := filepath.Join(work, ".agentic-toolkit.yaml")
+	configPath := filepath.Join(work, ".agentic-toolkit", "manifest.yaml")
 	future := time.Now().Add(2 * time.Second)
 	if err := os.Chtimes(configPath, future, future); err != nil {
 		t.Fatalf("chtimes: %v", err)

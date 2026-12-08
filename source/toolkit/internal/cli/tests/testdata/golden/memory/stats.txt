@@ -13,7 +13,7 @@ cold:        1 of 1 notes never read
              (0 reads cannot warm more than 0 of 1 notes — not yet a prune signal)
              pins-shas
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/INDEX.md
 .memory/candidates/.gitkeep

@@ -378,7 +378,7 @@ func rows(urls ...string) *lockfile.Lockfile {
 
 func entryOf(t *testing.T, stacks ...string) *stack.EntryManifest {
 	t.Helper()
-	m, err := stack.ParseEntryManifestBytes(".agentic-toolkit.yaml", []byte("stacks:\n  - "+strings.Join(stacks, "\n  - ")+"\n"))
+	m, err := stack.ParseEntryManifestBytes(".agentic-toolkit/manifest.yaml", []byte("stacks:\n  - "+strings.Join(stacks, "\n  - ")+"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestOriginsAreSortedAndTakenFromEveryKindOfReference(t *testing.T) {
 		},
 	}
 	requested := map[srcKey]srcKey{{URL: pinURL, Ref: "v1"}: {URL: pinURL, Ref: "v1"}}
-	root := Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@v1", "./stacks/a.yaml"), FS: fsys, Path: ".agentic-toolkit.yaml"}
+	root := Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@v1", "./stacks/a.yaml"), FS: fsys, Path: ".agentic-toolkit/manifest.yaml"}
 
 	got := originsOf(root, rows(pinURL, "https://elsewhere/o/r.git", "https://up/o/r.git"), base, requested)
 	want := []string{"", "https://up/o/r.git/stacks/u.yaml@v1", "local:stacks/a.yaml", "local:stacks/b.yaml", "z-implicit"}
@@ -622,7 +622,7 @@ func compareRequest(t *testing.T, locked, candidate fs.FS) (Request, *fakeProber
 	lock := &lockfile.Lockfile{Version: lockfile.Version, Sources: []lockfile.ResolvedSource{{URL: pinURL, Ref: oldRef, SHA: "sha-" + oldRef}}}
 	frozen := treeProvider{{URL: pinURL, Ref: oldRef}: locked}
 	return Request{
-		Root:   Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@"+oldRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit.yaml"},
+		Root:   Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@"+oldRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit/manifest.yaml"},
 		Lock:   lock,
 		Frozen: frozen,
 		Live:   NewLive(prober, time.Unix(0, 0), time.Hour),
@@ -685,7 +685,7 @@ func TestCompareRefusesContentAnotherRowProvidesWhenItCannotBeHashed(t *testing.
 		"definitions/skills/foo/pipe":     {Mode: fs.ModeNamedPipe},
 	}
 	req, _ := compareRequest(t, skillTree(nil), skillTree(nil))
-	req.Root = Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@"+oldRef, pinURL+"/stacks/t.yaml@"+newRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit.yaml"}
+	req.Root = Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@"+oldRef, pinURL+"/stacks/t.yaml@"+newRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit/manifest.yaml"}
 	req.Lock.Sources = append(req.Lock.Sources, lockfile.ResolvedSource{URL: pinURL, Ref: newRef, SHA: newSHA})
 	req.Frozen = treeProvider{{URL: pinURL, Ref: oldRef}: skillTree(nil), {URL: pinURL, Ref: newRef}: pipe}
 	_, err := Compare(req)

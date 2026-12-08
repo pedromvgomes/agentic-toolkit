@@ -68,7 +68,11 @@ through — the callers that reach it and the callees it relies on. Then:
 
 Never answer `defer`: whether a fix belongs to this change depends on the change's scope, which
 you are not handed. Answer `fix`; the Fixer defers a real defect whose fix lies outside the
-change, under the contract's "Deferral".
+change, under the contract's "Deferral". Each finding you are handed carries its origin:
+`preexisting` when the same input already failed the same way at the change's base, otherwise
+`introduced`, and a finding with none is introduced. Only a pre-existing RED, or an AMBER, may
+be deferred; an introduced RED is always fixed in this change. Origin never changes your
+decision: a real pre-existing defect is still `fix`, and the origin is the Fixer's to weigh.
 
 Set `harm` on every decision to what the scenario damages: `security`, `data`, `silent` or
 `none`. Set `improbable_because` only on an improbable dismissal.

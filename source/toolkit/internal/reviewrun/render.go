@@ -76,7 +76,9 @@ func Render(w io.Writer, r *Review) {
 // The failure scenario and the quoted code sit beside the claim, so a reader
 // can check one against the other without opening the file. An unverified
 // finding is marked and names the severity it was filed at: it counts one step
-// lower, and a reader weighing it needs both.
+// lower, and a reader weighing it needs both. A pre-existing finding is marked
+// too; an introduced one carries no tag, since that is what a finding is unless
+// it says otherwise.
 func renderFinding(w io.Writer, n int, f Finding) {
 	head := fmt.Sprintf("  %2d. %s  %s", n, location(f), f.Category)
 	if f.Unverified() {
@@ -85,6 +87,9 @@ func renderFinding(w io.Writer, n int, f Finding) {
 			head += ", filed " + string(f.FiledSeverity)
 		}
 		head += "]"
+	}
+	if f.Origin == OriginPreexisting {
+		head += "  [pre-existing]"
 	}
 	fmt.Fprintln(w, head)
 	writeIndented(w, "      ", "", f.Issue)
@@ -307,14 +312,14 @@ func RenderPlan(w io.Writer, p *Plan) {
 	fmt.Fprintf(w, "panel:    %s\n", p.Panel)
 	fmt.Fprintf(w, "root:     %s\n", p.Material.Root.Code)
 	fmt.Fprintf(w, "workdir:  %s\n", p.Material.Root.Work)
-	if docs := p.Material.ConventionPaths(); len(docs) > 0 {
-		fmt.Fprintf(w, "rules:    %s\n", strings.Join(docs, ", "))
+	if notes := p.Material.NotePaths(); len(notes) > 0 {
+		fmt.Fprintf(w, "notes:    %s\n", strings.Join(notes, ", "))
 	} else {
-		fmt.Fprintf(w, "rules:    none found at the base ref\n")
+		fmt.Fprintf(w, "notes:    none apply at the origin base\n")
 	}
-	if len(p.MissingConventions) > 0 {
-		fmt.Fprintf(w, "missing: %s (named by the manifest, absent at the base ref)\n",
-			strings.Join(p.MissingConventions, ", "))
+	if len(p.MissingIncludes) > 0 {
+		fmt.Fprintf(w, "missing:  %s (absent at the origin base)\n",
+			strings.Join(p.MissingIncludes, ", "))
 	}
 	fmt.Fprintf(w, "\n%d run(s) would be made, and nothing was spent:\n", len(p.Runs))
 	if v := p.Validator; v != nil {

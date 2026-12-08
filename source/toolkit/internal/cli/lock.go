@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/goccy/go-yaml"
 	"go.vipengele.org/cli/spec"
@@ -80,8 +81,8 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 		return runLockFrozen(env, path, data, resolved, jsonOut)
 	}
 
-	if err := os.WriteFile(path, data, 0o644); err != nil { // #nosec G306 -- 0644: agentic.lock in the user's repo, meant to be committed
-		return fmt.Errorf("write %s: %w", path, err)
+	if err := writeLockfile(path, data); err != nil {
+		return err
 	}
 	if jsonOut {
 		return writeLockJSON(env, lockJSON{
@@ -92,6 +93,19 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 		})
 	}
 	fmt.Fprintln(env.Stdout, "wrote", path)
+	return nil
+}
+
+// writeLockfile writes a lockfile, creating its directory first: the Toolkit
+// namespace need not exist in a fresh apply directory, nor beside a manifest
+// the invocation names.
+func writeLockfile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- 0755: the Toolkit namespace in the user's repo
+		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil { // #nosec G306 -- 0644: the lockfile in the user's repo, meant to be committed
+		return fmt.Errorf("write %s: %w", path, err)
+	}
 	return nil
 }
 
@@ -151,8 +165,9 @@ type resolveInput struct {
 
 // loadResolveInput reads whatever this invocation resolves against: a real
 // entry manifest by default, or --source --stack's single named stack. The
-// returned fs.FS is rooted so local refs and (for a real manifest) the
-// convention root resolve from the right place — see stackDir/entryRelPath.
+// returned fs.FS is rooted at the project root, so every path an entry
+// manifest names resolves from there, and a stack file's own refs resolve
+// from the stack file — see stackDir/entryRelPath.
 //
 // stack.ParseEntryManifestFile already returns a *ParseError whose Error()
 // includes the path; we propagate it as-is to avoid duplicating the path in
@@ -206,7 +221,7 @@ func externalRefsOf(st *stack.Stack) []stack.ExtendsRef {
 // target holds.
 func (t *resolveInput) resolve(provider resolver.SourceProvider) (*resolver.Plan, error) {
 	if t.manifest != nil {
-		return resolver.Resolve(t.manifest, t.fsys, t.name, provider)
+		return resolver.Resolve(t.manifest, t.fsys, provider)
 	}
 	return resolver.ResolveStack(t.single, t.fsys, t.name, provider)
 }

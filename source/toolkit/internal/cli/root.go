@@ -26,14 +26,14 @@ import (
 //     INTO.
 //
 //   - ConfigPath, when non-empty, is the absolute path to the entry
-//     stack manifest. The lockfile lives next to it (in the same
-//     directory) and local `./...` refs in the config resolve from
-//     there. When empty, the config is `<WorkDir>/.agentic-toolkit.yaml`
-//     and the lockfile lives next to that.
+//     manifest. When empty, the entry manifest is
+//     `<WorkDir>/.agentic-toolkit/manifest.yaml`. paths.go derives the
+//     project root every path the manifest names resolves from, and the
+//     lockfile's path, from it.
 //
 // In the bare-repo + worktree workflow the user runs from the bare-
 // repo root (cwd = bare root), points `--config` at a worktree's
-// `.agentic-toolkit.yaml`, and gets render output written to the
+// `.agentic-toolkit/manifest.yaml`, and gets render output written to the
 // bare-repo root. Without `--config` the two are the same directory.
 type Env struct {
 	Stdin   io.Reader
@@ -48,15 +48,14 @@ type Env struct {
 	// SourceDir, when set, is the absolute path to a toolkit source tree
 	// (containing stacks/ and definitions/), from --source. Mutually
 	// exclusive with ConfigPath. agtk applies from it as if run there: the
-	// entry manifest is <SourceDir>/.agentic-toolkit.yaml by default, or the
+	// entry manifest is <SourceDir>/.agentic-toolkit/manifest.yaml by default, or the
 	// named stack at <SourceDir>/stacks/<StackName>.yaml when StackName is
 	// set. Output and the lockfile land in WorkDir, leaving the source tree
 	// untouched.
 	SourceDir string
 
 	// StackName optionally names a stack to apply from SourceDir (the
-	// `--stack` flag), overriding the source's default .agentic-toolkit.yaml
-	// entry. Only meaningful together with SourceDir.
+	// `--stack` flag), overriding the source's default entry manifest. Only meaningful together with SourceDir.
 	StackName string
 
 	// StdinIsTerminal, when non-nil, answers whether Stdin is a terminal a
@@ -67,14 +66,27 @@ type Env struct {
 	StdinIsTerminal func() bool
 }
 
-// ConfigFileName is the canonical filename for the consumer config in
-// the working directory. The filename is fixed — no global override
-// flag — to keep discovery predictable.
-const ConfigFileName = ".agentic-toolkit.yaml"
+// NamespaceDir is the Toolkit namespace: the directory at the project root
+// holding the configuration agtk reads about itself. The project root is the
+// directory that holds it.
+const NamespaceDir = ".agentic-toolkit"
 
-// LockFileName is the canonical filename for the lockfile in the
-// working directory.
-const LockFileName = ".agentic-toolkit.lock.yaml"
+// ConfigFileName is the entry manifest's path relative to the project root.
+// The path is fixed — no global override flag — to keep discovery
+// predictable; --config names a file elsewhere for one invocation.
+const ConfigFileName = NamespaceDir + "/manifest.yaml"
+
+// LockFileName is the lockfile's path relative to the project root.
+const LockFileName = NamespaceDir + "/lock.yaml"
+
+// LegacyConfigFileName and LegacyLockFileName are the root-level paths the
+// Toolkit namespace replaces for the entry manifest and its lockfile. A
+// working tree holding either is refused with the command that moves it
+// (see legacylayout.go); neither is ever read.
+const (
+	LegacyConfigFileName = ".agentic-toolkit.yaml"
+	LegacyLockFileName   = ".agentic-toolkit.lock.yaml"
+)
 
 // stdinIsTerminal returns env.StdinIsTerminal's answer when it is set, and
 // otherwise true only when env.Stdin is the process's real stdin AND that
@@ -106,7 +118,8 @@ func Execute() int {
 
 // renderParseError renders a stack manifest that does not parse as labelled
 // rows — the file with its line and column, the reason, and the detail — so
-// the path is printed once and a multi-line detail stays readable.
+// the path is printed once and a multi-line detail stays readable. A
+// legacy-layout refusal gets its own heading, since no parse took place.
 func renderParseError(pe *stack.ParseError) string {
 	loc := pe.Path
 	if pe.Line > 0 {
@@ -115,8 +128,13 @@ func renderParseError(pe *stack.ParseError) string {
 			loc = fmt.Sprintf("%s:%d:%d", pe.Path, pe.Line, pe.Column)
 		}
 	}
+	header := "failed to parse stack manifest"
+	if pe.Kind == stack.ErrLegacyLayout {
+		// Nothing was parsed: the file is refused for where it is.
+		header = "found agtk's configuration at the repository root"
+	}
 	var b strings.Builder
-	b.WriteString("failed to parse stack manifest\n")
+	b.WriteString(header + "\n")
 	fmt.Fprintf(&b, "file:    %s\n", loc)
 	fmt.Fprintf(&b, "reason:  %s", pe.Kind)
 	for i, line := range strings.Split(pe.Message, "\n") {

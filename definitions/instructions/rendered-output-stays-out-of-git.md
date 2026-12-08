@@ -12,8 +12,8 @@ description: |
 loses the agent configuration to a `git clean`. The default policy: **commit the inputs, ignore the
 outputs.**
 
-- `.agentic-toolkit.yaml` and `.agentic-toolkit.lock.yaml` are committed: the source of truth, and
-  what makes a regeneration reproducible.
+- `.agentic-toolkit/manifest.yaml` and `.agentic-toolkit/lock.yaml` are committed: the source of
+  truth, and what makes a regeneration reproducible.
 - `.gitignore` is committed; it is never one of the ignored files.
 - Rendered output is gitignored and regenerated with `agtk render` (`agtk sync` when a remote source
   also needs refreshing). Never hand-commit a rendered file to "fix" it, and never edit one: the next
@@ -22,7 +22,7 @@ outputs.**
 The ignore block, comment included:
 
 ```gitignore
-# Agentic-toolkit generated outputs — rendered from .agentic-toolkit.yaml (and
+# Agentic-toolkit generated outputs — rendered from .agentic-toolkit/manifest.yaml (and
 # the stacks it extends) on every toolkit sync. The config and lockfile are
 # committed; these regenerate, so they are never committed. Anchored to the
 # repo root so intentionally tracked CLAUDE.md files in subdirectories are

@@ -27,8 +27,9 @@ is triaged, what a dismissal needs, how an escalation is settled, the ledger, th
 the stopping rules are all defined once, in `pr-review-resolver/references/triage.md` (paths are
 relative to the rendered skills directory, `.claude/skills/` or `.agents/skills/`). **Read that
 file before the first pass**, and follow it with phase `local`; this file only says how the
-loop drives it. `check-triage` below is that file's checker:
-`python3 <skills dir>/pr-review-resolver/scripts/check-triage.py`.
+loop drives it. Its checker is `agtk code-review triage`, run from the repository root: it is
+built into agtk, so a change under review cannot replace it, and it is the one form the settings
+pre-approve.
 
 ## Arguments
 
@@ -56,8 +57,11 @@ branch an independent reading: the coordinator read each task's diff as it lande
 the same model that accepted it.
 
 **Every later pass reviews only what changed since the pass before it**: the fix commits that
-pass landed, from the HEAD it began at to the HEAD after its fixes. `check-triage status` prints
-them as `base` and `head`. The rest of the branch was read one pass ago, and the reviewer is
+pass landed, from the HEAD it began at to the HEAD after its fixes. `agtk code-review triage status`
+prints them as `base` and `head`, and `origin_base`: the base pass 1 judged each finding's **Origin**
+against. A later pass passes it as `--origin-base`, so code the branch added before the fix
+commits is still judged introduced rather than pre-existing, and an introduced RED is never
+deferred. The rest of the branch was read one pass ago, and the reviewer is
 never handed what earlier passes found or dismissed: a dismissed finding is not raised again
 because the fix commits do not touch it.
 
@@ -66,12 +70,13 @@ because the fix commits do not touch it.
 Commit everything before the loop starts: each step begins from a clean worktree, so every
 change a pass makes is a commit the checker can account for. Then, each pass:
 
-1. `check-triage begin --phase local`. It snapshots HEAD, and reports `ledger_state`: `lost`, or
-   `created` when this phase was already under way, means the ledger was lost — the phase
-   restarts at pass 1 and the report says so.
+1. `agtk code-review triage begin --phase local`. It snapshots
+   HEAD, and reports `ledger_state`: `lost`, or `created` when this phase was already under way,
+   means the ledger was lost — the phase restarts at pass 1 and the report says so.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
-   `--base <base> --head <head>` after that. It
+   `--base <base> --head <head> --origin-base <origin_base>` after that (`--origin-base` only
+   when `status` prints one). It
    is a review only; `--auto-fix` is for a person at the keyboard. Say "my branch" so the target
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
@@ -80,8 +85,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
 5. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
    project's own checks and committing each fix — "Resolving an escalation" and "Applying
    fixes" in `triage.md`.
-6. `check-triage record --phase local --findings <review.json> --report <report.json>`.
-7. `check-triage status --phase local`, and act on `next`.
+6. `agtk code-review triage record --phase local --findings <review.json> --report <report.json>`.
+7. `agtk code-review triage status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
 again. Run the passes one at a time. Two reviews of the same branch at once read different

@@ -81,7 +81,7 @@ mcp:
 ```
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml — its ./paths are relative to the repo root
 stacks:
   - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
   - ./stacks/extras.yaml
@@ -143,7 +143,7 @@ Three constraints, all of them consequences of a stack being its own type:
 
 ## 3a. Set the bump cooldown
 
-`bump.cooldown_days` in `.agentic-toolkit.yaml` is the minimum age in days a tag must have before a
+`bump.cooldown_days` in `.agentic-toolkit/manifest.yaml` is the minimum age in days a tag must have before a
 bump to it is accepted: default `7`, `0` disables it, a negative value is refused.
 
 ```yaml
@@ -204,7 +204,9 @@ and the 0600 file `~/.ssh/agtk_signing_key`), so the key should be signing-only 
 
 ## 3c-bis. Where to apply from, and agtk's own configuration
 
-`--config <path>` (an entry manifest elsewhere) and `--source <dir> [--stack <name>]` (a toolkit
+`--config <path>` (an entry manifest elsewhere: inside a `.agentic-toolkit/` directory it resolves
+from that directory's parent and locks to `lock.yaml` beside it; anywhere else from its own
+directory, locking to `<name>.lock.yaml` beside it) and `--source <dir> [--stack <name>]` (a toolkit
 source tree) are mutually exclusive, are written **after** the subcommand, as in
 `agtk sync --source ../toolkit --stack rust`, and are accepted only by the commands that resolve a
 manifest; before the subcommand they are a usage error (exit 2). `agtk --version` is
@@ -247,6 +249,19 @@ refs like `@main` live and writes whatever hooks and MCP servers they now point 
 `agentic/mcp/` name, verbatim, so a user-level hook fires in every repo it opens and does not make
 an unreviewed repo safe. Trusting a repo's committed automation is the platform's workspace-trust
 decision, not something this hook choice settles.
+
+## 3f. Give the code review this repo's rules
+
+A review's repo rules are **Review notes**: Markdown files directly in
+`.agentic-toolkit/code-review/notes/` (a subdirectory is not read), applied in filename order and
+independent of the review manifest. Optional front matter may set only `paths:` (globs; the note
+applies only when the change since its origin base touches a matching, non-excluded file) and
+`include:` (repo-relative file paths injected beneath the note; an absolute, `..`-escaping or
+directory include is refused, a missing one is reported). Any other key is refused. Notes and
+their includes are read at the origin base, so a note committed on the branch under review does
+not apply to that branch's own review. Nothing is read by default, and a review manifest that sets
+`conventions:` is refused: name those documents in a note's `include:` instead. Fuller reference:
+`docs/CONSUMER-GUIDE.md`, "Review notes".
 
 ## 4. Gotchas
 

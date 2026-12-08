@@ -32,6 +32,37 @@ const (
 // first, which is the order a triage table lists them in.
 var Severities = review.Severities
 
+// Origin says whether the change under review made a finding's defect, or
+// only sits beside one that was already there.
+//
+// Judged against the origin base, the base of the whole change. Introduced is
+// the reading every doubt resolves to: a mislabel can then only make the fixer
+// fix something it could have deferred, never let a defect the change made be
+// deferred as one it found. See ADR 0046.
+type Origin string
+
+const (
+	// OriginIntroduced means the defect, or the path that reaches it, does
+	// not exist at the origin base.
+	OriginIntroduced Origin = "introduced"
+	// OriginPreexisting means the same input already failed the same way at
+	// the origin base.
+	OriginPreexisting Origin = "preexisting"
+)
+
+// Valid reports whether o is one of the two origins.
+func (o Origin) Valid() bool { return o == OriginIntroduced || o == OriginPreexisting }
+
+// mergeOrigin is the origin of one claim two findings make: introduced if
+// either is, so a merge never turns a defect the change made into one it
+// found.
+func mergeOrigin(a, b Origin) Origin {
+	if a == OriginPreexisting && b == OriginPreexisting {
+		return OriginPreexisting
+	}
+	return OriginIntroduced
+}
+
 // Finding is one issue a reviewer reports.
 //
 // Line is a range because a defect is often a hunk rather than a statement,
@@ -62,6 +93,11 @@ type Finding struct {
 	FiledSeverity Severity `json:"filed_severity,omitempty"`
 	// Confidence is how sure the reviewer is.
 	Confidence string `json:"confidence"`
+	// Origin is whether the change introduced the defect or it was already
+	// reachable at the origin base. Outside identity, like the prose: two
+	// runs can read one defect's origin differently, and it is still one
+	// defect.
+	Origin Origin `json:"origin"`
 	// Issue is the claim, in prose.
 	Issue string `json:"issue"`
 	// FailureScenario is the inputs or state that lead the change to a wrong
@@ -298,6 +334,7 @@ func corroborate(instances [][]Finding) []Finding {
 			if f.Severity.Rank() < g.finding.Severity.Rank() {
 				g.finding.Severity = f.Severity
 			}
+			g.finding.Origin = mergeOrigin(g.finding.Origin, f.Origin)
 		}
 	}
 

@@ -12,7 +12,7 @@ exit: 1
   }
 }
 --- files
-.agentic-toolkit.lock.yaml
-.agentic-toolkit.yaml
+.agentic-toolkit/lock.yaml
+.agentic-toolkit/manifest.yaml
 .claude/.agtk-manifest.json
 .claude/skills/foo/SKILL.md

@@ -54,7 +54,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   `agtk:*` state label; `closes` prints an item's `Closes` lines; decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
   threads until one verdict, with an exit code per verdict; judges a failure or waiting thread
   only once no check is still running unless `--fail-fast`; reads with a token only, writes
-  nothing; ADR-0029), `relay` (dispatches a registered repository's own GitHub Actions workflow to
+  nothing; ADR-0029), `triagecheck` (the triage contract's checker behind `agtk code-review triage`: the review loops' ledger, and the checks a triage step must pass before it is recorded; shells out to git and gh), `relay` (dispatches a registered repository's own GitHub Actions workflow to
   post or approve on behalf of a machine holding no App registration; never imports `githubapp`),
   `cloudinit` (`agtk cloud init`: git identity and the user's own SSH signing key from `AGTK_*`
   environment variables), `usage` (parses Claude Code session and subagent transcripts into

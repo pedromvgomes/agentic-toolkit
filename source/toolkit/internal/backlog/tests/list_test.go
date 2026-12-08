@@ -32,9 +32,13 @@ func TestListReadsEveryItemLabelAndListsAnItemOnceInNumberOrder(t *testing.T) {
 	}}
 	items := list(t, f)
 
+	skipped := []string{
+		backlog.LabelInitiative, backlog.LabelFeature, backlog.LabelDeferred,
+		backlog.LabelSeverityRed, backlog.LabelSeverityAmber, backlog.LabelSeverityGreen,
+	}
 	var want []string
 	for _, label := range backlog.Labels() {
-		if label.Name == backlog.LabelInitiative || label.Name == backlog.LabelFeature {
+		if slices.Contains(skipped, label.Name) {
 			continue
 		}
 		want = append(want, label.Name)
@@ -66,6 +70,20 @@ func TestListSkipsInitiativesAndFeaturesAndKeepsItemsWithNoKindLabel(t *testing.
 	}
 	if !items[1].NeedsInfo {
 		t.Errorf("#7 = %+v, want needs_info", items[1])
+	}
+}
+
+func TestListSkipsADeferredFindingUnlessItIsAlsoABacklogItem(t *testing.T) {
+	deferred := issue(4, "a deferred finding", backlog.LabelDeferred, backlog.LabelSeverityAmber, backlog.LabelQueued)
+	deferredItem := issue(5, "an item a finding was deferred to",
+		backlog.LabelBacklogItem, backlog.LabelDeferred, backlog.LabelSeverityRed, backlog.LabelQueued)
+	f := &fakeReader{labelled: map[string][]githubapp.Issue{
+		backlog.LabelQueued:      {deferred, deferredItem},
+		backlog.LabelBacklogItem: {deferredItem},
+	}}
+	items := list(t, f)
+	if len(items) != 1 || items[0].Number != 5 {
+		t.Fatalf("items = %+v, want only #5", items)
 	}
 }
 

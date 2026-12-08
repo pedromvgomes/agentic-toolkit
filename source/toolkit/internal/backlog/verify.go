@@ -142,7 +142,7 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 	case issue.State != "open":
 		return Verified{}, refuse(ReasonClosed, nil, "%s is %q, and only an open item is acted on", item, issue.State)
 	case isPlanningKind(issue.Labels):
-		return Verified{}, refuse(ReasonNotABacklogItem, nil, "%s is an Initiative or a Feature, which is planned and never acted on", item)
+		return Verified{}, refuse(ReasonNotABacklogItem, nil, "%s is an Initiative, a Feature or a deferred finding that is not a backlog item, which is never acted on", item)
 	case slices.Contains(issue.Labels, LabelNeedsInfo):
 		return Verified{}, refuse(ReasonNeedsInfo, nil, "%s carries %s: its body leaves something open", item, LabelNeedsInfo)
 	case slices.Contains(issue.Labels, LabelStub):

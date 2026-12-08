@@ -23,7 +23,9 @@ import (
 )
 
 // Root is what a comparison resolves: an entry manifest, or a stack file on
-// its own. Exactly one of Entry and Stack is set. FS holds the file at Path.
+// its own. Exactly one of Entry and Stack is set. For a stack, FS holds the
+// file at Path; for an entry manifest, FS is rooted at the project root every
+// path it names resolves from, and Path is where the manifest sits in it.
 type Root struct {
 	Entry *stack.EntryManifest
 	Stack *stack.Stack
@@ -36,7 +38,7 @@ func (r Root) resolve(p resolver.SourceProvider) (*resolver.Plan, error) {
 	case r.Entry != nil && r.Stack != nil:
 		return nil, errors.New("bump: root sets both an entry manifest and a stack")
 	case r.Entry != nil:
-		return resolver.Resolve(r.Entry, r.FS, r.Path, p)
+		return resolver.Resolve(r.Entry, r.FS, p)
 	case r.Stack != nil:
 		return resolver.ResolveStack(r.Stack, r.FS, r.Path, p)
 	}

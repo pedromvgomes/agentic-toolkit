@@ -211,3 +211,61 @@ entry manifest instead.
 comment pointing at convention scanning) — re-run it against a fresh file if
 you want a template to copy fields from, rather than editing your existing
 one from memory.
+
+## Moving into the Toolkit namespace
+
+The entry manifest is `.agentic-toolkit/manifest.yaml` and its lockfile
+`.agentic-toolkit/lock.yaml`, inside the **Toolkit namespace** beside the
+configuration of agtk's other parts (see [ADR
+0047](adr/0047-the-toolkit-namespace-is-one-directory.md)). A working tree
+that holds `.agentic-toolkit.yaml` or `.agentic-toolkit.lock.yaml` at its
+root is refused, with the commands that move it:
+
+```
+agtk: found agtk's configuration at the repository root
+  file:    /path/to/repo/.agentic-toolkit.yaml
+  reason:  legacy_layout
+  detail:  agtk reads the entry manifest from .agentic-toolkit/manifest.yaml and its lockfile from .agentic-toolkit/lock.yaml, not from the repository root; from /path/to/repo, run `mkdir -p .agentic-toolkit && git mv .agentic-toolkit.yaml .agentic-toolkit/manifest.yaml && git mv .agentic-toolkit.lock.yaml .agentic-toolkit/lock.yaml`
+```
+
+From the repository root:
+
+```bash
+mkdir -p .agentic-toolkit
+git mv .agentic-toolkit.yaml .agentic-toolkit/manifest.yaml
+git mv .agentic-toolkit.lock.yaml .agentic-toolkit/lock.yaml
+```
+
+Use `mv` instead of `git mv` for a file git does not track, such as a
+gitignored lockfile, and move its ignore rule with it
+(`/.agentic-toolkit.lock.yaml` becomes `/.agentic-toolkit/lock.yaml`). A
+tree holding both layouts is refused too; merge anything the root-level file
+has that the namespace's lacks, then `git rm` the root-level one. The
+`.gitignore` block for rendered output names the manifest in its comment
+only, so it needs no change to keep working.
+
+Nothing inside the manifest changes. Every path it names — `root:`,
+`context:`, `memory.root`, a local `./path` under `stacks:`,
+`bump.catalog` — stays relative to the repository root, the directory that
+holds `.agentic-toolkit/`, so your definitions under `agentic/` and your
+memory store under `.memory/` stay where they are. A stack file reached
+through `stacks:` still resolves its own refs from its own location.
+
+A manifest named with `--config` outside any `.agentic-toolkit/` directory
+is not affected by the move and is never refused, whatever it is called. Its
+paths resolve from its own directory, and its lockfile is named after it:
+`ci.yaml` locks to `ci.lock.yaml` beside it.
+
+The session hooks that run `agtk memory stats` and `agtk memory candidates`
+print the move as a one-line warning and report nothing until it is done,
+rather than failing the session.
+
+### Version skew
+
+Make the move and update agtk together. An agtk older than the namespace
+looks for `.agentic-toolkit.yaml`, finds none in a moved repo, and behaves
+as it does in a repo with no entry manifest: commands that need one fail,
+and the memory commands fall back to the default store location. An older
+`agtk cloud init --render` skips a moved checkout without a word, since it
+finds no manifest at the path it knows; the checkout is simply left
+unrendered until the agtk it runs is updated.

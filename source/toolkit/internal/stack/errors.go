@@ -29,6 +29,12 @@ const (
 	ErrInvalidEntry    ErrorKind = "invalid_entry"
 	ErrInvalidExtends  ErrorKind = "invalid_extends"
 	ErrLegacyConfig    ErrorKind = "legacy_config"
+	// ErrLegacyLayout is a working tree holding the entry manifest or its
+	// lockfile at the repository root, beside the Toolkit namespace rather
+	// than inside it. Reading it there would keep two layouts alive; finding
+	// none would treat a managed repo as unmanaged. Its message names the
+	// commands that move the files.
+	ErrLegacyLayout    ErrorKind = "legacy_layout"
 	ErrUnknownPlatform ErrorKind = "unknown_platform"
 	ErrRepoOnlyField   ErrorKind = "repo_only_field"
 	// ErrInvalidAction is an entry's action list that is malformed: an

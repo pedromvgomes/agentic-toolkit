@@ -3,7 +3,7 @@ exit: 0
 {
   "version": 1,
   "action": "wrote",
-  "path": "<work>/.agentic-toolkit.lock.yaml",
+  "path": "<work>/.agentic-toolkit/lock.yaml",
   "lockfile": {
     "version": 2,
     "sources": [
@@ -17,5 +17,5 @@ exit: 0
   }
 }
 --- files
-.agentic-toolkit.lock.yaml
-.agentic-toolkit.yaml
+.agentic-toolkit/lock.yaml
+.agentic-toolkit/manifest.yaml

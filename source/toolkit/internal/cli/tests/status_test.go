@@ -16,7 +16,7 @@ func TestStatus_FullyClean(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	if _, _, err := runCLI(t, work, "fetch", "--cache", cache); err != nil {
 		t.Fatalf("fetch: %v", err)
@@ -60,7 +60,7 @@ func TestStatus_MissingCache(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
 	if err == nil {
@@ -79,7 +79,7 @@ func TestStatus_RenderDrift(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	if _, _, err := runCLI(t, work, "fetch", "--cache", cache); err != nil {
 		t.Fatalf("fetch: %v", err)
@@ -137,7 +137,7 @@ func TestStatus_SourceStack_ConfigVsLockfileDrift(t *testing.T) {
 			cache := t.TempDir()
 			// The lockfile pins the same source at a different ref, so the
 			// stack's pin is genuinely unresolvable from it.
-			writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "other", sha)
+			writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "other", sha)
 
 			stdout, _, err := runCLI(t, work, "--source", source, "--stack", "drifted", "status", "--cache", cache, "--json")
 			if err == nil {
@@ -169,7 +169,7 @@ func TestStatus_JSON(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 	if _, _, err := runCLI(t, work, "fetch", "--cache", cache); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}

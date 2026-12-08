@@ -109,8 +109,8 @@ func TestBacklogLabelsRetiredJSONShape(t *testing.T) {
 // the keys that schema requires are the keys the output has.
 func TestWorkflowShowJSONKeepsItsSchemaMarker(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit.yaml":         "stacks: []\n",
-		"agentic/workflows/triage.yaml": workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml": "stacks: []\n",
+		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
 	})
 	got := decodeObject(t, runBinaryIn(t, work, "", "workflow", "show", "triage", "--json"))
 	requireKeys(t, "workflow show --json", got, "version", "id", "name", "source", "definition")

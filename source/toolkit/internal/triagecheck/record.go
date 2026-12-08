@@ -1,0 +1,950 @@
+package triagecheck
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+var (
+	// issueRef is a deferral's issue: owner/repo#N, a bare #N, or an issue URL.
+	issueRef = regexp.MustCompile(`^(?:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(?P<number>[0-9]+)$` +
+		`|^https://github\.com/(?P<urlrepo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<urlnumber>[0-9]+)$`)
+	// repoName is an owner/repo as gh names a repository.
+	repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	// citation is a dismissal's evidence: path:line or path:start-end. A single
+	// trailing newline is tolerated and is not part of the end.
+	citation = regexp.MustCompile(`^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?\n?$`)
+)
+
+func group(re *regexp.Regexp, m []string, name string) string {
+	return m[re.SubexpIndex(name)]
+}
+
+// field is one field a record reads from a document's items, and the kinds it
+// may hold. fingerprint is required; every other field may be absent.
+type field struct {
+	key   string
+	kinds []string
+}
+
+var (
+	findingFields = []field{{"fingerprint", []string{kindStr}}, {"severity", []string{kindStr, kindNone}},
+		{"category", []string{kindStr, kindNone}}, {"path", []string{kindStr, kindNone}},
+		{"start_line", []string{kindInt, kindNone}}, {"origin", []string{kindStr, kindNone}}}
+	decisionFields = []field{{"fingerprint", []string{kindStr}}, {"decision", []string{kindStr, kindNone}},
+		{"outcome", []string{kindStr, kindNone}}, {"escalation", []string{kindStr, kindNone}},
+		{"evidence", []string{kindList, kindNone}}, {"reason", []string{kindStr, kindNone}},
+		{"improbable", []string{kindBool, kindNone}}, {"improbable_because", []string{kindStr, kindNone}},
+		{"harm", []string{kindStr, kindNone}}, {"commit", []string{kindStr, kindNone}},
+		{"test", []string{kindStr, kindNone}}, {"fix_files", []string{kindList, kindNone}},
+		{"issue", []string{kindStr, kindNone}}}
+	verdictFields = []field{{"fingerprint", []string{kindStr}}, {"verdict", []string{kindStr, kindNone}},
+		{"reason", []string{kindStr, kindNone}}}
+	checkFixFields = []field{{"fingerprint", []string{kindStr}}, {"outcome", []string{kindStr, kindNone}},
+		{"commit", []string{kindStr, kindNone}}, {"test", []string{kindStr, kindNone}},
+		{"fix_files", []string{kindList, kindNone}}}
+)
+
+// shaped appends to errs every way items is not a list of objects whose fields
+// hold the kinds fields names, and returns the objects when it is. A document
+// of the wrong shape is a violation of the step, not a crash: the record marks
+// the step unreliable as for any other violation.
+func shaped(items any, name string, fields []field, errs *[]string) ([]obj, bool) {
+	list, ok := items.([]any)
+	if !ok {
+		*errs = append(*errs, fmt.Sprintf("the %s are a %s, not a list", name, kindOf(items)))
+		return nil, false
+	}
+	out := make([]obj, 0, len(list))
+	whole := true
+	for n, raw := range list {
+		where := fmt.Sprintf("%s %d", name, n)
+		item, isObj := raw.(obj)
+		if !isObj {
+			*errs = append(*errs, fmt.Sprintf("%s is a %s, not an object", where, kindOf(raw)))
+			whole = false
+			continue
+		}
+		for _, f := range fields {
+			value, err := require(item, f.key, f.kinds, where, f.key != "fingerprint")
+			if err == nil && f.key == "evidence" && value != nil {
+				err = requireStrings(item, f.key, where)
+			}
+			if err != nil {
+				*errs = append(*errs, err.Error())
+				whole = false
+			}
+		}
+		out = append(out, item)
+	}
+	return out, whole
+}
+
+// isInjected reports whether a finding is a prompt-injection finding, matched
+// as the review pipeline matches it, case and surrounding whitespace set
+// aside: the category itself, or the category followed by a colon and a
+// qualifier. A prefix alone is not enough, so a category such as
+// security:prompt-injectionX is not one.
+//
+// The category is a model's text: a refusal keyed on its exact spelling lets
+// Security or a trailing space walk past it. A finding with no category is
+// not one.
+func isInjected(f obj) bool {
+	s, _ := f["category"].(string)
+	category := strings.ToLower(strings.TrimSpace(s))
+	return category == promptInjection || strings.HasPrefix(category, promptInjection+":")
+}
+
+// severityOf is a finding's severity with surrounding whitespace stripped and
+// upper-cased, or nil when it has none. The severity is a model's text: a
+// filter keyed on its exact spelling lets Red or a trailing space drop a
+// defect unseen.
+func severityOf(f obj) any {
+	s, ok := f["severity"].(string)
+	if !ok {
+		return nil
+	}
+	return strings.ToUpper(strings.TrimSpace(s))
+}
+
+// originOf is a finding's origin with surrounding whitespace stripped and
+// lower-cased, introduced when it has none. A value that is then neither
+// origin is returned as it is, for the record to refuse.
+func originOf(f obj) string {
+	s, ok := f["origin"].(string)
+	if !ok {
+		return "introduced"
+	}
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// needsDecision reports whether a pass must decide a finding. RED and AMBER
+// do; GREEN is a remark and does not. A severity that is none of the three
+// counts as AMBER, so a spelling nobody anticipated never turns a defect into a
+// remark. A prompt-injection finding needs a decision whatever its severity:
+// GREEN on one is no reason to leave it out of what only a person may settle.
+func needsDecision(f obj) bool {
+	return isInjected(f) || severityOf(f) != "GREEN"
+}
+
+func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what string) {
+	list, ok := evidence.([]any)
+	if !ok || len(list) == 0 {
+		*errs = append(*errs, fmt.Sprintf("%s: a %s cites no code", fp, what))
+		return
+	}
+	for _, cite := range list {
+		m := citation.FindStringSubmatch(str(cite))
+		if m == nil {
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not path:line or path:start-end", fp, repr(cite)))
+			continue
+		}
+		path := group(citation, m, "path")
+		body, ok := c.fileAtHead(path)
+		if !ok {
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s names a file absent at HEAD", fp, repr(cite)))
+			continue
+		}
+		count := countLines(body)
+		// A line number too large to hold reads as the largest int64, which
+		// is past any file's end.
+		start, _ := strconv.ParseInt(group(citation, m, "start"), 10, 64)
+		end := start
+		if e := group(citation, m, "end"); e != "" {
+			end, _ = strconv.ParseInt(e, 10, 64)
+		}
+		if start < 1 || end < start || end > count {
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, repr(cite), path, count))
+		}
+	}
+}
+
+// deferralLabels are the labels the issue a finding is deferred to must
+// carry: agtk:deferred and the severity label of the finding. A severity that
+// is none of the three counts as AMBER, as it does for whether the finding
+// needs a decision.
+func deferralLabels(f obj) []string {
+	severity, _ := severityOf(f).(string)
+	if !contains(severities, severity) {
+		severity = "AMBER"
+	}
+	return []string{deferredLabel, severityLabel(severity)}
+}
+
+// currentRepository is the owner/repo of the checkout's repository as GitHub
+// names it, or "" and why it could not be resolved. gh fills {owner}/{repo}
+// from the checkout's remote; the answer is read once per run.
+func (c *checker) currentRepository() (string, string) {
+	if !c.repoRead {
+		c.repoRead = true
+		res, err := c.gh("api", "repos/{owner}/{repo}", "--jq", ".full_name")
+		name := strings.TrimSpace(res.stdout)
+		switch {
+		case err != nil:
+			c.repoErr = err.Error()
+		case res.code != 0:
+			c.repoErr = res.complaint()
+		case !repoName.MatchString(name):
+			c.repoErr = "gh did not answer with an owner/repo"
+		default:
+			c.repo = name
+		}
+	}
+	return c.repo, c.repoErr
+}
+
+// checkIssue requires a deferral to name an issue in the repository under
+// review that exists, is open, and carries agtk:deferred and the label of the
+// finding's severity and no other severity's. An issue in any other
+// repository is refused: the reviewed repository's deferrals are read off its
+// own labels, so a finding deferred elsewhere drops out of that record. The
+// lookups go through gh's REST calls, so a deferral recorded where gh cannot
+// answer, or cannot name the current repository, is refused and can be
+// recorded again, never accepted on faith.
+//
+// A bare #N is refused. gh issue create and edit pick their repository with
+// gh's own resolver, which honours gh repo set-default, while the current
+// repository here comes from the checkout's remotes; in a fork checkout the two
+// differ, and a bare number would be read from a repository the issue was
+// never created in, where an unrelated issue with the same number and labels
+// would pass. A reference that names its repository is checked against the
+// repository under review instead.
+func (c *checker) checkIssue(fp string, f obj, ref any, errs *[]string) {
+	refStr, _ := ref.(string)
+	named, number, ok := c.parseIssueRef(fp, ref, errs)
+	if !ok {
+		return
+	}
+	repo, why := c.currentRepository()
+	if repo == "" {
+		c.form(errs, "%s: could not confirm issue %s is in the repository under review: "+
+			"the current repository could not be resolved: %s", fp, refStr, why)
+		return
+	}
+	if !strings.EqualFold(named, repo) {
+		c.form(errs, "%s: issue %s is in %s, not %s, the repository under review; a deferral's issue is "+
+			"in the repository under review", fp, refStr, named, repo)
+		return
+	}
+	issue, ok := c.readOpenIssue(fp, refStr, repo, number, errs)
+	if !ok {
+		return
+	}
+	c.checkIssueLabels(fp, f, refStr, repo, number, issue, errs)
+}
+
+// parseIssueRef reads a deferral's issue reference as the repository it names
+// and the issue's number. A reference that is not one, names a repository
+// with a dot segment, or names no repository is a form error.
+func (c *checker) parseIssueRef(fp string, ref any, errs *[]string) (string, string, bool) {
+	refStr, isStr := ref.(string)
+	var m []string
+	if isStr {
+		m = issueRef.FindStringSubmatch(strings.TrimSpace(refStr))
+	}
+	named := ""
+	if m != nil {
+		named = group(issueRef, m, "repo")
+		if named == "" {
+			named = group(issueRef, m, "urlrepo")
+		}
+	}
+	if m == nil || hasDotSegment(named) {
+		c.form(errs, "%s: a deferral names an issue as owner/repo#N or an issue URL, not %s", fp, repr(ref))
+		return "", "", false // [lydite:exclude_from_mutation][callers read the repository and number only when ok is true]
+	}
+	if named == "" {
+		c.form(errs, "%s: a deferral names its issue with its repository, not as a bare %s: record the URL "+
+			"gh issue create printed, or owner/repo#N", fp, strings.TrimSpace(refStr))
+		return "", "", false // [lydite:exclude_from_mutation][callers read the repository and number only when ok is true]
+	}
+	number := group(issueRef, m, "number")
+	if number == "" {
+		number = group(issueRef, m, "urlnumber")
+	}
+	return named, number, true
+}
+
+// hasDotSegment reports whether the owner/repo named has a . or .. segment,
+// which would make the API path it is put in name another resource.
+func hasDotSegment(named string) bool {
+	if named == "" {
+		return false
+	}
+	for _, seg := range strings.Split(named, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// readOpenIssue reads issue number of repo through gh, and fails, as a form
+// error, unless gh answers with an open issue that is not a pull request.
+func (c *checker) readOpenIssue(fp, refStr, repo, number string, errs *[]string) (obj, bool) {
+	res, err := c.gh("api", fmt.Sprintf("repos/%s/issues/%s", repo, number))
+	if err != nil {
+		c.form(errs, "%s: could not confirm issue %s exists: %v", fp, refStr, err)
+		return nil, false
+	}
+	if res.code != 0 {
+		c.form(errs, "%s: could not confirm issue %s exists: %s", fp, refStr, res.complaint())
+		return nil, false
+	}
+	doc, _ := parseJSON([]byte(res.stdout))
+	issue, ok := doc.(obj)
+	if !ok {
+		c.form(errs, "%s: could not confirm issue %s exists: gh did not answer with an issue", fp, refStr)
+		return nil, false
+	}
+	if truthy(issue["pull_request"]) {
+		c.form(errs, "%s: %s is a pull request, not an issue", fp, refStr)
+		return nil, false
+	}
+	state, isState := issue["state"].(string)
+	if !isState || strings.ToUpper(strings.TrimSpace(state)) != "OPEN" {
+		shown := "in no known state"
+		if truthy(issue["state"]) {
+			shown = str(issue["state"])
+		}
+		c.form(errs, "%s: issue %s is %s, not open", fp, refStr, shown)
+		return nil, false
+	}
+	return issue, true
+}
+
+// checkIssueLabels requires issue to carry agtk:deferred and the label of
+// f's severity, and no other severity's.
+func (c *checker) checkIssueLabels(fp string, f obj, refStr, repo, number string, issue obj, errs *[]string) {
+	carried := map[string]bool{}
+	for _, raw := range asList(issue["labels"]) {
+		if label, ok := raw.(obj); ok {
+			if name, ok := label["name"].(string); ok {
+				carried[name] = true
+			}
+		}
+	}
+	want := deferralLabels(f)
+	var missing, others []string
+	for _, name := range want {
+		if !carried[name] {
+			missing = append(missing, name)
+		}
+	}
+	for _, sev := range severities {
+		if label := severityLabel(sev); carried[label] && !contains(want, label) {
+			others = append(others, label)
+		}
+	}
+	sort.Strings(others)
+	if len(others) > 0 {
+		c.form(errs, "%s: issue %s carries %s, the label of a finding of another severity; an issue carries one "+
+			"severity label, so defer this finding to an issue of its own", fp, refStr, strings.Join(others, ", "))
+		return
+	}
+	if len(missing) > 0 {
+		adds := make([]string, len(want))
+		for i, name := range want {
+			adds[i] = "--add-label " + name
+		}
+		c.form(errs, "%s: issue %s does not carry %s; every deferral's issue carries %s. Label it with "+
+			"gh issue edit %s --repo %s %s (run agtk backlog labels sync --repo %s first "+
+			"when the repository lacks the labels)",
+			fp, refStr, strings.Join(missing, ", "), strings.Join(want, " and "), number, repo,
+			strings.Join(adds, " "), repo)
+	}
+}
+
+// fix is one finding a step reports fixed: the commit it names, and the files
+// a fix of it is expected to touch.
+type fix struct {
+	fingerprint string
+	ref         any
+	paths       []any
+}
+
+// checkCommits holds a step's fixes against the commits it landed. A commit
+// that touches none of a fix's expected files is recorded with a warning,
+// since the change that closes a finding can live elsewhere. It returns HEAD
+// and the commits the step landed.
+func (c *checker) checkCommits(open obj, fixes []fix, errs *[]string) (string, []string, error) {
+	after, err := c.head()
+	if err != nil {
+		return "", nil, err
+	}
+	start := asString(open["head"])
+	if !c.isAncestor(start, after) {
+		*errs = append(*errs, fmt.Sprintf("HEAD %s does not descend from the step's start %s", prefix(after, 12), prefix(start, 12)))
+		return "", nil, nil // [lydite:exclude_from_mutation][callers read HEAD only when the step recorded no violation]
+	}
+	landed, err := c.commitsBetween(start, after)
+	if err != nil {
+		return "", nil, err
+	}
+	named, err := c.checkFixCommits(landed, fixes, errs)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, sha := range landed {
+		if !named[sha] {
+			*errs = append(*errs, fmt.Sprintf("commit %s is in this step's range and no reported fix names it", prefix(sha, 12)))
+		}
+	}
+	if err := c.checkStray(open, errs); err != nil {
+		return "", nil, err
+	}
+	return after, landed, nil
+}
+
+// checkFixCommits requires each fix to name a commit among landed, warns of
+// one that touches none of its expected files, and returns the commits the
+// fixes name.
+func (c *checker) checkFixCommits(landed []string, fixes []fix, errs *[]string) (map[string]bool, error) {
+	inRange := map[string]bool{}
+	for _, sha := range landed {
+		inRange[sha] = true
+	}
+	named := map[string]bool{}
+	for _, f := range fixes {
+		sha := ""
+		if ref, _ := f.ref.(string); ref != "" {
+			sha = c.resolveCommit(ref)
+		}
+		switch {
+		case sha == "":
+			*errs = append(*errs, fmt.Sprintf("%s: fixed, but names no commit that exists (%s)", f.fingerprint, repr(f.ref)))
+		case !inRange[sha]:
+			*errs = append(*errs, fmt.Sprintf("%s: fixed by %s, which is not in this step's range", f.fingerprint, prefix(sha, 12)))
+		default:
+			named[sha] = true
+			if err := c.warnIfElsewhere(f, sha); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return named, nil
+}
+
+// warnIfElsewhere warns when sha touches none of the files f expects a fix of
+// it to touch. A fix that expects none is not judged.
+func (c *checker) warnIfElsewhere(f fix, sha string) error {
+	expected := map[string]bool{}
+	for _, p := range f.paths {
+		if s, _ := p.(string); s != "" {
+			expected[s] = true
+		}
+	}
+	if len(expected) == 0 {
+		return nil
+	}
+	files, err := c.touched(sha)
+	if err != nil {
+		return err
+	}
+	for p := range expected {
+		if files[p] {
+			return nil
+		}
+	}
+	c.warnings = append(c.warnings, fmt.Sprintf("%s: fixed by %s, which touches none of %s",
+		f.fingerprint, prefix(sha, 12), strings.Join(sortedKeys(expected), ", ")))
+	return nil
+}
+
+// checkStray fails the step when the worktree holds a tracked change, or an
+// untracked file that was not there when the step began.
+func (c *checker) checkStray(open obj, errs *[]string) error {
+	changed, untracked, err := c.worktree()
+	if err != nil {
+		return err
+	}
+	before := map[string]bool{}
+	for _, p := range asStrings(open["untracked"]) {
+		before[p] = true
+	}
+	stray := append([]string{}, changed...)
+	for _, p := range untracked {
+		if !before[p] {
+			stray = append(stray, "?? "+p)
+		}
+	}
+	if len(stray) > 0 {
+		*errs = append(*errs, "the worktree holds changes no commit accounts for: "+strings.Join(stray, ", "))
+	}
+	return nil
+}
+
+// orderedFindings is the findings a pass must decide, by fingerprint, in the
+// order the review first reported each.
+type orderedFindings struct {
+	order []string
+	byFP  map[string]obj
+}
+
+func (o *orderedFindings) set(fp string, v obj) {
+	if _, ok := o.byFP[fp]; !ok {
+		o.order = append(o.order, fp)
+	}
+	o.byFP[fp] = v
+}
+
+func (c *checker) recordPass(ledger obj, r RecordOptions) ([]string, error) {
+	open := ledger["open"].(obj)
+	review, err := c.readDoc(r.Findings)
+	if err != nil {
+		return nil, err
+	}
+	var rawFindings any
+	if m, ok := review.(obj); ok {
+		rawFindings = m["findings"]
+	}
+	rawEntries, err := c.readJSON(r.Report, "entries")
+	if err != nil {
+		return nil, err
+	}
+	var errs []string
+	// Both documents are judged, so the report names every ill-shaped item.
+	findings, okF := shaped(rawFindings, "findings", findingFields, &errs)
+	entries, okE := shaped(rawEntries, "report entries", decisionFields, &errs)
+	if !okF || !okE {
+		return errs, nil
+	}
+	want, seen := c.matchDecisions(findings, entries, &errs)
+	var fixes []fix
+	for _, fp := range seen.order {
+		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], &errs); f != nil {
+			fixes = append(fixes, *f)
+		}
+	}
+
+	if c.allForm(errs) {
+		return errs, nil
+	}
+	after, landed, err := c.checkCommits(open, fixes, &errs)
+	if err != nil {
+		return nil, err
+	}
+	if len(errs) > 0 {
+		return errs, nil
+	}
+
+	pass := open["pass"]
+	entriesOut, unfixed := c.passEntries(pass, want, seen)
+	ledger["entries"] = append(asList(ledger["entries"]), entriesOut...)
+	// The first pass reviews the whole change, so its origin base is the
+	// phase's; a later pass's is whatever it was handed, and records nothing.
+	// A review document without one (a pull request's, transcribed from
+	// threads) records nothing either.
+	if base, ok := review.(obj)["origin_base"].(string); ok && asInt(pass) == 1 && strings.TrimSpace(base) != "" {
+		ledger["origin_base"] = strings.TrimSpace(base)
+	}
+	ledger["steps"] = append(asList(ledger["steps"]), obj{
+		"step":         "pass",
+		"pass":         pass,
+		"head_before":  open["head"],
+		"head_after":   after,
+		"commits":      strsToAny(landed),
+		"fingerprints": strsToAny(sortedOrder(want.order)),
+		"unfixed":      strsToAny(unfixed),
+		"warnings":     strsToAny(c.warnings),
+		"recorded":     now(),
+	})
+	supersede(ledger)
+	return nil, nil
+}
+
+// matchDecisions pairs a pass's decisions with the findings that need one:
+// want is every finding the review reported as needing a decision, seen the
+// one decision for each that the report gave. A finding whose origin is
+// neither origin, a decision for no such finding, a finding decided twice and
+// one left undecided are each a form error.
+func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (orderedFindings, orderedFindings) {
+	for _, f := range findings {
+		if !contains(origins, originOf(f)) {
+			c.form(errs, "%s: origin %s is not one of %s", str(f["fingerprint"]), repr(f["origin"]), strings.Join(origins, "|"))
+		}
+	}
+	want := orderedFindings{byFP: map[string]obj{}}
+	for _, f := range findings {
+		if fp := asString(f["fingerprint"]); needsDecision(f) && fp != "" {
+			want.set(fp, f)
+		}
+	}
+	seen := orderedFindings{byFP: map[string]obj{}}
+	for _, e := range entries {
+		fp := asString(e["fingerprint"])
+		if _, ok := want.byFP[fp]; !ok {
+			c.form(errs, "%s: a decision for a finding this pass's review did not report as needing one", repr(fp))
+			continue
+		}
+		if _, ok := seen.byFP[fp]; ok {
+			c.form(errs, "%s: decided more than once", fp)
+			continue
+		}
+		seen.set(fp, e)
+	}
+	for _, fp := range want.order {
+		if _, ok := seen.byFP[fp]; !ok {
+			c.form(errs, "%s: received no decision", fp)
+		}
+	}
+	return want, seen
+}
+
+// judgeDecision checks one finding's decision e against the contract, and
+// returns the fix it reports when it ends fixed. A decision that names no
+// known decision or outcome, or whose outcome its decision cannot follow, is
+// judged no further.
+func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
+	decision, outcome := e["decision"], e["outcome"]
+	if !contains(decisions, asString(decision)) {
+		c.form(errs, "%s: decision %s is not one of %s", fp, repr(decision), strings.Join(decisions, "|"))
+		return nil
+	}
+	if !contains(outcomes, asString(outcome)) {
+		c.form(errs, "%s: outcome %s is not one of %s", fp, repr(outcome), strings.Join(outcomes, "|"))
+		return nil
+	}
+	allowed := c.allowedOutcomes(fp, e, isInjected(f), errs)
+	if allowed == nil {
+		return nil
+	}
+	if !contains(allowed, outcome.(string)) {
+		c.form(errs, "%s: %s/%s cannot end %s", fp, str(decision), str(e["escalation"]), str(outcome))
+		return nil
+	}
+	var found *fix
+	switch outcome {
+	case "fixed":
+		paths := append([]any{f["path"]}, asList(e["fix_files"])...)
+		found = &fix{fingerprint: fp, ref: e["commit"], paths: paths}
+	case "dismissed":
+		c.checkCitations(fp, e["evidence"], errs, "dismissal")
+	case "deferred":
+		c.checkDeferral(fp, e, f, errs)
+	}
+	checkHarm(fp, e, errs)
+	return found
+}
+
+// allowedOutcomes is the outcomes e's decision and escalation may end in, and
+// nil when the decision is refused before its outcome is read. A
+// prompt-injection finding is only ever left for a person.
+func (c *checker) allowedOutcomes(fp string, e obj, injected bool, errs *[]string) []string {
+	decision, outcome, esc := e["decision"], e["outcome"], e["escalation"]
+	if injected && outcome == "dismissed" {
+		*errs = append(*errs, fp+": a prompt-injection finding is never dismissed; it is left for a person")
+		return nil
+	}
+	if injected && (decision != "escalate" || esc != "person" || outcome != "left") {
+		*errs = append(*errs, fmt.Sprintf("%s: a prompt-injection finding is left for a person (escalate/person/left), not %s/%s/%s",
+			fp, str(decision), str(esc), str(outcome)))
+		return nil
+	}
+	if decision == "escalate" {
+		return c.escalatedOutcomes(fp, esc, injected, errs)
+	}
+	if esc != nil {
+		c.form(errs, "%s: carries escalation %s but its decision is %s; a finding settled through an escalation keeps decision "+
+			"'escalate' and records the settlement in `escalation`", fp, repr(esc), repr(decision))
+	}
+	if outcome == "left" {
+		c.form(errs, "%s: only a prompt-injection finding is left for a person", fp)
+		return nil
+	}
+	switch decision {
+	case "dismiss":
+		return []string{"dismissed"}
+	case "defer":
+		return []string{"deferred"}
+	default:
+		return []string{"fixed", "unfixed"}
+	}
+}
+
+// escalatedOutcomes is the outcomes an escalation settled as esc may end in.
+// An escalation with no known settlement, and one left for a person that is
+// not a prompt-injection finding, is refused.
+func (c *checker) escalatedOutcomes(fp string, esc any, injected bool, errs *[]string) []string {
+	if !contains(escalations, asString(esc)) {
+		c.form(errs, "%s: escalated with no resolution (%s)", fp, repr(esc))
+		return nil
+	}
+	switch {
+	case esc == "person" && !injected:
+		c.form(errs, "%s: only a prompt-injection finding is left for a person", fp)
+		return nil
+	case esc == "no-repro":
+		return []string{"dismissed"}
+	case esc == "person":
+		return []string{"left"}
+	default:
+		return []string{"fixed", "unfixed"}
+	}
+}
+
+// checkDeferral holds a deferral to the contract: an introduced RED finding
+// is never deferred, and a deferral gives its reason, cites code and names an
+// open, labelled issue in the repository under review.
+func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
+	if sev, _ := severityOf(f).(string); contains(deferrableOnlyIfPreexisting, sev) && originOf(f) != "preexisting" {
+		c.form(errs, "%s: a %s finding the change introduced is never deferred; it is fixed. "+
+			"Only a preexisting one may be, and a finding with no origin is introduced", fp, sev)
+	}
+	if strings.TrimSpace(asString(e["reason"])) == "" {
+		c.form(errs, "%s: a deferral gives no reason it is not fixed here", fp)
+	}
+	c.checkCitations(fp, e["evidence"], errs, "deferral")
+	c.checkIssue(fp, f, e["issue"], errs)
+}
+
+// checkHarm holds a decision's harm to the contract: improbable is a reason
+// only to dismiss, only with harm none and only with its unlikely
+// preconditions named, and a harm is one of harms.
+func checkHarm(fp string, e obj, errs *[]string) {
+	if truthy(e["improbable"]) {
+		if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
+			*errs = append(*errs, fp+": improbable is only a reason to dismiss")
+		}
+		if e["harm"] != "none" {
+			*errs = append(*errs, fmt.Sprintf("%s: dismissed as improbable with harm %s; only harm none may be", fp, repr(e["harm"])))
+		}
+		if strings.TrimSpace(asString(e["improbable_because"])) == "" {
+			*errs = append(*errs, fp+": dismissed as improbable with no improbable_because naming its unlikely preconditions")
+		}
+	}
+	if harm := e["harm"]; harm != nil && !contains(harms, asString(harm)) {
+		*errs = append(*errs, fmt.Sprintf("%s: harm %s is not one of %s", fp, repr(harm), strings.Join(harms, "|")))
+	}
+}
+
+// passEntries is the ledger entry of each decision a pass recorded, in the
+// order the report gave them, and the fingerprints it left unfixed, sorted.
+func (c *checker) passEntries(pass any, want, seen orderedFindings) ([]any, []string) {
+	var out []any
+	var unfixed []string
+	for _, fp := range seen.order {
+		e, f := seen.byFP[fp], want.byFP[fp]
+		var commit, issue any
+		switch e["outcome"] {
+		case "fixed":
+			commit = c.resolveCommit(asString(e["commit"]))
+		case "deferred":
+			issue = e["issue"]
+		case "unfixed":
+			unfixed = append(unfixed, fp)
+		}
+		reason, present := e["reason"]
+		if !present {
+			reason = ""
+		}
+		out = append(out, obj{
+			"pass":               pass,
+			"fingerprint":        fp,
+			"path":               f["path"],
+			"line":               f["start_line"],
+			"severity":           severityOf(f),
+			"category":           f["category"],
+			"origin":             originOf(f),
+			"decision":           e["decision"],
+			"escalation":         e["escalation"],
+			"outcome":            e["outcome"],
+			"evidence":           listOrEmpty(e["evidence"]),
+			"reason":             reason,
+			"improbable":         truthy(e["improbable"]),
+			"improbable_because": e["improbable_because"],
+			"harm":               e["harm"],
+			"commit":             commit,
+			"test":               e["test"],
+			"fix_files":          listOrEmpty(e["fix_files"]),
+			"issue":              issue,
+			"dismissal_check":    nil,
+		})
+	}
+	sort.Strings(unfixed)
+	return out, unfixed
+}
+
+func sortedOrder(order []string) []string {
+	out := append([]string{}, order...)
+	sort.Strings(out)
+	return out
+}
+
+func (c *checker) recordCheck(ledger obj, r RecordOptions) ([]string, error) {
+	open := ledger["open"].(obj)
+	rawVerdicts, err := c.readJSON(r.Verdicts, "verdicts")
+	if err != nil {
+		return nil, err
+	}
+	rawEntries, err := c.readJSON(r.Report, "entries")
+	if err != nil {
+		return nil, err
+	}
+	var errs []string
+	verdicts, okV := shaped(rawVerdicts, "verdicts", verdictFields, &errs)
+	entries, okE := shaped(rawEntries, "report entries", checkFixFields, &errs)
+	if !okV || !okE {
+		return errs, nil
+	}
+	// A later pass can dismiss a fingerprint an earlier pass dismissed too, so
+	// several entries can await the check under one fingerprint. The verifier
+	// judges the fingerprint once, and its verdict lands on every one of them:
+	// an entry left unjudged would send the same fingerprint to a second
+	// check. Only standing dismissals are judged: awaitingCheck leaves out one
+	// that a later fix of its fingerprint superseded.
+	pendingEntries := awaitingCheck(ledger)
+	pending := byFingerprint(pendingEntries)
+	got := matchVerdicts(verdicts, pending, &errs)
+	done := matchCheckFixes(entries, got, &errs)
+	after, landed, err := c.checkCommits(open, checkFixes(done, pending), &errs)
+	if err != nil {
+		return nil, err
+	}
+	if len(errs) > 0 {
+		return errs, nil
+	}
+	c.applyVerdicts(pendingEntries, got, done)
+	var unfixed []string
+	for _, fp := range done.order {
+		if done.byFP[fp]["outcome"] == "unfixed" {
+			unfixed = append(unfixed, fp)
+		}
+	}
+	sort.Strings(unfixed)
+	ledger["steps"] = append(asList(ledger["steps"]), obj{
+		"step":         "check",
+		"pass":         open["pass"],
+		"head_before":  open["head"],
+		"head_after":   after,
+		"commits":      strsToAny(landed),
+		"fingerprints": strsToAny(sortedOrder(got.order)),
+		"unfixed":      strsToAny(unfixed),
+		"warnings":     strsToAny(c.warnings),
+		"recorded":     now(),
+	})
+	return nil, nil
+}
+
+// pendingChecks is the entries awaiting the check, by fingerprint, in the
+// order each fingerprint first awaits it.
+type pendingChecks struct {
+	order []string
+	byFP  map[string][]obj
+}
+
+func byFingerprint(entries []obj) pendingChecks {
+	p := pendingChecks{byFP: map[string][]obj{}}
+	for _, e := range entries {
+		fp := asString(e["fingerprint"])
+		if _, ok := p.byFP[fp]; !ok {
+			p.order = append(p.order, fp)
+		}
+		p.byFP[fp] = append(p.byFP[fp], e)
+	}
+	return p
+}
+
+// matchVerdicts is the one verdict on each fingerprint awaiting the check. A
+// verdict on nothing awaiting it, a second verdict, one that is neither agree
+// nor overturn, and a fingerprint left without one are each an error.
+func matchVerdicts(verdicts []obj, pending pendingChecks, errs *[]string) orderedFindings {
+	got := orderedFindings{byFP: map[string]obj{}}
+	for _, v := range verdicts {
+		fp := asString(v["fingerprint"])
+		switch {
+		case pending.byFP[fp] == nil:
+			*errs = append(*errs, fmt.Sprintf("%s: a verdict on no dismissal awaiting the check", repr(fp)))
+		case got.byFP[fp] != nil:
+			*errs = append(*errs, fp+": more than one verdict")
+		case v["verdict"] != "agree" && v["verdict"] != "overturn":
+			*errs = append(*errs, fmt.Sprintf("%s: verdict %s is not agree|overturn", fp, repr(v["verdict"])))
+		default:
+			got.set(fp, v)
+		}
+	}
+	for _, fp := range pending.order {
+		if got.byFP[fp] == nil {
+			*errs = append(*errs, fp+": received no verdict")
+		}
+	}
+	return got
+}
+
+// matchCheckFixes is the one fix reported for each overturned dismissal. A
+// fix for a dismissal the check did not overturn, a second one, one that ends
+// neither fixed nor unfixed, and an overturn left without one are each an
+// error.
+func matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) orderedFindings {
+	overturned := map[string]bool{}
+	for fp, v := range got.byFP {
+		if v["verdict"] == "overturn" {
+			overturned[fp] = true
+		}
+	}
+	done := orderedFindings{byFP: map[string]obj{}}
+	for _, e := range entries {
+		fp := asString(e["fingerprint"])
+		switch {
+		case !overturned[fp]:
+			*errs = append(*errs, fmt.Sprintf("%s: a fix reported for a dismissal the check did not overturn", repr(fp)))
+		case done.byFP[fp] != nil:
+			*errs = append(*errs, fp+": reported more than once")
+		case e["outcome"] != "fixed" && e["outcome"] != "unfixed":
+			*errs = append(*errs, fmt.Sprintf("%s: an overturned dismissal ends fixed or unfixed, not %s", fp, repr(e["outcome"])))
+		default:
+			done.set(fp, e)
+		}
+	}
+	for _, fp := range got.order {
+		if overturned[fp] && done.byFP[fp] == nil {
+			*errs = append(*errs, fp+": overturned, and no fix is reported for it")
+		}
+	}
+	return done
+}
+
+// checkFixes is the fix each overturned dismissal reports fixed, expected to
+// touch the file of every entry it overturned or one its fix_files names.
+func checkFixes(done orderedFindings, pending pendingChecks) []fix {
+	var fixes []fix
+	for _, fp := range done.order {
+		if done.byFP[fp]["outcome"] != "fixed" {
+			continue
+		}
+		var paths []any
+		for _, e := range pending.byFP[fp] {
+			paths = append(paths, e["path"])
+		}
+		paths = append(paths, asList(done.byFP[fp]["fix_files"])...)
+		fixes = append(fixes, fix{fingerprint: fp, ref: done.byFP[fp]["commit"], paths: paths})
+	}
+	return fixes
+}
+
+// applyVerdicts lands each fingerprint's verdict, and the fix of an overturned
+// one, on every entry of it that awaited the check.
+func (c *checker) applyVerdicts(pendingEntries []obj, got, done orderedFindings) {
+	for _, entry := range pendingEntries {
+		fp := asString(entry["fingerprint"])
+		v := got.byFP[fp]
+		entry["dismissal_check"] = v["verdict"]
+		reason, present := v["reason"]
+		if !present {
+			reason = ""
+		}
+		entry["check_reason"] = reason
+		if d := done.byFP[fp]; d != nil {
+			entry["outcome"] = d["outcome"]
+			// A dismissal names no commit, so an overturn left unfixed
+			// keeps none.
+			if d["outcome"] == "fixed" {
+				entry["commit"] = c.resolveCommit(asString(d["commit"]))
+			}
+			entry["test"] = d["test"]
+		}
+	}
+}

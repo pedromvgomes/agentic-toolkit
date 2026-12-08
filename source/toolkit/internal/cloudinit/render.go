@@ -32,10 +32,20 @@ const DefaultRenderRoot = "/home/user"
 const DefaultRenderTimeout = 2 * time.Minute
 
 // The files that make a directory a checkout Render considers. They match
-// the names the agtk CLI reads.
+// the paths the agtk CLI reads, relative to the checkout's root.
 const (
-	ManifestFileName = ".agentic-toolkit.yaml"
-	LockFileName     = ".agentic-toolkit.lock.yaml"
+	ManifestFileName = ".agentic-toolkit/manifest.yaml"
+	LockFileName     = ".agentic-toolkit/lock.yaml"
+)
+
+// The root-level paths the Toolkit namespace replaces. A checkout holding
+// the manifest at LegacyManifestFileName is still rendered, so that `agtk
+// render` reports the move it needs instead of the checkout being skipped
+// without a word; and a lockfile committed at LegacyLockFileName counts,
+// since a ref is history the move cannot rewrite.
+const (
+	LegacyManifestFileName = ".agentic-toolkit.yaml"
+	LegacyLockFileName     = ".agentic-toolkit.lock.yaml"
 )
 
 // renderWaitDelay bounds how long a render killed at its timeout may keep
@@ -113,17 +123,32 @@ func checkouts(ctx context.Context, root string) ([]string, error) {
 // to.
 // A directory nested inside another work tree is skipped too, since HEAD's
 // lockfile there is the enclosing checkout's and not its own.
+//
+// The manifest and the committed lockfile are each accepted at either their
+// Toolkit namespace path or their legacy root path. A checkout still on the
+// legacy layout is rendered so that render's refusal, which names the move,
+// is reported among the failures.
 func renderable(ctx context.Context, dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, ManifestFileName))
-	if err != nil || !info.Mode().IsRegular() {
+	if !regularFile(filepath.Join(dir, filepath.FromSlash(ManifestFileName))) &&
+		!regularFile(filepath.Join(dir, LegacyManifestFileName)) {
 		return false
 	}
 	prefix, err := git(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil || strings.TrimSpace(prefix) != "" {
 		return false
 	}
-	_, err = git(ctx, dir, "cat-file", "-e", "HEAD:"+LockFileName)
-	return err == nil
+	for _, lock := range []string{LockFileName, LegacyLockFileName} {
+		if _, err := git(ctx, dir, "cat-file", "-e", "HEAD:"+lock); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// regularFile reports whether p is a regular file.
+func regularFile(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // renderOne runs `agtk render` in dir. It never runs `agtk sync`: sync

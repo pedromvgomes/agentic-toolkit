@@ -16,7 +16,7 @@ import (
 )
 
 // ParseFile reads and decodes a stack manifest from the local filesystem.
-// Used by the CLI for the entry-point file (.agentic-toolkit.yaml).
+// Used by the CLI for the entry-point file (.agentic-toolkit/manifest.yaml).
 func ParseFile(filePath string) (*Stack, error) {
 	raw, err := os.ReadFile(filePath) // #nosec G304 -- parses the stack file at the path the invoker named
 	if err != nil {
@@ -398,14 +398,14 @@ var legacyTopLevelKeys = []string{"source", "presets", "externals", "definitions
 // detectRepoOnlyFields returns a friendly error if a stack sets `platforms:`
 // or `memory:` at the top level. Both are repo properties — where to render
 // and where the memory store lives — and belong only on the entry manifest
-// (.agentic-toolkit.yaml), never on a shareable stack. Runs before strict
+// (.agentic-toolkit/manifest.yaml), never on a shareable stack. Runs before strict
 // decode, alongside detectLegacyConfig, so the error names the field instead
 // of surfacing as a generic unknown-field failure.
 func detectRepoOnlyFields(filePath string, raw []byte) error {
 	for _, key := range repoOnlyTopLevelKeys {
 		if topLevelKeyRE(key).Match(raw) {
 			return newErr(filePath, ErrRepoOnlyField,
-				"%q is a repo property; set it in the entry manifest (.agentic-toolkit.yaml), not in a stack.", key)
+				"%q is a repo property; set it in the entry manifest (.agentic-toolkit/manifest.yaml), not in a stack.", key)
 		}
 	}
 	return nil

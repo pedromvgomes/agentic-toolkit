@@ -3,8 +3,8 @@ exit: 1
 {
   "version": 1,
   "action": "drift",
-  "path": "<work>/.agentic-toolkit.lock.yaml",
+  "path": "<work>/.agentic-toolkit/lock.yaml",
   "drift": "lockfile missing — run `agtk lock` to create it"
 }
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml

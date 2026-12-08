@@ -12,7 +12,7 @@ func TestPlan_PrintsSourcesAndDefinitions(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	stdout, _, err := runCLI(t, work, "plan", "--cache", cache)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestPlan_DriftedSource_NotInLockfile_Errors(t *testing.T) {
 	// Config points at the fixture, lockfile pins a different URL — frozen
 	// provider should refuse the unpinned source.
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"),
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"),
 		"github.com/somewhere/else", "main", sha)
 
 	_, _, err := runCLI(t, work, "plan", "--cache", cache)

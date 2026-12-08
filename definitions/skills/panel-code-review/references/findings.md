@@ -27,7 +27,9 @@ statement rather than the value it binds.
 - **The heading** is the number and a short title in plain words. Number **continuously across
   severities**, starting at 1, so "fix 1, 4 and 7" is unambiguous without naming a section.
 - **The second line** is severity, category and location, in that order. The location is a
-  path with a line or line range, in backticks, so it is clickable in a terminal.
+  path with a line or line range, in backticks, so it is clickable in a terminal. A finding
+  whose origin is pre-existing — the same input already failed the same way before the change —
+  ends the line with `· pre-existing`; an introduced one adds nothing.
 - **`Found by:`** names who reported it, and any strength it carries — how many independent
   instances agreed. A finding one reviewer reported once and a finding two reached
   independently are different claims, and the line is where that shows. The default panels run
@@ -69,7 +71,7 @@ After the blocks, two short sections:
 - <2-4 real observations. Omit the section rather than pad it.>
 
 ## Record
-<panel and reviewers run> · <under a manifest that validates: what validation dropped, and why each rejected finding fell> · <conventions applied> · <cost>
+<panel and reviewers run> · <under a manifest that validates: what validation dropped, and why each rejected finding fell> · <review notes applied> · <cost>
 ```
 
 Then the choice, in these words, so the grammar is the same wherever findings are shown:

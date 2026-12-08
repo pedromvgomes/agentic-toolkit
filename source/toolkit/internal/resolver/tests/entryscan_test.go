@@ -461,3 +461,43 @@ func TestResolve_Scan_SettingWinsRenderedMerge(t *testing.T) {
 		t.Errorf("model = %q, want from-entry (StackOrder = %v)", settings.Model, plan.StackOrder)
 	}
 }
+
+// ===== the entry manifest's paths are project-root relative =====
+
+// The entry manifest sits in .agentic-toolkit/, but every path it names —
+// `root:`, `context:`, a local stack ref and that stack's own refs — resolves
+// from the project root. The copies inside .agentic-toolkit/ are what a
+// manifest-relative resolution would read instead.
+func TestResolve_EntryManifestPathsResolveFromTheProjectRoot(t *testing.T) {
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath:           entryBody([]string{"./stacks/team.yaml"}, "root: mine\ncontext: ./CONTEXT.md\n"),
+		"CONTEXT.md":                rawContextBody,
+		"mine/skills/tidy/SKILL.md": validSkillBody("Project-root tidy"),
+		"stacks/team.yaml": stackBody(nil, map[string][]string{
+			"skills": {"./skills/shared"},
+		}),
+		"stacks/skills/shared/SKILL.md": validSkillBody("Beside the stack"),
+
+		".agentic-toolkit/CONTEXT.md":                 rawContextBody + "decoy\n",
+		".agentic-toolkit/mine/skills/decoy/SKILL.md": validSkillBody("Decoy"),
+		".agentic-toolkit/stacks/team.yaml":           stackBody(nil, map[string][]string{"skills": {"decoy"}}),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	got := map[string]string{}
+	for _, d := range plan.Definitions {
+		got[d.Name] = d.Definition.GetCommon().Description
+		if d.IsContext && d.Definition.(*definitions.Instruction).Body != rawContextBody {
+			t.Errorf("context read from %q, want the project root's CONTEXT.md", d.EntryPath)
+		}
+	}
+	for _, name := range []string{"tidy", "shared", "context"} {
+		if _, ok := got[name]; !ok {
+			t.Errorf("definitions = %v, want %q resolved from the project root", got, name)
+		}
+	}
+	if _, ok := got["decoy"]; ok {
+		t.Errorf("definitions = %v, resolved a path from inside .agentic-toolkit/", got)
+	}
+}

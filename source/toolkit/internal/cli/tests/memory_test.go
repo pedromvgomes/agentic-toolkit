@@ -23,7 +23,7 @@ import (
 func memoryProject(t *testing.T, manifest string) string {
 	t.Helper()
 	work := t.TempDir()
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), manifest)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), manifest)
 	writeFile(t, filepath.Join(work, "internal/resolver/graph.go"), "package resolver\n")
 	writeFile(t, filepath.Join(work, "internal/lockfile/types.go"), "package lockfile\n")
 	return work
@@ -96,19 +96,24 @@ func TestMemoryRootOverride(t *testing.T) {
 	}
 }
 
-// TestMemoryStoreLivesNextToConfig: with --config pointing into a worktree,
-// the store lands beside that manifest rather than in the working
-// directory — otherwise notes written on a branch would not travel with it.
+// TestMemoryStoreLivesNextToConfig: with --config pointing into a worktree's
+// .agentic-toolkit/, the store lands at that worktree's root, the project
+// root the manifest names paths from, rather than in the working directory
+// — otherwise notes written on a branch would not travel with it — or inside
+// the namespace beside the manifest.
 func TestMemoryStoreLivesNextToConfig(t *testing.T) {
 	bare := t.TempDir()
 	worktree := memoryProject(t, "stacks: []\n")
 
-	if _, _, err := runCLI(t, bare, "memory", "--config", filepath.Join(worktree, ".agentic-toolkit.yaml"), "index"); err != nil {
+	if _, _, err := runCLI(t, bare, "memory", "--config", filepath.Join(worktree, ".agentic-toolkit", "manifest.yaml"), "index"); err != nil {
 		t.Fatalf("memory index: %v", err)
 	}
 
 	if _, err := os.Stat(filepath.Join(worktree, ".memory/INDEX.md")); err != nil {
-		t.Errorf("store not created next to the manifest: %v", err)
+		t.Errorf("store not created at the worktree's root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, ".agentic-toolkit", ".memory")); err == nil {
+		t.Error("store created beside the manifest, inside the namespace")
 	}
 	if _, err := os.Stat(filepath.Join(bare, ".agents")); err == nil {
 		t.Error("store created in the working directory instead of the worktree")
@@ -290,7 +295,7 @@ func TestMemoryAuditJSON(t *testing.T) {
 func TestMemorySourceModeUsesConsumerConfig(t *testing.T) {
 	consumer := memoryProject(t, "stacks: []\nmemory:\n  root: docs/memory\n")
 	source := t.TempDir()
-	writeFile(t, filepath.Join(source, ".agentic-toolkit.yaml"), "stacks: []\nmemory:\n  root: upstream/notes\n")
+	writeFile(t, filepath.Join(source, ".agentic-toolkit", "manifest.yaml"), "stacks: []\nmemory:\n  root: upstream/notes\n")
 
 	if _, _, err := runCLI(t, consumer, "memory", "--source", source, "index"); err != nil {
 		t.Fatalf("memory index: %v", err)
@@ -1168,7 +1173,7 @@ func TestMemoryStatsReportsStoreRoots(t *testing.T) {
 func TestMemoryStatsRootsIgnoreTheSourceTree(t *testing.T) {
 	consumer := memoryProject(t, "stacks: []\nmemory:\n  root: docs/memory\n")
 	source := t.TempDir()
-	writeFile(t, filepath.Join(source, ".agentic-toolkit.yaml"), "stacks: []\nmemory:\n  root: upstream/notes\n")
+	writeFile(t, filepath.Join(source, ".agentic-toolkit", "manifest.yaml"), "stacks: []\nmemory:\n  root: upstream/notes\n")
 
 	stdout, _, err := runCLI(t, consumer, "memory", "--source", source, "stats", "--json")
 	if err != nil {

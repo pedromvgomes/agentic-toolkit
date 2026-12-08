@@ -16,7 +16,7 @@ import (
 // from Stack's DefaultRoot (the convention root for bare-name lookups).
 const DefaultLocalRoot = "agentic"
 
-// EntryManifest is the deserialised entry manifest (.agentic-toolkit.yaml).
+// EntryManifest is the deserialised entry manifest (.agentic-toolkit/manifest.yaml).
 // Its category fields mean "scan root/<category>/ by convention"; its
 // `root:`, `context:`, `memory:` and `platforms:` fields are native to the
 // entry manifest alone and do not exist on Stack, which composes shared
@@ -25,7 +25,7 @@ const DefaultLocalRoot = "agentic"
 type EntryManifest struct {
 	Description string `yaml:"description,omitempty" agtkdoc:"One-line summary of this repo's entry manifest."`
 	Root        string `yaml:"root,omitempty"        agtkdoc:"Convention root for locally-scanned definitions, relative to the repo root. Defaults to \"agentic\"."`
-	Context     string `yaml:"context,omitempty"     agtkdoc:"Path to one file of free-form repo description, rendered first as an instruction."`
+	Context     string `yaml:"context,omitempty"     agtkdoc:"Path to one file of free-form repo description, relative to the repo root, rendered first as an instruction."`
 
 	Stacks []ExtendsRef `yaml:"stacks,omitempty" agtkdoc:"Shared stacks to compose into this entry manifest. Applied in declared order; later entries override earlier ones. Each entry is an external URL (with .git/ boundary) or a local path (./...)."`
 
@@ -105,7 +105,7 @@ func (m *EntryManifest) EffectivePlatforms() []definitions.Platform {
 }
 
 // ParseEntryManifestFile reads and decodes an entry manifest from the local
-// filesystem. Used by the CLI for the entry-point file (.agentic-toolkit.yaml).
+// filesystem. Used by the CLI for the entry-point file (.agentic-toolkit/manifest.yaml).
 func ParseEntryManifestFile(filePath string) (*EntryManifest, error) {
 	raw, err := os.ReadFile(filePath) // #nosec G304 -- parses the entry manifest at the path the invoker named
 	if err != nil {

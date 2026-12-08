@@ -4,9 +4,11 @@
 //
 // Model:
 //
-//   - The entry-point file is an entry manifest (.agentic-toolkit.yaml in a
-//     consumer repo). It composes stacks through `stacks:` and contributes
-//     its own definitions by convention, from <root>/<category-dir>/.
+//   - The entry-point file is an entry manifest (.agentic-toolkit/
+//     manifest.yaml in a consumer repo). It composes stacks through
+//     `stacks:` and contributes its own definitions by convention, from
+//     <root>/<category-dir>/; every path it names is relative to the
+//     project root, the directory holding .agentic-toolkit/.
 //   - Each stack has an `extends:` list of other stacks (URL or local path),
 //     applied in declared order; depth-first post-order overlay means
 //     children's entries apply before the importing stack's own entries.

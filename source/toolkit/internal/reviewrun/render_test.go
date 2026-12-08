@@ -267,8 +267,8 @@ func TestThePlanPrintsThePromptsAndTheRuns(t *testing.T) {
 	RenderPlan(&b, &Plan{
 		Panel: "quick", Manifest: "m", Range: "main...HEAD",
 		Material: Material{
-			Root:        &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"},
-			Conventions: []ConventionDoc{{Path: "CLAUDE.md"}},
+			Root:  &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"},
+			Notes: []Note{{Path: "notes/rules.md"}},
 		},
 		Runs: []PlannedRun{{
 			Label: "correctness", Role: RoleReviewer, Provider: "claudecode",
@@ -276,7 +276,7 @@ func TestThePlanPrintsThePromptsAndTheRuns(t *testing.T) {
 		}},
 	})
 	out := b.String()
-	for _, want := range []string{"quick", "/tmp/x/root", "/tmp/x/work", "CLAUDE.md",
+	for _, want := range []string{"quick", "/tmp/x/root", "/tmp/x/work", "notes/rules.md",
 		"1 run(s) would be made", "nothing was spent", "correctness", "claudecode",
 		"sonnet", "THE ASSEMBLED PROMPT"} {
 		if !strings.Contains(out, want) {
@@ -285,14 +285,14 @@ func TestThePlanPrintsThePromptsAndTheRuns(t *testing.T) {
 	}
 }
 
-func TestThePlanSaysWhenNoConventionDocsWereFound(t *testing.T) {
+func TestThePlanSaysWhenNoReviewNoteApplies(t *testing.T) {
 	var b bytes.Buffer
 	RenderPlan(&b, &Plan{
 		Panel:    "quick",
 		Material: Material{Root: &Root{Code: "/r", Work: "/w"}},
 	})
-	if !strings.Contains(b.String(), "none found") {
-		t.Errorf("an empty conventions list is not reported:\n%s", b.String())
+	if !strings.Contains(b.String(), "notes:    none apply") {
+		t.Errorf("an empty notes list is not reported:\n%s", b.String())
 	}
 }
 
@@ -350,6 +350,35 @@ func TestAnUnverifiedFindingIsMarkedWithTheSeverityItWasFiledAt(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("the unverified finding omits %q:\n%s", want, out)
 		}
+	}
+}
+
+// A pre-existing finding is tagged in the terminal report, and an introduced
+// one is not.
+func TestAPreexistingFindingIsTaggedInTheReport(t *testing.T) {
+	out := render(&Review{
+		Available: true, Panel: "deep",
+		Findings: []Finding{
+			{Severity: SeverityRed, Path: "a.go", StartLine: ptr(4), Category: "old", Issue: "was broken",
+				FailureScenario: "x", Origin: OriginPreexisting},
+			{Severity: SeverityRed, Path: "b.go", StartLine: ptr(5), Category: "new", Issue: "is broken",
+				FailureScenario: "y", Origin: OriginIntroduced},
+		},
+	})
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.Contains(line, "a.go:4"):
+			if !strings.Contains(line, "[pre-existing]") {
+				t.Errorf("the pre-existing finding is not tagged: %q", line)
+			}
+		case strings.Contains(line, "b.go:5"):
+			if strings.Contains(line, "pre-existing") {
+				t.Errorf("an introduced finding is tagged: %q", line)
+			}
+		}
+	}
+	if !strings.Contains(out, "[pre-existing]") {
+		t.Errorf("no finding is tagged:\n%s", out)
 	}
 }
 

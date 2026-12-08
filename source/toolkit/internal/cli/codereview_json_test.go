@@ -35,7 +35,8 @@ func TestReviewJSONCarriesTheFingerprintAlongsideTheRunLocalID(t *testing.T) {
 				Report: reviewrun.Unavailable("timed out")},
 		},
 		Skipped:            []reviewrun.Skipped{{Path: "AGENTS.md", Reason: reviewrun.SkipInstructionFile}},
-		Conventions:        []string{"CLAUDE.md"},
+		Notes:              []string{".agentic-toolkit/code-review/notes/rules.md"},
+		MissingIncludes:    []string{"docs/RULES.md (included by .agentic-toolkit/code-review/notes/rules.md)"},
 		DiscardedIDs:       []string{"f99"},
 		DroppedByValidator: 1,
 		CostUSD:            0.5,
@@ -43,6 +44,9 @@ func TestReviewJSONCarriesTheFingerprintAlongsideTheRunLocalID(t *testing.T) {
 
 	if out.Version != jsonVersion {
 		t.Errorf("version is %d, want %d", out.Version, jsonVersion)
+	}
+	if len(out.Notes) != 1 || len(out.MissingIncludes) != 1 {
+		t.Errorf("the applied notes and missing includes were not carried: %v, %v", out.Notes, out.MissingIncludes)
 	}
 	if len(out.Findings) != 1 {
 		t.Fatalf("want one finding, got %d", len(out.Findings))
@@ -401,5 +405,36 @@ func TestExplainJSONNamesTheExcludedFilesAndWhy(t *testing.T) {
 	// out, not what the change contains.
 	if _, listed := byPath["internal/app/main.go"]; listed {
 		t.Errorf("a reviewable file is listed as excluded: %+v", out.Change.Excluded)
+	}
+}
+
+// A finding's origin and the two commits it was decided between travel in the
+// review's JSON, so a consumer acting on origin can see what it was judged
+// against.
+func TestReviewJSONCarriesEachFindingsOriginAndTheBases(t *testing.T) {
+	pre := reviewrun.Finding{ID: "f1", Path: "a.go", Evidence: "x", Severity: reviewrun.SeverityRed, Origin: reviewrun.OriginPreexisting}
+	in := reviewrun.Finding{ID: "f2", Path: "b.go", Evidence: "y", Severity: reviewrun.SeverityRed, Origin: reviewrun.OriginIntroduced}
+	raw, err := json.Marshal(reviewJSON(&reviewrun.Review{
+		Available: true, Base: "b4se", OriginBase: "0r1g",
+		Findings: []reviewrun.Finding{pre, in},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Base       string `json:"base"`
+		OriginBase string `json:"origin_base"`
+		Findings   []struct {
+			Origin string `json:"origin"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Base != "b4se" || got.OriginBase != "0r1g" {
+		t.Errorf("the bases are %q and %q", got.Base, got.OriginBase)
+	}
+	if len(got.Findings) != 2 || got.Findings[0].Origin != "preexisting" || got.Findings[1].Origin != "introduced" {
+		t.Errorf("the origins are %+v", got.Findings)
 	}
 }

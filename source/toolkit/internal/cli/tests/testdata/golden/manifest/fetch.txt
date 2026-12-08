@@ -2,5 +2,5 @@ exit: 0
 --- stdout
 fetched 1 source(s) into <cache>
 --- files
-.agentic-toolkit.lock.yaml
-.agentic-toolkit.yaml
+.agentic-toolkit/lock.yaml
+.agentic-toolkit/manifest.yaml

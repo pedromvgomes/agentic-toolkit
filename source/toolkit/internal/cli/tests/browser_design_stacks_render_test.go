@@ -171,7 +171,7 @@ func TestThePenpotStackCopiesSharedAndPoliciesIntoEachSkill(t *testing.T) {
 	if err := copyTree(filepath.Join(repo, "definitions", "mcp"), filepath.Join(work, "definitions", "mcp")); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), "platforms:\n  - claude\n  - codex\nstacks:\n  - ./stacks/penpot.yaml\n")
+	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "platforms:\n  - claude\n  - codex\nstacks:\n  - ./stacks/penpot.yaml\n")
 
 	stdout, stderr, err := runCLI(t, work, "sync", "--cache", t.TempDir())
 	if err != nil {

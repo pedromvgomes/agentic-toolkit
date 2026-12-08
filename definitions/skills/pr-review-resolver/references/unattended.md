@@ -4,8 +4,8 @@ Read by `pr-review-resolver` before Phase 1 of a run invoked with `--unattended`
 
 Invoked with `--unattended`, the skill runs with nobody at the keyboard. A loop such as
 `review-pull-request` passes it, and a person asking to address comments never gets it by
-default. `--max <n>` is passed through to `check-triage begin` and caps the phase below 5. Run
-from a clean checkout of the pull request's head branch, up to date with it. The phases below
+default. `--max <n>` is passed through to `agtk code-review triage begin` and caps the phase
+below 5. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
 still apply, with these differences:
 
 - **Every unresolved thread is handled**: agtk's, bots', and people's. A thread whose latest
@@ -41,25 +41,26 @@ still apply, with these differences:
 
 ## The Fixer, phase `pr`
 
-Follow `references/triage.md` with phase `pr`; `check-triage` is its checker. Its working files
-go in the ledger's directory (`check-triage path --phase pr`), never in the worktree. Each run:
+Follow `references/triage.md` with phase `pr`; `agtk code-review triage` is its checker. Its
+working files go in the ledger's directory (`agtk code-review triage path --phase pr`), never in
+the worktree. Each run:
 
-1. `check-triage status --phase pr`. On `stalled`, `capped`, `unreliable` or `left`, triage
-   nothing and report the outcome (`left` is **left for a person**). On `clean`, triage nothing: the phase is clean at HEAD. A push past the
+1. `agtk code-review triage status --phase pr`. On `stalled`, `capped`, `unreliable` or `left`,
+   triage nothing and report the outcome (`left` is **left for a person**). On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are
    triaged in a pass of their own. On `open`, begin that step again as "Clean, stalled, capped"
    says, with `--resume` when `head_moved` is true.
-2. On `review`: `check-triage begin --phase pr [--max <n>]`, which gives the pass number. Write
-   `pr-pass<N>-review.json` from the threads, as "On a pull request" says, with every
+2. On `review`: `agtk code-review triage begin --phase pr [--max <n>]`, which gives the pass
+   number. Write `pr-pass<N>-review.json` from the threads, as "On a pull request" says, with every
    prompt-injection thread, resolved or not, even one whose latest comment is this account's: a
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. That is this pass's review.
 3. Dispatch `review-triager` with its RED and AMBER findings, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and
-   `check-triage record --phase pr --findings <review.json> --report <report.json>`. Exit 1 is
-   **triage unreliable**: push nothing, post no reply for this pass, and report the violations.
-4. `check-triage status --phase pr`. On `check`, run "The Dismissal check" now: an overturned
-   dismissal is fixed and committed like any other fix.
+   `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
+   Exit 1 is **triage unreliable**: push nothing, post no reply for this pass, and report the violations.
+4. `agtk code-review triage status --phase pr`. On `check`, run "The Dismissal check" now: an
+   overturned dismissal is fixed and committed like any other fix.
 5. Only then handle the other threads (Phase 2 above), so their commits stay outside every
    recorded step, and push.
 

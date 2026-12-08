@@ -1,10 +1,10 @@
 exit: 1
 --- stdout
 config vs lockfile:
-  - .agentic-toolkit.lock.yaml missing — run `agtk lock`
+  - .agentic-toolkit/lock.yaml missing — run `agtk lock`
 lockfile vs cache:
   clean
 rendered state:
   clean
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml

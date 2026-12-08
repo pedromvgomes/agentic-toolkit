@@ -22,6 +22,11 @@ to the end, a race you cannot rule out, an input you cannot show is never passed
 `unverified`, not `rejected`. An unproven finding kept at a lower severity costs the author a
 reply; a real defect rejected because it was hard to prove costs a bug in production.
 
+What rules a scenario out is code on every path the scenario can take. A guard in one caller does
+not rule out a path through another; a comment, a name or a commit message saying the case cannot
+happen is not code; a check that holds only under some configuration rules out nothing under the
+others; and a build or a test that would fail is itself a defect, not a guard.
+
 Answer a severity every time: for `upheld` it is the severity the finding already carries, for
 `downgraded` the one you believe it deserves. For `rejected` and `unverified` it is not read —
 an unverified finding is lowered by exactly one step, whatever you send. The answer is refused
@@ -32,7 +37,8 @@ without it.
 These are outside the review's scope, and grounds to reject whatever the scenario:
 
 - Formatting and style.
-- Anything a linter would catch, unless it was run and does not.
+- Anything a linter, the compiler or the test suite would catch, unless it was run and does
+  not. Whether code builds or a test passes is settled by running it, not by reading it.
 
 # Scope
 

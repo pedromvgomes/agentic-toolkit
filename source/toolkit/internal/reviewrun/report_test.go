@@ -118,12 +118,12 @@ func TestTheRecordReportsWhatRanAndWhatItCost(t *testing.T) {
 			{Label: "b", Report: Unavailable("outage")},
 		},
 		DroppedByValidator: 3,
-		Conventions:        []string{"CLAUDE.md", "CONTEXT.md"},
+		Notes:              []string{"notes/a.md", "notes/b.md"},
 		CostUSD:            0.1234,
 	}
 	got := r.Record()
 	for _, want := range []string{"panel deep", "2 runs", "1 could not answer",
-		"3 dropped by a validator", "2 convention docs read", "$0.1234"} {
+		"3 dropped by a validator", "2 review notes applied", "$0.1234"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the record omits %q: %q", want, got)
 		}
@@ -174,7 +174,7 @@ func TestTheRecordNamesWhatTheFallbackAnsweredFor(t *testing.T) {
 func TestTheRecordOmitsWhatDidNotHappen(t *testing.T) {
 	r := &Review{Panel: "quick", Reports: []RunReport{{Label: "a", Report: Answered(nil)}}}
 	got := r.Record()
-	for _, unwanted := range []string{"could not answer", "dropped", "convention", "$"} {
+	for _, unwanted := range []string{"could not answer", "dropped", "review notes", "$"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("the record claims %q on a clean run: %q", unwanted, got)
 		}

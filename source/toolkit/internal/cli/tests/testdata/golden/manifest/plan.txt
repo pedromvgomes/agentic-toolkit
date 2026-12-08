@@ -6,5 +6,5 @@ definitions:
   skills:
     - foo (stack:<url>/stacks/default.yaml@main, source:<url>)
 --- files
-.agentic-toolkit.lock.yaml
-.agentic-toolkit.yaml
+.agentic-toolkit/lock.yaml
+.agentic-toolkit/manifest.yaml

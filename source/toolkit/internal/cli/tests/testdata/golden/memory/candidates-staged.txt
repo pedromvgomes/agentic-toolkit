@@ -18,7 +18,7 @@ exit: 0
   "unreadable": []
 }
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/INDEX.md
 .memory/candidates/.gitkeep

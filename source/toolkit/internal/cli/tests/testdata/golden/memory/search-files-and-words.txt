@@ -6,7 +6,7 @@ pins-shas
   anchors: internal/resolver/graph.go, internal/lockfile/*.go
   show: agtk memory show pins-shas
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/INDEX.md
 .memory/candidates/.gitkeep

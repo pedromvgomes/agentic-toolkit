@@ -1,5 +1,6 @@
 exit: 1
 --- stdout
 --- files
+.agentic-toolkit/code-review/notes/house-rules.md
 CLAUDE.md
 a.go

@@ -41,7 +41,8 @@ type Feature struct {
 
 // List reads the open backlog items: every open issue carrying a canonical
 // label, in ascending number order. Pull requests carrying one are skipped,
-// and so are Initiatives and Features, which are planned and never acted on.
+// and so are Initiatives, Features and deferred findings that are not also
+// backlog items, none of which is ever acted on.
 //
 // GitHub's REST API filters by exact label names only, so each canonical
 // label is read on its own and an issue found under several is listed once.
@@ -51,7 +52,7 @@ type Feature struct {
 func List(ctx context.Context, reader Reader, repo string) ([]Item, error) {
 	found := map[int]githubapp.Issue{}
 	for _, label := range labels {
-		if label.Name == LabelInitiative || label.Name == LabelFeature {
+		if marksNoItem(label.Name) {
 			continue
 		}
 		issues, err := reader.ReadLabelledIssues(ctx, label.Name)

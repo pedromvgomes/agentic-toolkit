@@ -26,7 +26,7 @@ func TestLock_ConfigFlag_LockfileLandsNextToConfig(t *testing.T) {
 	writeEntryManifest(t, worktree, url, "main")
 
 	cache := t.TempDir()
-	configPath := filepath.Join(worktree, ".agentic-toolkit.yaml")
+	configPath := filepath.Join(worktree, ".agentic-toolkit", "manifest.yaml")
 
 	stdout, _, err := runCLI(t, apply, "--config", configPath, "lock", "--cache", cache)
 	if err != nil {
@@ -35,7 +35,7 @@ func TestLock_ConfigFlag_LockfileLandsNextToConfig(t *testing.T) {
 
 	// Lockfile must be in the worktree dir (next to the config), NOT
 	// in the apply dir (bare-repo root).
-	wantLock := filepath.Join(worktree, ".agentic-toolkit.lock.yaml")
+	wantLock := filepath.Join(worktree, ".agentic-toolkit", "lock.yaml")
 	if !strings.Contains(stdout, wantLock) {
 		t.Errorf("stdout should reference lockfile at %q, got:\n%s", wantLock, stdout)
 	}
@@ -44,7 +44,7 @@ func TestLock_ConfigFlag_LockfileLandsNextToConfig(t *testing.T) {
 	}
 
 	// Apply dir must NOT have its own lockfile.
-	strayLock := filepath.Join(apply, ".agentic-toolkit.lock.yaml")
+	strayLock := filepath.Join(apply, ".agentic-toolkit", "lock.yaml")
 	if _, err := os.Stat(strayLock); !os.IsNotExist(err) {
 		t.Errorf("apply dir should not have a lockfile, but %q exists (err=%v)", strayLock, err)
 	}

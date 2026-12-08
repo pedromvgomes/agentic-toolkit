@@ -218,7 +218,11 @@ func CommentBody(f reviewrun.Finding) string {
 
 // findingHeading renders a finding's severity and category. An unverified finding is
 // marked and names the severity it was filed at: it counts one step lower, and
-// a reader weighing it needs both.
+// a reader weighing it needs both. A pre-existing finding is marked as one,
+// and an introduced one is not.
+//
+// Every tag follows the bold severity-and-category span, which a reader of the
+// posted comment parses as the heading's start.
 func findingHeading(f reviewrun.Finding) string {
 	h := fmt.Sprintf("**%s — %s**", f.Severity, label(f.Category))
 	if f.Unverified() {
@@ -227,6 +231,9 @@ func findingHeading(f reviewrun.Finding) string {
 			h += fmt.Sprintf(", filed at %s", f.FiledSeverity)
 		}
 		h += "_"
+	}
+	if f.Origin == reviewrun.OriginPreexisting {
+		h += " · _pre-existing_"
 	}
 	return h
 }
