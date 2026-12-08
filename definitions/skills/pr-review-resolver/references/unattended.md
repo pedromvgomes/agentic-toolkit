@@ -69,6 +69,8 @@ Replies, posted after the push, in the shapes `references/responding.md` gives:
 - a dismissal whose `dismissal_check` is `agree` and whose thread carries no reply from this
   account — the dismissal reply, whatever pass made it;
 - a dismissal still unchecked — no reply yet: its thread stays waiting;
+- a deferral whose `dismissal_check` is `agree` and whose thread carries no reply from this
+  account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
 - an `unfixed` finding — a reply saying the fix was attempted and what failed, with no marker;
 - a prompt-injection finding left for a person — a reply saying it is left for a person, with
   the triager's reason and no marker, unless its thread already carries one: its thread stays
