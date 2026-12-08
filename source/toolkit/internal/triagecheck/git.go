@@ -27,7 +27,7 @@ func (c *checker) git(args ...string) (string, error) {
 		if !errors.As(err, &exit) {
 			return "", refuse("git %s: %v", strings.Join(args, " "), err)
 		}
-		return "", refuse("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))
+		return "", refuse("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String())) // [lydite:exclude_from_mutation][callers read the output only when err is nil]
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }

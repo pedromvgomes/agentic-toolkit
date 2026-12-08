@@ -254,12 +254,12 @@ func (c *checker) parseIssueRef(fp string, ref any, errs *[]string) (string, str
 	}
 	if m == nil || hasDotSegment(named) {
 		c.form(errs, "%s: a deferral names an issue as owner/repo#N or an issue URL, not %s", fp, repr(ref))
-		return "", "", false
+		return "", "", false // [lydite:exclude_from_mutation][callers read the repository and number only when ok is true]
 	}
 	if named == "" {
 		c.form(errs, "%s: a deferral names its issue with its repository, not as a bare %s: record the URL "+
 			"gh issue create printed, or owner/repo#N", fp, strings.TrimSpace(refStr))
-		return "", "", false
+		return "", "", false // [lydite:exclude_from_mutation][callers read the repository and number only when ok is true]
 	}
 	number := group(issueRef, m, "number")
 	if number == "" {
@@ -378,7 +378,7 @@ func (c *checker) checkCommits(open obj, fixes []fix, errs *[]string) (string, [
 	start := asString(open["head"])
 	if !c.isAncestor(start, after) {
 		*errs = append(*errs, fmt.Sprintf("HEAD %s does not descend from the step's start %s", prefix(after, 12), prefix(start, 12)))
-		return "", nil, nil
+		return "", nil, nil // [lydite:exclude_from_mutation][callers read HEAD only when the step recorded no violation]
 	}
 	landed, err := c.commitsBetween(start, after)
 	if err != nil {

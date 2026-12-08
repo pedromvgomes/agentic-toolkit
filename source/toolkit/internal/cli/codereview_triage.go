@@ -63,13 +63,13 @@ func triagePhaseFlag() *spec.FlagOf[string] {
 func triageChoice(inv *spec.Invocation, f *spec.FlagOf[string], choices []string, fallback string) (string, error) {
 	if !f.IsSet(inv) {
 		if fallback == "" {
-			return "", &flagUsageError{msg: fmt.Sprintf("--%s is required", f.Name())}
+			return "", &flagUsageError{msg: fmt.Sprintf("--%s is required", f.Name())} // [lydite:exclude_from_mutation][callers read the choice only when err is nil]
 		}
 		return fallback, nil
 	}
 	v := f.Get(inv)
 	if !slices.Contains(choices, v) {
-		return "", &flagUsageError{msg: fmt.Sprintf("--%s: invalid choice: %q (choose from %s)",
+		return "", &flagUsageError{msg: fmt.Sprintf("--%s: invalid choice: %q (choose from %s)", // [lydite:exclude_from_mutation][callers read the choice only when err is nil]
 			f.Name(), v, strings.Join(choices, ", "))}
 	}
 	return v, nil

@@ -209,7 +209,7 @@ func (c *checker) print(v any) error {
 func (c *checker) ledgerPath(phase string) (string, string, error) {
 	branch := c.gitQuiet("symbolic-ref", "--quiet", "--short", "HEAD")
 	if branch == "" {
-		return "", "", refuse("HEAD is detached: the ledger is keyed by branch")
+		return "", "", refuse("HEAD is detached: the ledger is keyed by branch") // [lydite:exclude_from_mutation][callers read the path and branch only when err is nil]
 	}
 	common, err := c.git("rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -718,7 +718,7 @@ func (c *checker) beginLedger(b BeginOptions) (string, obj, obj, error) {
 	}
 	if ledger == nil {
 		if b.Max < 1 || b.Max > Cap {
-			return "", nil, nil, refuse("--max must be between 1 and %d", Cap)
+			return "", nil, nil, refuse("--max must be between 1 and %d", Cap) // [lydite:exclude_from_mutation][callers read the ledger path only when err is nil]
 		}
 		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}

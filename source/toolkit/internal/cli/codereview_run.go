@@ -215,10 +215,10 @@ func resolveOriginBase(root, ref, head, mergeBase string) (string, error) {
 	}
 	origin, err := review.MergeBase(root, ref, head)
 	if err != nil {
-		return "", &flagUsageError{msg: fmt.Sprintf("--origin-base %s: anchor it to the head: %v", ref, err)}
+		return "", &flagUsageError{msg: fmt.Sprintf("--origin-base %s: anchor it to the head: %v", ref, err)} // [lydite:exclude_from_mutation][callers read the origin base only when err is nil]
 	}
 	if !review.IsAncestor(root, origin, mergeBase) {
-		return "", &flagUsageError{msg: fmt.Sprintf(
+		return "", &flagUsageError{msg: fmt.Sprintf( // [lydite:exclude_from_mutation][callers read the origin base only when err is nil]
 			"--origin-base %s resolves to %s, which is not an ancestor of the base %s; the origin base is the base of the whole change, never newer than the range under review",
 			ref, origin, mergeBase)}
 	}
