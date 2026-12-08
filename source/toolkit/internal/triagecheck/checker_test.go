@@ -31,11 +31,11 @@ func newRepo(t *testing.T) *repo {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	if err != nil {
-		t.Skip("git not installed")
+		t.Fatal("these tests run git: it is not on PATH")
 	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
-		t.Skip("sh not installed")
+		t.Fatal("these tests run a fake gh under sh: it is not on PATH")
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
