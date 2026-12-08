@@ -1,6 +1,8 @@
 package reviewrun
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -71,11 +73,8 @@ func foldOverlapping(findings []Finding) []Finding {
 	// Groups share no finding, so the order they are visited in cannot change
 	// the result.
 	for _, entries := range groups {
-		sort.SliceStable(entries, func(i, j int) bool {
-			if entries[i].start != entries[j].start {
-				return entries[i].start < entries[j].start
-			}
-			return entries[i].at < entries[j].at
+		slices.SortFunc(entries, func(a, b entry) int {
+			return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.at, b.at))
 		})
 		// parent links each entry to its claim's root, and runs holds the
 		// runs a root's claim already contains.
