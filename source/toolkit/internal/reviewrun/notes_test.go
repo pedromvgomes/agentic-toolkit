@@ -226,3 +226,13 @@ func TestFrontMatterHoldingOnlyACommentAppliesEverywhere(t *testing.T) {
 		t.Errorf("parseNote = %+v", src)
 	}
 }
+
+func TestFrontMatterHoldingOnlyABlankLineAppliesEverywhere(t *testing.T) {
+	src, err := parseNote("n.md", []byte("---\n\n---\nbody\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.body != "body\n" || len(src.paths) != 0 || len(src.include) != 0 {
+		t.Errorf("parseNote = %+v", src)
+	}
+}

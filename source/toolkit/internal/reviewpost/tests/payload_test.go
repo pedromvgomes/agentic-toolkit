@@ -984,3 +984,26 @@ func TestThePostedShapesCarryOnlyTheFieldsTheRelayAccepts(t *testing.T) {
 		}
 	}
 }
+
+// The summary counts only the pre-existing findings, and says nothing of
+// origin when every finding was introduced by the change.
+func TestTheSummaryCountsOnlyPreexistingFindings(t *testing.T) {
+	var pre []reviewrun.Finding
+	for _, line := range []int{10, 11} {
+		f := finding("a.go", at(line), at(line), "correctness")
+		f.Origin = reviewrun.OriginPreexisting
+		pre = append(pre, f)
+	}
+	in := finding("a.go", at(12), at(12), "security")
+	in.Origin = reviewrun.OriginIntroduced
+
+	payload, _ := reviewpost.Build(reviewWith(pre[0], pre[1], in), pr, added)
+	if !strings.Contains(payload.Body, "2 of these are pre-existing") {
+		t.Errorf("the summary does not count both pre-existing findings:\n%s", payload.Body)
+	}
+
+	payload, _ = reviewpost.Build(reviewWith(in), pr, added)
+	if strings.Contains(payload.Body, "pre-existing") {
+		t.Errorf("a review with no pre-existing finding mentions origin:\n%s", payload.Body)
+	}
+}

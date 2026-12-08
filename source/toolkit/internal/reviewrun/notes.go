@@ -207,7 +207,7 @@ func includeKind(dir, originBase, note, inc string) (string, error) {
 			continue
 		}
 		if entry.Type != "blob" || entry.Mode == modeSymlink {
-			return "", fmt.Errorf("review note %s: include %s is not a file at the origin base; name each document it holds", note, inc)
+			return "", fmt.Errorf("review note %s: include %s is not a file at the origin base; name each document it holds", note, inc) // [lydite:exclude_from_mutation][callers read the kind only when err is nil]
 		}
 		return "blob", nil
 	}

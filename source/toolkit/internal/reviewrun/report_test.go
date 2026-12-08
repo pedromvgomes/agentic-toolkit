@@ -174,7 +174,7 @@ func TestTheRecordNamesWhatTheFallbackAnsweredFor(t *testing.T) {
 func TestTheRecordOmitsWhatDidNotHappen(t *testing.T) {
 	r := &Review{Panel: "quick", Reports: []RunReport{{Label: "a", Report: Answered(nil)}}}
 	got := r.Record()
-	for _, unwanted := range []string{"could not answer", "dropped", "convention", "$"} {
+	for _, unwanted := range []string{"could not answer", "dropped", "review notes", "$"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("the record claims %q on a clean run: %q", unwanted, got)
 		}
