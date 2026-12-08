@@ -1,10 +1,20 @@
 {
   "version": 1,
   "notes": {
+    "agtk-exit-codes-and-help-stream-are-read-by-hooks-and-skills": {
+      "count": 1,
+      "first": "2026-12-05T13:46:55.898223Z",
+      "last": "2026-12-05T13:46:55.898223Z"
+    },
     "anchored-symlinks-are-refused-not-followed": {
       "count": 1,
       "first": "2026-09-29T06:33:25.056127377Z",
       "last": "2026-09-29T06:33:25.056127377Z"
+    },
+    "auto-update-config-does-not-gate-agtk-update": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.382753Z",
+      "last": "2026-12-05T13:47:04.382753Z"
     },
     "bash-writes-are-refused-inside-the-working-directory": {
       "count": 1,
@@ -25,6 +35,16 @@
       "count": 2,
       "first": "2026-09-29T05:50:48.455720702Z",
       "last": "2026-09-29T06:33:24.979021431Z"
+    },
+    "completion-paths-are-implemented-twice": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.418403Z",
+      "last": "2026-12-05T13:47:04.418403Z"
+    },
+    "completion-refresh-follows-the-self-replace": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.432099Z",
+      "last": "2026-12-05T13:47:04.432099Z"
     },
     "convention-docs-are-read-literally-at-the-base-ref": {
       "count": 1,
@@ -51,10 +71,20 @@
       "first": "2026-09-29T06:33:25.956278739Z",
       "last": "2026-09-29T06:33:25.956278739Z"
     },
+    "entry-manifest-scan-conventions": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.735759Z",
+      "last": "2026-12-04T12:28:21.735759Z"
+    },
     "handoff-trust-is-asked-of-git": {
       "count": 4,
       "first": "2026-10-11T08:13:51.73875774Z",
       "last": "2026-11-17T07:22:36.281140507Z"
+    },
+    "help-probe-cannot-detect-a-missing-subcommand": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.312139Z",
+      "last": "2026-12-05T13:47:04.312139Z"
     },
     "hit-fold-and-compaction-ordering": {
       "count": 1,
@@ -92,9 +122,9 @@
       "last": "2026-09-29T06:33:25.030779953Z"
     },
     "new-memory-subcommand-touchpoints": {
-      "count": 1,
+      "count": 2,
       "first": "2026-10-05T07:40:28.653736686Z",
-      "last": "2026-10-05T07:40:28.653736686Z"
+      "last": "2026-12-05T13:47:04.327956Z"
     },
     "no-shared-git-fixture-helper": {
       "count": 1,
@@ -102,19 +132,29 @@
       "last": "2026-11-17T07:22:36.341424211Z"
     },
     "nonzero-exit-needs-a-sentinel-in-execute": {
-      "count": 2,
+      "count": 3,
       "first": "2026-09-29T06:33:26.069628501Z",
-      "last": "2026-10-05T07:40:28.731779805Z"
+      "last": "2026-12-05T13:47:04.341649Z"
     },
     "only-lock-resolves-refs": {
-      "count": 2,
+      "count": 3,
       "first": "2026-10-05T07:40:28.68208578Z",
-      "last": "2026-11-17T07:22:36.362479818Z"
+      "last": "2026-12-04T12:28:21.779384Z"
     },
     "relay-dispatch-ref-is-hardcoded-main": {
       "count": 1,
       "first": "2026-10-05T07:40:28.625436936Z",
       "last": "2026-10-05T07:40:28.625436936Z"
+    },
+    "render-prunes-manifest-files-it-no-longer-owns": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.750066Z",
+      "last": "2026-12-04T12:28:21.750066Z"
+    },
+    "render-refuses-files-it-does-not-track": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.763907Z",
+      "last": "2026-12-04T12:28:21.763907Z"
     },
     "scoped-anchor-grant-names-each-note-exactly": {
       "count": 2,
@@ -126,10 +166,25 @@
       "first": "2026-09-29T06:33:26.11868801Z",
       "last": "2026-10-05T08:07:39.541885807Z"
     },
+    "stack-identifiers-are-not-lockfile-keys": {
+      "count": 1,
+      "first": "2026-12-04T12:28:21.792778Z",
+      "last": "2026-12-04T12:28:21.792778Z"
+    },
     "token-read-client-cannot-post-by-type": {
       "count": 2,
       "first": "2026-10-05T07:40:28.584781225Z",
       "last": "2026-11-16T06:31:40.20699662Z"
+    },
+    "update-check-exemption-keys-off-an-annotation": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.35609Z",
+      "last": "2026-12-05T13:47:04.35609Z"
+    },
+    "updater-archive-name-mirrors-goreleaser": {
+      "count": 1,
+      "first": "2026-12-05T13:47:04.39712Z",
+      "last": "2026-12-05T13:47:04.39712Z"
     },
     "usage-parser-holds-only-the-last-message": {
       "count": 1,
@@ -137,9 +192,9 @@
       "last": "2026-10-12T03:36:43.9837156Z"
     },
     "user-config-errors-are-swallowed-by-root": {
-      "count": 1,
+      "count": 2,
       "first": "2026-10-05T07:40:28.702973641Z",
-      "last": "2026-10-05T07:40:28.702973641Z"
+      "last": "2026-12-05T13:47:04.369315Z"
     }
   }
 }

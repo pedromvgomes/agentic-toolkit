@@ -301,12 +301,21 @@ A named set of **Reviewer**s, with how many instances of each to run and whether
 validated. One panel runs per review. Which one is a **Context**'s default, possibly raised by
 an **Escalation**.
 
-It may also name the **Judge** and the **Validator** that answer for it, instead of the ones the
+The built-in **Review manifest**'s panels are one `unified` **Reviewer** per **Provider**
+(`default`, `default-codex`), and the same with a `security` reviewer beside it (`secured`,
+`secured-codex`), each falling back to its twin on the other provider. Each codex **Reviewer**
+runs the codex model ADR 0043 pairs with its Claude twin's, `gpt-6.2-sol` beside Opus. None of
+them runs a **Judge**, a **Validator**, an **Attacker** or a **Quorum** above one: weighing their
+**Finding**s is the **Fixer**'s job (ADR 0043). A custom manifest may name any of those.
+
+A panel may name the **Judge** and the **Validator** that answer for it, instead of the ones the
 **Review manifest** declares. A panel is how one context's reviewers are chosen, so it is where
-the runs that reconcile them belong: the judge runs in every review, and without this a repo
-reviewing locally with one **Provider** and its pull requests with another could say so for its
-reviewers and not for its judge. Both are overrides — a panel naming neither uses the
-manifest's, so declaring them on one panel is never the price of declaring them on all.
+the runs that reconcile them belong: without this a repo reviewing locally with one **Provider**
+and its pull requests with another could say so for its reviewers and not for its judge. Both
+are overrides — a panel naming neither uses the manifest's, so declaring them on one panel is
+never the price of declaring them on all. A panel that resolves no judge reports its reviewers'
+findings, folded where two from different runs on overlapping lines under the same category make
+one claim, as the review (ADR 0044).
 _Avoid_: profile, preset, tier
 
 **Block**:
@@ -363,8 +372,8 @@ _Avoid_: retry, backup panel, secondary
 **Context**:
 What a review runs against — the local working tree, or an open PR. It names the default
 **Panel**, and it decides what a run is obliged to do rather than what it may: a context that
-posts always validates. One manifest therefore describes both the pre-push review and the PR
-review.
+posts validates every **Panel** that does not set `validate: false`. One manifest therefore
+describes both the pre-push review and the PR review.
 _Avoid_: environment, mode, target
 
 **Escalation**:
@@ -417,36 +426,79 @@ Not part of the **Fingerprint**.
 _Avoid_: reproduction, impact, rationale
 
 **Attacker**:
-The **Reviewer** every built-in **Panel** runs beside its axis reviewers. An axis reviewer starts
-from a category and looks for instances of it; the attacker starts from how to make the change
-fail in production and follows the failure across axes. It files each finding under the axis the
-failure belongs to, and runs once per panel whatever the **Quorum**.
+A **Reviewer** running the `builtin:attacker` prompt, which a custom **Review manifest** may run
+beside its axis reviewers; the built-in manifest runs none. An axis reviewer starts from a
+category and looks for instances of it; the attacker starts from how to make the change fail in
+production and follows the failure across axes. It files each finding under the axis the failure
+belongs to, and a panel names it `solo` so it runs once whatever the **Quorum**.
 _Avoid_: red team, adversary
 
 **Judge**:
 The single run that reads every surviving **Finding**, merges near-duplicates, sets final
-severity and decides which reach the PR. It reconciles a set; judging one claim on its own
-evidence is the **Validator**'s job, and the two are separate because they are different
-questions. It decides; it does not transmit — the App credential never
-enters a model's process, so `agtk` alone calls GitHub. The same separation of authority from
+severity and decides which reach the PR. A custom **Review manifest** may name one; the built-in
+manifest names none, and a **Panel** without one reports its reviewers' findings as the review.
+It reconciles a set; judging one claim on its own evidence is the **Validator**'s job, and the
+two are separate because they are different questions. It decides; it does not transmit — the
+App credential never enters a model's process, so `agtk` alone calls GitHub. The same separation of authority from
 action that ADR 0003 makes for the **Curator**.
 _Avoid_: reducer, arbiter, referee
 
 **Quorum**:
-How many independent instances of each **Reviewer** a **Panel** runs, except the **Attacker**,
-which always runs one. Agreement between independent runs is the confidence signal: a **Finding**
-two runs reach independently, including an attacker and an axis reviewer, is corroborated, and
-corroboration is what spares it from demotion.
+How many independent instances of each **Reviewer** a **Panel** runs, except those it names
+`solo`, which run one. A custom **Review manifest** may set one; every built-in panel runs one
+instance of each reviewer. Agreement between independent runs is the confidence signal: a
+**Finding** two runs reach independently, including an attacker and an axis reviewer, is
+corroborated, and corroboration is what spares it from demotion.
 _Avoid_: duplicates, redundancy, disputed
 
 **Validator**:
 A run handed one candidate **Finding** and its evidence that defends the change against it, and
 carries the burden of proof: it rejects the finding only by citing the code that makes its
 **Failure scenario** impossible, and a finding it can neither confirm nor disprove is **unverified**.
-Every built-in **Panel** validates, locally and on a pull request; a custom **Review manifest** may
-name a panel that does not, and its run says its findings were not checked. Independent of the
+A custom **Review manifest** may name one; the built-in manifest names none, and every built-in
+**Panel** sets `validate: false`. A panel that leaves `validate` unset is validated in a
+**Context** that posts; a posted review says its findings were not checked only when its panel
+asked for validation and no validator answered. Independent of the
 **Judge** by construction — it sees one claim, not the set — which is the whole of what it adds.
 _Avoid_: verifier, checker, second pass
+
+**Fixer**:
+The step that acts on a review's **Finding**s, separate from the **Reviewer** that raised them. It
+**Triage**s every finding, applies the fixes, and keeps the **Dismissal**s it made. The reviewer
+is never handed what the fixer decided. On a pull request
+the `pr-review-resolver` skill plays the fixer, so "resolver" names that skill and not the role.
+_Avoid_: remediator, author
+
+**Triage**:
+The **Fixer**'s decision on each **Finding**: fix, dismiss or escalate. One fresh Opus run per
+pass reads all of that pass's findings against the code. A dismissal needs cited code evidence; a
+finding it cannot settle with evidence is escalated, and an escalation is settled without a
+person: a small local fix is applied, otherwise a fresh run tries to reproduce the **Failure
+scenario**, and a finding it cannot reproduce is dismissed. The one exception is a
+`security:prompt-injection` finding, which is never dismissed or fixed but left for a person, and
+a phase is not clean while one stands.
+_Avoid_: judgement, verdict, validation
+
+**Dismissal**:
+A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
+dismissed for being an improbable edge case needs both a cited reason the **Failure scenario**
+cannot arise from the code's callers (or needs several independent unlikely conditions) and a
+limited impact, judged by what the **Failure scenario** would do rather than by the finding's
+category: one that would let an unprivileged party read or change data they may not, bypass
+authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail
+silently in production is never dismissed as improbable, and a `security:prompt-injection`
+finding is never dismissed at all.
+Never handed to a **Reviewer**. On a pull request a dismissal is
+published as a **False positive** marking, an `agtk: false positive` reply on the finding's
+**Comment thread**, which is what clears it for **Approval**; a local one lives in a run-state
+ledger outside the reviewed tree. The **Dismissal check** reads them from there.
+_Avoid_: rejection, suppression
+
+**Dismissal check**:
+The one run, before a change is considered done, that re-reads only the **Dismissal**s against the
+code. Its verdict is final: a dismissal it overturns goes back to the **Fixer** as a fix, and the
+fix is covered by the next review of the fix commits but is not itself checked again.
+_Avoid_: second opinion, appeal, audit
 
 **Review**:
 The one artifact a review run posts: a single GitHub review with event `COMMENT`, carrying a

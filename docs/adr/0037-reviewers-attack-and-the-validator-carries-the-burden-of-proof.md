@@ -1,5 +1,11 @@
 # Reviewers attack, and the Validator carries the burden of proof
 
+Superseded in part by `docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md`
+and `docs/adr/0044-a-panel-may-run-without-a-judge-or-a-validator.md`. The built-in panels run no
+attacker and validate nothing, so the rules below that every built-in panel validates and runs
+one attacker hold only for a custom review manifest that names them. The attacking stance and the
+required failure scenario stand.
+
 A panel review splits the work between two stances. Every **Reviewer** assumes the change is
 broken and files any **Finding** it can tie to a **Failure scenario**, whether or not it is
 certain; the **Validator** then defends the change, and rejects a finding only by citing the code

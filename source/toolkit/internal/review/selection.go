@@ -175,11 +175,7 @@ func Select(m *Manifest, ctx Context, p *Profile, override string) (*Selection, 
 		}
 	}
 
-	panel := m.Panels[sel.Panel]
-	// A context that posts always validates, whatever the panel says. A false
-	// finding there is published and blocks approval, rather than merely
-	// cluttering a terminal.
-	sel.Validates = ctx.Posts() || (panel.Validate != nil && *panel.Validate)
+	sel.Validates = m.Panels[sel.Panel].ValidatesIn(ctx)
 	return sel, nil
 }
 

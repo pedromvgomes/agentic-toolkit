@@ -1,40 +1,26 @@
 ---
 name: nonzero-exit-needs-a-sentinel-in-execute
 kind: invariant
-description: A command that prints its own report and exits non-zero must return a sentinel error registered in Execute.
+description: A command that prints its own report and exits non-zero must return spec.Coded(1, spec.Reported(err)); a plain error prints a second line from the library beside the report.
 anchors:
-  - path: source/toolkit/internal/cli/root.go
-    blob: c38cddfed6d5
   - path: source/toolkit/internal/cli/status.go
-    blob: 9c0513063466
+    blob: 00f9fed7022e
   - path: source/toolkit/internal/cli/memory.go
-    blob: ba69103bf419
-confidence: verified
+    blob: 3f5619e9fbce
+  - path: source/toolkit/internal/cli/cloud.go
+    blob: 12b45c4d326f
+  - path: source/toolkit/internal/cli/prwait.go
+    blob: 832318e314ae
+  - path: source/toolkit/internal/cli/guard.go
+    blob: 896b7665810c
+confidence: suspect
 ---
 
-`Execute` renders any error returned by a command through `renderTopLevelError`, prefixed
-with `agtk:` (called at `source/toolkit/internal/cli/root.go:278`, defined at `:297`). A command that has
-already printed a structured report — drift buckets, stale notes, lint issues, a curation
-report — would therefore print its findings twice, the second time as an error message.
-
-The protocol is a typed sentinel returned after printing, plus a branch in `Execute` that
-maps it to an exit code and suppresses the prefix: `errStatusDrift` (declared
-`status.go:134`, returned at `:117` and `:124`; branch at `root.go:256`), `errMemoryStale` /
-`errMemoryLint` (declared `memory.go:63`/`:64`, returned at `:366`/`:448`; branch at
-`root.go:261`), `errMemoryCurate` (declared `memory.go:68`, returned at `:839`; branch at
-`root.go:267`), and `updateNewerErr`, which maps to `UpdateCheckExitCode` rather than 1
-(branch at `root.go:273`).
-
-`errMemoryCurate` is the same protocol applied to the one memory command that invokes a
-model: `agtk memory curate` prints the curator's own report and returns the sentinel purely
-to flip the exit code.
-
-Returning a plain `errors.New` from such a command is the failure: the exit code is right
-and the output is wrong. `Execute` is also the only place that knows a sentinel exists, so
-adding one without registering it there silently reverts to the prefixed rendering.
-
-Scope, for whoever arrives here while writing a hook: this protocol covers commands that
-reach `agtk`'s own `Execute` (`source/toolkit/internal/cli/root.go:278`). It says nothing about the exit
-code of a *rendered* hook's `handler.command` — that runs under the consuming platform, and
-the `fail_closed` field that looks like it governs it does not; see
-[[hook-fail-closed-is-never-rendered]].
+`Execute` is now a one-liner (`cli/root.go:103`) with no sentinel branches or `renderTopLevelError`. The protocol moved to
+the command: after printing, return `spec.Coded(code, spec.Reported(err))`, where `Reported` suppresses the library's
+error line and `Coded` sets the exit. Sites per the explorer's re-check: status drift (`cli/status.go:50`), memory
+sentinels via `reportedMemoryErr` (`cli/memory.go:70-79`: stale, lint, curate, unfolded) wired by `memorySpecRun`, cloud
+init (`cli/cloud.go:66`), `pr wait` via `codedExit` (`cli/prwait.go:38-47`), `guard footers` (`cli/guard.go:60-63`).
+Forgetting it prints a second error line beside the report. The scope is unchanged: a rendered hook's exit is the
+platform's, see [[hook-fail-closed-is-never-rendered]]; `update --check` exit 10 is the library's. Line numbers were not
+re-read when curating. See [[agtk-exit-codes-and-help-stream-are-read-by-hooks-and-skills]].

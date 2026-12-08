@@ -326,6 +326,13 @@ func RenderPlan(w io.Writer, p *Plan) {
 	} else {
 		fmt.Fprintf(w, "This panel does not validate, so its findings are not checked by a validator.\n\n")
 	}
+	if !p.Judged() {
+		checked := "once suppressed"
+		if p.Validator != nil {
+			checked = "once suppressed and validated"
+		}
+		fmt.Fprintf(w, "This panel runs no judge, so what its reviewers find, %s, is the review.\n\n", checked)
+	}
 	for _, run := range p.Runs {
 		model := run.Model
 		if model == "" {

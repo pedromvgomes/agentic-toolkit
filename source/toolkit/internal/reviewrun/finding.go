@@ -141,12 +141,17 @@ const CategoryPromptInjection = "security:prompt-injection"
 
 // Injected reports whether this finding is one the pipeline may not drop.
 //
-// Matched on the category's prefix so a reviewer that qualifies it — the
-// prompts ask for a category and a model may write
-// `security:prompt-injection:suppression` — is still covered.
+// The category is a model's text, so it is compared with surrounding
+// whitespace trimmed and case ignored: a match keyed on its exact spelling lets
+// `Security:Prompt-Injection` or a trailing space walk past every protection.
+// It matches the category itself or the category followed by `:` and a
+// qualifier, so a reviewer that writes `security:prompt-injection:suppression`
+// is still covered and `security:prompt-injectionX` is not. The triage checker
+// matches categories the same way.
 func (f Finding) Injected() bool {
-	return f.Category == CategoryPromptInjection ||
-		strings.HasPrefix(f.Category, CategoryPromptInjection+":")
+	category := strings.ToLower(strings.TrimSpace(f.Category))
+	return category == CategoryPromptInjection ||
+		strings.HasPrefix(category, CategoryPromptInjection+":")
 }
 
 // Verdict is one validator's answer about one finding.
@@ -339,24 +344,7 @@ func corroborate(instances [][]Finding) []Finding {
 // same whatever order the merges arrive in, and a verdict it carries always
 // states the severity it ends at.
 func (f *Finding) absorb(merged Finding) {
-	if len(f.runs) > 0 && len(merged.runs) > 0 {
-		union := map[int]bool{}
-		for _, r := range f.runs {
-			union[r] = true
-		}
-		for _, r := range merged.runs {
-			union[r] = true
-		}
-		runs := make([]int, 0, len(union))
-		for r := range union {
-			runs = append(runs, r)
-		}
-		sort.Ints(runs)
-		f.runs = runs
-		f.Corroboration = len(runs)
-	} else {
-		f.Corroboration += merged.Corroboration
-	}
+	f.corroborateWith(merged)
 	if !f.doubt.held && f.Unverified() {
 		f.doubt = doubt{held: true, at: f.Severity, own: *f.Verdict, filed: f.FiledSeverity}
 	}

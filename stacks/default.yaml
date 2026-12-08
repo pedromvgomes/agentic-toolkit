@@ -41,6 +41,11 @@ agents:
   - wrap-session-reviewer
   - plan-reviewer
   - task-implementer
+  # The fixer's two read-only judges, under pr-review-resolver's
+  # references/triage.md: one triages each pass's findings, the other runs the
+  # Dismissal check before a phase is declared clean.
+  - review-triager
+  - dismissal-verifier
 commands:
   - plan-initiative
   - detail-feature

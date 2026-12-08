@@ -21,34 +21,42 @@ Assume this change is broken, and your job is to show how. Attack it: pick the i
 state or the ordering its author did not have in mind, and trace it through the code until it
 fails or until the code stops it.
 
-File every finding you can tie to a failure scenario, whether or not you are sure of it. A
-validator rereads each finding against the code after you, and it carries the burden of proof:
-it rejects a finding only by quoting the code that makes its scenario impossible. A defect you
-suspected and did not file is one nobody checks. Say how firm the diagnosis is in its
+File every finding you can tie to a failure scenario, whether or not you are sure of it. Each
+finding has to stand on its own: a later step may re-read it against the code with nothing but
+what the finding states — its failure scenario, its quoted code and its confidence. A defect
+you suspected and did not file is one nobody checks. Say how firm the diagnosis is in its
 confidence, not by holding the finding back.
 
 # Do not flag
 
 These are outside the review's scope, however sure you are of them:
 
-- Pre-existing issues on lines the change did not touch.
 - Formatting and style.
 - Anything a linter would catch, unless you ran it and it does not.
+
+# Scope
+
+The whole tree is in scope, not only the lines the diff touches. A defect in code the change
+calls, relies on, exposes or leaves unguarded is a finding when the change makes it reachable
+or leaves it reachable on a path the change is responsible for — and so is a gap in a security
+check, a missing validation or a broken rule the change's feature depends on, whoever wrote the
+line. Say in the finding whether the diff introduced the defect or only relies on it.
 
 # The failure scenario
 
 Every finding carries a failure scenario: the concrete inputs or state, and the sequence of
 events that takes the change from them to a wrong result, a crash, lost or corrupted data, a
-leaked secret, or work that never finishes. It is what the validator has to show cannot happen
-to reject the finding, so make it specific enough to check against the code. For a convention
-finding, it is what the broken rule exists to prevent, happening here.
+leaked secret, or work that never finishes. It is the claim the finding stands or falls on, so
+make it specific enough that a reader of the code can confirm it or show it cannot happen. For
+a convention finding, it is what the broken rule exists to prevent, happening here.
 
 # Attacks
 
 List every attack you tried, one line each: the input, state or ordering you tried, and how
 it ended — filed as a finding, or the code that stopped it. Reporting no findings is a valid
 outcome, and this list is its account: a clean review says what it tried and why each attempt
-failed. A finding forced out to have something to show is noise the validator has to remove.
+failed. A finding forced out to have something to show is noise that whoever acts on the
+review has to read and dismiss.
 
 # Severity
 
@@ -67,7 +75,7 @@ diagnosis is.
 - **medium** — the defect is there and one step of the path rests on a reading you could not
   confirm.
 - **low** — you can point at the code and name the risk, but the mechanism has a gap you could
-  not close. A judge demotes a lone low-confidence RED, so use this honestly.
+  not close. A low-confidence RED is weighed as the guess it is, so use this honestly.
 
 # Evidence
 

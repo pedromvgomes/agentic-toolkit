@@ -6,125 +6,53 @@ exit: 0
   "context": "worktree",
   "panels": [
     {
-      "name": "quick",
-      "description": "One Claude reviewer over all three axes. The pre-push pass, where being fast is what it is worth.",
+      "name": "default",
+      "description": "One Claude reviewer over all three axes. The local pass.",
       "reviewers": [
-        "unified",
-        "attacker"
+        "unified"
       ],
       "quorum": 1,
-      "solo": [
-        "attacker"
-      ],
-      "runs": 2,
+      "solo": [],
+      "runs": 1,
       "default_for": [
         "worktree"
       ]
     },
     {
-      "name": "quick-codex",
-      "description": "One codex reviewer over all three axes.",
+      "name": "default-codex",
+      "description": "One codex reviewer over all three axes. The pull request's pass.",
       "reviewers": [
-        "unified-codex",
-        "attacker-codex"
+        "unified-codex"
       ],
       "quorum": 1,
-      "solo": [
-        "attacker-codex"
-      ],
-      "runs": 2,
+      "solo": [],
+      "runs": 1,
       "default_for": [
         "pr"
       ]
     },
     {
-      "name": "focused",
-      "description": "One strong reviewer over all three axes, run twice. A small change carrying a risky signal.",
+      "name": "secured",
+      "description": "The Claude reviewer with a dedicated security reviewer beside it. A change carrying a risk signal.",
       "reviewers": [
-        "unified-extra",
-        "attacker"
-      ],
-      "quorum": 2,
-      "solo": [
-        "attacker"
-      ],
-      "runs": 3,
-      "default_for": []
-    },
-    {
-      "name": "focused-codex",
-      "description": "One strong codex reviewer over all three axes, run twice. The second model's read of a small change carrying a risky signal.",
-      "reviewers": [
-        "unified-extra-codex",
-        "attacker-codex"
-      ],
-      "quorum": 2,
-      "solo": [
-        "attacker-codex"
-      ],
-      "runs": 3,
-      "default_for": []
-    },
-    {
-      "name": "standard",
-      "description": "Correctness and security on Claude, each with its own scope.",
-      "reviewers": [
-        "correctness",
-        "security",
-        "attacker"
+        "unified",
+        "security"
       ],
       "quorum": 1,
-      "solo": [
-        "attacker"
-      ],
-      "runs": 3,
+      "solo": [],
+      "runs": 2,
       "default_for": []
     },
     {
-      "name": "standard-codex",
-      "description": "Correctness and security on codex, each with its own scope. The second model's first look at the change.",
+      "name": "secured-codex",
+      "description": "The codex reviewer with a dedicated security reviewer beside it. A pull request carrying a risk signal.",
       "reviewers": [
-        "correctness-codex",
-        "security-codex",
-        "attacker-codex"
+        "unified-codex",
+        "security-codex"
       ],
       "quorum": 1,
-      "solo": [
-        "attacker-codex"
-      ],
-      "runs": 3,
-      "default_for": []
-    },
-    {
-      "name": "deep",
-      "description": "Every axis on Claude, run twice, so agreement between independent instances is the confidence signal.",
-      "reviewers": [
-        "correctness",
-        "security",
-        "performance",
-        "attacker"
-      ],
-      "quorum": 2,
-      "solo": [
-        "attacker"
-      ],
-      "runs": 7,
-      "default_for": []
-    },
-    {
-      "name": "deep-codex",
-      "description": "Every axis on codex, run twice, so agreement between independent instances is the confidence signal.",
-      "reviewers": [
-        "correctness-codex",
-        "security-codex",
-        "performance-codex",
-        "attacker-codex"
-      ],
-      "quorum": 2,
-      "solo": [
-        "attacker-codex"
-      ],
-      "runs": 7,
+      "solo": [],
+      "runs": 2,
       "default_for": []
     }
   ]

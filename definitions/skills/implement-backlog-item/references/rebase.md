@@ -29,3 +29,6 @@ judgement about which side wins → `git rebase --abort` and **stop**. After it:
   the remote-tracking ref the fetch has just moved, and so always matches. Pinned, it refuses when
   the remote holds a commit this run never saw, so somebody else's work is never overwritten.
   A refused push → **stop**. A branch never pushed needs no push here; `open-pr` pushes it.
+- A `local` review ledger recorded heads the rebase has rewritten, so the review that follows
+  finds it lost and starts its phase at pass 1 over the full diff ("The review ledgers" in
+  `references/restart.md`).

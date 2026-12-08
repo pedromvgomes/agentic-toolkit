@@ -19,8 +19,8 @@ version: 1
 reviewers:
   unified:     {provider: claudecode, model: sonnet, prompt: builtin:unified}
   security:    {provider: claudecode, model: opus,   prompt: builtin:security}
-  unified-x:   {provider: codex, model: sol,   prompt: builtin:unified}
-  security-x:  {provider: codex, model: astra, prompt: builtin:security}
+  unified-x:   {provider: codex, model: gpt-6.2-sol, prompt: builtin:unified}
+  security-x:  {provider: codex, model: gpt-6.2-astra, prompt: builtin:security}
 judge:     {provider: claudecode, model: opus,   prompt: builtin:judge}
 validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
 panels:

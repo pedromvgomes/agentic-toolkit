@@ -79,14 +79,14 @@ func (s *Selection) Explain(m *Manifest, p *Profile) string {
 }
 
 // ValidationReason says why findings go to the validator, or "" when they do
-// not. A context that posts forces validation whatever the panel says, and
+// not. A context that posts validates every panel that does not opt out, and
 // the reason names which of the two asked.
 func (s *Selection) ValidationReason() string {
 	if !s.Validates {
 		return ""
 	}
 	if s.Context.Posts() {
-		return "the " + string(s.Context) + " context posts, and a context that posts always validates"
+		return "the " + string(s.Context) + " context posts, and a context that posts validates unless the panel sets validate: false"
 	}
 	return "the panel asks for it"
 }

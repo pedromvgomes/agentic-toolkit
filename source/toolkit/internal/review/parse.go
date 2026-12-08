@@ -76,16 +76,14 @@ func (m *Manifest) validate(filePath string) error {
 		}
 		m.Reviewers[name] = runner
 	}
-	// The judge and the validator are declared absent-able only so the YAML
-	// can leave them out; a manifest missing either describes a review that
-	// cannot complete, and saying so here beats discovering it after a panel
-	// has been spent.
-	if m.Judge == nil {
-		return fieldErr(filePath, "judge", ErrMissingRequired,
-			"a manifest declares a judge; without one nothing decides which findings survive")
-	}
-	if err := m.Judge.validate(filePath, "judge"); err != nil {
-		return err
+	// Neither the judge nor the validator is required of the manifest. A panel
+	// that resolves no judge reports its reviewers' findings as the review, and
+	// whether a panel needs a validator depends on whether it validates, which
+	// is checked per panel below.
+	if m.Judge != nil {
+		if err := m.Judge.validate(filePath, "judge"); err != nil {
+			return err
+		}
 	}
 	if m.Validator != nil {
 		if err := m.Validator.validate(filePath, "validator"); err != nil {
@@ -186,9 +184,10 @@ func (m *Manifest) validate(filePath string) error {
 				"%q is not a panel this manifest declares; declared: %s",
 				name, strings.Join(sortedMapKeys(m.Panels), ", "))
 		}
-		// A context that posts always validates, so it needs a validator
-		// whatever its panels say. A false finding on a PR is published and
-		// blocks approval, rather than merely cluttering a terminal.
+		// A context that posts validates every panel that does not opt out
+		// with `validate: false`, so each of those needs a validator. A false
+		// finding on a PR is published and blocks approval, rather than merely
+		// cluttering a terminal.
 		//
 		// Every panel is checked, not the context's default alone: an
 		// escalation raises to another panel and --panel names any of them, so
@@ -196,9 +195,9 @@ func (m *Manifest) validate(filePath string) error {
 		// discovered when the rule that raised to it fires rather than now.
 		if ctx.Posts() {
 			for _, panelName := range sortedMapKeys(m.Panels) {
-				if m.EffectiveValidator(panelName) == nil {
+				if m.Panels[panelName].ValidatesIn(ctx) && m.EffectiveValidator(panelName) == nil {
 					return fieldErr(filePath, "panels."+panelName+".validator", ErrMissingRequired,
-						"the %s context posts, and a context that posts always validates, so panel %q needs a validator: declare one on the panel or on the manifest",
+						"the %s context posts, and a context that posts validates every panel that does not set validate: false, so panel %q needs a validator: declare one on the panel or on the manifest, or set validate: false on it",
 						ctx, panelName)
 				}
 			}

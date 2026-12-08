@@ -36,33 +36,33 @@ For an addressed comment, the reply says:
 - What checks it: the test, assertion or tool that fails if the scenario returns
 - Whether the reviewer has any further feedback
 
-## Reply to a disputed finding
+## Reply to a dismissal
 
-A thread opened by `agtk code-review` carries a `Fails when:` scenario, and a dispute answers it
-rather than asserting the finding is wrong. The reply is:
+An agtk finding dismissed under `references/triage.md` is answered once the Dismissal check
+agrees, never before; with nobody present, its reason and evidence are the ledger entry's. The
+reply answers the finding's `Fails when:` scenario rather than asserting the finding is wrong:
 
 ```
 agtk: false positive: <reason>
 
 Scenario: <the Fails-when inputs or state, restated>
-Impossible because: <file:line of the code that prevents it, and what that code does>
+Impossible because: <path:line of the code that prevents it, and what that code does>
+Dismissal check: agreed
 ```
 
-The first line keeps this exact format: `agtk code-review approve` reads it. A dispute that cannot
-name code making the scenario impossible is not a dispute. Treat the finding as valid and fix
-it, or as below.
+- **Improbable.** The reason says it is improbable, and `Improbable because:` replaces
+  `Impossible because:`, citing by `path:line` the callers that cannot produce the input, or the
+  code behind each independent condition the scenario needs.
+- **No repro.** The reason is `no repro: <what was tried>`, and `Exercised:` replaces
+  `Impossible because:`, naming the `path:line` the attempt ran and how.
 
-## Reply to a finding you can neither fix nor refute
-
-When the scenario cannot be closed inside this change and the code gives no ground to call it
-impossible, reply saying so: what you tried, what blocks the fix, and what a person would have
-to decide. Post **no** `agtk: false positive` line. Without it the finding keeps blocking
-approval, which is the point: the thread is left open for a person, and is listed in the report
-as left for a person.
+The first line keeps this exact format — the marking opening the line, then the reason on the
+same line: `agtk code-review approve` reads it, and counts it only from an account that can push
+to the repository. A dismissal with no `path:line` that supports it is not a dismissal: the
+checker refuses it, and the finding is fixed or escalated instead.
 
 ## A finding marked unverified
 
-A finding marked `unverified` is read at the lowered severity it shows. `filed at` is what the
-reviewer claimed, kept so the lowering is visible, and is not the severity to act on. Fix or
-dispute it as any other finding: the validator neither confirmed nor disproved it, so its
-scenario still needs an answer.
+Only a custom review manifest that names a validator marks a finding `unverified`. It is read at
+the lowered severity it shows; `filed at` is what the reviewer claimed, kept so the lowering is
+visible. The validator neither confirmed nor disproved it, so it is triaged like any other.

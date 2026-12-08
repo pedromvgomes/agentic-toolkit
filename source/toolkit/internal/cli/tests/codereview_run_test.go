@@ -73,10 +73,19 @@ func TestCodeReviewRunDryRunSpendsNothingAndNeedsNoCLI(t *testing.T) {
 	}
 }
 
-// A built-in panel validates, so the preview names the validator each distinct
+// A panel that validates names, in the preview, the validator each distinct
 // candidate finding would be put to.
-func TestCodeReviewRunDryRunBindsTheValidatorOnABuiltInPanel(t *testing.T) {
+func TestCodeReviewRunDryRunBindsTheValidatorOnAPanelThatValidates(t *testing.T) {
 	dir, base := reviewRepo(t)
+	writeIn(t, dir, ".agentic-toolkit/code-review/manifest.yaml", `version: 1
+reviewers:
+  correctness: {provider: claudecode, model: sonnet, prompt: builtin:correctness}
+judge:     {provider: claudecode, model: opus,   prompt: builtin:judge}
+validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
+panels:
+  only: {reviewers: [correctness], validate: true}
+defaults: {worktree: only, pr: only}
+`)
 	t.Setenv("PATH", gitOnlyPath(t))
 
 	stdout, stderr, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base)
@@ -87,7 +96,27 @@ func TestCodeReviewRunDryRunBindsTheValidatorOnABuiltInPanel(t *testing.T) {
 		t.Errorf("the preview does not bind the validator:\n%s", stdout)
 	}
 	if strings.Contains(stdout, "does not validate") {
-		t.Errorf("a built-in panel is reported as not validating:\n%s", stdout)
+		t.Errorf("a panel that validates is reported as not validating:\n%s", stdout)
+	}
+}
+
+// The built-in default's local review is one reviewer and nothing after it:
+// the preview plans that one run, binds no validator and says no judge runs.
+func TestCodeReviewRunDryRunOfTheBuiltInDefaultPlansOneReviewer(t *testing.T) {
+	dir, base := reviewRepo(t)
+	t.Setenv("PATH", gitOnlyPath(t))
+
+	stdout, stderr, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	for _, want := range []string{"1 run(s) would be made", "does not validate", "runs no judge"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the preview omits %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "validator run (") {
+		t.Errorf("the preview binds a validator the built-in default does not declare:\n%s", stdout)
 	}
 }
 
@@ -234,6 +263,27 @@ func TestCodeReviewRunIsListedOnTheCommandGroup(t *testing.T) {
 	}
 }
 
+// A panel may run without a judge or a validator, so `run`'s help says each
+// step happens where the panel has it rather than describing every review as
+// judged and validated.
+func TestCodeReviewRunHelpHoldsForAPanelWithOrWithoutAJudge(t *testing.T) {
+	stdout, _, err := runCLI(t, t.TempDir(), "code-review", "run", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	help := strings.Join(strings.Fields(stdout), " ")
+	for _, stale := range []string{"to a validator and then to the judge", "The judge decides what the review says"} {
+		if strings.Contains(help, stale) {
+			t.Errorf("run's help says %q, which a panel with no judge or validator contradicts:\n%s", stale, stdout)
+		}
+	}
+	for _, want := range []string{"where the panel validates", "where the panel has a judge"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("run's help does not say %q:\n%s", want, stdout)
+		}
+	}
+}
+
 // `run` and `explain` describe the same change the same way. A run that
 // rendered the merge-base commit id would hand back a bare hash where the
 // caller wrote a branch name.
@@ -267,5 +317,55 @@ func TestCodeReviewRunAndExplainNameTheRangeIdentically(t *testing.T) {
 	}
 	if !strings.Contains(got, "main") {
 		t.Errorf("the range does not name the ref the caller gave: %q", got)
+	}
+}
+
+// A panel with no judge previews exactly the runs it makes: its reviewer and
+// nothing after it, in text and in JSON, and explain reports that a panel
+// opting out of validation is not validated.
+func TestCodeReviewJudgeLessPanelPreviewsNoJudgeRun(t *testing.T) {
+	dir, base := reviewRepo(t)
+	writeIn(t, dir, ".agentic-toolkit/code-review/manifest.yaml", `version: 1
+reviewers:
+  unified: {provider: claudecode, model: opus, prompt: builtin:unified}
+panels:
+  solo: {reviewers: [unified], validate: false}
+defaults: {worktree: solo, pr: solo}
+`)
+	t.Setenv("PATH", gitOnlyPath(t))
+
+	text, stderr, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(text, "1 run(s) would be made") || !strings.Contains(text, "runs no judge") {
+		t.Errorf("the preview does not describe a judge-less panel:\n%s", text)
+	}
+	if strings.Contains(text, "(judge)") {
+		t.Errorf("the preview lists a judge run:\n%s", text)
+	}
+
+	stdout, stderr, err := runCLI(t, dir, "code-review", "run", "--dry-run", "--json", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	var got struct {
+		Runs []struct {
+			Role string `json:"role"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("--json is not valid JSON: %v\n%s", err, stdout)
+	}
+	if len(got.Runs) != 1 || got.Runs[0].Role != "reviewer" {
+		t.Errorf("the JSON plan's runs are %+v, want the one reviewer", got.Runs)
+	}
+
+	explain, stderr, err := runCLI(t, dir, "code-review", "explain", "--base", base)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(explain, "validate: no") {
+		t.Errorf("explain does not say a panel that opted out is not validated:\n%s", explain)
 	}
 }

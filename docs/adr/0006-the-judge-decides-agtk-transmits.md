@@ -1,5 +1,8 @@
 # The judge decides what a review says; agtk alone talks to GitHub
 
+Amended by `docs/adr/0044-a-panel-may-run-without-a-judge-or-a-validator.md` for a panel that
+has no judge.
+
 No model in a review run holds a GitHub credential. Reviewers emit findings as JSON, the judge
 reads every reviewer's output and returns the findings that survive — merged, re-severitied,
 deduplicated — and `agtk` turns that JSON into exactly one API call: create a review with

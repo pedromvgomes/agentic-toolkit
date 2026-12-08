@@ -1,14 +1,14 @@
 // Package reviewrun runs a review: it assembles the prompts, writes the review
 // root, runs the panel at quorum, validates what they found and puts the
-// survivors to the judge.
+// survivors to the judge, when the panel has one.
 //
 // It is the only package in code-review that invokes a model. internal/review
 // stays reachable without one — that is what makes `agtk code-review explain`
 // free to run on a hook — and this package imports it one way.
 //
-// Nothing here talks to GitHub. The judge decides what the review says and
-// agtk transmits it, which is ADR 0006's separation, and no credential reaches
-// a model's process.
+// Nothing here talks to GitHub. The judge, or on a panel with none the
+// reviewers and the fold, decides what the review says and agtk transmits it,
+// which is ADR 0006's separation, and no credential reaches a model's process.
 package reviewrun
 
 import (
@@ -96,6 +96,17 @@ type Plan struct {
 	// empty: the finding it is asked about is not known until the reviewers
 	// answer.
 	Validator *PlannedRun
+}
+
+// Judged reports whether the plan includes a judge run. A panel that resolves
+// no judge plans none, and its reviewers' findings are the review.
+func (p *Plan) Judged() bool {
+	for _, r := range p.Runs {
+		if r.Role == RoleJudge {
+			return true
+		}
+	}
+	return false
 }
 
 // PlannedRun is one run a review would make.
@@ -205,11 +216,6 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 		MissingConventions: pm.missing,
 	}
 	panel := pm.m.Panels[sel.Panel]
-	judge := pm.m.EffectiveJudge(sel.Panel)
-	judgeBody, err := runnerBody(opts.Dir, opts.Base, pm.m.Dir, *judge)
-	if err != nil {
-		return nil, nil, err
-	}
 	if validator := pm.m.EffectiveValidator(sel.Panel); sel.Validates && validator != nil {
 		plan.Validator = &PlannedRun{
 			Label:    "validator",
@@ -242,13 +248,23 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 	// every real review by at least one run. Validators cannot be counted in
 	// advance — there is one per distinct candidate finding, and how many
 	// there are is what the reviewers have not been asked yet.
-	plan.Runs = append(plan.Runs, PlannedRun{
-		Label:    "judge",
-		Role:     RoleJudge,
-		Provider: judge.Provider,
-		Model:    judge.Model,
-		Prompt:   pm.material.composeWith(judgeBody, judgeTail("(supplied once the reviewers have answered)\n", opts.Threads.Foldable()), judgeInjectionClause),
-	})
+	//
+	// A panel that resolves no judge plans none: its reviewers' findings are
+	// the review, and a preview listing a judge would describe a run that is
+	// never made.
+	if judge := pm.m.EffectiveJudge(sel.Panel); judge != nil {
+		judgeBody, err := runnerBody(opts.Dir, opts.Base, pm.m.Dir, *judge)
+		if err != nil {
+			return nil, nil, err
+		}
+		plan.Runs = append(plan.Runs, PlannedRun{
+			Label:    "judge",
+			Role:     RoleJudge,
+			Provider: judge.Provider,
+			Model:    judge.Model,
+			Prompt:   pm.material.composeWith(judgeBody, judgeTail("(supplied once the reviewers have answered)\n", opts.Threads.Foldable()), judgeInjectionClause),
+		})
+	}
 	return plan, sel, nil
 }
 
@@ -472,7 +488,8 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 }
 
 // decide carries what the reviewers found through suppression, validation and
-// the judge, and records what became of each.
+// the judge, or for a judge-less panel through the deterministic fold that
+// stands in for it, and records what became of each.
 //
 // Its own function rather than the rest of Run, so the stages between a
 // reviewer's answer and a verdict have one definition. Run adds the
@@ -492,6 +509,7 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	out.Suppressed = suppressed
 	candidates = assignIDs(candidates)
 
+	out.Validates = sel.Validates
 	if validator := m.EffectiveValidator(sel.Panel); sel.Validates && validator != nil {
 		var validatorReports []RunReport
 		candidates, validatorReports = runValidators(ctx, opts, inv, sched, m.Dir, *validator, material, candidates)
@@ -518,14 +536,22 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 
 	judge := m.EffectiveJudge(sel.Panel)
 	if judge == nil {
-		// A manifest cannot omit the judge — the parser refuses one that does
-		// — so reaching here means the manifest was built in code and is
-		// inconsistent. Reported as no verdict rather than by presenting the
-		// candidate finding set as one: nothing reconciled it, and an
-		// unreconciled pile that looks like a verdict is the failure the judge
-		// exists to prevent.
-		out.Reason = "this manifest declares no judge, so nothing decided which findings survive"
+		// A judge-less panel's findings are the review: what survived
+		// suppression and validation, with the findings that make one claim
+		// about one region folded into one. It is a verdict whenever a
+		// reviewer answered, under the same partial rules as a judged review,
+		// and no judge outage can make it unavailable because no judge was
+		// asked. Nothing here drops a prompt-injection finding: validation
+		// never rejects one and foldOverlapping never folds one.
+		if !anyReviewerAnswered(out.Reports) {
+			out.Reason = "no reviewer answered, so nothing looked at this change"
+			out.CostUSD = totalCost(out.Reports)
+			return
+		}
+		out.Findings = foldOverlapping(kept)
+		sortFindings(out.Findings)
 		out.CostUSD = totalCost(out.Reports)
+		out.Available = true
 		return
 	}
 

@@ -352,10 +352,10 @@ func sentPrompt(t *testing.T, name string) string {
 // reviewerPrompts are the built-in bodies that file findings.
 var reviewerPrompts = []string{"correctness", "security", "performance", "unified", "attacker"}
 
-// A Reviewer that holds back what it is not sure of files nothing the
-// Validator could have confirmed, and nobody learns it was considered. The
-// Validator carries the burden of proof, so no Reviewer and no Validator is
-// told that a false finding is the worse mistake.
+// A Reviewer that holds back what it is not sure of files nothing a later step
+// could have confirmed, and nobody learns it was considered. Confidence carries
+// the doubt, so no Reviewer and no Validator is told that a false finding is
+// the worse mistake.
 func TestNoReviewerOrValidatorIsToldToFileOnlyWhatItIsCertainOf(t *testing.T) {
 	for _, name := range append(append([]string{}, reviewerPrompts...), "validator") {
 		got := strings.ToLower(sentPrompt(t, name))
@@ -395,16 +395,58 @@ func doNotFlag(t *testing.T, name, prompt string) []string {
 // to file: an exclusion phrased as doubt is the certainty bar under another
 // heading.
 func TestTheDoNotFlagListHoldsOnlyScopeExclusions(t *testing.T) {
-	for _, name := range append(append([]string{}, reviewerPrompts...), "validator") {
+	for _, name := range []string{"correctness", "security", "performance", "attacker", "unified", "validator"} {
 		bullets := doNotFlag(t, name, sentPrompt(t, name))
 		joined := strings.Join(bullets, "\n")
-		for _, want := range []string{"did not touch", "Formatting", "linter"} {
+		for _, want := range []string{"Formatting", "linter"} {
 			if !strings.Contains(joined, want) {
 				t.Errorf("the %s do-not-flag list omits the %q exclusion: %v", name, want, bullets)
 			}
 		}
-		if len(bullets) != 3 {
-			t.Errorf("the %s do-not-flag list holds %d entries, want the 3 scope exclusions: %v", name, len(bullets), bullets)
+		if len(bullets) != 2 {
+			t.Errorf("the %s do-not-flag list holds %d entries, want the 2 style and linter exclusions: %v", name, len(bullets), bullets)
+		}
+	}
+}
+
+// Every reviewer reviews the whole tree, and the validator judges findings on
+// the same terms: a defect in code the change relies on is a finding wherever
+// its line is. A do-not-flag entry for lines the diff did not touch would let
+// a validator reject what a reviewer was told to file, with no code quoted.
+func TestNoPromptExcludesCodeTheDiffDidNotTouch(t *testing.T) {
+	for _, name := range []string{"correctness", "security", "performance", "attacker", "unified", "validator"} {
+		got := sentPrompt(t, name)
+		bullets := doNotFlag(t, name, got)
+		if strings.Contains(strings.Join(bullets, "\n"), "did not touch") {
+			t.Errorf("the %s do-not-flag list excludes code the diff did not touch: %v", name, bullets)
+		}
+		if !strings.Contains(got, "# Scope") || !strings.Contains(got, "The whole tree is in scope") {
+			t.Errorf("the %s prompt does not say the whole tree is in scope", name)
+		}
+	}
+}
+
+// The unified reviewer runs with no validator or judge after it on the default
+// panel, so its finding has to be checkable as filed: the prompt asks for a
+// failure scenario and quoted evidence, and names no step that may not run.
+func TestTheUnifiedPromptAsksForACheckableFindingAndNamesNoLaterStep(t *testing.T) {
+	body, err := builtinPrompt("unified")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := sentPrompt(t, "unified")
+	for _, want := range []string{
+		"Every finding carries a failure scenario",
+		"Every finding must quote the offending line or lines verbatim",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the unified prompt does not ask for %q", want)
+		}
+	}
+	lower := strings.ToLower(body)
+	for _, step := range []string{"validator", "judge"} {
+		if strings.Contains(lower, step) {
+			t.Errorf("the unified prompt body names a %s, which the default panel does not run", step)
 		}
 	}
 }

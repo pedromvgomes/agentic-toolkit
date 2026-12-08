@@ -116,7 +116,7 @@ func reviewScenarios() []reviewScenario {
 
 		{"explain", inProject, []string{"code-review", "explain"}, "", 0, "range:"},
 		{"explain json", inProject, []string{"code-review", "explain", "--json"}, "", 0, "{"},
-		{"explain a named panel", inProject, []string{"code-review", "explain", "--panel", "deep"}, "", 0, "range:"},
+		{"explain a named panel", inProject, []string{"code-review", "explain", "--panel", "secured"}, "", 0, "range:"},
 		{"explain an unknown panel", inProject, []string{"code-review", "explain", "--panel", "no-such-panel"}, "", 1, ""},
 		{"explain an unknown context", inProject, []string{"code-review", "explain", "--context", "bogus"}, "", 1, ""},
 		{"explain a pull request without a registration", inProjectWithRemote, []string{"code-review", "explain", "--pr", "7"}, "", 1, ""},
@@ -297,7 +297,7 @@ func TestACodeReviewUsageErrorExitsTwoAndWritesNothingToStdoutUnderTheApp(t *tes
 		{"code-review", "explain", "extra"},
 		{"code-review", "explain", "--pr", "x"},
 		{"code-review", "panels", "extra"},
-		{"code-review", "panels", "--panel", "deep"},
+		{"code-review", "panels", "--panel", "secured"},
 		{"code-review", "panels", "--pr", "7"},
 		{"code-review", "signals", "extra"},
 		{"code-review", "signals", "--json"},

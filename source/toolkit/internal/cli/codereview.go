@@ -343,10 +343,10 @@ const (
 	codeReviewPanelsLong    = "Prints every panel the manifest declares, with what each is for and what it\n" +
 		"costs. The names are the ones --panel accepts.\n" +
 		"\n" +
-		"Panel names belong to the manifest: the built-in default declares quick,\n" +
-		"standard and deep, and a repo that wrote its own may call them anything. A\n" +
-		"caller offering a choice of depth reads the names here rather than knowing\n" +
-		"them.\n" +
+		"Panel names belong to the manifest: the built-in default declares default,\n" +
+		"default-codex, secured and secured-codex, and a repo that wrote its own may\n" +
+		"call them anything. A caller offering a choice of depth reads the names\n" +
+		"here rather than knowing them.\n" +
 		"\n" +
 		"The manifest listed is the one a review in --context would be judged by, so\n" +
 		"a PR context lists the panels declared at the base ref."

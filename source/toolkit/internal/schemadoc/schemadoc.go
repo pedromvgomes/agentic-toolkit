@@ -376,7 +376,7 @@ func renderConfig() ([]byte, error) {
 
 	fmt.Fprintln(&b, "### `defaults`")
 	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "The panel each **context** starts from. A context is what a review runs against, and it decides what a run is obliged to do rather than what it may: a context that posts always validates.")
+	fmt.Fprintln(&b, "The panel each **context** starts from. A context is what a review runs against, and it decides what a run is obliged to do rather than what it may: a context that posts validates every panel that does not set `validate: false`.")
 	fmt.Fprintln(&b)
 	writeFieldTable(&b, docForType(reflect.TypeOf(rev.Defaults{})).Fields)
 	fmt.Fprintln(&b)

@@ -1,5 +1,8 @@
 # The judge returns ids; agtk carries the evidence forward
 
+Amended by `docs/adr/0044-a-panel-may-run-without-a-judge-or-a-validator.md` for a panel that
+has no judge.
+
 Every candidate finding that reaches the judge is given an id by `agtk` first — a short label
 that means nothing outside the run. The judge's answer is a list of those ids with a final
 severity and its own prose, and nothing else. `agtk` re-attaches `file`, `line` and `evidence`

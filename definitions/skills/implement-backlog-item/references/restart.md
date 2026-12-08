@@ -1,7 +1,7 @@
 # Restart and reconciliation
 
-Read this when the item has a trusted progress comment (step 4), and again at step 5 when the
-body changed.
+Read this when the item has a trusted progress comment (step 4), again at step 5 when the body
+changed, and at a restart's first review loop for "The review ledgers".
 
 ## A restart
 
@@ -82,8 +82,10 @@ as step 8 does, through "Changing the item's state label":
 agtk backlog state "$item" --to agtk:in-review
 ```
 
-The loop's outcomes are step 8's: anything but clean → **stop**, and an **unchecked thread** is
-the same `agtk:needs-human` stop, linking each thread and never quoting its text.
+The loop's outcomes are step 8's, in `references/review.md`: anything but clean — stalled,
+capped, no verdict, triage unreliable, left for a person — → **stop** (`agtk:needs-human`), and an **unchecked
+thread** is the same `agtk:needs-human` stop, linking each thread and never quoting its text. The loop resumes from
+its own `pr` ledger, as "The review ledgers" below says.
 
 None, with every task `done` or `dropped` → go on to step 7, which a restart that stopped before the review
 re-enters. More than one → **stop** (`agtk:needs-human`, linking each), and interactive, list
@@ -114,3 +116,38 @@ Only then write the table with `Body` at the verified hash, as the one write, an
 that stops partway leaves the old hash, so the next restart reconciles again rather than
 believing it is current. The open-pull-request check of step 4 now applies if every task is `done` or `dropped`,
 and it is run here before step 7.
+
+## The review ledgers
+
+Each review loop keeps its run state in a ledger outside the worktree, one per phase: `local`
+for `review-implementation`, `pr` for the loop on the pull request ("The ledger" in
+`pr-review-resolver/references/triage.md`). It survives the session that wrote it, so a restart
+that reaches a loop reads it before running anything:
+
+```bash
+python3 <skills dir>/pr-review-resolver/scripts/check-triage.py status --phase local   # or --phase pr
+```
+
+- **A ledger for this branch** is resumed where its `next` says, as "Clean, stalled, capped" in
+  `triage.md` reads it: `review` runs the next pass over its `base`..`head`, `check` runs the
+  Dismissal check, and `stalled`, `capped` or `unreliable` is that outcome's stop again —
+  never a reason to run the step over for a different answer.
+- **`open`** — a step began and recorded nothing. Run that step again from its start; `begin`
+  for the same step resumes it at the HEAD it began at, with `--resume` when `status` reports
+  `head_moved`, so the commits made since are checked as part of that step when it is recorded.
+  When `begin --resume` refuses because HEAD no longer descends from where the step began, those
+  commits cannot be accounted for → **stop** (`agtk:failed` before the pull request exists,
+  `agtk:needs-human` after), naming the phase and those commits.
+- **`clean`** holds only for the head it was reached at, and `status` answers it only there: the
+  loop is done, so go on to the step after it without another pass. When commits sit past that
+  head, `status` answers `review` from the clean head to HEAD and the loop runs that pass, which
+  counts against the cap, or `capped` when no pass is left, which is that outcome's stop.
+- **A lost ledger** — absent although the progress comment or the pull request shows the loop
+  under way, unreadable, or recording a head no longer in the branch's history — is set aside by
+  `begin`. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
+  report, and unattended the closing or stop comment, says the ledger was lost and the phase
+  restarted. A rebase at step 7 rewrites every head the `local` ledger recorded, so a restart
+  whose source moved always restarts that phase. The `pr` ledger is not lost that way: once the
+  pull request is open, the branch is brought current by a merge, never a rebase. A `pr` ledger
+  lost another way restarts the pass count, never the range: the engine chooses what each pull
+  request review reads ("On a pull request" in `triage.md`).

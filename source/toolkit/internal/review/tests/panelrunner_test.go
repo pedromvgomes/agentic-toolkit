@@ -97,8 +97,8 @@ func TestAPanelJudgeWithAnUnknownProviderIsRefused(t *testing.T) {
 	}
 }
 
-// A context that posts always validates, so a panel it could run needs a
-// validator from somewhere. Every panel is checked rather than the context's
+// A context that posts validates every panel that does not set validate:
+// false, so such a panel it could run needs a validator from somewhere. Every panel is checked rather than the context's
 // default alone: an escalation raises to another panel and --panel names any
 // of them, so a panel resolving none is a review that cannot post, discovered
 // when the rule that raised to it fires.

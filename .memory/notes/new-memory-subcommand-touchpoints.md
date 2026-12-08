@@ -6,9 +6,9 @@ anchors:
   - path: definitions/settings/memory-permissions.yaml
     blob: 0a687f250bde
   - path: definitions/agents/memory-explorer/AGENT.md
-    blob: 02e85111f1fc
+    blob: 76d3405cc6df
   - path: source/toolkit/internal/cli/memory.go
-    blob: ac2b4d13579f
+    blob: 3f5619e9fbce
   - path: source/toolkit/internal/memory/index.go
     blob: 44e4ee0ed4cd
   - path: source/toolkit/internal/memory/lint.go
@@ -16,19 +16,20 @@ anchors:
   - path: source/toolkit/internal/memory/search.go
     blob: 364ef0dd41c4
   - path: docs/CONSUMER-GUIDE.md
-    blob: f5bab6fa9765
+    blob: cbccddf6c0ee
   - path: docs/adr/0002-no-model-calls-in-agtk.md
     blob: 82d213ee7ac8
-confidence: verified
+confidence: suspect
 ---
 
 `agtk memory search` went through every touchpoint:
 
-1. Registration: `newMemoryCmd` in `cli/memory.go` (`newMemorySearchCmd(env)` at `:52`). The group's
-   `Args: cobra.NoArgs` (`:43`) plus `RunE` (`:44`) makes an older binary exit non-zero on an unknown
-   subcommand, so callers can probe with `agtk memory <cmd> --help >/dev/null 2>&1` (see
-   [[hook-must-tolerate-an-older-agtk]]). The explorer has no probe: `AGENT.md` Step 2 requires
-   `search`.
+1. Registration: a spec command in the `Commands:` list of `newMemorySpec` (`cli/memory.go:36-50`, e.g.
+   `newMemorySearchSpec(manifest)`); `newMemoryCmd` and `Args: cobra.NoArgs` are gone. A current binary exits 2 on an
+   unknown subcommand even with `--help`; only older binaries need the output probe (see
+   [[help-probe-cannot-detect-a-missing-subcommand]], [[hook-must-tolerate-an-older-agtk]]). The explorer has no
+   probe: `AGENT.md` Step 2 requires `search`. (Touchpoints 2-7 were not re-read after the vipengele move and their
+   line numbers have drifted.)
 2. Grant: pre-approved commands are `stats*`, `show *`, `search*`, `candidates*`
    (`memory-permissions.yaml:7-12`); a new command prompts on every delegation until it has a
    `Bash(agtk memory <cmd>*)` entry. See [[memory-permissions-reach-the-host-session-not-the-curator]].

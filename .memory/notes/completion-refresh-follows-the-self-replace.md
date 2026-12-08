@@ -1,35 +1,26 @@
 ---
 name: completion-refresh-follows-the-self-replace
 kind: invariant
-description: The completion refresh shells out to whatever binary is on disk, so it must run after the self-replace and its failure must stay non-fatal.
+description: The completion refresh must generate from the newly installed binary (run in the update library's installed callback) and its failure must stay a warning.
 anchors:
   - path: source/toolkit/internal/completioninstall/install.go
-    blob: 71b67e0cd008
+    blob: 19fccecd03f0
   - path: source/toolkit/internal/cli/update.go
-    blob: b2b0526bee75
+    blob: 92626b030869
+  - path: source/toolkit/internal/cli/tests/update_config_test.go
+    blob: d8084bc8b708
 confidence: verified
 ---
 
-`completioninstall` does not generate the completion script itself. `defaultRun`
-(`source/toolkit/internal/completioninstall/install.go:242`) runs `exec.Command(exe, "completion", shell)`
-where `exe` defaults to `os.Executable()` (`install.go:137-140`). The output therefore
-reflects whichever binary sits at that path *at the moment `Install` is called*.
+`completioninstall` does not generate the script itself: `defaultRun` (`completioninstall/install.go:242`) execs
+`<exe> completion <shell>`, so the output reflects whichever binary sits at `exe`. After the update library installs a
+release, its `WithInstalled` callback (`cli/update.go:25-33`) runs `refreshCompletion` (`cli/update.go:45`) with
+`Executable: a.Installed.Path()`, so the script comes from the new binary, not from `os.Executable()` of the exiting
+process; using the latter would write the old command tree and report success.
 
-Two things a reader can get wrong:
-
-1. **Ordering.** `runUpdate` calls `installer.Install(info.Latest)` first
-   (`source/toolkit/internal/cli/update.go:113`) and `completioninstall.Install` only afterwards (`:124`).
-   Hoisting the refresh earlier, or running it alongside the download, emits the *old*
-   command tree into the completion file and reports success — new subcommands are silently
-   missing from completion until the next update.
-2. **Non-fatal by construction.** The refresh's error is printed to stderr as a hint and
-   discarded (`source/toolkit/internal/cli/update.go:124-127`); `runUpdate` still returns nil. The binary
-   swap has already happened, so returning the error would make a completed, irreversible
-   update exit non-zero and read as "the update failed". Anyone tightening error handling
-   here has to preserve that: after the swap, nothing may turn the command into a failure.
-
-`defaultRun` also carries `nosemgrep` and `#nosec G204 G702` directives on the call line
-itself (`install.go:243-244`) because semgrep anchors to the finding line. Moving the exec
-into a helper re-opens the finding.
-
-Related: [[completion-paths-are-implemented-twice]].
+Non-fatal by construction: a failure is `inv.Warning(...)` and the callback returns nil (`cli/update.go:68-72`), because
+the swap has already happened and an error would make a completed update read as failed.
+`TestUpdateReplacesTheBinaryAndRefreshesCompletion` (`cli/tests/update_config_test.go:333`) checks the script was
+written by the installed binary. `defaultRun` carries `nosemgrep`/`#nosec` on the exec line itself
+(`install.go:243-244`); moving the exec into a helper re-opens the finding. Not checked: that the library only calls
+the callback after the replace (library source not read). Related: [[completion-paths-are-implemented-twice]].
