@@ -11,8 +11,9 @@ finding's file nor a file the entry's fix_files names is recorded with a
 warning, because a finding can be closed by a change elsewhere.
 
 A finding that is not fixed here may be deferred when an open issue records
-it, with the issue confirmed through gh to be open and to carry agtk:deferred
-and the label of the finding's severity: an AMBER or GREEN finding whatever its
+it, named with its repository (owner/repo#N or its URL, never a bare #N), with
+the issue confirmed through gh to be open and to carry agtk:deferred and the
+label of the finding's severity: an AMBER or GREEN finding whatever its
 origin, a RED one only when its origin is preexisting. A finding with no origin
 is introduced, so an introduced RED is never deferred. The Dismissal check
 judges a deferral as it judges a dismissal.
@@ -425,11 +426,23 @@ def check_issue(fp, finding, ref, errors):
     deferred elsewhere drops out of that record. The lookups go through gh's
     REST calls, so a deferral recorded where gh cannot answer, or cannot name
     the current repository, is refused and can be recorded again, never
-    accepted on faith."""
+    accepted on faith.
+
+    A bare #N is refused. gh issue create and edit pick their repository with
+    gh's own resolver, which honours gh repo set-default, while the current
+    repository here comes from the checkout's remotes; in a fork checkout the
+    two differ, and a bare number would be read from a repository the issue
+    was never created in, where an unrelated issue with the same number and
+    labels would pass. A reference that names its repository is checked
+    against the repository under review instead."""
     m = ISSUE.match(ref.strip()) if isinstance(ref, str) else None
     named = (m.group("repo") or m.group("urlrepo")) if m else None
     if not m or (named and any(seg in (".", "..") for seg in named.split("/"))):
-        form(errors, "%s: a deferral names an issue as #N, owner/repo#N or an issue URL, not %r" % (fp, ref))
+        form(errors, "%s: a deferral names an issue as owner/repo#N or an issue URL, not %r" % (fp, ref))
+        return
+    if not named:
+        form(errors, "%s: a deferral names its issue with its repository, not as a bare %s: record the URL "
+             "gh issue create printed, or owner/repo#N" % (fp, ref.strip()))
         return
     number = m.group("number") or m.group("urlnumber")
     repo, why = current_repository()
@@ -437,7 +450,7 @@ def check_issue(fp, finding, ref, errors):
         form(errors, "%s: could not confirm issue %s is in the repository under review: "
              "the current repository could not be resolved: %s" % (fp, ref, why))
         return
-    if named and named.lower() != repo.lower():
+    if named.lower() != repo.lower():
         form(errors, "%s: issue %s is in %s, not %s, the repository under review; a deferral's issue is "
              "in the repository under review" % (fp, ref, named, repo))
         return
@@ -476,9 +489,9 @@ def check_issue(fp, finding, ref, errors):
         return
     if missing:
         form(errors, "%s: issue %s does not carry %s; every deferral's issue carries %s. Label it with "
-             "gh issue edit %s %s (run agtk backlog labels sync --repo %s first "
+             "gh issue edit %s --repo %s %s (run agtk backlog labels sync --repo %s first "
              "when the repository lacks the labels)"
-             % (fp, ref, ", ".join(missing), " and ".join(want), number,
+             % (fp, ref, ", ".join(missing), " and ".join(want), number, repo,
                 " ".join("--add-label %s" % name for name in want), repo))
 
 

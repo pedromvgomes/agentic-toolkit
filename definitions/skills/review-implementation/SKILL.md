@@ -27,9 +27,10 @@ is triaged, what a dismissal needs, how an escalation is settled, the ledger, th
 the stopping rules are all defined once, in `pr-review-resolver/references/triage.md` (paths are
 relative to the rendered skills directory, `.claude/skills/` or `.agents/skills/`). **Read that
 file before the first pass**, and follow it with phase `local`; this file only says how the
-loop drives it. `check-triage` below is that file's checker:
-`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py` from the repository root on
-Claude Code (the form the settings pre-approve), `.agents/skills/` on other platforms.
+loop drives it. `check-triage` below is that file's checker,
+named so in prose only. Every command that runs it is written out in full, as
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py` from the repository root,
+the one form the settings pre-approve; on other platforms it reads `.agents/skills/`.
 
 ## Arguments
 
@@ -70,9 +71,9 @@ because the fix commits do not touch it.
 Commit everything before the loop starts: each step begins from a clean worktree, so every
 change a pass makes is a commit the checker can account for. Then, each pass:
 
-1. `check-triage begin --phase local`. It snapshots HEAD, and reports `ledger_state`: `lost`, or
-   `created` when this phase was already under way, means the ledger was lost — the phase
-   restarts at pass 1 and the report says so.
+1. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase local`. It snapshots
+   HEAD, and reports `ledger_state`: `lost`, or `created` when this phase was already under way,
+   means the ledger was lost — the phase restarts at pass 1 and the report says so.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
    `--base <base> --head <head> --origin-base <origin_base>` after that (`--origin-base` only
@@ -85,8 +86,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
 5. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
    project's own checks and committing each fix — "Resolving an escalation" and "Applying
    fixes" in `triage.md`.
-6. `check-triage record --phase local --findings <review.json> --report <report.json>`.
-7. `check-triage status --phase local`, and act on `next`.
+6. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase local --findings <review.json> --report <report.json>`.
+7. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
 again. Run the passes one at a time. Two reviews of the same branch at once read different

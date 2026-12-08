@@ -36,9 +36,10 @@ answers every other thread and writes every reply. How a finding is triaged, wha
 needs, how an escalation is settled, the ledger, the checker and when a phase is clean are
 defined once, in `pr-review-resolver/references/triage.md` (paths relative to the rendered skills
 directory, `.claude/skills/` or `.agents/skills/`), phase `pr`. This file says only how the loop
-reads them. `check-triage` below is that file's checker:
-`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py` from the repository root on
-Claude Code (the form the settings pre-approve), `.agents/skills/` on other platforms.
+reads them. `check-triage` below is that file's checker,
+named so in prose only. Every command that runs it is written out in full, as
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py` from the repository root,
+the one form the settings pre-approve; on other platforms it reads `.agents/skills/`.
 
 ## Arguments
 
@@ -178,8 +179,9 @@ Each pass:
    is the early exit, not the decision: a pass that gets past it still stops if the resolver's
    own check does. A review summary or conversation comment is not part of this check, and
    neither is a lydite mutant thread.
-4. Read `check-triage status --phase pr`. If any thread is waiting, `next` is `review` (a pass
-   is due on the ledger, even one whose review posted nothing), or, without `--checked-authors`,
+4. Read `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py status --phase pr`. If any
+   thread is waiting, `next` is `review` (a pass is due on the ledger, even one whose review
+   posted nothing), or, without `--checked-authors`,
    a lydite mutant thread has not been handed to the resolver yet, invoke
    `pr-review-resolver <N> --unattended [--max <n>]`, adding `--checked-authors` under it. It
    triages this pass's agtk findings and records the pass, runs the Dismissal check when the
@@ -187,8 +189,8 @@ Each pass:
    verifies each reply — its `references/unattended.md`. Record every lydite mutant thread this
    pass listed as handed over. When it ends with **unchecked thread**, it has acted on
    nothing: **stop** with **unchecked thread**, naming each item it listed.
-5. Read `check-triage status --phase pr` again, and check "Stopping". If nothing there stops the
-   loop, start the next pass.
+5. Read `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py status --phase pr` again, and
+   check "Stopping". If nothing there stops the loop, start the next pass.
 
 Run passes one at a time. A review started while the previous pass's fixes are still being
 pushed reads a head that is about to change.

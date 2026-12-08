@@ -8,9 +8,12 @@ the pull-request loop after it. The terms are `CONTEXT.md`'s; ADR 0043 is the de
 
 Paths below are relative to the directory that holds the rendered skills (`.claude/skills/` or
 `.agents/skills/`). The checker is `pr-review-resolver/scripts/check-triage.py`, run with
-`python3` from the repository root; this file calls it `check-triage`. On Claude Code it is
-`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py`, the one form the settings
-pre-approve: any other spelling stops on a permission prompt.
+`python3` from the repository root; this file names it `check-triage` in prose, and that name is
+never a command. Every command that runs it is written out in full, as
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py`, the one form Claude Code's
+settings pre-approve: any other spelling, a shell variable or alias included, stops on a
+permission prompt. On other platforms the same command reads `.agents/skills/` in place of
+`.claude/skills/`.
 
 ## Roles and what each is handed
 
@@ -102,12 +105,15 @@ change that made it, and a finding with no origin is introduced. The Fixer recor
 it, not the triager, because the triager reads the repository and not the change's scope: the
 triager answers `fix`, and the Fixer records `defer` in its place. A deferral carries:
 
-- `issue`: an open issue in the repository under review that records the finding (`#N`,
-  `owner/repo#N` or an issue URL), labelled as below. The Fixer creates one when none exists.
-  The checker resolves the repository under review through
-  `gh api repos/{owner}/{repo} --jq .full_name`, refuses an issue in any other repository (owner
-  and repo compared regardless of case, a bare `#N` being the repository under review) and every
-  deferral when that repository cannot be resolved, then reads the issue through
+- `issue`: an open issue in the repository under review that records the finding, named with
+  its repository: the issue URL `gh issue create` prints, or `owner/repo#N`, never a bare `#N`.
+  The Fixer creates one when none exists. `gh issue` picks its repository through
+  `gh repo set-default`, while the checker resolves the repository under review through
+  `gh api repos/{owner}/{repo} --jq .full_name`, from the checkout's remotes; in a fork checkout
+  the two can differ, and a bare `#N` would then be read from a repository the issue was never
+  created in. So the checker refuses a bare `#N`, refuses an issue in any other repository (owner
+  and repo compared regardless of case) and every deferral when that repository cannot be
+  resolved, then reads the issue through
   `gh api repos/{owner}/{repo}/issues/N` and refuses the deferral unless it is an open issue
   carrying both labels, naming any label it lacks. An issue elsewhere is refused however it is
   labelled: the repository's deferrals are read off its own issues' labels, so a finding deferred
@@ -122,11 +128,20 @@ or the issue already existed, so the repository's open deferrals and how much ea
 read off its labels (ADR 0048). An issue carrying `agtk:deferred` is off the backlog unless it
 also carries `agtk:backlog-item`, so deferring to an existing backlog item leaves the item where it
 was. When the repository lacks the labels, run `agtk backlog labels sync --repo owner/repo` first.
-To create the issue:
+
+**Finding text never goes on the command line.** A finding quotes material from the change, and
+a quote character in it ends a shell argument, turning the rest of the text (`--repo other/repo`,
+say) into flags of the very command the settings pre-approve. So the issue's body — the finding,
+its location and why it is not fixed in this change — is written with the file-writing tool, never
+through the shell, to a file in the ledger's directory (`<ledger dir>` below, the directory of
+"The ledger"'s path), `<phase>-deferral-<k>.md` for the Fixer's
+`k`-th deferral of the phase, and handed over by path. The title is the Fixer's own one-line
+summary in its own words: letters, digits, spaces and plain punctuation (`. , : -`), with no
+quote character and no shell metacharacter (`` ` `` `$` `\` `;` `&` `|` `<` `>` `(` `)` `*` `?`
+`!` `#`). To create the issue:
 
 ```bash
-gh issue create --title '<the finding, in one line>' \
-  --body '<the finding, its location and why it is not fixed in this change>' \
+gh issue create --title '<your one-line summary>' --body-file <ledger dir>/<phase>-deferral-<k>.md \
   --label agtk:deferred --label agtk:severity-amber
 ```
 
@@ -140,9 +155,10 @@ Where a network refuses gh's GraphQL, which `gh issue` goes through, the same wr
 REST. These calls are not pre-approved and ask for permission:
 
 ```bash
-gh api repos/{owner}/{repo}/issues -f title='<the finding, in one line>' \
-  -f body='<the finding, its location and why it is not fixed in this change>' \
-  -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber' --jq .number
+gh api repos/{owner}/{repo}/issues -f title='<your one-line summary>' \
+  -F body=@<ledger dir>/<phase>-deferral-<k>.md \
+  -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber' \
+  --jq .html_url
 gh api -X POST repos/{owner}/{repo}/issues/<N>/labels \
   -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber'
 ```
@@ -223,11 +239,12 @@ by a reviewer, and survives a session restart:
 $(git rev-parse --path-format=absolute --git-common-dir)/agtk-review-ledger/<branch>/<phase>.json
 ```
 
-`<phase>` is `local` (before the pull request) or `pr` (after it). `check-triage path --phase
-<phase>` prints it. The checker is its only writer; never edit it by hand. Keep every working
-file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N>-review.json`,
-`-triage.json` and `-report.json` for a pass, `<phase>-check-verdicts.json` and
-`<phase>-check-report.json` for the Dismissal check.
+`<phase>` is `local` (before the pull request) or `pr` (after it).
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py path --phase <phase>` prints
+it. The checker is its only writer; never edit it by hand. Keep every working file of a step
+in the ledger's directory, never in the worktree: `<phase>-pass<N>-review.json`, `-triage.json`
+and `-report.json` for a pass, `<phase>-check-verdicts.json` and `<phase>-check-report.json` for
+the Dismissal check.
 
 ```json
 {
@@ -274,14 +291,21 @@ The triager's report is not taken on its word. `check-triage` compares it with g
 after each step, and records only a step that holds:
 
 ```bash
-CHECK="python3 .claude/skills/pr-review-resolver/scripts/check-triage.py"   # .agents/skills/ elsewhere
-$CHECK begin  --phase local [--step pass|check] [--max N]   # snapshot HEAD; refuses modified tracked files
-$CHECK begin  --phase local --step <open step> --resume     # resume an open step HEAD has moved past
-$CHECK record --phase local --findings <review.json> --report <report.json>   # a pass
-$CHECK record --phase local --verdicts <verdicts.json> --report <report.json> # the check
-$CHECK status --phase local                                 # what the phase does next
-$CHECK path   --phase local                                 # the ledger's path
+# Snapshot HEAD; refuses modified tracked files.
+python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase local [--step pass|check] [--max N]
+# Resume an open step HEAD has moved past.
+python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase local --step <open step> --resume
+# Record a pass.
+python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase local --findings <review.json> --report <report.json>
+# Record the Dismissal check.
+python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase local --verdicts <verdicts.json> --report <report.json>
+# What the phase does next.
+python3 .claude/skills/pr-review-resolver/scripts/check-triage.py status --phase local
+# The ledger's path.
+python3 .claude/skills/pr-review-resolver/scripts/check-triage.py path --phase local
 ```
+
+On other platforms each line reads `.agents/skills/` in place of `.claude/skills/`.
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
 `severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
@@ -402,7 +426,7 @@ resumes it too.
 Before a phase is declared clean, every dismissal and every deferral goes through one check,
 once:
 
-1. `$CHECK begin --phase <phase> --step check`.
+1. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
    `dismissal_check` is `null`. It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
@@ -416,7 +440,7 @@ once:
    again, and that later dismissal is judged.
 3. Its verdict is final. Each overturned dismissal goes back to the Fixer as a fix ("Applying
    fixes"), committed like any other.
-4. `$CHECK record --phase <phase> --verdicts <verdicts.json> --report <report.json>`.
+4. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase <phase> --verdicts <verdicts.json> --report <report.json>`.
 
 The check is not a pass and does not count against the cap. The fixes it caused are covered by
 the next review of the fix commits, which is a pass; their findings are triaged as usual, and an

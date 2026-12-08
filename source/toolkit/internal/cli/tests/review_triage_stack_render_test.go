@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -653,7 +654,7 @@ func TestADeferredAmberFindingNeedsAnOpenIssueAndEndsClean(t *testing.T) {
 	r.withGH()
 	r.begin("pass")
 
-	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "#339")}); code != 0 {
+	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "owner/repo#339")}); code != 0 {
 		t.Fatalf("a deferral behind an open issue did not record:\n%s", stderr)
 	}
 	if next := r.status()["next"]; next != "check" {
@@ -668,7 +669,7 @@ func TestADeferredAmberFindingNeedsAnOpenIssueAndEndsClean(t *testing.T) {
 		t.Errorf("a phase with only an agreed deferral is %v, not clean", status["next"])
 	}
 	list, _ := status["deferred"].([]any)
-	if len(list) != 1 || fmt.Sprint(list[0]) != "map[fingerprint:fp-1 issue:#339]" {
+	if len(list) != 1 || fmt.Sprint(list[0]) != "map[fingerprint:fp-1 issue:owner/repo#339]" {
 		t.Errorf("the summary does not list the deferral with its issue: %v", status["deferred"])
 	}
 }
@@ -679,7 +680,7 @@ func TestAnOverturnedDeferralIsFixed(t *testing.T) {
 	r := newTriageRepo(t, script)
 	r.withGH()
 	r.begin("pass")
-	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "#339")}); code != 0 {
+	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "owner/repo#339")}); code != 0 {
 		t.Fatalf("the deferral did not record:\n%s", stderr)
 	}
 	r.begin("check")
@@ -706,15 +707,15 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *tes
 		entry   map[string]any
 		want    string
 	}{
-		"a RED with no origin":       {redFinding("fp-1", "correctness"), deferred("fp-1", "#339"), "never deferred"},
-		"an introduced RED":          {withOrigin(redFinding("fp-1", "correctness"), "introduced"), deferred("fp-1", "#339"), "never deferred"},
-		"an origin it does not know": {withOrigin(amberFinding("fp-1", "correctness"), "legacy"), deferred("fp-1", "#339"), "is not one of introduced|preexisting"},
+		"a RED with no origin":       {redFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#339"), "never deferred"},
+		"an introduced RED":          {withOrigin(redFinding("fp-1", "correctness"), "introduced"), deferred("fp-1", "owner/repo#339"), "never deferred"},
+		"an origin it does not know": {withOrigin(amberFinding("fp-1", "correctness"), "legacy"), deferred("fp-1", "owner/repo#339"), "is not one of introduced|preexisting"},
 		"no issue":                   {amberFinding("fp-1", "correctness"), deferred("fp-1", ""), "names an issue"},
 		"a malformed issue":          {amberFinding("fp-1", "correctness"), deferred("fp-1", "issue 339"), "names an issue"},
-		"a closed issue":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "#340"), "not open"},
-		"an issue gh denies":         {amberFinding("fp-1", "correctness"), deferred("fp-1", "#999"), "could not confirm"},
-		"a pull request":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "#345"), "is a pull request"},
-		"a reasonless defer":         {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "#339"); e["reason"] = " "; return e }(), "no reason"},
+		"a closed issue":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#340"), "not open"},
+		"an issue gh denies":         {amberFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#999"), "could not confirm"},
+		"a pull request":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#345"), "is a pull request"},
+		"a reasonless defer":         {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "owner/repo#339"); e["reason"] = " "; return e }(), "no reason"},
 	} {
 		r := newTriageRepo(t, script)
 		r.withGH()
@@ -730,7 +731,7 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *tes
 
 	r := newTriageRepo(t, script)
 	r.begin("pass")
-	stderr, code := r.recordPass([]any{amberFinding("fp-1", "security:prompt-injection")}, []any{deferred("fp-1", "#339")})
+	stderr, code := r.recordPass([]any{amberFinding("fp-1", "security:prompt-injection")}, []any{deferred("fp-1", "owner/repo#339")})
 	if code != 1 || !strings.Contains(stderr, "triage unreliable") || !strings.Contains(stderr, "prompt-injection") {
 		t.Errorf("a prompt-injection finding was deferred (exit %d):\n%s", code, stderr)
 	}
@@ -749,8 +750,8 @@ func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *
 		issue   string
 		missing []string
 	}{
-		"no label":         {amberFinding("fp-1", "correctness"), "#341", []string{"agtk:deferred", "agtk:severity-amber"}},
-		"no agtk:deferred": {amberFinding("fp-1", "correctness"), "#342", []string{"agtk:deferred"}},
+		"no label":         {amberFinding("fp-1", "correctness"), "owner/repo#341", []string{"agtk:deferred", "agtk:severity-amber"}},
+		"no agtk:deferred": {amberFinding("fp-1", "correctness"), "owner/repo#342", []string{"agtk:deferred"}},
 	} {
 		r := newTriageRepo(t, script)
 		r.withGH()
@@ -761,7 +762,7 @@ func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *
 			continue
 		}
 		want := "does not carry " + strings.Join(tc.missing, ", ") + ";"
-		if !strings.Contains(stderr, want) || !strings.Contains(stderr, "gh issue edit "+tc.issue[1:]+" --add-label agtk:deferred --add-label agtk:severity-amber") {
+		if !strings.Contains(stderr, want) || !strings.Contains(stderr, "gh issue edit "+tc.issue[strings.Index(tc.issue, "#")+1:]+" --repo owner/repo --add-label agtk:deferred --add-label agtk:severity-amber") {
 			t.Errorf("%s: the refusal does not name %q and the command that labels the issue:\n%s", name, want, stderr)
 		}
 		if next := r.status()["next"]; next != "open" {
@@ -773,8 +774,8 @@ func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *
 		finding map[string]any
 		issue   string
 	}{
-		"a GREEN label on an AMBER": {amberFinding("fp-1", "correctness"), "#343"},
-		"an AMBER label on a RED":   {withOrigin(redFinding("fp-1", "correctness"), "preexisting"), "#339"},
+		"a GREEN label on an AMBER": {amberFinding("fp-1", "correctness"), "owner/repo#343"},
+		"an AMBER label on a RED":   {withOrigin(redFinding("fp-1", "correctness"), "preexisting"), "owner/repo#339"},
 	} {
 		r := newTriageRepo(t, script)
 		r.withGH()
@@ -800,7 +801,11 @@ func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *
 // either the owner/repo#N or the URL form, is refused however it is labelled,
 // as is a reference whose owner or repo is `.` or `..`, and every deferral is
 // refused when gh cannot name the repository under review. The repository's
-// own name in another case is the same repository.
+// own name in another case is the same repository. A bare #N is refused
+// whatever gh would answer for it: gh issue create picks its repository with
+// gh repo set-default, which in a fork checkout is not the repository the
+// checker resolves from the remotes, so the number could name an unrelated
+// issue there that happens to be open and labelled.
 func TestADeferralIsRefusedUnlessItsIssueIsInTheRepositoryUnderReview(t *testing.T) {
 	_, script := renderedChecker(t)
 
@@ -815,7 +820,8 @@ func TestADeferralIsRefusedUnlessItsIssueIsInTheRepositoryUnderReview(t *testing
 		"a .. segment":                   {"owner/repo", "owner/..#339", "names an issue"},
 		"a .. segment in a URL":          {"owner/repo", "https://github.com/../repo/issues/339", "names an issue"},
 		"a . segment":                    {"owner/repo", "./repo#339", "names an issue"},
-		"an unresolvable repository":     {"", "#339", "the current repository could not be resolved"},
+		"a bare #N":                      {"owner/repo", "#339", "record the URL gh issue create printed"},
+		"a bare #N gh cannot resolve":    {"", "#339", "record the URL gh issue create printed"},
 		"an unresolvable repository's N": {"", "owner/repo#339", "the current repository could not be resolved"},
 	} {
 		r := newTriageRepo(t, script)
@@ -830,7 +836,7 @@ func TestADeferralIsRefusedUnlessItsIssueIsInTheRepositoryUnderReview(t *testing
 		}
 	}
 
-	for _, issue := range []string{"Owner/Repo#339", "https://github.com/OWNER/REPO/issues/339", "#339"} {
+	for _, issue := range []string{"Owner/Repo#339", "https://github.com/OWNER/REPO/issues/339", "owner/repo#339"} {
 		r := newTriageRepo(t, script)
 		r.withGH()
 		r.begin("pass")
@@ -854,7 +860,7 @@ func TestAPreexistingRedFindingMayBeDeferred(t *testing.T) {
 	r.begin("pass")
 
 	finding := withOrigin(redFinding("fp-1", "correctness"), " Preexisting ")
-	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "#344")}); code != 0 {
+	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "owner/repo#344")}); code != 0 {
 		t.Fatalf("a pre-existing RED deferred behind an open issue did not record:\n%s", stderr)
 	}
 	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || got[0]["outcome"] != "deferred" || got[0]["origin"] != "preexisting" {
@@ -912,6 +918,8 @@ func TestTheContractDescribesDeferral(t *testing.T) {
 			"a RED one only when its **Origin** is `preexisting`",
 			"its thread gets no `agtk: false positive` marking",
 			"Every deferral's issue carries `agtk:deferred` and exactly one severity label",
+			"the issue URL `gh issue create` prints, or `owner/repo#N`, never a bare `#N`",
+			"So the checker refuses a bare `#N`",
 			"gh issue create --title",
 			"--label agtk:deferred --label agtk:severity-amber",
 			"gh issue edit <N> --add-label agtk:deferred --add-label agtk:severity-amber",
@@ -1402,4 +1410,60 @@ func TestAPromptInjectionFindingLeftForAPersonSurvivesALostLedger(t *testing.T) 
 		t.Fatalf("the standing thread did not record after the ledger was lost:\n%s", stderr)
 	}
 	standing(t, r)
+}
+
+// A finding quotes material from the change, so a quote in it would end a shell
+// argument and turn what follows into flags of a pre-approved gh command. The
+// contract keeps finding text off the command line: the issue's body goes in a
+// file the Fixer hands gh by path, and the title is the Fixer's own summary.
+func TestTheContractKeepsFindingTextOffTheCommandLine(t *testing.T) {
+	apply, _ := renderedChecker(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	raw := readRendered(t, apply, rel)
+	text := strings.Join(strings.Fields(raw), " ")
+	for _, want := range []string{
+		"**Finding text never goes on the command line.**",
+		"is written with the file-writing tool, never through the shell, to a file in the ledger's directory",
+		"The title is the Fixer's own one-line summary in its own words",
+		"--body-file <ledger dir>/<phase>-deferral-<k>.md",
+		"-F body=@<ledger dir>/<phase>-deferral-<k>.md",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	for _, banned := range []string{"--body '", "-f body=", "<the finding, in one line>"} {
+		if strings.Contains(raw, banned) {
+			t.Errorf("%s puts finding text on the command line: it carries %q", rel, banned)
+		}
+	}
+}
+
+// Only the full python3 .claude/skills/... spelling of the checker is
+// pre-approved, so a usage line written through a shell variable or the
+// check-triage shorthand stops on a permission prompt when it is run as
+// written. Every command that runs the checker spells it out in full.
+func TestTheTriageContractSpellsTheCheckerAsItIsPreApproved(t *testing.T) {
+	apply, _ := renderedChecker(t)
+	shorthand := regexp.MustCompile("`check-triage (begin|record|status|path) --")
+	for _, rel := range []string{
+		".claude/skills/pr-review-resolver/references/triage.md",
+		".claude/skills/pr-review-resolver/SKILL.md",
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/review-pull-request/SKILL.md",
+	} {
+		body, err := os.ReadFile(filepath.Join(apply, rel))
+		if err != nil {
+			t.Fatalf("%s did not reach the consumer: %v", rel, err)
+		}
+		for i, line := range strings.Split(string(body), "\n") {
+			if strings.Contains(line, "$CHECK") || strings.Contains(line, "CHECK=") || shorthand.MatchString(line) {
+				t.Errorf("%s:%d runs the checker through a spelling the settings do not pre-approve: %s", rel, i+1, line)
+			}
+		}
+	}
+	if !strings.Contains(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md"),
+		"python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase <phase> --verdicts") {
+		t.Errorf("triage.md does not spell the Dismissal check's record command out in full")
+	}
 }
