@@ -621,13 +621,13 @@ func TestAJudgeLessPanelsFindingsAreTheReview(t *testing.T) {
 }
 
 // A quorum on a judge-less panel still corroborates, and two instances that
-// describe one region of a file under one axis are folded into one claim.
+// describe one region of a file under one category are folded into one claim.
 func TestAJudgeLessQuorumFoldsOverlappingClaimsIntoOne(t *testing.T) {
 	h := newHarness(t, 2, false, false)
 	inv := &scripted{
 		limits: map[string]int{"claudecode": 0},
 		reviewer: []string{
-			findingJSONFor("a.go", "correctness", "AMBER", "x := nil"),
+			findingJSONFor("a.go", "correctness:nil", "AMBER", "x := nil"),
 			findingJSONFor("a.go", "correctness:nil", "RED", "return *x"),
 		},
 	}

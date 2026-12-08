@@ -12,8 +12,8 @@ func claim(path, category string, start, end int, sev Severity, confidence, evid
 	}
 }
 
-func TestOverlappingFindingsOnOneAxisAreOneClaim(t *testing.T) {
-	a := claim("a.go", "correctness", 10, 14, SeverityAmber, "high", "x := nil", 0)
+func TestOverlappingFindingsUnderOneCategoryAreOneClaim(t *testing.T) {
+	a := claim("a.go", "correctness:nil", 10, 14, SeverityAmber, "high", "x := nil", 0)
 	b := claim("a.go", "correctness:nil", 12, 20, SeverityRed, "medium", "return *x", 1)
 
 	got := foldOverlapping([]Finding{a, b})
@@ -70,6 +70,32 @@ func TestFindingsOnDifferentAxesAreNeverMerged(t *testing.T) {
 	b := claim("a.go", "security:injection", 1, 5, SeverityRed, "high", "y", 1)
 	if got := foldOverlapping([]Finding{a, b}); len(got) != 2 {
 		t.Errorf("findings on two axes were merged: %+v", got)
+	}
+}
+
+// Two qualifiers of one axis name two defects: an authorisation hole and an
+// SQL injection on the same lines are both posted, never one in place of the
+// other.
+func TestFindingsUnderDifferentCategoriesOfOneAxisAreNeverMerged(t *testing.T) {
+	a := claim("a.go", "security:authz", 3, 8, SeverityRed, "high", "if user != nil", 0)
+	b := claim("a.go", "security:sql-injection", 5, 9, SeverityRed, "high", "db.Query(q + id)", 1)
+	got := foldOverlapping([]Finding{a, b})
+	if len(got) != 2 || got[0].Evidence != "if user != nil" || got[1].Evidence != "db.Query(q + id)" {
+		t.Errorf("two security defects on overlapping lines folded to %+v", got)
+	}
+}
+
+// A category is a model's text, so its case and surrounding whitespace carry
+// no meaning: two runs that file one defect as Security:AuthZ and
+// security:authz make one claim.
+func TestCategoriesMatchWhateverTheirCaseAndSpacing(t *testing.T) {
+	for _, other := range []string{"Security:AuthZ", " security:authz ", "SECURITY:AUTHZ"} {
+		a := claim("a.go", "security:authz", 3, 8, SeverityAmber, "high", "a", 0)
+		b := claim("a.go", other, 5, 9, SeverityRed, "high", "b", 1)
+		got := foldOverlapping([]Finding{a, b})
+		if len(got) != 1 || got[0].Evidence != "b" || got[0].Corroboration != 2 {
+			t.Errorf("security:authz and %q stayed apart: %+v", other, got)
+		}
 	}
 }
 
@@ -144,7 +170,7 @@ func TestCorroborationCountsDistinctRuns(t *testing.T) {
 // The survivor is kept whole, so the fingerprint a thread already carries
 // still suppresses it on the next review, whichever finding it absorbed.
 func TestTheSurvivorKeepsItsOwnFingerprint(t *testing.T) {
-	a := claim("a.go", "correctness", 10, 12, SeverityAmber, "high", "x := nil", 0)
+	a := claim("a.go", "correctness:nil", 10, 12, SeverityAmber, "high", "x := nil", 0)
 	b := claim("a.go", "correctness:nil", 11, 11, SeverityRed, "high", "return *x", 1)
 	want := b.Fingerprint()
 
@@ -169,9 +195,9 @@ func TestTheFoldKeepsInputOrder(t *testing.T) {
 }
 
 // One run that filed two findings meant two claims: a reviewer does not
-// corroborate itself, so overlapping lines under one axis keep both.
-func TestOneRunsOverlappingFindingsOnOneAxisAreKeptApart(t *testing.T) {
-	a := claim("a.go", "correctness", 3, 5, SeverityAmber, "high", "a", 0)
+// corroborate itself, so overlapping lines under one category keep both.
+func TestOneRunsOverlappingFindingsUnderOneCategoryAreKeptApart(t *testing.T) {
+	a := claim("a.go", "correctness:nil", 3, 5, SeverityAmber, "high", "a", 0)
 	b := claim("a.go", "correctness:nil", 5, 8, SeverityRed, "high", "b", 0)
 	got := foldOverlapping([]Finding{a, b})
 	if len(got) != 2 || got[0].Evidence != "a" || got[1].Evidence != "b" {
@@ -189,7 +215,7 @@ func TestFindingsSharingARunAreKeptApart(t *testing.T) {
 }
 
 func TestOverlappingFindingsFromTwoRunsFold(t *testing.T) {
-	a := claim("a.go", "correctness", 3, 5, SeverityAmber, "high", "a", 0)
+	a := claim("a.go", "correctness:nil", 3, 5, SeverityAmber, "high", "a", 0)
 	b := claim("a.go", "correctness:nil", 5, 8, SeverityRed, "high", "b", 1)
 	got := foldOverlapping([]Finding{a, b})
 	if len(got) != 1 || got[0].Evidence != "b" || got[0].Corroboration != 2 {
@@ -198,7 +224,7 @@ func TestOverlappingFindingsFromTwoRunsFold(t *testing.T) {
 }
 
 func TestTouchingFindingsFromTwoRunsStayApart(t *testing.T) {
-	a := claim("a.go", "correctness", 3, 5, SeverityAmber, "high", "a", 0)
+	a := claim("a.go", "correctness:nil", 3, 5, SeverityAmber, "high", "a", 0)
 	b := claim("a.go", "correctness:nil", 6, 8, SeverityRed, "high", "b", 1)
 	got := foldOverlapping([]Finding{a, b})
 	if len(got) != 2 || got[0].Evidence != "a" || got[1].Evidence != "b" {
@@ -226,7 +252,7 @@ func TestAChainNeverBridgesOneRunsFindings(t *testing.T) {
 	}
 }
 
-// The fold decides claims by lines, paths, axes and runs, never by the order the
+// The fold decides claims by lines, paths, categories and runs, never by the order the
 // findings arrive in or how many there are. Each case gives its findings in an
 // order other than their line order wherever that order could change the
 // answer, and lists the survivors in input order with the runs each counts.
@@ -292,7 +318,20 @@ func TestTheFoldDecidesClaimsByLinesAndRunsAtEveryBoundary(t *testing.T) {
 				amber(5, 5, "b", 1)},
 			[]survivor{{"a", 3}}},
 
-		{"claims on several paths and axes, given in reverse",
+		{"one axis's two categories on shared lines stay two claims",
+			[]Finding{
+				claim("a.go", "security:sql-injection", 5, 9, SeverityRed, "high", "sql", 1),
+				claim("a.go", "security:authz", 3, 5, SeverityRed, "high", "authz", 0),
+			},
+			[]survivor{{"sql", 1}, {"authz", 1}}},
+		{"one category in two spellings on shared lines is one claim",
+			[]Finding{
+				claim("a.go", " Security:AuthZ", 5, 9, SeverityAmber, "high", "b", 1),
+				claim("a.go", "security:authz", 3, 5, SeverityRed, "high", "a", 0),
+			},
+			[]survivor{{"a", 2}}},
+
+		{"claims on several paths and categories, given in reverse",
 			[]Finding{
 				claim("z.go", "security", 2, 2, SeverityAmber, "high", "z2", 1),
 				claim("z.go", "security", 1, 2, SeverityAmber, "high", "z1", 0),

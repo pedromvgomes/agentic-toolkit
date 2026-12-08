@@ -314,8 +314,8 @@ the runs that reconcile them belong: without this a repo reviewing locally with 
 and its pull requests with another could say so for its reviewers and not for its judge. Both
 are overrides — a panel naming neither uses the manifest's, so declaring them on one panel is
 never the price of declaring them on all. A panel that resolves no judge reports its reviewers'
-findings, folded where two from different runs on overlapping lines make one claim, as the review
-(ADR 0044).
+findings, folded where two from different runs on overlapping lines under the same category make
+one claim, as the review (ADR 0044).
 _Avoid_: profile, preset, tier
 
 **Block**:

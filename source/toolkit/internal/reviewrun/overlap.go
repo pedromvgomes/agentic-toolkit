@@ -9,14 +9,19 @@ import (
 // of a file, for a panel that runs no judge.
 //
 // corroborate folds only on identical evidence under an identical category,
-// which is how instances of one reviewer agree. Two different reviewers
-// describing one defect quote it differently and file it under a different
-// sub-category, so with no judge to reconcile them both would be posted as
-// separate threads on the same lines. Here two findings are one claim when
+// which is how instances of one reviewer agree. Two runs describing one defect
+// quote it differently, so with no judge to reconcile them both would be posted
+// as separate threads on the same lines. Here two findings are one claim when
 // they are on the same path, their line ranges overlap — share at least one
-// line — and their category axis, the part before the first ':', is the same.
-// Ranges that only touch, one ending on the line before the other starts, name
-// different code and stay two claims.
+// line — and their categories are equal once surrounding whitespace is trimmed
+// and case ignored. Ranges that only touch, one ending on the line before the
+// other starts, name different code and stay two claims.
+//
+// The category has to match whole, not by its axis: security:authz and
+// security:sql-injection on one line are two defects, and folding them would
+// post one and silently lose the other. Two runs that name one defect under
+// different categories are posted as two threads; a visible duplicate is the
+// cheaper failure.
 //
 // Only findings from different runs fold. One run that filed two findings
 // meant two claims, however close they sit, so a claim never holds two
@@ -43,7 +48,7 @@ func foldOverlapping(findings []Finding) []Finding {
 		start int
 		end   int
 	}
-	type key struct{ path, axis string }
+	type key struct{ path, category string }
 
 	groups := map[key][]entry{}
 	for i, f := range findings {
@@ -55,7 +60,7 @@ func foldOverlapping(findings []Finding) []Finding {
 		if f.EndLine != nil {
 			end = max(start, *f.EndLine)
 		}
-		k := key{f.Path, categoryAxis(f.Category)}
+		k := key{f.Path, foldCategory(f.Category)}
 		groups[k] = append(groups[k], entry{at: i, start: start, end: end})
 	}
 
@@ -150,11 +155,11 @@ func sharesRun(a, b map[int]bool) bool {
 	return false
 }
 
-// categoryAxis is the part of a category before its first ':', the axis a
-// finding was filed under: "security" for "security:injection".
-func categoryAxis(category string) string {
-	axis, _, _ := strings.Cut(category, ":")
-	return axis
+// foldCategory is the spelling two categories are compared in: surrounding
+// whitespace trimmed and lower-cased, since a category is a model's text and
+// Security:AuthZ names what security:authz does.
+func foldCategory(category string) string {
+	return strings.ToLower(strings.TrimSpace(category))
 }
 
 // outweighs reports whether a is a better survivor for one claim than b: more

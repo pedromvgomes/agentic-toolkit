@@ -16,11 +16,13 @@ after validation where the panel validates. It reaches a verdict whenever a revi
 under the same partial rules as a judged review, and no judge outage can make it unavailable. It
 has no list of what was done well.
 
-**A judge-less panel folds overlapping findings.** Two reviewers describing one defect quote it
-differently and file it under different sub-categories, so without a judge both would be posted
-as separate threads on the same lines. `agtk` treats findings from different runs as one claim
-when they are on the same path, their line ranges overlap (share at least one line), and their
-category axis, the part before the first `:`, is the same, following overlap transitively. Ranges
+**A judge-less panel folds overlapping findings that make the same claim.** Two runs describing
+one defect quote it differently, so without a judge both would be posted as separate threads on
+the same lines. `agtk` treats findings from different runs as one claim when they are on the same
+path, their line ranges overlap (share at least one line), and their categories are equal once
+surrounding whitespace is trimmed and case ignored, following overlap transitively. The category
+matches whole, not by its axis: `security:authz` and `security:sql-injection` on one line are two
+defects, and both are posted. Ranges
 that only touch, one ending on the line before the other starts, name different code and stay
 two claims. Findings from the same run never fold: one reviewer filing two findings on
 overlapping lines meant two claims, and a claim never holds two findings one run reached, so a
@@ -65,10 +67,15 @@ a validator runs both.
   findings point at in common.
 - **Suppress a whole claim when any of its findings matches a thread.** It would stop a folded-away
   finding coming back as a duplicate thread, but an answered thread would then hide a newer, more
-  severe finding on overlapping lines under the same axis, from the review and from the approval
+  severe finding on overlapping lines under the same category, from the review and from the approval
   gate's severity floor alike.
+- **Fold by category axis.** Treating findings as one claim when the part of their categories
+  before the first `:` matches would fold two runs that file one defect under different
+  sub-categories, but it also folds two different defects of one axis: `security:authz` and
+  `security:sql-injection` on overlapping lines become one thread, and the other defect is
+  silently lost.
 - **Fold a run's own findings too.** One reviewer filing two findings on overlapping lines under
-  one axis has said they are two defects; folding them silently drops one, and no other run's
+  one category has said they are two defects; folding them silently drops one, and no other run's
   agreement is evidence they were the same.
 - **Make `validate: false` mean "unset" in a posting context.** A context overriding an explicit
   setting leaves a manifest author no way to say the findings are the review, and forces a
@@ -88,3 +95,6 @@ a validator runs both.
   a reader can answer; nothing is hidden. Recording the absorbed findings' fingerprints on the
   marker would close it, but that changes the marker format both `reviewpost` and `reviewapprove`
   read, and it is not done.
+- Two runs that name one defect under different category strings, `correctness` and
+  `correctness:nil` say, are posted as two threads on the same lines. A visible duplicate a
+  reader can answer is preferred to folding by axis, which silently loses a distinct defect.

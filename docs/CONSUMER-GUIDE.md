@@ -394,7 +394,8 @@ they are checked.
 - **`judge`** is optional, on the manifest and on each panel. A panel that
   resolves none reports its reviewers' findings as the review: findings from
   different runs on the same path whose line ranges overlap (share at least one
-  line), under the same category axis, are folded into the most severe of them;
+  line), under the same category (case and surrounding whitespace aside), are
+  folded into the most severe of them;
   ranges that only touch are not. Two findings
   from one run are never folded together.
 - **`validate`** decides whether every candidate finding is put to a
