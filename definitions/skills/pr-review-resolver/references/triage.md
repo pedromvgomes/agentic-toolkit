@@ -42,7 +42,7 @@ The triager answers one JSON document, one decision per RED and AMBER fingerprin
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
   "improbable": false, "improbable_because": "…", "harm": "none|security|data|silent",
-  "fix": "the concrete change", "local_fix": false, "intricate": false}]}
+  "fix": "the concrete change", "fix_files": ["path"], "local_fix": false, "intricate": false}]}
 ```
 
 `harm` is what the failure scenario damages if it happens: `security` (an unprivileged party
@@ -160,7 +160,7 @@ file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N
     "escalation": null, "outcome": "fixed|dismissed|unfixed|left",
     "evidence": ["path:line"], "reason": "…",
     "improbable": false, "improbable_because": "…|null", "harm": "none|security|data|silent",
-    "commit": "<sha>|null", "test": "…|null",
+    "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"],
     "dismissal_check": null, "check_reason": "…"
   }]
 }
@@ -219,18 +219,32 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   `reproduced` end `fixed` or `unfixed`; `no-repro` ends `dismissed`; `person` ends `left`.
 - A `security:prompt-injection` finding is never `dismissed` — plainly, as improbable, or by
   `no-repro` — and ends `escalate`/`person`/`left`; no other finding is left for a person.
-- Every `fixed` entry names a commit in this step's range that touches the finding's file, and
-  every commit in the range is named by a `fixed` entry.
+- Every `fixed` entry names a commit in this step's range, and every commit in the range is
+  named by a `fixed` entry. A fix is not required to touch the finding's file, since a finding
+  can be closed by a change elsewhere (a document, a test, the caller). `fix_files` lists the
+  files the fix changes, as the triager's `fix` names them, and is information only: a commit
+  that touches neither the finding's file nor a listed file is recorded with a **warning**, in
+  `record`'s output and the step's `warnings`, for whoever reads the report to judge.
 - Every dismissal's cited `path:line` (or range) exists in the tree at HEAD.
 - No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `improbable_because`. Its category alone never refuses it.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 
-Exit 0: the step is recorded. Exit 1: printed on stderr, and the ledger is marked
-`unreliable` — **triage unreliable**: stop and report the violations; never proceed on that
-step, and never re-run it to get a different answer. A refusal (`refused:`) recorded nothing:
-it is a command that could not run, such as a file that does not parse as JSON.
+Exit 0: the step is recorded, with any warnings printed on stderr. Exit 1 is one of two things,
+told apart by the first line of stderr:
+
+- `triage unreliable:` — the step contradicts git or the contract (a commit outside the range, a
+  commit no fix names, a dismissal citing a line that does not exist, uncommitted changes, a
+  prompt-injection finding dismissed, an improbable dismissal the rules forbid, an ill-shaped
+  document). The ledger is marked `unreliable` — **triage unreliable**: stop and report the
+  violations; never proceed on that step, and never re-run it to get a different answer.
+- `refused:` — nothing was recorded and the step is still open. Either the command could not run
+  (a file that does not parse as JSON), or the report does not hold together: a decision the
+  outcome cannot follow, an escalation recorded on a finding that was not escalated, a
+  fingerprint decided twice or not at all. Correct the report so its fields agree, and run
+  `record` again. A refusal costs nothing, because a corrected report is judged against git
+  exactly as the first was.
 
 ## Passes, and what each reviews
 

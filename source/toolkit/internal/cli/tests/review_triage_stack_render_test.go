@@ -487,6 +487,98 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 	}
 }
 
+// A finding can be closed by a change somewhere other than the file it names:
+// a document, a test, the caller. Such a fix records, and says where it landed
+// through fix_files; one that names no file the commit touched records with a
+// warning for the reader of the report rather than a refusal.
+func TestAFixMayLandOutsideTheFindingsFile(t *testing.T) {
+	_, script := renderedChecker(t)
+
+	record := func(t *testing.T, fixFiles []string) (map[string]any, string, *triageRepo) {
+		t.Helper()
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		entry := fixedBy("fp-1", r.commit("doc.md", 1))
+		if fixFiles != nil {
+			entry["fix_files"] = fixFiles
+		}
+		stdout, stderr, code := r.run("record", "--phase", "local",
+			"--findings", r.write("review.json", map[string]any{"findings": []any{redFinding("fp-1", "correctness")}}),
+			"--report", r.write("report.json", map[string]any{"entries": []any{entry}}))
+		if code != 0 {
+			t.Fatalf("a fix outside the finding's file did not record (exit %d):\n%s", code, stderr)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatalf("record printed no JSON: %v\n%s", err, stdout)
+		}
+		return out, stderr, r
+	}
+
+	out, stderr, r := record(t, []string{"doc.md"})
+	if strings.Contains(stderr, "warning") || out["warnings"] != nil {
+		t.Errorf("a fix that names the file it changed was warned about: %v\n%s", out["warnings"], stderr)
+	}
+	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || fmt.Sprint(got[0]["fix_files"]) != "[doc.md]" {
+		t.Errorf("the ledger does not carry the fix's files: %v", got)
+	}
+
+	out, stderr, _ = record(t, nil)
+	if !strings.Contains(stderr, "warning: fp-1") || !strings.Contains(stderr, "touches none of a.go") {
+		t.Errorf("a fix that touches neither the finding's file nor a listed one was not warned about:\n%s", stderr)
+	}
+	if warnings, _ := out["warnings"].([]any); len(warnings) != 1 {
+		t.Errorf("record's output does not carry the warning: %v", out["warnings"])
+	}
+}
+
+// A report whose fields do not agree is a mistake in how it was written, not a
+// contradiction of git: it is refused with nothing recorded, the step stays
+// open, and the corrected report records.
+func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) {
+	_, script := renderedChecker(t)
+
+	for name, wrong := range map[string]func(sha string) map[string]any{
+		"an escalation on a fix": func(sha string) map[string]any {
+			e := fixedBy("fp-1", sha)
+			e["escalation"] = "local-fix"
+			return e
+		},
+		"a decision outside the three": func(sha string) map[string]any {
+			e := fixedBy("fp-1", sha)
+			e["decision"] = "settle"
+			return e
+		},
+	} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		sha := r.commit("a.go", 1)
+		stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{wrong(sha)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || strings.Contains(stderr, "triage unreliable") {
+			t.Errorf("%s: want a refusal that records nothing (exit %d):\n%s", name, code, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused report, not open", name, next)
+		}
+
+		corrected := fixedBy("fp-1", sha)
+		if stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{corrected}); code != 0 {
+			t.Errorf("%s: the corrected report did not record:\n%s", name, stderr)
+		}
+		if next := r.status()["next"]; next == "unreliable" {
+			t.Errorf("%s: the phase is unreliable after a corrected report", name)
+		}
+	}
+
+	r := newTriageRepo(t, script)
+	r.begin("pass")
+	r.commit("a.go", 1)
+	stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{dismissed("fp-1")})
+	if code != 1 || !strings.Contains(stderr, "triage unreliable") || !strings.Contains(stderr, "no reported fix names it") {
+		t.Errorf("a commit no fix names did not mark the step unreliable (exit %d):\n%s", code, stderr)
+	}
+}
+
 // A finding the triager escalated keeps decision escalate once it is settled;
 // the settlement lives in escalation. Recording the settlement as the decision
 // (dismiss with no-repro, fix with local-fix) is refused, and the refusal says

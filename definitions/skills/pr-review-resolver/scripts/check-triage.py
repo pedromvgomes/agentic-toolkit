@@ -2,11 +2,18 @@
 """Checks a triage step against git, and keeps the review ledger.
 
 The triager's report is prose from a model, so nothing in it is taken on its
-word: every fix must be a commit in the step's range that touches the
-finding's file, every commit in that range must be a reported fix, every
-dismissal must cite lines that exist at HEAD, and a prompt-injection finding is
-never dismissed: it is left for a person. This script is the only writer
-of the ledger, so the ledger never holds a step that failed those checks.
+word: every fix must be a commit in the step's range, every commit in that
+range must be a reported fix, every dismissal must cite lines that exist at
+HEAD, and a prompt-injection finding is never dismissed: it is left for a
+person. This script is the only writer of the ledger, so the ledger never
+holds a step that failed those checks. A fix whose commit touches neither the
+finding's file nor a file the entry's fix_files names is recorded with a
+warning, because a finding can be closed by a change elsewhere.
+
+A report whose fields do not agree with each other (a decision the outcome
+cannot follow, a missing decision) is refused and nothing is recorded: the
+step stays open and the report is corrected and recorded again. A step that
+contradicts git or the contract marks the ledger unreliable.
 
 Contract: references/triage.md, beside this script's skill. Standard library
 only. Exit status: 0 the step holds (or the command succeeded), 1 the step is
@@ -89,6 +96,20 @@ def needs_decision(finding):
 
 class Refused(Exception):
     """The command cannot go on; the message says why."""
+
+
+# Errors that are a mistake in how a report was written, not a contradiction of
+# git or of the contract. A step whose errors are all of this kind is refused
+# and nothing is recorded, so the report can be corrected and recorded again.
+FORM_ERRORS = set()
+
+# What a recorded step noticed without refusing it.
+WARNINGS = []
+
+
+def form(errors, message):
+    errors.append(message)
+    FORM_ERRORS.add(message)
 
 
 def git(*args, check=True):
@@ -240,10 +261,11 @@ FINDING_FIELDS = {"fingerprint": (str,), "severity": (str, NONE), "category": (s
 DECISION_FIELDS = {"fingerprint": (str,), "decision": (str, NONE), "outcome": (str, NONE),
                    "escalation": (str, NONE), "evidence": (list, NONE), "reason": (str, NONE),
                    "improbable": (bool, NONE), "improbable_because": (str, NONE),
-                   "harm": (str, NONE), "commit": (str, NONE), "test": (str, NONE)}
+                   "harm": (str, NONE), "commit": (str, NONE), "test": (str, NONE),
+                   "fix_files": (list, NONE)}
 VERDICT_FIELDS = {"fingerprint": (str,), "verdict": (str, NONE), "reason": (str, NONE)}
 CHECK_FIX_FIELDS = {"fingerprint": (str,), "outcome": (str, NONE), "commit": (str, NONE),
-                    "test": (str, NONE)}
+                    "test": (str, NONE), "fix_files": (list, NONE)}
 
 
 def shaped(items, name, fields, errors):
@@ -314,7 +336,9 @@ def check_citations(fp, evidence, errors):
 
 def check_commits(open_step, fixed, paths, errors):
     """fixed: {fingerprint: commit-ish}. paths: {fingerprint: [path, ...]},
-    every file a fix of that fingerprint must touch."""
+    the files a fix of that fingerprint is expected to touch: a commit that
+    touches none of them is recorded with a warning, since the change that
+    closes a finding can live elsewhere."""
     after = head()
     if not is_ancestor(open_step["head"], after):
         errors.append("HEAD %s does not descend from the step's start %s" % (after[:12], open_step["head"][:12]))
@@ -330,9 +354,9 @@ def check_commits(open_step, fixed, paths, errors):
             errors.append("%s: fixed by %s, which is not in this step's range" % (fp, sha[:12]))
             continue
         named.add(sha)
-        for path in sorted(set(p for p in paths.get(fp, []) if p)):
-            if path not in touched(sha):
-                errors.append("%s: fixed by %s, which does not touch %s" % (fp, sha[:12], path))
+        expected = sorted(set(p for p in paths.get(fp, []) if p))
+        if expected and not set(expected) & set(touched(sha)):
+            WARNINGS.append("%s: fixed by %s, which touches none of %s" % (fp, sha[:12], ", ".join(expected)))
     for sha in landed:
         if sha not in named:
             errors.append("commit %s is in this step's range and no reported fix names it" % sha[:12])
@@ -361,25 +385,25 @@ def record_pass(ledger, args):
     for e in entries:
         fp = e.get("fingerprint")
         if fp not in want:
-            errors.append("%r: a decision for a finding this pass's review did not report as needing one" % fp)
+            form(errors, "%r: a decision for a finding this pass's review did not report as needing one" % fp)
             continue
         if fp in seen:
-            errors.append("%s: decided more than once" % fp)
+            form(errors, "%s: decided more than once" % fp)
             continue
         seen[fp] = e
     for fp in want:
         if fp not in seen:
-            errors.append("%s: received no decision" % fp)
+            form(errors, "%s: received no decision" % fp)
 
     fixed, paths = {}, {}
     for fp, e in seen.items():
         f = want[fp]
         decision, outcome, esc = e.get("decision"), e.get("outcome"), e.get("escalation")
         if decision not in DECISIONS:
-            errors.append("%s: decision %r is not one of %s" % (fp, decision, "|".join(DECISIONS)))
+            form(errors, "%s: decision %r is not one of %s" % (fp, decision, "|".join(DECISIONS)))
             continue
         if outcome not in OUTCOMES:
-            errors.append("%s: outcome %r is not one of %s" % (fp, outcome, "|".join(OUTCOMES)))
+            form(errors, "%s: outcome %r is not one of %s" % (fp, outcome, "|".join(OUTCOMES)))
             continue
         injected = is_injected(f)
         if injected and outcome == "dismissed":
@@ -391,26 +415,26 @@ def record_pass(ledger, args):
             continue
         if decision == "escalate":
             if esc not in ESCALATIONS:
-                errors.append("%s: escalated with no resolution (%r)" % (fp, esc))
+                form(errors, "%s: escalated with no resolution (%r)" % (fp, esc))
                 continue
             if esc == "person" and not injected:
-                errors.append("%s: only a prompt-injection finding is left for a person" % fp)
+                form(errors, "%s: only a prompt-injection finding is left for a person" % fp)
                 continue
             allowed = {"no-repro": ("dismissed",), "person": ("left",)}.get(esc, ("fixed", "unfixed"))
         else:
             if esc is not None:
-                errors.append("%s: carries escalation %r but its decision is %r; a finding settled through an escalation keeps decision "
-                              "'escalate' and records the settlement in `escalation`" % (fp, esc, decision))
+                form(errors, "%s: carries escalation %r but its decision is %r; a finding settled through an escalation keeps decision "
+                     "'escalate' and records the settlement in `escalation`" % (fp, esc, decision))
             allowed = ("dismissed",) if decision == "dismiss" else ("fixed", "unfixed")
             if outcome == "left":
-                errors.append("%s: only a prompt-injection finding is left for a person" % fp)
+                form(errors, "%s: only a prompt-injection finding is left for a person" % fp)
                 continue
         if outcome not in allowed:
-            errors.append("%s: %s/%s cannot end %s" % (fp, decision, esc, outcome))
+            form(errors, "%s: %s/%s cannot end %s" % (fp, decision, esc, outcome))
             continue
         if outcome == "fixed":
             fixed[fp] = e.get("commit")
-            paths[fp] = [f.get("path")]
+            paths[fp] = [f.get("path")] + list(e.get("fix_files") or [])
         if outcome == "dismissed":
             check_citations(fp, e.get("evidence"), errors)
         if e.get("improbable"):
@@ -423,6 +447,8 @@ def record_pass(ledger, args):
         if e.get("harm") is not None and e.get("harm") not in HARMS:
             errors.append("%s: harm %r is not one of %s" % (fp, e.get("harm"), "|".join(HARMS)))
 
+    if errors and all(err in FORM_ERRORS for err in errors):
+        return errors
     after, landed = check_commits(open_step, fixed, paths, errors)
     if errors:
         return errors
@@ -446,6 +472,7 @@ def record_pass(ledger, args):
             "harm": e.get("harm"),
             "commit": resolve_commit(e["commit"]) if e["outcome"] == "fixed" else None,
             "test": e.get("test"),
+            "fix_files": list(e.get("fix_files") or []),
             "dismissal_check": None,
         })
     ledger["steps"].append({
@@ -456,6 +483,7 @@ def record_pass(ledger, args):
         "commits": landed,
         "fingerprints": sorted(want),
         "unfixed": sorted(fp for fp, e in seen.items() if e["outcome"] == "unfixed"),
+        "warnings": list(WARNINGS),
         "recorded": now(),
     })
     supersede(ledger)
@@ -510,7 +538,7 @@ def record_check(ledger, args):
         if fp not in done:
             errors.append("%s: overturned, and no fix is reported for it" % fp)
     fixed = {fp: e.get("commit") for fp, e in done.items() if e["outcome"] == "fixed"}
-    paths = {fp: [e.get("path") for e in pending[fp]] for fp in fixed}
+    paths = {fp: [e.get("path") for e in pending[fp]] + list(done[fp].get("fix_files") or []) for fp in fixed}
     after, landed = check_commits(open_step, fixed, paths, errors)
     if errors:
         return errors
@@ -532,6 +560,7 @@ def record_check(ledger, args):
         "commits": landed,
         "fingerprints": sorted(got),
         "unfixed": sorted(fp for fp, e in done.items() if e["outcome"] == "unfixed"),
+        "warnings": list(WARNINGS),
         "recorded": now(),
     })
     return []
@@ -696,6 +725,13 @@ def cmd_record(args):
     if ledger["open"]["step"] != want:
         raise Refused("the open step is a %s, not a %s" % (ledger["open"]["step"], want))
     errors = record_pass(ledger, args) if want == "pass" else record_check(ledger, args)
+    if errors and all(err in FORM_ERRORS for err in errors):
+        print("refused: the report does not hold together; nothing was recorded and the step is still open.",
+              file=sys.stderr)
+        print("Correct the report and run record again:", file=sys.stderr)
+        for err in errors:
+            print("  - " + err, file=sys.stderr)
+        return 1
     if errors:
         ledger["unreliable"] = "%s %d: %s" % (want, ledger["open"]["pass"], "; ".join(errors))
         save(path, ledger)
@@ -705,7 +741,10 @@ def cmd_record(args):
         return 1
     ledger["open"] = None
     save(path, ledger)
-    print(json.dumps(summary(ledger, path), indent=2, sort_keys=True))
+    for warning in WARNINGS:
+        print("warning: " + warning, file=sys.stderr)
+    print(json.dumps(summary(ledger, path, {"warnings": list(WARNINGS)} if WARNINGS else None),
+                     indent=2, sort_keys=True))
     return 0
 
 
