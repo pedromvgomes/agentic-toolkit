@@ -24,10 +24,12 @@ const DefaultRenderRoot = "/home/user"
 // source at its pinned commit, so the bound leaves room for a clone and not
 // only for writing files.
 //
-// Nothing bounds a run as a whole beyond its per-step limits: three
+// Nothing bounds a run as a whole. The per-step deadlines are three
 // ssh-keygen invocations at Timeout each, then one RenderTimeout per
-// checkout. With the defaults and N checkouts a run under --render takes at
-// most 45s + N × 2m.
+// checkout; with the defaults and N checkouts they add up to 45s + N × 2m.
+// Checkout discovery (os.ReadDir and the git calls in renderable, which have
+// no deadline) and up to renderWaitDelay per timed-out render come on top of
+// that sum.
 const DefaultRenderTimeout = 2 * time.Minute
 
 // The files that make a directory a checkout Render considers. They match
