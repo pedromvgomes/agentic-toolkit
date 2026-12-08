@@ -796,6 +796,26 @@ func TestAResolvedPromptInjectionThreadStillStands(t *testing.T) {
 	}
 }
 
+// The checker and the review engine both match a prompt-injection category
+// ignoring case and surrounding whitespace. A resolver that matched it exactly
+// would skip a resolved `Security:Prompt-Injection` thread in Phase 1, and the
+// finding the checker still counts as standing would never be reported.
+func TestTheResolverMatchesAPromptInjectionCategoryWhateverItsCase(t *testing.T) {
+	apply := renderDefaultStack(t)
+	flat := func(rel string) string {
+		return strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	}
+
+	for rel, want := range map[string]string{
+		".claude/skills/pr-review-resolver/SKILL.md":                 "The category is matched ignoring case and surrounding whitespace, as `check-triage` and the review engine match it",
+		".claude/skills/pr-review-resolver/references/edge-cases.md": "its category matched ignoring case and surrounding whitespace",
+	} {
+		if !strings.Contains(flat(rel), want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
 // A prompt-injection finding left for a person stands until a person acts, and
 // its thread's latest comment is this account's own left-for-a-person reply. On
 // a pull request the review file lists that thread in every pass all the same,

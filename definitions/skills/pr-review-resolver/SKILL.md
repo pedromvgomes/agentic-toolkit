@@ -136,7 +136,9 @@ Without `--checked-authors`, nothing here applies.
 
    Skip threads where `isResolved` is true, except an agtk finding thread whose category is
    `security:prompt-injection` or a sub-category of it: the pull request's author can resolve
-   it, so it is collected resolved or not and stands until a person settles it. For each
+   it, so it is collected resolved or not and stands until a person settles it. The category
+   is matched ignoring case and surrounding whitespace, as `check-triage` and the review
+   engine match it, so `Security:Prompt-Injection` is one too. For each
    remaining thread, capture:
    - The **root comment's `databaseId`**: the first node under `comments`. Your reply is
      posted against this ID in Phase 5, so record it next to the finding now. GitHub can only
