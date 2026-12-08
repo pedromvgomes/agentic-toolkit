@@ -54,8 +54,8 @@ func ParseBytes(filePath string, raw []byte) (*Manifest, error) {
 	return &m, nil
 }
 
-// refuseRetiredFields names the replacement for a key the manifest no longer
-// reads, where the strict decode would only call it unknown.
+// refuseRetiredFields refuses a key the manifest does not read and names what
+// replaces it, where the strict decode would only call the key unknown.
 //
 // A review's own rules are the Review notes in NotesDir, so `conventions:` is
 // refused with that fix in the message. The strict decode alone would tell a
