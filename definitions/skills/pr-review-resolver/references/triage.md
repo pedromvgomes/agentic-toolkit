@@ -29,7 +29,10 @@ When no subagent can be dispatched, the session plays the role itself, with noth
 role is handed, and the report says which roles it played.
 
 GREEN findings are remarks. They are not triaged and never fixed by a loop; they are listed in
-the report as left.
+the report as left. A severity is read with surrounding whitespace stripped and in upper case;
+one that is then none of `RED`, `AMBER` or `GREEN` counts as `AMBER`. A prompt-injection finding
+needs a decision whatever its severity, `GREEN` included. Wherever this contract says "RED and
+AMBER findings", it means every finding these rules leave needing a decision.
 
 ## The decision table
 

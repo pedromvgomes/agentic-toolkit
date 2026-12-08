@@ -523,6 +523,56 @@ func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
 	}
 }
 
+// A severity is a model's text too, so a finding spelled `Red` or ` RED ` is a
+// RED finding and must receive a decision. A severity the checker does not know
+// counts as AMBER rather than as a remark, and a prompt-injection finding needs
+// a decision whatever its severity says: a mis-spelt or GREEN severity never
+// takes one out of the decisions the pass must account for.
+func TestTheCheckerWantsADecisionWhateverTheSeveritysSpelling(t *testing.T) {
+	apply, script := renderedChecker(t)
+
+	finding := func(severity, category string) map[string]any {
+		f := redFinding("fp-1", category)
+		f["severity"] = severity
+		return f
+	}
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		wanted  bool
+	}{
+		"Red":                      {finding("Red", "correctness"), true},
+		" RED ":                    {finding(" RED ", "correctness"), true},
+		"amber":                    {finding("amber", "correctness"), true},
+		"an unknown severity":      {finding("CRITICAL", "correctness"), true},
+		"a prompt-injection Green": {finding("Green", "security:prompt-injection"), true},
+		"a prompt-injection Red":   {finding("Red", "Security:Prompt-Injection:suppression"), true},
+		"a prompt-injection GREEN": {finding("GREEN", "security:prompt-injection"), true},
+		"GREEN":                    {finding("GREEN", "correctness"), false},
+		" green ":                  {finding(" green ", "correctness"), false},
+		"a GREEN security:authz":   {finding("GREEN", "security:authz"), false},
+	} {
+		r := newTriageRepo(t, script)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{})
+		if tc.wanted && (code != 1 || !strings.Contains(stderr, "fp-1: received no decision")) {
+			t.Errorf("%s: a finding the pass must decide recorded with no decision (exit %d):\n%s", name, code, stderr)
+		}
+		if !tc.wanted && code != 0 {
+			t.Errorf("%s: a remark was required to receive a decision (exit %d):\n%s", name, code, stderr)
+		}
+	}
+
+	text := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	for _, want := range []string{
+		"A severity is read with surrounding whitespace stripped and in upper case; one that is then none of `RED`, `AMBER` or `GREEN` counts as `AMBER`.",
+		"A prompt-injection finding needs a decision whatever its severity, `GREEN` included.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("triage.md does not say %q", want)
+		}
+	}
+}
+
 // entriesFor returns the ledger entries status lists for one fingerprint.
 func entriesFor(status map[string]any, fp string) []map[string]any {
 	var out []map[string]any

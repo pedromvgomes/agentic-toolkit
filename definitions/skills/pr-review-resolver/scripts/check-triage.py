@@ -29,7 +29,6 @@ import sys
 
 VERSION = 1
 CAP = 5
-DEFECTS = ("RED", "AMBER")
 DECISIONS = ("fix", "dismiss", "escalate")
 ESCALATIONS = ("local-fix", "reproduced", "no-repro", "person")
 OUTCOMES = ("fixed", "dismissed", "unfixed", "left")
@@ -65,6 +64,27 @@ def is_injected(finding):
     if category is None:
         return False
     return category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")
+
+
+def severity_of(finding):
+    """A finding's severity with surrounding whitespace stripped and upper-cased,
+    or None when it has none. The severity is a model's text: a filter keyed on
+    its exact spelling lets Red or a trailing space drop a defect unseen."""
+    severity = finding.get("severity")
+    if not isinstance(severity, str):
+        return None
+    return severity.strip().upper()
+
+
+def needs_decision(finding):
+    """Whether a pass must decide a finding. RED and AMBER do; GREEN is a remark
+    and does not. A severity that is none of the three counts as AMBER, so a
+    spelling nobody anticipated never turns a defect into a remark. A
+    prompt-injection finding needs a decision whatever its severity: GREEN on
+    one is no reason to leave it out of what only a person may settle."""
+    if is_injected(finding):
+        return True
+    return severity_of(finding) != "GREEN"
 
 
 class Refused(Exception):
@@ -335,13 +355,13 @@ def record_pass(ledger, args):
         return errors
     want = {}
     for f in findings:
-        if f.get("severity") in DEFECTS and f.get("fingerprint"):
+        if needs_decision(f) and f.get("fingerprint"):
             want[f["fingerprint"]] = f
     seen = {}
     for e in entries:
         fp = e.get("fingerprint")
         if fp not in want:
-            errors.append("%r: a decision for a finding this pass's review did not report as RED or AMBER" % fp)
+            errors.append("%r: a decision for a finding this pass's review did not report as needing one" % fp)
             continue
         if fp in seen:
             errors.append("%s: decided more than once" % fp)
@@ -413,7 +433,7 @@ def record_pass(ledger, args):
             "fingerprint": fp,
             "path": f.get("path"),
             "line": f.get("start_line"),
-            "severity": f.get("severity"),
+            "severity": severity_of(f),
             "category": f.get("category"),
             "decision": e["decision"],
             "escalation": e.get("escalation"),
