@@ -1,6 +1,7 @@
 name: skill-permissions
 description: |
-  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the label writes the backlog skills make through agtk: syncing the repository's agtk:* labels and moving an item between state labels) so they run without permission prompts.
+  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the label writes the backlog skills make through agtk: syncing the repository's agtk:* labels and moving an item between state labels; the review loops' own calls: running a review, waiting on a pull request, reading and verifying backlog items and the triage checker; and the REST calls the Fixer makes to create a deferred finding's issue and label an existing one) so they run without permission prompts.
+  Approving a pull request and registering a repository stay behind a prompt: each is a decision a person makes.
   The memory store's own grants ship with the memory stack.
 platforms: [claude]
 value:
@@ -16,3 +17,10 @@ value:
       - "Bash(gh issue edit *)"
       - "Bash(gh issue comment *)"
       - "Bash(gh issue create *)"
+      - "Bash(agtk code-review run*)"
+      - "Bash(agtk pr wait*)"
+      - "Bash(agtk backlog verify *)"
+      - "Bash(agtk backlog list*)"
+      - "Bash(python3 *pr-review-resolver/scripts/check-triage.py *)"
+      - "Bash(gh api repos/*/issues -f title=*)"
+      - "Bash(gh api -X POST repos/*/issues/*/labels *)"
