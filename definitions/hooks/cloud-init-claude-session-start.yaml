@@ -17,23 +17,20 @@ handler:
 
     export PATH="$HOME/.local/bin:$PATH"
 
-    # A --help probe alone cannot tell whether the installed agtk has the
-    # subcommand: a binary without `cloud init` answers with the parent help
-    # and exit 0. The flag only the capable binary prints is what separates
-    # them. A missing or older agtk is silent, since there is nothing to run.
-    agtk cloud init --help 2>&1 | grep -q -- '--render' || exit 0
+    # A machine without agtk is skipped silently: there is nothing to run. An
+    # agtk without `cloud init` is not skipped: it sets no identity, so it
+    # reaches the Note below with its unknown-command error.
+    command -v agtk >/dev/null 2>&1 || exit 0
 
     # Fail open, but say so. A failure that passes silently leaves the agent
     # committing under the wrong identity, or unsigned, with nobody told. A
     # session that set an identity and no key has chosen not to sign, so that
     # is not reported.
-    out="$(agtk cloud init --render 2>&1)" || {
-      printf 'Note: `agtk cloud init --render` failed, so git may not carry your identity or signing key in this session:\n'
+    out="$(agtk cloud init 2>&1)" || {
+      printf 'Note: `agtk cloud init` failed, so git may not carry your identity or signing key in this session:\n'
       printf '%s\n' "$out" | sed 's/^/  /'
       exit 0
     }
-# The command runs three ssh-keygen invocations of up to 15s each, then renders
-# each checkout under the session's repositories for up to 2m (see
-# cloudinit.DefaultRenderTimeout): 45s + N x 2m. 600s covers four checkouts
-# with margin; a typical run takes seconds.
-timeout: 600
+# The command is three ssh-keygen invocations of up to 15s each; a typical run
+# takes well under a second.
+timeout: 120
