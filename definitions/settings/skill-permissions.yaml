@@ -21,6 +21,6 @@ value:
       - "Bash(agtk pr wait*)"
       - "Bash(agtk backlog verify *)"
       - "Bash(agtk backlog list*)"
-      - "Bash(python3 *pr-review-resolver/scripts/check-triage.py *)"
+      - "Bash(python3 .claude/skills/pr-review-resolver/scripts/check-triage.py *)"
       - "Bash(gh api repos/*/issues -f title=*)"
       - "Bash(gh api -X POST repos/*/issues/*/labels *)"

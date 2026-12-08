@@ -37,7 +37,8 @@ needs, how an escalation is settled, the ledger, the checker and when a phase is
 defined once, in `pr-review-resolver/references/triage.md` (paths relative to the rendered skills
 directory, `.claude/skills/` or `.agents/skills/`), phase `pr`. This file says only how the loop
 reads them. `check-triage` below is that file's checker:
-`python3 <skills dir>/pr-review-resolver/scripts/check-triage.py`.
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py` from the repository root on
+Claude Code (the form the settings pre-approve), `.agents/skills/` on other platforms.
 
 ## Arguments
 

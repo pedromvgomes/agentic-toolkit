@@ -8,7 +8,9 @@ the pull-request loop after it. The terms are `CONTEXT.md`'s; ADR 0043 is the de
 
 Paths below are relative to the directory that holds the rendered skills (`.claude/skills/` or
 `.agents/skills/`). The checker is `pr-review-resolver/scripts/check-triage.py`, run with
-`python3`; this file calls it `check-triage`.
+`python3` from the repository root; this file calls it `check-triage`. On Claude Code it is
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py`, the one form the settings
+pre-approve: any other spelling stops on a permission prompt.
 
 ## Roles and what each is handed
 
@@ -257,7 +259,7 @@ The triager's report is not taken on its word. `check-triage` compares it with g
 after each step, and records only a step that holds:
 
 ```bash
-CHECK="python3 <skills dir>/pr-review-resolver/scripts/check-triage.py"
+CHECK="python3 .claude/skills/pr-review-resolver/scripts/check-triage.py"   # .agents/skills/ elsewhere
 $CHECK begin  --phase local [--step pass|check] [--max N]   # snapshot HEAD; refuses modified tracked files
 $CHECK begin  --phase local --step <open step> --resume     # resume an open step HEAD has moved past
 $CHECK record --phase local --findings <review.json> --report <report.json>   # a pass

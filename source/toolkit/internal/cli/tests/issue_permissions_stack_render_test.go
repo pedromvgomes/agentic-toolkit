@@ -1,6 +1,9 @@
 package tests
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The backlog skills create an issue, edit its body, title and labels and
 // comment on it from a session that may run unattended; without these grants
@@ -47,12 +50,36 @@ func TestTheDefaultStackLetsTheReviewLoopsRunAndLabelADeferredFindingsIssue(t *t
 		"Bash(agtk pr wait*)",
 		"Bash(agtk backlog verify *)",
 		"Bash(agtk backlog list*)",
-		"Bash(python3 *pr-review-resolver/scripts/check-triage.py *)",
+		"Bash(python3 .claude/skills/pr-review-resolver/scripts/check-triage.py *)",
 		"Bash(gh api repos/*/issues -f title=*)",
 		"Bash(gh api -X POST repos/*/issues/*/labels *)",
 	} {
 		if !hasRule(allow, want) {
 			t.Errorf("the default stack does not pre-approve %q:\n%v", want, allow)
+		}
+	}
+}
+
+// A `*` in a Bash rule matches any characters, spaces included. Placed between
+// an interpreter and its script it also matches the interpreter's own flags, so
+// `python3 *x.py *` pre-approves `python3 -c '<any code>' x.py` and every other
+// program that merely names the script. An interpreter's first argument is
+// therefore always spelled out in full.
+func TestTheDefaultStackNeverWildcardsAnInterpretersFirstArgument(t *testing.T) {
+	allow := allowList(t, renderDefaultStack(t))
+	interpreters := map[string]bool{"python3": true, "python": true, "node": true, "bash": true, "sh": true}
+
+	for _, rule := range allow {
+		command, ok := strings.CutPrefix(rule, "Bash(")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(strings.TrimSuffix(command, ")"))
+		if len(fields) == 0 || !interpreters[strings.TrimRight(fields[0], "*")] {
+			continue
+		}
+		if strings.Contains(fields[0], "*") || len(fields) > 1 && strings.Contains(fields[1], "*") {
+			t.Errorf("the default stack pre-approves %q: its wildcard matches the interpreter's flags", rule)
 		}
 	}
 }

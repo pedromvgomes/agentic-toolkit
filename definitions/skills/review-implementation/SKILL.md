@@ -28,7 +28,8 @@ the stopping rules are all defined once, in `pr-review-resolver/references/triag
 relative to the rendered skills directory, `.claude/skills/` or `.agents/skills/`). **Read that
 file before the first pass**, and follow it with phase `local`; this file only says how the
 loop drives it. `check-triage` below is that file's checker:
-`python3 <skills dir>/pr-review-resolver/scripts/check-triage.py`.
+`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py` from the repository root on
+Claude Code (the form the settings pre-approve), `.agents/skills/` on other platforms.
 
 ## Arguments
 
