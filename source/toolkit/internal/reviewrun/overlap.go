@@ -52,8 +52,8 @@ func foldOverlapping(findings []Finding) []Finding {
 		}
 		start := *f.StartLine
 		end := start
-		if f.EndLine != nil && *f.EndLine > start {
-			end = *f.EndLine
+		if f.EndLine != nil {
+			end = max(start, *f.EndLine)
 		}
 		k := key{f.Path, categoryAxis(f.Category)}
 		groups[k] = append(groups[k], entry{at: i, start: start, end: end})
@@ -63,19 +63,9 @@ func foldOverlapping(findings []Finding) []Finding {
 	out := make([]Finding, len(findings))
 	copy(out, findings)
 
-	keys := make([]key, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].path != keys[j].path {
-			return keys[i].path < keys[j].path
-		}
-		return keys[i].axis < keys[j].axis
-	})
-
-	for _, k := range keys {
-		entries := groups[k]
+	// Groups share no finding, so the order they are visited in cannot change
+	// the result.
+	for _, entries := range groups {
 		sort.SliceStable(entries, func(i, j int) bool {
 			if entries[i].start != entries[j].start {
 				return entries[i].start < entries[j].start
