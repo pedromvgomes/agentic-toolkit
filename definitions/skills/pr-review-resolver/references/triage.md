@@ -136,17 +136,24 @@ through the shell, to a file in the ledger's directory (`<ledger dir>` below, th
 `k`-th deferral of the phase, and handed over by path. The title is the Fixer's own one-line
 summary in its own words: letters, digits, spaces and plain punctuation (`. , : -`), with no
 quote character and no shell metacharacter (`` ` `` `$` `\` `;` `&` `|` `<` `>` `(` `)` `*` `?`
-`!` `#`). To create the issue:
+`!` `#`).
+
+Both commands name the repository under review with `--repo <owner/repo>`, where `<owner/repo>`
+is what `gh api repos/{owner}/{repo} --jq .full_name` prints: the repository the checker compares
+the issue against. Without it `gh issue` writes wherever `gh repo set-default` points, which in a
+fork checkout is another repository, so the finding's body is published there and the deferral
+is refused only after the write. To create the issue:
 
 ```bash
-gh issue create --title '<your one-line summary>' --body-file <ledger dir>/<phase>-deferral-<k>.md \
+gh issue create --repo <owner/repo> --title '<your one-line summary>' \
+  --body-file <ledger dir>/<phase>-deferral-<k>.md \
   --label agtk:deferred --label agtk:severity-amber
 ```
 
 To label an issue that already exists, which keeps the labels it carries:
 
 ```bash
-gh issue edit <N> --add-label agtk:deferred --add-label agtk:severity-amber
+gh issue edit <N> --repo <owner/repo> --add-label agtk:deferred --add-label agtk:severity-amber
 ```
 
 Where a network refuses gh's GraphQL, which `gh issue` goes through, the same writes go through
