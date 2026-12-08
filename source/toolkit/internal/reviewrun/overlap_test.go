@@ -226,4 +226,96 @@ func TestAChainNeverBridgesOneRunsFindings(t *testing.T) {
 	}
 }
 
+// The fold decides claims by lines, paths, axes and runs, never by the order the
+// findings arrive in or how many there are. Each case gives its findings in an
+// order other than their line order wherever that order could change the
+// answer, and lists the survivors in input order with the runs each counts.
+func TestTheFoldDecidesClaimsByLinesAndRunsAtEveryBoundary(t *testing.T) {
+	type survivor struct {
+		evidence      string
+		corroboration int
+	}
+	noEnd := func(path string, start int, evidence string, run int) Finding {
+		s := start
+		return Finding{Path: path, StartLine: &s, Category: "correctness", Severity: SeverityAmber,
+			Confidence: "high", Evidence: evidence, Corroboration: 1, runs: []int{run}}
+	}
+	amber := func(start, end int, evidence string, runs ...int) Finding {
+		return claim("a.go", "correctness", start, end, SeverityAmber, "high", evidence, runs...)
+	}
+	cases := []struct {
+		name     string
+		findings []Finding
+		want     []survivor
+	}{
+		{"no findings", nil, nil},
+		{"a single finding", []Finding{amber(3, 5, "a", 0)}, []survivor{{"a", 1}}},
+
+		{"one shared line, the later range first",
+			[]Finding{amber(5, 8, "b", 1), amber(3, 5, "a", 0)}, []survivor{{"b", 2}}},
+		{"ending the line before the other starts, the later range first",
+			[]Finding{amber(6, 8, "b", 1), amber(3, 5, "a", 0)}, []survivor{{"b", 1}, {"a", 1}}},
+		{"ending the line before the other starts, a third later range first",
+			[]Finding{amber(20, 20, "c", 2), amber(6, 8, "b", 1), amber(3, 5, "a", 0)},
+			[]survivor{{"c", 1}, {"b", 1}, {"a", 1}}},
+		{"equal starts", []Finding{amber(4, 4, "a", 0), amber(4, 9, "b", 1)}, []survivor{{"a", 2}}},
+		{"equal starts and ends", []Finding{amber(4, 9, "a", 0), amber(4, 9, "b", 1)}, []survivor{{"a", 2}}},
+
+		{"an end before the start covers the start line",
+			[]Finding{amber(5, 3, "a", 0), amber(5, 5, "b", 1)}, []survivor{{"a", 2}}},
+		{"an end before the start covers no line before the start",
+			[]Finding{amber(5, 3, "a", 0), amber(4, 4, "b", 1)}, []survivor{{"a", 1}, {"b", 1}}},
+		{"no end line covers the start line",
+			[]Finding{noEnd("a.go", 5, "a", 0), amber(5, 5, "b", 1)}, []survivor{{"a", 2}}},
+		{"no end line covers no line after the start",
+			[]Finding{noEnd("a.go", 5, "a", 0), amber(6, 6, "b", 1)}, []survivor{{"a", 1}, {"b", 1}}},
+
+		{"one run on one shared line",
+			[]Finding{amber(3, 5, "a", 0), amber(5, 5, "b", 0)}, []survivor{{"a", 1}, {"b", 1}}},
+		{"two runs on one shared line",
+			[]Finding{amber(3, 5, "a", 0), amber(5, 5, "b", 1)}, []survivor{{"a", 2}}},
+
+		{"a chain given last link first",
+			[]Finding{amber(10, 15, "c", 2), amber(5, 10, "b", 1), amber(1, 5, "a", 0)},
+			[]survivor{{"c", 3}}},
+		{"a chain stops by line order where a run would come in twice",
+			[]Finding{amber(10, 15, "c", 0), amber(5, 10, "b", 1), amber(1, 5, "a", 0)},
+			[]survivor{{"c", 1}, {"b", 2}}},
+
+		{"a full tie keeps the earlier input over the earlier line",
+			[]Finding{amber(5, 5, "b", 1), amber(3, 5, "a", 0)}, []survivor{{"b", 2}}},
+		{"a full tie across three keeps the earliest input",
+			[]Finding{amber(5, 9, "c", 2), amber(1, 5, "a", 0), amber(5, 5, "b", 1)}, []survivor{{"c", 3}}},
+		{"the most severe survives wherever it sits",
+			[]Finding{amber(5, 9, "c", 2),
+				claim("a.go", "correctness", 1, 5, SeverityRed, "high", "a", 0),
+				amber(5, 5, "b", 1)},
+			[]survivor{{"a", 3}}},
+
+		{"claims on several paths and axes, given in reverse",
+			[]Finding{
+				claim("z.go", "security", 2, 2, SeverityAmber, "high", "z2", 1),
+				claim("z.go", "security", 1, 2, SeverityAmber, "high", "z1", 0),
+				claim("a.go", "security", 1, 1, SeverityAmber, "high", "as", 0),
+				claim("a.go", "correctness", 7, 7, SeverityAmber, "high", "ac2", 1),
+				claim("a.go", "correctness", 1, 7, SeverityAmber, "high", "ac1", 0),
+			},
+			[]survivor{{"z2", 2}, {"as", 1}, {"ac2", 2}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := foldOverlapping(tc.findings)
+			if len(got) != len(tc.want) {
+				t.Fatalf("want %d claims, got %d: %+v", len(tc.want), len(got), got)
+			}
+			for i, w := range tc.want {
+				if got[i].Evidence != w.evidence || got[i].Corroboration != w.corroboration {
+					t.Errorf("claim %d is %q corroborated by %d, want %q by %d",
+						i, got[i].Evidence, got[i].Corroboration, w.evidence, w.corroboration)
+				}
+			}
+		})
+	}
+}
+
 func intp(n int) *int { return &n }
