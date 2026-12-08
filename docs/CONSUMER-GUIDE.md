@@ -687,14 +687,15 @@ With none of the three set the command changes nothing, prints one line saying s
 It exports nothing to the environment and is exempt from the background update check.
 
 The default stack's `SessionStart` hook (`cloud-init-claude-session-start`) runs
-`agtk cloud init --render` at every session start, on startup, resume, clear and compact. A
+`agtk cloud init` at every session start, on startup, resume, clear and compact. A
 session with none of the three variables set is left alone: the hook prints one line and exits
 before it touches `PATH` or runs any `agtk` command. With one set, the hook never blocks the
-session. An `agtk` that is missing, or too old to have `--render`, is skipped silently; an `agtk`
-whose `cloud init --render` run fails is reported in the session's context, in a `Note:` line
+session. An `agtk` that is missing is skipped silently; an `agtk`
+whose `cloud init` run fails is reported in the session's context, in a `Note:` line
 carrying the command's output.
 
-`--render` runs `agtk render` in each checkout directly under `--render-root` (default
+The hook sets identity and signing and renders nothing. `agtk cloud init --render`, run by hand or
+from a setup script, also runs `agtk render` in each checkout directly under `--render-root` (default
 `/home/user`) that holds an entry manifest and a lockfile committed at `HEAD`. Only directories
 directly under the root are considered. It never runs `agtk sync`, so no ref is resolved over the
 network. A render refused because a hand-placed file sits at a render target is reported per
@@ -717,7 +718,7 @@ does not hold; the hook reapplies the identity each session.
 4. Keep the setup script's install-agtk and `agtk render` lines, and drop its key block (the
    step that wrote `~/.ssh/commit_signing_key`). Under the default policy `.claude/` is
    gitignored, so a fresh checkout has none, and the hook cannot create the directory that holds
-   it. The setup script's `agtk render` is the first render; the hook is the per-session one. The
+   it. The setup script's `agtk render` is the only render; the hook does not render. The
    script may also call `agtk cloud init --render` itself.
 
 Whether the setup script re-runs at session start or only when the environment is built is not
