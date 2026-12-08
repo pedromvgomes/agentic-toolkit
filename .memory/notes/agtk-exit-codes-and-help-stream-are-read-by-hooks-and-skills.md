@@ -1,61 +1,60 @@
 ---
 name: agtk-exit-codes-and-help-stream-are-read-by-hooks-and-skills
 kind: invariant
-description: Hooks and skills branch on agtk's exit codes and grep its --help on stdout, so a usage error must keep exiting 1 (2 means denied or action needed) and help must stay on stdout; no test cross-checks the callers.
+description: "Hooks and skills branch on agtk's exit codes and grep its --help on stdout: usage error is 2 everywhere except guard footers (also 2 by opt-in), pr wait action needed is 8, update --check newer is 10."
 anchors:
-  - path: source/toolkit/internal/cli/root.go
-    blob: 0a642d934c17
   - path: source/toolkit/internal/cli/guard.go
-    blob: 99f1f9cc1d44
+    blob: 896b7665810c
   - path: source/toolkit/internal/prwait/prwait.go
-    blob: 483fe6a14aac
-  - path: source/toolkit/internal/cli/update.go
-    blob: b2b0526bee75
+    blob: fc76e4be01d0
+  - path: source/toolkit/internal/cli/tests/exit_codes_test.go
+    blob: 26ddbb39beb3
+  - path: source/toolkit/internal/cli/tests/help_probes_test.go
+    blob: 9eef6919cf26
+  - path: docs/adr/0036-exit-code-2-means-a-usage-error-except-for-a-hook.md
+    blob: 691f6edce6e7
+  - path: docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md
+    blob: f05dd6e34b96
+  - path: definitions/skills/implement-backlog-item/SKILL.md
+    blob: 167f3be29add
+  - path: definitions/skills/merge-dependabot/SKILL.md
+    blob: "852872654225"
   - path: definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml
     blob: 2d3e57947d13
   - path: definitions/hooks/cloud-init-claude-session-start.yaml
     blob: 01c3680b0eeb
-  - path: definitions/skills/implement-backlog-item/SKILL.md
-    blob: badaec1aa86f
-  - path: docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md
-    blob: 07e1e6acd432
-confidence: verified
+confidence: suspect
 ---
 
-Found while scoping a move of the CLI root onto other libraries. A CLI framework's defaults
-(exit 2 for a usage error, help on stderr) would each break a caller that nothing in the test
-suite exercises.
+Re-checked against the vipengele-cli App; the earlier "usage error must exit 1" is false now. Pointers below were
+taken from the explorer's re-check and only some were re-read.
 
-**Exit 1 is "did not start"; 2 already means something else, twice.** Every error without a
-code of its own, cobra's usage errors included, ends at the final `return 1`
-(`source/toolkit/internal/cli/root.go:334-335`).
+**Exit codes**
 
-- `guard footers` returns 2 for denied and 1 for "the guard itself broke"
-  (`source/toolkit/internal/cli/guard.go:18-21`, mapped at `root.go:304-309`). The `PreToolUse`
-  hook passes that status straight through
-  (`definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml:16`), so a usage error
-  exiting 2 would block the tool call as if a footer had been found.
-- `pr wait` returns 2 for action needed and 3 to 7 for the other verdicts, and keeps 1 for a
-  malformed argument (`source/toolkit/internal/prwait/prwait.go:172-181`,
-  `docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md:85-92`).
-- `update --check` returns 10 when a newer version exists
-  (`source/toolkit/internal/cli/update.go:20`, `root.go:329-333`).
+- The library reserves 2 for a usage error; a command returns 2 itself only with `spec.ExitsTwo` (ADR 0036). Test:
+  `TestAMalformedCommandLineExitsWithTheUsageErrorCode`, `usageErrorExit = 2` (`cli/tests/binary_test.go:31`). Usage
+  errors write nothing to stdout.
+- `guard footers` is the one opt-in: `spec.ExitsTwo` plus `Run` wrapping everything in
+  `spec.Coded(GuardFootersExitCode, err)`, `GuardFootersExitCode = 2` (`cli/guard.go:22`). A denial, a read failure and
+  a usage error all exit 2 and all block the PreToolUse hook; nothing distinguishes them.
+- `pr wait`: action needed is `ExitActionNeeded = 8` (`prwait/prwait.go:188`); 0, 3-7 unchanged; 1 is a command that
+  never started waiting (malformed PR reference). ADR 0029 holds the old table; ADR 0036 amends it. A skill rendered
+  before the change reads a usage error as "act".
+- Everything else that fails exits 1; report-then-fail commands return `spec.Coded(1, spec.Reported(err))`, see
+  [[nonzero-exit-needs-a-sentinel-in-execute]].
+- `update --check` with a newer release: 10, `updatecmd.ExitUpdateAvailable` in the update library, pinned by
+  `TestUpdateCheckExitsTenWhenANewerReleaseExistsAndZeroWhenUpToDate`. A development build refuses with 1.
 
-**Help is grepped, with three different redirections.**
+**Help is grepped**
 
-- `implement-backlog-item` runs `agtk backlog verify --help 2>/dev/null | grep -qF '...'`
-  (`definitions/skills/implement-backlog-item/SKILL.md:222`), so the usage line has to stay on
-  stdout. It matches the text and not the status (`:225`).
-- The cloud-init hook runs `agtk cloud init --help 2>&1 | grep -q -- '--render'`
-  (`definitions/hooks/cloud-init-claude-session-start.yaml:24`), so either stream works there,
-  but the flag's name in the help text is part of the contract.
-- The footers hook runs `agtk guard footers --help >/dev/null 2>&1 || exit 0`
-  (`no-authoring-footers-claude-pre-tool-use.yaml:15`) and relies on exit 0.
+- `--help` is read from stdout: `help_probes_test.go` asserts `res.Stdout` for `backlog verify|state|closes` and
+  `pr wait`; cloud init's probe reads `Stdout+Stderr`. `testdata/help-probes.txt` lists every `agtk <cmd>` a skill or
+  hook probes.
+- Skills probe `agtk pr wait --help 2>/dev/null | grep -qF '8  action needed:'`
+  (`implement-backlog-item/SKILL.md:146`, `merge-dependabot/SKILL.md:108`), pinned by
+  `TestPRWaitHelpListsExit8AsActionNeeded`; that line tells a binary that moved action needed to 8 from one that did not.
+- The footers hook runs `--help >/dev/null 2>&1 || exit 0` (`no-authoring-footers-claude-pre-tool-use.yaml:15`); the
+  cloud-init hook greps `--render` (`cloud-init-claude-session-start.yaml:24`).
 
-The cloud-init hook captures `agtk cloud init --render 2>&1` and branches on the status alone
-(`cloud-init-claude-session-start.yaml:30`), so that command's stream split is free to change
-and its exit code is not.
-
-Rendered hooks and skills outlive the binary they were written against, in both directions:
-see [[hook-must-tolerate-an-older-agtk]] and [[help-probe-cannot-detect-a-missing-subcommand]].
-For adding a new non-zero exit, see [[nonzero-exit-needs-a-sentinel-in-execute]].
+Not re-verified: which stream the library sends help to when stdout is not a terminal. See
+[[hook-must-tolerate-an-older-agtk]] and [[help-probe-cannot-detect-a-missing-subcommand]].

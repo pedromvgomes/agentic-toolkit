@@ -1,38 +1,23 @@
 ---
 name: auto-update-config-does-not-gate-agtk-update
 kind: gotcha
-description: auto_update config gates only the background checker; `agtk update` never reads it, despite the doc comment saying it does.
+description: "auto_update config affects only the background update check; an explicit `agtk update` ignores it, so enabled: false does not stop outbound release traffic."
 anchors:
-  - path: source/toolkit/internal/userconfig/types.go
-    blob: f33029382876
+  - path: source/toolkit/internal/config/config.go
+    blob: c8533a91c343
+  - path: source/toolkit/internal/selfupdate/selfupdate.go
+    blob: ca0024e92874
+  - path: source/toolkit/internal/cli/app.go
+    blob: 83a9a0f01176
   - path: source/toolkit/internal/cli/update.go
-    blob: b2b0526bee75
-  - path: source/toolkit/internal/cli/root.go
-    blob: c38cddfed6d5
+    blob: 92626b030869
 confidence: verified
 ---
 
-The doc comment on `AutoUpdate` says it "gates the background update-check goroutine **and
-informs `agtk update`**" (`source/toolkit/internal/userconfig/types.go:23-24`). The second half is false.
-
-`source/toolkit/internal/cli/update.go` neither imports nor reads `userconfig`.
-`grep -rn userconfig --include='*.go' .` outside `source/toolkit/internal/userconfig/` returns three
-production sites — `source/toolkit/internal/cli/root.go:26,187`, `source/toolkit/internal/updatecheck/throttle.go:8,23` and
-`source/toolkit/internal/githubapp/credential.go:22,61` (plus one test). Only the first reaches
-`userconfig.Load`; `credential.go` re-exports `userconfig.Dir()` and reads no config. `runUpdate`
-(`source/toolkit/internal/cli/update.go:67`) goes straight from `version.IsDev()` (`:69`) to constructing a
-provider (`:74-79`).
-
-So `auto_update.enabled: false` and `check_interval` affect **only** the implicit background
-check spawned from `PersistentPreRunE` (`source/toolkit/internal/cli/root.go:182-211`, itself skipped for
-`cmd.Name() == "update"`). The explicit `agtk update` still hits the network, still offers to
-install, and ignores both fields.
-
-What breaks: a user in an air-gapped or locked-down environment sets `enabled: false`
-believing it stops all outbound release traffic, and gets a network call the moment anyone
-types `agtk update`. The only thing that stops `agtk update` is `version.IsDev()`. If the
-config is meant to gate both, `runUpdate` is what has to change — `ShouldCheck`
-(`source/toolkit/internal/updatecheck/throttle.go:36`) is called from `startBackgroundCheck` only.
-
-See also [[user-config-errors-are-swallowed-by-root]], the other place this package's doc
-comments describe behaviour the code does not have.
+`selfupdate.ApplyAutoUpdate` is called only from the pre-run of `updateCheckHooks` (`cli/app.go:75`), on a copy of the
+base `update.Config`; the `update` command's spec (`newUpdateSpec(upd)`, `cli/update.go`) receives the unmodified base.
+So `auto_update.enabled: false` (which disables the check, `selfupdate.go:67-70`) stops only the implicit background
+check; an explicit `agtk update` still hits the network. The doc on `config.AutoUpdate` now says so ("`agtk update`, run
+explicitly, checks whatever it says", `config/config.go`), so the old code-doc mismatch is closed and the behavioural
+gotcha is what remains: a user in a locked-down environment who sets `enabled: false` still gets a network call the
+moment anyone types `agtk update`. `internal/userconfig` no longer exists. See [[update-check-exemption-keys-off-an-annotation]].
