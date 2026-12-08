@@ -188,7 +188,7 @@ Unverified. With none of the three set, the command changes nothing, prints one 
 
 The default stack's `SessionStart` hook runs `agtk cloud init` every session and renders nothing; a session
 with none of the three variables set is left alone (one line printed, nothing changed), and an
-`agtk` that is missing is skipped silently. A failed run is reported in a `Note:` line.
+`agtk` that is missing is skipped silently. A failed run is reported in a `Note:` line, as is an `agtk` too old to have `cloud init`.
 `agtk cloud init --render`, run by hand or from a setup script, runs `agtk render` (never `sync`) in each directory directly under `--render-root`
 (default `/home/user`) that holds an entry manifest and a lockfile committed at `HEAD`; a render
 refused over a hand-placed file at a render target is reported per checkout, and `agtk render

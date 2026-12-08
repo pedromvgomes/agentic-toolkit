@@ -17,7 +17,9 @@ handler:
 
     export PATH="$HOME/.local/bin:$PATH"
 
-    # A machine without agtk is skipped silently: there is nothing to run.
+    # A machine without agtk is skipped silently: there is nothing to run. An
+    # agtk without `cloud init` is not skipped: it sets no identity, so it
+    # reaches the Note below with its unknown-command error.
     command -v agtk >/dev/null 2>&1 || exit 0
 
     # Fail open, but say so. A failure that passes silently leaves the agent

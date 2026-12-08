@@ -692,7 +692,8 @@ session with none of the three variables set is left alone: the hook prints one 
 before it touches `PATH` or runs any `agtk` command. With one set, the hook never blocks the
 session. An `agtk` that is missing is skipped silently; an `agtk`
 whose `cloud init` run fails is reported in the session's context, in a `Note:` line
-carrying the command's output.
+carrying the command's output. An `agtk` older than `cloud init` is one such failure: the `Note:`
+carries its unknown-command error, because that binary sets neither identity nor signing.
 
 The hook sets identity and signing and renders nothing. `agtk cloud init --render`, run by hand or
 from a setup script, also runs `agtk render` in each checkout directly under `--render-root` (default
