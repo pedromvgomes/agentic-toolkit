@@ -7,13 +7,11 @@ review found links here and restates none of it: `review-implementation` before 
 the pull-request loop after it. The terms are `CONTEXT.md`'s; ADR 0043 is the decision.
 
 Paths below are relative to the directory that holds the rendered skills (`.claude/skills/` or
-`.agents/skills/`). The checker is `pr-review-resolver/scripts/check-triage.py`, run with
-`python3` from the repository root; this file names it `check-triage` in prose, and that name is
-never a command. Every command that runs it is written out in full, as
-`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py`, the one form Claude Code's
-settings pre-approve: any other spelling, a shell variable or alias included, stops on a
-permission prompt. On other platforms the same command reads `.agents/skills/` in place of
-`.claude/skills/`.
+`.agents/skills/`). The checker is `agtk code-review triage`, run from the repository root. It
+is built into agtk, so a change under review cannot replace what checks it; that is why it is
+the one form the settings pre-approve. Every command that runs it is written out in full, the
+same on every platform: any other spelling, a shell variable or alias included, stops on a
+permission prompt.
 
 ## Roles and what each is handed
 
@@ -240,9 +238,9 @@ $(git rev-parse --path-format=absolute --git-common-dir)/agtk-review-ledger/<bra
 ```
 
 `<phase>` is `local` (before the pull request) or `pr` (after it).
-`python3 .claude/skills/pr-review-resolver/scripts/check-triage.py path --phase <phase>` prints
-it. The checker is its only writer; never edit it by hand. Keep every working file of a step
-in the ledger's directory, never in the worktree: `<phase>-pass<N>-review.json`, `-triage.json`
+`agtk code-review triage path --phase <phase>` prints it. The checker is its only writer; never
+edit it by hand. Keep every working file of a step in the ledger's directory, never in the
+worktree: `<phase>-pass<N>-review.json`, `-triage.json`
 and `-report.json` for a pass, `<phase>-check-verdicts.json` and `<phase>-check-report.json` for
 the Dismissal check.
 
@@ -287,25 +285,23 @@ say so.
 
 ## The checker
 
-The triager's report is not taken on its word. `check-triage` compares it with git, before and
-after each step, and records only a step that holds:
+The triager's report is not taken on its word. `agtk code-review triage` compares it with git,
+before and after each step, and records only a step that holds:
 
 ```bash
 # Snapshot HEAD; refuses modified tracked files.
-python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase local [--step pass|check] [--max N]
+agtk code-review triage begin --phase local [--step pass|check] [--max N]
 # Resume an open step HEAD has moved past.
-python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase local --step <open step> --resume
+agtk code-review triage begin --phase local --step <open step> --resume
 # Record a pass.
-python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase local --findings <review.json> --report <report.json>
+agtk code-review triage record --phase local --findings <review.json> --report <report.json>
 # Record the Dismissal check.
-python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase local --verdicts <verdicts.json> --report <report.json>
+agtk code-review triage record --phase local --verdicts <verdicts.json> --report <report.json>
 # What the phase does next.
-python3 .claude/skills/pr-review-resolver/scripts/check-triage.py status --phase local
+agtk code-review triage status --phase local
 # The ledger's path.
-python3 .claude/skills/pr-review-resolver/scripts/check-triage.py path --phase local
+agtk code-review triage path --phase local
 ```
-
-On other platforms each line reads `.agents/skills/` in place of `.claude/skills/`.
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
 `severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
@@ -368,8 +364,8 @@ A **phase** runs before the pull request is opened (`local`) and again after it 
 
 - **Pass 1** reviews the full diff of the change.
 - **Every later pass** reviews only the fix commits of the step before it: base = the HEAD that
-  step began at, head = the HEAD after its fixes. `check-triage status` prints both as `base`
-  and `head`; pass them as `--base <base> --head <head>`, with `--origin-base <origin_base>`
+  step began at, head = the HEAD after its fixes. `agtk code-review triage status` prints both
+  as `base` and `head`; pass them as `--base <base> --head <head>`, with `--origin-base <origin_base>`
   when `status` prints one, so code the branch added before this pass is still judged
   introduced. A lost ledger restarts at pass 1, which derives it again.
 
@@ -388,7 +384,7 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 
 ## Clean, stalled, capped
 
-`check-triage status` reads the ledger and answers `next`:
+`agtk code-review triage status` reads the ledger and answers `next`:
 
 | `next` | Means | Do |
 |---|---|---|
@@ -426,7 +422,7 @@ resumes it too.
 Before a phase is declared clean, every dismissal and every deferral goes through one check,
 once:
 
-1. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py begin --phase <phase> --step check`.
+1. `agtk code-review triage begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
    `dismissal_check` is `null`. It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
@@ -440,7 +436,7 @@ once:
    again, and that later dismissal is judged.
 3. Its verdict is final. Each overturned dismissal goes back to the Fixer as a fix ("Applying
    fixes"), committed like any other.
-4. `python3 .claude/skills/pr-review-resolver/scripts/check-triage.py record --phase <phase> --verdicts <verdicts.json> --report <report.json>`.
+4. `agtk code-review triage record --phase <phase> --verdicts <verdicts.json> --report <report.json>`.
 
 The check is not a pass and does not count against the cap. The fixes it caused are covered by
 the next review of the fix commits, which is a pass; their findings are triaged as usual, and an
