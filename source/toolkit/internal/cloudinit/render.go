@@ -18,17 +18,16 @@ import (
 // empty.
 const DefaultRenderRoot = "/home/user"
 
-// DefaultRenderTimeout bounds one checkout's render when
-// Options.RenderTimeout is zero. A render against a committed lockfile
-// resolves no ref, but on an empty cache it still clones every source at its
-// pinned commit, so the bound leaves room for a clone and not only for
-// writing files.
+// DefaultRenderTimeout is how long each checkout's render may run under
+// --render when Options.RenderTimeout is zero. A render against a committed
+// lockfile resolves no ref, but on an empty cache it still clones every
+// source at its pinned commit, so the bound leaves room for a clone and not
+// only for writing files.
 //
 // Nothing bounds a run as a whole beyond its per-step limits: three
 // ssh-keygen invocations at Timeout each, then one RenderTimeout per
-// checkout. With the defaults and N checkouts that is 45s + N × 2m, which is
-// the figure a hook running `agtk cloud init --render` sizes its own timeout
-// from.
+// checkout. With the defaults and N checkouts a run under --render takes at
+// most 45s + N × 2m.
 const DefaultRenderTimeout = 2 * time.Minute
 
 // The files that make a directory a checkout Render considers. They match

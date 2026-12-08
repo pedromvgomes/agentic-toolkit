@@ -30,12 +30,16 @@ func cloudInitHook(t *testing.T) (matcher, command string) {
 	}
 	for _, entry := range settings.Hooks["SessionStart"] {
 		for _, h := range entry.Hooks {
-			if strings.Contains(h.Command, "agtk cloud init --render") {
-				return entry.Matcher, h.Command
+			if !strings.Contains(h.Command, "agtk cloud init") {
+				continue
 			}
+			if strings.Contains(h.Command, "--render") {
+				t.Fatalf("the cloud-init hook passes --render, so a session start renders checkouts:\n%s", h.Command)
+			}
+			return entry.Matcher, h.Command
 		}
 	}
-	t.Fatal("the default stack renders no SessionStart hook that runs `agtk cloud init --render`")
+	t.Fatal("the default stack renders no SessionStart hook that runs `agtk cloud init`")
 	return "", ""
 }
 
@@ -93,13 +97,8 @@ func runCloudInitHook(t *testing.T, command, stub string, vars ...string) hookRu
 	return run
 }
 
-// capableAgtk answers the --help probe the way a binary that has the flag
-// does, and succeeds for the real call.
-const capableAgtk = `if [ "$3" = "--help" ]; then
-	printf 'Usage: agtk cloud init [flags]\n\n      --render   render checkouts\n'
-	exit 0
-fi
-exit 0
+// capableAgtk succeeds for every call and prints nothing.
+const capableAgtk = `exit 0
 `
 
 func TestTheDefaultStackRendersTheCloudInitSessionStartHook(t *testing.T) {
@@ -151,46 +150,30 @@ func TestTheCloudInitHookIsSilentWithoutAnAgtk(t *testing.T) {
 	}
 }
 
-func TestTheCloudInitHookIsSilentWithAnAgtkThatLacksTheFlag(t *testing.T) {
-	_, command := cloudInitHook(t)
-
-	const older = `printf 'Usage: agtk cloud <command>\n\nCommands:\n  other\n'
-exit 0
-`
-	run := runCloudInitHook(t, command, older, "AGTK_GH_USER=x")
-	if run.exit != 0 || run.stdout != "" {
-		t.Errorf("exit %d, stdout %q; want exit 0 and no output", run.exit, run.stdout)
-	}
-	if strings.Contains(run.calls, "cloud init --render") {
-		t.Errorf("the real command ran against an agtk without the flag: %q", run.calls)
-	}
-}
-
-func TestTheCloudInitHookRunsTheRenderWhenConfigured(t *testing.T) {
+func TestTheCloudInitHookRunsCloudInitOnceWhenConfigured(t *testing.T) {
 	_, command := cloudInitHook(t)
 
 	run := runCloudInitHook(t, command, capableAgtk, "AGTK_GH_USER=x")
 	if run.exit != 0 || run.stdout != "" {
 		t.Errorf("exit %d, stdout %q; want exit 0 and no output", run.exit, run.stdout)
 	}
-	if !strings.Contains(run.calls, "cloud init --render\n") {
-		t.Errorf("the render did not run: %q", run.calls)
+	if run.calls != "cloud init\n" {
+		t.Errorf("agtk was called with %q, want exactly %q", run.calls, "cloud init\n")
 	}
 }
 
 func TestTheCloudInitHookReportsAFailureAndStaysOpen(t *testing.T) {
 	_, command := cloudInitHook(t)
 
-	const failing = `if [ "$3" = "--help" ]; then
-	printf '      --render\n'
-	exit 0
-fi
-printf 'ssh-keygen: boom\n' >&2
+	const failing = `printf 'ssh-keygen: boom\n' >&2
 exit 3
 `
 	run := runCloudInitHook(t, command, failing, "AGTK_GH_USER=x")
 	if run.exit != 0 {
 		t.Errorf("exit %d; a failing setup must not block the session", run.exit)
+	}
+	if !strings.Contains(run.stdout, "Note: `agtk cloud init` failed") {
+		t.Errorf("the failure was not reported as a Note naming the command: %q", run.stdout)
 	}
 	if !strings.Contains(run.stdout, "ssh-keygen: boom") {
 		t.Errorf("the failure never reached stdout: %q", run.stdout)
