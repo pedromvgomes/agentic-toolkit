@@ -165,13 +165,11 @@ func foldCategory(category string) string {
 // serious, then more confident, then quoting more evidence. Equal on all
 // three is false, so the earlier finding keeps the claim.
 func outweighs(a, b Finding) bool {
-	if ra, rb := a.Severity.Rank(), b.Severity.Rank(); ra != rb {
-		return ra < rb
-	}
-	if ca, cb := confidenceRank(a.Confidence), confidenceRank(b.Confidence); ca != cb {
-		return ca < cb
-	}
-	return len(a.Evidence) > len(b.Evidence)
+	return cmp.Or(
+		cmp.Compare(a.Severity.Rank(), b.Severity.Rank()),
+		cmp.Compare(confidenceRank(a.Confidence), confidenceRank(b.Confidence)),
+		cmp.Compare(len(b.Evidence), len(a.Evidence)),
+	) < 0
 }
 
 // confidenceRank orders the confidence words most confident first. A word off
