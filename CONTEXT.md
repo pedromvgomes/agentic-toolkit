@@ -36,9 +36,11 @@ _Avoid_: temporary stack, one-off stack, overlay, session stack
 **Entry manifest**:
 The document naming a **Consumer**'s own content and composing shared content in — its own
 type, not a **Stack** (ADR 0016 reverses an earlier decision that treated them as the same
-type). The file half of the **Toolkit namespace**: `.agentic-toolkit.yaml` in the working
-directory, a sibling of `.agentic-toolkit/` rather than something inside it, unless
-`--config`/`--stack` points the invocation at a file elsewhere.
+type). `.agentic-toolkit/manifest.yaml` in the **Toolkit namespace**, with the lockfile
+`.agentic-toolkit/lock.yaml` beside it, unless `--config`/`--stack` points the invocation at a
+file elsewhere. Every path it names is relative to the directory that holds `.agentic-toolkit/`,
+the repository root; a manifest `--config` names outside any `.agentic-toolkit/` directory roots
+its paths at its own directory.
 
 Its own `root:` (default `"agentic"`) names a directory `agtk` scans by fixed per-**Category**
 convention (`root/skills/`, `root/instructions/`, ...) for **Definition**s the consumer doesn't
@@ -83,22 +85,19 @@ advances only to the newest commit already older than the window.
 _Avoid_: delay, quarantine, hold-back, minimum age
 
 **Toolkit namespace**:
-The configuration `agtk` reads about itself in a **Consumer** is named `.agentic-toolkit`:
-the file `.agentic-toolkit.yaml` and the directory `.agentic-toolkit/`. The prefix is what
-claims a path, not the nesting, so the file is a sibling of the directory rather than
-something missing from it. Which of the two a committed file belongs in turns on whether
-`agtk` can be told where it is:
+The directory `.agentic-toolkit/` at the root of a **Consumer**, holding the configuration
+`agtk` reads about itself and nothing else. One directory, so one path is claimed:
 
-- The file is the **Entry manifest** — what `agtk` opens before anything has told it where
-  to look. A fixed name in the working directory, or the path `--config` gives, with the
-  lockfile written beside it either way. No committed file points at it; it is where the
-  pointing starts.
-- The directory holds the configuration of one part of `agtk`, under a path that part fixes
-  — `.agentic-toolkit/code-review/` for the **Review manifest**. Fixed rather than named by
-  the **Entry manifest**, because `agtk` reads such a directory at a git ref, and a branch
-  able to point it elsewhere could point it away from the rules its own change is judged
-  against. Absent, that part runs on what is built into `agtk`, and the rest of `agtk` carries
-  on; absent the **Entry manifest**, there is nothing to carry on with.
+- `manifest.yaml` is the **Entry manifest** — what `agtk` opens before anything has told it
+  where to look — and `lock.yaml` its lockfile. No committed file points at either; they are
+  where the pointing starts. The directory that holds `.agentic-toolkit/` is the root every
+  path in the Entry manifest is relative to.
+- A subdirectory holds the configuration of one part of `agtk`, under a path that part fixes
+  — `code-review/` for the **Review manifest** and its **Review note**s. Fixed rather than
+  named by the **Entry manifest**, because `agtk` reads such a directory at a git ref, and a
+  branch able to point it elsewhere could point it away from the rules its own change is
+  judged against. Absent, that part runs on what is built into `agtk`, and the rest of `agtk`
+  carries on; absent the **Entry manifest**, there is nothing to carry on with.
 
 Committed *content* is outside the namespace, at a path a **Stack** or an **Entry manifest**
 names rather than one `agtk` fixes, so a **Consumer** places it: a **Memory store** is what
