@@ -63,6 +63,10 @@ a validator runs both.
 - **Fold findings whose ranges only touch.** A finding ending on line 5 and one starting on line
   6 share no line of code, so folding them drops one on proximity alone, with nothing the two
   findings point at in common.
+- **Suppress a whole claim when any of its findings matches a thread.** It would stop a folded-away
+  finding coming back as a duplicate thread, but an answered thread would then hide a newer, more
+  severe finding on overlapping lines under the same axis, from the review and from the approval
+  gate's severity floor alike.
 - **Fold a run's own findings too.** One reviewer filing two findings on overlapping lines under
   one axis has said they are two defects; folding them silently drops one, and no other run's
   agreement is evidence they were the same.
@@ -77,3 +81,10 @@ a validator runs both.
 - `explain` and `--dry-run` say when a panel runs no judge and when it does not validate.
 - Approval reads a judge-less review's completeness the same way as a judged one's: every
   reviewer answering, and the pull request's threads readable.
+- A folded finding can come back as a duplicate thread. On a judge-less panel of two runs, only the
+  survivor's fingerprint is posted, and suppression matches fingerprints exactly, so a later review
+  in which a run reports a folded-away finding again, without the finding that survived it, posts
+  that finding as a new thread on lines a thread already covers. The harm is one visible duplicate
+  a reader can answer; nothing is hidden. Recording the absorbed findings' fingerprints on the
+  marker would close it, but that changes the marker format both `reviewpost` and `reviewapprove`
+  read, and it is not done.
