@@ -51,7 +51,7 @@ If the resulting set is empty: return a summary saying "No changed files in scop
 
 ### 1b. Detect whether agtk manages this repo's agent configuration
 
-If `<repo_root>/.agentic-toolkit.yaml` exists, record `agtk_managed: true`. The principle: a file agtk renders is changed through
+If `<repo_root>/.agentic-toolkit/manifest.yaml` exists, record `agtk_managed: true`. The principle: a file agtk renders is changed through
 its source, never directly, since the next render overwrites a direct edit; a file agtk does not render is handled exactly as in a
 repo without agtk. Resolve from the manifest:
 

@@ -350,6 +350,17 @@ func writeSummaryLine(b *strings.Builder, r *reviewrun.Review, place Placement) 
 			unverified, plural(unverified, "is", "are"), plural(unverified, "it", "them"),
 			plural(unverified, "it counts", "each counts"))
 	}
+	preexisting := 0
+	for _, f := range r.Findings {
+		if f.Origin == reviewrun.OriginPreexisting {
+			preexisting++
+		}
+	}
+	if preexisting > 0 {
+		fmt.Fprintf(b, "%d of these %s pre-existing: the same input already failed the same way "+
+			"before the change.\n\n",
+			preexisting, plural(preexisting, "is", "are"))
+	}
 }
 
 // plural picks the word that agrees with n.
@@ -576,9 +587,9 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review, c caps) {
 		fmt.Fprintf(b, "Ran and reported nothing: %s\n\n", strings.Join(names, ", "))
 		writeAttacks(b, silent, c)
 	}
-	if len(r.MissingConventions) > 0 {
-		fmt.Fprintf(b, "Convention documents the manifest names that the base ref does not hold: %s\n\n",
-			strings.Join(r.MissingConventions, ", "))
+	if len(r.MissingIncludes) > 0 {
+		fmt.Fprintf(b, "Documents a review note includes that the origin base does not hold: %s\n\n",
+			strings.Join(r.MissingIncludes, ", "))
 	}
 	if len(r.Skipped) > 0 {
 		fmt.Fprintf(b, "Absent from the reviewed copy (%d): a symlink, a submodule or a file too large to read is not code this review looked at.\n\n",

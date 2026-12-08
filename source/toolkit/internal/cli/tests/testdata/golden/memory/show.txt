@@ -6,7 +6,7 @@ kind: invariant   confidence: verified   anchors: 2   stale: no
 ---
 See internal/resolver/graph.go:88.
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/.hits.jsonl
 .memory/INDEX.md

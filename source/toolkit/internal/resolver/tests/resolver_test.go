@@ -12,7 +12,7 @@ import (
 
 func TestResolve_BareSkillFromStack(t *testing.T) {
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stack.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stack.yaml"}, ""),
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"challenge"},
 		}),
@@ -40,7 +40,7 @@ func TestResolve_BareSkillFromStack(t *testing.T) {
 
 func TestResolve_BareWithCustomRoot(t *testing.T) {
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stack.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stack.yaml"}, ""),
 		"stack.yaml": "root: ./catalog\n" + stackBody(nil, map[string][]string{
 			"skills": {"foo"},
 		}),
@@ -60,7 +60,7 @@ func TestResolve_BareWithCustomRoot(t *testing.T) {
 
 func TestResolve_PathSkill(t *testing.T) {
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stack.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stack.yaml"}, ""),
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"./elsewhere/foo"},
 		}),
@@ -78,7 +78,7 @@ func TestResolve_PathSkill(t *testing.T) {
 
 func TestResolve_PathRule(t *testing.T) {
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stack.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stack.yaml"}, ""),
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"rules": {"./team/style.md"},
 		}),
@@ -103,7 +103,7 @@ func TestResolve_URLSkillBundle(t *testing.T) {
 	provider := newFakeProvider().register("github.com/foo/bar.git", "main", repoFS)
 
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stack.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stack.yaml"}, ""),
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"github.com/foo/bar.git/skills/upstream@main"},
 		}),
@@ -131,7 +131,7 @@ func TestResolve_URLRuleFile(t *testing.T) {
 	provider := newFakeProvider().register("github.com/foo/bar.git", "v1", repoFS)
 
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stack.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stack.yaml"}, ""),
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"rules": {"github.com/foo/bar.git/rules/style.md@v1"},
 		}),
@@ -158,7 +158,7 @@ func TestResolve_ComposesExternalStack(t *testing.T) {
 	provider := newFakeProvider().register("github.com/foo/bar.git", "main", upstreamFS)
 
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"github.com/foo/bar.git/stacks/default.yaml@main"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"github.com/foo/bar.git/stacks/default.yaml@main"}, ""),
 	})
 
 	plan, err := resolveEntry(t, entryFS, provider)
@@ -186,7 +186,7 @@ func TestResolve_ComposesExternalStack(t *testing.T) {
 
 func TestResolve_ComposesLocalStack(t *testing.T) {
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stacks/team.yaml"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stacks/team.yaml"}, ""),
 		"stacks/team.yaml": stackBody(nil, map[string][]string{
 			"skills": {"team-skill"},
 		}),
@@ -206,8 +206,8 @@ func TestResolve_ComposesLocalStack(t *testing.T) {
 // and those apply before it does.
 func TestResolve_ComposedStackBringsItsOwnExtends(t *testing.T) {
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"./stacks/team.yaml"}, ""),
-		"stacks/team.yaml":      stackBody([]string{"./base.yaml"}, nil),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"./stacks/team.yaml"}, ""),
+		"stacks/team.yaml":               stackBody([]string{"./base.yaml"}, nil),
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"skills": {"base-skill"},
 		}),
@@ -254,7 +254,7 @@ func TestResolve_CycleInExtends(t *testing.T) {
 		register("github.com/repo/b.git", "main", repoBFS)
 
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"github.com/repo/a.git/stacks/a.yaml@main"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"github.com/repo/a.git/stacks/a.yaml@main"}, ""),
 	})
 
 	_, err := resolveEntry(t, entryFS, provider)
@@ -282,7 +282,7 @@ func TestResolve_SourcesOrderedStacksFirst(t *testing.T) {
 		register("github.com/defs/x.git", "main", defsRepoFS)
 
 	entryFS := makeMapFS(map[string]string{
-		".agentic-toolkit.yaml": entryBody([]string{"github.com/stk/repo.git/stacks/default.yaml@main"}, ""),
+		".agentic-toolkit/manifest.yaml": entryBody([]string{"github.com/stk/repo.git/stacks/default.yaml@main"}, ""),
 	})
 
 	plan, err := resolveEntry(t, entryFS, provider)

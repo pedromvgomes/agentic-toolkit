@@ -3,7 +3,7 @@ exit: 0
 Rejected: re-derivable
 cleared: 20260901-pins-shas (resolved, left in candidates/ by the run)
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/INDEX.md
 .memory/candidates/.gitkeep

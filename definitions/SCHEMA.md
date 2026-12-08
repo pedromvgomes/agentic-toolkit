@@ -407,7 +407,7 @@ env:
 
 ### Notes
 
-**Server scope** (local/project/user) is decided by the consumer at sync time via `.agentic-toolkit.yaml`, not by the definition. A single MCP definition can be installed at any scope.
+**Server scope** (local/project/user) is decided by the consumer at sync time via `.agentic-toolkit/manifest.yaml`, not by the definition. A single MCP definition can be installed at any scope.
 
 **Variable expansion.** Field values may use `${VAR}` and `${VAR:-default}` (canonical, matches Claude). Adapters translate to per-platform syntax (Cursor `${env:VAR}`, Copilot `${input:VAR}`/`${env:VAR}`).
 

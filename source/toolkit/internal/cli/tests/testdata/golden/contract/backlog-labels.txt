@@ -11,3 +11,7 @@ exit: 0
 "agtk:initiative" 0052cc "A request planned into Features; never dispatched"
 "agtk:feature" 006b75 "One behaviour of the product, detailed for people; never dispatched"
 "agtk:backlog-item" bfdadc "One pull request's worth of a Feature's work"
+"agtk:deferred" d4c5f9 "A review finding deferred to a later change; never dispatched unless also a backlog item"
+"agtk:severity-red" e11d21 "The deferred finding's severity is RED"
+"agtk:severity-amber" d4a72c "The deferred finding's severity is AMBER"
+"agtk:severity-green" 7ee787 "The deferred finding's severity is GREEN"

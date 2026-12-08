@@ -143,11 +143,11 @@ func parseEntry(t *testing.T, fsys fs.FS, pathInFS string) *stack.EntryManifest 
 // and resolves it against provider.
 func resolveEntry(t *testing.T, entryFS fs.FS, provider *fakeProvider) (*resolver.Plan, error) {
 	t.Helper()
-	return resolver.Resolve(parseEntry(t, entryFS, entryManifestPath), entryFS, entryManifestPath, provider)
+	return resolver.Resolve(parseEntry(t, entryFS, entryManifestPath), entryFS, provider)
 }
 
 // entryManifestPath is where every fixture keeps its entry manifest.
-const entryManifestPath = ".agentic-toolkit.yaml"
+const entryManifestPath = ".agentic-toolkit/manifest.yaml"
 
 // stackBody renders a stack manifest from the given category-keyed entry
 // lists. extends entries go under `extends:`. Use empty values to omit

@@ -33,8 +33,8 @@ type Options struct {
 	// Dir is the repository the change lives in.
 	Dir string
 	// Base is the ref the change is measured against, already resolved to a
-	// merge base by the caller. It is what the diff, the manifest and the
-	// convention documents are read at.
+	// merge base by the caller. It is what the diff and the manifest are read
+	// at.
 	Base string
 	// BaseLabel is what the review names the base — the ref the caller named,
 	// before it was resolved.
@@ -52,11 +52,18 @@ type Options struct {
 	// that reads on from an earlier complete review of Since. Empty reads the
 	// whole change from Base.
 	//
-	// Only the diff moves. The manifest, the prompts and the convention
-	// documents are still read at Base: Since is a commit on the branch under
+	// Only the diff moves. The manifest and the prompts are still read at
+	// Base, and the Review notes at the origin base: Since is a commit on the branch under
 	// review, and reading the rules there would let a change write the rules
 	// it is judged by — ADR 0007.
 	Since string
+	// OriginBase is the commit a finding's origin is judged against, already
+	// resolved by the caller: the base of the whole change, an ancestor of
+	// Base. Empty means Base. The origin rule and the Review notes read it:
+	// notes are read there, and scoped by everything changed since it, so a
+	// narrowed pass is held to the notes the whole change is. The diff and
+	// the manifest are read as Base and Since say.
+	OriginBase string
 	// Context is what the review runs against.
 	Context review.Context
 	// Panel overrides the panel the rules would choose.
@@ -86,11 +93,15 @@ type Plan struct {
 	Panel    string
 	Manifest string
 	Range    string
-	Material Material
-	Runs     []PlannedRun
-	// MissingConventions are documents the manifest named that the base ref
-	// does not hold.
-	MissingConventions []string
+	// Base is the resolved commit the change is measured against, and
+	// OriginBase the one each finding's origin is judged against.
+	Base       string
+	OriginBase string
+	Material   Material
+	Runs       []PlannedRun
+	// MissingIncludes are documents an applied Review note includes that the
+	// origin base does not hold, each naming the note that includes it.
+	MissingIncludes []string
 	// Validator is the run each distinct candidate finding would be put to,
 	// and is nil when the panel's findings are not validated. Its Prompt is
 	// empty: the finding it is asked about is not known until the reviewers
@@ -120,7 +131,7 @@ type PlannedRun struct {
 
 // preparedMaterial is what a review needs that does not depend on which
 // panel runs: the manifest, the profile the escalation rules read, and the
-// review root together with its patch and convention documents.
+// review root together with its patch and Review notes.
 //
 // Its own type because a fallback retries on a different panel over the
 // same change — the manifest did not change, the tree did not change, the
@@ -180,23 +191,57 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		return nil, err
 	}
 
-	// A manifest that names its own documents has said where its rules live,
-	// so one that is missing at the base ref is a misconfiguration to report
-	// rather than a default that happens not to exist.
-	nominated := len(m.Conventions) > 0
-	conventions, missing := readConventions(opts.Dir, opts.Base, m.ConventionDocs(DefaultConventionDocs), nominated)
+	changed, err := wholeChange(opts, m, profile)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	notes, missing, err := readNotes(opts.Dir, opts.originBase(), changed)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
 
 	material := Material{
 		ChangedFiles: names,
 		Patch:        patch,
-		Conventions:  conventions,
+		Notes:        notes,
 		Root:         root,
 		Range:        opts.rangeLabel(),
+		Base:         opts.diffBase(),
+		OriginBase:   opts.originBase(),
 	}
 	return &preparedMaterial{
 		m: m, manifestLbl: manifestLbl, profile: profile, root: root,
 		material: material, missing: missing,
 	}, nil
+}
+
+// wholeChange lists the reviewable files the whole change touches, from the
+// origin base to the head, after the review's exclusions. It is what a Review
+// note's `paths:` are matched against: a narrowed pass reads only its own
+// range, and scoping notes by that would drop a note the branch's earlier
+// commits made apply.
+func wholeChange(opts Options, m *review.Manifest, diffProfile *review.Profile) ([]string, error) {
+	profile := diffProfile
+	if opts.originBase() != opts.diffBase() {
+		var err error
+		profile, err = review.BuildProfile(review.ProfileOptions{
+			Dir:     opts.Dir,
+			Base:    opts.originBase(),
+			Head:    opts.Head,
+			Exclude: m.Exclude,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	files := profile.ReviewableFiles()
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		out = append(out, f.Path)
+	}
+	return out, nil
 }
 
 // planFor builds the plan for one panel choice against material already
@@ -209,11 +254,13 @@ func planFor(opts Options, pm *preparedMaterial, panelOverride string) (*Plan, *
 	}
 
 	plan := &Plan{
-		Panel:              sel.Panel,
-		Manifest:           pm.manifestLbl,
-		Range:              pm.material.Range,
-		Material:           pm.material,
-		MissingConventions: pm.missing,
+		Panel:           sel.Panel,
+		Manifest:        pm.manifestLbl,
+		Range:           pm.material.Range,
+		Base:            opts.Base,
+		OriginBase:      opts.originBase(),
+		Material:        pm.material,
+		MissingIncludes: pm.missing,
 	}
 	panel := pm.m.Panels[sel.Panel]
 	if validator := pm.m.EffectiveValidator(sel.Panel); sel.Validates && validator != nil {
@@ -454,13 +501,15 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 	sched := newScheduler(opts.MaxParallel, inv.Limit)
 
 	out := &Review{
-		Panel:              plan.Panel,
-		Manifest:           plan.Manifest,
-		Range:              plan.Range,
-		Since:              opts.Since,
-		Skipped:            pm.root.Skipped,
-		Conventions:        plan.Material.ConventionPaths(),
-		MissingConventions: plan.MissingConventions,
+		Panel:           plan.Panel,
+		Manifest:        plan.Manifest,
+		Range:           plan.Range,
+		Base:            plan.Base,
+		OriginBase:      plan.OriginBase,
+		Since:           opts.Since,
+		Skipped:         pm.root.Skipped,
+		Notes:           plan.Material.NotePaths(),
+		MissingIncludes: plan.MissingIncludes,
 		// What the pull request already carried is recorded whether or not a
 		// panel went on to answer. A read that failed is a gap in this review
 		// either way, and a review that reached no verdict is the last one
@@ -1107,6 +1156,7 @@ func renderCandidateFinding(f Finding, withID bool) string {
 	fmt.Fprintf(&b, "- category: %s\n", f.Category)
 	fmt.Fprintf(&b, "- severity: %s\n", f.Severity)
 	fmt.Fprintf(&b, "- confidence: %s\n", f.Confidence)
+	fmt.Fprintf(&b, "- origin: %s\n", f.Origin)
 	if withID {
 		fmt.Fprintf(&b, "- reached independently by: %d reviewer instance(s)\n", f.Corroboration)
 		switch {
@@ -1219,6 +1269,14 @@ func manifestLabel(path string, builtin bool) string {
 func (o Options) baseLabel() string {
 	if o.BaseLabel != "" {
 		return o.BaseLabel
+	}
+	return o.Base
+}
+
+// originBase is the commit a finding's origin is judged against.
+func (o Options) originBase() string {
+	if o.OriginBase != "" {
+		return o.OriginBase
 	}
 	return o.Base
 }

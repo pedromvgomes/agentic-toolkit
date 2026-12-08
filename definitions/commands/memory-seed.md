@@ -19,7 +19,7 @@ agtk memory stats --json
 ```
 
 Read `root`, `project_root` and `notes` from the output. Never read `memory.root` from
-`.agentic-toolkit.yaml`: a value reached through `extends:` is deliberately ignored, so the
+`.agentic-toolkit/manifest.yaml`: a value reached through `extends:` is deliberately ignored, so the
 manifest and `agtk` disagree.
 
 - **`agtk` is not installed** — stop. There is nowhere to stage and no index to build.

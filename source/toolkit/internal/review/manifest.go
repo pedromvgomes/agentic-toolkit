@@ -24,6 +24,12 @@ const ManifestDir = ".agentic-toolkit/code-review"
 // unreviewable.
 const LegacyManifestDir = ".agents/code-review"
 
+// NotesDir holds the repo's Review notes. Fixed inside ManifestDir rather
+// than named by the manifest, so a repo on the built-in panels writes notes
+// and nothing else, and no file a branch can edit points its review at other
+// notes.
+const NotesDir = ManifestDir + "/notes"
+
 // ManifestFile is the manifest's name inside ManifestDir.
 const ManifestFile = "manifest.yaml"
 
@@ -48,11 +54,6 @@ type Manifest struct {
 	Defaults  Defaults          `yaml:"defaults"  agtkdoc:"required;The panel each context starts from, before escalation."`
 	Escalate  []Escalation      `yaml:"escalate,omitempty" agtkdoc:"Rules that raise the panel above a context's default. Every rule is evaluated and the highest target wins, so their order carries no meaning."`
 	Approval  Approval          `yaml:"approval,omitempty" agtkdoc:"What approving a reviewed head requires of a finding's severity. Absent means the default floor, AMBER."`
-
-	// Conventions replaces the default rule documents rather than adding to
-	// them. A repo that names its own has said where its rules live, and
-	// appending the defaults would hold it against documents it did not name.
-	Conventions []string `yaml:"conventions,omitempty" agtkdoc:"Documents holding this repo's own written rules, as paths from the repo root, read at the base ref and injected raw into every reviewer's prompt. Replaces the default list rather than adding to it. Absent means the defaults: CLAUDE.md, AGENTS.md, .claude/CLAUDE.md, CONTEXT.md, CONTRIBUTING.md, docs/ARCHITECTURE.md, docs/CODE_STANDARDS.md."`
 
 	// Exclude names paths this repo does not want reviewed, as globs.
 	//
@@ -420,16 +421,3 @@ type PromptRef struct {
 
 // IsBuiltin reports whether this prompt ships with agtk.
 func (p PromptRef) IsBuiltin() bool { return p.Kind == PromptBuiltin }
-
-// ConventionDocs returns the documents this repo is held against.
-//
-// A manifest that names its own replaces the defaults rather than extending
-// them: a repo that has said where its rules live has also said where they do
-// not, and appending would hold it against documents it did not name and may
-// not have meant as rules.
-func (m *Manifest) ConventionDocs(defaults []string) []string {
-	if len(m.Conventions) > 0 {
-		return m.Conventions
-	}
-	return defaults
-}

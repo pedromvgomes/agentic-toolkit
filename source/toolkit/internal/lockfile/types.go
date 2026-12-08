@@ -1,4 +1,4 @@
-// Package lockfile models .agentic-toolkit.lock.yaml — the resolved-state
+// Package lockfile models .agentic-toolkit/lock.yaml — the resolved-state
 // counterpart to internal/stack. The resolver writes it; later runs read
 // it to reproduce the same fetch graph deterministically.
 //
@@ -23,7 +23,7 @@ const Version = 2
 
 // Lockfile is the deserialised .agentic-toolkit/lock.yaml.
 type Lockfile struct {
-	Version int              `yaml:"version" agtkdoc:"required;Lockfile schema version. Currently must be 1."`
+	Version int              `yaml:"version" agtkdoc:"required;Lockfile schema version. Currently must be 2."`
 	Sources []ResolvedSource `yaml:"sources" agtkdoc:"required;Every source the resolver touched, in deterministic order."`
 	// ConfigDigest is what makes staleness a question about content. It is
 	// the only record of which manifest produced these pins, and without it

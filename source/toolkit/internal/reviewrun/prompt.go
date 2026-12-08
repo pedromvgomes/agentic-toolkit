@@ -88,59 +88,6 @@ func runnerBody(dir, baseRef, manifestDir string, r review.Runner) (string, erro
 	return string(body), nil
 }
 
-// DefaultConventionDocs are the documents a repo is held against when its
-// manifest names none.
-//
-// Read at the repo root only, and never followed: a document that imports
-// another is read as the text it is, because following imports means resolving
-// paths written on the branch under review.
-var DefaultConventionDocs = []string{
-	"CLAUDE.md",
-	"AGENTS.md",
-	".claude/CLAUDE.md",
-	"CONTEXT.md",
-	"CONTRIBUTING.md",
-	"docs/ARCHITECTURE.md",
-	"docs/CODE_STANDARDS.md",
-}
-
-// ConventionDoc is one repo rule document, as read from the base ref.
-type ConventionDoc struct {
-	Path string
-	Body string
-}
-
-// readConventions reads the repo's rule documents at the base ref.
-//
-// Raw, and never summarised. A summarising run would cost a model call to
-// produce a less accurate copy of text that is already the right length, and
-// every rule it dropped would be a rule the change is silently not held to.
-//
-// Read at the base ref for ADR 0007's reason, with the consequence the ADR
-// records: a document that exists only on the head is not read, so a change
-// introducing a rule is not judged against it.
-func readConventions(dir, baseRef string, names []string, nominated bool) ([]ConventionDoc, []string) {
-	var docs []ConventionDoc
-	var missing []string
-	for _, name := range names {
-		spec := baseRef + ":" + name
-		body, err := git(dir, "show", spec)
-		if err != nil || len(body) == 0 {
-			// A default that is not there is an ordinary answer — most repos
-			// have few of the seven. A document the manifest NAMED is not:
-			// the repo said its rules live there, and skipping it silently
-			// reviews the change against rules nobody is applying while
-			// "N convention docs read" quietly counts one fewer.
-			if nominated {
-				missing = append(missing, name)
-			}
-			continue
-		}
-		docs = append(docs, ConventionDoc{Path: name, Body: string(body)})
-	}
-	return docs, missing
-}
-
 // Material is everything captured once and injected into every prompt.
 //
 // Captured once so that no reviewer re-derives the diff, and every reviewer is
@@ -152,12 +99,18 @@ type Material struct {
 	ChangedFiles []string
 	// Patch is the diff text.
 	Patch string
-	// Conventions are the repo's rule documents, raw.
-	Conventions []ConventionDoc
+	// Notes are the repo's Review notes that apply to the change, raw.
+	Notes []Note
 	// Root is where the reviewed code was written.
 	Root *Root
 	// Range describes what the change was measured over.
 	Range string
+	// Base is the commit the change is measured against, resolved.
+	Base string
+	// OriginBase is the commit a finding's origin is judged against,
+	// resolved: the base of the whole change, which a narrowed pass's diff
+	// does not start from. Empty means Base.
+	OriginBase string
 }
 
 // judgeTail lays out everything the judge is given beyond the material: the
@@ -178,19 +131,54 @@ func judgeTail(candidateFindings string, threads []Thread) string {
 	return tail
 }
 
-// ConventionPaths names the documents that were read.
-func (m Material) ConventionPaths() []string {
-	out := make([]string, 0, len(m.Conventions))
-	for _, d := range m.Conventions {
-		out = append(out, d.Path)
+// NotePaths names the Review notes that applied.
+func (m Material) NotePaths() []string {
+	out := make([]string, 0, len(m.Notes))
+	for _, n := range m.Notes {
+		out = append(out, n.Path)
 	}
 	return out
 }
 
 // compose assembles a reviewer's prompt: the axis body, the repo's rules, the
 // change, and the material on disk.
+//
+// The origin rule goes into the material rather than into the preamble, so a
+// repo-local body that never sees the preamble is still told how to judge a
+// finding's origin.
 func (m Material) compose(body string) string {
-	return m.composeWith(body, "", reviewerInjectionClause)
+	return m.composeWith(body, m.originClause(), reviewerInjectionClause)
+}
+
+// originClause tells a reviewer which commit a finding's origin is judged
+// against, and how.
+//
+// The origin base is named apart from the diff's base because the two differ
+// on a narrowed pass: judged against the diff's base, everything the branch
+// added before the narrowed range would read as pre-existing, and a regression
+// the change made could be deferred as one it only sits beside.
+func (m Material) originClause() string {
+	var b strings.Builder
+	b.WriteString("\n---\n\n# Origin\n\n")
+	origin := m.originBase()
+	if m.Base != "" {
+		fmt.Fprintf(&b, "The diff above is measured against %s. A finding's origin is decided against "+
+			"the origin base, %s, the base of the whole change.\n\n", m.Base, origin)
+	}
+	b.WriteString("Every finding states its origin. It is introduced when the defect, or the path " +
+		"that reaches it, does not exist at the origin base, and pre-existing only when the same " +
+		"input already failed the same way there. Decide it against the origin base, never against " +
+		"the diff's base. Code the change itself added is introduced even where this diff does " +
+		"not touch it. When you cannot tell, it is introduced.\n")
+	return b.String()
+}
+
+// originBase is the commit origin is judged against.
+func (m Material) originBase() string {
+	if m.OriginBase != "" {
+		return m.OriginBase
+	}
+	return m.Base
 }
 
 // composeWith assembles a prompt that carries its own trailing section — the
@@ -206,12 +194,16 @@ func (m Material) composeWith(body, tail, clause string) string {
 	var b strings.Builder
 	b.WriteString(body)
 
-	if len(m.Conventions) > 0 {
-		b.WriteString("\n\n---\n\n# Repo conventions\n\n")
-		b.WriteString("These are this repository's own written rules, read from the base ref. " +
-			"Cite them by path when you file a convention finding.\n")
-		for _, doc := range m.Conventions {
-			fmt.Fprintf(&b, "\n## %s\n\n%s\n", doc.Path, strings.TrimRight(doc.Body, "\n"))
+	if len(m.Notes) > 0 {
+		b.WriteString("\n\n---\n\n# Review notes\n\n")
+		b.WriteString("These are this repository's own notes for its reviews, with the documents " +
+			"they include, read from the origin base. Cite a note or document by path when you " +
+			"file a finding against a rule it states.\n")
+		for _, note := range m.Notes {
+			fmt.Fprintf(&b, "\n## %s\n\n%s\n", note.Path, strings.TrimRight(note.Body, "\n"))
+			for _, inc := range note.Includes {
+				fmt.Fprintf(&b, "\n### %s\n\n%s\n", inc.Path, strings.TrimRight(inc.Body, "\n"))
+			}
 		}
 	}
 
@@ -319,7 +311,7 @@ const skippedListedPerReason = 3
 //
 // It sits last, after the diff and after the review root's path, because it is
 // about everything above it. The structural closures — the manifest, the
-// prompts and the conventions read from the base ref; no child running in the
+// prompts and the Review notes read from the base; no child running in the
 // reviewed code; instruction filenames never written — are what actually hold.
 // This is what turns an instruction that got through anyway into a reported
 // finding rather than a followed order.

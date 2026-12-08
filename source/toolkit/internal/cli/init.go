@@ -70,7 +70,7 @@ func runInit(env *Env, stackURL string, force bool) error {
 // instructing the user to edit it.
 func scaffold(stackURL string) string {
 	var b strings.Builder
-	b.WriteString("# .agentic-toolkit.yaml — entry manifest for this repo.\n")
+	b.WriteString("# " + ConfigFileName + " — entry manifest for this repo.\n")
 	b.WriteString("# Run `agtk sync` to fetch and render in one step, or\n")
 	b.WriteString("# `agtk lock && agtk render` for the two-pass workflow.\n\n")
 	if stackURL == "" {

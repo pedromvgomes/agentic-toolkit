@@ -1,6 +1,6 @@
 // Package stack models a stack manifest — the shareable unit published at
 // stacks/<name>.yaml in any repo — and EntryManifest, the distinct type a
-// consumer's own .agentic-toolkit.yaml parses into (see entrymanifest.go
+// consumer's own .agentic-toolkit/manifest.yaml parses into (see entrymanifest.go
 // and ADR 0016).
 //
 // A stack is a single YAML file with these fields:
@@ -70,7 +70,7 @@ type MemoryConfig struct {
 	// A struct tag cannot interpolate a constant, so the default is spelled
 	// out here as well as in memory.DefaultRoot, and the two are held
 	// together by a test rather than by the compiler.
-	Root string `yaml:"root,omitempty" agtkdoc:"Store location, relative to the directory holding the entry manifest. Defaults to \".memory\"."`
+	Root string `yaml:"root,omitempty" agtkdoc:"Store location, relative to the repo root (the directory holding .agentic-toolkit/). Defaults to \".memory\"."`
 	// Agent names the coding-agent CLI that curation drives. It is a
 	// provider, not a definition of category `agent` and not the agent
 	// running the session — see CONTEXT.md, which flags the collision.

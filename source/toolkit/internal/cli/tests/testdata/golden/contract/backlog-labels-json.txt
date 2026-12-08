@@ -55,5 +55,25 @@ exit: 0
     "name": "agtk:backlog-item",
     "color": "bfdadc",
     "description": "One pull request's worth of a Feature's work"
+  },
+  {
+    "name": "agtk:deferred",
+    "color": "d4c5f9",
+    "description": "A review finding deferred to a later change; never dispatched unless also a backlog item"
+  },
+  {
+    "name": "agtk:severity-red",
+    "color": "e11d21",
+    "description": "The deferred finding's severity is RED"
+  },
+  {
+    "name": "agtk:severity-amber",
+    "color": "d4a72c",
+    "description": "The deferred finding's severity is AMBER"
+  },
+  {
+    "name": "agtk:severity-green",
+    "color": "7ee787",
+    "description": "The deferred finding's severity is GREEN"
   }
 ]

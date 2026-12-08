@@ -2,7 +2,7 @@ exit: 1
 --- stdout
 .memory/.hits.jsonl: 2 reads over 1 note not yet folded
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/.hits.jsonl
 .memory/INDEX.md

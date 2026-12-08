@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-wrote <work>/.agentic-toolkit.lock.yaml
+wrote <work>/.agentic-toolkit/lock.yaml
 --- files
-.agentic-toolkit.lock.yaml
-.agentic-toolkit.yaml
+.agentic-toolkit/lock.yaml
+.agentic-toolkit/manifest.yaml

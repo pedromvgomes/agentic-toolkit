@@ -27,7 +27,7 @@ every other agent pointed at AGENTS.md (directly or via the import) read the sam
 
 ## Workflow
 
-**First, check whether agtk manages this repo.** When the repo root holds `.agentic-toolkit.yaml`, a file agtk renders is changed
+**First, check whether agtk manages this repo.** When the repo root holds `.agentic-toolkit/manifest.yaml`, a file agtk renders is changed
 through its source, and a file it does not render is handled exactly as below:
 
 - The root `CLAUDE.md` is rendered (whenever `claude` is a platform, which includes omitting `platforms:`). Do not write it; put

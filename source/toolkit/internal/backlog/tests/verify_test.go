@@ -94,6 +94,18 @@ func TestAnInitiativeOrAFeatureIsRefusedEvenWhenQueued(t *testing.T) {
 	}
 }
 
+func TestADeferredFindingIsRefusedEvenWhenQueued(t *testing.T) {
+	f := trustedItem()
+	f.issue.Labels = []string{backlog.LabelQueued, backlog.LabelDeferred, backlog.LabelSeverityAmber}
+	mustRefuse(t, f, "", backlog.ReasonNotABacklogItem, backlog.Untrusted)
+}
+
+func TestABacklogItemAFindingWasDeferredToStaysABacklogItem(t *testing.T) {
+	f := trustedItem()
+	f.issue.Labels = append(f.issue.Labels, backlog.LabelBacklogItem, backlog.LabelDeferred, backlog.LabelSeverityRed)
+	mustTrust(t, f, "")
+}
+
 func TestAnItemWithoutTheQueuedLabelIsRefused(t *testing.T) {
 	f := trustedItem()
 	f.issue.Labels = []string{"enhancement", backlog.LabelInProgress}

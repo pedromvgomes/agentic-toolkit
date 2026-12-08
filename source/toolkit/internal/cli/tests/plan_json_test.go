@@ -14,7 +14,7 @@ func TestPlanJSON_Schema(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	stdout, _, err := runCLI(t, work, "plan", "--cache", cache, "--json")
 	if err != nil {
@@ -54,7 +54,7 @@ func TestPlanQuiet_DoesNotBreak(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	if _, _, err := runCLI(t, work, "plan", "--cache", cache, "--quiet"); err != nil {
 		t.Fatalf("plan --quiet: %v", err)

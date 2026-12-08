@@ -17,23 +17,25 @@ import (
 // a Plan.
 //
 // entry is the parsed entry manifest (the consumer's
-// .agentic-toolkit.yaml). entryFS is the filesystem that holds it: the
-// manifest's convention root and its `stacks:` local paths resolve
-// against entryFS, with the manifest itself at entryPathInFS within it.
-// Tests can pass arbitrary fs.FS values; the CLI passes
-// os.DirFS(filepath.Dir(configPath)) and the basename as entryPathInFS.
+// .agentic-toolkit/manifest.yaml). projectFS is rooted at the project root,
+// the directory that holds .agentic-toolkit/, and every path the entry
+// manifest names — its convention root, `context:`, `stacks:` local paths —
+// resolves from projectFS's root, wherever in it the manifest itself sits. A
+// stack reached through `stacks:` resolves its own refs relative to its own
+// file. Tests can pass arbitrary fs.FS values; the CLI passes
+// os.DirFS(<project root>).
 //
 // On any failure during DAG traversal or definition resolution, errors
 // are joined and no Plan is returned. A failure to provide a source is
 // surfaced as an error against the entry that triggered the fetch; the
 // resolver continues with the rest of the work to give a complete
 // failure picture.
-func Resolve(entry *stack.EntryManifest, entryFS fs.FS, entryPathInFS string, provider SourceProvider) (*Plan, error) {
+func Resolve(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider) (*Plan, error) {
 	if entry == nil {
 		return nil, errors.New("resolver: nil entry manifest")
 	}
-	if entryFS == nil {
-		return nil, errors.New("resolver: nil entryFS")
+	if projectFS == nil {
+		return nil, errors.New("resolver: nil projectFS")
 	}
 	if provider == nil {
 		return nil, errors.New("resolver: nil SourceProvider")
@@ -43,13 +45,14 @@ func Resolve(entry *stack.EntryManifest, entryFS fs.FS, entryPathInFS string, pr
 
 	// The entry manifest uses the empty string as its identifier and "" for
 	// its source URL/Ref (it lives in the consumer's local FS, not in any
-	// fetched source).
+	// fetched source). Its FilePathInFS is empty, which joinFromFile reads
+	// as the FS root: that is what makes the paths it names project-root
+	// relative.
 	entryCtx := stackCtx{
-		Identifier:   "",
-		SourceURL:    "",
-		SourceRef:    "",
-		FS:           entryFS,
-		FilePathInFS: entryPathInFS,
+		Identifier: "",
+		SourceURL:  "",
+		SourceRef:  "",
+		FS:         projectFS,
 	}
 	st.loadEntry(entry, entryCtx)
 	st.pullInRequirements()
@@ -183,7 +186,8 @@ type stackCtx struct {
 	FS fs.FS
 
 	// FilePathInFS is the path of the stack file within FS. Used as the
-	// base directory for ./path resolution.
+	// base directory for ./path resolution. Empty for the entry manifest,
+	// whose paths resolve from the FS root.
 	FilePathInFS string
 }
 
@@ -569,7 +573,8 @@ func pickYAMLOrYML(fsys fs.FS, dir, name string) string {
 }
 
 // joinFromFile resolves a "./relative" path against the directory holding
-// fileInFS. Both inputs are forward-slash, FS-style paths.
+// fileInFS, or against the FS root when fileInFS is empty. Both inputs are
+// forward-slash, FS-style paths.
 func joinFromFile(fileInFS, relative string) string {
 	dir := path.Dir(fileInFS)
 	if dir == "." {

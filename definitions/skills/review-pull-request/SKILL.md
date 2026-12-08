@@ -36,8 +36,9 @@ answers every other thread and writes every reply. How a finding is triaged, wha
 needs, how an escalation is settled, the ledger, the checker and when a phase is clean are
 defined once, in `pr-review-resolver/references/triage.md` (paths relative to the rendered skills
 directory, `.claude/skills/` or `.agents/skills/`), phase `pr`. This file says only how the loop
-reads them. `check-triage` below is that file's checker:
-`python3 <skills dir>/pr-review-resolver/scripts/check-triage.py`.
+reads them. Its checker is `agtk code-review triage`, run from the repository root: it is built
+into agtk, so a change under review cannot replace it, and it is the one form the settings
+pre-approve.
 
 ## Arguments
 
@@ -68,7 +69,7 @@ and every fix is a commit on it.
   panel is sized from that delta. If the branch was rewritten or the base merged in, the engine
   reads the whole change again and says why (ADR 0018). That delta holds the fix commits of the
   pass before, which is the range `triage.md`'s "Passes, and what each reviews" asks for, so
-  `check-triage status`'s `base` and `head` are never passed here.
+  `agtk code-review triage status`'s `base` and `head` are never passed here.
 
 Report the scope the engine printed. Never pass `--full` on your own initiative, a lost ledger
 included. The engine decides when narrowing is unsafe, and a loop that widens every pass pays the
@@ -177,8 +178,9 @@ Each pass:
    is the early exit, not the decision: a pass that gets past it still stops if the resolver's
    own check does. A review summary or conversation comment is not part of this check, and
    neither is a lydite mutant thread.
-4. Read `check-triage status --phase pr`. If any thread is waiting, `next` is `review` (a pass
-   is due on the ledger, even one whose review posted nothing), or, without `--checked-authors`,
+4. Read `agtk code-review triage status --phase pr`. If any
+   thread is waiting, `next` is `review` (a pass is due on the ledger, even one whose review
+   posted nothing), or, without `--checked-authors`,
    a lydite mutant thread has not been handed to the resolver yet, invoke
    `pr-review-resolver <N> --unattended [--max <n>]`, adding `--checked-authors` under it. It
    triages this pass's agtk findings and records the pass, runs the Dismissal check when the
@@ -186,8 +188,8 @@ Each pass:
    verifies each reply — its `references/unattended.md`. Record every lydite mutant thread this
    pass listed as handed over. When it ends with **unchecked thread**, it has acted on
    nothing: **stop** with **unchecked thread**, naming each item it listed.
-5. Read `check-triage status --phase pr` again, and check "Stopping". If nothing there stops the
-   loop, start the next pass.
+5. Read `agtk code-review triage status --phase pr` again, and
+   check "Stopping". If nothing there stops the loop, start the next pass.
 
 Run passes one at a time. A review started while the previous pass's fixes are still being
 pushed reads a head that is about to change.
@@ -248,8 +250,10 @@ reviews it; with no pass left, the phase ends `capped`.
 Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
 
 - One line per pass: the pass number, the panel, the scope read (delta since which commit, or
-  full and why), how many RED and AMBER were posted, how many were fixed, dismissed and
-  escalated (with each escalation's outcome: `local-fix`, `reproduced` or `no-repro`), how many
+  full and why), how many RED and AMBER were posted and how many of those were pre-existing
+  (a posted heading carries ` · _pre-existing_` after its bold severity span; without it the
+  finding is introduced, and only a pre-existing RED may be deferred), how many were fixed,
+  dismissed, deferred and escalated (with each escalation's outcome: `local-fix`, `reproduced` or `no-repro`), how many
   other threads were answered, and the cost. Take the cost from the engine's record; never
   estimate it.
 - The outcome, whether the ledger was lost, and the total spent across every pass.

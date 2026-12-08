@@ -537,3 +537,39 @@ func TestLoadAtRefRefusesAnIgnoredManifestAtTheLegacyPath(t *testing.T) {
 		}
 	}
 }
+
+// A manifest that names `conventions:` is refused rather than read past, and
+// the refusal names where a review's rules live. Read past, the repo's reviews
+// would run with none of the rules it believes it named.
+func TestLoadRefusesAManifestNamingConventions(t *testing.T) {
+	r := newRepo(t)
+	r.write(review.ManifestRelPath, complete+"conventions: [\"docs/RULES.md\"]\n")
+
+	_, _, _, err := review.Load(r.dir)
+	assertConventionsRefused(t, err)
+}
+
+// The refusal holds at a ref too: a base ref whose manifest names
+// `conventions:` would otherwise review the change with none of the rules it
+// lists.
+func TestLoadAtRefRefusesAManifestNamingConventions(t *testing.T) {
+	r := newRepo(t)
+	r.write(review.ManifestRelPath, complete+"conventions: [\"docs/RULES.md\"]\n")
+	rev := r.commit("base")
+
+	_, _, _, err := review.LoadAtRef(r.dir, rev)
+	assertConventionsRefused(t, err)
+}
+
+func assertConventionsRefused(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("a manifest naming conventions: was accepted")
+	}
+	if !review.IsKind(err, review.ErrRetiredField) {
+		t.Errorf("error kind = %v, want ErrRetiredField", err)
+	}
+	if !strings.Contains(err.Error(), review.NotesDir) || !strings.Contains(err.Error(), "include:") {
+		t.Errorf("error = %q, want it to name the notes directory and include:", err)
+	}
+}

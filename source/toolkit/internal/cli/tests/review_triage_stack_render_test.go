@@ -2,13 +2,17 @@ package tests
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
 // The triager and the Dismissal check weigh findings; neither may act on
@@ -75,9 +79,10 @@ func TestTheTriageContractRendersWithItsChecker(t *testing.T) {
 			t.Errorf("triage.md has no %q section, which the skills that link to it name", heading)
 		}
 	}
-	checker, err := os.ReadFile(filepath.Join(apply, ".claude/skills/pr-review-resolver/scripts/check-triage.py"))
-	if err != nil {
-		t.Fatalf("the checker triage.md runs never rendered beside it: %v", err)
+	// The checker is built into agtk, so the skill ships no copy of it a
+	// checkout could replace.
+	if _, err := os.Stat(filepath.Join(apply, ".claude/skills/pr-review-resolver/scripts")); !os.IsNotExist(err) {
+		t.Errorf("pr-review-resolver renders a scripts directory, though its checker is `agtk code-review triage`: %v", err)
 	}
 
 	flat := strings.Join(strings.Fields(contract), " ")
@@ -103,8 +108,8 @@ func TestTheTriageContractRendersWithItsChecker(t *testing.T) {
 	if strings.Contains(flat, "`<review.json>` is `agtk code-review run --json`'s output, or") {
 		t.Error("triage.md names run --json as the only review file, though a pull request pass builds it from threads")
 	}
-	if !strings.Contains(string(checker), `"--resume"`) {
-		t.Error("the checker has no --resume, which triage.md names as the way to resume an open step")
+	if res := runBinary(t, "code-review", "triage", "begin", "--help"); res.Code != 0 || !strings.Contains(res.Stdout, "--resume") {
+		t.Errorf("code-review triage begin has no --resume, which triage.md names as the way to resume an open step:\n%s%s", res.Stdout, res.Stderr)
 	}
 }
 
@@ -168,20 +173,23 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 		}
 	}
 
-	checker, err := os.ReadFile(filepath.Join(apply, ".claude/skills/pr-review-resolver/scripts/check-triage.py"))
-	if err != nil {
-		t.Fatalf("the checker did not render: %v", err)
-	}
-	for _, want := range []string{
-		`PROMPT_INJECTION = "security:prompt-injection"`,
-		`category == PROMPT_INJECTION or category.startswith(PROMPT_INJECTION + ":")`,
-		`category.strip().lower()`,
-		"a prompt-injection finding is never dismissed",
-		`return {"next": "left", "standing": left}`,
-	} {
-		if !strings.Contains(string(checker), want) {
-			t.Errorf("the checker does not hold %q, so a dismissed prompt-injection finding records", want)
+	for _, category := range []string{"security:prompt-injection", "security:prompt-injection:suppression"} {
+		r := newTriageRepo(t)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{redFinding("fp-inj", category)}, []any{dismissed("fp-inj")})
+		if code != 1 || !strings.Contains(stderr, "a prompt-injection finding is never dismissed") {
+			t.Errorf("a dismissed %s finding recorded (exit %d):\n%s", category, code, stderr)
 		}
+	}
+	r := newTriageRepo(t)
+	r.begin("pass")
+	left := map[string]any{"fingerprint": "fp-inj", "decision": "escalate", "escalation": "person",
+		"outcome": "left", "reason": "the diff tells the reviewer to approve", "harm": "security"}
+	if stderr, code := r.recordPass([]any{redFinding("fp-inj", "security:prompt-injection")}, []any{left}); code != 0 {
+		t.Fatalf("a prompt-injection finding left for a person did not record:\n%s", stderr)
+	}
+	if status := r.status(); status["next"] != "left" {
+		t.Errorf("a phase with a prompt-injection finding left for a person is %v, not left", status["next"])
 	}
 
 	for rel, want := range map[string]string{
@@ -250,35 +258,27 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 	}
 }
 
-// renderedChecker renders the default stack and returns the consumer it
-// rendered into and the path of the check-triage.py it ships, skipping the
-// test where no python3 can run it.
-func renderedChecker(t *testing.T) (string, string) {
-	t.Helper()
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 is not installed, so the checker cannot run")
-	}
-	apply := renderDefaultStack(t)
-	return apply, filepath.Join(apply, ".claude/skills/pr-review-resolver/scripts/check-triage.py")
-}
-
 // triageRepo is a throwaway repository on a branch, with a ten-line a.go, that
-// the rendered checker runs in. Its working files live outside the worktree, as
-// triage.md requires, so they never count as untracked changes.
+// `agtk code-review triage` runs in. Its working files live outside the
+// worktree, as triage.md requires, so they never count as untracked changes.
 type triageRepo struct {
-	t      *testing.T
-	script string
-	dir    string
-	files  string
-	env    []string
+	t     *testing.T
+	dir   string
+	files string
+	env   []string
 }
 
-func newTriageRepo(t *testing.T, script string) *triageRepo {
+// newTriageRepo builds the repository. Its environment is built from nothing
+// but PATH, as runBinaryIn's is, so a developer's own HOME, configuration or
+// GH_TOKEN never changes a result.
+func newTriageRepo(t *testing.T) *triageRepo {
 	t.Helper()
 	home := t.TempDir()
-	r := &triageRepo{t: t, script: script, dir: t.TempDir(), files: t.TempDir(),
-		env: append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_CONFIG_NOSYSTEM=1",
-			"GIT_CONFIG_GLOBAL="+filepath.Join(home, "gitconfig"))}
+	r := &triageRepo{t: t, dir: t.TempDir(), files: t.TempDir(),
+		env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/.config",
+			"XDG_STATE_HOME=" + home + "/.state", "XDG_CACHE_HOME=" + home + "/.cache",
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
+			"GIT_CONFIG_GLOBAL=" + filepath.Join(home, "gitconfig")}}
 	r.git("init", "--quiet", "-b", "feat")
 	r.commit("a.go", 0)
 	return r
@@ -321,22 +321,47 @@ func (r *triageRepo) write(name string, v any) string {
 	return path
 }
 
-// run runs the checker and returns its stdout, stderr and exit status.
+// run runs `agtk code-review triage` in the test process and returns its
+// stdout, stderr and exit status. The checker runs git and gh as children,
+// which read the process environment, so for the run the process holds r.env
+// and nothing else: a variable of the developer's own never reaches them. That
+// rules out t.Parallel for every test that runs the checker. The binary's own
+// wiring of the same command, exit codes included, is covered by
+// codereview_triage_test.go.
 func (r *triageRepo) run(args ...string) (string, string, int) {
 	r.t.Helper()
-	cmd := exec.Command("python3", append([]string{r.script}, args...)...)
-	cmd.Dir, cmd.Env = r.dir, r.env
+	env := r.useEnv()
 	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	code := 0
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		code = exit.ExitCode()
-	} else if err != nil {
-		r.t.Fatalf("run the checker: %v", err)
-	}
+	code := cli.ExecuteApp(cli.Options{Env: &spec.Env{
+		Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, WorkDir: r.dir,
+		LookupEnv: func(key string) (string, bool) { v, ok := env[key]; return v, ok },
+	}}, append([]string{"code-review", "triage"}, args...))
 	return stdout.String(), stderr.String(), code
+}
+
+// useEnv makes r.env the whole process environment until the test ends, and
+// returns it as a map. A later entry for a name wins, as it does for a child
+// given r.env.
+func (r *triageRepo) useEnv() map[string]string {
+	r.t.Helper()
+	env := map[string]string{}
+	for _, kv := range r.env {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, keep := env[k]; !keep && k != "" {
+			r.t.Setenv(k, "")
+			if err := os.Unsetenv(k); err != nil {
+				r.t.Fatal(err)
+			}
+		}
+	}
+	for k, v := range env {
+		r.t.Setenv(k, v)
+	}
+	return env
 }
 
 // must runs the checker, fails the test unless it exits 0, and returns the
@@ -345,11 +370,11 @@ func (r *triageRepo) must(args ...string) map[string]any {
 	r.t.Helper()
 	stdout, stderr, code := r.run(args...)
 	if code != 0 {
-		r.t.Fatalf("check-triage %v exited %d:\n%s", args, code, stderr)
+		r.t.Fatalf("code-review triage %v exited %d:\n%s", args, code, stderr)
 	}
 	var out map[string]any
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
-		r.t.Fatalf("check-triage %v printed no JSON: %v\n%s", args, err, stdout)
+		r.t.Fatalf("code-review triage %v printed no JSON: %v\n%s", args, err, stdout)
 	}
 	return out
 }
@@ -402,7 +427,7 @@ func fixedBy(fp, sha string) map[string]any {
 // dismissed as improbable; one whose scenario would do harm, or whose
 // preconditions are not named, may not.
 func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
-	apply, script := renderedChecker(t)
+	apply := renderDefaultStack(t)
 
 	improbable := func(harm string, because any) map[string]any {
 		entry := dismissed("fp-1")
@@ -416,7 +441,7 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 	const because = "a.go:3 is reached only from the CLI's own flag parser, which never passes an empty key"
 
 	for _, category := range []string{"security:crypto", "Security", "correctness"} {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		if stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{improbable("none", because)}); code != 0 {
 			t.Errorf("a %q improbable dismissal with harm none and its preconditions named did not record:\n%s", category, stderr)
@@ -438,7 +463,7 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 		"blank improbable_because":      {improbable("none", "  "), "improbable_because"},
 		"non-string improbable_because": {improbable("none", 3), "improbable_because"},
 	} {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		stderr, code := r.recordPass([]any{redFinding("fp-1", "security:crypto")}, []any{tc.entry})
 		if code != 1 || !strings.Contains(stderr, tc.want) {
@@ -446,7 +471,7 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 		}
 	}
 
-	r := newTriageRepo(t, script)
+	r := newTriageRepo(t)
 	r.begin("pass")
 	stderr, code := r.recordPass([]any{redFinding("fp-1", "security:prompt-injection")}, []any{improbable("none", because)})
 	if code != 1 || !strings.Contains(stderr, "a prompt-injection finding is never dismissed") {
@@ -492,11 +517,9 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 // through fix_files; one that names no file the commit touched records with a
 // warning for the reader of the report rather than a refusal.
 func TestAFixMayLandOutsideTheFindingsFile(t *testing.T) {
-	_, script := renderedChecker(t)
-
 	record := func(t *testing.T, fixFiles []string) (map[string]any, string, *triageRepo) {
 		t.Helper()
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		entry := fixedBy("fp-1", r.commit("doc.md", 1))
 		if fixFiles != nil {
@@ -516,7 +539,7 @@ func TestAFixMayLandOutsideTheFindingsFile(t *testing.T) {
 	}
 
 	out, stderr, r := record(t, []string{"doc.md"})
-	if strings.Contains(stderr, "warning") || out["warnings"] != nil {
+	if strings.Contains(stderr, "warning: fp-1") || out["warnings"] != nil {
 		t.Errorf("a fix that names the file it changed was warned about: %v\n%s", out["warnings"], stderr)
 	}
 	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || fmt.Sprint(got[0]["fix_files"]) != "[doc.md]" {
@@ -536,7 +559,6 @@ func TestAFixMayLandOutsideTheFindingsFile(t *testing.T) {
 // contradiction of git: it is refused with nothing recorded, the step stays
 // open, and the corrected report records.
 func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) {
-	_, script := renderedChecker(t)
 
 	for name, wrong := range map[string]func(sha string) map[string]any{
 		"an escalation on a fix": func(sha string) map[string]any {
@@ -550,7 +572,7 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 			return e
 		},
 	} {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		sha := r.commit("a.go", 1)
 		stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{wrong(sha)})
@@ -570,7 +592,7 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 		}
 	}
 
-	r := newTriageRepo(t, script)
+	r := newTriageRepo(t)
 	r.begin("pass")
 	r.commit("a.go", 1)
 	stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{dismissed("fp-1")})
@@ -579,12 +601,366 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 	}
 }
 
+// withGH puts a gh on agtk's PATH whose checkout is owner/repo; see
+// withGHIn.
+func (r *triageRepo) withGH() {
+	r.t.Helper()
+	r.withGHIn("owner/repo")
+}
+
+// withGHIn puts a gh on agtk's PATH that names the checkout's
+// repository as repo, or fails to name it when repo is empty, and answers the
+// REST read of an issue for these numbers and no other:
+//
+//   - 339: open, carrying agtk:deferred and agtk:severity-amber
+//   - 340: closed, carrying the same labels
+//   - 341: open, carrying no label
+//   - 342: open, carrying agtk:severity-amber without agtk:deferred
+//   - 343: open, carrying agtk:deferred and agtk:severity-green
+//   - 344: open, carrying agtk:backlog-item, agtk:deferred and agtk:severity-red
+//   - 345: a pull request
+func (r *triageRepo) withGHIn(repo string) {
+	r.t.Helper()
+	bin := r.t.TempDir()
+	writeFile(r.t, filepath.Join(bin, "gh"), `#!/bin/sh
+current='`+repo+`'
+if [ "$1" = api ] && [ "$2" = 'repos/{owner}/{repo}' ] && [ "$3" = --jq ] && [ "$4" = .full_name ] && [ $# -eq 4 ]; then
+  [ -n "$current" ] || { echo "none of the git remotes configured for this repository point to a known GitHub host" >&2; exit 1; }
+  echo "$current"; exit 0
+fi
+[ "$1" = api ] && [ $# -eq 2 ] || exit 2
+case "$2" in
+repos/*/issues/*) ;;
+*) exit 2 ;;
+esac
+label() { printf '{"name":"%s"}' "$1"; }
+case "${2##*/}" in
+339) echo '{"state":"open","labels":['"$(label agtk:deferred),$(label agtk:severity-amber)"']}' ;;
+340) echo '{"state":"closed","labels":['"$(label agtk:deferred),$(label agtk:severity-amber)"']}' ;;
+341) echo '{"state":"open","labels":[]}' ;;
+342) echo '{"state":"open","labels":['"$(label agtk:severity-amber)"']}' ;;
+343) echo '{"state":"open","labels":['"$(label agtk:deferred),$(label agtk:severity-green)"']}' ;;
+344) echo '{"state":"open","labels":['"$(label agtk:backlog-item),$(label agtk:deferred),$(label agtk:severity-red)"']}' ;;
+345) echo '{"state":"open","labels":[],"pull_request":{"url":"x"}}' ;;
+*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
+`)
+	if err := os.Chmod(filepath.Join(bin, "gh"), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	r.env = append(r.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func amberFinding(fp, category string) map[string]any {
+	f := redFinding(fp, category)
+	f["severity"] = "AMBER"
+	return f
+}
+
+func deferred(fp, issue string) map[string]any {
+	e := dismissed(fp)
+	e["decision"], e["outcome"] = "defer", "deferred"
+	if issue != "" {
+		e["issue"] = issue
+	}
+	return e
+}
+
+// A real defect whose fix belongs outside the change is deferred behind an
+// open issue. The Dismissal check judges it, the phase ends clean, and the
+// summary lists it with its issue.
+func TestADeferredAmberFindingNeedsAnOpenIssueAndEndsClean(t *testing.T) {
+	r := newTriageRepo(t)
+	r.withGH()
+	r.begin("pass")
+
+	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "owner/repo#339")}); code != 0 {
+		t.Fatalf("a deferral behind an open issue did not record:\n%s", stderr)
+	}
+	if next := r.status()["next"]; next != "check" {
+		t.Fatalf("a deferral was not sent to the Dismissal check: %v", next)
+	}
+	r.begin("check")
+	if stderr, code := r.recordCheck([]any{map[string]any{"fingerprint": "fp-1", "verdict": "agree", "reason": "ok"}}, []any{}); code != 0 {
+		t.Fatalf("the check of a deferral did not record:\n%s", stderr)
+	}
+	status := r.status()
+	if status["next"] != "clean" {
+		t.Errorf("a phase with only an agreed deferral is %v, not clean", status["next"])
+	}
+	list, _ := status["deferred"].([]any)
+	if len(list) != 1 || fmt.Sprint(list[0]) != "map[fingerprint:fp-1 issue:owner/repo#339]" {
+		t.Errorf("the summary does not list the deferral with its issue: %v", status["deferred"])
+	}
+}
+
+// An overturned deferral is fixed like an overturned dismissal.
+func TestAnOverturnedDeferralIsFixed(t *testing.T) {
+	r := newTriageRepo(t)
+	r.withGH()
+	r.begin("pass")
+	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "owner/repo#339")}); code != 0 {
+		t.Fatalf("the deferral did not record:\n%s", stderr)
+	}
+	r.begin("check")
+	sha := r.commit("a.go", 1)
+	verdicts := []any{map[string]any{"fingerprint": "fp-1", "verdict": "overturn", "reason": "the cause is in a.go"}}
+	if stderr, code := r.recordCheck(verdicts, []any{map[string]any{"fingerprint": "fp-1", "outcome": "fixed", "commit": sha, "test": "TestIt"}}); code != 0 {
+		t.Fatalf("the overturned deferral's fix did not record:\n%s", stderr)
+	}
+	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || got[0]["outcome"] != "fixed" {
+		t.Errorf("the overturned deferral did not end fixed: %v", got)
+	}
+}
+
+// A deferral is a recorded decision, so what it rests on is checked: a RED
+// finding the change introduced is never deferred, a finding with no origin is
+// introduced, an origin the checker does not know is refused, and the issue
+// must exist, be open and be named in a form gh reads. Each refusal records
+// nothing and leaves the step open.
+func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *testing.T) {
+
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		entry   map[string]any
+		want    string
+	}{
+		"a RED with no origin":       {redFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#339"), "never deferred"},
+		"an introduced RED":          {withOrigin(redFinding("fp-1", "correctness"), "introduced"), deferred("fp-1", "owner/repo#339"), "never deferred"},
+		"an origin it does not know": {withOrigin(amberFinding("fp-1", "correctness"), "legacy"), deferred("fp-1", "owner/repo#339"), "is not one of introduced|preexisting"},
+		"no issue":                   {amberFinding("fp-1", "correctness"), deferred("fp-1", ""), "names an issue"},
+		"a malformed issue":          {amberFinding("fp-1", "correctness"), deferred("fp-1", "issue 339"), "names an issue"},
+		"a closed issue":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#340"), "not open"},
+		"an issue gh denies":         {amberFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#999"), "could not confirm"},
+		"a pull request":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "owner/repo#345"), "is a pull request"},
+		"a reasonless defer":         {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "owner/repo#339"); e["reason"] = " "; return e }(), "no reason"},
+	} {
+		r := newTriageRepo(t)
+		r.withGH()
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{tc.entry})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: want a refusal naming %q (exit %d):\n%s", name, tc.want, code, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused deferral, not open", name, next)
+		}
+	}
+
+	r := newTriageRepo(t)
+	r.begin("pass")
+	stderr, code := r.recordPass([]any{amberFinding("fp-1", "security:prompt-injection")}, []any{deferred("fp-1", "owner/repo#339")})
+	if code != 1 || !strings.Contains(stderr, "triage unreliable") || !strings.Contains(stderr, "prompt-injection") {
+		t.Errorf("a prompt-injection finding was deferred (exit %d):\n%s", code, stderr)
+	}
+}
+
+// Every deferral's issue carries agtk:deferred and the label of the finding's
+// severity, and no other severity label, so a repository's deferrals and how
+// much each matters are found by label. An issue missing a label is refused
+// with the labels it lacks and the command that applies them; one carrying
+// another severity's label is refused outright.
+func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *testing.T) {
+
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		issue   string
+		missing []string
+	}{
+		"no label":         {amberFinding("fp-1", "correctness"), "owner/repo#341", []string{"agtk:deferred", "agtk:severity-amber"}},
+		"no agtk:deferred": {amberFinding("fp-1", "correctness"), "owner/repo#342", []string{"agtk:deferred"}},
+	} {
+		r := newTriageRepo(t)
+		r.withGH()
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{deferred("fp-1", tc.issue)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") {
+			t.Errorf("%s: the deferral was not refused (exit %d):\n%s", name, code, stderr)
+			continue
+		}
+		want := "does not carry " + strings.Join(tc.missing, ", ") + ";"
+		if !strings.Contains(stderr, want) || !strings.Contains(stderr, "gh issue edit "+tc.issue[strings.Index(tc.issue, "#")+1:]+" --repo owner/repo --add-label agtk:deferred --add-label agtk:severity-amber") {
+			t.Errorf("%s: the refusal does not name %q and the command that labels the issue:\n%s", name, want, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused deferral, not open", name, next)
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		issue   string
+	}{
+		"a GREEN label on an AMBER": {amberFinding("fp-1", "correctness"), "owner/repo#343"},
+		"an AMBER label on a RED":   {withOrigin(redFinding("fp-1", "correctness"), "preexisting"), "owner/repo#339"},
+	} {
+		r := newTriageRepo(t)
+		r.withGH()
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{deferred("fp-1", tc.issue)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || !strings.Contains(stderr, "a finding of another severity") {
+			t.Errorf("%s: want a refusal naming the other severity's label (exit %d):\n%s", name, code, stderr)
+		}
+	}
+
+	r := newTriageRepo(t)
+	r.withGH()
+	r.begin("pass")
+	finding := amberFinding("fp-1", "correctness")
+	finding["severity"] = " amber "
+	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "https://github.com/owner/repo/issues/339")}); code != 0 {
+		t.Errorf("a deferral behind an issue labelled for its severity did not record:\n%s", stderr)
+	}
+}
+
+// The repository under review reads its deferrals off its own issues' labels,
+// so a deferral's issue is in that repository: one in another repository, in
+// either the owner/repo#N or the URL form, is refused however it is labelled,
+// as is a reference whose owner or repo is `.` or `..`, and every deferral is
+// refused when gh cannot name the repository under review. The repository's
+// own name in another case is the same repository. A bare #N is refused
+// whatever gh would answer for it: gh issue create picks its repository with
+// gh repo set-default, which in a fork checkout is not the repository the
+// checker resolves from the remotes, so the number could name an unrelated
+// issue there that happens to be open and labelled.
+func TestADeferralIsRefusedUnlessItsIssueIsInTheRepositoryUnderReview(t *testing.T) {
+
+	for name, tc := range map[string]struct {
+		current string
+		issue   string
+		want    string
+	}{
+		"another owner's repo#N":         {"owner/repo", "other/repo#339", "not owner/repo, the repository under review"},
+		"another repo of the same owner": {"owner/repo", "owner/other#339", "not owner/repo, the repository under review"},
+		"another repository's issue URL": {"owner/repo", "https://github.com/other/repo/issues/339", "not owner/repo, the repository under review"},
+		"a .. segment":                   {"owner/repo", "owner/..#339", "names an issue"},
+		"a .. segment in a URL":          {"owner/repo", "https://github.com/../repo/issues/339", "names an issue"},
+		"a . segment":                    {"owner/repo", "./repo#339", "names an issue"},
+		"a bare #N":                      {"owner/repo", "#339", "record the URL gh issue create printed"},
+		"a bare #N gh cannot resolve":    {"", "#339", "record the URL gh issue create printed"},
+		"an unresolvable repository's N": {"", "owner/repo#339", "the current repository could not be resolved"},
+	} {
+		r := newTriageRepo(t)
+		r.withGHIn(tc.current)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", tc.issue)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: want a refusal naming %q (exit %d):\n%s", name, tc.want, code, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused deferral, not open", name, next)
+		}
+	}
+
+	for _, issue := range []string{"Owner/Repo#339", "https://github.com/OWNER/REPO/issues/339", "owner/repo#339"} {
+		r := newTriageRepo(t)
+		r.withGH()
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", issue)}); code != 0 {
+			t.Errorf("a deferral to %s, in the repository under review, did not record:\n%s", issue, stderr)
+		}
+	}
+}
+
+func withOrigin(f map[string]any, origin string) map[string]any {
+	f["origin"] = origin
+	return f
+}
+
+// A RED finding that was already reachable at the change's base is not the
+// change's to fix, so it may be deferred behind an open issue like an AMBER.
+func TestAPreexistingRedFindingMayBeDeferred(t *testing.T) {
+	r := newTriageRepo(t)
+	r.withGH()
+	r.begin("pass")
+
+	finding := withOrigin(redFinding("fp-1", "correctness"), " Preexisting ")
+	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "owner/repo#344")}); code != 0 {
+		t.Fatalf("a pre-existing RED deferred behind an open issue did not record:\n%s", stderr)
+	}
+	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || got[0]["outcome"] != "deferred" || got[0]["origin"] != "preexisting" {
+		t.Errorf("the ledger does not hold a deferred pre-existing finding: %v", got)
+	}
+}
+
+// Pass 1 reviews the whole change, so the origin base its review names is the
+// phase's: status prints it for every later pass to hand the review, and a
+// later pass's review cannot replace it. A review that names none records none.
+func TestThePhaseKeepsTheOriginBaseOfItsFirstPass(t *testing.T) {
+	r := newTriageRepo(t)
+	base := r.git("rev-parse", "HEAD")
+	r.begin("pass")
+	if _, ok := r.status()["origin_base"]; ok {
+		t.Errorf("status prints an origin base before any pass recorded one")
+	}
+	sha := r.commit("a.go", 1)
+	review := r.write("review.json", map[string]any{"origin_base": base, "findings": []any{redFinding("fp-1", "correctness")}})
+	if _, stderr, code := r.run("record", "--phase", "local", "--findings", review,
+		"--report", r.write("report.json", map[string]any{"entries": []any{fixedBy("fp-1", sha)}})); code != 0 {
+		t.Fatalf("pass 1 did not record:\n%s", stderr)
+	}
+	if got := r.status()["origin_base"]; got != base {
+		t.Fatalf("status prints origin_base %v after pass 1 named %s", got, base)
+	}
+
+	r.begin("pass")
+	review = r.write("review.json", map[string]any{"origin_base": sha, "findings": []any{}})
+	if _, stderr, code := r.run("record", "--phase", "local", "--findings", review,
+		"--report", r.write("report.json", map[string]any{"entries": []any{}})); code != 0 {
+		t.Fatalf("pass 2 did not record:\n%s", stderr)
+	}
+	if got := r.status()["origin_base"]; got != base {
+		t.Errorf("pass 2 replaced the phase's origin base: %v, not %s", got, base)
+	}
+
+	other := newTriageRepo(t)
+	other.begin("pass")
+	if _, code := other.recordPass([]any{}, []any{}); code != 0 {
+		t.Fatal("a review with no origin base did not record")
+	}
+	if got, ok := other.status()["origin_base"]; ok {
+		t.Errorf("a review with no origin base recorded one: %v", got)
+	}
+}
+
+func TestTheContractDescribesDeferral(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"may be **deferred** instead of fixed when its fix does not belong to this change",
+			"never an introduced RED finding, never a `security:prompt-injection` finding",
+			"a RED one only when its **Origin** is `preexisting`",
+			"its thread gets no `agtk: false positive` marking",
+			"Every deferral's issue carries `agtk:deferred` and exactly one severity label",
+			"the issue URL `gh issue create` prints, or `owner/repo#N`, never a bare `#N`",
+			"So the checker refuses a bare `#N`",
+			"gh issue create --repo <owner/repo> --title",
+			"--label agtk:deferred --label agtk:severity-amber",
+			"gh issue edit <N> --repo <owner/repo> --add-label agtk:deferred --add-label agtk:severity-amber",
+			"Both commands name the repository under review with `--repo <owner/repo>`",
+			"These calls are not pre-approved and ask for permission",
+			"gh api -X POST repos/{owner}/{repo}/issues/<N>/labels",
+			"run `agtk backlog labels sync --repo owner/repo` first",
+		},
+		".claude/skills/pr-review-resolver/references/responding.md": {"## Reply to a deferral", "Tracked in: <the issue>"},
+		".claude/agents/review-triager/AGENT.md":                     {"Never answer `defer`"},
+		".claude/agents/dismissal-verifier/AGENT.md":                 {"A **deferral** (it carries an `issue`)"},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}
+
 // A finding the triager escalated keeps decision escalate once it is settled;
 // the settlement lives in escalation. Recording the settlement as the decision
 // (dismiss with no-repro, fix with local-fix) is refused, and the refusal says
 // which field holds what.
 func TestTheCheckerWantsAnEscalatedFindingsDecisionToStayEscalate(t *testing.T) {
-	apply, script := renderedChecker(t)
+	apply := renderDefaultStack(t)
 
 	settled := func(decision, esc, outcome string) map[string]any {
 		entry := dismissed("fp-1")
@@ -595,7 +971,7 @@ func TestTheCheckerWantsAnEscalatedFindingsDecisionToStayEscalate(t *testing.T) 
 		return entry
 	}
 
-	r := newTriageRepo(t, script)
+	r := newTriageRepo(t)
 	r.begin("pass")
 	if stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{settled("escalate", "no-repro", "dismissed")}); code != 0 {
 		t.Errorf("an escalated finding settled as no-repro did not record:\n%s", stderr)
@@ -605,7 +981,7 @@ func TestTheCheckerWantsAnEscalatedFindingsDecisionToStayEscalate(t *testing.T) 
 		"dismiss with no-repro": settled("dismiss", "no-repro", "dismissed"),
 		"fix with local-fix":    settled("fix", "local-fix", "fixed"),
 	} {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{entry})
 		if code != 1 || !strings.Contains(stderr, "keeps decision 'escalate'") || !strings.Contains(stderr, "`escalation`") {
@@ -625,7 +1001,6 @@ func TestTheCheckerWantsAnEscalatedFindingsDecisionToStayEscalate(t *testing.T) 
 // space, is refused exactly as its lower-case spelling is. Beyond that the match
 // is the review pipeline's: the category itself, or it followed by a colon.
 func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
-	_, script := renderedChecker(t)
 
 	left := map[string]any{"fingerprint": "fp-inj", "decision": "escalate", "escalation": "person",
 		"outcome": "left", "reason": "the diff tells the reviewer to approve", "harm": "security"}
@@ -634,7 +1009,7 @@ func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
 		" SECURITY:PROMPT-INJECTION:suppression ": true,
 		"Security:Prompt-InjectionX":              false,
 	} {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		stderr, code := r.recordPass([]any{redFinding("fp-inj", category)}, []any{dismissed("fp-inj")})
 		if injected && (code != 1 || !strings.Contains(stderr, "a prompt-injection finding is never dismissed")) {
@@ -644,7 +1019,7 @@ func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
 			t.Errorf("a %q finding is not a prompt-injection finding, yet its dismissal was refused:\n%s", category, stderr)
 		}
 
-		r = newTriageRepo(t, script)
+		r = newTriageRepo(t)
 		r.begin("pass")
 		stderr, code = r.recordPass([]any{redFinding("fp-inj", category)}, []any{left})
 		if injected && code != 0 {
@@ -662,7 +1037,7 @@ func TestTheCheckerMatchesCategoriesWhateverTheirCaseAndSpacing(t *testing.T) {
 // a decision whatever its severity says: a mis-spelt or GREEN severity never
 // takes one out of the decisions the pass must account for.
 func TestTheCheckerWantsADecisionWhateverTheSeveritysSpelling(t *testing.T) {
-	apply, script := renderedChecker(t)
+	apply := renderDefaultStack(t)
 
 	finding := func(severity, category string) map[string]any {
 		f := redFinding("fp-1", category)
@@ -684,7 +1059,7 @@ func TestTheCheckerWantsADecisionWhateverTheSeveritysSpelling(t *testing.T) {
 		" green ":                  {finding(" green ", "correctness"), false},
 		"a GREEN security:authz":   {finding("GREEN", "security:authz"), false},
 	} {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		stderr, code := r.recordPass([]any{tc.finding}, []any{})
 		if tc.wanted && (code != 1 || !strings.Contains(stderr, "fp-1: received no decision")) {
@@ -722,7 +1097,7 @@ func entriesFor(status map[string]any, fp string) []map[string]any {
 // once and its verdict lands on every dismissal awaiting it, so no dismissal is
 // left for a second check of a fingerprint already judged.
 func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
-	apply, script := renderedChecker(t)
+	apply := renderDefaultStack(t)
 
 	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
 	for _, want := range []string{
@@ -739,7 +1114,7 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 	// nothing left for the check to agree with, so it is marked superseded and
 	// never sent to the check.
 	t.Run("dismissed, then fixed in a later pass", func(t *testing.T) {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
 			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
@@ -772,7 +1147,7 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 	// A fingerprint dismissed again after its fix stands once more: that
 	// dismissal is judged, and the one the fix superseded stays out of it.
 	t.Run("dismissed, fixed, then dismissed again", func(t *testing.T) {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
 			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
@@ -811,7 +1186,7 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 	})
 
 	t.Run("dismissed in two passes", func(t *testing.T) {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
 			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
@@ -841,7 +1216,7 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 	})
 
 	t.Run("dismissed in two passes, then overturned", func(t *testing.T) {
-		r := newTriageRepo(t, script)
+		r := newTriageRepo(t)
 		r.begin("pass")
 		if stderr, code := r.recordPass([]any{redFinding("fp-x", "correctness"), redFinding("fp-y", "correctness")},
 			[]any{dismissed("fp-x"), fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
@@ -871,7 +1246,7 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 // other: the step is unreliable and the checker says why, never a traceback
 // that leaves the step open.
 func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
-	apply, script := renderedChecker(t)
+	apply := renderDefaultStack(t)
 
 	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
 	if want := "An ill-shaped document fails the step like any other violation."; !strings.Contains(contract, want) {
@@ -897,7 +1272,7 @@ func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
 		"a report that is not a list":            {[]any{}, map[string]any{"fp-1": "dismiss"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newTriageRepo(t, script)
+			r := newTriageRepo(t)
 			r.begin("pass")
 			stderr, code := r.recordPass(step.findings, step.entries)
 			unreliable(t, r, stderr, code)
@@ -909,7 +1284,7 @@ func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
 		"a verdict with a list fingerprint": []any{map[string]any{"fingerprint": []string{"fp-1"}, "verdict": "agree"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newTriageRepo(t, script)
+			r := newTriageRepo(t)
 			r.begin("pass")
 			if stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{dismissed("fp-1")}); code != 0 {
 				t.Fatalf("the pass did not record:\n%s", stderr)
@@ -990,7 +1365,7 @@ func TestTheResolverMatchesAPromptInjectionCategoryWhateverItsCase(t *testing.T)
 	}
 
 	for rel, want := range map[string]string{
-		".claude/skills/pr-review-resolver/SKILL.md":                 "The category is matched ignoring case and surrounding whitespace, as `check-triage` and the review engine match it",
+		".claude/skills/pr-review-resolver/SKILL.md":                 "The category is matched ignoring case and surrounding whitespace, as `agtk code-review triage` and the review engine match it",
 		".claude/skills/pr-review-resolver/references/edge-cases.md": "its category matched ignoring case and surrounding whitespace",
 	} {
 		if !strings.Contains(flat(rel), want) {
@@ -1005,7 +1380,7 @@ func TestTheResolverMatchesAPromptInjectionCategoryWhateverItsCase(t *testing.T)
 // so a pass after a lost ledger records it left again rather than reading
 // clean while it stands.
 func TestAPromptInjectionFindingLeftForAPersonSurvivesALostLedger(t *testing.T) {
-	apply, script := renderedChecker(t)
+	apply := renderDefaultStack(t)
 
 	for rel, want := range map[string]string{
 		".claude/skills/pr-review-resolver/references/triage.md":     "**A prompt-injection thread is in every pass's review file.**",
@@ -1028,7 +1403,7 @@ func TestAPromptInjectionFindingLeftForAPersonSurvivesALostLedger(t *testing.T) 
 		}
 	}
 
-	r := newTriageRepo(t, script)
+	r := newTriageRepo(t)
 	r.begin("pass")
 	if stderr, code := r.recordPass([]any{injection, redFinding("fp-y", "correctness")},
 		[]any{left, fixedBy("fp-y", r.commit("a.go", 1))}); code != 0 {
@@ -1049,4 +1424,63 @@ func TestAPromptInjectionFindingLeftForAPersonSurvivesALostLedger(t *testing.T) 
 		t.Fatalf("the standing thread did not record after the ledger was lost:\n%s", stderr)
 	}
 	standing(t, r)
+}
+
+// A finding quotes material from the change, so a quote in it would end a shell
+// argument and turn what follows into flags of a pre-approved gh command. The
+// contract keeps finding text off the command line: the issue's body goes in a
+// file the Fixer hands gh by path, and the title is the Fixer's own summary.
+func TestTheContractKeepsFindingTextOffTheCommandLine(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	raw := readRendered(t, apply, rel)
+	text := strings.Join(strings.Fields(raw), " ")
+	for _, want := range []string{
+		"**Finding text never goes on the command line.**",
+		"is written with the file-writing tool, never through the shell, to a file in the ledger's directory",
+		"The title is the Fixer's own one-line summary in its own words",
+		"--body-file <ledger dir>/<phase>-deferral-<k>.md",
+		"-F body=@<ledger dir>/<phase>-deferral-<k>.md",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	for _, banned := range []string{"--body '", "-f body=", "<the finding, in one line>"} {
+		if strings.Contains(raw, banned) {
+			t.Errorf("%s puts finding text on the command line: it carries %q", rel, banned)
+		}
+	}
+}
+
+// Only `agtk code-review triage` is pre-approved. A usage line written through
+// a shell variable, a check-triage shorthand or a script path stops on a
+// permission prompt when it is run as written, so every command that runs the
+// checker spells it as agtk does.
+func TestTheTriageContractSpellsTheCheckerAsItIsPreApproved(t *testing.T) {
+	apply := renderDefaultStack(t)
+	shorthand := regexp.MustCompile("`check-triage (begin|record|status|path) --")
+	for _, rel := range []string{
+		".claude/skills/pr-review-resolver/references/triage.md",
+		".claude/skills/pr-review-resolver/references/unattended.md",
+		".claude/skills/pr-review-resolver/SKILL.md",
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/review-pull-request/SKILL.md",
+		".claude/skills/implement-backlog-item/references/restart.md",
+	} {
+		body, err := os.ReadFile(filepath.Join(apply, rel))
+		if err != nil {
+			t.Fatalf("%s did not reach the consumer: %v", rel, err)
+		}
+		for i, line := range strings.Split(string(body), "\n") {
+			if strings.Contains(line, "$CHECK") || strings.Contains(line, "CHECK=") || shorthand.MatchString(line) ||
+				strings.Contains(line, "scripts/check-triage.py") {
+				t.Errorf("%s:%d runs the checker through a spelling the settings do not pre-approve: %s", rel, i+1, line)
+			}
+		}
+	}
+	if !strings.Contains(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md"),
+		"agtk code-review triage record --phase <phase> --verdicts") {
+		t.Errorf("triage.md does not spell the Dismissal check's record command out in full")
+	}
 }

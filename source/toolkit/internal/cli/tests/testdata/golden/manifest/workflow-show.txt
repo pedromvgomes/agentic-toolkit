@@ -6,6 +6,6 @@ version: 1
 status: draft
 steps: []
 --- files
-.agentic-toolkit.lock.yaml
-.agentic-toolkit.yaml
+.agentic-toolkit/lock.yaml
+.agentic-toolkit/manifest.yaml
 agentic/workflows/release.yaml

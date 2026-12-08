@@ -14,6 +14,8 @@
 // retired label through a RetireStore.
 package backlog
 
+import "slices"
+
 // The canonical label names.
 const (
 	LabelStub       = "agtk:stub"
@@ -25,10 +27,20 @@ const (
 	LabelNeedsHuman = "agtk:needs-human"
 	LabelNeedsInfo  = "agtk:needs-info"
 
-	// The kind labels. Every issue the toolkit writes carries exactly one.
+	// The kind labels. Every issue the toolkit writes carries one, and only
+	// agtk:deferred is ever carried beside another: an existing backlog item
+	// a finding is deferred to carries both agtk:backlog-item and
+	// agtk:deferred.
 	LabelInitiative  = "agtk:initiative"
 	LabelFeature     = "agtk:feature"
 	LabelBacklogItem = "agtk:backlog-item"
+	LabelDeferred    = "agtk:deferred"
+
+	// The severity labels. An issue carrying agtk:deferred carries exactly
+	// one, the severity of the finding deferred to it.
+	LabelSeverityRed   = "agtk:severity-red"
+	LabelSeverityAmber = "agtk:severity-amber"
+	LabelSeverityGreen = "agtk:severity-green"
 )
 
 // Label is one label of the canonical set.
@@ -53,6 +65,10 @@ var labels = []Label{
 	{Name: LabelInitiative, Color: "0052cc", Description: "A request planned into Features; never dispatched"},
 	{Name: LabelFeature, Color: "006b75", Description: "One behaviour of the product, detailed for people; never dispatched"},
 	{Name: LabelBacklogItem, Color: "bfdadc", Description: "One pull request's worth of a Feature's work"},
+	{Name: LabelDeferred, Color: "d4c5f9", Description: "A review finding deferred to a later change; never dispatched unless also a backlog item"},
+	{Name: LabelSeverityRed, Color: "e11d21", Description: "The deferred finding's severity is RED"},
+	{Name: LabelSeverityAmber, Color: "d4a72c", Description: "The deferred finding's severity is AMBER"},
+	{Name: LabelSeverityGreen, Color: "7ee787", Description: "The deferred finding's severity is GREEN"},
 }
 
 // Labels returns the canonical label set. The slice is a copy, so a caller
@@ -95,18 +111,32 @@ func Retired() []RetiredLabel {
 
 // stateLabels are the labels that name an item's state. agtk:stub and
 // agtk:needs-info are not: they are flags an item carries beside its state,
-// and the kind labels say what an issue is, not where it is.
+// the kind labels say what an issue is, not where it is, and the severity
+// labels say how much a deferred finding matters.
 var stateLabels = []string{LabelBlocked, LabelQueued, LabelInProgress, LabelInReview, LabelFailed, LabelNeedsHuman}
 
-// isPlanningKind reports whether an issue's labels mark it as an Initiative
-// or a Feature. Neither is ever a backlog item. An issue with no kind label
-// is read as a backlog item, so items written before the kind labels existed
-// stay on the backlog.
+// isPlanningKind reports whether an issue's labels mark it as something other
+// than a backlog item: an Initiative, a Feature, or a deferred finding that is
+// not also a backlog item. An issue carrying agtk:deferred beside
+// agtk:backlog-item stays a backlog item, so deferring a finding to an
+// existing item never takes the item off the backlog. An issue with no kind
+// label is read as a backlog item, so items written before the kind labels
+// existed stay on the backlog.
 func isPlanningKind(issueLabels []string) bool {
-	for _, l := range issueLabels {
-		if l == LabelInitiative || l == LabelFeature {
-			return true
-		}
+	if slices.Contains(issueLabels, LabelInitiative) || slices.Contains(issueLabels, LabelFeature) {
+		return true
+	}
+	return slices.Contains(issueLabels, LabelDeferred) && !slices.Contains(issueLabels, LabelBacklogItem)
+}
+
+// marksNoItem reports whether an issue found by the label name is never a
+// backlog item on that label's account alone, so List does not read the
+// issues carrying it. A deferred finding that is also a backlog item is found
+// under agtk:backlog-item.
+func marksNoItem(name string) bool {
+	switch name {
+	case LabelInitiative, LabelFeature, LabelDeferred, LabelSeverityRed, LabelSeverityAmber, LabelSeverityGreen:
+		return true
 	}
 	return false
 }

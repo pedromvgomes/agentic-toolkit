@@ -25,7 +25,7 @@ type manifestScenario struct {
 func withLockfile(t *testing.T, work, _, url, sha string) {
 	t.Helper()
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 }
 
 // withManifest writes the entry manifest alone.
@@ -54,9 +54,9 @@ func withDrift(t *testing.T, work, cache, url, sha string) {
 
 func withWorkflow(t *testing.T, work, _, _, _ string) {
 	t.Helper()
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), "stacks: []\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
 	writeFile(t, filepath.Join(work, "agentic", "workflows", "release.yaml"), workflowBody("release", "Release"))
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), emptyLockfile)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), emptyLockfile)
 }
 
 func none(*testing.T, string, string, string, string) {}

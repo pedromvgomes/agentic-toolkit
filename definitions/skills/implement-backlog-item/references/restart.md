@@ -125,7 +125,7 @@ for `review-implementation`, `pr` for the loop on the pull request ("The ledger"
 that reaches a loop reads it before running anything:
 
 ```bash
-python3 <skills dir>/pr-review-resolver/scripts/check-triage.py status --phase local   # or --phase pr
+agtk code-review triage status --phase local   # or --phase pr
 ```
 
 - **A ledger for this branch** is resumed where its `next` says, as "Clean, stalled, capped" in

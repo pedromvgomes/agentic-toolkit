@@ -101,9 +101,13 @@ func testMaterial() Material {
 	return Material{
 		ChangedFiles: []string{"a.go", "b.go"},
 		Patch:        "--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n",
-		Conventions:  []ConventionDoc{{Path: "CLAUDE.md", Body: "never narrate the change"}},
-		Root:         &Root{Code: "/tmp/agtk-review-x/root", Work: "/tmp/agtk-review-x/work"},
-		Range:        "main...working tree",
+		Notes: []Note{{
+			Path:     ".agentic-toolkit/code-review/notes/rules.md",
+			Body:     "never narrate the change",
+			Includes: []NoteInclude{{Path: "CONTEXT.md", Body: "the glossary"}},
+		}},
+		Root:  &Root{Code: "/tmp/agtk-review-x/root", Work: "/tmp/agtk-review-x/work"},
+		Range: "main...working tree",
 	}
 }
 
@@ -112,7 +116,8 @@ func TestComposeCarriesEveryLayer(t *testing.T) {
 
 	for _, want := range []string{
 		"AXIS BODY",
-		"# Repo conventions", "CLAUDE.md", "never narrate the change",
+		"# Review notes", ".agentic-toolkit/code-review/notes/rules.md", "never narrate the change",
+		"### CONTEXT.md", "the glossary",
 		"# The change", "main...working tree", "a.go", "b.go",
 		"@@ -1 +1 @@",
 		"# The code", "/tmp/agtk-review-x/root",
@@ -150,19 +155,19 @@ func TestComposeNamesWhatTheReviewRootDoesNotHold(t *testing.T) {
 	}
 }
 
-func TestComposeOmitsTheConventionsSectionWhenThereAreNone(t *testing.T) {
+func TestComposeOmitsTheNotesSectionWhenNoneApply(t *testing.T) {
 	m := testMaterial()
-	m.Conventions = nil
-	if got := m.compose("BODY"); strings.Contains(got, "# Repo conventions") {
-		t.Error("an empty conventions section was rendered")
+	m.Notes = nil
+	if got := m.compose("BODY"); strings.Contains(got, "# Review notes") {
+		t.Error("an empty notes section was rendered")
 	}
 }
 
-func TestConventionPathsNamesWhatWasRead(t *testing.T) {
+func TestNotePathsNamesWhatApplied(t *testing.T) {
 	m := testMaterial()
-	got := m.ConventionPaths()
-	if len(got) != 1 || got[0] != "CLAUDE.md" {
-		t.Errorf("ConventionPaths() = %v", got)
+	got := m.NotePaths()
+	if len(got) != 1 || got[0] != ".agentic-toolkit/code-review/notes/rules.md" {
+		t.Errorf("NotePaths() = %v", got)
 	}
 }
 
@@ -190,20 +195,6 @@ func TestSummariseSkippedGroupsAndCounts(t *testing.T) {
 func TestSummariseSkippedOfNothingIsEmpty(t *testing.T) {
 	if got := summariseSkipped(nil); len(got) != 0 {
 		t.Errorf("summariseSkipped(nil) = %v", got)
-	}
-}
-
-// The default list is what a repo naming none is held against.
-func TestTheDefaultConventionDocsAreTheDocumentedSeven(t *testing.T) {
-	want := []string{"CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", "CONTEXT.md",
-		"CONTRIBUTING.md", "docs/ARCHITECTURE.md", "docs/CODE_STANDARDS.md"}
-	if len(DefaultConventionDocs) != len(want) {
-		t.Fatalf("the default list holds %d documents, want %d", len(DefaultConventionDocs), len(want))
-	}
-	for i := range want {
-		if DefaultConventionDocs[i] != want[i] {
-			t.Errorf("default document %d is %q, want %q", i, DefaultConventionDocs[i], want[i])
-		}
 	}
 }
 

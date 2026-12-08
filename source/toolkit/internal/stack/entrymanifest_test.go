@@ -20,7 +20,7 @@ func TestBumpCatalogIsAForwardSlashRelativePath(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := []byte("bump:\n  catalog: '" + tc.catalog + "'\n")
-			_, err := stack.ParseEntryManifestBytes(".agentic-toolkit.yaml", raw)
+			_, err := stack.ParseEntryManifestBytes(".agentic-toolkit/manifest.yaml", raw)
 			if tc.ok && err != nil {
 				t.Fatalf("catalog %q rejected: %v", tc.catalog, err)
 			}

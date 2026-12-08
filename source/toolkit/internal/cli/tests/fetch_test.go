@@ -14,7 +14,7 @@ func TestFetch_HydratesCacheFromLockfile(t *testing.T) {
 	work := t.TempDir()
 	cache := t.TempDir()
 
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	stdout, _, err := runCLI(t, work, "fetch", "--cache", cache)
 	if err != nil {
@@ -47,7 +47,7 @@ func TestFetch_Idempotent_OnSecondRun(t *testing.T) {
 	work := t.TempDir()
 	cache := t.TempDir()
 
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	if _, _, err := runCLI(t, work, "fetch", "--cache", cache); err != nil {
 		t.Fatalf("first fetch: %v", err)
