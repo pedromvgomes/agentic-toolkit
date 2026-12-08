@@ -38,7 +38,7 @@ func TestLockFrozen_DriftedLockfile_Errors(t *testing.T) {
 
 	writeEntryManifest(t, work, url, "main")
 	// Hand-write a lockfile with a wrong SHA.
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"),
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"),
 		url, "main", "0000000000000000000000000000000000000000")
 
 	_, _, err := runCLI(t, work, "lock", "--cache", cache, "--frozen")

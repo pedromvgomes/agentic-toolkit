@@ -12,14 +12,14 @@ import (
 
 func TestRenderParseErrorLabelsEachField(t *testing.T) {
 	pe := &stack.ParseError{
-		Path:    "/tmp/.agentic-toolkit.yaml",
+		Path:    "/tmp/.agentic-toolkit/manifest.yaml",
 		Kind:    stack.ErrInvalidEntry,
 		Message: "skills[0]: skill name \"foo/bar\" cannot contain '/'; only commands support nested names like 'group/cmd'",
 	}
 	got := renderParseError(pe)
 
 	want := "failed to parse stack manifest\n" +
-		"file:    /tmp/.agentic-toolkit.yaml\n" +
+		"file:    /tmp/.agentic-toolkit/manifest.yaml\n" +
 		"reason:  invalid_entry\n" +
 		"detail:  skills[0]: skill name \"foo/bar\" cannot contain '/'; only commands support nested names like 'group/cmd'"
 	if got != want {
@@ -60,7 +60,10 @@ func TestRenderParseErrorOmitsAnUnknownColumnFromTheFileRow(t *testing.T) {
 // under agtk's name, its path printed once.
 func TestTheAppRendersAManifestThatDoesNotParseAsLabelledRows(t *testing.T) {
 	work := t.TempDir()
-	manifest := filepath.Join(work, ConfigFileName)
+	manifest := filepath.Join(work, filepath.FromSlash(ConfigFileName))
+	if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(manifest, []byte("stacks: [\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

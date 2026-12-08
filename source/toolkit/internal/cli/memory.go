@@ -67,6 +67,24 @@ func memorySpecRun(manifest *ManifestFlags, body func(ctx context.Context, env *
 	}
 }
 
+// memoryHookRun is memorySpecRun for the subcommands a session hook runs
+// (`stats` at session start, `candidates` at session end). In a working tree
+// holding the entry manifest at the repository root it writes the one-line
+// refusal to stderr as a warning and exits 0, reading and writing no store: a
+// hook that fails reads as broken tooling, and one that carried on would
+// report the store at a location the repo may not have chosen.
+func memoryHookRun(manifest *ManifestFlags, body func(ctx context.Context, env *Env, inv *spec.Invocation) error) func(context.Context, *spec.Invocation) error {
+	run := memorySpecRun(manifest, body)
+	return func(ctx context.Context, inv *spec.Invocation) error {
+		err := run(ctx, inv)
+		if stack.IsKind(err, stack.ErrLegacyLayout) {
+			fmt.Fprintf(inv.Env.Stderr, "warning: %v\n", err)
+			return nil
+		}
+		return err
+	}
+}
+
 // reportedMemoryErr marks the memory sentinels as already reported: each is
 // returned after the command printed its own account, and only flips the exit
 // code to 1.
@@ -91,10 +109,10 @@ var (
 	errMemoryCurate = errors.New("memory: curation reported a failure")
 )
 
-// memoryProjectRoot is what anchor paths are relative to. It mirrors
-// lockfilePath: next to the entry manifest normally, and the apply
-// directory in --source mode, where the source tree is someone else's repo
-// and must stay untouched.
+// memoryProjectRoot is what anchor paths and `memory.root` are relative to:
+// the project root (stackDir) normally, and the apply directory in --source
+// mode, where the source tree is someone else's repo and must stay
+// untouched.
 func memoryProjectRoot(env *Env) string {
 	if env.SourceDir != "" {
 		return env.WorkDir
@@ -110,7 +128,7 @@ func memoryProjectRoot(env *Env) string {
 // stacks reached through extends:.
 func memoryManifestPath(env *Env) string {
 	if env.SourceDir != "" {
-		return filepath.Join(env.WorkDir, ConfigFileName)
+		return filepath.Join(env.WorkDir, filepath.FromSlash(ConfigFileName))
 	}
 	return configFilePath(env)
 }
@@ -792,7 +810,7 @@ func newMemoryStatsSpec(manifest *ManifestFlags) *spec.Command {
 		Description: memoryStatsLong,
 		Flags:       []spec.Flag{jsonOut},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+		Run: memoryHookRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
 			return runMemoryStats(env, jsonOut.Get(inv))
 		}),
 	}
@@ -1058,7 +1076,7 @@ func newMemoryCandidatesSpec(manifest *ManifestFlags) *spec.Command {
 		Description: memoryCandidatesLong,
 		Flags:       []spec.Flag{jsonOut},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+		Run: memoryHookRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
 			return runMemoryCandidates(env, jsonOut.Get(inv))
 		}),
 	}

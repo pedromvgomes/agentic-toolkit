@@ -14,7 +14,7 @@ requires:
 # Wrap Session
 
 Run at the end of a working session to update `AGENTS.md` and per-rule files under `.agents/rules/` for any modules touched during the session. In a
-repo agtk manages (one with `.agentic-toolkit.yaml` at its root), a file agtk renders is changed through its source — repo-level knowledge in the
+repo agtk manages (one with `.agentic-toolkit/manifest.yaml` at its root), a file agtk renders is changed through its source — repo-level knowledge in the
 manifest's `context:` or instructions source, rules in its rules source — followed by `agtk render`, and a file agtk does not render is handled as in any
 other repo.
 

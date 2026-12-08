@@ -21,7 +21,7 @@ func TestLock_ResolvesPrimaryAndWritesLockfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lock: %v", err)
 	}
-	lockPath := filepath.Join(work, ".agentic-toolkit.lock.yaml")
+	lockPath := filepath.Join(work, ".agentic-toolkit", "lock.yaml")
 	if !strings.Contains(stdout, lockPath) {
 		t.Errorf("stdout should mention written lockfile path: %q", stdout)
 	}
@@ -50,7 +50,7 @@ func TestLock_MissingConfig_Errors(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when config is missing")
 	}
-	if !strings.Contains(err.Error(), ".agentic-toolkit.yaml") {
+	if !strings.Contains(err.Error(), ".agentic-toolkit/manifest.yaml") {
 		t.Errorf("error should reference the missing config: %v", err)
 	}
 }

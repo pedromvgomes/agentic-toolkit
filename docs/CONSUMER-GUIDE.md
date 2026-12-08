@@ -13,16 +13,20 @@ explains *how to think about* the model, not just *what fields exist*.
 
 ## TL;DR
 
-A consumer repo opts in by committing **two files at the repo root**:
+A consumer repo opts in by committing **two files in `.agentic-toolkit/`**,
+the **Toolkit namespace** at the repo root:
 
-- `.agentic-toolkit.yaml` — the **entry manifest**: hand-edited.
-- `.agentic-toolkit.lock.yaml` — pinned record of every git source the
+- `.agentic-toolkit/manifest.yaml` — the **entry manifest**: hand-edited.
+- `.agentic-toolkit/lock.yaml` — pinned record of every git source the
   resolver fetched. Resolver-written; **commit it**.
 
-Configuration for one part of `agtk` goes under `.agentic-toolkit/` instead.
-Content you commit — a memory store, local definitions under `root:` — lives
-where your entry manifest names it, in neither place. See **Toolkit
-namespace** in [`CONTEXT.md`](../CONTEXT.md) for which a given file is.
+Configuration for one part of `agtk` goes in a subdirectory of
+`.agentic-toolkit/`. Content you commit — a memory store, local definitions
+under `root:` — lives where your entry manifest names it, outside the
+namespace: every path the entry manifest names is relative to the repo root,
+the directory holding `.agentic-toolkit/`, not to `.agentic-toolkit/` itself.
+See **Toolkit namespace** in [`CONTEXT.md`](../CONTEXT.md) for which a given
+file is.
 
 The entry manifest composes one or more shared **stacks** (`stacks:`) and
 finds the rest of your own content by convention: anything you drop under
@@ -36,7 +40,7 @@ rather than scanned out of one repo's tree.
 ## Entry manifest fields
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml
 description: optional, only meaningful if this file is ever imported as a stack
 root: agentic                # convention root for your own content; default shown
 context: ./CONTEXT.md        # optional, one file describing this repo to tooling
@@ -77,10 +81,10 @@ settings and workflows live under `<root>/<category>/` (default `root` is `agent
 one directory per category: `agentic/skills/`, `agentic/instructions/`,
 `agentic/rules/`, `agentic/agents/`, `agentic/commands/`, `agentic/hooks/`,
 `agentic/mcp/`, `agentic/settings/`, `agentic/workflows/`. Drop a bundle there and it renders — you
-never name it in `.agentic-toolkit.yaml`.
+never name it in `.agentic-toolkit/manifest.yaml`.
 
 This repo's own entry manifest is a worked example:
-[`.agentic-toolkit.yaml`](../.agentic-toolkit.yaml) composes shared stacks
+[`.agentic-toolkit/manifest.yaml`](../.agentic-toolkit/manifest.yaml) composes shared stacks
 under `stacks:`, and
 [`agentic/instructions/agentic-toolkit-repo.md`](../agentic/instructions/agentic-toolkit-repo.md)
 renders because it sits under `agentic/instructions/`, without being listed
@@ -238,7 +242,7 @@ entry-point file still wins it.
 ## Workflow
 
 ```bash
-agtk init [--stacks <url>]     # scaffold .agentic-toolkit.yaml
+agtk init [--stacks <url>]     # scaffold .agentic-toolkit/manifest.yaml
 # … edit the entry manifest …
 agtk sync                      # lock-if-stale + fetch + render in one shot
 ```
@@ -246,7 +250,7 @@ agtk sync                      # lock-if-stale + fetch + render in one shot
 Or the three-step variant for CI:
 
 ```bash
-agtk lock     # resolve refs to SHAs → .agentic-toolkit.lock.yaml (commit it)
+agtk lock     # resolve refs to SHAs → .agentic-toolkit/lock.yaml (commit it)
 agtk fetch    # hydrate the cache from the lockfile (CI; never resolves refs)
 agtk render   # write platform-native files for each opted-in platform
 ```
@@ -449,7 +453,7 @@ neither confirm nor disprove is kept one severity lower and marked unverified.
 
 `agtk memory` manages a repo-resident store of durable notes about your
 codebase — invariants, rationale, gotchas and dead ends that cost real
-exploration to learn. It defaults to `.memory/` next to your entry manifest,
+exploration to learn. It defaults to `.memory/` at the repo root,
 is committed, and is reviewed in PRs like any other source. Set
 `memory.root` to put it somewhere else; keep that somewhere outside every
 platform's rendered tree, for the reason **Toolkit namespace** gives in
@@ -529,8 +533,8 @@ confidence: verified
 ```
 
 Write the `path:` entries; `agtk memory anchor` fills in the hashes and
-expands the globs. Anchor paths are relative to the directory holding your
-entry manifest, stay inside it, and are one directory level deep — `**` is
+expands the globs. Anchor paths are relative to the repo root (the directory
+holding `.agentic-toolkit/`), stay inside it, and are one directory level deep — `**` is
 rejected rather than silently truncated.
 
 `audit` never writes: staleness is recomputed from your working tree on
@@ -731,26 +735,34 @@ registered on GitHub only as a signing key, and rotate it. See
 
 ## Choosing where to apply from
 
-By default every command reads `./.agentic-toolkit.yaml`, writes the
-lockfile next to it, and renders into the current directory. Two flags
+By default every command reads `./.agentic-toolkit/manifest.yaml`, writes
+the lockfile to `./.agentic-toolkit/lock.yaml`, resolves every path the
+manifest names from the current directory, and renders into it. A working
+tree that still holds the entry manifest or lockfile at its root, outside
+`.agentic-toolkit/`, is refused with the command that moves it; see
+[MIGRATION.md](MIGRATION.md). Two flags
 decouple *where the stack lives* from *where output lands* (they are
 mutually exclusive). They are accepted after the subcommand, and only on
 the commands that resolve a manifest (`init`, `lock`, `fetch`, `plan`,
 `render`, `sync`, `status`, `memory` and the other manifest-reading
 commands); before the subcommand they are a usage error (exit 2):
 
-- **`--config <path>`** — point at an entry manifest elsewhere. The lockfile
-  lands next to that file and local `./…` refs resolve from its directory,
-  but rendered output still goes to the working directory. This is the
-  bare-repo + worktree workflow: run from the bare root, point `--config`
-  at a worktree's manifest.
+- **`--config <path>`** — point at an entry manifest elsewhere. For a
+  manifest inside a `.agentic-toolkit/` directory, the paths it names
+  resolve from that directory's parent and the lockfile is `lock.yaml`
+  beside it. Anywhere else the paths resolve from the file's own
+  directory and the lockfile is `<name>.lock.yaml` beside it (`ci.yaml` →
+  `ci.lock.yaml`). Rendered output still goes to the working directory.
+  This is the bare-repo + worktree workflow: run from the bare root, point
+  `--config` at a worktree's `.agentic-toolkit/manifest.yaml`.
 
 - **`--source <dir>` [`--stack <name>`]** — apply a *toolkit source tree*
   that lives elsewhere on disk (a checkout with `stacks/` and
   `definitions/`), exactly as if `agtk` were run inside it. Bare-name
   definitions resolve against `<dir>/definitions/`, while the lockfile and
   rendered output land in the working directory — the source tree is never
-  written to. Without `--stack`, the entry is `<dir>/.agentic-toolkit.yaml`;
+  written to. Without `--stack`, the entry is
+  `<dir>/.agentic-toolkit/manifest.yaml`;
   with it, the entry is `<dir>/stacks/<name>.yaml`.
 
   ```bash
@@ -834,7 +846,7 @@ rules:
 ```
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml
 stacks:
   - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
   - ./stacks/extras.yaml
@@ -857,7 +869,7 @@ agentic/rules/no-experimental-apis.md
 ```
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml
 stacks:
   - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
 ```
@@ -884,7 +896,7 @@ Once you're pulling in more than one thing, list them all under `stacks:`
 — this repo does exactly this for its own definitions:
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml
 stacks:
   - ./stacks/default.yaml
   - ./stacks/plannotator.yaml
@@ -931,9 +943,9 @@ Limits of the stack:
 
 ## Common pitfalls
 
-- **Wrong filename.** It's `.agentic-toolkit.yaml`, with a leading dot
-  and `.yaml` (not `.yml`). The lockfile is
-  `.agentic-toolkit.lock.yaml`.
+- **Wrong path.** It's `.agentic-toolkit/manifest.yaml`, with a leading
+  dot on the directory and `.yaml` (not `.yml`). The lockfile is
+  `.agentic-toolkit/lock.yaml`.
 - **Forgetting `.git/`.** External URL entries **must** include `.git/`
   as the boundary between the repo URL and the in-repo path. Without
   it, the resolver can't locate the bundle/file.
@@ -944,5 +956,5 @@ Limits of the stack:
   pointing at `source:` / `presets:` / `externals:` — that's the
   v1 schema. See [MIGRATION.md](MIGRATION.md) for the upgrade path.
 - **Skipping the lockfile.** `agtk plan`, `agtk render`, and `agtk
-  fetch` all refuse to run without `.agentic-toolkit.lock.yaml`. Run
+  fetch` all refuse to run without `.agentic-toolkit/lock.yaml`. Run
   `agtk lock` first (or use `agtk sync`).

@@ -69,15 +69,15 @@ func entryRoot(t *testing.T, stacks []string, files map[string]string) bump.Root
 	for _, s := range stacks {
 		b.WriteString("  - " + s + "\n")
 	}
-	m, err := stack.ParseEntryManifestBytes(".agentic-toolkit.yaml", []byte(b.String()))
+	m, err := stack.ParseEntryManifestBytes(".agentic-toolkit/manifest.yaml", []byte(b.String()))
 	if err != nil {
 		t.Fatalf("parse entry manifest: %v", err)
 	}
-	fsys := fstest.MapFS{".agentic-toolkit.yaml": {Data: []byte(b.String())}}
+	fsys := fstest.MapFS{".agentic-toolkit/manifest.yaml": {Data: []byte(b.String())}}
 	for p, c := range files {
 		fsys[p] = &fstest.MapFile{Data: []byte(c)}
 	}
-	return bump.Root{Entry: m, FS: fsys, Path: ".agentic-toolkit.yaml"}
+	return bump.Root{Entry: m, FS: fsys, Path: ".agentic-toolkit/manifest.yaml"}
 }
 
 func compare(t *testing.T, root bump.Root, move bump.Move, rows ...lockfile.ResolvedSource) *bump.Comparison {

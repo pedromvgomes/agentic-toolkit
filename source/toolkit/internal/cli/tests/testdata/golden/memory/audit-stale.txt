@@ -4,7 +4,7 @@ stale (1 of 1):
   pins-shas
     internal/resolver/graph.go                   d356a7b -> 44d4768
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/INDEX.md
 .memory/candidates/.gitkeep

@@ -1,5 +1,5 @@
 exit: 0
 --- stdout
-wrote <work>/.agentic-toolkit.yaml
+wrote <work>/.agentic-toolkit/manifest.yaml
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml

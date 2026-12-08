@@ -81,7 +81,7 @@ mcp:
 ```
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml — its ./paths are relative to the repo root
 stacks:
   - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
   - ./stacks/extras.yaml
@@ -143,7 +143,7 @@ Three constraints, all of them consequences of a stack being its own type:
 
 ## 3a. Set the bump cooldown
 
-`bump.cooldown_days` in `.agentic-toolkit.yaml` is the minimum age in days a tag must have before a
+`bump.cooldown_days` in `.agentic-toolkit/manifest.yaml` is the minimum age in days a tag must have before a
 bump to it is accepted: default `7`, `0` disables it, a negative value is refused.
 
 ```yaml
@@ -204,7 +204,9 @@ and the 0600 file `~/.ssh/agtk_signing_key`), so the key should be signing-only 
 
 ## 3c-bis. Where to apply from, and agtk's own configuration
 
-`--config <path>` (an entry manifest elsewhere) and `--source <dir> [--stack <name>]` (a toolkit
+`--config <path>` (an entry manifest elsewhere: inside a `.agentic-toolkit/` directory it resolves
+from that directory's parent and locks to `lock.yaml` beside it; anywhere else from its own
+directory, locking to `<name>.lock.yaml` beside it) and `--source <dir> [--stack <name>]` (a toolkit
 source tree) are mutually exclusive, are written **after** the subcommand, as in
 `agtk sync --source ../toolkit --stack rust`, and are accepted only by the commands that resolve a
 manifest; before the subcommand they are a usage error (exit 2). `agtk --version` is

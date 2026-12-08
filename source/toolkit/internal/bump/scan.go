@@ -201,8 +201,7 @@ func scanStacks(fsys fs.FS) ([]ScannedStack, error) {
 // number of Definitions resolved. The resolver asks for a source only when a
 // Definition references one, so a source it is refused fails the count.
 func countCatalogDefinitions(fsys fs.FS, catalog string) (int, error) {
-	const entry = ".agentic-toolkit.yaml"
-	plan, err := resolver.Resolve(&stack.EntryManifest{Root: catalog}, fsys, entry, refuseAll{})
+	plan, err := resolver.Resolve(&stack.EntryManifest{Root: catalog}, fsys, refuseAll{})
 	if err != nil {
 		return 0, fmt.Errorf("catalog %s: %w", catalog, err)
 	}

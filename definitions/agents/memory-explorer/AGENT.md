@@ -56,7 +56,7 @@ normally different directories but not always, so resolve an anchor path against
 `project_root` either way — never against `root`. Both are relative to your working directory
 when they sit below it, and absolute otherwise; use them as given rather than rebuilding them.
 
-**Never** read `memory.root` out of `.agentic-toolkit.yaml` — a `memory.root` in a stack reached
+**Never** read `memory.root` out of `.agentic-toolkit/manifest.yaml` — a `memory.root` in a stack reached
 through `extends:` is deliberately ignored, so the manifest and `agtk` disagree.
 
 If the output has no `root` field, this `agtk` predates it (definitions are pinned by lockfile,
@@ -78,7 +78,7 @@ invented.
 
 If `agtk` **is** installed but the command exits non-zero, that is a different case and you
 must not treat it as the one above. `agtk memory stats` refuses rather than guesses when it
-cannot read the entry manifest, so a single YAML typo in `.agentic-toolkit.yaml` produces this
+cannot read the entry manifest, so a single YAML typo in `.agentic-toolkit/manifest.yaml` produces this
 in a repo whose store is full. Read what it wrote to stderr, say so in your report, and stage
 nothing — you still have no trustworthy `root`. The difference that matters is what you tell
 the coordinator: "this repo has no memory" is wrong here, and it is what stops anyone fixing

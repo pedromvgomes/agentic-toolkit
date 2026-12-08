@@ -8,7 +8,7 @@ exit: 1
   "notes": 1
 }
 --- files
-.agentic-toolkit.yaml
+.agentic-toolkit/manifest.yaml
 .memory/.gitignore
 .memory/.hits.jsonl
 .memory/INDEX.md

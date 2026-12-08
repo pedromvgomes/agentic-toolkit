@@ -13,7 +13,7 @@ func TestRender_WritesScopeRoot(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	_, _, err := runCLI(t, work, "render", "--cache", cache)
 	if err != nil {
@@ -36,7 +36,7 @@ func TestRender_DryRunNoWrites(t *testing.T) {
 	cache := t.TempDir()
 
 	writeEntryManifest(t, work, url, "main")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	stdout, _, err := runCLI(t, work, "render", "--cache", cache, "--dry-run")
 	if err != nil {
@@ -60,8 +60,8 @@ func TestRender_MultiPlatform_RendersBothLayouts(t *testing.T) {
 
 	body := "stacks:\n  - " + url + "/stacks/default.yaml@main\n" +
 		"platforms:\n  - claude\n  - codex\n"
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), body)
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), body)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	_, _, err := runCLI(t, work, "render", "--cache", cache)
 	if err != nil {
@@ -90,8 +90,8 @@ func TestRender_UnknownAdapterPlatform_ErrorsAtRenderTime(t *testing.T) {
 
 	body := "stacks:\n  - " + url + "/stacks/default.yaml@main\n" +
 		"platforms:\n  - cursor\n"
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), body)
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), body)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 
 	_, _, err := runCLI(t, work, "render", "--cache", cache)
 	if err == nil {
@@ -104,8 +104,8 @@ func TestRender_UnknownAdapterPlatform_ErrorsAtRenderTime(t *testing.T) {
 
 func TestRender_InvalidScope_Errors(t *testing.T) {
 	work := t.TempDir()
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), "source: file:///nope\n")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), "file:///nope", "main", "deadbeef")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "source: file:///nope\n")
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), "file:///nope", "main", "deadbeef")
 
 	_, _, err := runCLI(t, work, "render", "--scope", "global")
 	if err == nil {

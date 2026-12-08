@@ -403,7 +403,7 @@ To keep your own default, set `model` in a settings definition of your own. Your
 stack's entries always win last:
 
 ```yaml
-# .agentic-toolkit.yaml
+# .agentic-toolkit/manifest.yaml
 settings:
   - ./my-settings/model
 ```

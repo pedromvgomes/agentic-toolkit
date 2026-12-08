@@ -7,7 +7,7 @@ This repository is two things in one:
 - **A catalog of definitions** under `definitions/` plus a set of shareable **stacks** under `stacks/` that bundle them — the reusable assets that consumer repos extend.
 - **A CLI (`agtk`)** that consumer repos run to render the chosen stacks into their target platform's native layout.
 
-A consumer repo opts in by committing a single **`.agentic-toolkit.yaml`** at its root: an entry-point stack manifest that extends one or more shareable stacks (URLs to other repos' `stacks/*.yaml`) and optionally adds project-local definitions on top. See [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md) for the full walkthrough.
+A consumer repo opts in by committing an entry manifest at **`.agentic-toolkit/manifest.yaml`**: it composes one or more shareable stacks (URLs to other repos' `stacks/*.yaml`) and optionally adds project-local definitions on top, and its lockfile `.agentic-toolkit/lock.yaml` pins what they resolved to. See [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md) for the full walkthrough.
 
 ## Install
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"go.vipengele.org/cli/spec"
@@ -20,15 +21,15 @@ type ManifestFlags struct {
 // ManifestPaths are the manifest flags as a command acts on them: ConfigPath
 // and SourceDir absolute, or empty when the flag is not given.
 type ManifestPaths struct {
-	// ConfigPath is the stack manifest to read; the lockfile lands next to it,
-	// and render output still goes to the working directory. Empty means
-	// <WorkDir>/.agentic-toolkit.yaml.
+	// ConfigPath is the entry manifest to read; render output still goes to
+	// the working directory. Empty means <WorkDir>/.agentic-toolkit/
+	// manifest.yaml. paths.go derives the project root and lockfile from it.
 	ConfigPath string
 	// SourceDir is a toolkit source tree to apply from as if agtk were run
 	// there; the lockfile and render output land in the working directory.
 	SourceDir string
 	// StackName names a stack under SourceDir/stacks to apply instead of the
-	// source's own .agentic-toolkit.yaml.
+	// source's own entry manifest.
 	StackName string
 }
 
@@ -37,13 +38,13 @@ type ManifestPaths struct {
 func NewManifestFlags() *ManifestFlags {
 	return &ManifestFlags{
 		config: spec.StringFlag("config",
-			"path to the stack manifest (default: ./"+ConfigFileName+"). The lockfile lands next to this file; render output still goes to the working directory.",
+			"path to the entry manifest (default: ./"+ConfigFileName+"). Inside a "+NamespaceDir+"/ directory, paths resolve from that directory's parent and the lockfile is "+LockFileName+" there; anywhere else, paths resolve from the file's own directory and the lockfile is <name>.lock.yaml beside it. Render output still goes to the working directory.",
 			spec.Inherited(), spec.Complete(spec.CompleteFiles())),
 		source: spec.StringFlag("source",
 			"path to a toolkit source tree (with stacks/ and definitions/) to apply from, as if agtk were run there. Output and lockfile go to the working directory. Mutually exclusive with --config.",
 			spec.Inherited(), spec.Complete(spec.CompleteDirs())),
 		stack: spec.StringFlag("stack",
-			"optional named stack to apply from --source (resolves to <source>/stacks/<stack>.yaml instead of the source's .agentic-toolkit.yaml).",
+			"optional named stack to apply from --source (resolves to <source>/stacks/<stack>.yaml instead of the source's "+ConfigFileName+").",
 			spec.Inherited()),
 	}
 }
@@ -86,10 +87,25 @@ func (m *ManifestFlags) Resolve(inv *spec.Invocation) (ManifestPaths, error) {
 
 // Env builds the Env a command body runs against: the invocation's streams and
 // working directory with the manifest flags it was given resolved onto it.
+// Without --config or --source it refuses a working tree holding the entry
+// manifest or lockfile at the repository root (refuseLegacyLayout), so every
+// command that reads the manifest names the move instead of acting as though
+// the repo had none.
 func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 	p, err := m.Resolve(inv)
 	if err != nil {
 		return nil, err
+	}
+	if p.ConfigPath == "" && p.SourceDir == "" {
+		workDir := inv.Env.WorkDir
+		if workDir == "" {
+			if workDir, err = os.Getwd(); err != nil {
+				return nil, fmt.Errorf("locate the working directory: %w", err)
+			}
+		}
+		if err := refuseLegacyLayout(workDir); err != nil {
+			return nil, err
+		}
 	}
 	return &Env{
 		Stdin:      inv.Env.Stdin,

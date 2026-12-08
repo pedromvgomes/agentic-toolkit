@@ -100,9 +100,9 @@ func noAttributionAndSharedWorkdir(t *testing.T) (work, cache string) {
 	url, sha := fixtureRepoFromDir(t, src)
 	work = t.TempDir()
 	cache = t.TempDir()
-	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
 		"stacks:\n  - "+url+"/stacks/no-attribution.yaml@main\n  - "+url+"/stacks/shared.yaml@main\n"+
 			"platforms:\n  - claude\n  - codex\n")
-	writeLockfile(t, filepath.Join(work, ".agentic-toolkit.lock.yaml"), url, "main", sha)
+	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 	return work, cache
 }

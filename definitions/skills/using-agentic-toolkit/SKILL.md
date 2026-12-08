@@ -2,7 +2,7 @@
 name: using-agentic-toolkit
 description: >-
   Use when changing what agent tooling this repo ships through agentic-toolkit (`agtk`) — the
-  entry manifest `.agentic-toolkit.yaml`, the definitions under its convention root, or the
+  entry manifest `.agentic-toolkit/manifest.yaml`, the definitions under its convention root, or the
   stacks it composes. Triggers on phrases like "add an MCP server to this repo's agent tooling",
   "add a local skill/rule/instruction/command/hook/setting", "import a skill from another repo",
   "pull in that agent from the toolkit", "create a local stack", "why isn't my skill rendering",
@@ -23,8 +23,9 @@ mental model you need before opening it.
 
 ## The entry manifest is not a stack
 
-`.agentic-toolkit.yaml` at the repo root is the **entry manifest**. A file under `stacks/*.yaml`
-— here or in any other repo — is a **stack**. They are different types (ADR 0016), and the
+`.agentic-toolkit/manifest.yaml` is the **entry manifest**; every path it names (`root:`, `context:`,
+`memory.root`, a `./path` stack) is relative to the repo root, not to `.agentic-toolkit/`. A file
+under `stacks/*.yaml` — here or in any other repo — is a **stack**. They are different types (ADR 0016), and the
 difference is what most mistakes come down to:
 
 | | Entry manifest | Stack |
@@ -60,7 +61,7 @@ has the recipe.
 
 `lock` is the only command that resolves a ref to a SHA (`git ls-remote`); `sync` runs it when
 the lockfile is missing or older than the entry manifest. `render`, `plan` and `fetch` work
-strictly from `.agentic-toolkit.lock.yaml` and fail closed with `source not pinned in lockfile`
+strictly from `.agentic-toolkit/lock.yaml` and fail closed with `source not pinned in lockfile`
 against a URL and ref the lockfile has no pin for. They may still fetch a *pinned* SHA on a cache
 miss — what they never do is decide which commit a ref means.
 

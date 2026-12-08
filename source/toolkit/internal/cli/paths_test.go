@@ -6,21 +6,20 @@ import (
 )
 
 func TestPathHelpers_DefaultBehavior(t *testing.T) {
-	// No --config: lockfile and entry filename use the canonical
-	// `<WorkDir>/.agentic-toolkit.yaml` form. This is the pre-v0.5
-	// behavior; any regression here breaks every existing user.
+	// No --config: the entry manifest and lockfile sit in the Toolkit
+	// namespace under WorkDir, which is the project root.
 	env := &Env{WorkDir: "/work"}
 
-	if got, want := configFilePath(env), filepath.Join("/work", ConfigFileName); got != want {
+	if got, want := configFilePath(env), filepath.Join("/work", ".agentic-toolkit", "manifest.yaml"); got != want {
 		t.Errorf("configFilePath = %q, want %q", got, want)
 	}
 	if got, want := stackDir(env), "/work"; got != want {
 		t.Errorf("stackDir = %q, want %q", got, want)
 	}
-	if got, want := lockfilePath(env), filepath.Join("/work", LockFileName); got != want {
+	if got, want := lockfilePath(env), filepath.Join("/work", ".agentic-toolkit", "lock.yaml"); got != want {
 		t.Errorf("lockfilePath = %q, want %q", got, want)
 	}
-	if got, want := entryRelPath(env), ConfigFileName; got != want {
+	if got, want := entryRelPath(env), ".agentic-toolkit/manifest.yaml"; got != want {
 		t.Errorf("entryRelPath = %q, want %q", got, want)
 	}
 }
@@ -28,11 +27,11 @@ func TestPathHelpers_DefaultBehavior(t *testing.T) {
 func TestPathHelpers_ConfigOverride(t *testing.T) {
 	// `agtk --config /elsewhere/team-stack.yaml lock` from cwd=/cwd:
 	//   - config read from /elsewhere/team-stack.yaml
-	//   - lockfile written to /elsewhere/.agentic-toolkit.lock.yaml
-	//     (always next to the config, never renamed after the user's
-	//     custom filename)
-	//   - entry filename is the user's basename so the resolver
-	//     reads the right file out of the FS rooted at /elsewhere
+	//   - the file sits outside any .agentic-toolkit directory, so its
+	//     own directory is the project root
+	//   - lockfile written to /elsewhere/team-stack.lock.yaml, named
+	//     after the manifest so two manifests in one directory never
+	//     share one
 	//   - apply dir (WorkDir) is unchanged — render output still
 	//     goes to /cwd
 	env := &Env{
@@ -46,7 +45,7 @@ func TestPathHelpers_ConfigOverride(t *testing.T) {
 	if got, want := stackDir(env), "/elsewhere"; got != want {
 		t.Errorf("stackDir = %q, want %q", got, want)
 	}
-	if got, want := lockfilePath(env), filepath.Join("/elsewhere", LockFileName); got != want {
+	if got, want := lockfilePath(env), filepath.Join("/elsewhere", "team-stack.lock.yaml"); got != want {
 		t.Errorf("lockfilePath = %q, want %q", got, want)
 	}
 	if got, want := entryRelPath(env), "team-stack.yaml"; got != want {
@@ -61,7 +60,7 @@ func TestPathHelpers_ConfigOverride(t *testing.T) {
 
 func TestPathHelpers_SourceDefaultManifest(t *testing.T) {
 	// `agtk --source /toolkit render` from cwd=/cwd: apply the source
-	// folder as if run there — entry is its .agentic-toolkit.yaml,
+	// folder as if run there — entry is its .agentic-toolkit/manifest.yaml,
 	// FS rooted at /toolkit, but lockfile + output land in /cwd so the
 	// source tree stays clean.
 	env := &Env{WorkDir: "/cwd", SourceDir: "/toolkit"}
@@ -72,10 +71,10 @@ func TestPathHelpers_SourceDefaultManifest(t *testing.T) {
 	if got, want := stackDir(env), "/toolkit"; got != want {
 		t.Errorf("stackDir = %q, want %q", got, want)
 	}
-	if got, want := entryRelPath(env), ConfigFileName; got != want {
+	if got, want := entryRelPath(env), ".agentic-toolkit/manifest.yaml"; got != want {
 		t.Errorf("entryRelPath = %q, want %q", got, want)
 	}
-	if got, want := lockfilePath(env), filepath.Join("/cwd", LockFileName); got != want {
+	if got, want := lockfilePath(env), filepath.Join("/cwd", ".agentic-toolkit", "lock.yaml"); got != want {
 		t.Errorf("lockfilePath = %q, want %q", got, want)
 	}
 }
@@ -96,6 +95,37 @@ func TestPathHelpers_SourceNamedStack(t *testing.T) {
 		t.Errorf("entryRelPath = %q, want %q", got, want)
 	}
 	if got, want := lockfilePath(env), filepath.Join("/cwd", LockFileName); got != want {
+		t.Errorf("lockfilePath = %q, want %q", got, want)
+	}
+}
+
+func TestPathHelpers_ConfigInsideTheNamespace(t *testing.T) {
+	// `agtk --config /wt/.agentic-toolkit/manifest.yaml render` from a
+	// bare-repo root: the project root is the namespace's parent, so the
+	// paths the manifest names resolve from /wt, not from the namespace.
+	env := &Env{WorkDir: "/bare", ConfigPath: "/wt/.agentic-toolkit/manifest.yaml"}
+
+	if got, want := stackDir(env), "/wt"; got != want {
+		t.Errorf("stackDir = %q, want %q", got, want)
+	}
+	if got, want := entryRelPath(env), ".agentic-toolkit/manifest.yaml"; got != want {
+		t.Errorf("entryRelPath = %q, want %q", got, want)
+	}
+	if got, want := lockfilePath(env), filepath.Join("/wt", ".agentic-toolkit", "lock.yaml"); got != want {
+		t.Errorf("lockfilePath = %q, want %q", got, want)
+	}
+}
+
+func TestPathHelpers_ConfigNamedLikeTheRootLevelManifest(t *testing.T) {
+	// A --config file called .agentic-toolkit.yaml is just a manifest
+	// outside the namespace: its directory is the root and its lockfile is
+	// named after its stem.
+	env := &Env{WorkDir: "/cwd", ConfigPath: "/foo/.agentic-toolkit.yaml"}
+
+	if got, want := stackDir(env), "/foo"; got != want {
+		t.Errorf("stackDir = %q, want %q", got, want)
+	}
+	if got, want := lockfilePath(env), filepath.Join("/foo", ".agentic-toolkit.lock.yaml"); got != want {
 		t.Errorf("lockfilePath = %q, want %q", got, want)
 	}
 }
