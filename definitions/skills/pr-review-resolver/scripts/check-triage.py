@@ -11,8 +11,14 @@ finding's file nor a file the entry's fix_files names is recorded with a
 warning, because a finding can be closed by a change elsewhere.
 
 A finding that is not fixed here may be deferred when an open issue records
-it: AMBER only, never RED, with the issue confirmed through gh. The Dismissal
-check judges a deferral as it judges a dismissal.
+it, with the issue confirmed through gh: an AMBER or GREEN finding whatever its
+origin, a RED one only when its origin is preexisting. A finding with no origin
+is introduced, so an introduced RED is never deferred. The Dismissal check
+judges a deferral as it judges a dismissal.
+
+The first pass's review document names the origin base every finding's origin
+was judged against (origin_base). The ledger keeps it, and status prints it, so
+a later pass that reviews only fix commits judges origin against the same base.
 
 A report whose fields do not agree with each other (a decision the outcome
 cannot follow, a missing decision) is refused and nothing is recorded: the
@@ -44,8 +50,13 @@ DECISIONS = ("fix", "dismiss", "escalate", "defer")
 ESCALATIONS = ("local-fix", "reproduced", "no-repro", "person")
 OUTCOMES = ("fixed", "dismissed", "unfixed", "left", "deferred")
 # A deferred finding is real and is not fixed in this change: an open issue
-# records it. A RED finding is never deferred.
-DEFERRABLE_NOT = ("RED",)
+# records it. A finding of these severities is deferred only when its origin is
+# preexisting: a RED the change introduced is always fixed in it.
+DEFERRABLE_ONLY_IF_PREEXISTING = ("RED",)
+# Whether a finding's defect was already reachable at the change's base. A
+# finding that carries no origin is introduced: uncertainty never lets a
+# regression the change made be deferred.
+ORIGINS = ("introduced", "preexisting")
 ISSUE = re.compile(r"^(?:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(?P<number>[0-9]+)$"
                    r"|^https://github\.com/(?P<urlrepo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<urlnumber>[0-9]+)$")
 # A finding filed under this category, or under a sub-category of it such as
@@ -93,6 +104,16 @@ def severity_of(finding):
     if not isinstance(severity, str):
         return None
     return severity.strip().upper()
+
+
+def origin_of(finding):
+    """A finding's origin with surrounding whitespace stripped and lower-cased,
+    introduced when it has none. A value that is then neither origin is
+    returned as it is, for the record to refuse."""
+    origin = finding.get("origin")
+    if not isinstance(origin, str):
+        return "introduced"
+    return origin.strip().lower()
 
 
 def needs_decision(finding):
@@ -194,6 +215,7 @@ def check_shape(ledger):
     require(ledger, "branch", (str,), "the ledger")
     require(ledger, "max", (int,), "the ledger")
     require(ledger, "unreliable", (str, type(None)), "the ledger")
+    require(ledger, "origin_base", (str, type(None)), "the ledger", optional=True)
     opened = require(ledger, "open", (dict, type(None)), "the ledger")
     if opened is not None:
         if require(opened, "step", (str,), "the open step") not in ("pass", "check"):
@@ -254,14 +276,20 @@ def set_aside(path):
         os.replace(path, "%s.lost-%s" % (path, now().replace(":", "")))
 
 
+def read_doc(path):
+    """Returns what path holds. A file that cannot be read or parsed is
+    refused."""
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError) as err:
+        raise Refused("%s: %s" % (path, err))
+
+
 def read_json(path, key):
     """Returns what path holds under key, of whatever type. A file that cannot
     be read or parsed is refused; what it holds is judged by shaped()."""
-    try:
-        with open(path) as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError) as err:
-        raise Refused("%s: %s" % (path, err))
+    doc = read_doc(path)
     return doc.get(key) if isinstance(doc, dict) else None
 
 
@@ -269,7 +297,7 @@ NONE = type(None)
 # The fields a record reads from each document's items, and the types each may
 # hold. fingerprint is required; every other field may be absent.
 FINDING_FIELDS = {"fingerprint": (str,), "severity": (str, NONE), "category": (str, NONE),
-                  "path": (str, NONE), "start_line": (int, NONE)}
+                  "path": (str, NONE), "start_line": (int, NONE), "origin": (str, NONE)}
 DECISION_FIELDS = {"fingerprint": (str,), "decision": (str, NONE), "outcome": (str, NONE),
                    "escalation": (str, NONE), "evidence": (list, NONE), "reason": (str, NONE),
                    "improbable": (bool, NONE), "improbable_because": (str, NONE),
@@ -406,13 +434,17 @@ def check_commits(open_step, fixed, paths, errors):
 
 def record_pass(ledger, args):
     open_step = ledger["open"]
-    findings = read_json(args.findings, "findings")
+    review = read_doc(args.findings)
+    findings = review.get("findings") if isinstance(review, dict) else None
     entries = read_json(args.report, "entries")
     errors = []
     # Both documents are judged, so the report names every ill-shaped item.
     if not all([shaped(findings, "findings", FINDING_FIELDS, errors),
                 shaped(entries, "report entries", DECISION_FIELDS, errors)]):
         return errors
+    for f in findings:
+        if origin_of(f) not in ORIGINS:
+            form(errors, "%s: origin %r is not one of %s" % (f.get("fingerprint"), f.get("origin"), "|".join(ORIGINS)))
     want = {}
     for f in findings:
         if needs_decision(f) and f.get("fingerprint"):
@@ -474,8 +506,9 @@ def record_pass(ledger, args):
         if outcome == "dismissed":
             check_citations(fp, e.get("evidence"), errors)
         if outcome == "deferred":
-            if severity_of(f) in DEFERRABLE_NOT:
-                form(errors, "%s: a %s finding is never deferred; it is fixed" % (fp, severity_of(f)))
+            if severity_of(f) in DEFERRABLE_ONLY_IF_PREEXISTING and origin_of(f) != "preexisting":
+                form(errors, "%s: a %s finding the change introduced is never deferred; it is fixed. "
+                     "Only a preexisting one may be, and a finding with no origin is introduced" % (fp, severity_of(f)))
             if not (e.get("reason") or "").strip():
                 form(errors, "%s: a deferral gives no reason it is not fixed here" % fp)
             check_citations(fp, e.get("evidence"), errors, "deferral")
@@ -505,6 +538,7 @@ def record_pass(ledger, args):
             "line": f.get("start_line"),
             "severity": severity_of(f),
             "category": f.get("category"),
+            "origin": origin_of(f),
             "decision": e["decision"],
             "escalation": e.get("escalation"),
             "outcome": e["outcome"],
@@ -519,6 +553,13 @@ def record_pass(ledger, args):
             "issue": e.get("issue") if e["outcome"] == "deferred" else None,
             "dismissal_check": None,
         })
+    # The first pass reviews the whole change, so its origin base is the
+    # phase's; a later pass's is whatever it was handed, and records nothing. A
+    # review document without one (a pull request's, transcribed from threads)
+    # records nothing either.
+    origin_base = review.get("origin_base")
+    if open_step["pass"] == 1 and isinstance(origin_base, str) and origin_base.strip():
+        ledger["origin_base"] = origin_base.strip()
     ledger["steps"].append({
         "step": "pass",
         "pass": open_step["pass"],
@@ -687,6 +728,8 @@ def summary(ledger, path, extra=None):
         "dismissals_unchecked": len(awaiting_check(ledger)),
     }
     out.update(state(ledger))
+    if ledger.get("origin_base"):
+        out["origin_base"] = ledger["origin_base"]
     deferred = [{"fingerprint": e["fingerprint"], "issue": e.get("issue")}
                 for e in ledger["entries"] if e["outcome"] == "deferred"]
     if deferred:

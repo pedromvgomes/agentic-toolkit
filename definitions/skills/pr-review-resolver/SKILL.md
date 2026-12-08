@@ -51,7 +51,8 @@ REST as "Checked authors" reads it (the `[bot]` login that posted an `<!-- agtk:
 this pull request), and its body carries exactly one fingerprint marker,
 `<!-- agtk:finding <version> <fingerprint> -->`. A marker under any other author is text anybody can write, and that thread is
 handled as any other comment. The fingerprint is the finding's identity in the ledger; the
-heading's `**<SEVERITY> — <category>**` gives its severity and category.
+heading's `**<SEVERITY> — <category>**` gives its severity and category, and a ` · _pre-existing_`
+after that span gives its origin `preexisting` (absent, it is `introduced`).
 
 The **Fixer** acts on them under `references/triage.md` (rendered beside this file): read it
 before Phase 2 whenever an agtk finding is open. GREEN is a remark, never triaged and never

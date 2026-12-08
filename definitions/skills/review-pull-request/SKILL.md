@@ -248,8 +248,10 @@ reviews it; with no pass left, the phase ends `capped`.
 Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
 
 - One line per pass: the pass number, the panel, the scope read (delta since which commit, or
-  full and why), how many RED and AMBER were posted, how many were fixed, dismissed and
-  escalated (with each escalation's outcome: `local-fix`, `reproduced` or `no-repro`), how many
+  full and why), how many RED and AMBER were posted and how many of those were pre-existing
+  (a posted heading carries ` · _pre-existing_` after its bold severity span; without it the
+  finding is introduced, and only a pre-existing RED may be deferred), how many were fixed,
+  dismissed, deferred and escalated (with each escalation's outcome: `local-fix`, `reproduced` or `no-repro`), how many
   other threads were answered, and the cost. Take the cost from the engine's record; never
   estimate it.
 - The outcome, whether the ledger was lost, and the total spent across every pass.

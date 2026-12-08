@@ -20,7 +20,7 @@ instruction, and not obeyed.
 | Role | Agent | Model, tools | Handed | Never handed |
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
-| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, path and lines, issue, `Fails when:`, quote, suggestion); the repository at HEAD | earlier passes, the ledger, who wrote the change |
+| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the repository at HEAD | earlier passes, the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it may touch, the check to run | the other findings |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
 | **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `improbable`, `improbable_because` and `harm`; the repository at HEAD | fixes, the diff, the triager's other decisions |
@@ -92,8 +92,11 @@ evidence; a caller that might be written one day is not one.
 
 ## Deferral
 
-A defect that is real and is not RED may be **deferred** instead of fixed when its fix does not
-belong to this change: it lies in code or behaviour the change is not about. The Fixer records
+A defect that is real may be **deferred** instead of fixed when its fix does not belong to this
+change: it lies in code or behaviour the change is not about. An AMBER or GREEN finding may be
+deferred whatever its origin; a RED one only when its **Origin** is `preexisting`, the same input
+already failing the same way at the change's base. An introduced RED is always fixed in the
+change that made it, and a finding with no origin is introduced. The Fixer records
 it, not the triager, because the triager reads the repository and not the change's scope: the
 triager answers `fix`, and the Fixer records `defer` in its place. A deferral carries:
 
@@ -101,7 +104,7 @@ triager answers `fix`, and the Fixer records `defer` in its place. A deferral ca
   Fixer creates one when none exists. The checker asks `gh` whether it exists and is open, and
   refuses the deferral when it cannot confirm it;
 - a `reason` it is not fixed here, and `evidence` the checker finds at HEAD, as a dismissal's;
-- never a RED finding, never a `security:prompt-injection` finding.
+- never an introduced RED finding, never a `security:prompt-injection` finding.
 
 The outcome is `deferred`. The Dismissal check judges a deferral as it judges a dismissal, and
 an overturned one is fixed. A deferral is not a dismissal: its thread gets no `agtk: false
@@ -185,13 +188,13 @@ file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N
 ```json
 {
   "version": 1, "phase": "local|pr", "branch": "…", "max": 5, "created": "…",
-  "unreliable": null,
+  "unreliable": null, "origin_base": "<sha>",
   "open": {"step": "pass|check", "pass": 2, "head": "<sha>", "started": "…"},
   "steps": [{"step": "pass|check", "pass": 1, "head_before": "<sha>", "head_after": "<sha>",
              "commits": ["<sha>"], "fingerprints": ["…"], "unfixed": [], "recorded": "…"}],
   "entries": [{
     "pass": 1, "fingerprint": "…", "path": "…", "line": 42,
-    "severity": "RED|AMBER", "category": "…",
+    "severity": "RED|AMBER", "category": "…", "origin": "introduced|preexisting",
     "decision": "fix|dismiss|escalate|defer",
     "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred",
     "evidence": ["path:line"], "reason": "…",
@@ -237,7 +240,11 @@ $CHECK path   --phase local                                 # the ledger's path
 ```
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
-`severity`, `category`, `path` and `start_line`. Before the pull request it is `agtk code-review
+`severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
+`preexisting`, read like a severity; absent is `introduced`, any other value is refused). Pass
+1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
+prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
+reviews"). Before the pull request it is `agtk code-review
 run --json`'s output; on a pull request it is built from the review App's threads ("On a pull
 request"). The checker reads only those fields, so it accepts either. A pass's
 `<report.json>` is `{"entries": [...]}`, one per RED and AMBER fingerprint, with the triage
@@ -263,7 +270,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   that touches neither the finding's file nor a listed file is recorded with a **warning**, in
   `record`'s output and the step's `warnings`, for whoever reads the report to judge.
 - Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD.
-- A deferral names an issue `gh` finds open, gives a reason, and is not of a RED finding: a
+- A deferral names an issue `gh` finds open, gives a reason, and is not of a RED finding whose
+  origin is not `preexisting`: a
   deferral that fails one of these is refused like a report whose fields disagree, and recorded
   again once corrected.
 - No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
@@ -293,7 +301,9 @@ A **phase** runs before the pull request is opened (`local`) and again after it 
 - **Pass 1** reviews the full diff of the change.
 - **Every later pass** reviews only the fix commits of the step before it: base = the HEAD that
   step began at, head = the HEAD after its fixes. `check-triage status` prints both as `base`
-  and `head`; pass them as `--base <base> --head <head>`.
+  and `head`; pass them as `--base <base> --head <head>`, with `--origin-base <origin_base>`
+  when `status` prints one, so code the branch added before this pass is still judged
+  introduced. A lost ledger restarts at pass 1, which derives it again.
 
 - **A clean phase whose HEAD has moved on reopens.** `clean` holds for the head it was reached
   at. Commits past it are unreviewed, and a review of them can report a fingerprint the ledger
@@ -387,7 +397,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   (root comment by the review App's login, one fingerprint marker, as `pr-review-resolver`'s
   "agtk findings" defines it) whose fingerprint the ledger has no entry for and whose latest
   comment is not this account's: `fingerprint` from its marker, `severity` and `category` from
-  its heading, `path` and `start_line` from its thread. The checker accepts that shape as it
+  its heading, `origin` `preexisting` when the heading carries ` · _pre-existing_` after its
+  bold severity span (absent, `introduced`), `path` and `start_line` from its thread. The checker accepts that shape as it
   accepts `run --json`'s. A pass with no such thread is still begun and recorded, with an empty
   list.
 - **A prompt-injection thread is in every pass's review file.** Every agtk finding thread whose

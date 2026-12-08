@@ -663,9 +663,11 @@ func TestAnOverturnedDeferralIsFixed(t *testing.T) {
 }
 
 // A deferral is a recorded decision, so what it rests on is checked: a RED
-// finding is never deferred, and the issue must exist, be open and be named in
-// a form gh reads. Each refusal records nothing and leaves the step open.
-func TestADeferralIsRefusedWithoutAnOpenIssueAndForARedFinding(t *testing.T) {
+// finding the change introduced is never deferred, a finding with no origin is
+// introduced, an origin the checker does not know is refused, and the issue
+// must exist, be open and be named in a form gh reads. Each refusal records
+// nothing and leaves the step open.
+func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *testing.T) {
 	_, script := renderedChecker(t)
 
 	for name, tc := range map[string]struct {
@@ -673,12 +675,14 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForARedFinding(t *testing.T) {
 		entry   map[string]any
 		want    string
 	}{
-		"a RED finding":      {redFinding("fp-1", "correctness"), deferred("fp-1", "#339"), "never deferred"},
-		"no issue":           {amberFinding("fp-1", "correctness"), deferred("fp-1", ""), "names an issue"},
-		"a malformed issue":  {amberFinding("fp-1", "correctness"), deferred("fp-1", "issue 339"), "names an issue"},
-		"a closed issue":     {amberFinding("fp-1", "correctness"), deferred("fp-1", "#340"), "not open"},
-		"an issue gh denies": {amberFinding("fp-1", "correctness"), deferred("fp-1", "#999"), "could not confirm"},
-		"a reasonless defer": {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "#339"); e["reason"] = " "; return e }(), "no reason"},
+		"a RED with no origin":       {redFinding("fp-1", "correctness"), deferred("fp-1", "#339"), "never deferred"},
+		"an introduced RED":          {withOrigin(redFinding("fp-1", "correctness"), "introduced"), deferred("fp-1", "#339"), "never deferred"},
+		"an origin it does not know": {withOrigin(amberFinding("fp-1", "correctness"), "legacy"), deferred("fp-1", "#339"), "is not one of introduced|preexisting"},
+		"no issue":                   {amberFinding("fp-1", "correctness"), deferred("fp-1", ""), "names an issue"},
+		"a malformed issue":          {amberFinding("fp-1", "correctness"), deferred("fp-1", "issue 339"), "names an issue"},
+		"a closed issue":             {amberFinding("fp-1", "correctness"), deferred("fp-1", "#340"), "not open"},
+		"an issue gh denies":         {amberFinding("fp-1", "correctness"), deferred("fp-1", "#999"), "could not confirm"},
+		"a reasonless defer":         {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "#339"); e["reason"] = " "; return e }(), "no reason"},
 	} {
 		r := newTriageRepo(t, script)
 		r.withGH()
@@ -700,12 +704,76 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForARedFinding(t *testing.T) {
 	}
 }
 
+func withOrigin(f map[string]any, origin string) map[string]any {
+	f["origin"] = origin
+	return f
+}
+
+// A RED finding that was already reachable at the change's base is not the
+// change's to fix, so it may be deferred behind an open issue like an AMBER.
+func TestAPreexistingRedFindingMayBeDeferred(t *testing.T) {
+	_, script := renderedChecker(t)
+	r := newTriageRepo(t, script)
+	r.withGH()
+	r.begin("pass")
+
+	finding := withOrigin(redFinding("fp-1", "correctness"), " Preexisting ")
+	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "#339")}); code != 0 {
+		t.Fatalf("a pre-existing RED deferred behind an open issue did not record:\n%s", stderr)
+	}
+	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || got[0]["outcome"] != "deferred" || got[0]["origin"] != "preexisting" {
+		t.Errorf("the ledger does not hold a deferred pre-existing finding: %v", got)
+	}
+}
+
+// Pass 1 reviews the whole change, so the origin base its review names is the
+// phase's: status prints it for every later pass to hand the review, and a
+// later pass's review cannot replace it. A review that names none records none.
+func TestThePhaseKeepsTheOriginBaseOfItsFirstPass(t *testing.T) {
+	_, script := renderedChecker(t)
+	r := newTriageRepo(t, script)
+	base := r.git("rev-parse", "HEAD")
+	r.begin("pass")
+	if _, ok := r.status()["origin_base"]; ok {
+		t.Errorf("status prints an origin base before any pass recorded one")
+	}
+	sha := r.commit("a.go", 1)
+	review := r.write("review.json", map[string]any{"origin_base": base, "findings": []any{redFinding("fp-1", "correctness")}})
+	if _, stderr, code := r.run("record", "--phase", "local", "--findings", review,
+		"--report", r.write("report.json", map[string]any{"entries": []any{fixedBy("fp-1", sha)}})); code != 0 {
+		t.Fatalf("pass 1 did not record:\n%s", stderr)
+	}
+	if got := r.status()["origin_base"]; got != base {
+		t.Fatalf("status prints origin_base %v after pass 1 named %s", got, base)
+	}
+
+	r.begin("pass")
+	review = r.write("review.json", map[string]any{"origin_base": sha, "findings": []any{}})
+	if _, stderr, code := r.run("record", "--phase", "local", "--findings", review,
+		"--report", r.write("report.json", map[string]any{"entries": []any{}})); code != 0 {
+		t.Fatalf("pass 2 did not record:\n%s", stderr)
+	}
+	if got := r.status()["origin_base"]; got != base {
+		t.Errorf("pass 2 replaced the phase's origin base: %v, not %s", got, base)
+	}
+
+	other := newTriageRepo(t, script)
+	other.begin("pass")
+	if _, code := other.recordPass([]any{}, []any{}); code != 0 {
+		t.Fatal("a review with no origin base did not record")
+	}
+	if got, ok := other.status()["origin_base"]; ok {
+		t.Errorf("a review with no origin base recorded one: %v", got)
+	}
+}
+
 func TestTheContractDescribesDeferral(t *testing.T) {
 	apply, _ := renderedChecker(t)
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"may be **deferred** instead of fixed when its fix does not belong to this change",
-			"never a RED finding, never a `security:prompt-injection` finding",
+			"never an introduced RED finding, never a `security:prompt-injection` finding",
+			"a RED one only when its **Origin** is `preexisting`",
 			"its thread gets no `agtk: false positive` marking",
 		},
 		".claude/skills/pr-review-resolver/references/responding.md": {"## Reply to a deferral", "Tracked in: <the issue>"},

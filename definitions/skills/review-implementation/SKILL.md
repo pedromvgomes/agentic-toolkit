@@ -57,7 +57,10 @@ the same model that accepted it.
 
 **Every later pass reviews only what changed since the pass before it**: the fix commits that
 pass landed, from the HEAD it began at to the HEAD after its fixes. `check-triage status` prints
-them as `base` and `head`. The rest of the branch was read one pass ago, and the reviewer is
+them as `base` and `head`, and `origin_base`: the base pass 1 judged each finding's **Origin**
+against. A later pass passes it as `--origin-base`, so code the branch added before the fix
+commits is still judged introduced rather than pre-existing, and an introduced RED is never
+deferred. The rest of the branch was read one pass ago, and the reviewer is
 never handed what earlier passes found or dismissed: a dismissed finding is not raised again
 because the fix commits do not touch it.
 
@@ -71,7 +74,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
    restarts at pass 1 and the report says so.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
-   `--base <base> --head <head>` after that. It
+   `--base <base> --head <head> --origin-base <origin_base>` after that (`--origin-base` only
+   when `status` prints one). It
    is a review only; `--auto-fix` is for a person at the keyboard. Say "my branch" so the target
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
