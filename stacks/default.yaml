@@ -9,6 +9,7 @@ description: |
 
   A session-start hook sets git's identity and commit signing from the AGTK_GH_USER,
   AGTK_GH_EMAIL and AGTK_SIGNING_KEY_B64 variables. It does nothing unless one of them is set.
+  It renders nothing: the setup script's render is the only one.
 
   It sets the session's default model to sonnet, because the implementing half of the flow is
   meant to land there and only the planning commands' own frontmatter raises a session above it.
