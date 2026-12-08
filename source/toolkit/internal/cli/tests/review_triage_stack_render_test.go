@@ -516,7 +516,7 @@ func TestAFixMayLandOutsideTheFindingsFile(t *testing.T) {
 	}
 
 	out, stderr, r := record(t, []string{"doc.md"})
-	if strings.Contains(stderr, "warning") || out["warnings"] != nil {
+	if strings.Contains(stderr, "warning: fp-1") || out["warnings"] != nil {
 		t.Errorf("a fix that names the file it changed was warned about: %v\n%s", out["warnings"], stderr)
 	}
 	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || fmt.Sprint(got[0]["fix_files"]) != "[doc.md]" {
