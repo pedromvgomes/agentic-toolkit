@@ -102,10 +102,16 @@ change that made it, and a finding with no origin is introduced. The Fixer recor
 it, not the triager, because the triager reads the repository and not the change's scope: the
 triager answers `fix`, and the Fixer records `defer` in its place. A deferral carries:
 
-- `issue`: an open issue that records the finding (`#N`, `owner/repo#N` or an issue URL),
-  labelled as below. The Fixer creates one when none exists. The checker reads it through
+- `issue`: an open issue in the repository under review that records the finding (`#N`,
+  `owner/repo#N` or an issue URL), labelled as below. The Fixer creates one when none exists.
+  The checker resolves the repository under review through
+  `gh api repos/{owner}/{repo} --jq .full_name`, refuses an issue in any other repository (owner
+  and repo compared regardless of case, a bare `#N` being the repository under review) and every
+  deferral when that repository cannot be resolved, then reads the issue through
   `gh api repos/{owner}/{repo}/issues/N` and refuses the deferral unless it is an open issue
-  carrying both labels, naming any label it lacks;
+  carrying both labels, naming any label it lacks. An issue elsewhere is refused however it is
+  labelled: the repository's deferrals are read off its own issues' labels, so a finding deferred
+  to another repository's issue drops out of that record;
 - a `reason` it is not fixed here, and `evidence` the checker finds at HEAD, as a dismissal's;
 - never an introduced RED finding, never a `security:prompt-injection` finding.
 
@@ -308,7 +314,7 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   that touches neither the finding's file nor a listed file is recorded with a **warning**, in
   `record`'s output and the step's `warnings`, for whoever reads the report to judge.
 - Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD.
-- A deferral names an issue `gh` finds open, gives a reason, and is not of a RED finding whose
+- A deferral names an issue in the repository under review that `gh` finds open, gives a reason, and is not of a RED finding whose
   origin is not `preexisting`: a
   deferral that fails one of these is refused like a report whose fields disagree, and recorded
   again once corrected.

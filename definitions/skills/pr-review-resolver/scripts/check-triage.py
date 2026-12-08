@@ -78,6 +78,10 @@ HARMS = ("none", "security", "data", "silent")
 # The outcomes the Dismissal check judges: a deferral is a decision that a
 # finding is not fixed here, and is as open to being wrong as a dismissal.
 CHECKED = ("dismissed", "deferred")
+# An owner/repo as gh names a repository, and the answer of the one lookup of
+# the checkout's own repository a run makes.
+REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+CURRENT = {}
 CITATION = re.compile(r"^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?$")
 
 
@@ -391,17 +395,52 @@ def deferral_labels(finding):
     return [DEFERRED_LABEL, SEVERITY_LABEL % severity.lower()]
 
 
+def current_repository():
+    """The owner/repo of the checkout's repository as GitHub names it, or an
+    error message saying why it could not be resolved. gh fills {owner}/{repo}
+    from the checkout's remote; the answer is read once per run."""
+    if "repo" not in CURRENT:
+        try:
+            proc = subprocess.run(["gh", "api", "repos/{owner}/{repo}", "--jq", ".full_name"],
+                                  capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as err:
+            CURRENT["repo"] = (None, str(err))
+        else:
+            name = proc.stdout.strip()
+            if proc.returncode != 0:
+                lines = (proc.stderr.strip() or name).splitlines()
+                CURRENT["repo"] = (None, lines[0] if lines else "gh exited %d" % proc.returncode)
+            elif not REPO.match(name):
+                CURRENT["repo"] = (None, "gh did not answer with an owner/repo")
+            else:
+                CURRENT["repo"] = (name, None)
+    return CURRENT["repo"]
+
+
 def check_issue(fp, finding, ref, errors):
-    """A deferral names an issue that exists, is open, and carries agtk:deferred
-    and the label of the finding's severity and no other severity's. The lookup goes through gh's REST
-    call, so a deferral recorded where gh cannot answer is refused and can be
-    recorded again, never accepted on faith."""
+    """A deferral names an issue in the repository under review that exists, is
+    open, and carries agtk:deferred and the label of the finding's severity and
+    no other severity's. An issue in any other repository is refused: the
+    reviewed repository's deferrals are read off its own labels, so a finding
+    deferred elsewhere drops out of that record. The lookups go through gh's
+    REST calls, so a deferral recorded where gh cannot answer, or cannot name
+    the current repository, is refused and can be recorded again, never
+    accepted on faith."""
     m = ISSUE.match(ref.strip()) if isinstance(ref, str) else None
-    if not m:
+    named = (m.group("repo") or m.group("urlrepo")) if m else None
+    if not m or (named and any(seg in (".", "..") for seg in named.split("/"))):
         form(errors, "%s: a deferral names an issue as #N, owner/repo#N or an issue URL, not %r" % (fp, ref))
         return
     number = m.group("number") or m.group("urlnumber")
-    repo = m.group("repo") or m.group("urlrepo") or "{owner}/{repo}"
+    repo, why = current_repository()
+    if repo is None:
+        form(errors, "%s: could not confirm issue %s is in the repository under review: "
+             "the current repository could not be resolved: %s" % (fp, ref, why))
+        return
+    if named and named.lower() != repo.lower():
+        form(errors, "%s: issue %s is in %s, not %s, the repository under review; a deferral's issue is "
+             "in the repository under review" % (fp, ref, named, repo))
+        return
     path = "repos/%s/issues/%s" % (repo, number)
     try:
         proc = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
@@ -437,10 +476,10 @@ def check_issue(fp, finding, ref, errors):
         return
     if missing:
         form(errors, "%s: issue %s does not carry %s; every deferral's issue carries %s. Label it with "
-             "gh api -X POST %s/labels %s (run agtk backlog labels sync --repo OWNER/REPO first "
+             "gh issue edit %s %s (run agtk backlog labels sync --repo %s first "
              "when the repository lacks the labels)"
-             % (fp, ref, ", ".join(missing), " and ".join(want), path,
-                " ".join("-f 'labels[]=%s'" % name for name in want)))
+             % (fp, ref, ", ".join(missing), " and ".join(want), number,
+                " ".join("--add-label %s" % name for name in want), repo))
 
 
 def check_commits(open_step, fixed, paths, errors):

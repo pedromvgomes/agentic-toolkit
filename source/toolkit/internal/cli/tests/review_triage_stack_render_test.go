@@ -579,8 +579,16 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 	}
 }
 
-// withGH puts a gh on the checker's PATH that answers the REST read of an
-// issue for these numbers and no other:
+// withGH puts a gh on the checker's PATH whose checkout is owner/repo; see
+// withGHIn.
+func (r *triageRepo) withGH() {
+	r.t.Helper()
+	r.withGHIn("owner/repo")
+}
+
+// withGHIn puts a gh on the checker's PATH that names the checkout's
+// repository as repo, or fails to name it when repo is empty, and answers the
+// REST read of an issue for these numbers and no other:
 //
 //   - 339: open, carrying agtk:deferred and agtk:severity-amber
 //   - 340: closed, carrying the same labels
@@ -589,10 +597,15 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 //   - 343: open, carrying agtk:deferred and agtk:severity-green
 //   - 344: open, carrying agtk:backlog-item, agtk:deferred and agtk:severity-red
 //   - 345: a pull request
-func (r *triageRepo) withGH() {
+func (r *triageRepo) withGHIn(repo string) {
 	r.t.Helper()
 	bin := r.t.TempDir()
 	writeFile(r.t, filepath.Join(bin, "gh"), `#!/bin/sh
+current='`+repo+`'
+if [ "$1" = api ] && [ "$2" = 'repos/{owner}/{repo}' ] && [ "$3" = --jq ] && [ "$4" = .full_name ] && [ $# -eq 4 ]; then
+  [ -n "$current" ] || { echo "none of the git remotes configured for this repository point to a known GitHub host" >&2; exit 1; }
+  echo "$current"; exit 0
+fi
 [ "$1" = api ] && [ $# -eq 2 ] || exit 2
 case "$2" in
 repos/*/issues/*) ;;
@@ -748,7 +761,7 @@ func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *
 			continue
 		}
 		want := "does not carry " + strings.Join(tc.missing, ", ") + ";"
-		if !strings.Contains(stderr, want) || !strings.Contains(stderr, "gh api -X POST repos/{owner}/{repo}/issues/"+tc.issue[1:]+"/labels") {
+		if !strings.Contains(stderr, want) || !strings.Contains(stderr, "gh issue edit "+tc.issue[1:]+" --add-label agtk:deferred --add-label agtk:severity-amber") {
 			t.Errorf("%s: the refusal does not name %q and the command that labels the issue:\n%s", name, want, stderr)
 		}
 		if next := r.status()["next"]; next != "open" {
@@ -779,6 +792,51 @@ func TestADeferralIsRefusedUnlessItsIssueCarriesTheDeferredAndSeverityLabels(t *
 	finding["severity"] = " amber "
 	if stderr, code := r.recordPass([]any{finding}, []any{deferred("fp-1", "https://github.com/owner/repo/issues/339")}); code != 0 {
 		t.Errorf("a deferral behind an issue labelled for its severity did not record:\n%s", stderr)
+	}
+}
+
+// The repository under review reads its deferrals off its own issues' labels,
+// so a deferral's issue is in that repository: one in another repository, in
+// either the owner/repo#N or the URL form, is refused however it is labelled,
+// as is a reference whose owner or repo is `.` or `..`, and every deferral is
+// refused when gh cannot name the repository under review. The repository's
+// own name in another case is the same repository.
+func TestADeferralIsRefusedUnlessItsIssueIsInTheRepositoryUnderReview(t *testing.T) {
+	_, script := renderedChecker(t)
+
+	for name, tc := range map[string]struct {
+		current string
+		issue   string
+		want    string
+	}{
+		"another owner's repo#N":         {"owner/repo", "other/repo#339", "not owner/repo, the repository under review"},
+		"another repo of the same owner": {"owner/repo", "owner/other#339", "not owner/repo, the repository under review"},
+		"another repository's issue URL": {"owner/repo", "https://github.com/other/repo/issues/339", "not owner/repo, the repository under review"},
+		"a .. segment":                   {"owner/repo", "owner/..#339", "names an issue"},
+		"a .. segment in a URL":          {"owner/repo", "https://github.com/../repo/issues/339", "names an issue"},
+		"a . segment":                    {"owner/repo", "./repo#339", "names an issue"},
+		"an unresolvable repository":     {"", "#339", "the current repository could not be resolved"},
+		"an unresolvable repository's N": {"", "owner/repo#339", "the current repository could not be resolved"},
+	} {
+		r := newTriageRepo(t, script)
+		r.withGHIn(tc.current)
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", tc.issue)})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: want a refusal naming %q (exit %d):\n%s", name, tc.want, code, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused deferral, not open", name, next)
+		}
+	}
+
+	for _, issue := range []string{"Owner/Repo#339", "https://github.com/OWNER/REPO/issues/339", "#339"} {
+		r := newTriageRepo(t, script)
+		r.withGH()
+		r.begin("pass")
+		if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", issue)}); code != 0 {
+			t.Errorf("a deferral to %s, in the repository under review, did not record:\n%s", issue, stderr)
+		}
 	}
 }
 
