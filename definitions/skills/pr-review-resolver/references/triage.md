@@ -73,6 +73,23 @@ A dismissal with no `path:line` that exists at HEAD and supports the reason is n
 the checker refuses it. "The reviewer is wrong" is not evidence; the line that stops the scenario
 is.
 
+The line has to stop the scenario on every path it can take. None of these does, and a dismissal
+resting on one is an escalation:
+
+- A guard in one caller, when the scenario can arrive through another. Find every caller before
+  citing one.
+- A comment, a name, a doc string or a commit message saying the case cannot happen. Read the
+  code it describes and cite that.
+- A check that holds only under some configuration, build tag, platform or mode, when the
+  scenario runs under another.
+- That the change is better than what it replaced, while the code at HEAD still fails as the
+  scenario says.
+- That a build or a test would fail first. A build or test that breaks is itself a defect.
+
+The reverse holds as well. A finding whose scenario needs an argument no caller in the tree
+passes, and no input from outside the program can reach, is dismissed with the callers as
+evidence; a caller that might be written one day is not one.
+
 ## Improbable edge cases
 
 A finding may be dismissed as improbable only when **all** of these hold:

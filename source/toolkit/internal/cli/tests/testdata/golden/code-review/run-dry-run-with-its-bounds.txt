@@ -50,7 +50,8 @@ confidence, not by holding the finding back.
 These are outside the review's scope, however sure you are of them:
 
 - Formatting and style.
-- Anything a linter would catch, unless you ran it and it does not.
+- Anything a linter, the compiler or the test suite would catch, unless you ran it and it does
+  not. Whether code builds or a test passes is settled by running it, not by reading it.
 
 # Scope
 
@@ -58,7 +59,9 @@ The whole tree is in scope, not only the lines the diff touches. A defect in cod
 calls, relies on, exposes or leaves unguarded is a finding when the change makes it reachable
 or leaves it reachable on a path the change is responsible for — and so is a gap in a security
 check, a missing validation or a broken rule the change's feature depends on, whoever wrote the
-line. Say in the finding whether the diff introduced the defect or only relies on it.
+line. Say in the finding whether the diff introduced the defect or only relies on it: it
+introduced it when the defect, or the path that reaches it, does not exist at the base ref;
+it relies on it when the same input already failed the same way before the change.
 
 # The failure scenario
 
@@ -67,6 +70,20 @@ events that takes the change from them to a wrong result, a crash, lost or corru
 leaked secret, or work that never finishes. It is the claim the finding stands or falls on, so
 make it specific enough that a reader of the code can confirm it or show it cannot happen. For
 a convention finding, it is what the broken rule exists to prevent, happening here.
+
+A scenario starts where its input comes from: a caller in the tree that passes it, or an entry
+point that takes it from outside the program — a user, a file, the network, another process. A
+function that misbehaves only on an argument no caller passes is a request for a defensive
+check, not yet a scenario: look for the caller, and if you find none, say so in the scenario and
+set its confidence to low. A caller that might be written one day is not a caller.
+
+A path that is structurally possible is enough. A route to a hang, a deadlock or lost data is a
+finding even when it needs rare timing; how often it would happen belongs in its severity, not in
+whether you file it.
+
+A comment, a name or a commit message says what its author meant, not what the code does. Where
+your scenario turns on a helper's behaviour, read the helper; where something rules the scenario
+out, it is code that does, not a comment saying so.
 
 # Attacks
 
@@ -83,6 +100,13 @@ review has to read and dismiss.
 - **AMBER** — should fix: a latent risk, a maintainability problem, a minor performance issue,
   a convention violation with real downstream cost.
 - **GREEN** — nice to have: a nit or an opportunistic improvement.
+
+Decide the level from three things, and say them in the issue: what happens when it fails, who
+or what can make it happen, and what else has to be true first. Preconditions lower the level. A
+failure that needs several independent unlikely conditions at once is not RED, and neither is
+one confined to test code, documentation or developer tooling that never runs in production —
+except a test that passes whether or not the code it covers is correct, which is at least AMBER
+because it hides the next defect.
 
 # Confidence
 
