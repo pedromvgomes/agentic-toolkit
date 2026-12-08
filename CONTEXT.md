@@ -221,7 +221,8 @@ _Avoid_: status, result
 **Deferral**:
 A **Finding** the **Fixer** records as real and not fixed in this change, because its fix lies in
 code or behaviour the change is not about. It names an open issue that records the finding, is
-never of a RED finding, and goes through the **Dismissal check** like a dismissal. It is not a
+never of a RED finding unless that finding's **Origin** is pre-existing, and goes through the
+**Dismissal check** like a dismissal. It is not a
 dismissal: its thread gets no false-positive marking and keeps waiting for a person.
 _Avoid_: postponement, won't-fix, waiver
 
@@ -418,8 +419,8 @@ because only it points at a line somebody can edit.
 _Avoid_: ignore, skip, filter, exemption
 
 **Finding**:
-One issue a **Reviewer** reports: a file, a line range, a severity, a **Failure scenario** and a
-body. A finding without a failure scenario is not accepted. The unit **Judge**ment is applied to
+One issue a **Reviewer** reports: a file, a line range, a severity, an **Origin**, a **Failure
+scenario** and a body. A finding without a failure scenario is not accepted. The unit **Judge**ment is applied to
 and the unit that becomes an inline comment. One the **Validator** could neither confirm nor
 disprove is **unverified**: kept one severity lower and marked, and the **Judge** cannot drop,
 raise or demote it again. An unverified finding counts at its lowered severity.
@@ -431,6 +432,16 @@ that files the **Finding** and answered by whoever disputes it. It is what the *
 to make impossible and what an author's reply names, so a finding cannot be dismissed by assertion.
 Not part of the **Fingerprint**.
 _Avoid_: reproduction, impact, rationale
+
+**Origin**:
+Whether a **Finding**'s defect was introduced by the change, or was already reachable before it:
+`introduced` when the defect, or the path that reaches it, does not exist at the change's base;
+`preexisting` when the same input already failed the same way there. Judged against the base of
+the whole change, the one its branch merges into, never against a narrowed pass's range, so code
+the branch itself added stays introduced in every pass. When it is not known it is introduced,
+and two findings merged into one are introduced if either was. Only a pre-existing RED may be a
+**Deferral**.
+_Avoid_: preexisting flag, legacy bug, old code
 
 **Attacker**:
 A **Reviewer** running the `builtin:attacker` prompt, which a custom **Review manifest** may run
@@ -747,6 +758,16 @@ carried would be a second one, and the two would disagree the first time either 
 path sits in the **Toolkit namespace**'s directory and is fixed there rather than set by the
 **Entry manifest**, for the reason every path in that directory is.
 _Avoid_: panels.json, roster file, review config
+
+**Review note**:
+A document a repository writes for its own **Review**s, in `.agentic-toolkit/code-review/notes/`:
+what matters in this repo, the rules a change is held against, and repo documents it includes.
+Independent of the **Review manifest**, so a repo that keeps the built-in panels still has its
+own notes. A note may name the paths it applies to, and then reaches only a change touching one
+of them. Read with everything it includes at the change's base, never from the branch under
+review. A repo with no notes gives its reviewers no repo rules: no document is read for it by
+default.
+_Avoid_: conventions, convention docs, review instructions, house rules
 
 ### Feature flow
 **Predecessor**:
