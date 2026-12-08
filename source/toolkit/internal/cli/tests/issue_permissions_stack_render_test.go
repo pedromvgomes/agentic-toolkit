@@ -38,11 +38,10 @@ func TestTheDefaultStackDoesNotPreApproveDeletingIssuesOrLabels(t *testing.T) {
 }
 
 // The review loops run unattended: a review, the wait on a pull request, the
-// backlog reads, the triage checker and the Fixer's REST writes for a deferred
-// finding's issue each stop on a permission prompt nobody answers without these
-// grants. The triage contract writes the issue through REST, never GraphQL,
-// so the gh issue grants above do not cover it.
-func TestTheDefaultStackLetsTheReviewLoopsRunAndLabelADeferredFindingsIssue(t *testing.T) {
+// backlog reads and the triage checker each stop on a permission prompt nobody
+// answers without these grants. The Fixer creates and labels a deferred
+// finding's issue through the gh issue grants above.
+func TestTheDefaultStackLetsTheReviewLoopsRun(t *testing.T) {
 	allow := allowList(t, renderDefaultStack(t))
 
 	for _, want := range []string{
@@ -51,8 +50,6 @@ func TestTheDefaultStackLetsTheReviewLoopsRunAndLabelADeferredFindingsIssue(t *t
 		"Bash(agtk backlog verify *)",
 		"Bash(agtk backlog list*)",
 		"Bash(python3 .claude/skills/pr-review-resolver/scripts/check-triage.py *)",
-		"Bash(gh api repos/*/issues -f title=*)",
-		"Bash(gh api -X POST repos/*/issues/*/labels *)",
 	} {
 		if !hasRule(allow, want) {
 			t.Errorf("the default stack does not pre-approve %q:\n%v", want, allow)
@@ -93,10 +90,24 @@ func TestTheDefaultStackDoesNotPreApproveApprovingOrRegistering(t *testing.T) {
 		"Bash(agtk code-review approve*)",
 		"Bash(agtk code-review register*)",
 		"Bash(agtk code-review*)",
-		"Bash(gh api *)",
 	} {
 		if hasRule(allow, rule) {
 			t.Errorf("the default stack pre-approves %q", rule)
+		}
+	}
+}
+
+// gh api takes any endpoint, method and fields, and a `*` in a Bash rule
+// matches spaces and flags, so every pattern over it also matches a call that
+// approves or merges a pull request: `gh api -X POST repos/o/r/pulls/7/reviews
+// -f event=APPROVE -f body=/issues/1/labels x` matches `gh api -X POST
+// repos/*/issues/*/labels *`. No gh api rule is pre-approved.
+func TestTheDefaultStackNeverPreApprovesGhAPI(t *testing.T) {
+	allow := allowList(t, renderDefaultStack(t))
+
+	for _, rule := range allow {
+		if command, ok := strings.CutPrefix(rule, "Bash("); ok && strings.HasPrefix(strings.Join(strings.Fields(command), " "), "gh api") {
+			t.Errorf("the default stack pre-approves %q: gh api accepts any endpoint and method", rule)
 		}
 	}
 }

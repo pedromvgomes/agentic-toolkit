@@ -116,18 +116,27 @@ or the issue already existed, so the repository's open deferrals and how much ea
 read off its labels (ADR 0048). An issue carrying `agtk:deferred` is off the backlog unless it
 also carries `agtk:backlog-item`, so deferring to an existing backlog item leaves the item where it
 was. When the repository lacks the labels, run `agtk backlog labels sync --repo owner/repo` first.
-Write through REST; `gh issue create` and `gh issue edit` go through GraphQL, which a network may
-refuse. To create the issue:
+To create the issue:
 
 ```bash
-gh api repos/{owner}/{repo}/issues -f title='<the finding, in one line>' \
-  -f body='<the finding, its location and why it is not fixed in this change>' \
-  -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber' --jq .number
+gh issue create --title '<the finding, in one line>' \
+  --body '<the finding, its location and why it is not fixed in this change>' \
+  --label agtk:deferred --label agtk:severity-amber
 ```
 
 To label an issue that already exists, which keeps the labels it carries:
 
 ```bash
+gh issue edit <N> --add-label agtk:deferred --add-label agtk:severity-amber
+```
+
+Where a network refuses gh's GraphQL, which `gh issue` goes through, the same writes go through
+REST. These calls are not pre-approved and ask for permission:
+
+```bash
+gh api repos/{owner}/{repo}/issues -f title='<the finding, in one line>' \
+  -f body='<the finding, its location and why it is not fixed in this change>' \
+  -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber' --jq .number
 gh api -X POST repos/{owner}/{repo}/issues/<N>/labels \
   -f 'labels[]=agtk:deferred' -f 'labels[]=agtk:severity-amber'
 ```

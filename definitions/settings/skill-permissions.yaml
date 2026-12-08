@@ -1,7 +1,8 @@
 name: skill-permissions
 description: |
-  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the label writes the backlog skills make through agtk: syncing the repository's agtk:* labels and moving an item between state labels; the review loops' own calls: running a review, waiting on a pull request, reading and verifying backlog items and the triage checker; and the REST calls the Fixer makes to create a deferred finding's issue and label an existing one) so they run without permission prompts.
+  Pre-approve the shell operations the bundled skills need (panel-code-review's model-free code-review commands, read-only gh calls, the issue edits and comments the backlog skills make, and the label writes the backlog skills make through agtk: syncing the repository's agtk:* labels and moving an item between state labels; the review loops' own calls: running a review, waiting on a pull request, reading and verifying backlog items and the triage checker) so they run without permission prompts. The Fixer creates and labels a deferred finding's issue through the gh issue grants.
   Approving a pull request and registering a repository stay behind a prompt: each is a decision a person makes.
+  gh api is never pre-approved: it takes any endpoint, method and fields, so no pattern over it is narrow enough to keep an approval or a merge out.
   The memory store's own grants ship with the memory stack.
 platforms: [claude]
 value:
@@ -22,5 +23,3 @@ value:
       - "Bash(agtk backlog verify *)"
       - "Bash(agtk backlog list*)"
       - "Bash(python3 .claude/skills/pr-review-resolver/scripts/check-triage.py *)"
-      - "Bash(gh api repos/*/issues -f title=*)"
-      - "Bash(gh api -X POST repos/*/issues/*/labels *)"
