@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -110,6 +111,54 @@ func TestEveryDefaultPanelFallsBackToAnotherProvider(t *testing.T) {
 				t.Errorf("%s and its fallback %s both run on %s", name, panel.Fallback, provider)
 			}
 		}
+	}
+}
+
+// The codex CLI refuses a bare family name such as `sol` on a ChatGPT account,
+// so a default codex reviewer named that way never runs. Each one is named by
+// its full `gpt-` id, and runs at the tier of its Claude twin, the reviewer
+// whose name it carries without `-codex`: Fable pairs with astra, Opus with
+// sol, Sonnet with terra and Haiku with luna.
+func TestEveryDefaultCodexReviewerIsAFullIDAtItsClaudeTwinsTier(t *testing.T) {
+	m, err := review.DefaultManifest()
+	if err != nil {
+		t.Fatalf("DefaultManifest: %v", err)
+	}
+	pairing := map[string]string{"fable": "astra", "opus": "sol", "sonnet": "terra", "haiku": "luna"}
+	fullID := regexp.MustCompile(`^gpt-[0-9][0-9.]*-([a-z]+)$`)
+	codex := 0
+	for name, reviewer := range m.Reviewers {
+		if reviewer.Provider != "codex" {
+			continue
+		}
+		codex++
+		match := fullID.FindStringSubmatch(reviewer.Model)
+		if match == nil {
+			t.Errorf("%s names codex model %q, want a full gpt-<version>-<family> id", name, reviewer.Model)
+			continue
+		}
+		twinName, ok := strings.CutSuffix(name, "-codex")
+		twin, declared := m.Reviewers[twinName]
+		if !ok || !declared || twin.Provider != "claudecode" {
+			t.Errorf("%s has no Claude twin named %q", name, twinName)
+			continue
+		}
+		tier := ""
+		for claude := range pairing {
+			if strings.Contains(twin.Model, claude) {
+				tier = claude
+			}
+		}
+		if tier == "" {
+			t.Errorf("%s's twin %s runs %q, which names no tier in the pairing", name, twinName, twin.Model)
+			continue
+		}
+		if match[1] != pairing[tier] {
+			t.Errorf("%s runs the %s family beside its %s twin %s, want %s", name, match[1], tier, twinName, pairing[tier])
+		}
+	}
+	if codex == 0 {
+		t.Error("the default declares no codex reviewer")
 	}
 }
 

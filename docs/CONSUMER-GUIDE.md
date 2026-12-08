@@ -372,9 +372,14 @@ findings go to whoever fixes the change, which weighs each one against the code
 | Panel | Reviewers | Used for |
 |---|---|---|
 | `default` | `unified` on Claude Opus | a local review (`worktree`) |
-| `default-codex` | `unified` on codex | a pull request (`pr`) |
+| `default-codex` | `unified` on codex `gpt-6.2-sol` | a pull request (`pr`) |
 | `secured` | `unified` and `security` on Claude Opus | a local review of a change carrying a risk signal |
-| `secured-codex` | `unified` and `security` on codex | a pull request carrying a risk signal |
+| `secured-codex` | `unified` and `security` on codex `gpt-6.2-sol` | a pull request carrying a risk signal |
+
+Each codex reviewer runs at the tier of its Claude twin: Fable pairs with
+`gpt-6.2-astra`, Opus with `gpt-6.2-sol`, Sonnet with the terra family and Haiku
+with the luna family (ADR 0043). Name a codex model by its full id — the codex
+CLI refuses a bare family name such as `sol` on a ChatGPT account.
 
 Each panel falls back to its twin on the other provider when its own provider
 blocks or is missing. Every risk signal (`auth`, `crypto`, `concurrency`,

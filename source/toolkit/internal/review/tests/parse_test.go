@@ -234,7 +234,7 @@ func TestAPanelCannotFallBackToAPanelOnTheSameProvider(t *testing.T) {
 const twoProviderManifest = `version: 1
 reviewers:
   correctness:       {provider: claudecode, model: sonnet, prompt: builtin:correctness}
-  correctness-codex:  {provider: codex,      model: sol,    prompt: builtin:correctness}
+  correctness-codex:  {provider: codex,      model: gpt-6.2-sol, prompt: builtin:correctness}
 judge:     {provider: claudecode, model: opus,   prompt: builtin:judge}
 validator: {provider: claudecode, model: sonnet, prompt: builtin:validator}
 panels:
@@ -243,8 +243,8 @@ panels:
     fallback: quick-codex
   quick-codex:
     reviewers: [correctness-codex]
-    judge:     {provider: codex, model: astra, prompt: builtin:judge}
-    validator: {provider: codex, model: sol,   prompt: builtin:validator}
+    judge:     {provider: codex, model: gpt-6.2-astra, prompt: builtin:judge}
+    validator: {provider: codex, model: gpt-6.2-sol, prompt: builtin:validator}
 defaults:
   worktree: quick
   pr:       quick

@@ -19,7 +19,7 @@ import (
 const testManifestWithFallback = `version: 1
 reviewers:
   correctness:       {provider: claudecode, model: sonnet, prompt: "builtin:correctness"}
-  correctness-codex:  {provider: codex,      model: sol,    prompt: "builtin:correctness"}
+  correctness-codex:  {provider: codex,      model: gpt-6.2-sol, prompt: "builtin:correctness"}
 judge:     {provider: claudecode, model: opus,   prompt: "builtin:judge"}
 validator: {provider: claudecode, model: sonnet, prompt: "builtin:validator"}
 panels:
@@ -28,8 +28,8 @@ panels:
     fallback: quick-codex
   quick-codex:
     reviewers: [correctness-codex]
-    judge:     {provider: codex, model: astra, prompt: "builtin:judge"}
-    validator: {provider: codex, model: sol,   prompt: "builtin:validator"}
+    judge:     {provider: codex, model: gpt-6.2-astra, prompt: "builtin:judge"}
+    validator: {provider: codex, model: gpt-6.2-sol, prompt: "builtin:validator"}
     fallback: quick
 defaults:
   worktree: quick
@@ -539,7 +539,7 @@ func TestUnansweredCause(t *testing.T) {
 const testJudgeLessManifestWithFallback = `version: 1
 reviewers:
   unified:       {provider: claudecode, model: opus, prompt: "builtin:unified"}
-  unified-codex: {provider: codex,      model: sol,  prompt: "builtin:unified"}
+  unified-codex: {provider: codex,      model: gpt-6.2-sol,  prompt: "builtin:unified"}
 panels:
   solo:       {reviewers: [unified],       validate: false, fallback: solo-codex}
   solo-codex: {reviewers: [unified-codex], validate: false, fallback: solo}

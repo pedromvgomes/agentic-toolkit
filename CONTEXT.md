@@ -303,9 +303,10 @@ an **Escalation**.
 
 The built-in **Review manifest**'s panels are one `unified` **Reviewer** per **Provider**
 (`default`, `default-codex`), and the same with a `security` reviewer beside it (`secured`,
-`secured-codex`), each falling back to its twin on the other provider. None of them runs a
-**Judge**, a **Validator**, an **Attacker** or a **Quorum** above one: weighing their **Finding**s
-is the **Fixer**'s job (ADR 0043). A custom manifest may name any of those.
+`secured-codex`), each falling back to its twin on the other provider. Each codex **Reviewer**
+runs the codex model ADR 0043 pairs with its Claude twin's, `gpt-6.2-sol` beside Opus. None of
+them runs a **Judge**, a **Validator**, an **Attacker** or a **Quorum** above one: weighing their
+**Finding**s is the **Fixer**'s job (ADR 0043). A custom manifest may name any of those.
 
 A panel may name the **Judge** and the **Validator** that answer for it, instead of the ones the
 **Review manifest** declares. A panel is how one context's reviewers are chosen, so it is where

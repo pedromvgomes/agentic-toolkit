@@ -10,18 +10,33 @@ risk of regression; each real defect it drops is not raised again.
 
 **The reviewer is one `unified` run per provider.** The built-in **Review manifest** declares four
 **Panel**s: `default`, one `unified` **Reviewer** on Claude Opus, for a local review;
-`default-codex`, one `unified` reviewer on codex's strongest model, for a pull request; and
-`secured` and `secured-codex`, the same with a `security` reviewer beside it. Each falls back to
-its twin on the other provider. None has an **Attacker**, a **Quorum** above one, a per-finding
-**Validator** or a **Judge**, and all four set `validate: false`; a custom review manifest may
-still name every one of them (ADR 0044). The reviewer files **Finding**s and nothing else, and
-every pass reviews without knowledge of any earlier one.
+`default-codex`, one `unified` reviewer on codex `gpt-6.2-sol`, the Opus-tier peer, for a pull
+request; and `secured` and `secured-codex`, the same with a `security` reviewer beside it. Each
+falls back to its twin on the other provider. None has an **Attacker**, a **Quorum** above one, a
+per-finding **Validator** or a **Judge**, and all four set `validate: false`; a custom review
+manifest may still name every one of them (ADR 0044). The reviewer files **Finding**s and nothing
+else, and every pass reviews without knowledge of any earlier one.
 
 **A security reviewer is added by escalation signal.** The `unified` prompt covers security. A
 change carrying a risk **Signal** (`auth`, `crypto`, `concurrency`, `sensitive-data`,
 `fix-revert`, `migrations`, `ci-cd`, `iac`, `bugfix-lines`) or referenced from 20 or more files
 escalates to the context's `secured` panel. Size alone escalates nothing: a bigger change is
 the same reviewer reading more of it.
+
+**A codex reviewer runs at the tier of its Claude twin.** The pairing is the repository's
+convention for naming a codex peer of a Claude model:
+
+| Claude | codex |
+|---|---|
+| Fable | `gpt-6.2-astra` |
+| Opus | `gpt-6.2-sol` |
+| Sonnet | the terra family |
+| Haiku | the luna family |
+
+The built-in Claude reviewers are Opus, so `unified-codex` and `security-codex` run
+`gpt-6.2-sol`. A codex model is named by its full id: the codex CLI refuses a bare family name
+such as `astra` on a ChatGPT account. The pairing is a naming judgement, matching each model's
+place in its own provider's line-up, not a measured equivalence of the two.
 
 **The fixer does the weighing.** One fresh Opus run per pass **Triage**s all of that pass's
 findings against the code: fix, dismiss or escalate. A **Dismissal** cites code evidence. An
@@ -78,9 +93,10 @@ of 116, so a difference of that size is not a result.
   as `unified`. Neither found 14 of the 40. Most golden security findings were written by model
   reviewers. This is why the security reviewer is added by signal rather than run on every
   change.
-- **Unmeasured.** The codex model as a `unified` pull-request reviewer has not been benchmarked;
+- **Unmeasured.** `gpt-6.2-sol` as a `unified` pull-request reviewer has not been benchmarked;
   `default-codex` is chosen so a pull request is read by a model trained differently from the
-  one that reviewed it locally, not on a coverage result.
+  one that reviewed it locally, and `gpt-6.2-sol` by the pairing above, not on a coverage
+  result.
 
 ## Considered and rejected
 
