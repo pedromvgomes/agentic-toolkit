@@ -218,6 +218,13 @@ inherits the check instead of repeating it. Never written into the **Note** — 
 writing **Confidence**, which is the curator's alone.
 _Avoid_: status, result
 
+**Deferral**:
+A **Finding** the **Fixer** records as real and not fixed in this change, because its fix lies in
+code or behaviour the change is not about. It names an open issue that records the finding, is
+never of a RED finding, and goes through the **Dismissal check** like a dismissal. It is not a
+dismissal: its thread gets no false-positive marking and keeps waiting for a person.
+_Avoid_: postponement, won't-fix, waiver
+
 **Hit**:
 One read of a **Note** through `agtk memory show`. The numerator that says whether the
 **Memory store**'s cost is being repaid. Recorded in a log local to one checkout until a fold moves

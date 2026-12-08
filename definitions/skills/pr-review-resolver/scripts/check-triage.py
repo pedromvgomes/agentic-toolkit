@@ -10,6 +10,10 @@ holds a step that failed those checks. A fix whose commit touches neither the
 finding's file nor a file the entry's fix_files names is recorded with a
 warning, because a finding can be closed by a change elsewhere.
 
+A finding that is not fixed here may be deferred when an open issue records
+it: AMBER only, never RED, with the issue confirmed through gh. The Dismissal
+check judges a deferral as it judges a dismissal.
+
 A report whose fields do not agree with each other (a decision the outcome
 cannot follow, a missing decision) is refused and nothing is recorded: the
 step stays open and the report is corrected and recorded again. A step that
@@ -36,9 +40,14 @@ import sys
 
 VERSION = 1
 CAP = 5
-DECISIONS = ("fix", "dismiss", "escalate")
+DECISIONS = ("fix", "dismiss", "escalate", "defer")
 ESCALATIONS = ("local-fix", "reproduced", "no-repro", "person")
-OUTCOMES = ("fixed", "dismissed", "unfixed", "left")
+OUTCOMES = ("fixed", "dismissed", "unfixed", "left", "deferred")
+# A deferred finding is real and is not fixed in this change: an open issue
+# records it. A RED finding is never deferred.
+DEFERRABLE_NOT = ("RED",)
+ISSUE = re.compile(r"^(?:(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(?P<number>[0-9]+)$"
+                   r"|^https://github\.com/(?P<urlrepo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<urlnumber>[0-9]+)$")
 # A finding filed under this category, or under a sub-category of it such as
 # security:prompt-injection:suppression, says the change carries text written
 # to steer a reviewer. Only a person decides what to do about it: the Fixer
@@ -48,6 +57,9 @@ PROMPT_INJECTION = "security:prompt-injection"
 # judged by this, never by the finding's category: only harm none may be
 # dismissed as improbable, whatever the finding is filed under.
 HARMS = ("none", "security", "data", "silent")
+# The outcomes the Dismissal check judges: a deferral is a decision that a
+# finding is not fixed here, and is as open to being wrong as a dismissal.
+CHECKED = ("dismissed", "deferred")
 CITATION = re.compile(r"^(?P<path>[^:]+):(?P<start>[0-9]+)(?:-(?P<end>[0-9]+))?$")
 
 
@@ -262,7 +274,7 @@ DECISION_FIELDS = {"fingerprint": (str,), "decision": (str, NONE), "outcome": (s
                    "escalation": (str, NONE), "evidence": (list, NONE), "reason": (str, NONE),
                    "improbable": (bool, NONE), "improbable_because": (str, NONE),
                    "harm": (str, NONE), "commit": (str, NONE), "test": (str, NONE),
-                   "fix_files": (list, NONE)}
+                   "fix_files": (list, NONE), "issue": (str, NONE)}
 VERDICT_FIELDS = {"fingerprint": (str,), "verdict": (str, NONE), "reason": (str, NONE)}
 CHECK_FIX_FIELDS = {"fingerprint": (str,), "outcome": (str, NONE), "commit": (str, NONE),
                     "test": (str, NONE), "fix_files": (list, NONE)}
@@ -315,9 +327,9 @@ def lines_at_head(path):
     return proc.stdout.count(b"\n") + (0 if proc.stdout.endswith(b"\n") or not proc.stdout else 1)
 
 
-def check_citations(fp, evidence, errors):
+def check_citations(fp, evidence, errors, what="dismissal"):
     if not isinstance(evidence, list) or not evidence:
-        errors.append("%s: a dismissal cites no code" % fp)
+        errors.append("%s: a %s cites no code" % (fp, what))
         return
     for cite in evidence:
         m = CITATION.match(str(cite))
@@ -332,6 +344,30 @@ def check_citations(fp, evidence, errors):
         end = int(m.group("end") or start)
         if start < 1 or end < start or end > count:
             errors.append("%s: evidence %r is outside %s's %d lines at HEAD" % (fp, cite, m.group("path"), count))
+
+
+def check_issue(fp, ref, errors):
+    """A deferral names an issue that exists and is open. The lookup goes
+    through gh, so a deferral recorded where gh cannot answer is refused and
+    can be recorded again, never accepted on faith."""
+    m = ISSUE.match(ref.strip()) if isinstance(ref, str) else None
+    if not m:
+        form(errors, "%s: a deferral names an issue as #N, owner/repo#N or an issue URL, not %r" % (fp, ref))
+        return
+    number = m.group("number") or m.group("urlnumber")
+    repo = m.group("repo") or m.group("urlrepo")
+    cmd = ["gh", "issue", "view", number, "--json", "state", "--jq", ".state"] + (["-R", repo] if repo else [])
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as err:
+        form(errors, "%s: could not confirm issue %s exists: %s" % (fp, ref, err))
+        return
+    if proc.returncode != 0:
+        lines = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
+        form(errors, "%s: could not confirm issue %s exists: %s" % (fp, ref, lines[0] if lines else "gh exited %d" % proc.returncode))
+        return
+    if proc.stdout.strip().upper() != "OPEN":
+        form(errors, "%s: issue %s is %s, not open" % (fp, ref, proc.stdout.strip() or "in no known state"))
 
 
 def check_commits(open_step, fixed, paths, errors):
@@ -425,7 +461,7 @@ def record_pass(ledger, args):
             if esc is not None:
                 form(errors, "%s: carries escalation %r but its decision is %r; a finding settled through an escalation keeps decision "
                      "'escalate' and records the settlement in `escalation`" % (fp, esc, decision))
-            allowed = ("dismissed",) if decision == "dismiss" else ("fixed", "unfixed")
+            allowed = {"dismiss": ("dismissed",), "defer": ("deferred",)}.get(decision, ("fixed", "unfixed"))
             if outcome == "left":
                 form(errors, "%s: only a prompt-injection finding is left for a person" % fp)
                 continue
@@ -437,6 +473,13 @@ def record_pass(ledger, args):
             paths[fp] = [f.get("path")] + list(e.get("fix_files") or [])
         if outcome == "dismissed":
             check_citations(fp, e.get("evidence"), errors)
+        if outcome == "deferred":
+            if severity_of(f) in DEFERRABLE_NOT:
+                form(errors, "%s: a %s finding is never deferred; it is fixed" % (fp, severity_of(f)))
+            if not (e.get("reason") or "").strip():
+                form(errors, "%s: a deferral gives no reason it is not fixed here" % fp)
+            check_citations(fp, e.get("evidence"), errors, "deferral")
+            check_issue(fp, e.get("issue"), errors)
         if e.get("improbable"):
             if decision != "dismiss" or outcome != "dismissed":
                 errors.append("%s: improbable is only a reason to dismiss" % fp)
@@ -473,6 +516,7 @@ def record_pass(ledger, args):
             "commit": resolve_commit(e["commit"]) if e["outcome"] == "fixed" else None,
             "test": e.get("test"),
             "fix_files": list(e.get("fix_files") or []),
+            "issue": e.get("issue") if e["outcome"] == "deferred" else None,
             "dismissal_check": None,
         })
     ledger["steps"].append({
@@ -573,7 +617,7 @@ def supersede(ledger):
     overturn would ask for a fix that has already landed."""
     entries = ledger["entries"]
     for n, entry in enumerate(entries):
-        if entry["outcome"] != "dismissed" or entry["dismissal_check"] is not None:
+        if entry["outcome"] not in CHECKED or entry["dismissal_check"] is not None:
             continue
         if any(later["fingerprint"] == entry["fingerprint"] and later["outcome"] == "fixed"
                for later in entries[n + 1:]):
@@ -584,7 +628,7 @@ def awaiting_check(ledger):
     """The standing dismissals no check has judged yet."""
     supersede(ledger)
     return [e for e in ledger["entries"]
-            if e["outcome"] == "dismissed" and e["dismissal_check"] is None]
+            if e["outcome"] in CHECKED and e["dismissal_check"] is None]
 
 
 def passes(ledger):
@@ -643,6 +687,10 @@ def summary(ledger, path, extra=None):
         "dismissals_unchecked": len(awaiting_check(ledger)),
     }
     out.update(state(ledger))
+    deferred = [{"fingerprint": e["fingerprint"], "issue": e.get("issue")}
+                for e in ledger["entries"] if e["outcome"] == "deferred"]
+    if deferred:
+        out["deferred"] = deferred
     if extra:
         out.update(extra)
     return out

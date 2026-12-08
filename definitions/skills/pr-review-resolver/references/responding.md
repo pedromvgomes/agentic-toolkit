@@ -61,6 +61,21 @@ same line: `agtk code-review approve` reads it, and counts it only from an accou
 to the repository. A dismissal with no `path:line` that supports it is not a dismissal: the
 checker refuses it, and the finding is fixed or escalated instead.
 
+## Reply to a deferral
+
+A deferred finding (`references/triage.md`, "Deferral") is answered once the Dismissal check
+agrees. The reply says the scenario holds, why its fix does not belong to this change, and names
+the issue that records it. It carries no `agtk: false positive` line, so the thread keeps
+waiting for a person and approval waits on it:
+
+```
+Deferred, not fixed in this change.
+
+Scenario: <the Fails-when inputs or state, restated>
+Not fixed here because: <why the fix belongs elsewhere, with path:line>
+Tracked in: <the issue>
+```
+
 ## A finding marked unverified
 
 Only a custom review manifest that names a validator marks a finding `unverified`. It is read at

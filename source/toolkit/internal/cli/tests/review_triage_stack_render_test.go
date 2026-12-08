@@ -579,6 +579,148 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 	}
 }
 
+// withGH puts a gh on the checker's PATH that knows three issues: 339 is open,
+// 340 is closed and every other number does not exist.
+func (r *triageRepo) withGH() {
+	r.t.Helper()
+	bin := r.t.TempDir()
+	writeFile(r.t, filepath.Join(bin, "gh"), `#!/bin/sh
+[ "$1" = issue ] && [ "$2" = view ] || exit 2
+case "$3" in
+339) echo OPEN ;;
+340) echo CLOSED ;;
+*) echo "no issue $3" >&2; exit 1 ;;
+esac
+`)
+	if err := os.Chmod(filepath.Join(bin, "gh"), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	r.env = append(r.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func amberFinding(fp, category string) map[string]any {
+	f := redFinding(fp, category)
+	f["severity"] = "AMBER"
+	return f
+}
+
+func deferred(fp, issue string) map[string]any {
+	e := dismissed(fp)
+	e["decision"], e["outcome"] = "defer", "deferred"
+	if issue != "" {
+		e["issue"] = issue
+	}
+	return e
+}
+
+// A real defect whose fix belongs outside the change is deferred behind an
+// open issue. The Dismissal check judges it, the phase ends clean, and the
+// summary lists it with its issue.
+func TestADeferredAmberFindingNeedsAnOpenIssueAndEndsClean(t *testing.T) {
+	_, script := renderedChecker(t)
+	r := newTriageRepo(t, script)
+	r.withGH()
+	r.begin("pass")
+
+	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "#339")}); code != 0 {
+		t.Fatalf("a deferral behind an open issue did not record:\n%s", stderr)
+	}
+	if next := r.status()["next"]; next != "check" {
+		t.Fatalf("a deferral was not sent to the Dismissal check: %v", next)
+	}
+	r.begin("check")
+	if stderr, code := r.recordCheck([]any{map[string]any{"fingerprint": "fp-1", "verdict": "agree", "reason": "ok"}}, []any{}); code != 0 {
+		t.Fatalf("the check of a deferral did not record:\n%s", stderr)
+	}
+	status := r.status()
+	if status["next"] != "clean" {
+		t.Errorf("a phase with only an agreed deferral is %v, not clean", status["next"])
+	}
+	list, _ := status["deferred"].([]any)
+	if len(list) != 1 || fmt.Sprint(list[0]) != "map[fingerprint:fp-1 issue:#339]" {
+		t.Errorf("the summary does not list the deferral with its issue: %v", status["deferred"])
+	}
+}
+
+// An overturned deferral is fixed like an overturned dismissal.
+func TestAnOverturnedDeferralIsFixed(t *testing.T) {
+	_, script := renderedChecker(t)
+	r := newTriageRepo(t, script)
+	r.withGH()
+	r.begin("pass")
+	if stderr, code := r.recordPass([]any{amberFinding("fp-1", "correctness")}, []any{deferred("fp-1", "#339")}); code != 0 {
+		t.Fatalf("the deferral did not record:\n%s", stderr)
+	}
+	r.begin("check")
+	sha := r.commit("a.go", 1)
+	verdicts := []any{map[string]any{"fingerprint": "fp-1", "verdict": "overturn", "reason": "the cause is in a.go"}}
+	if stderr, code := r.recordCheck(verdicts, []any{map[string]any{"fingerprint": "fp-1", "outcome": "fixed", "commit": sha, "test": "TestIt"}}); code != 0 {
+		t.Fatalf("the overturned deferral's fix did not record:\n%s", stderr)
+	}
+	if got := entriesFor(r.status(), "fp-1"); len(got) != 1 || got[0]["outcome"] != "fixed" {
+		t.Errorf("the overturned deferral did not end fixed: %v", got)
+	}
+}
+
+// A deferral is a recorded decision, so what it rests on is checked: a RED
+// finding is never deferred, and the issue must exist, be open and be named in
+// a form gh reads. Each refusal records nothing and leaves the step open.
+func TestADeferralIsRefusedWithoutAnOpenIssueAndForARedFinding(t *testing.T) {
+	_, script := renderedChecker(t)
+
+	for name, tc := range map[string]struct {
+		finding map[string]any
+		entry   map[string]any
+		want    string
+	}{
+		"a RED finding":      {redFinding("fp-1", "correctness"), deferred("fp-1", "#339"), "never deferred"},
+		"no issue":           {amberFinding("fp-1", "correctness"), deferred("fp-1", ""), "names an issue"},
+		"a malformed issue":  {amberFinding("fp-1", "correctness"), deferred("fp-1", "issue 339"), "names an issue"},
+		"a closed issue":     {amberFinding("fp-1", "correctness"), deferred("fp-1", "#340"), "not open"},
+		"an issue gh denies": {amberFinding("fp-1", "correctness"), deferred("fp-1", "#999"), "could not confirm"},
+		"a reasonless defer": {amberFinding("fp-1", "correctness"), func() map[string]any { e := deferred("fp-1", "#339"); e["reason"] = " "; return e }(), "no reason"},
+	} {
+		r := newTriageRepo(t, script)
+		r.withGH()
+		r.begin("pass")
+		stderr, code := r.recordPass([]any{tc.finding}, []any{tc.entry})
+		if code != 1 || !strings.HasPrefix(stderr, "refused:") || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: want a refusal naming %q (exit %d):\n%s", name, tc.want, code, stderr)
+		}
+		if next := r.status()["next"]; next != "open" {
+			t.Errorf("%s: the phase is %v after a refused deferral, not open", name, next)
+		}
+	}
+
+	r := newTriageRepo(t, script)
+	r.begin("pass")
+	stderr, code := r.recordPass([]any{amberFinding("fp-1", "security:prompt-injection")}, []any{deferred("fp-1", "#339")})
+	if code != 1 || !strings.Contains(stderr, "triage unreliable") || !strings.Contains(stderr, "prompt-injection") {
+		t.Errorf("a prompt-injection finding was deferred (exit %d):\n%s", code, stderr)
+	}
+}
+
+func TestTheContractDescribesDeferral(t *testing.T) {
+	apply, _ := renderedChecker(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"may be **deferred** instead of fixed when its fix does not belong to this change",
+			"never a RED finding, never a `security:prompt-injection` finding",
+			"its thread gets no `agtk: false positive` marking",
+		},
+		".claude/skills/pr-review-resolver/references/responding.md": {"## Reply to a deferral", "Tracked in: <the issue>"},
+		".claude/agents/review-triager/AGENT.md":                     {"Never answer `defer`"},
+		".claude/agents/dismissal-verifier/AGENT.md":                 {"A **deferral** (it carries an `issue`)"},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}
+
 // A finding the triager escalated keeps decision escalate once it is settled;
 // the settlement lives in escalation. Recording the settlement as the decision
 // (dismiss with no-repro, fix with local-fix) is refused, and the refusal says

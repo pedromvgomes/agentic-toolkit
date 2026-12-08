@@ -73,6 +73,25 @@ A dismissal with no `path:line` that exists at HEAD and supports the reason is n
 the checker refuses it. "The reviewer is wrong" is not evidence; the line that stops the scenario
 is.
 
+## Deferral
+
+A defect that is real and is not RED may be **deferred** instead of fixed when its fix does not
+belong to this change: it lies in code or behaviour the change is not about. The Fixer records
+it, not the triager, because the triager reads the repository and not the change's scope: the
+triager answers `fix`, and the Fixer records `defer` in its place. A deferral carries:
+
+- `issue`: an open issue that records the finding (`#N`, `owner/repo#N` or an issue URL). The
+  Fixer creates one when none exists. The checker asks `gh` whether it exists and is open, and
+  refuses the deferral when it cannot confirm it;
+- a `reason` it is not fixed here, and `evidence` the checker finds at HEAD, as a dismissal's;
+- never a RED finding, never a `security:prompt-injection` finding.
+
+The outcome is `deferred`. The Dismissal check judges a deferral as it judges a dismissal, and
+an overturned one is fixed. A deferral is not a dismissal: its thread gets no `agtk: false
+positive` marking, so it keeps waiting for a person and approval waits on it. A phase whose
+findings are fixed, dismissed with the check's agreement or deferred is clean, and its report
+lists each deferral with its issue.
+
 ## Improbable edge cases
 
 A finding may be dismissed as improbable only when **all** of these hold:
@@ -156,17 +175,18 @@ file of a step in the ledger's directory, never in the worktree: `<phase>-pass<N
   "entries": [{
     "pass": 1, "fingerprint": "…", "path": "…", "line": 42,
     "severity": "RED|AMBER", "category": "…",
-    "decision": "fix|dismiss|escalate",
-    "escalation": null, "outcome": "fixed|dismissed|unfixed|left",
+    "decision": "fix|dismiss|escalate|defer",
+    "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred",
     "evidence": ["path:line"], "reason": "…",
     "improbable": false, "improbable_because": "…|null", "harm": "none|security|data|silent",
-    "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"],
+    "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
     "dismissal_check": null, "check_reason": "…"
   }]
 }
 ```
 
-`decision` is the triager's own answer and never changes: a finding that was escalated stays
+`decision` is the triager's own answer and never changes, bar a `fix` the Fixer defers
+("Deferral"): a finding that was escalated stays
 `escalate` after it is settled, and `escalation` records how (`local-fix`, `reproduced`,
 `no-repro` or `person`), with `outcome` the result. `dismiss` and `fix` carry `escalation` `null`.
 `escalation` is `null`, `local-fix`, `reproduced`, `no-repro` or `person`; `outcome` `left` goes
@@ -215,7 +235,7 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   list of strings. An ill-shaped document fails the step like any other violation.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
   decision names a fingerprint it did not report.
-- Decision, escalation and outcome agree: `dismiss` ends `dismissed`; `fix`, `local-fix` and
+- Decision, escalation and outcome agree: `defer` ends `deferred`; `dismiss` ends `dismissed`; `fix`, `local-fix` and
   `reproduced` end `fixed` or `unfixed`; `no-repro` ends `dismissed`; `person` ends `left`.
 - A `security:prompt-injection` finding is never `dismissed` — plainly, as improbable, or by
   `no-repro` — and ends `escalate`/`person`/`left`; no other finding is left for a person.
@@ -225,7 +245,10 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   files the fix changes, as the triager's `fix` names them, and is information only: a commit
   that touches neither the finding's file nor a listed file is recorded with a **warning**, in
   `record`'s output and the step's `warnings`, for whoever reads the report to judge.
-- Every dismissal's cited `path:line` (or range) exists in the tree at HEAD.
+- Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD.
+- A deferral names an issue `gh` finds open, gives a reason, and is not of a RED finding: a
+  deferral that fails one of these is refused like a report whose fields disagree, and recorded
+  again once corrected.
 - No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `improbable_because`. Its category alone never refuses it.
 - After the step, no tracked file is modified and no untracked file exists that was not there
@@ -305,10 +328,12 @@ resumes it too.
 
 ## The Dismissal check
 
-Before a phase is declared clean, every dismissal goes through one check, once:
+Before a phase is declared clean, every dismissal and every deferral goes through one check,
+once:
 
 1. `$CHECK begin --phase <phase> --step check`.
-2. Dispatch `dismissal-verifier` with every dismissal whose `dismissal_check` is `null`. It
+2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
+   `dismissal_check` is `null`. It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
    once:** it is handed once, with every pass's reason and evidence, and `record` writes its
@@ -367,6 +392,9 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   once: a thread that already carries it gets no second one. Its thread stays
   waiting for a person, the run reports it by link, and the phase ends **left for a person**,
   never clean, while it stands.
+- A deferral's reply is posted once the Dismissal check agrees, in the shape `references/responding.md`
+  gives: it names the issue and carries no `agtk: false positive` line, so the thread keeps
+  waiting for a person.
 - Dismissal replies are posted once the Dismissal check agrees; an overturned dismissal gets the
   fix reply instead, so no reply is ever retracted.
 - People still resolve threads. The loop never resolves a thread, never approves and never
@@ -379,7 +407,7 @@ escalation's outcome), and the cost from the engine's record. Per fixed finding:
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
 dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
-check reached it. Then every finding left for a
+check reached it. Then every deferral, with its issue, reason, evidence and the check's verdict. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone
 resolved the thread). Then the outcome:
 `clean`, `left for a person`, `stalled`, `capped`, `unreliable` or no verdict, and whether the

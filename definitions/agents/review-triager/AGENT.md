@@ -66,6 +66,10 @@ through — the callers that reach it and the callees it relies on. Then:
   improbable or otherwise, and never propose a fix for it. The checker refuses the whole pass
   when one is decided any other way.
 
+Never answer `defer`: whether a fix belongs to this change depends on the change's scope, which
+you are not handed. Answer `fix`; the Fixer defers a real defect whose fix lies outside the
+change, under the contract's "Deferral".
+
 Set `harm` on every decision to what the scenario damages: `security`, `data`, `silent` or
 `none`. Set `improbable_because` only on an improbable dismissal.
 
