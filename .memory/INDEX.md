@@ -494,14 +494,15 @@ The review prompt reaches the provider on stdin, not argv, only because agentic-
 - source/toolkit/internal/curator/tests/codex_test.go
 - source/toolkit/internal/curator/tests/run_test.go
 
-## review-roster-and-approval-couplings  (gotcha, suspect)
-Changing the default review roster or dropping thread bookkeeping touches pinned tests, eight goldens, ADR 0018/0019/0037/0043 and the approve gate's false-positive line.
+## review-roster-and-approval-couplings  (gotcha, verified)
+Changing the default review roster or dropping thread bookkeeping touches pinned tests, 50 goldens, ADR 0018/0019/0043/0044 and the approve gate's false-positive line.
 
 - source/toolkit/internal/review/default.yaml
 - source/toolkit/internal/review/tests/builtin_test.go
 - source/toolkit/internal/reviewapprove/falsepositive.go
 - definitions/skills/pr-review-resolver/SKILL.md
-- docs/adr/0037-reviewers-attack-and-the-validator-carries-the-burden-of-proof.md
+- docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md
+- docs/adr/0044-a-panel-may-run-without-a-judge-or-a-validator.md
 
 ## schemagen-documents-only-hand-named-types  (gotcha, verified)
 schemagen discovers no top-level types; each one is a hand-written reflect.TypeOf call, so a new manifest struct documents as nothing and errors as nothing.
@@ -599,12 +600,14 @@ A candidate that does not parse (e.g. an unquoted colon in about:) is named by l
 - definitions/agents/memory-explorer/AGENT.md
 - definitions/skills/open-pr/SKILL.md
 
-## unverified-is-lowered-by-agtk-not-the-validator  (invariant, suspect)
-The unverified verdict lowers a finding one severity inside agtk and ignores any severity the validator sends, so only RED, AMBER and GREEN reach the review marker.
+## unverified-is-lowered-by-agtk-not-the-validator  (invariant, verified)
+The unverified verdict lowers a finding one severity inside agtk and ignores any severity the validator sends; built-in panels set validate false, so only custom manifests reach the validator.
 
 - source/toolkit/internal/reviewrun/finding.go
 - source/toolkit/internal/reviewrun/run.go
 - source/toolkit/internal/review/selection.go
+- source/toolkit/internal/review/manifest.go
+- source/toolkit/internal/review/default.yaml
 
 ## update-check-exemption-keys-off-an-annotation  (gotcha, verified)
 Config loading and the background update check are skipped per command by the spec.SkipConfig and spec.SkipUpdateCheck annotations (guard footers, cloud init), never by command name, and a pre-run hook must never return an error.

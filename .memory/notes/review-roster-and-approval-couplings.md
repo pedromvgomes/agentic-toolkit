@@ -1,27 +1,41 @@
 ---
 name: review-roster-and-approval-couplings
 kind: gotcha
-description: Changing the default review roster or dropping thread bookkeeping touches pinned tests, eight goldens, ADR 0018/0019/0037/0043 and the approve gate's false-positive line.
+description: Changing the default review roster or dropping thread bookkeeping touches pinned tests, 50 goldens, ADR 0018/0019/0043/0044 and the approve gate's false-positive line.
 anchors:
   - path: source/toolkit/internal/review/default.yaml
-    blob: 8c6d0a6eb0c1
+    blob: 5e0b49d04c76
   - path: source/toolkit/internal/review/tests/builtin_test.go
-    blob: 374531bd79fe
+    blob: b092ab39482d
   - path: source/toolkit/internal/reviewapprove/falsepositive.go
     blob: c4a5f3e8add5
   - path: definitions/skills/pr-review-resolver/SKILL.md
     blob: 7422c37fdd2a
-  - path: docs/adr/0037-reviewers-attack-and-the-validator-carries-the-burden-of-proof.md
-    blob: 2dd8e6f4a2c6
-confidence: suspect
+  - path: docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md
+    blob: 31d356bf2ea9
+  - path: docs/adr/0044-a-panel-may-run-without-a-judge-or-a-validator.md
+    blob: 957bf9f5147b
+confidence: verified
 ---
 
-The default panels live in `review/default.yaml` (quick/focused/standard/deep plus -codex twins, each with an attacker
-solo and `validate: true`), not in `stacks/default.yaml`, which only lists skills. Pinned to it: `review/tests/builtin_test.go`
-(panel costs 2/3/3/7, exactly one solo attacker per panel, provider match), `review/tests/selection_test.go`, eight
-goldens under `cli/tests/testdata/golden/code-review/` (rewrite with `-update-golden`), `cli/codereview_*_test.go` and
-`reviewpost/tests`. ADR 0037 is superseded in part by 0043 and says built-in panels validate and run one attacker; 0043
-does not say it supersedes. The approve gate still reads `agtk: false positive` (`Marking`,
-`reviewapprove/falsepositive.go:23`; `pr-review-resolver/SKILL.md:187-192`) and ADR 0018/0019 require resolved threads
-plus ByViewer markers for carried findings; dismissals kept as run state satisfy neither. ADR 0043 was not present in the `main` checkout when curated (it belongs to the review-flow branch), so it is not anchored. Found by reading; the costs,
-golden count and ADR statements were not re-verified when curating.
+`source/toolkit/internal/review/default.yaml` (not `stacks/default.yaml`, which only lists skills) declares four panels:
+`default`, `default-codex`, `secured`, `secured-codex`. Reviewers are `unified` and `security` plus codex twins. No
+top-level judge or validator, no `solo`, no `quorum`, `validate: false` on all four. Defaults: worktree -> `default`,
+pr -> `default-codex`.
+
+- Costs are 1 (`default*`) and 2 (`secured*`): `TestTheDefaultPanelsAreOrderedByCost`, `review/tests/builtin_test.go:31`.
+  `TestTheDefaultReviewHasNoJudgeValidatorOrAttacker` (`:53`) pins no judge/validator/attacker, quorum 1, empty Solo.
+- Every panel falls back to its twin on the other provider (`TestEveryDefaultPanelFallsBackToAnotherProvider`, `:87`).
+- Codex reviewers use full model ids (`gpt-6.2-sol`) at the Claude twin's tier; the CLI refuses a bare family name on a
+  ChatGPT account (`default.yaml` header; test at `:122`).
+- Escalation: risk signals and `referencing_files >= 20` pick `secured` (worktree) or `secured-codex` (pr). Size alone
+  escalates nothing.
+- ADR 0043 opens "Supersedes in part ... 0037"; ADR 0044 covers judge-less panels and the overlap fold.
+
+Other pins: `review/tests/selection_test.go`, `cli/codereview_*_test.go`, `reviewpost/tests` (incl. `judgeless_test.go`),
+and 50 goldens under `cli/tests/testdata/golden/code-review/` (rewrite with `-update-golden`).
+
+The approve gate reads `agtk: false positive`: `const Marking` at `reviewapprove/falsepositive.go:23`, used in
+`reviewapprove/gate.go:266` and `:343`; `pr-review-resolver/SKILL.md:43` and `:220`. ByViewer bookkeeping:
+`reviewapprove/gate.go:125,151,359` require `ByViewer`; `githubapp/client.go:145,163` force it false on token reads
+(ADR 0018/0019). Dismissals kept only as run state satisfy neither.
