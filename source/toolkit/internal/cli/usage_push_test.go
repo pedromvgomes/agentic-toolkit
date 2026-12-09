@@ -13,6 +13,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 func TestRecentTranscriptsJudgesEachTranscriptByItsOwnTime(t *testing.T) {
@@ -227,5 +228,30 @@ func TestStagingASessionUnderALiveContextStagesAndStampsEveryFile(t *testing.T) 
 		if _, ok := stamps[f]; !ok {
 			t.Errorf("%s was not stamped", f)
 		}
+	}
+}
+
+func TestAFullOutboxLeavesNoFlushStampSoTheNextMinIntervalRunIsNotSkipped(t *testing.T) {
+	p, _ := stagingSession(t)
+	p.now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
+
+	res := p.send(context.Background(), usagetoken.Token{}, 0, true)
+	if !errors.Is(res.err, usagestate.ErrOutboxFull) || res.code != pushExitDelivery {
+		t.Errorf("send with a full Outbox = %+v, want the delivery code with ErrOutboxFull", res)
+	}
+	st, err := p.store.FlushState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.LastFlush.IsZero() {
+		t.Errorf("LastFlush = %s after a run that left rows unstaged, want none", st.LastFlush)
+	}
+
+	res = p.send(context.Background(), usagetoken.Token{}, 0, false)
+	if res.err != nil {
+		t.Errorf("send with nothing pending = %+v, want success", res)
+	}
+	if st, err = p.store.FlushState(); err != nil || st.LastFlush.IsZero() {
+		t.Errorf("FlushState after a complete drain = %+v, %v, want LastFlush stamped", st, err)
 	}
 }

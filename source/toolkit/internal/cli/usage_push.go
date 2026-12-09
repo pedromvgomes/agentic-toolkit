@@ -881,7 +881,7 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 	}
 	if len(pending) == 0 {
 		p.say("nothing to send")
-		_ = p.store.RecordFlush(p.now())
+		p.recordFlush(outboxFull)
 		return p.outboxFull(pushResult{}, outboxFull)
 	}
 	sender, err := usageingest.NewSender(tok, usageingest.Options{RequestTimeout: p.requestTimeout, Hook: p.opts.hook})
@@ -905,7 +905,7 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 	var res pushResult
 	switch {
 	case err == nil:
-		_ = p.store.RecordFlush(p.now())
+		p.recordFlush(outboxFull)
 		if fr.Rejected > 0 {
 			res = pushResult{code: pushExitRejected, err: fmt.Errorf("%d rows were rejected and are logged to rejected.log in the usage state directory", fr.Rejected)}
 		}
@@ -921,6 +921,16 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 		}
 	}
 	return p.outboxFull(res, outboxFull)
+}
+
+// recordFlush stamps a completed drain for --min-interval. A run that left
+// rows unstaged because the Outbox was full has not flushed everything, so it
+// stamps nothing and the next run is not skipped.
+func (p *pusher) recordFlush(outboxFull bool) {
+	if outboxFull {
+		return
+	}
+	_ = p.store.RecordFlush(p.now())
 }
 
 // outboxFull folds a full Outbox, which ends a run with 6, into res by the
