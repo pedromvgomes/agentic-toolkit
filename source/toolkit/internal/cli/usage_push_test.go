@@ -187,7 +187,7 @@ func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	n, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanStamp{}, usage.Options{})
+	n, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
@@ -213,7 +213,7 @@ func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T)
 func TestStagingASessionUnderALiveContextStagesAndStampsEveryFile(t *testing.T) {
 	p, mainPath := stagingSession(t)
 
-	n, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanStamp{}, usage.Options{})
+	n, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,5 +253,153 @@ func TestAFullOutboxLeavesNoFlushStampSoTheNextMinIntervalRunIsNotSkipped(t *tes
 	}
 	if st, err = p.store.FlushState(); err != nil || st.LastFlush.IsZero() {
 		t.Errorf("FlushState after a complete drain = %+v, %v, want LastFlush stamped", st, err)
+	}
+}
+
+// assistantLine is a finished assistant record of message id, carrying cwd
+// when it is not empty.
+func assistantLine(id, cwd string) string {
+	cwdField := ""
+	if cwd != "" {
+		cwdField = `"cwd":"` + cwd + `",`
+	}
+	return `{"type":"assistant","sessionId":"s",` + cwdField + `"message":{"id":"` + id + `","model":"m","stop_reason":"end_turn","usage":{"input_tokens":1}}}` + "\n"
+}
+
+func appendLine(t *testing.T, path, line string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(line); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stageAgain stages the session at mainPath with the scan records p's store
+// holds, as a later run does.
+func stageAgain(t *testing.T, p *pusher, mainPath string) int {
+	t.Helper()
+	recs, err := p.store.ScanRecords()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// pendingRows returns every row pending in p's Outbox, keyed by message id.
+func pendingRows(t *testing.T, p *pusher) map[string]usage.Row {
+	t.Helper()
+	batches, err := p.store.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]usage.Row{}
+	for _, b := range batches {
+		for _, r := range b.Rows {
+			out[r.MessageID] = r
+		}
+	}
+	return out
+}
+
+func TestEachFileOfASessionRecordsItsOwnResumePointAtItsEnd(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	sub := sessionFiles(mainPath)[1]
+	appendLine(t, sub, assistantLine("b2", ""))
+
+	if n := stageAgain(t, p, mainPath); n != 3 {
+		t.Fatalf("staged %d rows, want 3", n)
+	}
+	recs, err := p.store.ScanRecords()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{mainPath, sub} {
+		fi, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := recs[f].Resume.Offset; got != fi.Size() {
+			t.Errorf("%s resume offset = %d, want its size %d", f, got, fi.Size())
+		}
+	}
+}
+
+func TestAnAppendedTranscriptStagesOnlyItsNewRowsUnderTheSessionIdentity(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	stageAgain(t, p, mainPath)
+	project := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(mainPath))))
+
+	appendLine(t, mainPath, assistantLine("a2", "/elsewhere/other"))
+	if n := stageAgain(t, p, mainPath); n != 1 {
+		t.Fatalf("staged %d rows after an append, want 1", n)
+	}
+	row, ok := pendingRows(t, p)["a2"]
+	if !ok {
+		t.Fatal("the appended row is not pending")
+	}
+	if row.Project == nil || *row.Project != project {
+		t.Errorf("appended row's Project = %v, want %q, the session's first record's", row.Project, project)
+	}
+}
+
+func TestAResumedFileTakesTheSessionCwdFromItsFirstRowWhenTheMainTranscriptNamesNone(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	sub := sessionFiles(mainPath)[1]
+	if err := os.WriteFile(mainPath, []byte(assistantLine("a", "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sub, []byte(assistantLine("b", "/first/proj")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stageAgain(t, p, mainPath)
+
+	appendLine(t, sub, assistantLine("b2", "/second/other"))
+	if n := stageAgain(t, p, mainPath); n != 1 {
+		t.Fatalf("staged %d rows after an append, want 1", n)
+	}
+	row := pendingRows(t, p)["b2"]
+	if row.Project == nil || *row.Project != "proj" {
+		t.Errorf("appended row's Project = %v, want %q, the subagent's first row's", row.Project, "proj")
+	}
+}
+
+func TestAReplacedTranscriptIsStagedWhole(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	stageAgain(t, p, mainPath)
+	cwd := filepath.Dir(filepath.Dir(filepath.Dir(mainPath)))
+
+	// "z" replaces "a" in a line of the same length, so only the bytes before
+	// the recorded resume point tell the files apart.
+	if err := os.WriteFile(mainPath, []byte(assistantLine("z", cwd)+assistantLine("y", cwd)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n := stageAgain(t, p, mainPath); n != 2 {
+		t.Errorf("staged %d rows from a replaced transcript, want 2", n)
+	}
+}
+
+func TestATruncatedTranscriptIsStagedWhole(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	cwd := filepath.Dir(filepath.Dir(filepath.Dir(mainPath)))
+	if err := os.WriteFile(mainPath, []byte(assistantLine("a", cwd)+assistantLine("a2", cwd)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stageAgain(t, p, mainPath)
+
+	if err := os.WriteFile(mainPath, []byte(assistantLine("x", cwd)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n := stageAgain(t, p, mainPath); n != 1 {
+		t.Errorf("staged %d rows from a truncated transcript, want 1", n)
 	}
 }

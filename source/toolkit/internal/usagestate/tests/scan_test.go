@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
@@ -179,5 +181,72 @@ func TestScanStampsReturnsErrBusyWhileAnotherHolderKeepsTheLock(t *testing.T) {
 	holdLock(t, filepath.Join(stateDir, "usage.lock"))
 	if _, err := s.ScanStamps(); !errors.Is(err, usagestate.ErrBusy) {
 		t.Errorf("ScanStamps under a held lock: err = %v, want ErrBusy", err)
+	}
+}
+
+func TestStageScannedFromRecordsTheResumePointBesideTheStamp(t *testing.T) {
+	s, _, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	writeFile(t, file, "one line\n")
+	resume := usage.Resume{Offset: 9, Digest: "abc"}
+
+	if _, err := s.StageScannedFrom(file, stampOf(t, file), resume, rows("msg_1")); err != nil {
+		t.Fatalf("StageScannedFrom: %v", err)
+	}
+	recs, err := s.ScanRecords()
+	if err != nil {
+		t.Fatalf("ScanRecords: %v", err)
+	}
+	if want := (usagestate.ScanRecord{Stamp: stampOf(t, file), Resume: resume}); recs[file] != want {
+		t.Errorf("record = %+v, want %+v", recs[file], want)
+	}
+	if mustStamps(t, s)[file] != stampOf(t, file) {
+		t.Error("ScanStamps does not return the stamp recorded beside the resume point")
+	}
+}
+
+func TestStageScannedRecordsAResumePointAtByteZero(t *testing.T) {
+	s, _, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	writeFile(t, file, "one line\n")
+	mustStageScanned(t, s, file, "msg_1")
+
+	recs, err := s.ScanRecords()
+	if err != nil {
+		t.Fatalf("ScanRecords: %v", err)
+	}
+	if recs[file].Resume != (usage.Resume{}) {
+		t.Errorf("Resume = %+v, want the zero Resume", recs[file].Resume)
+	}
+}
+
+func TestAScanEntryWithoutAResumePointReadsAsResumingAtByteZero(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	scanPath := filepath.Join(stateDir, "scan.json")
+	raw, err := json.Marshal(map[string]any{
+		"version": 1,
+		"files":   map[string]any{file: map[string]int64{"size": 12, "mtime_ns": 34}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, scanPath, string(raw))
+
+	recs, err := s.ScanRecords()
+	if err != nil {
+		t.Fatalf("ScanRecords: %v", err)
+	}
+	if want := (usagestate.ScanRecord{Stamp: usagestate.ScanStamp{Size: 12, ModTime: 34}}); recs[file] != want {
+		t.Errorf("record = %+v, want %+v", recs[file], want)
+	}
+
+	other := transcript(t, tdir, "b.jsonl")
+	res := mustStageScanned(t, s, other, "msg_1")
+	if len(res.Quarantined) != 0 {
+		t.Errorf("Quarantined = %v, want the scan file kept", res.Quarantined)
+	}
+	if got := mustStamps(t, s)[file]; got != (usagestate.ScanStamp{Size: 12, ModTime: 34}) {
+		t.Errorf("stamp kept across a write = %+v, want the one on disk", got)
 	}
 }

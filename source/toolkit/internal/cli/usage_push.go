@@ -451,7 +451,7 @@ func (p *pusher) busy() pushResult {
 // not take every row; the rows left out are offered again by a later run.
 // When ok is false the run ends with res.
 func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pushResult, ok bool) {
-	stamps, err := p.store.ScanStamps()
+	stamps, err := p.store.ScanRecords()
 	if errors.Is(err, usagestate.ErrBusy) {
 		return 0, false, p.busy(), false
 	}
@@ -501,7 +501,7 @@ func (p *pusher) pruneStamps() {
 
 // sessions lists the main transcripts the run stages. When ok is false the
 // run ends with res.
-func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanStamp) (out []string, res pushResult, ok bool) {
+func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanRecord) (out []string, res pushResult, ok bool) {
 	seen := map[string]bool{}
 	add := func(path string) {
 		if seen[path] || !p.mayStage(path) {
@@ -714,13 +714,13 @@ func sessionFiles(mainPath string) []string {
 
 // sessionChanged reports whether any file of the session has a scan stamp
 // other than the one recorded for it.
-func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) bool {
+func sessionChanged(mainPath string, stamps map[string]usagestate.ScanRecord) bool {
 	for _, f := range sessionFiles(mainPath) {
 		fi, err := os.Stat(f)
 		if err != nil {
 			continue
 		}
-		if old, ok := stamps[f]; !ok || old != usagestate.StampOf(fi) {
+		if old, ok := stamps[f]; !ok || old.Stamp != usagestate.StampOf(fi) {
 			return true
 		}
 	}
@@ -732,10 +732,14 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // is parsed and staged on its own; every row of the session carries the one
 // identity usage.ParseSession would stamp it with: the Project, Repo and Host
 // of the cwd usage.SessionCwd gives, and the account of the main transcript's
-// root. A file whose stamp matches the recorded one is parsed for its first
-// row's cwd only when the main transcript names no cwd and no earlier file of
-// the session has a row with one.
-// A file that cannot be read is reported and left for a later run. A degraded
+// root. A changed file is parsed from the resume point recorded beside its
+// stamp when it has only grown since, so a transcript appended to between runs
+// is read once in total rather than once per run; usage.ParseFileFrom checks
+// the bytes before that point and parses a truncated or replaced file whole.
+// A file whose stamp matches the recorded one, or that was parsed from a
+// resume point, is parsed whole for its first row's cwd only when the main
+// transcript names no cwd and no earlier file of the session has a row with
+// one. A file that cannot be read is reported and left for a later run. A degraded
 // run reports and skips a file that lies outside the own root's projects
 // directory once its symlinks are resolved, such as one reached through a
 // subagents directory that is a symlink.
@@ -747,12 +751,16 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // would stamp the rows with the wrong Repo; one that ctx ends while staging
 // keeps the files already staged. Either way ctx's error is returned, and a
 // file left unstaged keeps its old scan stamp, so a later run resumes it.
-func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
+func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanRecord, opts usage.Options) (int, error) {
 	type parsed struct {
 		path    string
 		stamp   usagestate.ScanStamp
+		next    usage.Resume
 		rows    []usage.Row
 		changed bool
+		// whole is set when rows came from a parse of the whole file, so its
+		// first row's cwd is the file's.
+		whole bool
 	}
 	var files []parsed
 	anyChanged := false
@@ -771,9 +779,13 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		}
 		stamp := usagestate.StampOf(fi)
 		old, seen := stamps[f]
-		file := parsed{path: f, stamp: stamp, changed: !seen || old != stamp}
+		file := parsed{path: f, stamp: stamp, changed: !seen || old.Stamp != stamp}
 		if file.changed {
-			r, err := usage.ParseFileContext(ctx, f, opts)
+			var from usage.Resume
+			if seen && stamp.Size >= old.Stamp.Size {
+				from = old.Resume
+			}
+			r, err := usage.ParseFileFrom(ctx, f, opts, from)
 			if ctx.Err() != nil {
 				return 0, ctx.Err()
 			}
@@ -781,7 +793,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 				p.warn("%s: %s", f, err)
 				continue
 			}
-			file.rows = r.Rows
+			file.rows, file.next, file.whole = r.Rows, r.Next, r.From == 0
 			anyChanged = true
 		}
 		files = append(files, file)
@@ -793,7 +805,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 	lookup := p.sessionLookup()
 	cwd, err := usage.SessionCwd(ctx, mainPath, func() string {
 		for _, f := range files {
-			if f.changed {
+			if f.whole {
 				if c := usage.FirstRowCwd(f.rows); c != "" {
 					return c
 				}
@@ -837,7 +849,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		for i := range f.rows {
 			f.rows[i].Identity = id
 		}
-		res, err := p.store.StageScanned(f.path, f.stamp, f.rows)
+		res, err := p.store.StageScannedFrom(f.path, f.stamp, f.next, f.rows)
 		staged += res.Staged
 		for _, q := range res.Quarantined {
 			p.warn("moved a corrupt state file aside to %s", q)

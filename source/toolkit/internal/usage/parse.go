@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,7 +40,33 @@ type Result struct {
 	// carry no message id, no usage, or the synthetic model. Blank lines and
 	// records of any other type are not counted.
 	Skipped int
+	// From is the byte offset the parse started at: the Resume it was given
+	// when that still described the file, 0 otherwise.
+	From int64
+	// Next is where a later parse of the file, grown only by appending, may
+	// start: the start of the line holding the first record of a held
+	// message, or else the end of the last newline-terminated line read.
+	// Every message with a usable record before Next.Offset is complete, and
+	// its row is in Rows of this parse or of an earlier parse of the file
+	// this one resumed from, directly or through others.
+	Next Resume
 }
+
+// Resume is a point a parse of a transcript may start at, and a digest of the
+// bytes before it that tells the file it was taken from apart from one that
+// was truncated or replaced since. The zero Resume starts at byte zero.
+type Resume struct {
+	Offset int64
+	// Digest is the hex SHA-256 of Offset and the first and last
+	// resumeWindow bytes before it.
+	Digest string
+}
+
+// resumeWindow is how many bytes at each end of the parsed prefix Digest
+// covers. The bytes just before a resume point are whole transcript lines,
+// each carrying a timestamp and a uuid, so a file rewritten under the same
+// name differs there.
+const resumeWindow = 4096
 
 // record is the subset of a transcript line a row is built from. Every other
 // field is ignored.
@@ -84,6 +113,8 @@ func (m *message) stopped() bool {
 type pending struct {
 	winner  *record
 	stopped bool
+	// first is the offset of the line holding the id's first record.
+	first int64
 }
 
 // ParseFile reads the Claude Code transcript at path and returns its Usage
@@ -108,6 +139,22 @@ func ParseFile(path string, opts Options) (Result, error) {
 // line of ctx ending; the rows read by then are discarded and ctx's error is
 // returned, because a partial file would stage rows its later lines replace.
 func ParseFileContext(ctx context.Context, path string, opts Options) (Result, error) {
+	return ParseFileFrom(ctx, path, opts, Resume{})
+}
+
+// ParseFileFrom is ParseFileContext starting at from.Offset when the file is
+// still the one from was taken from: at least from.Offset bytes long, with
+// from.Digest over its bytes before that offset. Otherwise, as when the file
+// was truncated or replaced, it parses from byte zero. Result.From says which.
+//
+// Started at a Next an earlier parse returned, it yields every row a parse
+// from byte zero yields for a message whose first record lies after the
+// offset. A message with records on both sides is complete before the offset
+// by Next's definition; it can come back as a row again, built from its later
+// records only, which a caller that keys rows by message id already holds.
+// A message whose records before the offset carry a stop_reason but no usable
+// usage takes its stop from the records after the offset alone.
+func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) (Result, error) {
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return Result{}, err
@@ -115,20 +162,39 @@ func ParseFileContext(ctx context.Context, path string, opts Options) (Result, e
 	defer f.Close()
 
 	var res Result
+	if from.Offset > 0 {
+		if ok, err := resumable(f, from); err != nil {
+			return Result{}, err
+		} else if ok {
+			if _, err := f.Seek(from.Offset, io.SeekStart); err != nil {
+				return Result{}, err
+			}
+			res.From = from.Offset
+		}
+	}
+
 	var order []string
 	byID := map[string]*pending{}
 	// lastID is the message id of the last assistant record carrying one,
 	// usable or not: every other message has a different id after it.
 	var lastID string
+	// pos is the offset of the next line to read, lineEnd the end of the last
+	// newline-terminated one.
+	pos, lineEnd := res.From, res.From
 
 	r := bufio.NewReader(f)
 	for {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
 		}
+		start := pos
 		line, readErr := r.ReadBytes('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return Result{}, readErr
+		}
+		pos += int64(len(line))
+		if len(line) > 0 && line[len(line)-1] == '\n' {
+			lineEnd = pos
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			var rec record
@@ -142,7 +208,7 @@ func ParseFileContext(ctx context.Context, path string, opts Options) (Result, e
 					lastID = id
 					p, seen := byID[id]
 					if !seen {
-						p = &pending{}
+						p = &pending{first: start}
 						byID[id] = p
 					}
 					if rec.Message.stopped() {
@@ -164,15 +230,58 @@ func ParseFileContext(ctx context.Context, path string, opts Options) (Result, e
 		}
 	}
 
+	next := lineEnd
 	for _, id := range order {
 		p := byID[id]
 		if id == lastID && !p.stopped {
 			res.Held = append(res.Held, MessageRef{SessionID: p.winner.SessionID, MessageID: id})
+			next = min(next, p.first)
 			continue
 		}
 		res.Rows = append(res.Rows, toRow(p.winner, opts))
 	}
+	res.Next = Resume{Offset: next}
+	if next > 0 {
+		d, err := prefixDigest(f, next)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Next.Digest = d
+	}
 	return res, nil
+}
+
+// resumable reports whether f is at least from.Offset bytes long and its bytes
+// before from.Offset still have from.Digest.
+func resumable(f *os.File, from Resume) (bool, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	if fi.Size() < from.Offset {
+		return false, nil
+	}
+	d, err := prefixDigest(f, from.Offset)
+	if err != nil {
+		return false, err
+	}
+	return d == from.Digest, nil
+}
+
+// prefixDigest is the Resume.Digest of f's first n bytes.
+func prefixDigest(f *os.File, n int64) (string, error) {
+	h := sha256.New()
+	var size [8]byte
+	binary.BigEndian.PutUint64(size[:], uint64(n)) // #nosec G115 -- n is a file offset, never negative
+	h.Write(size[:])
+	w := min(n, resumeWindow)
+	if _, err := io.Copy(h, io.NewSectionReader(f, 0, w)); err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(h, io.NewSectionReader(f, n-w, w)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func toRow(rec *record, opts Options) Row {

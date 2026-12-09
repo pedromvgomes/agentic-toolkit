@@ -98,10 +98,18 @@ func (s *Store) Stage(fileKey string, rows []usage.Row) (StageResult, error) {
 // again. It never stats a transcript, so stamps of deleted transcripts stay
 // until PruneScanStamps runs.
 func (s *Store) StageScanned(fileKey string, stamp ScanStamp, rows []usage.Row) (StageResult, error) {
-	return s.stage(fileKey, rows, &stamp)
+	return s.stage(fileKey, rows, &ScanRecord{Stamp: stamp})
 }
 
-func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanStamp) (res StageResult, err error) {
+// StageScannedFrom is StageScanned that also records resume, where the next
+// parse of fileKey may start, beside stamp. rows must hold every row the
+// transcript's lines before resume.Offset complete, apart from those already
+// in the Ledger: a later parse that starts there never sees those lines again.
+func (s *Store) StageScannedFrom(fileKey string, stamp ScanStamp, resume usage.Resume, rows []usage.Row) (StageResult, error) {
+	return s.stage(fileKey, rows, &ScanRecord{Stamp: stamp, Resume: resume})
+}
+
+func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res StageResult, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return res, err

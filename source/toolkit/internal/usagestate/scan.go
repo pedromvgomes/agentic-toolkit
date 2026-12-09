@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
 )
 
 const (
@@ -34,20 +36,32 @@ func StampOf(fi fs.FileInfo) ScanStamp {
 	return ScanStamp{Size: fi.Size(), ModTime: fi.ModTime().UnixNano()}
 }
 
+// ScanRecord is what is recorded for a transcript whose rows were all handed
+// off: its stamp, and where a parse of the transcript as it grows may resume.
+type ScanRecord struct {
+	Stamp  ScanStamp
+	Resume usage.Resume
+}
+
 // scanDoc is the on-disk form:
 //
-//	{"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456}}}
+//	{"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456,
+//	  "resume_offset": 100, "resume_digest": "<hex>"}}}
+//
+// An entry without resume_offset resumes at byte zero, a full parse.
 type scanDoc struct {
 	Version int                     `json:"version"`
 	Files   map[string]scanEntryDoc `json:"files"`
 }
 
 type scanEntryDoc struct {
-	Size    int64 `json:"size"`
-	ModTime int64 `json:"mtime_ns"`
+	Size         int64  `json:"size"`
+	ModTime      int64  `json:"mtime_ns"`
+	ResumeOffset int64  `json:"resume_offset,omitempty"`
+	ResumeDigest string `json:"resume_digest,omitempty"`
 }
 
-func parseScan(raw []byte) (map[string]ScanStamp, error) {
+func parseScan(raw []byte) (map[string]ScanRecord, error) {
 	var doc scanDoc
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -55,9 +69,13 @@ func parseScan(raw []byte) (map[string]ScanStamp, error) {
 	if doc.Version != scanVersion {
 		return nil, fmt.Errorf("version %d, want %d", doc.Version, scanVersion)
 	}
-	out := make(map[string]ScanStamp, len(doc.Files))
+	out := make(map[string]ScanRecord, len(doc.Files))
 	for path, e := range doc.Files {
-		out[path] = ScanStamp(e)
+		rec := ScanRecord{Stamp: ScanStamp{Size: e.Size, ModTime: e.ModTime}}
+		if e.ResumeOffset > 0 {
+			rec.Resume = usage.Resume{Offset: e.ResumeOffset, Digest: e.ResumeDigest}
+		}
+		out[path] = rec
 	}
 	return out, nil
 }
@@ -67,11 +85,11 @@ func parseScan(raw []byte) (map[string]ScanStamp, error) {
 // quarantine name, returned as quarantined, and there are no stamps: every
 // transcript is parsed again and the Ledger skips what it already holds. An
 // error means the file could not even be moved aside.
-func loadScan(dir string) (stamps map[string]ScanStamp, quarantined string, err error) {
+func loadScan(dir string) (stamps map[string]ScanRecord, quarantined string, err error) {
 	path := filepath.Join(dir, scanFileName)
 	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own scan stamps in its state directory
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]ScanStamp{}, "", nil
+		return map[string]ScanRecord{}, "", nil
 	}
 	if err == nil {
 		if stamps, perr := parseScan(raw); perr == nil {
@@ -82,21 +100,21 @@ func loadScan(dir string) (stamps map[string]ScanStamp, quarantined string, err 
 	if qerr != nil {
 		return nil, "", qerr
 	}
-	return map[string]ScanStamp{}, q, nil
+	return map[string]ScanRecord{}, q, nil
 }
 
 // peekScan reads dir's scan stamps without moving a corrupt file aside: a
 // missing, unreadable or unparsable file reads as no stamps: an error here
 // would stop the run that moves the file aside.
-func peekScan(dir string) (map[string]ScanStamp, error) {
+func peekScan(dir string) (map[string]ScanRecord, error) {
 	path := filepath.Join(dir, scanFileName)
 	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own scan stamps in its state directory
 	if err != nil {
-		return map[string]ScanStamp{}, nil
+		return map[string]ScanRecord{}, nil
 	}
 	stamps, perr := parseScan(raw)
 	if perr != nil {
-		return map[string]ScanStamp{}, nil
+		return map[string]ScanRecord{}, nil
 	}
 	return stamps, nil
 }
@@ -104,10 +122,15 @@ func peekScan(dir string) (map[string]ScanStamp, error) {
 // saveScan writes stamps to dir's scan file atomically. It touches no
 // transcript: dropping the stamps of vanished transcripts is pruneScan's job,
 // so a write costs one marshal and one rename however many stamps are held.
-func saveScan(dir string, stamps map[string]ScanStamp) error {
+func saveScan(dir string, stamps map[string]ScanRecord) error {
 	doc := scanDoc{Version: scanVersion, Files: make(map[string]scanEntryDoc, len(stamps))}
-	for path, st := range stamps {
-		doc.Files[path] = scanEntryDoc(st)
+	for path, rec := range stamps {
+		doc.Files[path] = scanEntryDoc{
+			Size:         rec.Stamp.Size,
+			ModTime:      rec.Stamp.ModTime,
+			ResumeOffset: rec.Resume.Offset,
+			ResumeDigest: rec.Resume.Digest,
+		}
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -136,21 +159,35 @@ func pruneScan(dir string) (dropped int, quarantined string, err error) {
 	return dropped, q, saveScan(dir, stamps)
 }
 
-// recordScan sets fileKey's stamp in dir's scan file. A corrupt scan file is
+// recordScan sets fileKey's record in dir's scan file. A corrupt scan file is
 // moved aside first and its name returned.
-func recordScan(dir, fileKey string, stamp ScanStamp) (quarantined string, err error) {
+func recordScan(dir, fileKey string, rec ScanRecord) (quarantined string, err error) {
 	stamps, q, err := loadScan(dir)
 	if err != nil {
 		return "", err
 	}
-	stamps[fileKey] = stamp
+	stamps[fileKey] = rec
 	return q, saveScan(dir, stamps)
 }
 
 // ScanStamps returns the stamp recorded for each transcript whose rows were
 // all handed off by StageScanned. It writes nothing: a corrupt scan file reads
 // as no stamps and is left for the next StageScanned to move aside.
-func (s *Store) ScanStamps() (stamps map[string]ScanStamp, err error) {
+func (s *Store) ScanStamps() (map[string]ScanStamp, error) {
+	recs, err := s.ScanRecords()
+	if err != nil {
+		return nil, err
+	}
+	stamps := make(map[string]ScanStamp, len(recs))
+	for path, rec := range recs {
+		stamps[path] = rec.Stamp
+	}
+	return stamps, nil
+}
+
+// ScanRecords is ScanStamps with each transcript's resume point beside its
+// stamp.
+func (s *Store) ScanRecords() (recs map[string]ScanRecord, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return nil, err

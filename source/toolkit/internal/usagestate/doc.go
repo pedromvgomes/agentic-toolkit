@@ -9,7 +9,7 @@
 //	usage.lock      flock target serialising every reader and writer of the state
 //	ledger.json     {"version": 1, "files": {"<transcript path>": {"sent": ["<message id>", ...]}}}
 //	outbox/         one file per pending batch
-//	scan.json       {"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456}}}
+//	scan.json       {"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456, "resume_offset": 100, "resume_digest": "<hex>"}}}
 //	flush.json      {"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
 //	log.lock        flock target serialising appends to, and rotation of, the logs
 //	rejected.log    one JSON line per row Ingest rejected; rejected.log.1 the generation before
@@ -27,7 +27,9 @@
 //
 // A scan stamp is a transcript's size and modification time when its rows
 // were last all handed off; a transcript whose stamp is unchanged is skipped
-// without parsing. The flush stamps record the last flush that delivered
+// without parsing. Beside it is the transcript's resume point, the
+// usage.Resume its parse returned as Next, where the next parse of the grown
+// transcript starts. The flush stamps record the last flush that delivered
 // everything and the last that failed, and are read without the lock so a
 // hook can decide to return before waiting for it. Each log is capped at
 // 256 KiB with one rotated generation.
@@ -39,8 +41,10 @@
 //     completes.
 //   - A fileKey is the absolute transcript path exactly as usage.ParseSession
 //     sees it. Subagent transcripts are keyed by their own paths, each its own
-//     key. The caller re-parses the whole transcript on every flush whose scan
-//     stamp changed; the message ids, not a byte offset, say what is new.
+//     key. On every flush whose scan stamp changed the caller parses the
+//     transcript from its recorded resume point, or whole when it shrank or no
+//     point is recorded; the message ids say which of the rows it gets back
+//     are new.
 //   - Every state file is read and written under the lock, except that
 //     flush.json is read without it and the logs are appended to under the
 //     log lock alone. Every state file is replaced by an atomic rename, so a
