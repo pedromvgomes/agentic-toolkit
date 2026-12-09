@@ -197,7 +197,14 @@ func scanStacksDir(fsys fs.FS) (string, error) {
 			}
 			return err
 		}
-		if !e.IsDir() && isStackFile(p) && hasStackShape(fsys, p) {
+		if e.IsDir() || !isStackFile(p) {
+			return nil
+		}
+		ok, err := hasStackShape(fsys, p)
+		if err != nil {
+			return err
+		}
+		if ok {
 			found = true
 			return fs.SkipAll
 		}
@@ -217,34 +224,63 @@ func isStackFile(p string) bool {
 	return ext == ".yaml" || ext == ".yml"
 }
 
-// hasStackShape reports whether the file at p decodes as a map with a top-level
-// `extends` key or a key naming a definitions category directory. The root
-// `stacks/` directory is shared with unrelated YAML, such as infrastructure
-// templates, which a strict stack parse would reject or misread.
-func hasStackShape(fsys fs.FS, p string) bool {
+// stackKeys are the top-level keys a Stack declares.
+var stackKeys = func() map[string]bool {
+	keys := map[string]bool{"description": true, "root": true, "extends": true}
+	for _, c := range definitions.AllCategories {
+		keys[c.CategoryDir()] = true
+	}
+	return keys
+}()
+
+// hasStackShape reports whether the file at p is a stack candidate under the
+// root `stacks/`, which is shared with unrelated YAML such as infrastructure
+// templates. A file that is not valid YAML is an error naming it. A document
+// that is not a map is not a stack. A map is a candidate when every top-level
+// key is a Stack key and one of them is `extends` or a category, or when it
+// carries `root` or `extends`; a candidate is then parsed strictly, so a
+// misspelled category beside `root:` fails rather than being skipped.
+func hasStackShape(fsys fs.FS, p string) (bool, error) {
 	raw, err := fs.ReadFile(fsys, p)
 	if err != nil {
-		return false
+		return false, err
 	}
-	var doc map[string]any
-	if yaml.Unmarshal(raw, &doc) != nil {
-		return false
+	var doc any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false, fmt.Errorf("%s: not valid YAML: %w", p, err)
 	}
-	if _, ok := doc["extends"]; ok {
-		return true
+	var keys []string
+	switch m := doc.(type) {
+	case map[string]any:
+		for k := range m {
+			keys = append(keys, k)
+		}
+	case map[any]any:
+		for k := range m {
+			keys = append(keys, fmt.Sprint(k))
+		}
+	default:
+		return false, nil
 	}
-	for _, c := range definitions.AllCategories {
-		if _, ok := doc[c.CategoryDir()]; ok {
-			return true
+	allStack, structural := true, false
+	for _, k := range keys {
+		switch {
+		case k == "root" || k == "extends":
+			return true, nil
+		case !stackKeys[k]:
+			allStack = false
+		case k != "description":
+			structural = true
 		}
 	}
-	return false
+	return allStack && structural, nil
 }
 
 // scanStacks parses every .yaml or .yml file at or below dir, sorted by path.
 // A repository with no dir has none; a file that does not parse fails the
-// scan, since its references cannot be read. Under the root `stacks/` a file
-// without the shape of a stack is not a stack and is skipped.
+// scan, since its references cannot be read. Under the root `stacks/`, a file
+// that is not valid YAML fails the scan, a file hasStackShape does not judge
+// a stack candidate is skipped, and every candidate is parsed strictly.
 func scanStacks(fsys fs.FS, dir string) ([]ScannedStack, error) {
 	var out []ScannedStack
 	err := fs.WalkDir(fsys, dir, func(p string, e fs.DirEntry, err error) error {
@@ -260,8 +296,14 @@ func scanStacks(fsys fs.FS, dir string) ([]ScannedStack, error) {
 		if !isStackFile(p) {
 			return nil
 		}
-		if dir == rootStacksDir && !hasStackShape(fsys, p) {
-			return nil
+		if dir == rootStacksDir {
+			ok, err := hasStackShape(fsys, p)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return nil
+			}
 		}
 		st, err := stack.ParseInFS(fsys, p)
 		if err != nil {

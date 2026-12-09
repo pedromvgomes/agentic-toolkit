@@ -382,3 +382,57 @@ func TestANonStackFileBesideARealStackInTheRootStacksDirectoryIsSkipped(t *testi
 		t.Errorf("stacks = %v, want only stacks/real.yaml", s.Stacks)
 	}
 }
+
+func TestARootStacksFileThatIsNotValidYamlFailsTheScanNamingIt(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/broken.yaml":              "skills: [unterminated\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	_, err := bump.ScanCatalog(fsys, "definitions", nil)
+	if err == nil || !strings.Contains(err.Error(), "stacks/broken.yaml") {
+		t.Errorf("err = %v, want one naming stacks/broken.yaml", err)
+	}
+}
+
+func TestARootStacksFileWithARootAndAMisspelledCategoryFailsTheScanNamingIt(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/pub.yaml":                 "root: definitions\nskill:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	_, err := bump.ScanCatalog(fsys, "definitions", nil)
+	if err == nil || !strings.Contains(err.Error(), "stacks/pub.yaml") {
+		t.Errorf("err = %v, want one naming stacks/pub.yaml", err)
+	}
+}
+
+func TestARootStacksFileHoldingATopLevelListIsSkipped(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/playbook.yaml":            "- hosts: all\n  tasks:\n    - name: ping\n      ping: {}\n",
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	s := scan(t, fsys, "definitions")
+	if len(s.Stacks) != 1 || s.Stacks[0].Path != "stacks/real.yaml" {
+		t.Errorf("stacks = %v, want only stacks/real.yaml", s.Stacks)
+	}
+}
+
+const kubernetesRole = "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: reader\nrules:\n  - apiGroups: [\"\"]\n    resources: [pods]\n    verbs: [get]\n"
+
+func TestAKubernetesRoleInTheRootStacksDirectoryIsNotAStack(t *testing.T) {
+	alone := scan(t, catalogRepo(map[string]string{
+		"stacks/rbac.yaml": kubernetesRole,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), ".agentic-toolkit/catalog")
+	if len(alone.Stacks) != 0 {
+		t.Errorf("stacks = %v, want none", alone.Stacks)
+	}
+	beside := scan(t, catalogRepo(map[string]string{
+		"stacks/rbac.yaml":                kubernetesRole,
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), "definitions")
+	if len(beside.Stacks) != 1 || beside.Stacks[0].Path != "stacks/real.yaml" {
+		t.Errorf("stacks = %v, want only stacks/real.yaml", beside.Stacks)
+	}
+}
