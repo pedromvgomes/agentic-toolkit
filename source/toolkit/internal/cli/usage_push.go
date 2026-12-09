@@ -868,26 +868,21 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 	acct := usage.ResolveAccount(mainPath, p.accounts, lookup)
 	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
 
+	var scanned []usagestate.ScannedFile
 	for _, f := range files {
 		if !f.changed {
 			continue
 		}
-		if ctx.Err() != nil {
-			return staged, true, ctx.Err()
-		}
 		for i := range f.rows {
 			f.rows[i].Identity = id
 		}
-		res, err := p.store.StageScannedFrom(f.path, f.stamp, f.next, f.rows)
-		staged += res.Staged
-		for _, q := range res.Quarantined {
-			p.warn("moved a corrupt state file aside to %s", q)
-		}
-		if err != nil {
-			return staged, true, err
-		}
+		scanned = append(scanned, usagestate.ScannedFile{FileKey: f.path, Stamp: f.stamp, Resume: f.next, Rows: f.rows})
 	}
-	return staged, true, nil
+	res, err := p.store.StageScannedSession(ctx, scanned)
+	for _, q := range res.Quarantined {
+		p.warn("moved a corrupt state file aside to %s", q)
+	}
+	return res.Staged, true, err
 }
 
 // firstCwd returns the cwd of the first row usage.ParseFile emits for the

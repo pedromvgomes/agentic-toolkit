@@ -1,6 +1,7 @@
 package usagestate
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,7 +103,7 @@ type StageResult struct {
 //
 // Stage also drops Ledger entries whose transcript no longer exists.
 func (s *Store) Stage(fileKey string, rows []usage.Row) (StageResult, error) {
-	return s.stage(fileKey, rows, nil)
+	return s.stageFiles(context.Background(), []ScannedFile{{FileKey: fileKey, Rows: rows}}, false)
 }
 
 // StageScanned is Stage for rows parsed from fileKey when it had stamp, and
@@ -113,7 +114,7 @@ func (s *Store) Stage(fileKey string, rows []usage.Row) (StageResult, error) {
 // again. It never stats a transcript, so stamps of deleted transcripts stay
 // until PruneScanStamps runs.
 func (s *Store) StageScanned(fileKey string, stamp ScanStamp, rows []usage.Row) (StageResult, error) {
-	return s.stage(fileKey, rows, &ScanRecord{Stamp: stamp})
+	return s.StageScannedSession(context.Background(), []ScannedFile{{FileKey: fileKey, Stamp: stamp, Rows: rows}})
 }
 
 // StageScannedFrom is StageScanned that also records resume, where the next
@@ -121,10 +122,39 @@ func (s *Store) StageScanned(fileKey string, stamp ScanStamp, rows []usage.Row) 
 // transcript's lines before resume.Offset complete, apart from those already
 // in the Ledger: a later parse that starts there never sees those lines again.
 func (s *Store) StageScannedFrom(fileKey string, stamp ScanStamp, resume usage.Resume, rows []usage.Row) (StageResult, error) {
-	return s.stage(fileKey, rows, &ScanRecord{Stamp: stamp, Resume: resume})
+	return s.StageScannedSession(context.Background(), []ScannedFile{{FileKey: fileKey, Stamp: stamp, Resume: resume, Rows: rows}})
 }
 
-func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res StageResult, err error) {
+// ScannedFile is one transcript handed to StageScannedSession: the rows parsed
+// from FileKey when it had Stamp, and Resume, where its next parse may start.
+// Rows must hold every row the transcript's lines before Resume.Offset
+// complete, apart from those already in the Ledger.
+type ScannedFile struct {
+	FileKey string
+	Stamp   ScanStamp
+	Resume  usage.Resume
+	Rows    []usage.Row
+}
+
+// StageScannedSession is StageScannedFrom for several transcripts under one
+// lock: the Ledger, the Outbox and the scan stamps are each read once, every
+// file's rows are staged in order, each to a batch of its own, and the Ledger
+// and then the scan stamps are each written once at the end. The result sums
+// the files' counts; Batch is the last batch written.
+//
+// A file's stamp is recorded only when every one of its rows is in the
+// Ledger. Staging stops at the first file the Outbox cannot take whole, at
+// the first error, and when ctx ends between files; the Ledger and then the
+// stamps of the files before it are still written, and the error
+// (ErrOutboxFull for a full Outbox) is returned. The file it stopped at and
+// those after it keep their earlier stamps, so the next scan parses them
+// again, and a crash between the Ledger write and the stamp write only makes
+// that parse offer rows the Ledger already skips.
+func (s *Store) StageScannedSession(ctx context.Context, files []ScannedFile) (StageResult, error) {
+	return s.stageFiles(ctx, files, true)
+}
+
+func (s *Store) stageFiles(ctx context.Context, files []ScannedFile, stamp bool) (res StageResult, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return res, err
@@ -151,6 +181,55 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res 
 	res.Pruned = led.pruneMissing()
 	changed := res.Pruned > 0
 
+	var done []ScannedFile
+	var stop error
+	for _, f := range files {
+		if stop = ctx.Err(); stop != nil {
+			break
+		}
+		recorded, full, err := s.stageFile(f.FileKey, f.Rows, led, ob, &res)
+		changed = changed || recorded
+		if err != nil {
+			stop = err
+			break
+		}
+		if full {
+			stop = ErrOutboxFull
+			break
+		}
+		done = append(done, f)
+	}
+
+	if changed {
+		if err := saveLedger(s.dir, led); err != nil {
+			return res, err
+		}
+	}
+	if stamp && len(done) > 0 {
+		recs := make(map[string]ScanRecord, len(done))
+		for _, f := range done {
+			recs[f.FileKey] = ScanRecord{Stamp: f.Stamp, Resume: f.Resume}
+		}
+		q, err := recordScans(s.dir, recs)
+		if q != "" {
+			res.Quarantined = append(res.Quarantined, q)
+		}
+		if err != nil {
+			return res, err
+		}
+	}
+	return res, stop
+}
+
+// stageFile stages rows, all read from the transcript fileKey, against led and
+// ob in memory, adding its counts to res. It writes the file's batch and logs
+// its oversize rows, but saves neither the Ledger nor anything else: ob gains
+// the batch once it is written, and led gains the file's ids only when the
+// file's step returns no error, so an error leaves led as it was before the
+// file. recorded says whether led gained any id; full says the Outbox could
+// not take every new row, and led then records exactly the staged prefix.
+func (s *Store) stageFile(fileKey string, rows []usage.Row, led *ledger, ob *outbox, res *StageResult) (recorded, full bool, err error) {
+	var record []string
 	var keys []Key
 	var fresh []usage.Row
 	seen := map[string]struct{}{}
@@ -166,8 +245,7 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res 
 			continue
 		}
 		if _, ok := ob.pending[k]; ok {
-			led.add(fileKey, k.MessageID)
-			changed = true
+			record = append(record, k.MessageID)
 			res.Skipped++
 			continue
 		}
@@ -175,11 +253,10 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res 
 		fresh = append(fresh, r)
 	}
 
-	full := false
 	if len(fresh) > 0 { // [lydite:exclude_from_mutation][with no fresh rows fitBatch returns 0, so neither the deferred nor the write branch runs and the outcome is identical]
 		id, err := newBatchID()
 		if err != nil {
-			return res, err
+			return false, false, err
 		}
 		var n int
 		var raw []byte
@@ -187,71 +264,60 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res 
 		for {
 			n, raw, err = fitBatch(id, s.dest, keys, fresh, outboxLimit-ob.bytes)
 			if err != nil {
-				return res, err
+				return false, false, err
 			}
 			if n == len(fresh) {
 				break
 			}
 			alone, err := marshalBatch(id, s.dest, keys[n:n+1], fresh[n:n+1])
 			if err != nil {
-				return res, err
+				return false, false, err
 			}
 			if int64(len(alone)) <= outboxLimit {
 				break
 			}
 			oversize = append(oversize, fresh[n])
-			led.add(fileKey, keys[n].MessageID)
-			changed = true
+			record = append(record, keys[n].MessageID)
 			keys = append(keys[:n:n], keys[n+1:]...)
 			fresh = append(fresh[:n:n], fresh[n+1:]...)
 		}
 		if len(oversize) > 0 {
 			if err := logOversize(s.dir, oversize); err != nil {
-				return res, err
+				return false, false, err
 			}
-			res.Rejected = len(oversize)
+			res.Rejected += len(oversize)
 		}
 		if n < len(fresh) {
 			full = true
-			res.Deferred = len(fresh) - n
+			res.Deferred += len(fresh) - n
 		}
 		if n > 0 {
 			number := ob.highest + 1
 			if err := writeBatch(s.dir, number, raw); err != nil {
-				return res, err
+				return false, false, err
+			}
+			ob.highest = number
+			ob.bytes += int64(len(raw))
+			for _, k := range keys[:n] {
+				ob.pending[k] = struct{}{}
 			}
 			res.Batch = number
-			res.Staged = n
+			res.Staged += n
 			if s.hooks.AfterBatchWrite != nil {
 				if err := s.hooks.AfterBatchWrite(); err != nil {
-					return res, fmt.Errorf("usagestate: after batch write: %w", err)
+					return false, false, fmt.Errorf("usagestate: after batch write: %w", err)
 				}
 			}
 			for _, k := range keys[:n] {
-				led.add(fileKey, k.MessageID)
+				record = append(record, k.MessageID)
 			}
-			changed = true
 		}
 	}
 
-	if changed {
-		if err := saveLedger(s.dir, led); err != nil {
-			return res, err
-		}
+	for _, id := range record {
+		led.add(fileKey, id)
 	}
-	if full {
-		return res, ErrOutboxFull
-	}
-	if stamp != nil {
-		q, err := recordScan(s.dir, fileKey, *stamp)
-		if q != "" {
-			res.Quarantined = append(res.Quarantined, q)
-		}
-		if err != nil {
-			return res, err
-		}
-	}
-	return res, nil
+	return len(record) > 0, full, nil
 }
 
 // ReasonOversize is the rejected.log reason of a row too large for a batch of

@@ -159,14 +159,17 @@ func pruneScan(dir string) (dropped int, quarantined string, err error) {
 	return dropped, q, saveScan(dir, stamps)
 }
 
-// recordScan sets fileKey's record in dir's scan file. A corrupt scan file is
-// moved aside first and its name returned.
-func recordScan(dir, fileKey string, rec ScanRecord) (quarantined string, err error) {
+// recordScans sets the record of every transcript in recs in dir's scan file,
+// reading and writing the file once however many records it sets. A corrupt
+// scan file is moved aside first and its name returned.
+func recordScans(dir string, recs map[string]ScanRecord) (quarantined string, err error) {
 	stamps, q, err := loadScan(dir)
 	if err != nil {
 		return "", err
 	}
-	stamps[fileKey] = rec
+	for fileKey, rec := range recs {
+		stamps[fileKey] = rec
+	}
 	return q, saveScan(dir, stamps)
 }
 
