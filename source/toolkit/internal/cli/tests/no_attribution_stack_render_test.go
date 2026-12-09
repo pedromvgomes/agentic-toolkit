@@ -90,9 +90,9 @@ func noAttributionAndSharedWorkdir(t *testing.T) (work, cache string) {
 
 	repo := repoRoot(t)
 	src := t.TempDir()
-	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/stacks/no-attribution.yaml"), readFile(t, filepath.Join(repo, "stacks/no-attribution.yaml")))
+	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/stacks/no-attribution.yaml"), readFile(t, filepath.Join(repo, ".agentic-toolkit/catalog/stacks/no-attribution.yaml")))
 	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/settings/no-attribution.yaml"),
-		readFile(t, filepath.Join(repo, "definitions/settings/no-attribution.yaml")))
+		readFile(t, filepath.Join(repo, ".agentic-toolkit/catalog/settings/no-attribution.yaml")))
 	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/stacks/shared.yaml"), "description: A setting both platforms read.\nsettings:\n  - base\n")
 	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/settings/base.yaml"),
 		"description: Baseline settings fragment.\nvalue:\n  model: gpt-5-codex\n")

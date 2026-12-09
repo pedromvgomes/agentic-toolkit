@@ -190,20 +190,20 @@ func repoRoot(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "stacks", "default.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".agentic-toolkit", "catalog", "stacks", "default.yaml")); err != nil {
 		t.Fatalf("%s is not the repository root: %v", dir, err)
 	}
 	return dir
 }
 
 func TestThisRepositorysShapePasses(t *testing.T) {
-	s := scan(t, os.DirFS(repoRoot(t)), "definitions")
+	s := scan(t, os.DirFS(repoRoot(t)), ".agentic-toolkit/catalog")
 	if len(s.Stacks) == 0 {
-		t.Fatal("no stack files scanned under stacks/")
+		t.Fatal("no stack files scanned under the catalog")
 	}
 	for _, st := range s.Stacks {
-		if st.Stack.Root != "" || st.Root != "definitions" {
-			t.Errorf("%s: root %q (written %q), want the default definitions", st.Path, st.Root, st.Stack.Root)
+		if st.Stack.Root != "" || st.Root != ".agentic-toolkit/catalog" {
+			t.Errorf("%s: root %q (written %q), want the default catalog", st.Path, st.Root, st.Stack.Root)
 		}
 	}
 	if s.CatalogDefinitions == 0 || s.CatalogNote() == "" {

@@ -433,7 +433,7 @@ func cleanYAMLMessage(err error) string {
 
 // deriveName computes the canonical name from a category-relative path.
 // Callers must pass a non-empty relWithinCat (the segment of the file path
-// that follows definitions/<category>/).
+// that follows .agentic-toolkit/catalog/<category>/).
 func deriveName(cat Category, path, relWithinCat string) (string, error) {
 	switch cat {
 	case CategorySkill:

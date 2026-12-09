@@ -216,7 +216,7 @@ func ParseEntryRef(raw string, cat definitions.Category) (EntryRef, error) {
 // convention root is for definition lookups, not stack imports.
 //
 // Provider auto-split applies the same way as ParseEntryRef: an entry
-// like `github.com/owner/repo/stacks/foo.yaml` is accepted and the
+// like `github.com/owner/repo/.agentic-toolkit/catalog/stacks/foo.yaml` is accepted and the
 // `.git/` boundary is inferred.
 func ParseExtendsRef(raw string) (ExtendsRef, error) {
 	if raw == "" {

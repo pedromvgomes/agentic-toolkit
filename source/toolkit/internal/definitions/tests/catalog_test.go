@@ -8,15 +8,15 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 )
 
-// TestCatalogParses walks the real definitions/ tree at the repo root and
+// TestCatalogParses walks the real catalog tree at the repo root and
 // asserts every entry-point file conforms to its category schema. Bundled
 // resources (e.g. a skill's prompts/) are intentionally skipped via
 // WalkCatalog, which only yields entry-point files.
 func TestCatalogParses(t *testing.T) {
 	root := repoRoot(t)
-	defsDir := filepath.Join(root, "definitions")
+	defsDir := filepath.Join(root, definitions.DefinitionsDir)
 	if _, err := os.Stat(defsDir); err != nil {
-		t.Skipf("no definitions/ at %s: %v", defsDir, err)
+		t.Skipf("no catalog at %s: %v", defsDir, err)
 	}
 
 	fsys := os.DirFS(root)

@@ -68,7 +68,7 @@ func TestRequiresResolve(t *testing.T) {
 					t.Fatalf("requires %q names unknown category %q", req, dir)
 				}
 				if !names[name] {
-					t.Errorf("requires %q does not resolve: no %s named %q in definitions/", req, cat, name)
+					t.Errorf("requires %q does not resolve: no %s named %q in the catalog", req, cat, name)
 				}
 			})
 		}
@@ -76,7 +76,7 @@ func TestRequiresResolve(t *testing.T) {
 }
 
 // TestStackManifestsResolve asserts every bare-name entry in the repo's
-// published stacks/*.yaml exists in the real definitions/ tree. These
+// published stacks exists in the real catalog. These
 // manifests are the contract consumers extend by URL, so a name that has
 // been renamed or deleted breaks their sync, not ours — and no other test
 // loads the real manifests against the real catalog.
@@ -84,12 +84,12 @@ func TestStackManifestsResolve(t *testing.T) {
 	root := repoRoot(t)
 	index := catalogNames(t, root)
 
-	manifests, err := filepath.Glob(filepath.Join(root, "stacks", "*.yaml"))
+	manifests, err := filepath.Glob(filepath.Join(root, definitions.DefinitionsDir, "stacks", "*.yaml"))
 	if err != nil {
 		t.Fatalf("glob: %v", err)
 	}
 	if len(manifests) == 0 {
-		t.Fatalf("no stack manifests found under %s/stacks", root)
+		t.Fatalf("no stack manifests found under %s/%s/stacks", root, definitions.DefinitionsDir)
 	}
 
 	for _, path := range manifests {
@@ -106,7 +106,7 @@ func TestStackManifestsResolve(t *testing.T) {
 						continue
 					}
 					if !index[cat][ref.Name] {
-						t.Errorf("%s entry %q does not resolve: no %s named %q in definitions/",
+						t.Errorf("%s entry %q does not resolve: no %s named %q in the catalog",
 							cat, ref.Raw, cat, ref.Name)
 					}
 				}
@@ -150,7 +150,7 @@ func TestStackManifestsCarryWhatTheirEntriesRequire(t *testing.T) {
 		requiredBy[string(e.Category)+"s/"+common.Name] = common.Requires
 	}
 
-	manifests, err := filepath.Glob(filepath.Join(root, "stacks", "*.yaml"))
+	manifests, err := filepath.Glob(filepath.Join(root, definitions.DefinitionsDir, "stacks", "*.yaml"))
 	if err != nil {
 		t.Fatalf("glob: %v", err)
 	}

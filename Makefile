@@ -26,7 +26,7 @@ test:
 fmt:
 	gofmt -s -w .
 
-# The generated schema docs land in definitions/, outside the module, so the
+# The generated schema docs land in docs/, outside the module, so the
 # generator finds the repo root by .git rather than by go.mod.
 generate:
 	$(GO) generate ./...

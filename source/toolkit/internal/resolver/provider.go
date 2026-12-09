@@ -15,7 +15,7 @@ import (
 //
 //   - Whole-source URLs (no `.git/` substring, e.g. "github.com/owner/repo"):
 //     the returned fs.FS is rooted at the source's repository root, so
-//     entries like "definitions/skills/foo/SKILL.md" resolve directly.
+//     entries like ".agentic-toolkit/catalog/skills/foo/SKILL.md" resolve directly.
 //
 //   - Direct-ref URLs (containing `.git/` plus an in-repo path, e.g.
 //     "github.com/owner/repo.git/skills/foo"): the returned fs.FS is rooted

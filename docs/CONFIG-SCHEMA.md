@@ -11,7 +11,7 @@ A repo that wants its own code review declares one more, optional file: `.agenti
 
 ## Stack manifest
 
-**Path:** any `stacks/<name>.yaml` file in a repo published for sharing.
+**Path:** any `.agentic-toolkit/catalog/stacks/<name>.yaml` file in a repo published for sharing.
 
 A stack layers other stacks (`extends:`) and lists its own definitions by name per category. It is a different, related shape from the entry manifest below — see ADR 0016.
 
@@ -20,7 +20,7 @@ A stack layers other stacks (`extends:`) and lists its own definitions by name p
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `description` | `string` | no | One-line summary used by tooling when this stack is imported by another stack. |
-| `root` | `string` | no | Convention root for bare-name lookups, relative to the stack file's repo root. Defaults to "definitions". |
+| `root` | `string` | no | Convention root for bare-name lookups, relative to the stack file's repo root. Defaults to ".agentic-toolkit/catalog". |
 | `extends` | `[]ExtendsRef` | no | Other stacks to layer under this one. Applied in declared order; later entries override earlier ones. Each entry is an external URL (with .git/ boundary) or a local path (./...). |
 | `skills` | `[]EntryRef` | no |  |
 | `agents` | `[]EntryRef` | no |  |
@@ -43,8 +43,8 @@ The entry manifest is its own type, not a Stack (see ADR 0016). Its category fie
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `description` | `string` | no | One-line summary of this repo's entry manifest. |
-| `root` | `string` | no | Convention root for locally-scanned definitions, relative to the repo root. Defaults to "agentic". |
-| `context` | `string` | no | Path to one file of free-form repo description, relative to the repo root, rendered first as an instruction. |
+| `root` | `string` | no | Convention root for locally-scanned definitions, relative to the repo root. Defaults to ".agentic-toolkit/definitions". |
+| `context` | `string` | no | Path to one file of free-form repo description, relative to the repo root, rendered first as an instruction. Defaults to ".agentic-toolkit/repo.md", which may be absent; a file named here must exist. |
 | `stacks` | `[]ExtendsRef` | no | Shared stacks to compose into this entry manifest. Applied in declared order; later entries override earlier ones. Each entry is an external URL (with .git/ boundary) or a local path (./...). |
 | `platforms` | `[]Platform` | no | Rendering targets. Omit to render Claude Code only — today's behavior, unchanged. List additional platforms (e.g. codex) to also render their on-disk layout from the same definitions; each named platform must have a render adapter. |
 | `memory` | `MemoryConfig` | no | Repo-resident memory store settings. The store's location is a fact about the consumer repo, not about a shareable stack. |
@@ -56,7 +56,7 @@ Settings for the repo-resident memory store (`agtk memory ...`): where the store
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `root` | `string` | no | Store location, relative to the repo root (the directory holding .agentic-toolkit/). Defaults to ".memory". |
+| `root` | `string` | no | Store location, relative to the repo root (the directory holding .agentic-toolkit/). Defaults to ".agentic-toolkit/memory". |
 | `agent` | `string` | no | Coding-agent CLI that 'agtk memory curate' drives, e.g. "claudecode" or "codex". No default: curation is the one operation that spends money, so the repo names its provider or curation does not run. |
 
 ### Per-entry resolution
@@ -64,8 +64,8 @@ Settings for the repo-resident memory store (`agtk memory ...`): where the store
 Each entry in `extends:` and in the per-category lists (`skills`, `agents`, `rules`, `instructions`, `commands`, `hooks`, `mcp`, `settings`, `workflows`) is a string that the parser disambiguates by shape:
 
 - **External URL** — contains `.git/` as the boundary between repo URL and in-repo path. Optional `@<ref>` selects a git ref (branch, tag, sha). Example: `github.com/owner/repo.git/skills/foo@main`. The resolver fetches the repo and locates the bundle/file at the in-repo path.
-- **Local path** — starts with `./` or `/`. Resolved relative to the directory holding the stack file itself. Example: `./team-skills/foo` in a stack at `repo/stacks/team.yaml` resolves to `repo/stacks/team-skills/foo`.
-- **Bare name** — anything else. Resolved under `<root>/<plural>/<name>...` in the stack file's source FS. The default `root` is `definitions`; override it with the top-level `root:` field.
+- **Local path** — starts with `./` or `/`. Resolved relative to the directory holding the stack file itself. Example: `./team-skills/foo` in a stack at `repo/.agentic-toolkit/catalog/stacks/team.yaml` resolves to `repo/.agentic-toolkit/catalog/stacks/team-skills/foo`.
+- **Bare name** — anything else. Resolved under `<root>/<plural>/<name>...` in the stack file's source FS. The default `root` is `.agentic-toolkit/definitions`, and a Stack's own default is `.agentic-toolkit/catalog`; override it with the top-level `root:` field.
 
 Bare names are not permitted in `extends:` — every extends entry must be either a URL or a `./path`.
 
@@ -117,7 +117,7 @@ Source identifies a fetchable git source. Currently only used internally by the 
 
 ```yaml
 extends:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
 skills:
   - ./local-skills/internal-helper
   - github.com/some-team/their-skills.git/skills/lint-helper@v1
