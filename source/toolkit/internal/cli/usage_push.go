@@ -466,6 +466,13 @@ func (p *pusher) busy() pushResult {
 // stage stages the chosen sessions. outboxFull is set when the Outbox could
 // not take every row; the rows left out are offered again by a later run.
 // When ok is false the run ends with res.
+//
+// The sessions --all finds count toward pushMaxSessions only once
+// stageSession has read one of their changed files. A session that cannot be
+// read is stamped with nothing and is found again by every run, so counting it
+// when it is picked would let the newest unreadable sessions take the whole
+// budget on every run and starve the readable ones behind them until they age
+// out of the window.
 func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pushResult, ok bool) {
 	stamps, err := p.store.ScanRecords()
 	if errors.Is(err, usagestate.ErrBusy) {
@@ -474,7 +481,7 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 	if err != nil {
 		return 0, false, pushResult{code: pushExitNotStarted, err: err}, false
 	}
-	sessions, res, ok := p.sessions(ctx, stamps)
+	sessions, budgeted, res, ok := p.sessions(ctx, stamps)
 	if !ok {
 		return 0, false, res, false
 	}
@@ -482,13 +489,21 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 	if p.opts.all {
 		defer p.pruneStamps()
 	}
-	for _, main := range sessions {
+	picked := 0
+	for i, main := range sessions {
 		if ctx.Err() != nil {
 			p.warn("stopped staging: %s", ctx.Err())
 			break
 		}
-		n, err := p.stageSession(ctx, main, stamps, opts)
+		if i >= budgeted && picked == pushMaxSessions {
+			p.warn("staged the %d most recent changed sessions that could be read; the rest are staged by a later run", pushMaxSessions)
+			break
+		}
+		n, read, err := p.stageSession(ctx, main, stamps, opts)
 		staged += n
+		if i >= budgeted && read {
+			picked++
+		}
 		switch {
 		case err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()):
 			p.warn("stopped staging %s: %s", main, err)
@@ -515,9 +530,11 @@ func (p *pusher) pruneStamps() {
 	}
 }
 
-// sessions lists the main transcripts the run stages. When ok is false the
-// run ends with res.
-func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanRecord) (out []string, res pushResult, ok bool) {
+// sessions lists the main transcripts the run may stage: the named session
+// first, then, for --all, every changed session found, newest first. The
+// sessions from index budgeted on are the ones --all found, which stage
+// bounds by pushMaxSessions. When ok is false the run ends with res.
+func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanRecord) (out []string, budgeted int, res pushResult, ok bool) {
 	seen := map[string]bool{}
 	add := func(path string) {
 		if seen[path] || !p.mayStage(path) {
@@ -539,31 +556,26 @@ func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.Scan
 		if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
 			err := fmt.Errorf("%s is not a transcript that can be read", path)
 			if !p.opts.hook {
-				return nil, pushResult{code: pushExitNotStarted, err: err}, false
+				return nil, 0, pushResult{code: pushExitNotStarted, err: err}, false
 			}
 			p.warn("%s", err)
 		} else {
 			add(path)
 		}
 	}
+	budgeted = len(out)
 	if p.opts.all {
-		picked := 0
 		for _, path := range recentTranscripts(ctx, p.allRoots(), p.now().Add(-pushRecent)) {
-			if picked == pushMaxSessions {
-				p.warn("staged the %d most recent changed sessions; the rest are staged by a later run", pushMaxSessions)
-				break
-			}
 			if seen[path] || !p.mayStage(path) || !sessionChanged(path, stamps) {
 				continue
 			}
 			add(path)
-			picked++
 		}
 	}
 	if p.opts.all && ctx.Err() != nil {
 		p.warn("stopped looking for sessions: %s", ctx.Err())
 	}
-	return out, pushResult{}, true
+	return out, budgeted, pushResult{}, true
 }
 
 // allRoots are the roots --all walks: the own root, then every
@@ -744,7 +756,9 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanRecord) bo
 }
 
 // stageSession stages every file of the session whose scan stamp changed and
-// returns how many rows it staged. Each file is its own Ledger key, so each
+// returns how many rows it staged. read is set once a changed file of the
+// session has been parsed, so a session none of whose changed files could be
+// read reports read false. Each file is its own Ledger key, so each
 // is parsed and staged on its own; every row of the session carries the one
 // identity usage.ParseSession would stamp it with: the Project, Repo and Host
 // of the cwd usage.SessionCwd gives, and the account of the main transcript's
@@ -767,7 +781,7 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanRecord) bo
 // would stamp the rows with the wrong Repo; one that ctx ends while staging
 // keeps the files already staged. Either way ctx's error is returned, and a
 // file left unstaged keeps its old scan stamp, so a later run resumes it.
-func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanRecord, opts usage.Options) (int, error) {
+func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanRecord, opts usage.Options) (staged int, read bool, err error) {
 	type parsed struct {
 		path    string
 		stamp   usagestate.ScanStamp
@@ -803,7 +817,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 			}
 			r, err := usage.ParseFileFrom(ctx, f, opts, from)
 			if ctx.Err() != nil {
-				return 0, ctx.Err()
+				return 0, false, ctx.Err()
 			}
 			if err != nil {
 				p.warn("%s: %s", f, err)
@@ -815,7 +829,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		files = append(files, file)
 	}
 	if !anyChanged {
-		return 0, nil
+		return 0, false, nil
 	}
 
 	lookup := p.sessionLookup()
@@ -842,25 +856,24 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		return ""
 	})
 	if ctx.Err() != nil {
-		return 0, ctx.Err()
+		return 0, true, ctx.Err()
 	}
 	if err != nil {
 		p.warn("%s: %s", mainPath, err)
 	}
 	id := usage.ResolveIdentity(ctx, cwd, lookup)
 	if ctx.Err() != nil {
-		return 0, ctx.Err()
+		return 0, true, ctx.Err()
 	}
 	acct := usage.ResolveAccount(mainPath, p.accounts, lookup)
 	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
 
-	staged := 0
 	for _, f := range files {
 		if !f.changed {
 			continue
 		}
 		if ctx.Err() != nil {
-			return staged, ctx.Err()
+			return staged, true, ctx.Err()
 		}
 		for i := range f.rows {
 			f.rows[i].Identity = id
@@ -871,10 +884,10 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 			p.warn("moved a corrupt state file aside to %s", q)
 		}
 		if err != nil {
-			return staged, err
+			return staged, true, err
 		}
 	}
-	return staged, nil
+	return staged, true, nil
 }
 
 // firstCwd returns the cwd of the first row usage.ParseFile emits for the

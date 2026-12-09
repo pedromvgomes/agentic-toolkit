@@ -187,7 +187,7 @@ func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	n, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
+	n, _, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
@@ -213,7 +213,7 @@ func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T)
 func TestStagingASessionUnderALiveContextStagesAndStampsEveryFile(t *testing.T) {
 	p, mainPath := stagingSession(t)
 
-	n, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
+	n, _, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func stageAgain(t *testing.T, p *pusher, mainPath string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
+	n, _, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
