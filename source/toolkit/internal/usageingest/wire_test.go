@@ -260,3 +260,34 @@ func TestTheSomeRejectedFixtureParsesToItsRejection(t *testing.T) {
 		t.Errorf("parsed %+v", resp)
 	}
 }
+
+func TestResponseNumbersAreIntegersHoweverTheyAreWritten(t *testing.T) {
+	body := func(version, accepted string) []byte {
+		return []byte(`{"schema_version":` + version + `,"accepted":` + accepted + `,"rejected":[],"token":{"state":"active","expires_at":null}}`)
+	}
+	for _, c := range []struct {
+		version, accepted string
+		want              int
+		ok                bool
+	}{
+		{"1", "2", 2, true},
+		{"1.0", "2.0", 2, true},
+		{"1e0", "2E0", 2, true},
+		{"1", "0.5", 0, false},
+		{"1", "1e400", 0, false},
+		{"1", "-1.0", 0, false},
+		{"1", `"2"`, 0, false},
+		{"1", "null", 0, false},
+		{"1.5", "2", 0, false},
+		{"2.0", "2", 0, false},
+		{`"1"`, "2", 0, false},
+	} {
+		got, err := ParseResponse(body(c.version, c.accepted))
+		if (err == nil) != c.ok || (c.ok && got.Accepted != c.want) {
+			t.Errorf("schema_version %s, accepted %s: got %+v, %v, want accepted %d, ok %v", c.version, c.accepted, got, err, c.want, c.ok)
+		}
+	}
+	if _, err := ParseUnauthorized([]byte(`{"schema_version":1.0,"token":{"state":"revoked","expires_at":null}}`)); err != nil {
+		t.Errorf("ParseUnauthorized with schema_version 1.0: %v", err)
+	}
+}

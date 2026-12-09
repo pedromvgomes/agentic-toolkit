@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
@@ -194,8 +195,8 @@ type Response struct {
 // responseDoc is a response as decoded, with every required field a pointer
 // or raw value so a missing one is told apart from a zero one.
 type responseDoc struct {
-	SchemaVersion *int            `json:"schema_version"`
-	Accepted      *int            `json:"accepted"`
+	SchemaVersion json.RawMessage `json:"schema_version"`
+	Accepted      json.RawMessage `json:"accepted"`
 	Rejected      *[]rejectionDoc `json:"rejected"`
 	Token         *tokenDoc       `json:"token"`
 }
@@ -223,8 +224,9 @@ func ParseResponse(data []byte) (Response, error) {
 	if err := checkVersion(doc.SchemaVersion); err != nil {
 		return Response{}, err
 	}
-	if doc.Accepted == nil || *doc.Accepted < 0 {
-		return Response{}, errors.New("not a response: accepted is missing or negative")
+	accepted, ok := integral(doc.Accepted)
+	if !ok || accepted < 0 {
+		return Response{}, errors.New("not a response: accepted is missing, not an integer or negative")
 	}
 	if doc.Rejected == nil {
 		return Response{}, errors.New("not a response: rejected is missing")
@@ -240,7 +242,7 @@ func ParseResponse(data []byte) (Response, error) {
 	if tok.State == TokenRevoked {
 		return Response{}, errors.New("not a response: a 2xx reports the token revoked")
 	}
-	return Response{Accepted: *doc.Accepted, Rejected: rejected, Token: tok}, nil
+	return Response{Accepted: accepted, Rejected: rejected, Token: tok}, nil
 }
 
 // ParseUnauthorized decodes the body a 401 may carry: schema_version 1 and a
@@ -264,8 +266,26 @@ func ParseUnauthorized(data []byte) (TokenState, error) {
 	return tok, nil
 }
 
-func checkVersion(v *int) error {
-	if v == nil || *v != SchemaVersion {
+// integral reads n as an int. JSON Schema's integer admits 1.0 and 1e2, so a
+// number is accepted when it is exactly integral and in range, however it is
+// written.
+func integral(raw json.RawMessage) (int, bool) {
+	if len(raw) == 0 || raw[0] == '"' || string(raw) == "null" {
+		return 0, false
+	}
+	n := json.Number(raw)
+	if i, err := n.Int64(); err == nil {
+		return int(i), int64(int(i)) == i
+	}
+	f, err := n.Float64()
+	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f != math.Trunc(f) || f < -(1<<53) || f > 1<<53 {
+		return 0, false
+	}
+	return int(f), true
+}
+
+func checkVersion(v json.RawMessage) error {
+	if i, ok := integral(v); !ok || i != SchemaVersion {
 		return fmt.Errorf("not a response: schema_version is missing or not %d", SchemaVersion)
 	}
 	return nil
