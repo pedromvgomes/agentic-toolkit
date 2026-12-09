@@ -18,7 +18,7 @@ one. Such a command never pushes usage itself.
 A provider whose dialect cannot deny individual tools, such as codex, gets no `DenyTools` list. It
 is confined only by its sandbox mode, which blocks writes and allows reads anywhere, so the token
 file is readable to such a run. Reading it takes a model run steered by the text it reviews, and
-the token is a write-only, revocable key. Do not add a deny list to a provider that cannot apply
+the Ingest token is write-only and revocable. Do not add a deny list to a provider that cannot apply
 one: the driver refuses it and the run never starts.
 
 ## Example

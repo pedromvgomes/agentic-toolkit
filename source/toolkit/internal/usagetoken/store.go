@@ -34,7 +34,7 @@ func Withhold() {
 // cannot apply them: it is confined only by its sandbox mode, which blocks
 // writes and allows reads anywhere, so the token file is readable to such a
 // run. Reading it takes a model run steered by the text it reviews, and the
-// token is a write-only, revocable key.
+// Ingest token is write-only and revocable.
 func DenyTools() ([]string, error) {
 	dir, err := usagestate.Dir()
 	if err != nil {
