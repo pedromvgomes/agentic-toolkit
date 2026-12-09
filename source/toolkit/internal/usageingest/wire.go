@@ -282,7 +282,7 @@ func integral(raw json.RawMessage) (int, bool) {
 	}
 	n := json.Number(raw)
 	if i, err := n.Int64(); err == nil {
-		return int(i), int64(int(i)) == i
+		return int(i), withinExactRange(i)
 	}
 	if len(raw) > maxNumberLiteral || !numberLiteral(string(raw)) {
 		return 0, false
@@ -292,10 +292,16 @@ func integral(raw json.RawMessage) (int, bool) {
 		return 0, false
 	}
 	i := r.Num()
-	if !i.IsInt64() || i.Int64() < -(1<<53) || i.Int64() > 1<<53 {
+	if !i.IsInt64() || !withinExactRange(i.Int64()) {
 		return 0, false
 	}
 	return int(i.Int64()), true
+}
+
+// withinExactRange reports whether i lies within ±2^53, the integers every
+// JSON implementation represents exactly.
+func withinExactRange(i int64) bool {
+	return i >= -(1<<53) && i <= 1<<53
 }
 
 // The bounds on a number literal integral reads exactly. A literal within

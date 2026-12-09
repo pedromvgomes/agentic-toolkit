@@ -298,6 +298,27 @@ func TestResponseNumbersAreIntegersHoweverTheyAreWritten(t *testing.T) {
 	}
 }
 
+func TestAPlainIntegerBeyondTwoToTheFiftyThirdIsRefused(t *testing.T) {
+	body := func(accepted string) []byte {
+		return []byte(`{"schema_version":1,"accepted":` + accepted + `,"rejected":[],"token":{"state":"active","expires_at":null}}`)
+	}
+	for _, c := range []struct {
+		accepted string
+		want     int
+		ok       bool
+	}{
+		{"1", 1, true},
+		{"9007199254740992", 9007199254740992, true},
+		{"9007199254740993", 0, false},
+		{"9223372036854775807", 0, false},
+	} {
+		got, err := ParseResponse(body(c.accepted))
+		if (err == nil) != c.ok || (c.ok && got.Accepted != c.want) {
+			t.Errorf("accepted %s: got %+v, %v, want accepted %d, ok %v", c.accepted, got, err, c.want, c.ok)
+		}
+	}
+}
+
 func TestANumberWithAHugeExponentIsRefusedWithoutReadingIt(t *testing.T) {
 	body := []byte(`{"schema_version":1,"accepted":1e999999999,"rejected":[],"token":{"state":"active","expires_at":null}}`)
 	start := time.Now()
