@@ -31,7 +31,10 @@ func Withhold() {
 // covers the environment variable only; these cover the file. The paths are
 // absolute in the CLI's `//` spelling, so they hold whatever the run's working
 // directory is. A provider that cannot deny individual tools cannot apply
-// them.
+// them: a codex run is confined by its read-only sandbox, which blocks writes
+// and allows reads anywhere, so the token file stays readable to it. That is an
+// accepted limit, since a review or curation runs against a repository the
+// operator controls.
 func DenyTools() ([]string, error) {
 	dir, err := usagestate.Dir()
 	if err != nil {
