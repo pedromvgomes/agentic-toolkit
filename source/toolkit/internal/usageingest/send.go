@@ -187,6 +187,12 @@ const maxRefusalSplits = 32
 // in, so it is rejected before it is sent.
 const ReasonInvalid = "invalid row"
 
+// ReasonTooLarge is the reason a row whose encoding alone does not fit in a
+// request of MaxBodyBytes is rejected under. It is rejected before it is sent:
+// a body over the bound may be dropped by a gateway, which the sender could
+// only retry.
+const ReasonTooLarge = "row too large"
+
 // validRow reports whether r meets the schema's per-row constraints: a
 // non-empty harness, session_id and message_id, a host of cloud or local, and
 // non-negative counts.
@@ -208,7 +214,8 @@ func validRow(r usage.Row) bool {
 // Send posts rows, split into requests within MaxRows and MaxBodyBytes, and
 // returns once every request is answered. A row with no timestamp is not sent
 // and is rejected with ReasonNoTimestamp, and a row breaking a per-row
-// constraint of the schema is rejected with ReasonInvalid; when no row is
+// constraint of the schema is rejected with ReasonInvalid, and a row too large
+// for a request of its own with ReasonTooLarge; when no row is
 // left, nothing is sent. On an error no part of rows may be acknowledged: rows
 // already stored are stored again when re-sent, which the endpoint counts once.
 func (s *Sender) Send(ctx context.Context, rows []usage.Row) (Result, error) {
@@ -228,6 +235,10 @@ func (s *Sender) Send(ctx context.Context, rows []usage.Row) (Result, error) {
 		raw, err := json.Marshal(w)
 		if err != nil {
 			return Result{}, fmt.Errorf("usageingest: marshal row: %w", err)
+		}
+		if len(bodyPrefix)+len(raw)+len(bodySuffix) > MaxBodyBytes {
+			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonTooLarge})
+			continue
 		}
 		encoded = append(encoded, encodedRow{ref: ref, json: raw})
 	}

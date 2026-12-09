@@ -707,3 +707,28 @@ func TestASenderTalksToARealServer(t *testing.T) {
 		t.Error("a row was sent with its cwd")
 	}
 }
+
+func TestARowTooLargeForARequestIsRejectedLocallyAndNoBodyExceedsTheBound(t *testing.T) {
+	doer := &fakeDoer{answer: acceptAll}
+	s, _ := newTestSender(t, doer, false)
+	rows := testRows(3)
+	rows[1].GitBranch = strings.Repeat("a", MaxBodyBytes)
+	res, err := s.Send(context.Background(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Rejection{{SessionID: rows[1].SessionID, MessageID: rows[1].MessageID, Reason: ReasonTooLarge}}
+	if res.Accepted != 2 || !reflect.DeepEqual(res.Rejected, want) {
+		t.Errorf("result %+v, want 2 accepted and %+v", res, want)
+	}
+	sent := 0
+	for _, r := range doer.requests {
+		sent += r.rows
+		if len(r.body) > MaxBodyBytes {
+			t.Errorf("request body is %d bytes, over %d", len(r.body), MaxBodyBytes)
+		}
+	}
+	if sent != 2 {
+		t.Errorf("%d rows sent, want 2", sent)
+	}
+}

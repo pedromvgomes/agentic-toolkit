@@ -136,8 +136,8 @@ func bodySize(rows []encodedRow) int {
 }
 
 // split divides rows into requests of at most MaxRows rows and MaxBodyBytes
-// of body, keeping their order. A row too large for a request of its own is
-// sent alone: the endpoint answers 413 and it is rejected there.
+// of body, keeping their order. Every row handed to split fits a request of
+// its own, so no part exceeds MaxBodyBytes.
 func split(rows []encodedRow) [][]encodedRow {
 	var parts [][]encodedRow
 	var cur []encodedRow
