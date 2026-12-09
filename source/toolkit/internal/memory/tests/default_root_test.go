@@ -19,10 +19,10 @@ func TestDefaultRootIsOutsideEveryRenderedTree(t *testing.T) {
 			t.Errorf("DefaultRoot %q sits inside the rendered tree %q", memory.DefaultRoot, rendered)
 		}
 	}
-	// A memory store is what agents wrote, not how agtk behaves, so it also
-	// stays out of the toolkit namespace.
-	if strings.HasPrefix(memory.DefaultRoot, ".agentic-toolkit") {
-		t.Errorf("DefaultRoot %q claims the toolkit namespace, which holds configuration", memory.DefaultRoot)
+	// A memory store is agentic content, so it sits in the toolkit namespace
+	// with the rest of a repo's agentic content.
+	if !strings.HasPrefix(memory.DefaultRoot, ".agentic-toolkit/") {
+		t.Errorf("DefaultRoot %q is outside the toolkit namespace", memory.DefaultRoot)
 	}
 }
 

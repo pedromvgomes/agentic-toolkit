@@ -10,6 +10,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
 // ===== per-category scan shapes =====
@@ -23,47 +24,47 @@ func TestResolve_Scan_EachCategoryShape(t *testing.T) {
 	}{
 		{
 			name:     "skills",
-			files:    map[string]string{"agentic/skills/tidy/SKILL.md": validSkillBody("Tidy skill")},
+			files:    map[string]string{".agentic-toolkit/definitions/skills/tidy/SKILL.md": validSkillBody("Tidy skill")},
 			category: definitions.CategorySkill, wantName: "tidy",
 		},
 		{
 			name:     "agents",
-			files:    map[string]string{"agentic/agents/scout/AGENT.md": validAgentBody("Scout agent")},
+			files:    map[string]string{".agentic-toolkit/definitions/agents/scout/AGENT.md": validAgentBody("Scout agent")},
 			category: definitions.CategoryAgent, wantName: "scout",
 		},
 		{
 			name:     "rules",
-			files:    map[string]string{"agentic/rules/style.md": validRuleBody("Style rule")},
+			files:    map[string]string{".agentic-toolkit/definitions/rules/style.md": validRuleBody("Style rule")},
 			category: definitions.CategoryRule, wantName: "style",
 		},
 		{
 			name:     "instructions",
-			files:    map[string]string{"agentic/instructions/git.md": validInstructionBody("Git instruction")},
+			files:    map[string]string{".agentic-toolkit/definitions/instructions/git.md": validInstructionBody("Git instruction")},
 			category: definitions.CategoryInstruction, wantName: "git",
 		},
 		{
 			name:     "commands",
-			files:    map[string]string{"agentic/commands/ship.md": validCommandBody("Ship command")},
+			files:    map[string]string{".agentic-toolkit/definitions/commands/ship.md": validCommandBody("Ship command")},
 			category: definitions.CategoryCommand, wantName: "ship",
 		},
 		{
 			name:     "hooks",
-			files:    map[string]string{"agentic/hooks/guard.yaml": validHookBody("guard")},
+			files:    map[string]string{".agentic-toolkit/definitions/hooks/guard.yaml": validHookBody("guard")},
 			category: definitions.CategoryHook, wantName: "guard",
 		},
 		{
 			name:     "mcp",
-			files:    map[string]string{"agentic/mcp/files.yaml": validMCPBody("files")},
+			files:    map[string]string{".agentic-toolkit/definitions/mcp/files.yaml": validMCPBody("files")},
 			category: definitions.CategoryMCP, wantName: "files",
 		},
 		{
 			name:     "settings",
-			files:    map[string]string{"agentic/settings/model.yaml": validSettingBody("model", "opus")},
+			files:    map[string]string{".agentic-toolkit/definitions/settings/model.yaml": validSettingBody("model", "opus")},
 			category: definitions.CategorySetting, wantName: "model",
 		},
 		{
 			name:     "workflows",
-			files:    map[string]string{"agentic/workflows/triage.yaml": validWorkflowBody("triage", "Triage")},
+			files:    map[string]string{".agentic-toolkit/definitions/workflows/triage.yaml": validWorkflowBody("triage", "Triage")},
 			category: definitions.CategoryWorkflow, wantName: "triage",
 		},
 	}
@@ -110,7 +111,7 @@ func TestResolve_Scan_HonoursConfiguredRoot(t *testing.T) {
 		"mine/skills/tidy/SKILL.md": validSkillBody("Tidy skill"),
 		// Under the default root, which a configured one replaces rather
 		// than adds to.
-		"agentic/skills/other/SKILL.md": validSkillBody("Other skill"),
+		".agentic-toolkit/definitions/skills/other/SKILL.md": validSkillBody("Other skill"),
 	}), newFakeProvider())
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -122,11 +123,11 @@ func TestResolve_Scan_HonoursConfiguredRoot(t *testing.T) {
 
 func TestResolve_Scan_NestedCommandIsNamespaced(t *testing.T) {
 	plan, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:                   entryBody(nil, ""),
-		"agentic/commands/foo/bar.md":       validCommandBody("Nested command"),
-		"agentic/commands/flat.md":          validCommandBody("Flat command"),
-		"agentic/commands/foo/notes.txt":    "not a definition\n",
-		"agentic/commands/deep/a/b/here.md": validCommandBody("Deep command"),
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/commands/foo/bar.md":       validCommandBody("Nested command"),
+		".agentic-toolkit/definitions/commands/flat.md":          validCommandBody("Flat command"),
+		".agentic-toolkit/definitions/commands/foo/notes.txt":    "not a definition\n",
+		".agentic-toolkit/definitions/commands/deep/a/b/here.md": validCommandBody("Deep command"),
 	}), newFakeProvider())
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -149,11 +150,11 @@ func TestResolve_Scan_NestedCommandIsNamespaced(t *testing.T) {
 // repo keeps READMEs and notes beside what it ships.
 func TestResolve_Scan_IgnoresFilesTheShapeDoesNotCover(t *testing.T) {
 	plan, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:             entryBody(nil, ""),
-		"agentic/rules/style.md":      validRuleBody("Style rule"),
-		"agentic/rules/README.txt":    "notes about the rules\n",
-		"agentic/settings/model.yaml": validSettingBody("model", "opus"),
-		"agentic/settings/notes.md":   "notes about the settings\n",
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/rules/style.md":      validRuleBody("Style rule"),
+		".agentic-toolkit/definitions/rules/README.txt":    "notes about the rules\n",
+		".agentic-toolkit/definitions/settings/model.yaml": validSettingBody("model", "opus"),
+		".agentic-toolkit/definitions/settings/notes.md":   "notes about the settings\n",
 	}), newFakeProvider())
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -169,8 +170,8 @@ func TestResolve_Scan_IgnoresFilesTheShapeDoesNotCover(t *testing.T) {
 // use one of them would make an empty tree a precondition for the manifest.
 func TestResolve_Scan_MissingCategoryDirectoryIsEmpty(t *testing.T) {
 	plan, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:        entryBody(nil, ""),
-		"agentic/rules/style.md": validRuleBody("Style rule"),
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/rules/style.md": validRuleBody("Style rule"),
 	}), newFakeProvider())
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -200,9 +201,9 @@ func TestResolve_Scan_MissingRootIsEmpty(t *testing.T) {
 
 func TestResolve_Scan_DuplicateNameRefused(t *testing.T) {
 	_, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:    entryBody(nil, ""),
-		"agentic/rules/a.md": "---\nname: style\ndescription: One\nalways: true\n---\n\nbody\n",
-		"agentic/rules/b.md": "---\nname: style\ndescription: Another\nalways: true\n---\n\nbody\n",
+		entryManifestPath:                         entryBody(nil, ""),
+		".agentic-toolkit/definitions/rules/a.md": "---\nname: style\ndescription: One\nalways: true\n---\n\nbody\n",
+		".agentic-toolkit/definitions/rules/b.md": "---\nname: style\ndescription: Another\nalways: true\n---\n\nbody\n",
 	}), newFakeProvider())
 	if err == nil {
 		t.Fatal("resolve: want error for two scanned rules declaring the same name")
@@ -216,14 +217,14 @@ func TestResolve_Scan_DuplicateNameRefused(t *testing.T) {
 // broken definitions is reported in one pass rather than one run at a time.
 func TestResolve_Scan_ReportsEveryBadCategory(t *testing.T) {
 	_, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:               entryBody(nil, ""),
-		"agentic/skills/tidy/SKILL.md":  "no frontmatter here\n",
-		"agentic/agents/scout/AGENT.md": "no frontmatter here either\n",
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/skills/tidy/SKILL.md":  "no frontmatter here\n",
+		".agentic-toolkit/definitions/agents/scout/AGENT.md": "no frontmatter here either\n",
 	}), newFakeProvider())
 	if err == nil {
 		t.Fatal("resolve: want error")
 	}
-	for _, want := range []string{"agentic/skills", "agentic/agents"} {
+	for _, want := range []string{".agentic-toolkit/definitions/skills", ".agentic-toolkit/definitions/agents"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want it to name %s", err, want)
 		}
@@ -322,6 +323,57 @@ func TestResolve_Context_MissingFileRefused(t *testing.T) {
 	}
 }
 
+// With no `context:`, the repo's description is read from the default file in
+// the toolkit namespace.
+func TestResolve_Context_DefaultFileIsRead(t *testing.T) {
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath:    entryBody(nil, ""),
+		stack.DefaultContext: rawContextBody,
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(plan.Definitions) != 1 || !plan.Definitions[0].IsContext {
+		t.Fatalf("definitions = %+v, want the default context file", plan.Definitions)
+	}
+	if body := plan.Definitions[0].Definition.(*definitions.Instruction).Body; body != rawContextBody {
+		t.Errorf("body = %q, want %s read verbatim", body, stack.DefaultContext)
+	}
+}
+
+// A repo that names no `context:` and has written no description renders
+// without one: the default file is optional where a named one is not.
+func TestResolve_Context_MissingDefaultFileRendersWithout(t *testing.T) {
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/rules/style.md": validRuleBody("Style rule"),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	for _, d := range plan.Definitions {
+		if d.IsContext {
+			t.Errorf("a context instruction appeared with no context file: %+v", d)
+		}
+	}
+	if len(plan.Definitions) != 1 {
+		t.Errorf("definitions = %+v, want the scanned rule alone", plan.Definitions)
+	}
+}
+
+// Naming the default path explicitly makes it required like any named file.
+func TestResolve_Context_MissingExplicitDefaultPathRefused(t *testing.T) {
+	_, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody(nil, "context: "+stack.DefaultContext+"\n"),
+	}), newFakeProvider())
+	if err == nil {
+		t.Fatal("resolve: want error for a context: file the manifest names and the repo lacks")
+	}
+	if !strings.Contains(err.Error(), stack.DefaultContext) {
+		t.Errorf("error = %v, want it to name %s", err, stack.DefaultContext)
+	}
+}
+
 // ===== the entry manifest's own content wins =====
 
 // composedProvider serves one stack that lists entries, so scanned content
@@ -337,11 +389,11 @@ func TestResolve_Scan_OverridesComposedStackDefinition(t *testing.T) {
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"skills": {"tidy"},
 		}),
-		"definitions/skills/tidy/SKILL.md": validSkillBody("Upstream tidy"),
+		".agentic-toolkit/catalog/skills/tidy/SKILL.md": validSkillBody("Upstream tidy"),
 	})
 	entryFS := makeMapFS(map[string]string{
-		entryManifestPath:              entryBody([]string{composedStackRef}, ""),
-		"agentic/skills/tidy/SKILL.md": validSkillBody("Local tidy"),
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+		".agentic-toolkit/definitions/skills/tidy/SKILL.md": validSkillBody("Local tidy"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, provider)
@@ -370,11 +422,11 @@ func TestResolve_Scan_NestedCommandOverridesComposedStackDefinition(t *testing.T
 		}),
 		// A namespaced command carries its full name in frontmatter: the
 		// filename stem alone is just the last segment.
-		"definitions/commands/foo/bar.md": "---\nname: foo/bar\ndescription: Upstream nested command\n---\n\nbody\n",
+		".agentic-toolkit/catalog/commands/foo/bar.md": "---\nname: foo/bar\ndescription: Upstream nested command\n---\n\nbody\n",
 	})
 	entryFS := makeMapFS(map[string]string{
-		entryManifestPath:             entryBody([]string{composedStackRef}, ""),
-		"agentic/commands/foo/bar.md": validCommandBody("Local nested command"),
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+		".agentic-toolkit/definitions/commands/foo/bar.md": validCommandBody("Local nested command"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, provider)
@@ -397,7 +449,7 @@ func TestResolve_Context_OverridesComposedStackInstruction(t *testing.T) {
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"instructions": {"context"},
 		}),
-		"definitions/instructions/context.md": validInstructionBody("Upstream context"),
+		".agentic-toolkit/catalog/instructions/context.md": validInstructionBody("Upstream context"),
 	})
 	entryFS := makeMapFS(map[string]string{
 		entryManifestPath: entryBody([]string{composedStackRef}, "context: ./CONTEXT.md\n"),
@@ -428,11 +480,11 @@ func TestResolve_Scan_SettingWinsRenderedMerge(t *testing.T) {
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"settings": {"zz-upstream-model"},
 		}),
-		"definitions/settings/zz-upstream-model.yaml": validSettingBody("zz-upstream-model", "from-stack"),
+		".agentic-toolkit/catalog/settings/zz-upstream-model.yaml": validSettingBody("zz-upstream-model", "from-stack"),
 	})
 	entryFS := makeMapFS(map[string]string{
-		entryManifestPath:                      entryBody([]string{composedStackRef}, ""),
-		"agentic/settings/aa-local-model.yaml": validSettingBody("aa-local-model", "from-entry"),
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+		".agentic-toolkit/definitions/settings/aa-local-model.yaml": validSettingBody("aa-local-model", "from-entry"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, provider)

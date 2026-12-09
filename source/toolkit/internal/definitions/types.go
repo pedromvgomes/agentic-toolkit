@@ -1,5 +1,5 @@
 // Package definitions models the agentic-toolkit definition catalog.
-// Every asset in definitions/ deserializes into one of the typed structs
+// Every asset in a catalog (.agentic-toolkit/catalog/) deserializes into one of the typed structs
 // declared here. The structs are the canonical schema; SCHEMA.md is
 // generated from them via source/toolkit/tools/schemagen.
 package definitions
@@ -12,7 +12,7 @@ import (
 )
 
 // Category names a definition kind. The category is encoded both by the
-// directory it lives in (definitions/<category>/...) and by the type field
+// directory it lives in (<catalog>/<category>/...) and by the type field
 // in the file's frontmatter. Parser cross-checks the two.
 type Category string
 
@@ -41,7 +41,8 @@ var AllCategories = []Category{
 	CategoryWorkflow,
 }
 
-// CategoryDir returns the directory name (under definitions/) for a category.
+// CategoryDir returns the directory name (under a catalog or a convention
+// root) for a category.
 func (c Category) CategoryDir() string {
 	switch c {
 	case CategorySkill:
@@ -113,7 +114,7 @@ func IsKnownPlatform(p Platform) bool {
 // Common is embedded by every category struct. It carries the metadata
 // needed to identify, describe, and route a definition across platforms.
 //
-// Category is determined by file location (definitions/<category>/...),
+// Category is determined by file location (<catalog>/<category>/...),
 // not by a frontmatter field — there is no `type:` field in YAML. The
 // parser sets the in-memory category via Definition.Category().
 type Common struct {

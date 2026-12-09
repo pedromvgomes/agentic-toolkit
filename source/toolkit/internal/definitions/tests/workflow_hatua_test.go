@@ -15,9 +15,9 @@ const workflowHeader = "id: deliver\nname: Deliver\nversion: 1\nstatus: publishe
 func parseWorkflow(t *testing.T, body string) (definitions.Definition, error) {
 	t.Helper()
 	fsys := fstest.MapFS{
-		"definitions/workflows/deliver.yaml": &fstest.MapFile{Data: []byte(workflowHeader + body)},
+		".agentic-toolkit/catalog/workflows/deliver.yaml": &fstest.MapFile{Data: []byte(workflowHeader + body)},
 	}
-	return definitions.ParseInCatalog(fsys, "definitions/workflows/deliver.yaml")
+	return definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/workflows/deliver.yaml")
 }
 
 // wantRefusal asserts a hatua refusal that names the file and every
@@ -28,7 +28,7 @@ func wantRefusal(t *testing.T, err error, fragments ...string) {
 		t.Fatalf("got %v, want ErrWorkflowInvalid", err)
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "definitions/workflows/deliver.yaml") {
+	if !strings.Contains(msg, ".agentic-toolkit/catalog/workflows/deliver.yaml") {
 		t.Errorf("the error does not name the file: %s", msg)
 	}
 	for _, f := range fragments {

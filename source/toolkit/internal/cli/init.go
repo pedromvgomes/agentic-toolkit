@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
 const (
@@ -18,7 +20,7 @@ const (
 		"--stacks flag seeds the first entry in the stacks list; if omitted, the\n" +
 		"scaffold is written with a placeholder the user must edit before\n" +
 		"running `agtk lock` or `agtk sync`."
-	initStacksUsage = "stack URL to seed in the scaffold's stacks list (e.g. github.com/owner/repo.git/stacks/default.yaml@main)"
+	initStacksUsage = "stack URL to seed in the scaffold's stacks list (e.g. github.com/owner/repo.git/.agentic-toolkit/catalog/stacks/default.yaml@main)"
 	initForceUsage  = "overwrite an existing " + ConfigFileName
 )
 
@@ -75,16 +77,16 @@ func scaffold(stackURL string) string {
 	b.WriteString("# `agtk lock && agtk render` for the two-pass workflow.\n\n")
 	if stackURL == "" {
 		b.WriteString("# TODO: replace the stacks entry below with a real stack URL\n")
-		b.WriteString("#       (e.g. github.com/your-org/agentic-toolkit.git/stacks/default.yaml@main),\n")
+		b.WriteString("#       (e.g. github.com/your-org/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main),\n")
 		b.WriteString("#       then run `agtk lock`.\n\n")
 		b.WriteString("stacks:\n")
-		b.WriteString("  - TODO/replace-with-stack-url.git/stacks/default.yaml@main\n")
+		b.WriteString("  - TODO/replace-with-stack-url.git/.agentic-toolkit/catalog/stacks/default.yaml@main\n")
 	} else {
 		b.WriteString("stacks:\n")
 		b.WriteString("  - " + stackURL + "\n")
 	}
 	b.WriteString("\n")
 	b.WriteString("# Local definitions are scanned by convention from root/<category>/\n")
-	b.WriteString("# (root defaults to \"agentic\"); see the SCHEMA docs for the layout.\n")
+	b.WriteString("# (root defaults to \"" + stack.DefaultLocalRoot + "\"); see the SCHEMA docs for the layout.\n")
 	return b.String()
 }
