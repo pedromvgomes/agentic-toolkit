@@ -345,6 +345,20 @@ func TestAnOldDirectoryTheRepoNamesIsNotRefused(t *testing.T) {
 		}, "definitions", "stacks")
 		renderIsNotRefused(t, work)
 	})
+	t.Run("a listed local stack's root", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks:\n  - ./tooling/stack.yaml\n", map[string]string{
+			"definitions/skills/foo/SKILL.md": layoutSkill,
+			"tooling/stack.yaml":              "root: ./definitions\nskills:\n  - foo\n",
+		}, "definitions", "tooling")
+		renderIsNotRefused(t, work)
+	})
+	t.Run("a namespace catalog stack's root", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"definitions/skills/foo/SKILL.md":              layoutSkill,
+			".agentic-toolkit/catalog/stacks/default.yaml": "root: definitions\nskills:\n  - foo\n",
+		}, "definitions")
+		renderIsNotRefused(t, work)
+	})
 }
 
 // definitions/ and stacks/ are common names: only a directory with a

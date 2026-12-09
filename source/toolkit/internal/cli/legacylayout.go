@@ -208,7 +208,7 @@ func legacyDirectoryPairs(workDir string) []legacyPair {
 	}
 	if m.Bump.Catalog == "" {
 		stacks := stackDocuments(filepath.Join(workDir, legacyStacks))
-		if hasCategoryDir(filepath.Join(workDir, legacyCatalog)) && !namesRoot(stacks, legacyCatalog) {
+		if hasCategoryDir(filepath.Join(workDir, legacyCatalog)) && !namesRoot(rootNamingStacks(workDir, m, stacks), legacyCatalog) {
 			pairs = append(pairs, legacyPair{legacyCatalog, definitions.DefinitionsDir})
 		}
 		if hasDefaultedRoot(stacks) {
@@ -222,6 +222,7 @@ func legacyDirectoryPairs(workDir string) []legacyPair {
 // from the refusal.
 type layoutFields struct {
 	Root   string `yaml:"root"`
+	Stacks []any  `yaml:"stacks"`
 	Memory struct {
 		Root string `yaml:"root"`
 	} `yaml:"memory"`
@@ -271,31 +272,59 @@ func stackDocuments(dir string) []map[string]any {
 	if err != nil {
 		return nil
 	}
-	keys := map[string]bool{"extends": true}
-	for _, c := range definitions.AllCategories {
-		keys[c.CategoryDir()] = true
-	}
 	var out []map[string]any
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- a file listed from the working tree's stacks/
-		if err != nil {
-			continue
-		}
-		var doc map[string]any
-		if yaml.Unmarshal(raw, &doc) != nil {
-			continue
-		}
-		for k := range doc {
-			if keys[k] {
-				out = append(out, doc)
-				break
-			}
+		if doc, ok := readStackDocument(filepath.Join(dir, e.Name())); ok {
+			out = append(out, doc)
 		}
 	}
 	return out
+}
+
+// readStackDocument decodes the file at p as a generic map and reports whether
+// it has the shape of a Stack.
+func readStackDocument(p string) (map[string]any, bool) {
+	raw, err := os.ReadFile(p) // #nosec G304 -- a stack file of the working tree
+	if err != nil {
+		return nil, false
+	}
+	var doc map[string]any
+	if yaml.Unmarshal(raw, &doc) != nil {
+		return nil, false
+	}
+	keys := map[string]bool{"extends": true}
+	for _, c := range definitions.AllCategories {
+		keys[c.CategoryDir()] = true
+	}
+	for k := range doc {
+		if keys[k] {
+			return doc, true
+		}
+	}
+	return nil, false
+}
+
+// rootNamingStacks returns the stack documents that can name the catalog's
+// directory as their `root:`: those in the root stacks/ (rootStacks), those in
+// the namespace's catalog stacks directory, and every local path the manifest
+// lists under `stacks:`. A stack resolves its root the same wherever its file
+// sits, so a stack outside stacks/ exempts definitions/ as much as one in it.
+func rootNamingStacks(workDir string, m layoutFields, rootStacks []map[string]any) []map[string]any {
+	docs := append([]map[string]any(nil), rootStacks...)
+	docs = append(docs, stackDocuments(filepath.Join(workDir, filepath.FromSlash(stack.StacksDir)))...)
+	for _, entry := range m.Stacks {
+		ref, _ := entry.(string)
+		if !strings.HasPrefix(ref, "./") {
+			continue
+		}
+		if doc, ok := readStackDocument(filepath.Join(workDir, filepath.FromSlash(ref))); ok {
+			docs = append(docs, doc)
+		}
+	}
+	return docs
 }
 
 // stackRoot returns the `root:` a stack document sets, or "".
