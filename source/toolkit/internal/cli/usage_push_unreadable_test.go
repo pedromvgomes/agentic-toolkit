@@ -55,7 +55,7 @@ func TestAllStagesAReadableSessionBehindManyUnreadableOnes(t *testing.T) {
 		roots:  []string{root},
 	}
 	for run := 0; run < 2; run++ {
-		if _, _, res, ok := p.stage(context.Background()); !ok {
+		if _, res, ok := p.stage(context.Background()); !ok {
 			t.Fatalf("run %d: stage = %+v", run, res)
 		}
 	}
@@ -109,7 +109,7 @@ func TestAllCountsOnlyReadSessionsTowardTheSessionBudget(t *testing.T) {
 		store:  store,
 		roots:  []string{root},
 	}
-	if _, _, res, ok := p.stage(context.Background()); !ok {
+	if _, res, ok := p.stage(context.Background()); !ok {
 		t.Fatalf("stage = %+v", res)
 	}
 	rows := pendingRows(t, p)

@@ -377,11 +377,11 @@ func (p *pusher) run(ctx context.Context) pushResult {
 	// later run holding another token does not send it there.
 	p.store = p.store.WithDestination(tok.Destination())
 
-	staged, outboxFull, res, ok := p.stage(ctx)
+	staged, res, ok := p.stage(ctx)
 	if !ok {
 		return res
 	}
-	return p.send(ctx, tok, staged, outboxFull)
+	return p.send(ctx, tok, staged)
 }
 
 // configure reads usage.accounts. Outside hook mode a configuration that
@@ -463,9 +463,29 @@ func (p *pusher) busy() pushResult {
 	return pushResult{code: pushExitNotStarted, err: errors.New("another agtk usage push holds the usage state; run it again once that one ends")}
 }
 
-// stage stages the chosen sessions. outboxFull is set when the Outbox could
-// not take every row; the rows left out are offered again by a later run.
-// When ok is false the run ends with res.
+// staging is what stage did with the sessions it chose.
+type staging struct {
+	// staged is how many rows went into the Outbox.
+	staged int
+	// rejected is how many rows were too large for a batch of their own. Each
+	// is logged to rejected.log and recorded in the Ledger, so no run offers
+	// it again.
+	rejected int
+	// outboxFull is set when the Outbox could not take every row; the rows
+	// left out are offered again by a later run.
+	outboxFull bool
+	// cut is set when ctx ended before every chosen session was staged, or
+	// before --all finished looking for sessions; a later run stages the rest.
+	cut bool
+}
+
+// partial reports whether the run left rows it chose unstaged, so it has not
+// flushed everything and stamps no complete flush.
+func (s staging) partial() bool {
+	return s.outboxFull || s.cut
+}
+
+// stage stages the chosen sessions. When ok is false the run ends with res.
 //
 // The sessions --all finds count toward pushMaxSessions only once
 // stageSession has read one of their changed files. A session that cannot be
@@ -473,18 +493,19 @@ func (p *pusher) busy() pushResult {
 // when it is picked would let the newest unreadable sessions take the whole
 // budget on every run and starve the readable ones behind them until they age
 // out of the window.
-func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pushResult, ok bool) {
+func (p *pusher) stage(ctx context.Context) (st staging, res pushResult, ok bool) {
 	stamps, err := p.store.ScanRecords()
 	if errors.Is(err, usagestate.ErrBusy) {
-		return 0, false, p.busy(), false
+		return st, p.busy(), false
 	}
 	if err != nil {
-		return 0, false, pushResult{code: pushExitNotStarted, err: err}, false
+		return st, pushResult{code: pushExitNotStarted, err: err}, false
 	}
-	sessions, budgeted, res, ok := p.sessions(ctx, stamps)
+	sessions, budgeted, cut, res, ok := p.sessions(ctx, stamps)
 	if !ok {
-		return 0, false, res, false
+		return st, res, false
 	}
+	st.cut = cut
 	opts := usage.Options{AgtkVersion: buildinfo.Read().Version}
 	if p.opts.all {
 		defer p.pruneStamps()
@@ -493,31 +514,35 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 	for i, main := range sessions {
 		if ctx.Err() != nil {
 			p.warn("stopped staging: %s", ctx.Err())
+			st.cut = true
 			break
 		}
 		if i >= budgeted && picked == pushMaxSessions {
 			p.warn("staged the %d most recent changed sessions that could be read; the rest are staged by a later run", pushMaxSessions)
 			break
 		}
-		n, read, err := p.stageSession(ctx, main, stamps, opts)
-		staged += n
+		n, rejected, read, err := p.stageSession(ctx, main, stamps, opts)
+		st.staged += n
+		st.rejected += rejected
 		if i >= budgeted && read {
 			picked++
 		}
 		switch {
 		case err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()):
 			p.warn("stopped staging %s: %s", main, err)
-			return staged, false, pushResult{}, true
+			st.cut = true
+			return st, pushResult{}, true
 		case errors.Is(err, usagestate.ErrOutboxFull):
 			p.warn("the Outbox is full; the rows left out are staged once it drains")
-			return staged, true, pushResult{}, true
+			st.outboxFull = true
+			return st, pushResult{}, true
 		case errors.Is(err, usagestate.ErrBusy):
-			return staged, false, p.busy(), false
+			return st, p.busy(), false
 		case err != nil:
-			return staged, false, pushResult{code: pushExitNotStarted, err: err}, false
+			return st, pushResult{code: pushExitNotStarted, err: err}, false
 		}
 	}
-	return staged, false, pushResult{}, true
+	return st, pushResult{}, true
 }
 
 // pruneStamps drops the scan stamps of transcripts that no longer exist. Only
@@ -533,8 +558,9 @@ func (p *pusher) pruneStamps() {
 // sessions lists the main transcripts the run may stage: the named session
 // first, then, for --all, every changed session found, newest first. The
 // sessions from index budgeted on are the ones --all found, which stage
-// bounds by pushMaxSessions. When ok is false the run ends with res.
-func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanRecord) (out []string, budgeted int, res pushResult, ok bool) {
+// bounds by pushMaxSessions. cut is set when ctx ended before --all finished
+// looking. When ok is false the run ends with res.
+func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.ScanRecord) (out []string, budgeted int, cut bool, res pushResult, ok bool) {
 	seen := map[string]bool{}
 	add := func(path string) {
 		if seen[path] || !p.mayStage(path) {
@@ -556,7 +582,7 @@ func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.Scan
 		if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
 			err := fmt.Errorf("%s is not a transcript that can be read", path)
 			if !p.opts.hook {
-				return nil, 0, pushResult{code: pushExitNotStarted, err: err}, false
+				return nil, 0, false, pushResult{code: pushExitNotStarted, err: err}, false
 			}
 			p.warn("%s", err)
 		} else {
@@ -574,8 +600,9 @@ func (p *pusher) sessions(ctx context.Context, stamps map[string]usagestate.Scan
 	}
 	if p.opts.all && ctx.Err() != nil {
 		p.warn("stopped looking for sessions: %s", ctx.Err())
+		cut = true
 	}
-	return out, budgeted, pushResult{}, true
+	return out, budgeted, cut, pushResult{}, true
 }
 
 // allRoots are the roots --all walks: the own root, then every
@@ -756,7 +783,8 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanRecord) bo
 }
 
 // stageSession stages every file of the session whose scan stamp changed and
-// returns how many rows it staged. read is set once a changed file of the
+// returns how many rows it staged and how many it rejected as too large for a
+// batch of their own. read is set once a changed file of the
 // session has been parsed, so a session none of whose changed files could be
 // read reports read false. Each file is its own Ledger key, so each
 // is parsed and staged on its own; every row of the session carries the one
@@ -783,7 +811,7 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanRecord) bo
 // would stamp the rows with the wrong Repo; one that ctx ends while staging
 // keeps the files already staged. Either way ctx's error is returned, and a
 // file left unstaged keeps its old scan stamp, so a later run resumes it.
-func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanRecord, opts usage.Options) (staged int, read bool, err error) {
+func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanRecord, opts usage.Options) (staged, rejected int, read bool, err error) {
 	type parsed struct {
 		path    string
 		stamp   usagestate.ScanStamp
@@ -819,7 +847,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 			}
 			r, err := usage.ParseFileFrom(ctx, f, opts, from)
 			if ctx.Err() != nil {
-				return 0, false, ctx.Err()
+				return 0, 0, false, ctx.Err()
 			}
 			if err != nil {
 				p.warn("%s: %s", f, err)
@@ -831,7 +859,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		files = append(files, file)
 	}
 	if !anyChanged {
-		return 0, false, nil
+		return 0, 0, false, nil
 	}
 
 	lookup := p.sessionLookup()
@@ -858,14 +886,14 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		return ""
 	})
 	if ctx.Err() != nil {
-		return 0, true, ctx.Err()
+		return 0, 0, true, ctx.Err()
 	}
 	if err != nil {
 		p.warn("%s: %s", mainPath, err)
 	}
 	id := usage.ResolveIdentity(ctx, cwd, lookup)
 	if ctx.Err() != nil {
-		return 0, true, ctx.Err()
+		return 0, 0, true, ctx.Err()
 	}
 	acct := usage.ResolveAccount(mainPath, p.accounts, lookup)
 	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
@@ -884,7 +912,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 	for _, q := range res.Quarantined {
 		p.warn("moved a corrupt state file aside to %s", q)
 	}
-	return res.Staged, true, err
+	return res.Staged, res.Rejected, true, err
 }
 
 // firstCwd returns the cwd of the first row usage.ParseFile emits for the
@@ -909,18 +937,21 @@ func firstCwd(ctx context.Context, path string) (string, error) {
 // delivery lock from reading the Outbox until the outcome is stamped, so no
 // other run posts the same batches or stamps its outcome in between. A run
 // that finds another delivering skips the send and stamps nothing: the rows
-// it staged stay in the Outbox for the next run.
-func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, outboxFull bool) pushResult {
-	if staged > 0 {
-		p.say("staged %d rows", staged)
+// it staged stay in the Outbox for the next run. Rows st rejected as too
+// large end the run with the rejected code whether or not anything is sent,
+// as rows the endpoint rejects do.
+func (p *pusher) send(ctx context.Context, tok usagetoken.Token, st staging) pushResult {
+	if st.staged > 0 {
+		p.say("staged %d rows", st.staged)
 	}
+	outboxFull := st.outboxFull
 	release, ok, err := p.store.TryDeliver()
 	if err != nil {
 		return pushResult{code: pushExitNotStarted, err: err}
 	}
 	if !ok {
 		p.say("skipped sending: another push is delivering")
-		return p.outboxFull(pushResult{}, outboxFull)
+		return p.outboxFull(rejectedRows(st.rejected), outboxFull)
 	}
 	defer func() { _ = release() }()
 	pending, err := p.store.Pending()
@@ -936,11 +967,11 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 	}
 	if len(pending) == 0 {
 		if held.code != 0 {
-			return p.outboxFull(held, outboxFull)
+			return p.outboxFull(worsePush(held, rejectedRows(st.rejected)), outboxFull)
 		}
 		p.say("nothing to send")
-		p.recordFlush(outboxFull)
-		return p.outboxFull(pushResult{}, outboxFull)
+		p.recordFlush(st.partial())
+		return p.outboxFull(rejectedRows(st.rejected), outboxFull)
 	}
 	sender, err := usageingest.NewSender(tok, usageingest.Options{RequestTimeout: p.requestTimeout, Hook: p.opts.hook})
 	if err != nil {
@@ -964,11 +995,9 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 	switch {
 	case err == nil:
 		if held.code == 0 {
-			p.recordFlush(outboxFull)
+			p.recordFlush(st.partial())
 		}
-		if fr.Rejected > 0 {
-			res = pushResult{code: pushExitRejected, err: fmt.Errorf("%d rows were rejected and are logged to rejected.log in the usage state directory", fr.Rejected)}
-		}
+		res = rejectedRows(fr.Rejected + st.rejected)
 	case ackErr != nil && errors.Is(ackErr, usagestate.ErrBusy):
 		return p.busy()
 	case ackErr != nil:
@@ -980,7 +1009,16 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 			p.reportToken(ie.Token)
 		}
 	}
-	return p.outboxFull(worsePush(res, held), outboxFull)
+	return p.outboxFull(worsePush(worsePush(res, held), rejectedRows(st.rejected)), outboxFull)
+}
+
+// rejectedRows is the result of a run that rejected n rows, each logged to
+// rejected.log: the rejected code when n is positive, success otherwise.
+func rejectedRows(n int) pushResult {
+	if n <= 0 {
+		return pushResult{}
+	}
+	return pushResult{code: pushExitRejected, err: fmt.Errorf("%d rows were rejected and are logged to rejected.log in the usage state directory", n)}
 }
 
 // forDestination picks the pending batches this run may send to tok's
@@ -1022,11 +1060,12 @@ func (p *pusher) forDestination(pending []usagestate.Batch, tok usagetoken.Token
 	return send, held, pushResult{}, true
 }
 
-// recordFlush stamps a completed drain for --min-interval. A run that left
-// rows unstaged because the Outbox was full has not flushed everything, so it
-// stamps nothing and the next run is not skipped.
-func (p *pusher) recordFlush(outboxFull bool) {
-	if outboxFull {
+// recordFlush stamps a completed drain for --min-interval. A partial run, one
+// that left rows unstaged because the Outbox was full or ctx ended before it
+// staged every chosen session, has not flushed everything, so it stamps
+// nothing and the next run is not skipped.
+func (p *pusher) recordFlush(partial bool) {
+	if partial {
 		return
 	}
 	_ = p.store.RecordFlush(p.now())

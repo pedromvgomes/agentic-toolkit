@@ -187,7 +187,7 @@ func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	n, _, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
+	n, _, _, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
@@ -213,7 +213,7 @@ func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T)
 func TestStagingASessionUnderALiveContextStagesAndStampsEveryFile(t *testing.T) {
 	p, mainPath := stagingSession(t)
 
-	n, _, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
+	n, _, _, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanRecord{}, usage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestAFullOutboxLeavesNoFlushStampSoTheNextMinIntervalRunIsNotSkipped(t *tes
 	p, _ := stagingSession(t)
 	p.now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
-	res := p.send(context.Background(), usagetoken.Token{}, 0, true)
+	res := p.send(context.Background(), usagetoken.Token{}, staging{outboxFull: true})
 	if !errors.Is(res.err, usagestate.ErrOutboxFull) || res.code != pushExitDelivery {
 		t.Errorf("send with a full Outbox = %+v, want the delivery code with ErrOutboxFull", res)
 	}
@@ -247,12 +247,117 @@ func TestAFullOutboxLeavesNoFlushStampSoTheNextMinIntervalRunIsNotSkipped(t *tes
 		t.Errorf("LastFlush = %s after a run that left rows unstaged, want none", st.LastFlush)
 	}
 
-	res = p.send(context.Background(), usagetoken.Token{}, 0, false)
+	res = p.send(context.Background(), usagetoken.Token{}, staging{})
 	if res.err != nil {
 		t.Errorf("send with nothing pending = %+v, want success", res)
 	}
 	if st, err = p.store.FlushState(); err != nil || st.LastFlush.IsZero() {
 		t.Errorf("FlushState after a complete drain = %+v, %v, want LastFlush stamped", st, err)
+	}
+}
+
+// endsOnErrCall is a context that reports context.Canceled from the nth call
+// of Err on, so it ends at a chosen check rather than at a chosen time.
+type endsOnErrCall struct {
+	context.Context
+	n, calls int
+}
+
+func (c *endsOnErrCall) Err() error {
+	c.calls++
+	if c.calls >= c.n {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestAHookWhoseContextEndsMidParseLeavesNoFlushStampSoTheNextMinIntervalRunIsNotSkipped(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	p.now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
+	p.opts = pushOptions{hook: true}
+	p.hookTranscript = mainPath
+	// The first check is stage's own before the session; the second is the
+	// parse's before the main transcript's first line.
+	ctx := &endsOnErrCall{Context: context.Background(), n: 2}
+
+	st, res, ok := p.stage(ctx)
+	if !ok {
+		t.Fatalf("stage = %+v", res)
+	}
+	if !st.cut || st.staged != 0 {
+		t.Errorf("stage = %+v, want nothing staged and the staging cut", st)
+	}
+	res = p.send(ctx, usagetoken.Token{}, st)
+	if res.code != 0 || res.err != nil {
+		t.Errorf("send = %+v, want success", res)
+	}
+	fs, err := p.store.FlushState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fs.LastFlush.IsZero() {
+		t.Errorf("LastFlush = %s after a hook that staged none of its session, want none", fs.LastFlush)
+	}
+}
+
+func TestAnAllRunCutShortWhileLookingForSessionsLeavesNoFlushStamp(t *testing.T) {
+	p, _ := stagingSession(t)
+	p.now = time.Now
+	p.opts = pushOptions{all: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	st, res, ok := p.stage(ctx)
+	if !ok {
+		t.Fatalf("stage = %+v", res)
+	}
+	if !st.cut {
+		t.Errorf("stage = %+v, want the staging cut", st)
+	}
+	p.send(ctx, usagetoken.Token{}, st)
+	if fs, err := p.store.FlushState(); err != nil || !fs.LastFlush.IsZero() {
+		t.Errorf("FlushState = %+v, %v, want no LastFlush", fs, err)
+	}
+}
+
+func TestARowTooLargeForTheOutboxEndsASessionRunWithTheRejectedCode(t *testing.T) {
+	root := t.TempDir()
+	mainPath := filepath.Join(root, "projects", "-p", "s.jsonl")
+	if err := os.MkdirAll(filepath.Dir(mainPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	branch := strings.Repeat("x", 33<<20)
+	line := `{"type":"assistant","sessionId":"s","cwd":"` + root + `","gitBranch":"` + branch + `","message":{"id":"big","model":"m","stop_reason":"end_turn","usage":{"input_tokens":1}}}` + "\n"
+	if err := os.WriteFile(mainPath, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	store, err := usagestate.Open(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pusher{
+		opts:   pushOptions{session: mainPath},
+		lookup: func(string) (string, bool) { return "", false },
+		now:    func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
+		env:    &Env{Stdout: io.Discard, Stderr: &bytes.Buffer{}},
+		store:  store,
+	}
+
+	st, res, ok := p.stage(context.Background())
+	if !ok {
+		t.Fatalf("stage = %+v", res)
+	}
+	if st.rejected != 1 || st.staged != 0 {
+		t.Errorf("stage = %+v, want the one row rejected and none staged", st)
+	}
+	res = p.send(context.Background(), usagetoken.Token{}, st)
+	if res.code != pushExitRejected || res.err == nil || !strings.Contains(res.err.Error(), "rejected.log") {
+		t.Errorf("send = %+v, want the rejected code naming rejected.log", res)
+	}
+	logged, err := os.ReadFile(filepath.Join(stateDir, "rejected.log"))
+	if err != nil || !strings.Contains(string(logged), `"big"`) {
+		t.Errorf("rejected.log = %q, %v, want the oversized row logged", logged, err)
 	}
 }
 
@@ -288,7 +393,7 @@ func stageAgain(t *testing.T, p *pusher, mainPath string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, _, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
+	n, _, _, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +618,7 @@ func TestAScanRecordWithoutAFileIdentityIsParsedWholeOnceAndRecordsIt(t *testing
 
 	editInPlace(t, mainPath, middleRowTranscript("n", cwd))
 	shiftModTime(t, mainPath, time.Second)
-	n, _, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
+	n, _, _, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
