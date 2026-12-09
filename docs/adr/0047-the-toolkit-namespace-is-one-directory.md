@@ -1,5 +1,7 @@
 # The toolkit namespace is one directory
 
+Superseded by `docs/adr/0049-a-repo-keeps-its-agentic-content-in-one-namespace.md`.
+
 The configuration `agtk` reads about itself in a **Consumer** was named by a prefix: the file
 `.agentic-toolkit.yaml` and its lockfile `.agentic-toolkit.lock.yaml` at the root, beside the
 directory `.agentic-toolkit/` that holds the configuration of one part of `agtk`. Three root
