@@ -275,44 +275,41 @@ func holdsEntryPoint(catDir string, cat definitions.Category) bool {
 		return false
 	}
 	for _, e := range entries {
-		name := e.Name()
-		ext := strings.ToLower(filepath.Ext(name))
-		switch cat {
-		case definitions.CategorySkill:
-			if e.IsDir() && holdsFileNamed(filepath.Join(catDir, name), "SKILL.md") {
-				return true
-			}
-		case definitions.CategoryAgent:
-			if e.IsDir() && holdsFileNamed(filepath.Join(catDir, name), "AGENT.md") {
-				return true
-			}
-		case definitions.CategoryRule, definitions.CategoryInstruction:
-			if !e.IsDir() && ext == ".md" {
-				return true
-			}
-		case definitions.CategoryCommand:
-			if !e.IsDir() && ext == ".md" {
-				return true
-			}
-			if e.IsDir() && holdsEntryPoint(filepath.Join(catDir, name), cat) {
-				return true
-			}
-		case definitions.CategoryHook, definitions.CategoryMCP, definitions.CategorySetting, definitions.CategoryWorkflow:
-			if !e.IsDir() && (ext == ".yaml" || ext == ".yml") {
-				return true
-			}
+		if isEntryPoint(filepath.Join(catDir, e.Name()), e.IsDir(), cat) {
+			return true
 		}
 	}
 	return false
 }
 
-// holdsFileNamed reports whether dir holds a file whose name matches name
-// case-insensitively, as an entry point's name is matched.
-func holdsFileNamed(dir, name string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
+// isEntryPoint reports whether p, an entry of a directory of cat's catalog
+// tree, is an entry point of cat or, for a directory, holds one where the
+// catalog layout puts it.
+func isEntryPoint(p string, dir bool, cat definitions.Category) bool {
+	ext := strings.ToLower(filepath.Ext(p))
+	switch cat {
+	case definitions.CategorySkill:
+		return dir && holdsFileNamed(p, "SKILL.md")
+	case definitions.CategoryAgent:
+		return dir && holdsFileNamed(p, "AGENT.md")
+	case definitions.CategoryCommand:
+		if dir {
+			return holdsEntryPoint(p, cat)
+		}
+		return ext == ".md"
+	case definitions.CategoryRule, definitions.CategoryInstruction:
+		return !dir && ext == ".md"
+	case definitions.CategoryHook, definitions.CategoryMCP, definitions.CategorySetting, definitions.CategoryWorkflow:
+		return !dir && (ext == ".yaml" || ext == ".yml")
 	}
+	return false
+}
+
+// holdsFileNamed reports whether dir holds a file whose name matches name
+// case-insensitively, as an entry point's name is matched. A directory that
+// cannot be listed holds nothing.
+func holdsFileNamed(dir, name string) bool {
+	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		if !e.IsDir() && strings.EqualFold(e.Name(), name) {
 			return true

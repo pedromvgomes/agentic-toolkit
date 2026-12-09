@@ -338,6 +338,26 @@ func (u unreadableDir) ReadDir(name string) ([]fs.DirEntry, error) {
 	return u.MapFS.ReadDir(name)
 }
 
+// unreadableFile is a repository tree whose file name cannot be read.
+type unreadableFile struct {
+	fstest.MapFS
+	name string
+}
+
+func (u unreadableFile) Open(name string) (fs.File, error) {
+	if name == u.name {
+		return nil, errors.New("permission denied")
+	}
+	return u.MapFS.Open(name)
+}
+
+func (u unreadableFile) ReadFile(name string) ([]byte, error) {
+	if name == u.name {
+		return nil, errors.New("permission denied")
+	}
+	return u.MapFS.ReadFile(name)
+}
+
 func TestAScanFailsWhenItsInputsCannotBeRead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fsys fs.FS
@@ -353,6 +373,12 @@ func TestAScanFailsWhenItsInputsCannotBeRead(t *testing.T) {
 		"a directory under stacks cannot be listed": {unreadableDir{catalogRepo(map[string]string{
 			".agentic-toolkit/catalog/stacks/sub/a.yaml": "skills:\n  - foo\n", ".agentic-toolkit/catalog/.keep": "",
 		}), ".agentic-toolkit/catalog/stacks/sub"}, "permission denied"},
+		"the root stacks directory cannot be listed": {unreadableDir{catalogRepo(map[string]string{
+			"stacks/a.yaml": "skills:\n  - foo\n", ".agentic-toolkit/catalog/.keep": "",
+		}), "stacks"}, "scan stacks/: permission denied"},
+		"a root stacks file cannot be read": {unreadableFile{catalogRepo(map[string]string{
+			"stacks/a.yaml": "skills:\n  - foo\n", ".agentic-toolkit/catalog/.keep": "",
+		}), "stacks/a.yaml"}, "scan stacks/: permission denied"},
 	} {
 		_, err := bump.ScanCatalog(tc.fsys, ".agentic-toolkit/catalog", nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

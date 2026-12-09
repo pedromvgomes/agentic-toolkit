@@ -27,6 +27,25 @@ func TestInit_WritesScaffold(t *testing.T) {
 	}
 }
 
+// The placeholder scaffold points at a stack in the Toolkit namespace's
+// catalog, both in the comment that shows a real URL and in the entry the
+// user replaces.
+func TestInit_PlaceholderNamesAStackInTheNamespaceCatalog(t *testing.T) {
+	work := t.TempDir()
+	if _, _, err := runCLI(t, work, "init"); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	body := readFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"))
+	for _, want := range []string{
+		"\n#       (e.g. github.com/your-org/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main),\n",
+		"\nstacks:\n  - TODO/replace-with-stack-url.git/.agentic-toolkit/catalog/stacks/default.yaml@main\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scaffold lacks %q; got:\n%s", want, body)
+		}
+	}
+}
+
 func TestInit_ScaffoldParsesAsEntryManifest(t *testing.T) {
 	work := t.TempDir()
 	if _, _, err := runCLI(t, work, "init"); err != nil {

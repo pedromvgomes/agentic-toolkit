@@ -321,6 +321,62 @@ func TestBothDirectoryLayoutsAreRefusedWithAMergeByHand(t *testing.T) {
 	}
 }
 
+// A refusal names only the steps it has: one with nothing to move ends on the
+// merge, and one with nothing to merge ends on the moves.
+func TestARefusalNamesOnlyTheStepsItHas(t *testing.T) {
+	t.Run("merge only", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"agentic/skills/own/SKILL.md":                      layoutSkill,
+			".agentic-toolkit/definitions/skills/new/SKILL.md": layoutSkill,
+		}, "agentic")
+		msg := renderRefusal(t, work)
+		want := "not from agentic/; merge by hand agentic/ into .agentic-toolkit/definitions/"
+		if !strings.HasSuffix(msg, want) {
+			t.Errorf("refusal does not end %q:\n%s", want, msg)
+		}
+		if strings.Contains(msg, "run `") {
+			t.Errorf("refusal names a command with nothing to move:\n%s", msg)
+		}
+	})
+	t.Run("move only", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"agentic/skills/own/SKILL.md": layoutSkill,
+		}, "agentic")
+		msg := renderRefusal(t, work)
+		want := "not from agentic/; from " + work + ", run `git mv agentic .agentic-toolkit/definitions`"
+		if !strings.HasSuffix(msg, want) {
+			t.Errorf("refusal does not end %q:\n%s", want, msg)
+		}
+		if strings.Contains(msg, "merge by hand") {
+			t.Errorf("refusal names a merge with nothing to merge:\n%s", msg)
+		}
+	})
+}
+
+// The directories are judged against the manifest's fields, so without a
+// manifest that decodes there is nothing to judge them by: a repo with no
+// manifest is not agtk's, and an undecodable one is reported by the command
+// that reads it.
+func TestAnOldDirectoryIsNotJudgedWithoutAManifest(t *testing.T) {
+	t.Run("absent", func(t *testing.T) {
+		work := t.TempDir()
+		writeFile(t, filepath.Join(work, "agentic", "skills", "own", "SKILL.md"), layoutSkill)
+		renderIsNotRefused(t, work)
+	})
+	t.Run("undecodable", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: [\n", map[string]string{
+			"agentic/skills/own/SKILL.md": layoutSkill,
+		}, "agentic")
+		_, _, err := runCLI(t, work, "render", "--cache", t.TempDir())
+		if err == nil {
+			t.Fatal("render ran over an undecodable manifest")
+		}
+		if strings.Contains(err.Error(), "legacy_layout") {
+			t.Errorf("an undecodable manifest's directories were judged:\n%v", err)
+		}
+	})
+}
+
 // A path the manifest or a stack sets is the repo's decision, not the old
 // default, so the directory it names is never asked to move.
 func TestAnOldDirectoryTheRepoNamesIsNotRefused(t *testing.T) {
@@ -407,6 +463,59 @@ func TestOnlyADirectoryShapedLikeTheCatalogIsRefused(t *testing.T) {
 			t.Errorf("refusal lacks the stacks move:\n%s", msg)
 		}
 	})
+}
+
+// A definitions/ is a catalog when one category directory holds an entry
+// point where the catalog layout puts it, whatever the category.
+func TestAnEntryPointOfAnyCategoryMakesACatalog(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file    string
+		catalog bool
+	}{
+		"an agent":                       {"definitions/agents/reviewer/AGENT.md", true},
+		"a rule":                         {"definitions/rules/style.md", true},
+		"an instruction":                 {"definitions/instructions/notes.md", true},
+		"a command":                      {"definitions/commands/lint.md", true},
+		"a nested command":               {"definitions/commands/git/commit.md", true},
+		"a hook":                         {"definitions/hooks/log-tools.yaml", true},
+		"an MCP server written as .yml":  {"definitions/mcp/filesystem.yml", true},
+		"a setting":                      {"definitions/settings/deny.yaml", true},
+		"a workflow":                     {"definitions/workflows/triage.yaml", true},
+		"an agent directory without one": {"definitions/agents/reviewer/README.md", false},
+		"a rule directory":               {"definitions/rules/team/style.md", false},
+		"a command of another kind":      {"definitions/commands/git/commit.txt", false},
+		"a hook directory":               {"definitions/hooks/auth/useAuth.yaml", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := oldLayoutRepo(t, "stacks: []\n", map[string]string{tc.file: layoutSkill}, "definitions")
+			if !tc.catalog {
+				renderIsNotRefused(t, work)
+				return
+			}
+			msg := renderRefusal(t, work)
+			if !strings.Contains(msg, "git mv definitions .agentic-toolkit/catalog") {
+				t.Errorf("refusal lacks the catalog move:\n%s", msg)
+			}
+		})
+	}
+}
+
+// Only a stack that decodes can name the catalog's directory as its root: a
+// stack file that is not valid YAML, a listed local stack that is absent and a
+// listed remote stack exempt nothing, and a root stacks/ holding no decodable
+// stack is not asked to move.
+func TestAStackThatCannotBeReadExemptsNothing(t *testing.T) {
+	work := oldLayoutRepo(t, "stacks:\n  - ./tooling/missing.yaml\n  - github.com/owner/repo.git/stacks/default.yaml@main\n", map[string]string{
+		"definitions/skills/foo/SKILL.md": layoutSkill,
+		"stacks/broken.yaml":              "root: definitions\nskills: [unterminated\n",
+	}, "definitions", "stacks")
+	msg := renderRefusal(t, work)
+	if !strings.Contains(msg, "git mv definitions .agentic-toolkit/catalog") {
+		t.Errorf("refusal lacks the catalog move:\n%s", msg)
+	}
+	if strings.Contains(msg, "mv stacks") {
+		t.Errorf("refusal moves a stacks/ holding no stack:\n%s", msg)
+	}
 }
 
 // A Kubernetes Role carries `rules`, a category's name, beside keys no Stack
