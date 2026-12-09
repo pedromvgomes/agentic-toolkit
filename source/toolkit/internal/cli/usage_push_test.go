@@ -143,3 +143,28 @@ func TestRecordCwdTakesTheFirstRecordWithACwdWhetherOrNotItIsARow(t *testing.T) 
 		})
 	}
 }
+
+func TestAllStagesASessionWhoseOnlyRecentFileIsASubagent(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	old := now.Add(-8 * 24 * time.Hour)
+
+	mainPath := filepath.Join(root, "projects", "-p", "s.jsonl")
+	sub := filepath.Join(root, "projects", "-p", "s", subagentsDir, "agent-1.jsonl")
+	for path, mod := range map[string]time.Time{mainPath: old, sub: now.Add(-time.Hour)} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := recentTranscripts(context.Background(), []string{root}, now.Add(-pushRecent))
+	if len(got) != 1 || got[0] != mainPath {
+		t.Errorf("recentTranscripts = %v, want [%s]", got, mainPath)
+	}
+}

@@ -578,8 +578,11 @@ func (p *pusher) mayStage(path string) bool {
 }
 
 // recentTranscripts lists the main transcripts under each root's projects
-// directory modified at or after since, newest first. Subagent transcripts
-// are left out: they are staged with their session. A path is listed under
+// directory whose session was modified at or after since, newest first. A
+// session's time is the newest of its main transcript and its subagent
+// transcripts, so a session resumed only through a subagent is listed. Only
+// main transcripts are listed: subagent transcripts are staged with their
+// session. A path is listed under
 // the root as configured, not the target of a projects directory that is a
 // symlink, so the account resolved from it is the root's.
 //
@@ -619,8 +622,8 @@ func recentTranscripts(ctx context.Context, roots []string, since time.Time) []s
 			if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".jsonl") {
 				return nil
 			}
-			info, err := e.Info()
-			if err != nil || info.ModTime().Before(since) {
+			mod := sessionModTime(path)
+			if mod.IsZero() || mod.Before(since) {
 				return nil
 			}
 			rel, err := filepath.Rel(walk, path)
@@ -632,7 +635,7 @@ func recentTranscripts(ctx context.Context, roots []string, since time.Time) []s
 				return nil
 			}
 			seen[key] = true
-			all = append(all, found{path: key, mod: info.ModTime()})
+			all = append(all, found{path: key, mod: mod})
 			return nil
 		})
 	}
@@ -642,6 +645,25 @@ func recentTranscripts(ctx context.Context, roots []string, since time.Time) []s
 		out[i] = f.path
 	}
 	return out
+}
+
+// sessionModTime is the newest modification time among the session's files,
+// or the zero time when the main transcript cannot be read.
+func sessionModTime(mainPath string) time.Time {
+	var newest time.Time
+	for i, f := range sessionFiles(mainPath) {
+		fi, err := os.Stat(f)
+		if err != nil {
+			if i == 0 {
+				return time.Time{}
+			}
+			continue
+		}
+		if fi.ModTime().After(newest) {
+			newest = fi.ModTime()
+		}
+	}
+	return newest
 }
 
 // sessionFiles is the session's main transcript and then its subagent
