@@ -372,6 +372,23 @@ func TestOnlyADirectoryShapedLikeTheCatalogIsRefused(t *testing.T) {
 		}, "definitions", "stacks")
 		renderIsNotRefused(t, work)
 	})
+	t.Run("a category directory holding no definition", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"definitions/hooks/useAuth.ts":      "export function useAuth() {}\n",
+			"definitions/skills/notes/draft.md": "A file where no SKILL.md is.\n",
+		}, "definitions")
+		renderIsNotRefused(t, work)
+	})
+	t.Run("a category directory holding a definition", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"definitions/hooks/useAuth.ts":    "export function useAuth() {}\n",
+			"definitions/skills/foo/SKILL.md": layoutSkill,
+		}, "definitions")
+		msg := renderRefusal(t, work)
+		if !strings.Contains(msg, "git mv definitions .agentic-toolkit/catalog") {
+			t.Errorf("refusal lacks the catalog move:\n%s", msg)
+		}
+	})
 	t.Run("a stack with a mistake", func(t *testing.T) {
 		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
 			"stacks/default.yaml": "skills:\n  - shared\ndescripton: misspelt\n",

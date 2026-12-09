@@ -251,11 +251,70 @@ func readLayoutFields(workDir string) (layoutFields, bool) {
 	return layoutFields{}, false
 }
 
-// hasCategoryDir reports whether dir holds a subdirectory named for a
-// Definition category, the shape that makes it a catalog.
+// hasCategoryDir reports whether dir holds a category directory with a
+// Definition's entry point in it, the shape that makes it a catalog. A
+// directory merely named for a category is not enough: definitions/hooks/
+// holding a React hook would otherwise refuse every command of the repo.
 func hasCategoryDir(dir string) bool {
 	for _, c := range definitions.AllCategories {
-		if isDir(filepath.Join(dir, c.CategoryDir())) {
+		if holdsEntryPoint(filepath.Join(dir, c.CategoryDir()), c) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsEntryPoint reports whether catDir holds a file where the catalog
+// layout puts an entry point of cat: <name>/SKILL.md, <name>/AGENT.md, a
+// flat .md rule or instruction, a .md command at any depth, or a flat
+// .yaml/.yml hook, MCP server, setting or workflow. It mirrors the layout
+// definitions.WalkCatalog reads.
+func holdsEntryPoint(catDir string, cat definitions.Category) bool {
+	entries, err := os.ReadDir(catDir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		ext := strings.ToLower(filepath.Ext(name))
+		switch cat {
+		case definitions.CategorySkill:
+			if e.IsDir() && holdsFileNamed(filepath.Join(catDir, name), "SKILL.md") {
+				return true
+			}
+		case definitions.CategoryAgent:
+			if e.IsDir() && holdsFileNamed(filepath.Join(catDir, name), "AGENT.md") {
+				return true
+			}
+		case definitions.CategoryRule, definitions.CategoryInstruction:
+			if !e.IsDir() && ext == ".md" {
+				return true
+			}
+		case definitions.CategoryCommand:
+			if !e.IsDir() && ext == ".md" {
+				return true
+			}
+			if e.IsDir() && holdsEntryPoint(filepath.Join(catDir, name), cat) {
+				return true
+			}
+		case definitions.CategoryHook, definitions.CategoryMCP, definitions.CategorySetting, definitions.CategoryWorkflow:
+			if !e.IsDir() && (ext == ".yaml" || ext == ".yml") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// holdsFileNamed reports whether dir holds a file whose name matches name
+// case-insensitively, as an entry point's name is matched.
+func holdsFileNamed(dir, name string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.EqualFold(e.Name(), name) {
 			return true
 		}
 	}

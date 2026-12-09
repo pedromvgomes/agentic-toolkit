@@ -300,7 +300,8 @@ that reads the manifest refuses a tree that still holds the old layout, and
 the refusal prints the moves. It names `agentic/` and `.memory/` whenever the
 manifest does not set `root:` or `memory.root`. It names a root `definitions/`
 or `stacks/` only when the directory has a catalog's shape (a category
-directory such as `skills/`, or a stack file) and the manifest sets no
+directory holding a definition's entry point, such as `skills/<name>/SKILL.md`
+or `hooks/<name>.yaml`, or a stack file) and the manifest sets no
 `bump.catalog`. A tree holding both layouts of one directory is refused with
 `merge by hand <old>/ into <new>/`: agtk cannot tell which copy of a file is
 the one to keep.
