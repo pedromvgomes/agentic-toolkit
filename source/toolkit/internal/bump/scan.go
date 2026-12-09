@@ -24,15 +24,15 @@ type Pin struct {
 	// Ref is the ref as written; "" names the remote's default branch.
 	Ref string
 	// Origins are the files that make the reference, sorted: the path of each
-	// stack file under `.agentic-toolkit/catalog/stacks/`, or the Catalog's path for a reference a
-	// Catalog Definition makes.
+	// stack file under the scanned stacks directory, or the Catalog's path for
+	// a reference a Catalog Definition makes.
 	Origins []string
 }
 
 // ID is the Pin's identifier, `git:<url>@<ref>`.
 func (p Pin) ID() string { return "git:" + p.URL + "@" + p.Ref }
 
-// ScannedStack is one stack file under `.agentic-toolkit/catalog/stacks/`.
+// ScannedStack is one stack file under the scanned stacks directory.
 type ScannedStack struct {
 	// Path is the file's path in the repository.
 	Path string
@@ -48,12 +48,15 @@ func (s ScannedStack) RootIn(fsys fs.FS) Root {
 	return Root{Stack: s.Stack, FS: fsys, Path: s.Path}
 }
 
-// Scan is what a Catalog scan found: the stack files under `.agentic-toolkit/catalog/stacks/`, the
-// Catalog's Definitions, and the Pins among their references that no lock
-// row covers.
+// Scan is what a Catalog scan found: the stack files under its stacks
+// directory, the Catalog's Definitions, and the Pins among their references
+// that no lock row covers.
 type Scan struct {
 	Catalog string
-	Stacks  []ScannedStack
+	// StacksDir is the directory the stack files were read from: see
+	// scanStacksDir.
+	StacksDir string
+	Stacks    []ScannedStack
 	// CatalogDefinitions counts the Definitions the Catalog holds. A
 	// Definition makes no remote reference: one the resolver is refused fails
 	// the scan.
@@ -74,22 +77,23 @@ func (s *Scan) CatalogNote() string {
 	return fmt.Sprintf("catalog %s: no definition carries a pin (%d scanned), so the catalog contributes nothing", s.Catalog, s.CatalogDefinitions)
 }
 
-// RootMismatchError is a stack under `.agentic-toolkit/catalog/stacks/` whose effective `root:` is not
-// the Catalog. The stack's bare names resolve under its own root, so a
+// RootMismatchError is a scanned stack whose effective `root:` is not the
+// Catalog. The stack's bare names resolve under its own root, so a
 // Catalog elsewhere would scan Definitions the published stack never names
 // and miss the ones it does.
 type RootMismatchError struct {
-	Stack   string
-	Root    string
-	Catalog string
+	Stack     string
+	Root      string
+	Catalog   string
+	StacksDir string
 }
 
 func (e *RootMismatchError) Error() string {
-	return fmt.Sprintf("stack %s resolves its names under root %q, but the catalog is %q: the catalog must be the root of every stack under %s/", e.Stack, e.Root, e.Catalog, stack.StacksDir)
+	return fmt.Sprintf("stack %s resolves its names under root %q, but the catalog is %q: the catalog must be the root of every stack under %s/", e.Stack, e.Root, e.Catalog, e.StacksDir)
 }
 
-// ScanCatalog enumerates the stack files under `.agentic-toolkit/catalog/stacks/` and the Definitions
-// under catalog in the repository fsys, checks that the Catalog is every
+// ScanCatalog enumerates the stack files under scanStacksDir and the
+// Definitions under catalog in the repository fsys, checks that the Catalog is every
 // stack's effective root, and lists the remote references among them that
 // no row of lock covers. lock may be nil. Nothing is fetched: the references
 // are read as the resolver parses them, and nothing is written.
@@ -104,16 +108,20 @@ func ScanCatalog(fsys fs.FS, catalog string, lock *lockfile.Lockfile) (*Scan, er
 	} else if !info.IsDir() {
 		return nil, fmt.Errorf("catalog %s is not a directory", catalog)
 	}
-	out := &Scan{Catalog: catalog}
+	dir, err := scanStacksDir(fsys)
+	if err != nil {
+		return nil, err
+	}
+	out := &Scan{Catalog: catalog, StacksDir: dir}
 
-	stacks, err := scanStacks(fsys)
+	stacks, err := scanStacks(fsys, dir)
 	if err != nil {
 		return nil, err
 	}
 	var mismatches []error
 	for _, s := range stacks {
 		if path.Clean(s.Root) != catalog {
-			mismatches = append(mismatches, &RootMismatchError{Stack: s.Path, Root: s.Root, Catalog: catalog})
+			mismatches = append(mismatches, &RootMismatchError{Stack: s.Path, Root: s.Root, Catalog: catalog, StacksDir: dir})
 		}
 	}
 	if len(mismatches) > 0 {
@@ -165,14 +173,55 @@ func ScanCatalog(fsys fs.FS, catalog string, lock *lockfile.Lockfile) (*Scan, er
 	return out, nil
 }
 
-// scanStacks parses every .yaml or .yml file at or below `.agentic-toolkit/catalog/stacks/`, sorted by
-// path. A repository with no `.agentic-toolkit/catalog/stacks/` has none; a file that does not parse
-// fails the scan, since its references cannot be read.
-func scanStacks(fsys fs.FS) ([]ScannedStack, error) {
-	var out []ScannedStack
-	err := fs.WalkDir(fsys, stack.StacksDir, func(p string, e fs.DirEntry, err error) error {
+// rootStacksDir is the repository-root stacks directory a repository keeps
+// when `bump.catalog` exempts it from the namespace layout.
+const rootStacksDir = "stacks"
+
+// scanStacksDir returns the directory whose stack files a scan reads:
+// stack.StacksDir when it exists, otherwise a root `stacks/` holding at least
+// one .yaml or .yml file, otherwise stack.StacksDir, which then holds none.
+// Without the fallback, a repository that sets `bump.catalog` to keep its
+// catalog at the root scans no stack at all and reports none of their Pins.
+func scanStacksDir(fsys fs.FS) (string, error) {
+	if _, err := fs.Stat(fsys, stack.StacksDir); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return stack.StacksDir, nil
+	}
+	found := false
+	err := fs.WalkDir(fsys, rootStacksDir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
-			if p == stack.StacksDir && errors.Is(err, fs.ErrNotExist) {
+			if p == rootStacksDir && errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipAll
+			}
+			return err
+		}
+		if !e.IsDir() && isStackFile(p) {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("scan %s/: %w", rootStacksDir, err)
+	}
+	if found {
+		return rootStacksDir, nil
+	}
+	return stack.StacksDir, nil
+}
+
+func isStackFile(p string) bool {
+	ext := path.Ext(p)
+	return ext == ".yaml" || ext == ".yml"
+}
+
+// scanStacks parses every .yaml or .yml file at or below dir, sorted by path.
+// A repository with no dir has none; a file that does not parse fails the
+// scan, since its references cannot be read.
+func scanStacks(fsys fs.FS, dir string) ([]ScannedStack, error) {
+	var out []ScannedStack
+	err := fs.WalkDir(fsys, dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			if p == dir && errors.Is(err, fs.ErrNotExist) {
 				return fs.SkipAll
 			}
 			return err
@@ -180,7 +229,7 @@ func scanStacks(fsys fs.FS) ([]ScannedStack, error) {
 		if e.IsDir() {
 			return nil
 		}
-		if ext := path.Ext(p); ext != ".yaml" && ext != ".yml" {
+		if !isStackFile(p) {
 			return nil
 		}
 		st, err := stack.ParseInFS(fsys, p)
@@ -191,7 +240,7 @@ func scanStacks(fsys fs.FS) ([]ScannedStack, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("scan %s/: %w", stack.StacksDir, err)
+		return nil, fmt.Errorf("scan %s/: %w", dir, err)
 	}
 	return out, nil
 }

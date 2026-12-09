@@ -65,6 +65,39 @@ func TestUnlockedTagAndBranchPinsAreReportedWithTheirURLAsWritten(t *testing.T) 
 	}
 }
 
+func TestARootStacksDirectoryIsScannedWhenTheNamespaceHoldsNoStacks(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/pub.yaml":                 "root: definitions\nskills:\n  - github.com/o/x.git/skills/foo@v1.0.0\n",
+		"definitions/skills/bar/SKILL.md": skillBody("bar", "one"),
+	})
+	s := scan(t, fsys, "definitions")
+	if s.StacksDir != "stacks" {
+		t.Errorf("stacks dir = %q, want the root stacks/ the repository keeps", s.StacksDir)
+	}
+	if len(s.Stacks) != 1 || s.Stacks[0].Path != "stacks/pub.yaml" {
+		t.Fatalf("stacks = %+v, want stacks/pub.yaml", s.Stacks)
+	}
+	want := []string{"git:github.com/o/x.git@v1.0.0"}
+	if got := pinIDs(s.Pins); !slices.Equal(got, want) {
+		t.Fatalf("pins = %v, want %v", got, want)
+	}
+	if !slices.Equal(s.Pins[0].Origins, []string{"stacks/pub.yaml"}) {
+		t.Errorf("origins = %v, want the root stack naming it", s.Pins[0].Origins)
+	}
+}
+
+func TestTheNamespaceStacksDirectoryIsScannedOverARootOne(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/a.yaml": "skills:\n  - github.com/o/ns.git/skills/x@v1.0.0\n",
+		"stacks/other.yaml":                      "skills:\n  - github.com/o/root.git/skills/y@v1.0.0\n",
+		".agentic-toolkit/catalog/skills/.keep":  "",
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	if want := []string{"git:github.com/o/ns.git@v1.0.0"}; !slices.Equal(pinIDs(s.Pins), want) {
+		t.Errorf("pins = %v, want %v", pinIDs(s.Pins), want)
+	}
+}
+
 func TestALockedPinIsNotReportedAndAPinNamedTwiceIsReportedOnce(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
 		".agentic-toolkit/catalog/stacks/a.yaml": "skills:\n  - github.com/o/locked.git/skills/x@v1.0.0\n  - github.com/o/open.git/skills/y@v2.0.0\n",

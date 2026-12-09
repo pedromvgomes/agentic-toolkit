@@ -152,9 +152,10 @@ bump:
 ```
 
 `bump.catalog` names a directory of the repo, relative to its root, that holds the catalog the bump
-scan reads; an absolute path or one that climbs out with `..` is refused. Every stack file under
-`.agentic-toolkit/catalog/stacks/` must resolve its bare names under the same root as `bump.catalog`; a mismatch fails
-`bump check` with a `RootMismatchError`.
+scan reads; an absolute path or one that climbs out with `..` is refused. The scan reads the stack
+files under `.agentic-toolkit/catalog/stacks/`, or, when that directory does not exist, a root `stacks/`
+holding a `.yaml` or `.yml` file. Every scanned stack file must resolve its bare names under the same
+root as `bump.catalog`; a mismatch fails `bump check` with a `RootMismatchError`.
 
 Two limits. The age is the later of the commit's date and the annotated tag's date, and whoever made the commit or tag sets those dates, not the push, so any tag, annotated ones included, can pass the cooldown.
 And the key is accepted from v0.27.0: parsing is strict, so a manifest carrying `bump:` is refused
