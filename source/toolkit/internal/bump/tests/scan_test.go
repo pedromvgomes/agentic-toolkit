@@ -19,6 +19,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
 // catalogRepo is a repository's tree: its stack files and its Catalog.
@@ -383,26 +384,137 @@ func TestANonStackFileBesideARealStackInTheRootStacksDirectoryIsSkipped(t *testi
 	}
 }
 
-func TestARootStacksFileThatIsNotValidYamlFailsTheScanNamingIt(t *testing.T) {
+// skippedPaths lists the paths a scan reports skipped.
+func skippedPaths(s *bump.Scan) []string {
+	var out []string
+	for _, f := range s.Skipped {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+// assertSkipped fails unless s reports exactly paths skipped, and its note
+// names each with a reason containing the matching entry of reasons.
+func assertSkipped(t *testing.T, s *bump.Scan, paths []string, reasons ...string) {
+	t.Helper()
+	if got := skippedPaths(s); !slices.Equal(got, paths) {
+		t.Errorf("skipped = %v, want %v", got, paths)
+	}
+	note := s.SkippedNote()
+	lines := strings.Split(note, "\n")
+	if len(lines) != len(paths) {
+		t.Fatalf("note = %q, want one line per skipped file %v", note, paths)
+	}
+	for i, p := range paths {
+		if !strings.HasPrefix(lines[i], p+": skipped, not a stack (") {
+			t.Errorf("note line %q does not name %s as skipped", lines[i], p)
+		}
+		if i < len(reasons) && !strings.Contains(lines[i], reasons[i]) {
+			t.Errorf("note line %q does not give the reason %q", lines[i], reasons[i])
+		}
+	}
+}
+
+func TestARootStacksFileThatIsNotValidYamlIsReportedSkippedAndTheScanSucceeds(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
 		"stacks/broken.yaml":              "skills: [unterminated\n",
 		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
 	})
-	_, err := bump.ScanCatalog(fsys, "definitions", nil)
-	if err == nil || !strings.Contains(err.Error(), "stacks/broken.yaml") {
-		t.Errorf("err = %v, want one naming stacks/broken.yaml", err)
+	s := scan(t, fsys, "definitions")
+	if len(s.Stacks) != 0 {
+		t.Errorf("stacks = %v, want none", s.Stacks)
+	}
+	assertSkipped(t, s, []string{"stacks/broken.yaml"}, "not valid YAML")
+}
+
+func TestAScanWithNothingSkippedHasNoSkippedNote(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	s := scan(t, fsys, "definitions")
+	if len(s.Skipped) != 0 || s.SkippedNote() != "" {
+		t.Errorf("skipped = %v, note %q; want none", s.Skipped, s.SkippedNote())
 	}
 }
 
-func TestARootStacksFileWithARootAndAMisspelledCategoryFailsTheScanNamingIt(t *testing.T) {
+const helmTemplate = "{{- if .Values.enabled }}\napiVersion: v1\nkind: ConfigMap\n{{- end }}\n"
+
+func TestAHelmTemplateInTheRootStacksDirectoryIsReportedSkipped(t *testing.T) {
+	alone := scan(t, catalogRepo(map[string]string{
+		"stacks/deploy.yaml":                           helmTemplate,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), ".agentic-toolkit/catalog")
+	if alone.StacksDir != stack.StacksDir || len(alone.Stacks) != 0 {
+		t.Errorf("stacks dir %q, stacks %v; want %s and none", alone.StacksDir, alone.Stacks, stack.StacksDir)
+	}
+	assertSkipped(t, alone, []string{"stacks/deploy.yaml"}, "not valid YAML")
+
+	beside := scan(t, catalogRepo(map[string]string{
+		"stacks/deploy.yaml":              helmTemplate,
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), "definitions")
+	if len(beside.Stacks) != 1 || beside.Stacks[0].Path != "stacks/real.yaml" {
+		t.Errorf("stacks = %v, want only stacks/real.yaml", beside.Stacks)
+	}
+	assertSkipped(t, beside, []string{"stacks/deploy.yaml"}, "not valid YAML")
+}
+
+const siteConfig = "root: public\nport: 8080\n"
+
+func TestARootKeyBesideAForeignKeyDoesNotMakeAStack(t *testing.T) {
+	alone := scan(t, catalogRepo(map[string]string{
+		"stacks/site.yaml": siteConfig,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), ".agentic-toolkit/catalog")
+	if len(alone.Stacks) != 0 {
+		t.Errorf("stacks = %v, want none", alone.Stacks)
+	}
+	assertSkipped(t, alone, []string{"stacks/site.yaml"}, "port")
+
+	beside := scan(t, catalogRepo(map[string]string{
+		"stacks/site.yaml":                siteConfig,
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), "definitions")
+	if len(beside.Stacks) != 1 || beside.Stacks[0].Path != "stacks/real.yaml" {
+		t.Errorf("stacks = %v, want only stacks/real.yaml", beside.Stacks)
+	}
+	assertSkipped(t, beside, []string{"stacks/site.yaml"}, "port")
+}
+
+func TestARootStacksFileWithOnlyRootAndDescriptionIsNotAStack(t *testing.T) {
+	s := scan(t, catalogRepo(map[string]string{
+		"stacks/meta.yaml":                "root: definitions\ndescription: not a stack\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), "definitions")
+	if len(s.Stacks) != 0 {
+		t.Errorf("stacks = %v, want none", s.Stacks)
+	}
+	assertSkipped(t, s, []string{"stacks/meta.yaml"}, "no category or extends key")
+}
+
+func TestARootStacksFileWithExtendsIsAStackWhateverElseItHolds(t *testing.T) {
+	_, err := bump.ScanCatalog(catalogRepo(map[string]string{
+		"stacks/pub.yaml":                 "extends:\n  - github.com/o/base.git/stacks/b.yaml@v1.0.0\nport: 8080\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), "definitions", nil)
+	if err == nil || !strings.Contains(err.Error(), "stacks/pub.yaml") {
+		t.Errorf("err = %v, want the strict parse of stacks/pub.yaml to fail naming it", err)
+	}
+}
+
+func TestARootStacksFileWithARootAndAMisspelledCategoryIsReportedSkippedNamingTheKey(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
 		"stacks/pub.yaml":                 "root: definitions\nskill:\n  - foo\n",
 		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
 	})
-	_, err := bump.ScanCatalog(fsys, "definitions", nil)
-	if err == nil || !strings.Contains(err.Error(), "stacks/pub.yaml") {
-		t.Errorf("err = %v, want one naming stacks/pub.yaml", err)
+	s := scan(t, fsys, "definitions")
+	if len(s.Stacks) != 0 {
+		t.Errorf("stacks = %v, want none", s.Stacks)
 	}
+	assertSkipped(t, s, []string{"stacks/pub.yaml"}, "skill")
 }
 
 func TestARootStacksFileHoldingATopLevelListIsSkipped(t *testing.T) {
@@ -427,6 +539,7 @@ func TestAKubernetesRoleInTheRootStacksDirectoryIsNotAStack(t *testing.T) {
 	if len(alone.Stacks) != 0 {
 		t.Errorf("stacks = %v, want none", alone.Stacks)
 	}
+	assertSkipped(t, alone, []string{"stacks/rbac.yaml"}, "has keys outside a Stack")
 	beside := scan(t, catalogRepo(map[string]string{
 		"stacks/rbac.yaml":                kubernetesRole,
 		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
@@ -435,4 +548,5 @@ func TestAKubernetesRoleInTheRootStacksDirectoryIsNotAStack(t *testing.T) {
 	if len(beside.Stacks) != 1 || beside.Stacks[0].Path != "stacks/real.yaml" {
 		t.Errorf("stacks = %v, want only stacks/real.yaml", beside.Stacks)
 	}
+	assertSkipped(t, beside, []string{"stacks/rbac.yaml"}, "has keys outside a Stack")
 }

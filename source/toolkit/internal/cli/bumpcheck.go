@@ -864,6 +864,11 @@ type scannedRoot struct {
 	err    error
 }
 
+// joinNotes joins the non-empty notes, one per line.
+func joinNotes(notes ...string) string {
+	return strings.Join(slices.DeleteFunc(notes, func(n string) bool { return n == "" }), "\n")
+}
+
 // catalogJobs scans the Catalog and its stacks directory in fsys and returns a job per
 // Pin no row of lock covers. A Pin is every row-less source a scanned root
 // reaches, directly or through a stack it extends, at the commit it resolves
@@ -879,7 +884,7 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, catalog string, lock *lockfile.Loc
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("bump.catalog: %w", err)
 	}
-	c.note = scan.CatalogNote()
+	c.note = joinNotes(scan.CatalogNote(), scan.SkippedNote())
 
 	roots := c.resolveRoots(fsys, scan, lock)
 	cs := newCatalogState(roots, lock)

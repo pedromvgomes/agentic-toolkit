@@ -234,6 +234,22 @@ func TestBumpCheckCatalogSaysWhenTheCatalogContributesNothing(t *testing.T) {
 	}
 }
 
+func TestBumpCheckCatalogNamesARootStacksFileItSkipped(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/deploy.yaml": "{{- if .Values.enabled }}\napiVersion: v1\n{{- end }}\n",
+	})
+
+	const want = "stacks/deploy.yaml: skipped, not a stack (not valid YAML"
+	res := runBumpCheck(t, dir)
+	if res.code != 0 || !strings.Contains(res.stdout, want) || !strings.Contains(res.stdout, "contributes nothing") {
+		t.Errorf("exit %d, the report does not name the skipped file beside the catalog note:\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if json := runBumpCheck(t, dir, "--json"); !strings.Contains(json.stderr, want) {
+		t.Errorf("--json does not name the skipped file on stderr: %q", json.stderr)
+	}
+}
+
 func TestBumpCheckWithoutACatalogReportsOnlyTheLockfileUnchanged(t *testing.T) {
 	base := fooRemote(t)
 	r := fooRemote(t)

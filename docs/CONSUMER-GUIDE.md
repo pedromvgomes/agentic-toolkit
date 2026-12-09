@@ -667,8 +667,13 @@ ones included, can pass the cooldown.
 catalog the bump scan reads. An absolute path, or one that climbs out of the
 repo with `..`, is refused. The scan reads the stack files under
 `.agentic-toolkit/catalog/stacks/`; when that directory does not exist and a root
-`stacks/` holds a `.yaml` or `.yml` file, it reads `stacks/` instead, so a repo
-that keeps its catalog at the root with `bump.catalog` has its stacks scanned.
+`stacks/` holds a stack-shaped `.yaml` or `.yml` file, it reads `stacks/` instead,
+so a repo that keeps its catalog at the root with `bump.catalog` has its stacks
+scanned. A file there is stack-shaped when it is a map with a top-level `extends`,
+or whose every top-level key is a Stack key and one is a category; `root` and
+`description` alone do not count. Every other file there, including one that is
+not valid YAML such as a Helm template, is left out of the scan and named in the
+report as `stacks/<file>: skipped, not a stack (<reason>)`.
 Every scanned stack file must resolve its bare names under the same root as
 `bump.catalog`; a stack whose root differs fails `bump check` with a
 `RootMismatchError`.
