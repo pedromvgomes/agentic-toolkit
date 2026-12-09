@@ -250,6 +250,42 @@ func TestBumpCheckCatalogNamesARootStacksFileItSkipped(t *testing.T) {
 	}
 }
 
+func TestBumpCheckCatalogListsARootStacksFileItSkippedInTheJSONBody(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/deploy.yaml": "{{- if .Values.enabled }}\napiVersion: v1\n{{- end }}\n",
+	})
+
+	res := runBumpCheck(t, dir, "--json")
+	var body struct {
+		Skipped []struct {
+			Path   string `json:"path"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
+		t.Fatalf("exit %d, stdout is not one JSON object: %v\n%s", res.code, err, res.stdout)
+	}
+	if res.code != 0 || len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/deploy.yaml" ||
+		!strings.Contains(body.Skipped[0].Reason, "not valid YAML") {
+		t.Errorf("exit %d, skipped = %+v, want stacks/deploy.yaml skipped as not valid YAML\n%s", res.code, body.Skipped, res.stdout)
+	}
+}
+
+func TestBumpCheckWritesAnEmptySkippedListWhenNothingIsSkipped(t *testing.T) {
+	base := fooRemote(t)
+	for name, extra := range map[string]string{"catalog": catalogSetting, "no catalog": ""} {
+		res := runBumpCheck(t, catalogConsumer(t, base, extra, map[string]string{}), "--json")
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
+			t.Fatalf("%s: stdout is not one JSON object: %v\n%s", name, err, res.stdout)
+		}
+		if got := string(body["skipped"]); got != "[]" {
+			t.Errorf("%s: skipped = %q, want []", name, got)
+		}
+	}
+}
+
 func TestBumpCheckWithoutACatalogReportsOnlyTheLockfileUnchanged(t *testing.T) {
 	base := fooRemote(t)
 	r := fooRemote(t)

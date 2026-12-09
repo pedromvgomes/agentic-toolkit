@@ -275,8 +275,11 @@ var stackKeys = func() map[string]bool {
 // is an error. A document that is not valid YAML, or is not a map, is not a
 // candidate. A map is a candidate when it has a top-level `extends`, or when
 // every top-level key is a Stack key and one of them is a category; `root`
-// and `description` never qualify a file on their own. A candidate is then
-// parsed strictly.
+// and `description` never qualify a file on their own. A map with a `root`
+// and a key that misses a category by case or one trailing `s` is a candidate too, so
+// the strict parse fails naming the file and the key; without that, a stack
+// with a mistyped category is skipped and every Pin it names drops out of the
+// report. A candidate is then parsed strictly.
 func hasStackShape(fsys fs.FS, p string) (bool, string, error) {
 	raw, err := fs.ReadFile(fsys, p)
 	if err != nil {
@@ -304,16 +307,22 @@ func hasStackShape(fsys fs.FS, p string) (bool, string, error) {
 	}
 	slices.Sort(keys)
 	var outside []string
-	category := false
+	category, root, nearMiss := false, false, false
 	for _, k := range keys {
 		switch {
 		case k == "extends":
 			return true, "", nil
 		case !stackKeys[k]:
 			outside = append(outside, k)
-		case k != "description" && k != "root":
+			nearMiss = nearMiss || missesACategory(k)
+		case k == "root":
+			root = true
+		case k != "description":
 			category = true
 		}
+	}
+	if root && nearMiss {
+		return true, "", nil
 	}
 	if len(outside) > 0 {
 		return false, "has keys outside a Stack: " + strings.Join(outside, ", "), nil
@@ -322,6 +331,19 @@ func hasStackShape(fsys fs.FS, p string) (bool, string, error) {
 		return false, "no category or extends key", nil
 	}
 	return true, "", nil
+}
+
+// missesACategory reports whether k is a category's directory name with a
+// trailing `s` added or removed, or as it is, compared case-insensitively.
+func missesACategory(k string) bool {
+	k = strings.ToLower(k)
+	for _, c := range definitions.AllCategories {
+		dir := strings.ToLower(c.CategoryDir())
+		if k == dir || k == dir+"s" || k+"s" == dir {
+			return true
+		}
+	}
+	return false
 }
 
 // scanStacks parses every .yaml or .yml file at or below sd.dir, sorted by

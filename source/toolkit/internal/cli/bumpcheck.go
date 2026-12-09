@@ -103,11 +103,13 @@ const bumpCheckLong = "Reads the entry manifest and its lockfile and checks ever
 	"Nothing is written to the repository, the lockfile or GitHub. Candidate\n" +
 	"commits are fetched into the source cache.\n" +
 	"\n" +
-	"With --json, stdout is one object: {version, now, cooldown_days, pins}, each\n" +
-	"pin carrying id (git:<url>@<ref>), status, url, ref, kind, locked_sha,\n" +
-	"candidate_ref, candidate_sha, candidate_date, eligible_at, flags, origins,\n" +
-	"changes, children, shadowed_definitions and executable, with waiting,\n" +
-	"retag_sha and error when they apply. Dates are RFC3339 in UTC.\n" +
+	"With --json, stdout is one object: {version, now, cooldown_days, pins,\n" +
+	"skipped}, each pin carrying id (git:<url>@<ref>), status, url, ref, kind,\n" +
+	"locked_sha, candidate_ref, candidate_sha, candidate_date, eligible_at, flags,\n" +
+	"origins, changes, children, shadowed_definitions and executable, with\n" +
+	"waiting, retag_sha and error when they apply. skipped lists each {path,\n" +
+	"reason} under a root stacks/ the scan did not read as a stack. Dates are\n" +
+	"RFC3339 in UTC.\n" +
 	"\n" +
 	"Exit codes:\n" +
 	"  0   nothing is proposed\n" +
@@ -161,9 +163,11 @@ type bumpChecker struct {
 	now      time.Time
 	cooldown time.Duration
 	// catalog reports catalog mode; note is what the scan says about the
-	// Catalog, "" when it says nothing.
+	// Catalog, "" when it says nothing; skipped are the root `stacks/` files
+	// the scan did not read as a stack.
 	catalog bool
 	note    string
+	skipped []bump.SkippedFile
 	// consumer is the lockfile the repository commits, as opposed to the
 	// per-root lockfiles catalog mode builds over it.
 	consumer *lockfile.Lockfile
@@ -885,6 +889,7 @@ func (c *bumpChecker) catalogJobs(fsys fs.FS, catalog string, lock *lockfile.Loc
 		return nil, nil, nil, fmt.Errorf("bump.catalog: %w", err)
 	}
 	c.note = joinNotes(scan.CatalogNote(), scan.SkippedNote())
+	c.skipped = scan.Skipped
 
 	roots := c.resolveRoots(fsys, scan, lock)
 	cs := newCatalogState(roots, lock)
@@ -1181,6 +1186,15 @@ type bumpCheckJSON struct {
 	Now          string        `json:"now"`
 	CooldownDays int           `json:"cooldown_days"`
 	Pins         []bumpPinJSON `json:"pins"`
+	// Skipped are the root `stacks/` files the catalog scan did not read as a
+	// stack, written as [] when there is none. Without it a stack the scan
+	// misjudges drops its Pins from the body with nothing there to say so.
+	Skipped []bumpSkippedJSON `json:"skipped"`
+}
+
+type bumpSkippedJSON struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // bumpPinJSON is one Pin. Every array is written as [] when empty, never
@@ -1251,7 +1265,10 @@ type bumpExecJSON struct {
 }
 
 func (c *bumpChecker) reportJSON(results []pinResult, days int) bumpCheckJSON {
-	out := bumpCheckJSON{Version: jsonVersion, Now: jsonTime(c.now), CooldownDays: days, Pins: []bumpPinJSON{}}
+	out := bumpCheckJSON{Version: jsonVersion, Now: jsonTime(c.now), CooldownDays: days, Pins: []bumpPinJSON{}, Skipped: []bumpSkippedJSON{}}
+	for _, f := range c.skipped {
+		out.Skipped = append(out.Skipped, bumpSkippedJSON{Path: f.Path, Reason: f.Reason})
+	}
 	for _, r := range results {
 		p := bumpPinJSON{
 			ID:                  pinID(r.row.URL, r.row.Ref),

@@ -155,8 +155,10 @@ bump:
 scan reads; an absolute path or one that climbs out with `..` is refused. The scan reads the stack
 files under `.agentic-toolkit/catalog/stacks/`, or, when that directory does not exist, a root `stacks/`
 holding a stack-shaped `.yaml` or `.yml` file: a map with a top-level `extends`, or whose every
-top-level key is a Stack key and one is a category. Any other file there is skipped and named in the
-report with the reason. Every scanned stack file must resolve its bare names under the same
+top-level key is a Stack key and one is a category. A map with a `root` and a key that misses a
+category by case or one trailing `s` (`skill:`) is read as a stack, so the check fails naming it. Any
+other file there is skipped and named in the report with the reason, and in the `--json` body's
+`skipped` list as `{path, reason}`. Every scanned stack file must resolve its bare names under the same
 root as `bump.catalog`; a mismatch fails `bump check` with a `RootMismatchError`.
 
 Two limits. The age is the later of the commit's date and the annotated tag's date, and whoever made the commit or tag sets those dates, not the push, so any tag, annotated ones included, can pass the cooldown.

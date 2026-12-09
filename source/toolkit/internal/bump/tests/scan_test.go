@@ -505,16 +505,42 @@ func TestARootStacksFileWithExtendsIsAStackWhateverElseItHolds(t *testing.T) {
 	}
 }
 
-func TestARootStacksFileWithARootAndAMisspelledCategoryIsReportedSkippedNamingTheKey(t *testing.T) {
-	fsys := catalogRepo(map[string]string{
-		"stacks/pub.yaml":                 "root: definitions\nskill:\n  - foo\n",
-		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
-	})
-	s := scan(t, fsys, "definitions")
-	if len(s.Stacks) != 0 {
-		t.Errorf("stacks = %v, want none", s.Stacks)
+func TestARootStacksFileWithARootAndANearMissCategoryFailsTheScanNamingTheFileAndKey(t *testing.T) {
+	for name, body := range map[string]string{
+		"singular":          "root: definitions\nskill:\n  - foo\n",
+		"an extra s":        "root: definitions\nmcps:\n  - foo\n",
+		"another case":      "root: definitions\nSkills:\n  - foo\n",
+		"beside a category": "root: definitions\nskills:\n  - foo\nagent:\n  - bar\n",
+	} {
+		_, err := bump.ScanCatalog(catalogRepo(map[string]string{
+			"stacks/pub.yaml":                 body,
+			"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+			"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+		}), "definitions", nil)
+		if err == nil || !strings.Contains(err.Error(), "stacks/pub.yaml") {
+			t.Errorf("%s: err = %v, want the strict parse of stacks/pub.yaml to fail naming it", name, err)
+			continue
+		}
+		key, _, _ := strings.Cut(strings.TrimPrefix(body, "root: definitions\n"), ":")
+		if name == "beside a category" {
+			key = "agent"
+		}
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: err = %v, want it to name the key %q", name, err, key)
+		}
 	}
-	assertSkipped(t, s, []string{"stacks/pub.yaml"}, "skill")
+}
+
+func TestARootStacksFileWithoutARootIsNotACandidateForANearMissCategory(t *testing.T) {
+	s := scan(t, catalogRepo(map[string]string{
+		"stacks/notes.yaml":               "skill: go\nlevel: 3\n",
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	}), "definitions")
+	if len(s.Stacks) != 1 || s.Stacks[0].Path != "stacks/real.yaml" {
+		t.Errorf("stacks = %v, want only stacks/real.yaml", s.Stacks)
+	}
+	assertSkipped(t, s, []string{"stacks/notes.yaml"}, "has keys outside a Stack")
 }
 
 func TestARootStacksFileHoldingATopLevelListIsSkipped(t *testing.T) {
