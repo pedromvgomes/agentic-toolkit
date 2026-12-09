@@ -127,7 +127,7 @@ func TestFlusherKilledBetweenBatchAndLedgerWriteLeavesTheStateConsistent(t *test
 	}
 }
 
-func TestEveryAddedOperationFailsWhenTheStateDirectoryIsReplacedByAFile(t *testing.T) {
+func TestEveryStateOperationFailsWhenTheStateDirectoryIsAFile(t *testing.T) {
 	s, stateDir, tdir := newStore(t)
 	file := transcript(t, tdir, "a.jsonl")
 	if err := os.RemoveAll(stateDir); err != nil {
