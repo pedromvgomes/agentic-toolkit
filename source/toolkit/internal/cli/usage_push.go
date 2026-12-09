@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -733,9 +731,10 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // returns how many rows it staged. Each file is its own Ledger key, so each
 // is parsed and staged on its own; every row of the session carries the one
 // identity usage.ParseSession would stamp it with: the Project, Repo and Host
-// of the session's first cwd, and the account of the main transcript's root.
-// A file whose stamp matches the recorded one is read only as far as its
-// first row's cwd, and only when no earlier file of a changed session names one.
+// of the cwd usage.SessionCwd gives, and the account of the main transcript's
+// root. A file whose stamp matches the recorded one is parsed for its first
+// row's cwd only when the main transcript names no cwd and no earlier file of
+// the session has a row with one.
 // A file that cannot be read is reported and left for a later run. A degraded
 // run reports and skips a file that lies outside the own root's projects
 // directory once its symlinks are resolved, such as one reached through a
@@ -792,39 +791,33 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 	}
 
 	lookup := p.sessionLookup()
-	// The main transcript's first cwd wins even while its only message is
-	// still streaming and has emitted no row: a subagent's rows are otherwise
-	// staged under the subagent's own cwd and never re-stamped.
-	cwd, err := recordCwd(mainPath)
-	if err != nil {
-		p.warn("%s: %s", mainPath, err)
-	}
-find:
-	for _, f := range files {
-		if cwd != "" {
-			break
-		}
-		if !f.changed {
+	cwd, err := usage.SessionCwd(ctx, mainPath, func() string {
+		for _, f := range files {
+			if f.changed {
+				if c := usage.FirstRowCwd(f.rows); c != "" {
+					return c
+				}
+				continue
+			}
 			c, err := firstCwd(ctx, f.path)
 			if ctx.Err() != nil {
-				return 0, ctx.Err()
+				return ""
 			}
 			if err != nil {
 				p.warn("%s: %s", f.path, err)
 				continue
 			}
 			if c != "" {
-				cwd = c
-				break find
-			}
-			continue
-		}
-		for _, r := range f.rows {
-			if r.Cwd != "" {
-				cwd = r.Cwd
-				break find
+				return c
 			}
 		}
+		return ""
+	})
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if err != nil {
+		p.warn("%s: %s", mainPath, err)
 	}
 	id := usage.ResolveIdentity(ctx, cwd, lookup)
 	if ctx.Err() != nil {
@@ -854,33 +847,6 @@ find:
 		}
 	}
 	return staged, nil
-}
-
-// recordCwd returns the cwd of the first record of the transcript that carries
-// one, whether or not that record has become a row, or "" when none does.
-func recordCwd(path string) (string, error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-
-	r := bufio.NewReader(f)
-	for {
-		line, readErr := r.ReadBytes('\n')
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return "", readErr
-		}
-		var rec struct {
-			Cwd string `json:"cwd"`
-		}
-		if len(bytes.TrimSpace(line)) > 0 && json.Unmarshal(line, &rec) == nil && rec.Cwd != "" {
-			return rec.Cwd, nil
-		}
-		if readErr != nil {
-			return "", nil
-		}
-	}
 }
 
 // firstCwd returns the cwd of the first row usage.ParseFile emits for the

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
 )
 
 // Exit codes of `agtk usage push`.
@@ -642,6 +644,47 @@ func TestUsagePushStampsSubagentRowsWithTheMainTranscriptCwdWhileItsMessageStrea
 	}
 	if rows[0].Project == nil || *rows[0].Project != "example" {
 		t.Errorf("project = %v, want the main transcript's cwd identity", rows[0].Project)
+	}
+}
+
+func TestUsagePushStampsTheSessionIdentityParseSessionStampsWhenTheFirstRecordCwdIsNotTheFirstRowCwd(t *testing.T) {
+	t.Setenv(usage.ProjectEnv, "")
+	t.Setenv(usage.RemoteEnv, "")
+	srv := newIngestServer(t, acceptEvery)
+	token, _ := pushToken(t, srv.URL)
+	home := t.TempDir()
+	main := `{"type":"user","sessionId":"sess-1","timestamp":"2026-10-10T06:42:50.000Z","cwd":"/work/first"}` + "\n" + pushTranscript
+
+	run := runBinaryWith(t, binaryOptions{
+		Home:        home,
+		Token:       token,
+		Transcripts: map[string]string{pushTranscriptRel: main},
+	}, "usage", "push", "--all")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", run.Code, run.Stdout, run.Stderr)
+	}
+	parsed, err := usage.ParseSession(filepath.Join(run.ProjectsDir, pushTranscriptRel), usage.Options{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Rows) == 0 || parsed.Rows[0].Cwd != "/work/example" {
+		t.Fatalf("parsed rows = %+v, want a first row in /work/example", parsed.Rows)
+	}
+	want := parsed.Rows[0].Identity
+	if want.Project == nil || *want.Project != "first" {
+		t.Fatalf("ParseSession project = %v, want the first record's cwd identity", want.Project)
+	}
+	rows := srv.sentRows()
+	if len(rows) != 2 {
+		t.Fatalf("rows sent = %+v, want 2", rows)
+	}
+	for _, r := range rows {
+		if r.Project == nil || *r.Project != *want.Project {
+			t.Errorf("%s project = %v, want %q as ParseSession stamps it", r.MessageID, r.Project, *want.Project)
+		}
+		if (r.Repo == nil) != (want.Repo == nil) || (r.Repo != nil && *r.Repo != *want.Repo) {
+			t.Errorf("%s repo = %v, want %v as ParseSession stamps it", r.MessageID, r.Repo, want.Repo)
+		}
 	}
 }
 
