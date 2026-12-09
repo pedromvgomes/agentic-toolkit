@@ -54,7 +54,8 @@ type Result struct {
 
 // Resume is a point a parse of a transcript may start at, and a digest of the
 // bytes before it that tells the file it was taken from apart from one that
-// was truncated or replaced since. The zero Resume starts at byte zero.
+// was truncated since or differs at either end of those bytes. The zero
+// Resume starts at byte zero.
 type Resume struct {
 	Offset int64
 	// Digest is the hex SHA-256 of Offset and the first and last
@@ -306,7 +307,11 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 }
 
 // resumable reports whether f is at least from.Offset bytes long and its bytes
-// before from.Offset still have from.Digest.
+// before from.Offset still have from.Digest. It detects a truncated file and
+// one whose first or last resumeWindow bytes before the offset changed; an
+// edit confined to the middle of a longer prefix that keeps its length passes.
+// Telling a replaced file apart by its identity and modification time is the
+// caller's, before it hands a Resume over.
 func resumable(f *os.File, from Resume) (bool, error) {
 	fi, err := f.Stat()
 	if err != nil {
@@ -322,7 +327,9 @@ func resumable(f *os.File, from Resume) (bool, error) {
 	return d == from.Digest, nil
 }
 
-// prefixDigest is the Resume.Digest of f's first n bytes.
+// prefixDigest is the Resume.Digest of f's first n bytes. It reads at most
+// 2*resumeWindow bytes however long the prefix is, so it covers the prefix's
+// length and both its ends and nothing between them.
 func prefixDigest(f *os.File, n int64) (string, error) {
 	h := sha256.New()
 	var size [8]byte

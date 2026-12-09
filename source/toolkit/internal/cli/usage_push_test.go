@@ -403,3 +403,148 @@ func TestATruncatedTranscriptIsStagedWhole(t *testing.T) {
 		t.Errorf("staged %d rows from a truncated transcript, want 1", n)
 	}
 }
+
+// fillerLines is n bytes or more of transcript lines that yield no row.
+func fillerLines(n int) string {
+	var b strings.Builder
+	for b.Len() < n {
+		b.WriteString(`{"type":"user","message":{"content":"filler"}}` + "\n")
+	}
+	return b.String()
+}
+
+// middleRowTranscript is a transcript whose one row, id, lies far enough from
+// either end that the resume digest covers none of its bytes.
+func middleRowTranscript(id, cwd string) string {
+	return fillerLines(3*4096) + assistantLine(id, cwd) + fillerLines(3*4096)
+}
+
+// stagedMiddleRow writes middleRowTranscript("m") over the session's main
+// transcript, stages the session, and returns the main transcript's path and
+// cwd.
+func stagedMiddleRow(t *testing.T, p *pusher, mainPath string) string {
+	t.Helper()
+	cwd := filepath.Dir(filepath.Dir(filepath.Dir(mainPath)))
+	if err := os.WriteFile(mainPath, []byte(middleRowTranscript("m", cwd)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stageAgain(t, p, mainPath)
+	return cwd
+}
+
+// shiftModTime moves path's modification time by d.
+func shiftModTime(t *testing.T, path string, d time.Duration) {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := fi.ModTime().Add(d)
+	if err := os.Chtimes(path, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// editInPlace rewrites path under its own inode with content.
+func editInPlace(t *testing.T, path, content string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte(content), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestATranscriptRenamedOverBySameSizeContentIsStagedWhole(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	cwd := stagedMiddleRow(t, p, mainPath)
+
+	tmp := mainPath + ".tmp"
+	if err := os.WriteFile(tmp, []byte(middleRowTranscript("n", cwd)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, mainPath); err != nil {
+		t.Fatal(err)
+	}
+	shiftModTime(t, mainPath, time.Second)
+
+	if n := stageAgain(t, p, mainPath); n != 1 {
+		t.Errorf("staged %d rows from a transcript renamed over, want 1", n)
+	}
+	if _, ok := pendingRows(t, p)["n"]; !ok {
+		t.Error("the row of the replacing file is not pending")
+	}
+}
+
+func TestATranscriptGrownUnderItsOwnInodeResumesFromItsRecordedPoint(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	cwd := stagedMiddleRow(t, p, mainPath)
+
+	// The edit lies between the ends the digest covers, so a row of it is
+	// staged only by a parse that does not resume.
+	editInPlace(t, mainPath, middleRowTranscript("n", cwd))
+	appendLine(t, mainPath, assistantLine("a2", cwd))
+	shiftModTime(t, mainPath, time.Second)
+
+	if n := stageAgain(t, p, mainPath); n != 1 {
+		t.Fatalf("staged %d rows after an append, want 1", n)
+	}
+	if _, ok := pendingRows(t, p)["a2"]; !ok {
+		t.Error("the appended row is not pending")
+	}
+}
+
+func TestAScanRecordWithoutAFileIdentityIsParsedWholeOnceAndRecordsIt(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	cwd := stagedMiddleRow(t, p, mainPath)
+	recs, err := p.store.ScanRecords()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f, rec := range recs {
+		rec.Stamp.Dev, rec.Stamp.Ino = 0, 0
+		recs[f] = rec
+	}
+
+	editInPlace(t, mainPath, middleRowTranscript("n", cwd))
+	shiftModTime(t, mainPath, time.Second)
+	n, _, err := p.stageSession(context.Background(), mainPath, recs, usage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("staged %d rows from a file with no recorded identity, want 1", n)
+	}
+
+	after, err := p.store.ScanRecords()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(mainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := after[mainPath].Stamp, usagestate.StampOf(fi); got.Ino == 0 || got != want {
+		t.Errorf("recorded stamp = %+v, want %+v with the file's identity", got, want)
+	}
+}
+
+func TestATranscriptWhoseModTimeWentBackIsStagedWhole(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	cwd := stagedMiddleRow(t, p, mainPath)
+
+	editInPlace(t, mainPath, middleRowTranscript("n", cwd))
+	shiftModTime(t, mainPath, -time.Hour)
+
+	if n := stageAgain(t, p, mainPath); n != 1 {
+		t.Errorf("staged %d rows from a transcript whose modification time went back, want 1", n)
+	}
+	if _, ok := pendingRows(t, p)["n"]; !ok {
+		t.Error("the edited row is not pending")
+	}
+}

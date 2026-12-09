@@ -763,9 +763,11 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanRecord) bo
 // identity usage.ParseSession would stamp it with: the Project, Repo and Host
 // of the cwd usage.SessionCwd gives, and the account of the main transcript's
 // root. A changed file is parsed from the resume point recorded beside its
-// stamp when it has only grown since, so a transcript appended to between runs
-// is read once in total rather than once per run; usage.ParseFileFrom checks
-// the bytes before that point and parses a truncated or replaced file whole.
+// stamp when usagestate.ScanStamp.GrownFrom judges it the same file grown,
+// so a transcript appended to between runs is read once in total rather than
+// once per run; a file with another identity, a smaller size, an earlier
+// modification time or no recorded identity is parsed whole, and
+// usage.ParseFileFrom also checks the bytes at each end of the resumed prefix.
 // A file whose stamp matches the recorded one, or that was parsed from a
 // resume point, is parsed whole for its first row's cwd only when the main
 // transcript names no cwd and no earlier file of the session has a row with
@@ -812,7 +814,7 @@ func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[s
 		file := parsed{path: f, stamp: stamp, changed: !seen || old.Stamp != stamp}
 		if file.changed {
 			var from usage.Resume
-			if seen && stamp.Size >= old.Stamp.Size {
+			if seen && stamp.GrownFrom(old.Stamp) {
 				from = old.Resume
 			}
 			r, err := usage.ParseFileFrom(ctx, f, opts, from)

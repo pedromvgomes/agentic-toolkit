@@ -298,3 +298,51 @@ func TestAScanEntryWithoutAResumePointReadsAsResumingAtByteZero(t *testing.T) {
 		t.Errorf("stamp kept across a write = %+v, want the one on disk", got)
 	}
 }
+
+func TestAStampKeepsTheFileIdentityAcrossAWrite(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	writeFile(t, file, "one line\n")
+	stamp := stampOf(t, file)
+	if stamp.Ino == 0 {
+		t.Fatalf("StampOf = %+v, want the file's inode", stamp)
+	}
+
+	if _, err := s.StageScanned(file, stamp, rows("msg_1")); err != nil {
+		t.Fatalf("StageScanned: %v", err)
+	}
+	if got := mustStamps(t, s)[file]; got != stamp {
+		t.Errorf("stamp read back = %+v, want %+v", got, stamp)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"ino"`) {
+		t.Errorf("scan.json = %s, want the inode under ino", raw)
+	}
+}
+
+func TestGrownFromAcceptsOnlyTheSameFileNoSmallerAndNoOlder(t *testing.T) {
+	old := usagestate.ScanStamp{Size: 100, ModTime: 50, Dev: 1, Ino: 7}
+	for _, tc := range []struct {
+		name string
+		now  usagestate.ScanStamp
+		want bool
+	}{
+		{"unchanged", old, true},
+		{"appended to", usagestate.ScanStamp{Size: 120, ModTime: 60, Dev: 1, Ino: 7}, true},
+		{"another inode", usagestate.ScanStamp{Size: 100, ModTime: 60, Dev: 1, Ino: 8}, false},
+		{"another device", usagestate.ScanStamp{Size: 100, ModTime: 60, Dev: 2, Ino: 7}, false},
+		{"truncated", usagestate.ScanStamp{Size: 90, ModTime: 60, Dev: 1, Ino: 7}, false},
+		{"modification time went back", usagestate.ScanStamp{Size: 120, ModTime: 40, Dev: 1, Ino: 7}, false},
+	} {
+		if got := tc.now.GrownFrom(old); got != tc.want {
+			t.Errorf("%s: GrownFrom = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	unknown := usagestate.ScanStamp{Size: 100, ModTime: 50}
+	if (usagestate.ScanStamp{Size: 120, ModTime: 60, Dev: 1, Ino: 7}).GrownFrom(unknown) {
+		t.Error("GrownFrom a stamp with no identity = true, want false so the file is parsed whole")
+	}
+}
