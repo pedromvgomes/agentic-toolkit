@@ -10,7 +10,7 @@
 //	deliver.lock    flock target held by the one flusher posting the Outbox and stamping its outcome
 //	ledger.json     {"version": 1, "files": {"<transcript path>": {"sent": ["<message id>", ...]}}}
 //	outbox/         one file per pending batch
-//	scan.json       {"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456, "resume_offset": 100, "resume_digest": "<hex>"}}}
+//	scan.json       {"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456, "dev": 1, "ino": 2, "resume_offset": 100, "resume_digest": "<hex>", "resume_stopped_ids": ["<message id>"]}}}
 //	flush.json      {"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
 //	log.lock        flock target serialising appends to, and rotation of, the logs
 //	rejected.log    one JSON line per row Ingest rejected; rejected.log.1 the generation before
