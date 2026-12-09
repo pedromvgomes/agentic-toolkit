@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -216,4 +219,100 @@ func TestUsagePushDeliversAnUnboundBatch(t *testing.T) {
 	if n := pendingBatches(t, again); n != 0 {
 		t.Errorf("%d batches pending, want the unbound batch delivered", n)
 	}
+}
+
+// stageUnbound stages one batch per message id into home's usage state, each
+// with no destination recorded, in the order given.
+func stageUnbound(t *testing.T, home string, messageIDs ...string) {
+	t.Helper()
+	store, err := usagestate.Open(filepath.Join(home, ".state", "agentic-toolkit", "usage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range messageIDs {
+		key := filepath.Join(t.TempDir(), id+".jsonl")
+		writeFileMode(t, key, "", 0o600)
+		row := usage.Row{
+			Harness: usage.Harness, SessionID: "sess-" + id, MessageID: id, Model: "claude-opus-5-5",
+			Host: usage.HostLocal, Timestamp: time.Date(2026, 10, 10, 6, 42, 53, 0, time.UTC), InputTokens: 1, OutputTokens: 1,
+		}
+		if _, err := store.Stage(key, []usage.Row{row}); err != nil {
+			t.Fatalf("Stage %s: %v", id, err)
+		}
+	}
+}
+
+// destinationsByMessage maps the message id each Outbox batch carries to the
+// destination the batch is bound to.
+func destinationsByMessage(t *testing.T, run binaryRun) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for name, raw := range outboxFiles(t, run) {
+		var doc struct {
+			Destination string      `json:"destination"`
+			Rows        []ingestRow `json:"rows"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, r := range doc.Rows {
+			out[r.MessageID] = doc.Destination
+		}
+	}
+	return out
+}
+
+func TestUsagePushLeavesUnboundTheBatchesAfterOneWhoseDeliveryFails(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	stageUnbound(t, home, "msg_a", "msg_b")
+	srv := newIngestServer(t, func(int, []ingestRow, *http.Request) (int, string) {
+		return http.StatusNotFound, `{}`
+	})
+	token, _ := pushToken(t, srv.URL)
+
+	run := runBinaryWith(t, binaryOptions{Home: home, Token: token}, "usage", "push", "--all")
+
+	if run.Code != pushMisconfigured {
+		t.Fatalf("exit %d, want %d; stderr %q", run.Code, pushMisconfigured, run.Stderr)
+	}
+	if got := strings.Join(srv.messageIDs(), ","); got != "msg_a" {
+		t.Errorf("rows offered = %q, want the first batch's msg_a alone", got)
+	}
+	dests := destinationsByMessage(t, run)
+	if got, want := dests["msg_a"], destinationOf(t, token); got != want {
+		t.Errorf("the offered batch is bound to %q, want %q", got, want)
+	}
+	if got, ok := dests["msg_b"]; !ok || got != "" {
+		t.Errorf("the batch never offered is bound to %q (present %v), want it pending and unbound", got, ok)
+	}
+}
+
+func TestUsagePushRunsTheRecoveryCommandItPrintsForAHeldBatchAndSendsIt(t *testing.T) {
+	t.Parallel()
+	run, _, _ := stagedUnder(t)
+	srvB := newIngestServer(t, acceptEvery)
+	tokenB, secretB := pushToken(t, srvB.URL)
+	held := runBinaryWith(t, binaryOptions{Home: run.Home, Token: tokenB}, "usage", "push", "--all")
+	if held.Code != pushDelivery {
+		t.Fatalf("exit %d, want %d; stderr %q", held.Code, pushDelivery, held.Stderr)
+	}
+	parts := strings.Split(held.Stderr, "`")
+	if len(parts) < 3 || !strings.HasPrefix(parts[1], "agtk ") {
+		t.Fatalf("stderr = %q, want a recovery command in backticks", held.Stderr)
+	}
+	args := strings.Fields(strings.TrimPrefix(parts[1], "agtk "))
+
+	again := runBinaryWith(t, binaryOptions{Home: run.Home}, args...)
+
+	if again.Code != 0 {
+		t.Fatalf("%v: exit %d, want 0; stderr %q", args, again.Code, again.Stderr)
+	}
+	if got := strings.Join(srvB.messageIDs(), ","); got != "msg_1,msg_2" {
+		t.Errorf("rows sent = %q, want the held batch's msg_1,msg_2", got)
+	}
+	if n := pendingBatches(t, again); n != 0 {
+		t.Errorf("%d batches pending, want the held batch rebound and delivered", n)
+	}
+	wantNoSecret(t, again, tokenB, secretB)
 }
