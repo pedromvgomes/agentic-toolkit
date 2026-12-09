@@ -2,7 +2,7 @@ exit: 0
 --- stdout
 {
   "version": 1,
-  "root": ".memory",
+  "root": ".agentic-toolkit/memory",
   "project_root": ".",
   "notes": 1,
   "by_kind": {
@@ -29,9 +29,9 @@ exit: 0
 }
 --- files
 .agentic-toolkit/manifest.yaml
-.memory/.gitignore
-.memory/INDEX.md
-.memory/candidates/.gitkeep
-.memory/notes/pins-shas.md
+.agentic-toolkit/memory/.gitignore
+.agentic-toolkit/memory/INDEX.md
+.agentic-toolkit/memory/candidates/.gitkeep
+.agentic-toolkit/memory/notes/pins-shas.md
 internal/lockfile/types.go
 internal/resolver/graph.go

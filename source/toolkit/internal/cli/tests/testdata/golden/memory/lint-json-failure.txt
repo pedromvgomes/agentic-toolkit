@@ -5,16 +5,16 @@ exit: 1
   "notes": 1,
   "issues": [
     {
-      "file": ".memory/INDEX.md",
+      "file": ".agentic-toolkit/memory/INDEX.md",
       "message": "index is out of date — run `agtk memory index`"
     },
     {
-      "file": ".memory/notes/pins-shas.md",
+      "file": ".agentic-toolkit/memory/notes/pins-shas.md",
       "note": "pins-shas",
       "message": "anchors[0] (internal/resolver/graph.go): unstamped — run `agtk memory anchor pins-shas`"
     },
     {
-      "file": ".memory/notes/pins-shas.md",
+      "file": ".agentic-toolkit/memory/notes/pins-shas.md",
       "note": "pins-shas",
       "message": "anchors[1] (internal/lockfile/*.go): unstamped — run `agtk memory anchor pins-shas`"
     }
@@ -22,6 +22,6 @@ exit: 1
 }
 --- files
 .agentic-toolkit/manifest.yaml
-.memory/notes/pins-shas.md
+.agentic-toolkit/memory/notes/pins-shas.md
 internal/lockfile/types.go
 internal/resolver/graph.go

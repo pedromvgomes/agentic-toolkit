@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 )
 
 // The default stack is the thing consumers actually get, and every part of it
@@ -234,8 +232,8 @@ func TestPreApprovedPermissionsNameCommandsThatExist(t *testing.T) {
 	// root agtk does not use is a prompt on every delegation, and the render
 	// is the only place the two can be compared.
 	for _, allowed := range []string{
-		"Read(**/" + memory.DefaultRoot + "/INDEX.md)",
-		"Edit(**/" + memory.DefaultRoot + "/candidates/**)",
+		"Read(**/.agentic-toolkit/memory/INDEX.md)",
+		"Edit(**/.agentic-toolkit/memory/candidates/**)",
 	} {
 		if !strings.Contains(string(settings), allowed) {
 			t.Errorf("settings.json pre-approves no %q, so the explorer prompts for the default store:\n%s", allowed, settings)

@@ -167,11 +167,11 @@ func TestThePenpotStackCopiesSharedAndPoliciesIntoEachSkill(t *testing.T) {
 	if !strings.Contains(stackText, url+"/skills/penpot-build-screen@main") {
 		t.Fatalf("stack rewrite failed:\n%s", stackText)
 	}
-	writeFixtureFile(t, filepath.Join(work, "stacks", "penpot.yaml"), stackText)
-	if err := copyTree(filepath.Join(repo, "definitions", "mcp"), filepath.Join(work, "definitions", "mcp")); err != nil {
+	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "catalog", "stacks", "penpot.yaml"), stackText)
+	if err := copyTree(filepath.Join(repo, "definitions", "mcp"), filepath.Join(work, ".agentic-toolkit", "catalog", "mcp")); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "platforms:\n  - claude\n  - codex\nstacks:\n  - ./stacks/penpot.yaml\n")
+	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "platforms:\n  - claude\n  - codex\nstacks:\n  - ./.agentic-toolkit/catalog/stacks/penpot.yaml\n")
 
 	stdout, stderr, err := runCLI(t, work, "sync", "--cache", t.TempDir())
 	if err != nil {

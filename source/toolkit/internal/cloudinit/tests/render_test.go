@@ -37,9 +37,9 @@ func renderSetup(t *testing.T) string {
 func newCheckout(t *testing.T, root, name string) string {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	writeFile(t, filepath.Join(dir, cloudinit.ManifestFileName), "stacks:\n  - ./stacks/s.yaml\n")
-	writeFile(t, filepath.Join(dir, "stacks", "s.yaml"), "commands:\n  - hello\n")
-	writeFile(t, filepath.Join(dir, "definitions", "commands", "hello.md"), "---\ndescription: Say hello\n---\n\nSay hello.\n")
+	writeFile(t, filepath.Join(dir, cloudinit.ManifestFileName), "stacks:\n  - ./.agentic-toolkit/catalog/stacks/s.yaml\n")
+	writeFile(t, filepath.Join(dir, ".agentic-toolkit", "catalog", "stacks", "s.yaml"), "commands:\n  - hello\n")
+	writeFile(t, filepath.Join(dir, ".agentic-toolkit", "catalog", "commands", "hello.md"), "---\ndescription: Say hello\n---\n\nSay hello.\n")
 	gitIn(t, dir, "init", "-q")
 	agtkIn(t, dir, "lock")
 	return dir

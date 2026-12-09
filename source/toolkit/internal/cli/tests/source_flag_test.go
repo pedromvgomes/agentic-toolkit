@@ -57,7 +57,7 @@ func TestSync_SourceStack_SkipsSourceConventionRoot(t *testing.T) {
 	if err := copyTree("testdata/primary", source); err != nil {
 		t.Fatalf("copy source tree: %v", err)
 	}
-	scanned := filepath.Join(source, "agentic", "instructions", "house-style.md")
+	scanned := filepath.Join(source, ".agentic-toolkit", "definitions", "instructions", "house-style.md")
 	if err := os.MkdirAll(filepath.Dir(scanned), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}

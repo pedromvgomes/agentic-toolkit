@@ -14,6 +14,6 @@ exit: 0
   }
 }
 --- files
+.agentic-toolkit/definitions/workflows/release.yaml
 .agentic-toolkit/lock.yaml
 .agentic-toolkit/manifest.yaml
-agentic/workflows/release.yaml
