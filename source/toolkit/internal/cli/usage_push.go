@@ -563,9 +563,9 @@ func (p *pusher) allRoots() []string {
 }
 
 // mayStage reports whether a degraded run may stage the session at path: it
-// may stage only a transcript under the own root, and only when the
-// environment names the account. A run that read its configuration may stage
-// any.
+// may stage only a transcript under the own root, both as named and with its
+// symlinks resolved, and only when the environment names the account. A run
+// that read its configuration may stage any.
 func (p *pusher) mayStage(path string) bool {
 	if !p.degraded {
 		return true
@@ -574,7 +574,32 @@ func (p *pusher) mayStage(path string) bool {
 	if !ok || !p.envAccount() {
 		return false
 	}
-	return strings.HasPrefix(path, usage.TranscriptsDir(own)+string(filepath.Separator))
+	return strings.HasPrefix(path, usage.TranscriptsDir(own)+string(filepath.Separator)) && p.withinOwnRoot(path)
+}
+
+// withinOwnRoot reports whether path, its symlinks resolved, lies under the
+// own root's projects directory, its symlinks resolved too. The account a
+// degraded run stamps is resolved from the path as named, so a symlink under
+// the own root leading to another root's transcript would otherwise stage
+// that transcript's rows under the own account.
+func (p *pusher) withinOwnRoot(path string) bool {
+	own, ok := usage.OwnRoot(p.lookup)
+	if !ok {
+		return false
+	}
+	dir, err := filepath.EvalSymlinks(usage.TranscriptsDir(own))
+	if err != nil {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(dir, resolved)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // recentTranscripts lists the main transcripts under each root's projects
@@ -708,7 +733,10 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // of the session's first cwd, and the account of the main transcript's root.
 // A file whose stamp matches the recorded one is read only as far as its
 // first row's cwd, and only when no earlier file of a changed session names one.
-// A file that cannot be read is reported and left for a later run.
+// A file that cannot be read is reported and left for a later run. A degraded
+// run reports and skips a file that lies outside the own root's projects
+// directory once its symlinks are resolved, such as one reached through a
+// subagents directory that is a symlink.
 func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
 	type parsed struct {
 		path    string
@@ -719,6 +747,10 @@ func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.Scan
 	var files []parsed
 	anyChanged := false
 	for _, f := range sessionFiles(mainPath) {
+		if p.degraded && !p.withinOwnRoot(f) {
+			p.warn("%s: skipped: it lies outside the own root's projects directory once its symlinks are resolved", f)
+			continue
+		}
 		// The stamp is taken before the file is parsed, so rows appended
 		// while it parses change the file after the stamp and the next scan
 		// parses it again.

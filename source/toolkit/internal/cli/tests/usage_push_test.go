@@ -712,3 +712,90 @@ func TestUsagePushPrunesScanStampsOnlyOnAnAllRun(t *testing.T) {
 		t.Errorf("an --all run kept the stamp of a transcript that no longer exists")
 	}
 }
+
+// otherRootTranscript writes content under the projects directory of a root
+// other than the run's own, at rel, and returns its path.
+func otherRootTranscript(t *testing.T, rel, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), ".claude", "projects", rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFileMode(t, path, content, 0o600)
+	return path
+}
+
+// degradedHook runs `agtk usage push --hook` given mainPath, with a
+// configuration that cannot be read and the account named by the environment.
+func degradedHook(t *testing.T, home, token, mainPath string) binaryRun {
+	t.Helper()
+	payload := `{"session_id":"sess-1","hook_event_name":"Stop","transcript_path":"` + mainPath + `"}`
+	run := runBinaryWith(t, binaryOptions{
+		Home:   home,
+		Token:  token,
+		Config: "usage:\n  not_a_key: [\n",
+		Env:    []string{"CLAUDE_CODE_USER_EMAIL=me@example.com"},
+		Stdin:  payload,
+	}, "usage", "push", "--hook")
+	wantPushCode(t, pushModes[1], run, 0)
+	return run
+}
+
+func TestUsagePushHookDoesNotStageASymlinkUnderTheOwnRootLeadingToAnotherRootWhenConfigCannotBeRead(t *testing.T) {
+	t.Parallel()
+	srv := newIngestServer(t, acceptEvery)
+	token, _ := pushToken(t, srv.URL)
+	home := t.TempDir()
+	target := otherRootTranscript(t, pushTranscriptRel, pushTranscript)
+	link := filepath.Join(home, ".claude", "projects", pushTranscriptRel)
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	run := degradedHook(t, home, token, link)
+
+	if ids := srv.messageIDs(); len(ids) != 0 {
+		t.Errorf("rows sent = %v, want none: the transcript belongs to another root", ids)
+	}
+	if n := pendingBatches(t, run); n != 0 {
+		t.Errorf("%d batches staged, want 0", n)
+	}
+}
+
+func TestUsagePushHookStagesTheOwnTranscriptButNotASymlinkedSubagentsDirectoryWhenConfigCannotBeRead(t *testing.T) {
+	t.Parallel()
+	srv := newIngestServer(t, acceptEvery)
+	token, _ := pushToken(t, srv.URL)
+	home := t.TempDir()
+	target := otherRootTranscript(t, pushSubagentRel, pushSubagentLine("msg_s1"))
+	projects := filepath.Join(home, ".claude", "projects")
+	mainPath := filepath.Join(projects, pushTranscriptRel)
+	if err := os.MkdirAll(filepath.Dir(mainPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFileMode(t, mainPath, pushTranscript, 0o600)
+	subagents := filepath.Dir(filepath.Join(projects, pushSubagentRel))
+	if err := os.MkdirAll(filepath.Dir(subagents), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(target), subagents); err != nil {
+		t.Fatal(err)
+	}
+
+	run := degradedHook(t, home, token, mainPath)
+
+	if got := strings.Join(srv.messageIDs(), ","); got != "msg_1,msg_2" {
+		t.Errorf("rows sent = %q, want the own transcript's msg_1,msg_2 alone", got)
+	}
+	for _, r := range srv.sentRows() {
+		if r.UserEmail == nil || *r.UserEmail != "me@example.com" {
+			t.Errorf("row %s user_email = %v, want the account the environment names", r.MessageID, r.UserEmail)
+		}
+	}
+	if log := stateFile(t, run, "hook.log"); !strings.Contains(log, "agent-a1.jsonl: skipped") {
+		t.Errorf("hook.log = %q, want the subagent transcript outside the own root reported", log)
+	}
+}
