@@ -651,6 +651,11 @@ func (p *pusher) mayStage(path string) bool {
 // degraded run stamps is resolved from the path as named, so a symlink under
 // the own root leading to another root's transcript would otherwise stage
 // that transcript's rows under the own account.
+//
+// The check resolves the path and the file is opened by name afterwards, so a
+// party able to rename entries inside the own root's projects tree during a run
+// can swap a file between the two. That party already writes the transcripts
+// the run reads, so the window is accepted.
 func (p *pusher) withinOwnRoot(path string) bool {
 	own, ok := usage.OwnRoot(p.lookup)
 	if !ok {
@@ -682,7 +687,9 @@ func (p *pusher) withinOwnRoot(path string) bool {
 //
 // A directory's time moves when a transcript is created in it, but not when
 // one is appended to in place, so the walk judges each transcript by its own
-// time and never prunes a directory by its own.
+// time and never prunes a directory by its own. Reading every session's
+// subagent directory is the cost of noticing an append to a subagent
+// transcript of an old session; it is a stat per file and never reads content.
 //
 // The walk ends when ctx does and returns what it found by then, so a
 // deadline bounds a large projects tree.
@@ -762,6 +769,9 @@ func sessionModTime(mainPath string) time.Time {
 
 // sessionFiles is the session's main transcript and then its subagent
 // transcripts in filename order, the order usage.ParseSession reads them in.
+// A subagents directory that is a symlink is followed: a run that read its
+// configuration trusts every path under the roots it names, and only a
+// degraded run confines the files to the own root (withinOwnRoot).
 func sessionFiles(mainPath string) []string {
 	files := []string{mainPath}
 	dir := filepath.Join(strings.TrimSuffix(mainPath, ".jsonl"), subagentsDir)
