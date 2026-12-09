@@ -19,8 +19,9 @@ _Avoid_: type, group
 
 **Stack**:
 A single YAML manifest listing **Definition** entries per **Category**, optionally layering
-other stacks under it via `extends:`. Shareable: published under `stacks/*.yaml`, pulled in by
-name or URL from another **Stack** or from an **Entry manifest**'s `stacks:` field. Distinct
+other stacks under it via `extends:`. Shareable: published in the **Catalog**'s `stacks/`,
+pulled in by name or URL from another **Stack** or from an **Entry manifest**'s `stacks:`
+field, and able to carry **Review note**s for every repo that composes it. Distinct
 from an **Entry manifest** since ADR 0016 — nothing composes *into* a Stack the way `stacks:`
 composes shared content into an Entry manifest, and a Stack has none of the Entry manifest's
 own fields (`root:`-convention scanning, `context:`, `memory:`, `platforms:`).
@@ -42,10 +43,11 @@ file elsewhere. Every path it names is relative to the directory that holds `.ag
 the repository root; a manifest `--config` names outside any `.agentic-toolkit/` directory roots
 its paths at its own directory.
 
-Its own `root:` (default `"agentic"`) names a directory `agtk` scans by fixed per-**Category**
-convention (`root/skills/`, `root/instructions/`, ...) for **Definition**s the consumer doesn't
-list by name; an absent per-category subdirectory just means none, not an error. `context:`
-names one optional file — read raw, rendered first, no **Category** shape of its own. `memory:`
+Its own `root:` (default `.agentic-toolkit/definitions`) names a directory `agtk` scans by fixed
+per-**Category** convention (`root/skills/`, `root/instructions/`, ...) for **Definition**s the
+consumer doesn't list by name; an absent per-category subdirectory just means none, not an
+error. `context:` (default `.agentic-toolkit/repo.md`) names one optional file — read raw,
+rendered first, no **Category** shape of its own. `memory:`
 and `platforms:` are honoured only here, as native fields, never on a **Stack**. `stacks:`
 composes shared **Stack** content in, the way `extends:` composes one Stack into another —
 distinct fields on distinct types, because nothing composes *into* an Entry manifest the way
@@ -58,10 +60,15 @@ The repo that `agtk` renders into. Owns an **Entry manifest**, a lockfile, and i
 _Avoid_: client, target, downstream
 
 **Catalog**:
-The directory of **Definition**s a repo publishes for other repos to consume, declared in its
-**Entry manifest** and kept apart from the **Definition**s the repo uses itself under `root:`.
-It scopes what a **Bump** scan covers; where a published **Stack**'s bare names resolve stays
-the **Stack**'s own `root:`. A repo with no declared **Catalog** is a plain **Consumer**.
+The directory of **Definition**s and **Stack**s a repo publishes for other repos to consume,
+`.agentic-toolkit/catalog/` unless the **Entry manifest** says otherwise, and kept apart from the
+**Definition**s the repo uses only itself, under `root:`. It is the default `root:` of every
+**Stack**, so a **Stack**'s bare names resolve inside it. A repo consumes its own **Catalog**
+the way any other repo does, through a **Stack** it lists, so nothing published is copied into
+the repo that publishes it. A remote reference to a repo's **Catalog** may be written
+`<repo>.git#<name>`: `#` stands for the **Catalog** path and the **Category** directory of the
+list the entry is in, so the reference is the same pin as the long form. It scopes what a
+**Bump** scan covers. A repo with no **Catalog** is a plain **Consumer**.
 _Avoid_: library, registry, marketplace
 
 **Pin**:
@@ -85,8 +92,9 @@ advances only to the newest commit already older than the window.
 _Avoid_: delay, quarantine, hold-back, minimum age
 
 **Toolkit namespace**:
-The directory `.agentic-toolkit/` at the root of a **Consumer**, holding the configuration
-`agtk` reads about itself and nothing else. One directory, so one path is claimed:
+The directory `.agentic-toolkit/` at the root of a **Consumer**, holding everything `agtk`
+reads from or writes into the repo that is agentic content, and nothing else. One directory, so
+one path is claimed:
 
 - `manifest.yaml` is the **Entry manifest** — what `agtk` opens before anything has told it
   where to look — and `lock.yaml` its lockfile. No committed file points at either; they are
@@ -99,14 +107,15 @@ The directory `.agentic-toolkit/` at the root of a **Consumer**, holding the con
   judged against. Absent, that part runs on what is built into `agtk`, and the rest of `agtk`
   carries on; absent the **Entry manifest**, there is nothing to carry on with.
 
-Committed *content* is outside the namespace, at a path a **Stack** or an **Entry manifest**
-names rather than one `agtk` fixes, so a **Consumer** places it: a **Memory store** is what
-agents wrote rather than how `agtk` behaves, and a locally-scanned **Definition** under an
-Entry manifest's `root:` is what is being distributed. Where `agtk`
-supplies a default for such a path, the default is `agtk`'s own and is bound by the same rule
-as every other path `agtk` fixes. A **Render**ed tree is outside the namespace and is no
-place to commit into at all: those paths belong to a **Platform**, and the ignore rule that
-covers one reaches whatever is put inside it.
+- The committed *content* sits beside them, at paths the **Entry manifest** may override and
+  `agtk` defaults: `catalog/` (the **Catalog**), `definitions/` (the **Definition**s only this
+  repo uses), `memory/` (the **Memory store**) and `repo.md` (the repo's description, the
+  `context:` file). A path a manifest can override is never one `agtk` reads at a git ref,
+  which is why `code-review/` stays outside `definitions/`.
+
+Committing the lockfile is the repo's choice and `agtk` does not depend on it. A **Render**ed
+tree is outside the namespace and is no place to commit into at all: those paths belong to a
+**Platform**, and the ignore rule that covers one reaches whatever is put inside it.
 _Avoid_: config dir, dot-directory, toolkit root, the toolkit directory
 
 **Platform**:
@@ -243,10 +252,10 @@ _Avoid_: hit file, hit log, counter, hit count (for the committed thing)
 
 **Memory store**:
 The directory holding the **Index**, `notes/` and `candidates/`, located by `memory.root` in the
-entry manifest. Committed, so notes are reviewable in PRs and travel with the branch that wrote
-them — which is why its path is one a repo chooses rather than one a **Platform**'s **Adapter**
-owns. Content rather than configuration, so it sits outside the **Toolkit namespace** and the
-**Entry manifest** carries its path.
+entry manifest, `.agentic-toolkit/memory/` by default. Committed, so notes are reviewable in PRs
+and travel with the branch that wrote them — which is why its path is one a repo chooses rather
+than one a **Platform**'s **Adapter** owns. It sits inside the **Toolkit namespace** as content,
+and the **Entry manifest** carries its path.
 _Avoid_: memory bank, knowledge base
 
 **Explorer**:
@@ -768,6 +777,17 @@ own notes. A note may name the paths it applies to, and then reaches only a chan
 of them. Read with everything it includes at the change's base, never from the branch under
 review. A repo with no notes gives its reviewers no repo rules: no document is read for it by
 default.
+
+A **Stack** may also carry notes, as a **Definition** of its own **Category**, and a repo that
+composes the **Stack** is reviewed against them before its own. A stack note includes
+**Definition**s of the same **Stack** by name, so the rules a **Platform** is rendered with and
+the rules a **Review** holds a change to can be one document. A repo note of the same name
+replaces a stack note, as a local **Definition** replaces a **Stack**'s. Which **Stack**s apply
+is read from the **Entry manifest** at the change's base, never from the branch under review,
+and their content comes from the machine's own lockfile and source cache; a **Review** makes no
+network call, and a cache that lacks a **Stack** is an error naming `agtk sync`, never a note
+silently skipped. A repo's own **Definition**s may not be notes: those are read from the
+working tree, which a branch controls.
 _Avoid_: conventions, convention docs, review instructions, house rules
 
 ### Feature flow
