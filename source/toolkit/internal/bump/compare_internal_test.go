@@ -81,19 +81,19 @@ func TestStackFileReadsTheSourceAndPathOfAFetchedStack(t *testing.T) {
 		path string
 		ok   bool
 	}{
-		{"https://h/o/r.git/stacks/s.yaml@v1", srcKey{"https://h/o/r.git", "v1.0.0"}, "stacks/s.yaml", true},
-		{"https://h/o/r.git/stacks/@v1", srcKey{"https://h/o/r.git", "v1.0.0"}, "stacks", true},
-		{"https://h/o/r.git@v2:stacks/s.yaml", srcKey{"https://h/o/r.git", "v2"}, "stacks/s.yaml", true},
-		{".git/stacks/s.yaml@v1", srcKey{".git", "pinned"}, "stacks/s.yaml", true},
-		{"https://h/o/r.git/stacks/s.yaml", srcKey{}, "", false},
+		{"https://h/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml@v1", srcKey{"https://h/o/r.git", "v1.0.0"}, ".agentic-toolkit/catalog/stacks/s.yaml", true},
+		{"https://h/o/r.git/.agentic-toolkit/catalog/stacks/@v1", srcKey{"https://h/o/r.git", "v1.0.0"}, ".agentic-toolkit/catalog/stacks", true},
+		{"https://h/o/r.git@v2:.agentic-toolkit/catalog/stacks/s.yaml", srcKey{"https://h/o/r.git", "v2"}, ".agentic-toolkit/catalog/stacks/s.yaml", true},
+		{".git/.agentic-toolkit/catalog/stacks/s.yaml@v1", srcKey{".git", "pinned"}, ".agentic-toolkit/catalog/stacks/s.yaml", true},
+		{"https://h/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml", srcKey{}, "", false},
 		{"https://h/o/r.git/@v1", srcKey{"https://h/o/r.git", "v1.0.0"}, "", true},
-		{"https://u@h/o/r.git/stacks/s.yaml", srcKey{}, "", false},
-		{"https://h/o/r.git/stacks/s.yaml@v9", srcKey{}, "stacks/s.yaml", false},
+		{"https://u@h/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml", srcKey{}, "", false},
+		{"https://h/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml@v9", srcKey{}, ".agentic-toolkit/catalog/stacks/s.yaml", false},
 		{"https://h/o/r.git@v2", srcKey{"https://h/o/r.git", "v2"}, "", false},
-		{".git@v2:stacks/s.yaml", srcKey{".git", "v2"}, "stacks/s.yaml", true},
+		{".git@v2:.agentic-toolkit/catalog/stacks/s.yaml", srcKey{".git", "v2"}, ".agentic-toolkit/catalog/stacks/s.yaml", true},
 		{"plain", srcKey{}, "", false},
 		{"", srcKey{}, "", false},
-		{"local:stacks/mine.yaml", srcKey{}, "", false},
+		{"local:.agentic-toolkit/catalog/stacks/mine.yaml", srcKey{}, "", false},
 	} {
 		k, p, ok := stackFile(tc.id, requested)
 		if k != tc.want || p != tc.path || ok != tc.ok {
@@ -104,8 +104,8 @@ func TestStackFileReadsTheSourceAndPathOfAFetchedStack(t *testing.T) {
 
 func TestRepoKeyCutsAtTheGitBoundary(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"https://h/o/r.git/stacks/s.yaml", "https://h/o/r.git"},
-		{".git/stacks/s.yaml", ".git"},
+		{"https://h/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml", "https://h/o/r.git"},
+		{".git/.agentic-toolkit/catalog/stacks/s.yaml", ".git"},
 		{"https://h/o/r", "https://h/o/r"},
 	} {
 		if got := repoKey(tc.in, "v1"); got != (srcKey{URL: tc.want, Ref: "v1"}) {
@@ -387,7 +387,7 @@ func entryOf(t *testing.T, stacks ...string) *stack.EntryManifest {
 
 func stackOf(t *testing.T, raw string) *stack.Stack {
 	t.Helper()
-	st, err := stack.ParseBytes("stacks/root.yaml", []byte(raw))
+	st, err := stack.ParseBytes(".agentic-toolkit/catalog/stacks/root.yaml", []byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,29 +414,29 @@ func sameStrings(got, want []string) bool {
 
 func TestOriginsAreSortedAndTakenFromEveryKindOfReference(t *testing.T) {
 	fsys := fstest.MapFS{
-		"stacks/b.yaml": file("extends:\n  - " + pinURL + "/stacks/s.yaml@v1\n"),
-		"stacks/a.yaml": file("skills:\n  - " + pinURL + "/definitions/skills/foo@v1\n"),
-		"stacks/c.yaml": file("extends:\n  - https://elsewhere/o/r.git/stacks/s.yaml@v1\n"),
+		".agentic-toolkit/catalog/stacks/b.yaml": file("extends:\n  - " + pinURL + "/.agentic-toolkit/catalog/stacks/s.yaml@v1\n"),
+		".agentic-toolkit/catalog/stacks/a.yaml": file("skills:\n  - " + pinURL + "/.agentic-toolkit/catalog/skills/foo@v1\n"),
+		".agentic-toolkit/catalog/stacks/c.yaml": file("extends:\n  - https://elsewhere/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml@v1\n"),
 	}
 	base := &resolver.Plan{
-		StackOrder: []string{"local:stacks/c.yaml", "local:stacks/b.yaml", "local:stacks/a.yaml", "", "https://up/o/r.git/stacks/u.yaml@v1"},
+		StackOrder: []string{"local:.agentic-toolkit/catalog/stacks/c.yaml", "local:.agentic-toolkit/catalog/stacks/b.yaml", "local:.agentic-toolkit/catalog/stacks/a.yaml", "", "https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1"},
 		Diagnostics: []resolver.Diagnostic{
 			{Kind: resolver.DiagImplicitSource, SourceURL: pinURL, StackName: "z-implicit"},
 			{Kind: resolver.DiagImplicitSource, SourceURL: "https://elsewhere/o/r.git", StackName: "not-this-url"},
 			{Kind: resolver.DiagOverride, SourceURL: pinURL, StackName: "not-an-implicit-source"},
 		},
 		Definitions: []resolver.PlannedDefinition{
-			{SourceURL: pinURL, SourceRef: "v1", StackName: "https://up/o/r.git/stacks/u.yaml@v1"},
-			{SourceURL: pinURL, SourceRef: "v1", StackName: pinURL + "/stacks/s.yaml@v1"},
+			{SourceURL: pinURL, SourceRef: "v1", StackName: "https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1"},
+			{SourceURL: pinURL, SourceRef: "v1", StackName: pinURL + "/.agentic-toolkit/catalog/stacks/s.yaml@v1"},
 			{SourceURL: "https://elsewhere/o/r.git", SourceRef: "v1", StackName: "from-another-url"},
 			{SourceURL: pinURL, SourceRef: "v2", StackName: "from-another-ref"},
 		},
 	}
 	requested := map[srcKey]srcKey{{URL: pinURL, Ref: "v1"}: {URL: pinURL, Ref: "v1"}}
-	root := Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@v1", "./stacks/a.yaml"), FS: fsys, Path: ".agentic-toolkit/manifest.yaml"}
+	root := Root{Entry: entryOf(t, pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml@v1", "./.agentic-toolkit/catalog/stacks/a.yaml"), FS: fsys, Path: ".agentic-toolkit/manifest.yaml"}
 
 	got := originsOf(root, rows(pinURL, "https://elsewhere/o/r.git", "https://up/o/r.git"), base, requested)
-	want := []string{"", "https://up/o/r.git/stacks/u.yaml@v1", "local:stacks/a.yaml", "local:stacks/b.yaml", "z-implicit"}
+	want := []string{"", "https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1", "local:.agentic-toolkit/catalog/stacks/a.yaml", "local:.agentic-toolkit/catalog/stacks/b.yaml", "z-implicit"}
 	if !sameStrings(got, want) {
 		t.Errorf("origins = %q, want %q", got, want)
 	}
@@ -447,18 +447,18 @@ func TestARootNamingThePinIsAnOriginWithoutAnImplicitSource(t *testing.T) {
 	two.Sources[1].Ref = "v2"
 	empty := &resolver.Plan{}
 	for name, root := range map[string]Root{
-		"entry":       {Entry: entryOf(t, pinURL+"/stacks/s.yaml@v1")},
-		"stack":       {Stack: stackOf(t, "extends:\n  - "+pinURL+"/stacks/s.yaml@v1\n")},
-		"stack-skill": {Stack: stackOf(t, "skills:\n  - "+pinURL+"/definitions/skills/foo@v1\n")},
+		"entry":       {Entry: entryOf(t, pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml@v1")},
+		"stack":       {Stack: stackOf(t, "extends:\n  - "+pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml@v1\n")},
+		"stack-skill": {Stack: stackOf(t, "skills:\n  - "+pinURL+"/.agentic-toolkit/catalog/skills/foo@v1\n")},
 	} {
 		if got := originsOf(root, two, empty, nil); !sameStrings(got, []string{""}) {
 			t.Errorf("%s root: origins = %q, want the root", name, got)
 		}
 	}
-	if got := originsOf(Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@v2")}, two, empty, nil); len(got) != 0 {
+	if got := originsOf(Root{Entry: entryOf(t, pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml@v2")}, two, empty, nil); len(got) != 0 {
 		t.Errorf("a root naming another ref of the url: origins = %q, want none", got)
 	}
-	if got := originsOf(Root{Entry: entryOf(t, "./stacks/local.yaml")}, two, empty, nil); len(got) != 0 {
+	if got := originsOf(Root{Entry: entryOf(t, "./.agentic-toolkit/catalog/stacks/local.yaml")}, two, empty, nil); len(got) != 0 {
 		t.Errorf("a root naming a local stack only: origins = %q, want none", got)
 	}
 }
@@ -467,7 +467,7 @@ func TestARefLessReferenceNamesThePinOnlyWhenTheURLHasOneLockRow(t *testing.T) {
 	one := rows(pinURL, "https://elsewhere/o/r.git", "https://third/o/r.git")
 	two := rows(pinURL, pinURL)
 	two.Sources[1].Ref = "v2"
-	root := Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml")}
+	root := Root{Entry: entryOf(t, pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml")}
 	empty := &resolver.Plan{}
 
 	if got := originsOf(root, one, empty, nil); !sameStrings(got, []string{""}) {
@@ -490,27 +490,27 @@ func TestARefLessReferenceNamesThePinOnlyWhenTheURLHasOneLockRow(t *testing.T) {
 
 func TestALocalStackIsParsedOnceWhoeverAsksAndAnUnparsableOneNamesNothing(t *testing.T) {
 	fsys := fstest.MapFS{
-		"stacks/ok.yaml":  file("extends:\n  - " + pinURL + "/stacks/s.yaml@v1\n"),
-		"stacks/bad.yaml": file("extends: [not a list of stacks\n"),
+		".agentic-toolkit/catalog/stacks/ok.yaml":  file("extends:\n  - " + pinURL + "/.agentic-toolkit/catalog/stacks/s.yaml@v1\n"),
+		".agentic-toolkit/catalog/stacks/bad.yaml": file("extends: [not a list of stacks\n"),
 	}
 	b := &Base{local: map[string][]srcKey{}}
-	first := b.localRefs(fsys, "stacks/ok.yaml")
+	first := b.localRefs(fsys, ".agentic-toolkit/catalog/stacks/ok.yaml")
 	if len(first) != 1 || first[0] != (srcKey{URL: pinURL, Ref: "v1"}) {
 		t.Fatalf("refs = %+v, want the one pinned source", first)
 	}
-	delete(fsys, "stacks/ok.yaml")
-	if again := b.localRefs(fsys, "stacks/ok.yaml"); len(again) != 1 {
+	delete(fsys, ".agentic-toolkit/catalog/stacks/ok.yaml")
+	if again := b.localRefs(fsys, ".agentic-toolkit/catalog/stacks/ok.yaml"); len(again) != 1 {
 		t.Errorf("a file already parsed was read again: %+v", again)
 	}
-	if bad := b.localRefs(fsys, "stacks/bad.yaml"); len(bad) != 0 {
+	if bad := b.localRefs(fsys, ".agentic-toolkit/catalog/stacks/bad.yaml"); len(bad) != 0 {
 		t.Errorf("an unparsable stack names %+v", bad)
 	}
-	if _, cached := b.local["stacks/bad.yaml"]; !cached {
+	if _, cached := b.local[".agentic-toolkit/catalog/stacks/bad.yaml"]; !cached {
 		t.Error("an unparsable stack is parsed again on every ask")
 	}
-	root := Root{Entry: entryOf(t, "./stacks/bad.yaml")}
+	root := Root{Entry: entryOf(t, "./.agentic-toolkit/catalog/stacks/bad.yaml")}
 	root.FS = nil
-	base := &resolver.Plan{StackOrder: []string{"local:stacks/ok.yaml"}}
+	base := &resolver.Plan{StackOrder: []string{"local:.agentic-toolkit/catalog/stacks/ok.yaml"}}
 	if got := originsOf(root, rows(pinURL), base, nil); len(got) != 0 {
 		t.Errorf("a local stack with no filesystem to read: origins = %q, want none", got)
 	}
@@ -532,11 +532,11 @@ func TestUpstreamOnlyNeedsAReachedPinWithOnlyForeignOrigins(t *testing.T) {
 		origins []string
 		want    bool
 	}{
-		{true, []string{"https://up/o/r.git/stacks/u.yaml@v1"}, true},
-		{true, []string{"https://up/o/r.git/stacks/u.yaml@v1", "local:stacks/a.yaml"}, false},
-		{true, []string{"", "https://up/o/r.git/stacks/u.yaml@v1"}, false},
+		{true, []string{"https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1"}, true},
+		{true, []string{"https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1", "local:.agentic-toolkit/catalog/stacks/a.yaml"}, false},
+		{true, []string{"", "https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1"}, false},
 		{true, nil, false},
-		{false, []string{"https://up/o/r.git/stacks/u.yaml@v1"}, false},
+		{false, []string{"https://up/o/r.git/.agentic-toolkit/catalog/stacks/u.yaml@v1"}, false},
 	} {
 		if got := upstreamOnly(tc.reached, tc.origins); got != tc.want {
 			t.Errorf("upstreamOnly(%v, %q) = %v, want %v", tc.reached, tc.origins, got, tc.want)
@@ -601,8 +601,8 @@ func (p treeProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, 
 
 func skillTree(extra map[string]*fstest.MapFile) fstest.MapFS {
 	fsys := fstest.MapFS{
-		"stacks/s.yaml":                   file("skills:\n  - foo\n"),
-		"definitions/skills/foo/SKILL.md": file("---\nname: foo\ndescription: d\n---\n\nbody\n"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       file("skills:\n  - foo\n"),
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": file("---\nname: foo\ndescription: d\n---\n\nbody\n"),
 	}
 	for k, v := range extra {
 		fsys[k] = v
@@ -622,7 +622,7 @@ func compareRequest(t *testing.T, locked, candidate fs.FS) (Request, *fakeProber
 	lock := &lockfile.Lockfile{Version: lockfile.Version, Sources: []lockfile.ResolvedSource{{URL: pinURL, Ref: oldRef, SHA: "sha-" + oldRef}}}
 	frozen := treeProvider{{URL: pinURL, Ref: oldRef}: locked}
 	return Request{
-		Root:   Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@"+oldRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit/manifest.yaml"},
+		Root:   Root{Entry: entryOf(t, pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml@"+oldRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit/manifest.yaml"},
 		Lock:   lock,
 		Frozen: frozen,
 		Live:   NewLive(prober, time.Unix(0, 0), time.Hour),
@@ -631,7 +631,7 @@ func compareRequest(t *testing.T, locked, candidate fs.FS) (Request, *fakeProber
 }
 
 func TestCompareRefusesWhatItCannotResolveOrHash(t *testing.T) {
-	pipe := map[string]*fstest.MapFile{"definitions/skills/foo/pipe": {Mode: fs.ModeNamedPipe}}
+	pipe := map[string]*fstest.MapFile{".agentic-toolkit/catalog/skills/foo/pipe": {Mode: fs.ModeNamedPipe}}
 	t.Run("no live", func(t *testing.T) {
 		req, _ := compareRequest(t, skillTree(nil), skillTree(nil))
 		req.Live = nil
@@ -680,12 +680,12 @@ func TestCompareRefusesWhatItCannotResolveOrHash(t *testing.T) {
 
 func TestCompareRefusesContentAnotherRowProvidesWhenItCannotBeHashed(t *testing.T) {
 	pipe := fstest.MapFS{
-		"stacks/t.yaml":                   file("skills:\n  - foo\n"),
-		"definitions/skills/foo/SKILL.md": file("---\nname: foo\ndescription: d\n---\n\nbody\n"),
-		"definitions/skills/foo/pipe":     {Mode: fs.ModeNamedPipe},
+		".agentic-toolkit/catalog/stacks/t.yaml":       file("skills:\n  - foo\n"),
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": file("---\nname: foo\ndescription: d\n---\n\nbody\n"),
+		".agentic-toolkit/catalog/skills/foo/pipe":     {Mode: fs.ModeNamedPipe},
 	}
 	req, _ := compareRequest(t, skillTree(nil), skillTree(nil))
-	req.Root = Root{Entry: entryOf(t, pinURL+"/stacks/s.yaml@"+oldRef, pinURL+"/stacks/t.yaml@"+newRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit/manifest.yaml"}
+	req.Root = Root{Entry: entryOf(t, pinURL+"/.agentic-toolkit/catalog/stacks/s.yaml@"+oldRef, pinURL+"/.agentic-toolkit/catalog/stacks/t.yaml@"+newRef), FS: fstest.MapFS{}, Path: ".agentic-toolkit/manifest.yaml"}
 	req.Lock.Sources = append(req.Lock.Sources, lockfile.ResolvedSource{URL: pinURL, Ref: newRef, SHA: newSHA})
 	req.Frozen = treeProvider{{URL: pinURL, Ref: oldRef}: skillTree(nil), {URL: pinURL, Ref: newRef}: pipe}
 	_, err := Compare(req)

@@ -81,17 +81,17 @@ func TestPathHelpers_SourceDefaultManifest(t *testing.T) {
 
 func TestPathHelpers_SourceNamedStack(t *testing.T) {
 	// `agtk --source /toolkit --stack rust render`: entry is the named
-	// stack under the source's stacks/ dir, addressed relative to the
+	// stack under the source's catalog stacks directory, addressed relative to the
 	// FS root at /toolkit.
 	env := &Env{WorkDir: "/cwd", SourceDir: "/toolkit", StackName: "rust"}
 
-	if got, want := configFilePath(env), filepath.Join("/toolkit", "stacks", "rust.yaml"); got != want {
+	if got, want := configFilePath(env), filepath.Join("/toolkit", ".agentic-toolkit", "catalog", "stacks", "rust.yaml"); got != want {
 		t.Errorf("configFilePath = %q, want %q", got, want)
 	}
 	if got, want := stackDir(env), "/toolkit"; got != want {
 		t.Errorf("stackDir = %q, want %q", got, want)
 	}
-	if got, want := entryRelPath(env), "stacks/rust.yaml"; got != want {
+	if got, want := entryRelPath(env), ".agentic-toolkit/catalog/stacks/rust.yaml"; got != want {
 		t.Errorf("entryRelPath = %q, want %q", got, want)
 	}
 	if got, want := lockfilePath(env), filepath.Join("/cwd", LockFileName); got != want {

@@ -41,10 +41,10 @@ func NewManifestFlags() *ManifestFlags {
 			"path to the entry manifest (default: ./"+ConfigFileName+"). Inside a "+NamespaceDir+"/ directory, paths resolve from that directory's parent and the lockfile is "+LockFileName+" there; anywhere else, paths resolve from the file's own directory and the lockfile is <name>.lock.yaml beside it. Render output still goes to the working directory.",
 			spec.Inherited(), spec.Complete(spec.CompleteFiles())),
 		source: spec.StringFlag("source",
-			"path to a toolkit source tree (with stacks/ and definitions/) to apply from, as if agtk were run there. Output and lockfile go to the working directory. Mutually exclusive with --config.",
+			"path to a toolkit source tree (with .agentic-toolkit/catalog/) to apply from, as if agtk were run there. Output and lockfile go to the working directory. Mutually exclusive with --config.",
 			spec.Inherited(), spec.Complete(spec.CompleteDirs())),
 		stack: spec.StringFlag("stack",
-			"optional named stack to apply from --source (resolves to <source>/stacks/<stack>.yaml instead of the source's "+ConfigFileName+").",
+			"optional named stack to apply from --source (resolves to <source>/.agentic-toolkit/catalog/stacks/<stack>.yaml instead of the source's "+ConfigFileName+").",
 			spec.Inherited()),
 	}
 }

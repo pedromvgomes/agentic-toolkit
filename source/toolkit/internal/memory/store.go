@@ -41,10 +41,10 @@ func New(projectRoot, root string) *Store {
 }
 
 // LegacyDefaultRoots are the roots a store sat at by default outside the
-// Toolkit namespace, LegacyDefaultRoot among them. Nothing loads from them;
+// Toolkit namespace. Nothing loads from them;
 // CheckLegacyRoot looks for each so a store left at one is reported rather
 // than read as a repo that never adopted memory.
-var LegacyDefaultRoots = []string{".memory", LegacyDefaultRoot}
+var LegacyDefaultRoots = []string{".memory", ".agents/memory"}
 
 // CheckLegacyRoot reports a store left at one of LegacyDefaultRoots, with the
 // move that puts it at DefaultRoot.

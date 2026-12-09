@@ -402,7 +402,7 @@ func (p *datingProber) DateTags(url string, tags []string) (map[string]sourcesto
 }
 
 func (p *datingProber) Fetch(string, string, string) (fs.FS, error) {
-	return fstest.MapFS{"definitions/skills/foo/SKILL.md": {Data: []byte("---\nname: foo\ndescription: foo\n---\nbody\n")}}, nil
+	return fstest.MapFS{".agentic-toolkit/catalog/skills/foo/SKILL.md": {Data: []byte("---\nname: foo\ndescription: foo\n---\nbody\n")}}, nil
 }
 
 func TestACatalogPinIsListedAndDatedOnceAcrossDiscoveryAndDecision(t *testing.T) {
@@ -413,11 +413,11 @@ func TestACatalogPinIsListedAndDatedOnceAcrossDiscoveryAndDecision(t *testing.T)
 	c.live = bump.NewLive(c.liveProber, c.now, c.cooldown)
 	c.hashes = bump.NewHashCache()
 	fsys := fstest.MapFS{
-		"definitions/skills/local/SKILL.md": {Data: []byte("---\nname: local\ndescription: mine\n---\nbody\n")},
-		"stacks/pub.yaml":                   {Data: []byte("root: definitions\nskills:\n  - " + url + "/definitions/skills/foo@v1.0.0\n")},
+		".agentic-toolkit/catalog/skills/local/SKILL.md": {Data: []byte("---\nname: local\ndescription: mine\n---\nbody\n")},
+		".agentic-toolkit/catalog/stacks/pub.yaml":       {Data: []byte("root: .agentic-toolkit/catalog\nskills:\n  - " + url + "/.agentic-toolkit/catalog/skills/foo@v1.0.0\n")},
 	}
 	lock := &lockfile.Lockfile{}
-	jobs, _, _, err := c.catalogJobs(fsys, "definitions", lock)
+	jobs, _, _, err := c.catalogJobs(fsys, ".agentic-toolkit/catalog", lock)
 	if err != nil {
 		t.Fatal(err)
 	}

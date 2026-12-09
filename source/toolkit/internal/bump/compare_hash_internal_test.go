@@ -16,12 +16,12 @@ import (
 func TestAnAgentHashesItsWholeBundleAndAHookOnlyItsOwnFile(t *testing.T) {
 	tree := func(companion, unrelated string) fstest.MapFS {
 		return fstest.MapFS{
-			"AGENT.md":                       file("agent"),
-			"notes.md":                       file(companion),
-			"definitions/hooks/guard.yaml":   file("hook"),
-			"definitions/hooks/README.md":    file(unrelated),
-			"definitions/skills/s/SKILL.md":  file("skill"),
-			"definitions/skills/s/helper.md": file(companion),
+			"AGENT.md": file("agent"),
+			"notes.md": file(companion),
+			".agentic-toolkit/catalog/hooks/guard.yaml":   file("hook"),
+			".agentic-toolkit/catalog/hooks/README.md":    file(unrelated),
+			".agentic-toolkit/catalog/skills/s/SKILL.md":  file("skill"),
+			".agentic-toolkit/catalog/skills/s/helper.md": file(companion),
 		}
 	}
 	hash := func(c definitions.Category, entry string, fsys fs.FS) string {
@@ -40,7 +40,7 @@ func TestAnAgentHashesItsWholeBundleAndAHookOnlyItsOwnFile(t *testing.T) {
 		t.Error("a changed companion file of a skill bundle is not part of its hash")
 	}
 	other := tree("a", "y")
-	if hash(definitions.CategoryHook, "definitions/hooks/guard.yaml", one) != hash(definitions.CategoryHook, "definitions/hooks/guard.yaml", other) {
+	if hash(definitions.CategoryHook, ".agentic-toolkit/catalog/hooks/guard.yaml", one) != hash(definitions.CategoryHook, ".agentic-toolkit/catalog/hooks/guard.yaml", other) {
 		t.Error("a file beside a hook is part of the hook's hash")
 	}
 }
@@ -173,29 +173,29 @@ func TestTheLockedSideCachesWhatItHashesAndNothingElse(t *testing.T) {
 var _ = time.Second
 
 func TestContentOfHashesStackFilesAndSkipsWhatItHasNoTreeFor(t *testing.T) {
-	const id = pinURL + "/stacks/s.yaml@v1"
+	const id = pinURL + "/.agentic-toolkit/catalog/stacks/s.yaml@v1"
 	k := srcKey{URL: pinURL, Ref: "v1"}
-	plan := &resolver.Plan{StackOrder: []string{"", "local:stacks/mine.yaml", id}}
+	plan := &resolver.Plan{StackOrder: []string{"", "local:.agentic-toolkit/catalog/stacks/mine.yaml", id}}
 	prov := &Provider{requested: map[srcKey]srcKey{k: k}, resolved: map[srcKey]fs.FS{}}
 	set := map[srcKey]bool{k: true}
 
 	if got, err := contentOf(plan, prov, set); err != nil || len(got) != 0 {
 		t.Errorf("a stack read from a source nothing fetched: %v, %v; want no content", got, err)
 	}
-	prov.resolved[k] = fstest.MapFS{"stacks/s.yaml": file("skills:\n  - foo\n")}
+	prov.resolved[k] = fstest.MapFS{".agentic-toolkit/catalog/stacks/s.yaml": file("skills:\n  - foo\n")}
 	got, err := contentOf(plan, prov, set)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("content = %v, %v; want the one stack file", got, err)
 	}
 	for key, it := range got {
-		if it.change.Kind != ChangeStackFile || it.change.Path != "stacks/s.yaml" || it.change.SourceURL != pinURL || key == "" {
+		if it.change.Kind != ChangeStackFile || it.change.Path != ".agentic-toolkit/catalog/stacks/s.yaml" || it.change.SourceURL != pinURL || key == "" {
 			t.Errorf("item %q = %+v, want the stack file at its path and source", key, it.change)
 		}
 	}
 	if got, err := contentOf(plan, prov, map[srcKey]bool{}); err != nil || len(got) != 0 {
 		t.Errorf("a stack outside the compared sources: %v, %v; want no content", got, err)
 	}
-	prov.resolved[k] = fstest.MapFS{"stacks/s.yaml": {Mode: fs.ModeNamedPipe}}
+	prov.resolved[k] = fstest.MapFS{".agentic-toolkit/catalog/stacks/s.yaml": {Mode: fs.ModeNamedPipe}}
 	if _, err := contentOf(plan, prov, set); err == nil || !contains(err.Error(), "stack "+id) {
 		t.Errorf("an unhashable stack file: error = %v, want the stack named", err)
 	}

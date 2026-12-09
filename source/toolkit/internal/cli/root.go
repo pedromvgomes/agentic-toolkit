@@ -46,10 +46,10 @@ type Env struct {
 	ConfigPath string
 
 	// SourceDir, when set, is the absolute path to a toolkit source tree
-	// (containing stacks/ and definitions/), from --source. Mutually
+	// (containing .agentic-toolkit/catalog/), from --source. Mutually
 	// exclusive with ConfigPath. agtk applies from it as if run there: the
 	// entry manifest is <SourceDir>/.agentic-toolkit/manifest.yaml by default, or the
-	// named stack at <SourceDir>/stacks/<StackName>.yaml when StackName is
+	// named stack at <SourceDir>/.agentic-toolkit/catalog/stacks/<StackName>.yaml when StackName is
 	// set. Output and the lockfile land in WorkDir, leaving the source tree
 	// untouched.
 	SourceDir string
@@ -131,7 +131,7 @@ func renderParseError(pe *stack.ParseError) string {
 	header := "failed to parse stack manifest"
 	if pe.Kind == stack.ErrLegacyLayout {
 		// Nothing was parsed: the file is refused for where it is.
-		header = "found agtk's configuration at the repository root"
+		header = "found agtk's configuration in a layout this version does not read"
 	}
 	var b strings.Builder
 	b.WriteString(header + "\n")

@@ -24,7 +24,7 @@ type Pin struct {
 	// Ref is the ref as written; "" names the remote's default branch.
 	Ref string
 	// Origins are the files that make the reference, sorted: the path of each
-	// stack file under `stacks/`, or the Catalog's path for a reference a
+	// stack file under `.agentic-toolkit/catalog/stacks/`, or the Catalog's path for a reference a
 	// Catalog Definition makes.
 	Origins []string
 }
@@ -32,7 +32,7 @@ type Pin struct {
 // ID is the Pin's identifier, `git:<url>@<ref>`.
 func (p Pin) ID() string { return "git:" + p.URL + "@" + p.Ref }
 
-// ScannedStack is one stack file under `stacks/`.
+// ScannedStack is one stack file under `.agentic-toolkit/catalog/stacks/`.
 type ScannedStack struct {
 	// Path is the file's path in the repository.
 	Path string
@@ -48,7 +48,7 @@ func (s ScannedStack) RootIn(fsys fs.FS) Root {
 	return Root{Stack: s.Stack, FS: fsys, Path: s.Path}
 }
 
-// Scan is what a Catalog scan found: the stack files under `stacks/`, the
+// Scan is what a Catalog scan found: the stack files under `.agentic-toolkit/catalog/stacks/`, the
 // Catalog's Definitions, and the Pins among their references that no lock
 // row covers.
 type Scan struct {
@@ -74,7 +74,7 @@ func (s *Scan) CatalogNote() string {
 	return fmt.Sprintf("catalog %s: no definition carries a pin (%d scanned), so the catalog contributes nothing", s.Catalog, s.CatalogDefinitions)
 }
 
-// RootMismatchError is a stack under `stacks/` whose effective `root:` is not
+// RootMismatchError is a stack under `.agentic-toolkit/catalog/stacks/` whose effective `root:` is not
 // the Catalog. The stack's bare names resolve under its own root, so a
 // Catalog elsewhere would scan Definitions the published stack never names
 // and miss the ones it does.
@@ -88,7 +88,7 @@ func (e *RootMismatchError) Error() string {
 	return fmt.Sprintf("stack %s resolves its names under root %q, but the catalog is %q: the catalog must be the root of every stack under %s/", e.Stack, e.Root, e.Catalog, stack.StacksDir)
 }
 
-// ScanCatalog enumerates the stack files under `stacks/` and the Definitions
+// ScanCatalog enumerates the stack files under `.agentic-toolkit/catalog/stacks/` and the Definitions
 // under catalog in the repository fsys, checks that the Catalog is every
 // stack's effective root, and lists the remote references among them that
 // no row of lock covers. lock may be nil. Nothing is fetched: the references
@@ -165,8 +165,8 @@ func ScanCatalog(fsys fs.FS, catalog string, lock *lockfile.Lockfile) (*Scan, er
 	return out, nil
 }
 
-// scanStacks parses every .yaml or .yml file at or below `stacks/`, sorted by
-// path. A repository with no `stacks/` has none; a file that does not parse
+// scanStacks parses every .yaml or .yml file at or below `.agentic-toolkit/catalog/stacks/`, sorted by
+// path. A repository with no `.agentic-toolkit/catalog/stacks/` has none; a file that does not parse
 // fails the scan, since its references cannot be read.
 func scanStacks(fsys fs.FS) ([]ScannedStack, error) {
 	var out []ScannedStack

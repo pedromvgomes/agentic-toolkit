@@ -23,8 +23,8 @@ func TestCommittedSchemaDocsMatchTheStructs(t *testing.T) {
 		path string
 		gen  func() ([]byte, error)
 	}{
-		{filepath.Join(catalogDir, "SCHEMA.md"), render},
-		{filepath.Join(catalogDir, "CONFIG-SCHEMA.md"), renderConfig},
+		{filepath.Join(docsDir, "SCHEMA.md"), render},
+		{filepath.Join(docsDir, "CONFIG-SCHEMA.md"), renderConfig},
 	} {
 		t.Run(doc.path, func(t *testing.T) {
 			want, err := os.ReadFile(filepath.Join(root, doc.path))
@@ -73,8 +73,8 @@ func TestGenerateWritesBothDocumentsIntoTheCatalog(t *testing.T) {
 	}
 
 	for _, rel := range []string{
-		filepath.Join(catalogDir, "SCHEMA.md"),
-		filepath.Join(catalogDir, "CONFIG-SCHEMA.md"),
+		filepath.Join(docsDir, "SCHEMA.md"),
+		filepath.Join(docsDir, "CONFIG-SCHEMA.md"),
 	} {
 		got, err := os.ReadFile(filepath.Join(repo, rel))
 		if err != nil {

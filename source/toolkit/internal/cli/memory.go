@@ -69,7 +69,7 @@ func memorySpecRun(manifest *ManifestFlags, body func(ctx context.Context, env *
 
 // memoryHookRun is memorySpecRun for the subcommands a session hook runs
 // (`stats` at session start, `candidates` at session end). In a working tree
-// holding the entry manifest at the repository root it writes the one-line
+// laid out the way an older agtk did (ErrLegacyLayout) it writes the one-line
 // refusal to stderr as a warning and exits 0, reading and writing no store: a
 // hook that fails reads as broken tooling, and one that carried on would
 // report the store at a location the repo may not have chosen.

@@ -91,7 +91,7 @@ const bumpCheckLong = "Reads the entry manifest and its lockfile and checks ever
 	"move, changing only the locked commit); upstream-only; child-waiting (a\n" +
 	"source the newer version newly reaches is still inside the cooldown).\n" +
 	"\n" +
-	"When the entry manifest sets bump.catalog, every stack file under stacks/\n" +
+	"When the entry manifest sets bump.catalog, every stack file under .agentic-toolkit/catalog/stacks/\n" +
 	"and the Catalog are scanned too, and each source they reach that no lock\n" +
 	"row covers joins the report as a Pin: its ref is resolved live and judged\n" +
 	"the same way, against each scanned stack that reaches it. A ref written\n" +
@@ -849,7 +849,7 @@ func bumpCatalog(m *stack.EntryManifest) string {
 }
 
 // scannedRoot is a root the Catalog scan found: a stack file under
-// `stacks/`.
+// `.agentic-toolkit/catalog/stacks/`.
 type scannedRoot struct {
 	name string
 	root bump.Root
@@ -862,7 +862,7 @@ type scannedRoot struct {
 	err    error
 }
 
-// catalogJobs scans the Catalog and `stacks/` in fsys and returns a job per
+// catalogJobs scans the Catalog and `.agentic-toolkit/catalog/stacks/` in fsys and returns a job per
 // Pin no row of lock covers. A Pin is every row-less source a scanned root
 // reaches, directly or through a stack it extends, at the commit it resolves
 // to live, and every unlocked reference the scan found, written without a ref

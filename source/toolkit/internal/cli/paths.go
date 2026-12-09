@@ -4,6 +4,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
 // Three paths follow from how a command was invoked, and each has its own
@@ -22,9 +24,9 @@ import (
 //   - --source: apply from the toolkit tree at SourceDir exactly as if agtk
 //     were run there — the manifest is <SourceDir>/.agentic-toolkit/
 //     manifest.yaml (the entry manifest) by default, or the named stack file
-//     at <SourceDir>/stacks/<stack>.yaml when --stack is given (there is no
+//     at <SourceDir>/.agentic-toolkit/catalog/stacks/<stack>.yaml when --stack is given (there is no
 //     entry manifest in that mode). Project root SourceDir (so bare-name
-//     definitions resolve against the source's definitions/); lockfile at
+//     definitions resolve against the source's catalog); lockfile at
 //     <WorkDir>/.agentic-toolkit/lock.yaml, keeping the shared/read-only
 //     source tree clean.
 //
@@ -70,13 +72,13 @@ func stackDir(env *Env) string {
 }
 
 // entryRelPath returns the manifest's slash-separated path relative to
-// stackDir, i.e. where it sits within the resolver's fs.FS: `stacks/<stack>
+// stackDir, i.e. where it sits within the resolver's fs.FS: `<stack.StacksDir>/<stack>
 // .yaml` under --source --stack, ConfigFileName under --source or by
 // default, and the --config file's path from its project root otherwise.
 func entryRelPath(env *Env) string {
 	if env.SourceDir != "" {
 		if env.StackName != "" {
-			return path.Join("stacks", env.StackName+".yaml")
+			return path.Join(stack.StacksDir, env.StackName+".yaml")
 		}
 		return ConfigFileName
 	}

@@ -10,6 +10,9 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 )
 
+// legacyAgentsRoot is one of memory.LegacyDefaultRoots.
+const legacyAgentsRoot = ".agents/memory"
+
 // TestDefaultRootIsOutsideEveryRenderedTree: a store is committed content,
 // and a rendered root is ignored wholesale by the repos that render into it,
 // so a default pointing inside one produces notes that are never committed
@@ -79,7 +82,7 @@ func TestTheMoveCreatesNoNamespaceThatExists(t *testing.T) {
 // working `agtk memory` even with the old directory still lying around.
 func TestLegacyRootIsSilentOnceMigrated(t *testing.T) {
 	project := t.TempDir()
-	mkdirAll(t, filepath.Join(project, filepath.FromSlash(memory.LegacyDefaultRoot), "notes"))
+	mkdirAll(t, filepath.Join(project, filepath.FromSlash(legacyAgentsRoot), "notes"))
 	mkdirAll(t, filepath.Join(project, memory.DefaultRoot, "notes"))
 
 	if err := memory.New(project, "").CheckLegacyRoot(); err != nil {
@@ -91,9 +94,9 @@ func TestLegacyRootIsSilentOnceMigrated(t *testing.T) {
 // binds the path agtk fixes, not the one a consumer picks for its own repo.
 func TestConfiguredRootIsNeverSecondGuessed(t *testing.T) {
 	project := t.TempDir()
-	mkdirAll(t, filepath.Join(project, filepath.FromSlash(memory.LegacyDefaultRoot), "notes"))
+	mkdirAll(t, filepath.Join(project, filepath.FromSlash(legacyAgentsRoot), "notes"))
 
-	if err := memory.New(project, memory.LegacyDefaultRoot).CheckLegacyRoot(); err != nil {
+	if err := memory.New(project, legacyAgentsRoot).CheckLegacyRoot(); err != nil {
 		t.Errorf("refused an explicitly configured memory.root: %v", err)
 	}
 }

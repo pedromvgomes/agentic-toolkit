@@ -15,8 +15,8 @@
 // finds no module at all.
 //
 // Output:
-//   - definitions/SCHEMA.md         — toolkit-side definitions schema
-//   - definitions/CONFIG-SCHEMA.md  — consumer-side stack + lockfile schema
+//   - docs/SCHEMA.md         — toolkit-side definitions schema
+//   - docs/CONFIG-SCHEMA.md  — consumer-side stack + lockfile schema
 //
 // The entrypoint is a separate package holding nothing but func main, so that
 // everything here is reachable from a test. A func main is not.
@@ -59,7 +59,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategorySkill,
 		Title:       "Skills",
-		PathPattern: "definitions/skills/<name>/SKILL.md",
+		PathPattern: ".agentic-toolkit/catalog/skills/<name>/SKILL.md",
 		FileShape:   "Markdown + YAML frontmatter",
 		Intro:       "A skill is a reusable, self-contained piece of agent capability — a prose body that an adapter renders into the platform's native skill format. Skills live in their own subdirectory so they can ship bundled resources (templates, allowlists, scripts) alongside SKILL.md.",
 		Sample:      &defs.Skill{},
@@ -68,7 +68,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryRule,
 		Title:       "Rules",
-		PathPattern: "definitions/rules/<name>.md",
+		PathPattern: ".agentic-toolkit/catalog/rules/<name>.md",
 		FileShape:   "Markdown + YAML frontmatter",
 		Intro:       "A rule is a guidance document that platforms attach to the agent's context — either always-on or scoped to matching files. Canonical scoping uses doublestar globs in the `paths` field; adapters translate to per-platform syntax.",
 		Sample:      &defs.Rule{},
@@ -77,7 +77,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryInstruction,
 		Title:       "Instructions",
-		PathPattern: "definitions/instructions/<name>.md",
+		PathPattern: ".agentic-toolkit/catalog/instructions/<name>.md",
 		FileShape:   "Markdown + YAML frontmatter",
 		Intro:       "An instruction is prose concatenated into the platform's top-level instruction file (CLAUDE.md, AGENTS.md, copilot-instructions.md) inside an `agtk:start`/`agtk:end` managed region. Instructions carry no scoping or extensions — they are global by design.",
 		Sample:      &defs.Instruction{},
@@ -86,7 +86,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryAgent,
 		Title:       "Agents (subagents)",
-		PathPattern: "definitions/agents/<name>/AGENT.md",
+		PathPattern: ".agentic-toolkit/catalog/agents/<name>/AGENT.md",
 		FileShape:   "Markdown + YAML frontmatter",
 		Intro:       "An agent is a named subagent the parent agent can delegate to. Canonical fields cover the common ground across Claude/Cursor/OpenCode; platform-specific knobs (memory, isolation, sampling, etc.) sit under `extensions`. Agents live in their own subdirectory so they can ship companion files (prompts, tools, fixtures) alongside AGENT.md.",
 		Sample:      &defs.Agent{},
@@ -96,7 +96,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryCommand,
 		Title:       "Commands (slash commands)",
-		PathPattern: "definitions/commands/<name>.md  (nesting allowed: definitions/commands/<group>/<name>.md)",
+		PathPattern: ".agentic-toolkit/catalog/commands/<name>.md  (nesting allowed: .agentic-toolkit/catalog/commands/<group>/<name>.md)",
 		FileShape:   "Markdown + YAML frontmatter",
 		Intro:       "A command is a reusable prompt template invoked via slash syntax. Nested directories produce namespaced names: `commands/git/commit.md` is referenced as `commands/git/commit` in cross-references and translated to `/git:commit` (Claude) or `/git/commit` (OpenCode).",
 		Sample:      &defs.Command{},
@@ -106,7 +106,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryHook,
 		Title:       "Hooks",
-		PathPattern: "definitions/hooks/<name>.yaml",
+		PathPattern: ".agentic-toolkit/catalog/hooks/<name>.yaml",
 		FileShape:   "YAML manifest (no body)",
 		Intro:       "A hook attaches a handler to a lifecycle event. Canonical handler types are `command` (shell) and `prompt` (LLM call) — the universal pair across declarative-hook platforms. Claude-specific handler kinds (http, mcp_tool, agent) live under `extensions.claude`.",
 		Sample:      &defs.Hook{},
@@ -116,7 +116,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryMCP,
 		Title:       "MCP servers",
-		PathPattern: "definitions/mcp/<name>.yaml",
+		PathPattern: ".agentic-toolkit/catalog/mcp/<name>.yaml",
 		FileShape:   "YAML manifest (no body)",
 		Intro:       "An MCP server definition declares one Model Context Protocol server. Canonical transports are `stdio`, `http`, and `sse`; transport-specific fields are mutually exclusive (parser-enforced). Adapters merge the selected MCP definitions into each platform's native config (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `opencode.json`).",
 		Sample:      &defs.MCPServer{},
@@ -126,7 +126,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategorySetting,
 		Title:       "Settings",
-		PathPattern: "definitions/settings/<name>.yaml",
+		PathPattern: ".agentic-toolkit/catalog/settings/<name>.yaml",
 		FileShape:   "YAML manifest (no body)",
 		Intro:       "A setting carries an arbitrary fragment that adapters merge into the platform's settings file (e.g. Claude Code's `settings.json`). The fragment is intentionally untyped: agtk does not validate the platform's settings vocabulary — adapters do, at render time. Top-level keys in `value` map 1:1 to top-level keys in the rendered settings file. Override semantics are last-preset-wins on the whole definition (not on individual `value` keys); adapters track agtk-managed top-level keys via a `_meta.agtk.managed` marker so user-edited keys are preserved across re-renders.",
 		Sample:      &defs.Setting{},
@@ -136,7 +136,7 @@ var categories = []categoryDoc{
 	{
 		Category:    defs.CategoryWorkflow,
 		Title:       "Workflows",
-		PathPattern: "definitions/workflows/<id>.yaml",
+		PathPattern: ".agentic-toolkit/catalog/workflows/<id>.yaml",
 		FileShape:   "YAML document in hatua's format (no body)",
 		Intro:       "A workflow definition is a document in hatua's workflow format. Its `id` is its name and must equal the file name under `workflows/`; hatua validates the rest of the document, so agtk's own struct names only `id` and `name`. A workflow definition renders nothing on any platform (ADR 0031): no adapter writes a file for it. Its source is read through `agtk workflow show <id> --json`, and the shape of that output through `agtk workflow schema`.",
 		Sample:      &defs.Workflow{},
@@ -146,12 +146,11 @@ var categories = []categoryDoc{
 	},
 }
 
-// catalogDir is the directory the definitions live in, and the one the
-// generated schema documents are written to.
-const catalogDir = "definitions"
+// docsDir is the directory the generated schema documents are written to.
+const docsDir = "docs"
 
-// Generate writes both schema documents into the catalog of the repo the
-// working directory sits in.
+// Generate writes both schema documents into the docs directory of the repo
+// the working directory sits in.
 func Generate() error {
 	root, err := repoRoot()
 	if err != nil {
@@ -161,8 +160,8 @@ func Generate() error {
 		path string
 		gen  func() ([]byte, error)
 	}{
-		{filepath.Join(root, catalogDir, "SCHEMA.md"), render},
-		{filepath.Join(root, catalogDir, "CONFIG-SCHEMA.md"), renderConfig},
+		{filepath.Join(root, docsDir, "SCHEMA.md"), render},
+		{filepath.Join(root, docsDir, "CONFIG-SCHEMA.md"), renderConfig},
 	} {
 		out, err := doc.gen()
 		if err != nil {
@@ -214,7 +213,7 @@ func render() ([]byte, error) {
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "<!-- DO NOT EDIT — generated by source/toolkit/tools/schemagen from source/toolkit/internal/definitions struct definitions. Run `make generate` to refresh. -->")
 	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "Every asset in `definitions/` parses into one of nine category structs. The struct definitions in `source/toolkit/internal/definitions/types.go` are the canonical schema; this document is regenerated from them.")
+	fmt.Fprintln(&b, "Every asset in `.agentic-toolkit/catalog/` parses into one of nine category structs. The struct definitions in `source/toolkit/internal/definitions/types.go` are the canonical schema; this document is regenerated from them.")
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "## Layout overview")
 	fmt.Fprintln(&b)
@@ -227,7 +226,7 @@ func render() ([]byte, error) {
 
 	fmt.Fprintln(&b, "## Common fields")
 	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "Every definition embeds the same `Common` base. Category is determined by the file's directory under `definitions/`; there is no `type:` field in YAML. `platforms` is an allowlist — omit it when the definition works on every platform; only set it to *narrow* (e.g. a Claude-only skill that depends on Claude features). When set, every populated `extensions.<platform>` block must reference a listed platform.")
+	fmt.Fprintln(&b, "Every definition embeds the same `Common` base. Category is determined by the file's directory under `.agentic-toolkit/catalog/`; there is no `type:` field in YAML. `platforms` is an allowlist — omit it when the definition works on every platform; only set it to *narrow* (e.g. a Claude-only skill that depends on Claude features). When set, every populated `extensions.<platform>` block must reference a listed platform.")
 	fmt.Fprintln(&b)
 	commonDoc := docForType(reflect.TypeOf(defs.Common{}))
 	writeFieldTable(&b, commonDoc.Fields)
@@ -243,7 +242,7 @@ func render() ([]byte, error) {
 }
 
 // renderConfig produces CONFIG-SCHEMA.md, the consumer-facing schema for
-// .agentic-toolkit/manifest.yaml (the entry manifest), stacks/<name>.yaml
+// .agentic-toolkit/manifest.yaml (the entry manifest), <catalog>/stacks/<name>.yaml
 // (the shareable stack shape it composes), and .agentic-toolkit/lock.yaml.
 func renderConfig() ([]byte, error) {
 	var b bytes.Buffer
@@ -262,7 +261,7 @@ func renderConfig() ([]byte, error) {
 
 	fmt.Fprintln(&b, "## Stack manifest")
 	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "**Path:** any `stacks/<name>.yaml` file in a repo published for sharing.")
+	fmt.Fprintln(&b, "**Path:** any `.agentic-toolkit/catalog/stacks/<name>.yaml` file in a repo published for sharing.")
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "A stack layers other stacks (`extends:`) and lists its own definitions by name per category. It is a different, related shape from the entry manifest below — see ADR 0016.")
 	fmt.Fprintln(&b)
@@ -294,8 +293,8 @@ func renderConfig() ([]byte, error) {
 	fmt.Fprintln(&b, "Each entry in `extends:` and in the per-category lists (`skills`, `agents`, `rules`, `instructions`, `commands`, `hooks`, `mcp`, `settings`, `workflows`) is a string that the parser disambiguates by shape:")
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "- **External URL** — contains `.git/` as the boundary between repo URL and in-repo path. Optional `@<ref>` selects a git ref (branch, tag, sha). Example: `github.com/owner/repo.git/skills/foo@main`. The resolver fetches the repo and locates the bundle/file at the in-repo path.")
-	fmt.Fprintln(&b, "- **Local path** — starts with `./` or `/`. Resolved relative to the directory holding the stack file itself. Example: `./team-skills/foo` in a stack at `repo/stacks/team.yaml` resolves to `repo/stacks/team-skills/foo`.")
-	fmt.Fprintln(&b, "- **Bare name** — anything else. Resolved under `<root>/<plural>/<name>...` in the stack file's source FS. The default `root` is `definitions`; override it with the top-level `root:` field.")
+	fmt.Fprintln(&b, "- **Local path** — starts with `./` or `/`. Resolved relative to the directory holding the stack file itself. Example: `./team-skills/foo` in a stack at `repo/.agentic-toolkit/catalog/stacks/team.yaml` resolves to `repo/.agentic-toolkit/catalog/stacks/team-skills/foo`.")
+	fmt.Fprintln(&b, "- **Bare name** — anything else. Resolved under `<root>/<plural>/<name>...` in the stack file's source FS. The default `root` is `.agentic-toolkit/definitions`, and a Stack's own default is `.agentic-toolkit/catalog`; override it with the top-level `root:` field.")
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "Bare names are not permitted in `extends:` — every extends entry must be either a URL or a `./path`.")
 	fmt.Fprintln(&b)
@@ -340,7 +339,7 @@ func renderConfig() ([]byte, error) {
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "```yaml")
 	fmt.Fprintln(&b, "extends:")
-	fmt.Fprintln(&b, "  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main")
+	fmt.Fprintln(&b, "  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main")
 	fmt.Fprintln(&b, "skills:")
 	fmt.Fprintln(&b, "  - ./local-skills/internal-helper")
 	fmt.Fprintln(&b, "  - github.com/some-team/their-skills.git/skills/lint-helper@v1")

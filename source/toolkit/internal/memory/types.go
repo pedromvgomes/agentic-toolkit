@@ -33,11 +33,6 @@ const (
 	// sets nothing gets this one.
 	DefaultRoot = ".agentic-toolkit/memory"
 
-	// LegacyDefaultRoot is the root DefaultRoot replaced. Nothing loads from
-	// here; callers look for it so a store scaffolded under the old default
-	// is reported rather than read as a repo that never adopted memory.
-	LegacyDefaultRoot = ".agents/memory"
-
 	IndexFile     = "INDEX.md"
 	NotesDir      = "notes"
 	CandidatesDir = "candidates"

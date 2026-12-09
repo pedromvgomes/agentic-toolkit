@@ -49,17 +49,17 @@ func scan(t *testing.T, fsys fs.FS, catalog string, rows ...lockfile.ResolvedSou
 
 func TestUnlockedTagAndBranchPinsAreReportedWithTheirURLAsWritten(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"stacks/a.yaml": "skills:\n  - github.com/Owner/Tools.git/skills/x@v1.2.0\n" +
-			"extends:\n  - github.com/owner/base.git/stacks/base.yaml@main\n",
-		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+		".agentic-toolkit/catalog/stacks/a.yaml": "skills:\n  - github.com/Owner/Tools.git/skills/x@v1.2.0\n" +
+			"extends:\n  - github.com/owner/base.git/.agentic-toolkit/catalog/stacks/base.yaml@main\n",
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"),
 	})
-	s := scan(t, fsys, "definitions")
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
 	want := []string{"git:github.com/Owner/Tools.git@v1.2.0", "git:github.com/owner/base.git@main"}
 	if got := pinIDs(s.Pins); !slices.Equal(got, want) {
 		t.Errorf("pins = %v, want %v", got, want)
 	}
 	for _, p := range s.Pins {
-		if !slices.Equal(p.Origins, []string{"stacks/a.yaml"}) {
+		if !slices.Equal(p.Origins, []string{".agentic-toolkit/catalog/stacks/a.yaml"}) {
 			t.Errorf("%s origins = %v, want the stack naming it", p.ID(), p.Origins)
 		}
 	}
@@ -67,12 +67,12 @@ func TestUnlockedTagAndBranchPinsAreReportedWithTheirURLAsWritten(t *testing.T) 
 
 func TestALockedPinIsNotReportedAndAPinNamedTwiceIsReportedOnce(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"stacks/a.yaml":     "skills:\n  - github.com/o/locked.git/skills/x@v1.0.0\n  - github.com/o/open.git/skills/y@v2.0.0\n",
-		"stacks/b.yaml":     "skills:\n  - github.com/o/locked.git/skills/z@v1.0.0\n  - github.com/o/open.git/skills/w@v2.0.0\n",
-		"stacks/c.yaml":     "skills:\n  - github.com/o/bare.git/skills/v\n",
-		"definitions/.keep": "",
+		".agentic-toolkit/catalog/stacks/a.yaml": "skills:\n  - github.com/o/locked.git/skills/x@v1.0.0\n  - github.com/o/open.git/skills/y@v2.0.0\n",
+		".agentic-toolkit/catalog/stacks/b.yaml": "skills:\n  - github.com/o/locked.git/skills/z@v1.0.0\n  - github.com/o/open.git/skills/w@v2.0.0\n",
+		".agentic-toolkit/catalog/stacks/c.yaml": "skills:\n  - github.com/o/bare.git/skills/v\n",
+		".agentic-toolkit/catalog/.keep":         "",
 	})
-	s := scan(t, fsys, "definitions",
+	s := scan(t, fsys, ".agentic-toolkit/catalog",
 		lockfile.ResolvedSource{URL: "github.com/o/locked.git", Ref: "v1.0.0", SHA: "aaa"},
 		// A reference written without a ref names the default branch, which
 		// the url's only row does not cover.
@@ -84,55 +84,55 @@ func TestALockedPinIsNotReportedAndAPinNamedTwiceIsReportedOnce(t *testing.T) {
 	if want := []string{"git:github.com/o/locked.git@v1.0.0"}; !slices.Equal(pinIDs(s.Locked), want) {
 		t.Errorf("locked = %v, want %v", pinIDs(s.Locked), want)
 	}
-	if !slices.Equal(s.Locked[0].Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
+	if !slices.Equal(s.Locked[0].Origins, []string{".agentic-toolkit/catalog/stacks/a.yaml", ".agentic-toolkit/catalog/stacks/b.yaml"}) {
 		t.Errorf("locked origins = %v, want both stacks naming it", s.Locked[0].Origins)
 	}
 	p := s.Pins[1]
-	if !slices.Equal(p.Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
+	if !slices.Equal(p.Origins, []string{".agentic-toolkit/catalog/stacks/a.yaml", ".agentic-toolkit/catalog/stacks/b.yaml"}) {
 		t.Errorf("origins = %v, want both stacks naming it", p.Origins)
 	}
 }
 
 func TestACatalogEqualToEveryEffectiveRootPasses(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"stacks/a.yaml":                 "root: lib\nskills:\n  - foo\n",
-		"stacks/nested/b.yaml":          "root: lib/\nskills:\n  - foo\n",
-		"lib/skills/foo/SKILL.md":       skillBody("foo", "one"),
-		"definitions/skills/x/SKILL.md": skillBody("x", "unused"),
+		".agentic-toolkit/catalog/stacks/a.yaml":        "root: lib\nskills:\n  - foo\n",
+		".agentic-toolkit/catalog/stacks/nested/b.yaml": "root: lib/\nskills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md":                       skillBody("foo", "one"),
+		".agentic-toolkit/catalog/skills/x/SKILL.md":    skillBody("x", "unused"),
 	})
 	s := scan(t, fsys, "lib")
 	if len(s.Stacks) != 2 {
-		t.Fatalf("stacks = %+v, want both files under stacks/", s.Stacks)
+		t.Fatalf("stacks = %+v, want both files under .agentic-toolkit/catalog/stacks/", s.Stacks)
 	}
 }
 
 func TestACatalogThatDiffersFromAStacksRootIsAnErrorNamingBoth(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"stacks/explicit.yaml":     "root: lib\nskills:\n  - foo\n",
-		"stacks/default.yaml":      "skills:\n  - foo\n",
-		"lib/skills/foo/SKILL.md":  skillBody("foo", "one"),
-		"definitions/skills/.keep": "",
+		".agentic-toolkit/catalog/stacks/explicit.yaml": "root: lib\nskills:\n  - foo\n",
+		".agentic-toolkit/catalog/stacks/default.yaml":  "skills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md":                       skillBody("foo", "one"),
+		".agentic-toolkit/catalog/skills/.keep":         "",
 	})
 	_, err := bump.ScanCatalog(fsys, "lib", nil)
 	var mm *bump.RootMismatchError
 	if !errors.As(err, &mm) {
 		t.Fatalf("err = %v, want a *RootMismatchError", err)
 	}
-	if mm.Stack != "stacks/default.yaml" || mm.Root != "definitions" || mm.Catalog != "lib" {
-		t.Errorf("mismatch = %+v, want stacks/default.yaml with its default root against lib", mm)
+	if mm.Stack != ".agentic-toolkit/catalog/stacks/default.yaml" || mm.Root != ".agentic-toolkit/catalog" || mm.Catalog != "lib" {
+		t.Errorf("mismatch = %+v, want .agentic-toolkit/catalog/stacks/default.yaml with its default root against lib", mm)
 	}
-	for _, s := range []string{"stacks/default.yaml", `"definitions"`, `"lib"`} {
+	for _, s := range []string{".agentic-toolkit/catalog/stacks/default.yaml", `".agentic-toolkit/catalog"`, `"lib"`} {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("error %q does not name %s", err, s)
 		}
 	}
-	if strings.Contains(err.Error(), "stacks/explicit.yaml") {
+	if strings.Contains(err.Error(), ".agentic-toolkit/catalog/stacks/explicit.yaml") {
 		t.Errorf("error %q names a stack whose root is the catalog", err)
 	}
 
-	_, err = bump.ScanCatalog(fsys, "definitions", nil)
-	if !errors.As(err, &mm) || mm.Stack != "stacks/explicit.yaml" || mm.Root != "lib" {
-		t.Errorf("err = %v, want stacks/explicit.yaml's explicit root reported", err)
+	_, err = bump.ScanCatalog(fsys, ".agentic-toolkit/catalog", nil)
+	if !errors.As(err, &mm) || mm.Stack != ".agentic-toolkit/catalog/stacks/explicit.yaml" || mm.Root != "lib" {
+		t.Errorf("err = %v, want .agentic-toolkit/catalog/stacks/explicit.yaml's explicit root reported", err)
 	}
 }
 
@@ -145,8 +145,8 @@ func (failProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, er
 
 func TestAStacksOwnRootStillResolvesItsNames(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"stacks/a.yaml":           "root: lib\nskills:\n  - foo\n",
-		"lib/skills/foo/SKILL.md": skillBody("foo", "from the root"),
+		".agentic-toolkit/catalog/stacks/a.yaml": "root: lib\nskills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md":                skillBody("foo", "from the root"),
 	})
 	s := scan(t, fsys, "lib")
 	root := s.Stacks[0].RootIn(fsys)
@@ -161,10 +161,10 @@ func TestAStacksOwnRootStillResolvesItsNames(t *testing.T) {
 
 func TestACatalogWhoseDefinitionsCarryNoPinContributesNothingAndSaysSo(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
-		"definitions/skills/bar/SKILL.md": skillBody("bar", "two"),
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"),
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": skillBody("bar", "two"),
 	})
-	s := scan(t, fsys, "definitions")
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
 	if len(s.Pins) != 0 {
 		t.Errorf("pins = %v, want none", pinIDs(s.Pins))
 	}
@@ -177,8 +177,8 @@ func TestACatalogWhoseDefinitionsCarryNoPinContributesNothingAndSaysSo(t *testin
 }
 
 func TestAMissingCatalogIsAnError(t *testing.T) {
-	fsys := catalogRepo(map[string]string{"stacks/a.yaml": "skills:\n  - foo\n"})
-	if _, err := bump.ScanCatalog(fsys, "definitions", nil); err == nil {
+	fsys := catalogRepo(map[string]string{".agentic-toolkit/catalog/stacks/a.yaml": "root: lib\nskills:\n  - foo\n"})
+	if _, err := bump.ScanCatalog(fsys, "lib", nil); err == nil {
 		t.Error("a catalog that does not exist scanned clean")
 	}
 }
@@ -220,11 +220,11 @@ func TestAnUnlockedPinComparesFromItsLiveResolvedRef(t *testing.T) {
 	r.Branch("main", newer)
 
 	fsys := catalogRepo(map[string]string{
-		"stacks/a.yaml":     "skills:\n  - " + r.URL() + "/skills/foo@v1.0.0\n",
-		"stacks/b.yaml":     "skills:\n  - " + r.URL() + "/skills/foo@main\n",
-		"definitions/.keep": "",
+		".agentic-toolkit/catalog/stacks/a.yaml": "skills:\n  - " + r.URL() + "/skills/foo@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/b.yaml": "skills:\n  - " + r.URL() + "/skills/foo@main\n",
+		".agentic-toolkit/catalog/.keep":         "",
 	})
-	s := scan(t, fsys, "definitions")
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
 	if len(s.Pins) != 2 {
 		t.Fatalf("pins = %v, want the tag and the branch", pinIDs(s.Pins))
 	}
@@ -264,14 +264,14 @@ func TestAnUnlockedPinComparesFromItsLiveResolvedRef(t *testing.T) {
 }
 
 func TestAPinNamedByManyStacksListsItsOriginsSorted(t *testing.T) {
-	files := map[string]string{"definitions/.keep": ""}
+	files := map[string]string{".agentic-toolkit/catalog/.keep": ""}
 	var want []string
 	for i := range 10 {
-		p := fmt.Sprintf("stacks/s%02d.yaml", i)
+		p := fmt.Sprintf(".agentic-toolkit/catalog/stacks/s%02d.yaml", i)
 		files[p] = "skills:\n  - github.com/o/shared.git/skills/x@v1.0.0\n"
 		want = append(want, p)
 	}
-	s := scan(t, catalogRepo(files), "definitions")
+	s := scan(t, catalogRepo(files), ".agentic-toolkit/catalog")
 	if len(s.Pins) != 1 || !slices.Equal(s.Pins[0].Origins, want) {
 		t.Errorf("pins = %+v, want one pin whose origins are the stacks in order", s.Pins)
 	}
@@ -279,12 +279,12 @@ func TestAPinNamedByManyStacksListsItsOriginsSorted(t *testing.T) {
 
 func TestBothYamlSpellingsOfAStackFileAreScannedAndOtherFilesAreNot(t *testing.T) {
 	fsys := catalogRepo(map[string]string{
-		"stacks/a.yaml":     "skills:\n  - github.com/o/a.git/skills/x@v1.0.0\n",
-		"stacks/b.yml":      "skills:\n  - github.com/o/b.git/skills/x@v1.0.0\n",
-		"stacks/notes.txt":  "skills:\n  - github.com/o/c.git/skills/x@v1.0.0\n",
-		"definitions/.keep": "",
+		".agentic-toolkit/catalog/stacks/a.yaml":    "skills:\n  - github.com/o/a.git/skills/x@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/b.yml":     "skills:\n  - github.com/o/b.git/skills/x@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/notes.txt": "skills:\n  - github.com/o/c.git/skills/x@v1.0.0\n",
+		".agentic-toolkit/catalog/.keep":            "",
 	})
-	s := scan(t, fsys, "definitions")
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
 	want := []string{"git:github.com/o/a.git@v1.0.0", "git:github.com/o/b.git@v1.0.0"}
 	if got := pinIDs(s.Pins); !slices.Equal(got, want) {
 		t.Errorf("pins = %v, want %v", got, want)
@@ -309,18 +309,18 @@ func TestAScanFailsWhenItsInputsCannotBeRead(t *testing.T) {
 		fsys fs.FS
 		want string
 	}{
-		"the catalog is a file": {catalogRepo(map[string]string{"definitions": "x"}), "is not a directory"},
+		"the catalog is a file": {catalogRepo(map[string]string{".agentic-toolkit/catalog": "x"}), "is not a directory"},
 		"a stack file does not parse": {catalogRepo(map[string]string{
-			"stacks/a.yaml": "skills: [unterminated\n", "definitions/.keep": "",
-		}), "stacks/a.yaml"},
+			".agentic-toolkit/catalog/stacks/a.yaml": "skills: [unterminated\n", ".agentic-toolkit/catalog/.keep": "",
+		}), ".agentic-toolkit/catalog/stacks/a.yaml"},
 		"a catalog definition does not parse": {catalogRepo(map[string]string{
-			"definitions/skills/bad/SKILL.md": "---\nname: [unterminated\n---\n",
-		}), "catalog definitions"},
+			".agentic-toolkit/catalog/skills/bad/SKILL.md": "---\nname: [unterminated\n---\n",
+		}), "bad/SKILL.md"},
 		"a directory under stacks cannot be listed": {unreadableDir{catalogRepo(map[string]string{
-			"stacks/sub/a.yaml": "skills:\n  - foo\n", "definitions/.keep": "",
-		}), "stacks/sub"}, "permission denied"},
+			".agentic-toolkit/catalog/stacks/sub/a.yaml": "skills:\n  - foo\n", ".agentic-toolkit/catalog/.keep": "",
+		}), ".agentic-toolkit/catalog/stacks/sub"}, "permission denied"},
 	} {
-		_, err := bump.ScanCatalog(tc.fsys, "definitions", nil)
+		_, err := bump.ScanCatalog(tc.fsys, ".agentic-toolkit/catalog", nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want one naming %q", name, err, tc.want)
 		}
