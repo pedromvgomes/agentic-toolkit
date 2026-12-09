@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -673,6 +674,43 @@ func TestTheDefaultClientFollowsNoRedirect(t *testing.T) {
 	}
 	if hits != 0 {
 		t.Errorf("the redirect target was reached %d times", hits)
+	}
+}
+
+func TestTheDefaultClientSendsAPlainHTTPRequestPastAnEnvironmentProxy(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+	t.Setenv("http_proxy", "http://proxy.invalid:3128")
+	tr, ok := NewHTTPClient().Transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		t.Fatalf("transport %T has no proxy function", NewHTTPClient().Transport)
+	}
+	for _, endpoint := range []string{"http://LocalHost:1234/v1/ingest", "http://localhost:1234/v1/ingest", "http://127.0.0.1:1234/v1/ingest", "http://[::1]:1234/v1/ingest"} {
+		req, err := http.NewRequest(http.MethodPost, endpoint, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxy, err := tr.Proxy(req)
+		if err != nil || proxy != nil {
+			t.Errorf("proxy for %s = %v, %v; want a direct request", endpoint, proxy, err)
+		}
+	}
+}
+
+func TestOnlyAPlainHTTPRequestBypassesTheProxyFunction(t *testing.T) {
+	envProxy := &url.URL{Scheme: "http", Host: "proxy.invalid:3128"}
+	asked := 0
+	proxyFor := directForPlainHTTP(func(*http.Request) (*url.URL, error) {
+		asked++
+		return envProxy, nil
+	})
+
+	plain, _ := http.NewRequest(http.MethodPost, "http://LocalHost:1234/v1/ingest", nil)
+	if proxy, err := proxyFor(plain); err != nil || proxy != nil || asked != 0 {
+		t.Errorf("http request: proxy %v, %v, environment asked %d times; want direct", proxy, err, asked)
+	}
+	secure, _ := http.NewRequest(http.MethodPost, "https://example.com/v1/ingest", nil)
+	if proxy, err := proxyFor(secure); err != nil || proxy != envProxy || asked != 1 {
+		t.Errorf("https request: proxy %v, %v, environment asked %d times; want the environment's proxy", proxy, err, asked)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -55,10 +56,31 @@ type Doer interface {
 // NewHTTPClient returns the Doer the sender uses when given none. It follows
 // no redirect, so the token is never carried to a host other than the
 // endpoint it names; a redirect is a status the contract does not name, and
-// is retried as a failure.
+// is retried as a failure. It sends a plain http request to its host directly,
+// never through a proxy: a token admits http only for a loopback endpoint, and
+// the environment's proxy exemption matches only the exact spelling
+// "localhost", so an endpoint such as http://LocalHost:8787 would otherwise
+// carry the bearer token in cleartext through HTTP_PROXY.
 func NewHTTPClient() *http.Client {
+	t := &http.Transport{}
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		t = def.Clone()
+	}
+	t.Proxy = directForPlainHTTP(http.ProxyFromEnvironment)
 	return &http.Client{
+		Transport:     t,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// directForPlainHTTP returns a proxy function that sends an http request
+// directly and asks next for the proxy of any other.
+func directForPlainHTTP(next func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(r *http.Request) (*url.URL, error) {
+		if r.URL != nil && strings.EqualFold(r.URL.Scheme, "http") {
+			return nil, nil
+		}
+		return next(r)
 	}
 }
 
