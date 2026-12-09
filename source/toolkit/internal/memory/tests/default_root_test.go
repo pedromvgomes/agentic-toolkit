@@ -3,6 +3,7 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,19 +29,49 @@ func TestDefaultRootIsOutsideEveryRenderedTree(t *testing.T) {
 
 // TestLegacyRootIsReportedNotReadAsUnadopted: an absent store otherwise means
 // the repo never adopted memory, which would index an empty store over a full
-// one left at the old default.
+// one left at a legacy default.
 func TestLegacyRootIsReportedNotReadAsUnadopted(t *testing.T) {
+	for _, legacy := range memory.LegacyDefaultRoots {
+		t.Run(legacy, func(t *testing.T) {
+			project := t.TempDir()
+			mkdirAll(t, filepath.Join(project, filepath.FromSlash(legacy), "notes"))
+
+			err := memory.New(project, "").CheckLegacyRoot()
+			if err == nil {
+				t.Fatal("a store at a legacy default was read as a repo that never adopted memory")
+			}
+			for _, want := range []string{
+				"mkdir -p .agentic-toolkit && git mv " + legacy + " " + memory.DefaultRoot,
+				"memory.root: " + legacy,
+			} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("refusal does not name %q: %v", want, err)
+				}
+			}
+		})
+	}
+}
+
+// TestLegacyRootsIncludeTheRootDirectoryStore: a store at the repository
+// root's .memory/ is refused with the move like any other legacy root.
+func TestLegacyRootsIncludeTheRootDirectoryStore(t *testing.T) {
+	for _, want := range []string{".memory", ".agents/memory"} {
+		if !slices.Contains(memory.LegacyDefaultRoots, want) {
+			t.Errorf("LegacyDefaultRoots %v lacks %q", memory.LegacyDefaultRoots, want)
+		}
+	}
+}
+
+// TestTheMoveCreatesNoNamespaceThatExists: the refusal's command runs as
+// given whether or not the toolkit namespace is there yet.
+func TestTheMoveCreatesNoNamespaceThatExists(t *testing.T) {
 	project := t.TempDir()
-	mkdirAll(t, filepath.Join(project, filepath.FromSlash(memory.LegacyDefaultRoot), "notes"))
+	mkdirAll(t, filepath.Join(project, ".memory", "notes"))
+	mkdirAll(t, filepath.Join(project, ".agentic-toolkit"))
 
 	err := memory.New(project, "").CheckLegacyRoot()
-	if err == nil {
-		t.Fatal("a store at the old default was read as a repo that never adopted memory")
-	}
-	for _, want := range []string{memory.LegacyDefaultRoot, memory.DefaultRoot, "git mv", "memory.root"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal does not name %q: %v", want, err)
-		}
+	if err == nil || !strings.Contains(err.Error(), "`git mv .memory "+memory.DefaultRoot+"`") {
+		t.Errorf("refusal does not name the bare move: %v", err)
 	}
 }
 

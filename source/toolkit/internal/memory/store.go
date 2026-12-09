@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,7 +40,14 @@ func New(projectRoot, root string) *Store {
 	return &Store{Root: root, ProjectRoot: projectRoot, RootIsExplicit: explicit}
 }
 
-// CheckLegacyRoot reports a store left at the root DefaultRoot replaced.
+// LegacyDefaultRoots are the roots a store sat at by default outside the
+// Toolkit namespace, LegacyDefaultRoot among them. Nothing loads from them;
+// CheckLegacyRoot looks for each so a store left at one is reported rather
+// than read as a repo that never adopted memory.
+var LegacyDefaultRoots = []string{".memory", LegacyDefaultRoot}
+
+// CheckLegacyRoot reports a store left at one of LegacyDefaultRoots, with the
+// move that puts it at DefaultRoot.
 //
 // An absent store otherwise means "this repo has not adopted memory", and
 // every command scaffolds or reports zero notes accordingly. That is right
@@ -47,26 +55,35 @@ func New(projectRoot, root string) *Store {
 // sitting one directory away: it would index an empty store over a full
 // one, and the only outward sign is a note count nobody reads as an error.
 //
-// Only the unconfigured store is checked. `memory.root` naming the old path
-// is a consumer's decision about its own repo, and the rule that moved this
-// default binds what agtk fixes, not what a consumer picks. For the same
-// reason the refusal offers two remedies where the review manifest's offers
-// one: a store's location is configurable, so staying put is a real answer.
+// Only the unconfigured store is checked. `memory.root` naming a legacy path
+// is a consumer's decision about its own repo, and the default binds what
+// agtk fixes, not what a consumer picks. For the same reason the refusal
+// offers two remedies where the review manifest's offers one: a store's
+// location is configurable, so staying put is a real answer.
 //
 // Nothing reads a store at a git ref, so unlike the review manifest there is
-// no history-shaped caller that has to read the old path instead of refusing.
+// no history-shaped caller that has to read a legacy path instead of
+// refusing.
 func (s *Store) CheckLegacyRoot() error {
 	if s.RootIsExplicit || s.Exists() {
 		return nil
 	}
-	legacy := filepath.Join(s.ProjectRoot, filepath.FromSlash(LegacyDefaultRoot))
-	if info, err := os.Stat(legacy); err != nil || !info.IsDir() {
-		return nil
+	for _, legacyRoot := range LegacyDefaultRoots {
+		legacy := filepath.Join(s.ProjectRoot, filepath.FromSlash(legacyRoot))
+		if info, err := os.Stat(legacy); err != nil || !info.IsDir() {
+			continue
+		}
+		move := fmt.Sprintf("git mv %s %s", legacyRoot, DefaultRoot)
+		parent := path.Dir(DefaultRoot)
+		if info, err := os.Stat(filepath.Join(s.ProjectRoot, filepath.FromSlash(parent))); err != nil || !info.IsDir() {
+			move = fmt.Sprintf("mkdir -p %s && %s", parent, move)
+		}
+		return fmt.Errorf(
+			"memory store found at %s, but agtk reads the store from %s unless `memory.root` says otherwise; "+
+				"move it (`%s`, with `mv` for a store git does not track), or set `memory.root: %s` in the entry manifest to keep it there",
+			legacyRoot, DefaultRoot, move, legacyRoot)
 	}
-	return fmt.Errorf(
-		"memory store found at %s, which agtk no longer defaults to; move it to %s "+
-			"(`git mv %s %s`), or set `memory.root: %s` in the entry manifest to keep it there",
-		LegacyDefaultRoot, DefaultRoot, LegacyDefaultRoot, DefaultRoot, LegacyDefaultRoot)
+	return nil
 }
 
 // ValidateRoot rejects a configured `memory.root` that would put the store

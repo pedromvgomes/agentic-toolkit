@@ -242,6 +242,11 @@ func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 	}
 
 	root := st.EffectiveRoot()
+	if st.Root == "" && hasBareEntry(st) {
+		if err := checkCatalogLayout(ctx); err != nil {
+			return err
+		}
+	}
 	for _, cat := range definitions.AllCategories {
 		entries := st.EntriesFor(cat)
 		for i, entry := range entries {
@@ -259,6 +264,50 @@ func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 
 	s.order = append(s.order, ctx.Identifier)
 	return nil
+}
+
+// ErrOldCatalogLayout is a stack whose bare names resolve under the default
+// catalog, stack.DefaultRoot, in a source that has no catalog there and a
+// root definitions/ instead: the layout ADR 0049 moved into the namespace.
+// Resolving its names would report each one missing and say nothing about
+// why.
+var ErrOldCatalogLayout = errors.New("the source keeps its catalog outside the toolkit namespace")
+
+// legacyCatalogDir is where a catalog sits in the layout ADR 0049 refuses.
+const legacyCatalogDir = "definitions"
+
+// checkCatalogLayout returns an error wrapping ErrOldCatalogLayout when ctx's
+// source has no stack.DefaultRoot but has a legacyCatalogDir directory, naming
+// the move that fixes it: in the consumer's own tree for a local stack, and
+// in the remote repository, or a pin of it in the new layout, for a remote
+// one.
+func checkCatalogLayout(ctx stackCtx) error {
+	if _, err := fs.Stat(ctx.FS, stack.DefaultRoot); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if info, err := fs.Stat(ctx.FS, legacyCatalogDir); err != nil || !info.IsDir() {
+		return nil
+	}
+	move := fmt.Sprintf("mkdir -p %s && git mv %s %s", path.Dir(stack.DefaultRoot), legacyCatalogDir, stack.DefaultRoot)
+	if ctx.SourceURL == "" {
+		return fmt.Errorf("%w: bare names resolve under %s/, which this repo does not have, and its catalog is in %s/; run `%s` (and `git mv stacks %s` for its stacks), or set `root: %s` in the stack",
+			ErrOldCatalogLayout, stack.DefaultRoot, legacyCatalogDir, move, stack.StacksDir, legacyCatalogDir)
+	}
+	return fmt.Errorf("%w: bare names resolve under %s/, which %s at %s does not have, and its catalog is in %s/; pin a ref of it that keeps its catalog in %s/, or run `%s` in that repository",
+		ErrOldCatalogLayout, stack.DefaultRoot, ctx.SourceURL, ctx.SourceRef, legacyCatalogDir, stack.DefaultRoot, move)
+}
+
+// hasBareEntry reports whether st lists any entry by bare name, the only kind
+// its root decides the location of.
+func hasBareEntry(st *stack.Stack) bool {
+	for _, cat := range definitions.AllCategories {
+		for _, e := range st.EntriesFor(cat) {
+			if e.Kind == stack.RefBare {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // merge makes w the overlay's winner for its (category, name), reporting

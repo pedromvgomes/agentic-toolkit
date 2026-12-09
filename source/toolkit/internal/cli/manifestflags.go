@@ -87,10 +87,10 @@ func (m *ManifestFlags) Resolve(inv *spec.Invocation) (ManifestPaths, error) {
 
 // Env builds the Env a command body runs against: the invocation's streams and
 // working directory with the manifest flags it was given resolved onto it.
-// Without --config or --source it refuses a working tree holding the entry
-// manifest or lockfile at the repository root (refuseLegacyLayout), so every
-// command that reads the manifest names the move instead of acting as though
-// the repo had none.
+// Without --config or --source it refuses a working tree holding agtk's
+// configuration or content outside the Toolkit namespace (refuseLegacyLayout),
+// so every command that reads the manifest names the move instead of acting
+// as though the repo had none.
 func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 	p, err := m.Resolve(inv)
 	if err != nil {

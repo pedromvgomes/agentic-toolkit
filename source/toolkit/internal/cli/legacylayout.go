@@ -7,82 +7,324 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/goccy/go-yaml"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
 // legacyLayoutGitTimeout bounds the `git ls-files` that decides whether a
-// file at a legacy path is tracked. Past it the file is treated as untracked,
-// which only changes the command the refusal suggests.
+// path at a legacy location is tracked. Past it the path is treated as
+// untracked, which only changes the command the refusal suggests.
 const legacyLayoutGitTimeout = 5 * time.Second
 
+// The root directories of the layout ADR 0049 refuses, relative to the
+// project root.
+const (
+	legacyLocalRoot = "agentic"
+	legacyCatalog   = "definitions"
+	legacyStacks    = "stacks"
+)
+
 // refuseLegacyLayout returns a *stack.ParseError of kind ErrLegacyLayout when
-// workDir holds the entry manifest or its lockfile at the repository root
-// (LegacyConfigFileName, LegacyLockFileName), and nil otherwise.
+// workDir holds agtk's configuration or content outside the Toolkit
+// namespace, and nil otherwise:
+//
+//   - the entry manifest or its lockfile at the repository root
+//     (LegacyConfigFileName, LegacyLockFileName);
+//   - the repo's own definitions in agentic/, unless the manifest sets
+//     `root:`;
+//   - a memory store at one of memory.LegacyDefaultRoots, unless the
+//     manifest sets `memory.root`;
+//   - a catalog in a root definitions/ or stacks/, unless the manifest sets
+//     `bump.catalog`, and only when the directory has the catalog's shape.
+//
+// The directories are judged only when the repo has an entry manifest at
+// either location: a repo agtk does not manage has no layout to migrate, and
+// an agentic/ or definitions/ in it is not agtk's.
 //
 // Only the default invocation checks: --config names its manifest itself,
 // even one called .agentic-toolkit.yaml, and --source reads a tree the
-// command does not own. The refusal is one line, naming the commands that
-// move each file into the Toolkit namespace — `git mv` for a tracked file,
-// `mv` for an untracked one — or remove it when its replacement is already
-// there, so that a working tree holding both layouts is refused too rather
-// than read from whichever one agtk looks at.
+// command does not own. The refusal is one line naming the commands that
+// bring the tree into the namespace — `git mv` for a tracked path, `mv` for
+// an untracked one — and, where the namespace already holds the
+// replacement, the file to remove or the directories to merge by hand, so a
+// working tree holding both layouts is refused rather than read from
+// whichever one agtk looks at.
 func refuseLegacyLayout(workDir string) error {
-	moves, found := legacyLayoutMoves(workDir)
-	if found == "" {
+	plan := legacyLayoutMoves(workDir)
+	if plan.found == "" {
 		return nil
 	}
+	var steps []string
+	if len(plan.commands) > 0 {
+		steps = append(steps, fmt.Sprintf("from %s, run `%s`", workDir, strings.Join(plan.commands, " && ")))
+	}
+	if len(plan.merges) > 0 {
+		steps = append(steps, "merge by hand "+strings.Join(plan.merges, ", "))
+	}
 	return &stack.ParseError{
-		Path: found,
+		Path: plan.found,
 		Kind: stack.ErrLegacyLayout,
 		Message: fmt.Sprintf(
-			"agtk reads the entry manifest from %s and its lockfile from %s, not from the repository root; from %s, run `%s`",
-			ConfigFileName, LockFileName, workDir, strings.Join(moves, " && ")),
+			"agtk reads a repo's configuration and agentic content from %s/ (the entry manifest from %s, its lockfile from %s), not from %s; %s",
+			NamespaceDir, ConfigFileName, LockFileName, strings.Join(plan.legacy, ", "), strings.Join(steps, "; then ")),
 	}
 }
 
-// legacyLayoutMoves returns the commands that bring workDir to the Toolkit
-// namespace layout, and the path of the first legacy file found ("" when
-// there is none).
-func legacyLayoutMoves(workDir string) (moves []string, found string) {
-	pairs := []struct{ legacy, current string }{
+// legacyLayoutPlan is what refuseLegacyLayout reports: every legacy path
+// found, the commands that move them, and the pairs only a person can merge.
+type legacyLayoutPlan struct {
+	found    string   // absolute path of the first legacy path found
+	legacy   []string // every legacy path found, relative to the project root
+	commands []string
+	merges   []string
+}
+
+// legacyLayoutMoves returns the plan that brings workDir to the Toolkit
+// namespace layout. Its found is "" when workDir holds no legacy path.
+func legacyLayoutMoves(workDir string) legacyLayoutPlan {
+	var (
+		plan    legacyLayoutPlan
+		mkdirs  []string
+		pending []string // namespace paths an earlier command creates
+	)
+	// present reports whether p is on disk or created by an earlier command;
+	// an ancestor of a created path is created with it.
+	present := func(p string) bool {
+		if exists(filepath.Join(workDir, filepath.FromSlash(p))) {
+			return true
+		}
+		for _, q := range pending {
+			if p == q || strings.HasPrefix(q, p+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	note := func(legacy string) {
+		if plan.found == "" {
+			plan.found = filepath.Join(workDir, filepath.FromSlash(strings.TrimSuffix(legacy, "/")))
+		}
+		plan.legacy = append(plan.legacy, legacy)
+	}
+	move := func(legacy, current string) {
+		if parent := path.Dir(current); !present(parent) {
+			mkdirs = append(mkdirs, parent)
+			pending = append(pending, parent)
+		}
+		pending = append(pending, current)
+		verb := "mv "
+		if gitTracks(workDir, legacy) {
+			verb = "git mv "
+		}
+		plan.commands = append(plan.commands, verb+legacy+" "+current)
+	}
+
+	for _, p := range []struct{ legacy, current string }{
 		{LegacyConfigFileName, ConfigFileName},
 		{LegacyLockFileName, LockFileName},
-	}
-	mkdir := false
-	for _, p := range pairs {
-		legacy := filepath.Join(workDir, p.legacy)
-		if !exists(legacy) {
+	} {
+		if !exists(filepath.Join(workDir, p.legacy)) {
 			continue
 		}
-		if found == "" {
-			found = legacy
-		}
-		tracked := gitTracks(workDir, p.legacy)
-		if exists(filepath.Join(workDir, filepath.FromSlash(p.current))) {
+		note(p.legacy)
+		if present(p.current) {
 			// Both layouts: the namespace copy is the one agtk reads, so the
 			// root copy is the one to remove once its content is merged.
-			if tracked {
-				moves = append(moves, "git rm "+p.legacy)
+			if gitTracks(workDir, p.legacy) {
+				plan.commands = append(plan.commands, "git rm "+p.legacy)
 			} else {
-				moves = append(moves, "rm "+p.legacy)
+				plan.commands = append(plan.commands, "rm "+p.legacy)
 			}
 			continue
 		}
-		mkdir = true
-		if tracked {
-			moves = append(moves, "git mv "+p.legacy+" "+p.current)
-		} else {
-			moves = append(moves, "mv "+p.legacy+" "+p.current)
+		move(p.legacy, p.current)
+	}
+
+	for _, p := range legacyDirectoryPairs(workDir) {
+		note(p.legacy + "/")
+		if present(p.current) {
+			// Both layouts: either directory may hold what the other lacks,
+			// and no command can tell which copy of a file is the one to keep.
+			plan.merges = append(plan.merges, p.legacy+"/ into "+p.current+"/")
+			continue
+		}
+		move(p.legacy, p.current)
+	}
+
+	if len(mkdirs) > 0 {
+		plan.commands = append([]string{"mkdir -p " + strings.Join(innermost(mkdirs), " ")}, plan.commands...)
+	}
+	return plan
+}
+
+// innermost drops every directory in dirs that `mkdir -p` of another one
+// already creates, keeping the rest in order.
+func innermost(dirs []string) []string {
+	var out []string
+	for i, d := range dirs {
+		covered := false
+		for j, e := range dirs {
+			if i != j && strings.HasPrefix(e, d+"/") {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, d)
 		}
 	}
-	if mkdir {
-		moves = append([]string{"mkdir -p " + NamespaceDir}, moves...)
+	return out
+}
+
+type legacyPair struct{ legacy, current string }
+
+// legacyDirectoryPairs returns the legacy directories present in workDir that
+// the entry manifest leaves at their defaults, each with the namespace path
+// it belongs at, in the order their moves have to run: the catalog before
+// the stacks that move inside it.
+func legacyDirectoryPairs(workDir string) []legacyPair {
+	m, ok := readLayoutFields(workDir)
+	if !ok {
+		return nil
 	}
-	return moves, found
+	var pairs []legacyPair
+	if m.Root == "" && isDir(filepath.Join(workDir, legacyLocalRoot)) {
+		pairs = append(pairs, legacyPair{legacyLocalRoot, stack.DefaultLocalRoot})
+	}
+	if m.Memory.Root == "" {
+		for _, legacy := range memory.LegacyDefaultRoots {
+			if isDir(filepath.Join(workDir, filepath.FromSlash(legacy))) {
+				pairs = append(pairs, legacyPair{legacy, memory.DefaultRoot})
+			}
+		}
+	}
+	if m.Bump.Catalog == "" {
+		stacks := stackDocuments(filepath.Join(workDir, legacyStacks))
+		if hasCategoryDir(filepath.Join(workDir, legacyCatalog)) && !namesRoot(stacks, legacyCatalog) {
+			pairs = append(pairs, legacyPair{legacyCatalog, definitions.DefinitionsDir})
+		}
+		if hasDefaultedRoot(stacks) {
+			pairs = append(pairs, legacyPair{legacyStacks, stack.StacksDir})
+		}
+	}
+	return pairs
+}
+
+// layoutFields are the entry manifest fields that exempt a legacy directory
+// from the refusal.
+type layoutFields struct {
+	Root   string `yaml:"root"`
+	Memory struct {
+		Root string `yaml:"root"`
+	} `yaml:"memory"`
+	Bump struct {
+		Catalog string `yaml:"catalog"`
+	} `yaml:"bump"`
+}
+
+// readLayoutFields reads layoutFields from the entry manifest at either
+// location, the namespace's first, ignoring every other field. ok is false
+// when there is no manifest, or none that decodes: a path the manifest may
+// set cannot be judged without it, and the command reading the manifest
+// reports why it does not decode.
+func readLayoutFields(workDir string) (layoutFields, bool) {
+	for _, name := range []string{ConfigFileName, LegacyConfigFileName} {
+		raw, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(name))) // #nosec G304 -- one of two fixed paths under the working directory
+		if err != nil {
+			continue
+		}
+		var m layoutFields
+		if yaml.Unmarshal(raw, &m) != nil {
+			return layoutFields{}, false
+		}
+		return m, true
+	}
+	return layoutFields{}, false
+}
+
+// hasCategoryDir reports whether dir holds a subdirectory named for a
+// Definition category, the shape that makes it a catalog.
+func hasCategoryDir(dir string) bool {
+	for _, c := range definitions.AllCategories {
+		if isDir(filepath.Join(dir, c.CategoryDir())) {
+			return true
+		}
+	}
+	return false
+}
+
+// stackDocuments returns every *.yaml in dir that has the shape of a Stack —
+// a top-level `extends:` or category list — decoded as a generic map. Reading
+// it as a map rather than a Stack means a stack carrying a mistake elsewhere
+// still counts, and a YAML file of another kind (a CloudFormation template,
+// keyed by Resources and AWSTemplateFormatVersion) does not.
+func stackDocuments(dir string) []map[string]any {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	keys := map[string]bool{"extends": true}
+	for _, c := range definitions.AllCategories {
+		keys[c.CategoryDir()] = true
+	}
+	var out []map[string]any
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- a file listed from the working tree's stacks/
+		if err != nil {
+			continue
+		}
+		var doc map[string]any
+		if yaml.Unmarshal(raw, &doc) != nil {
+			continue
+		}
+		for k := range doc {
+			if keys[k] {
+				out = append(out, doc)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// stackRoot returns the `root:` a stack document sets, or "".
+func stackRoot(doc map[string]any) string {
+	root, _ := doc["root"].(string)
+	return root
+}
+
+// hasDefaultedRoot reports whether any stack leaves `root:` unset. A stack
+// that names its root resolves the same wherever its file sits, so it is
+// never the reason to move stacks/.
+func hasDefaultedRoot(stacks []map[string]any) bool {
+	for _, doc := range stacks {
+		if stackRoot(doc) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// namesRoot reports whether any stack names dir as its `root:`, which makes
+// dir a path the repo chose for itself rather than the catalog's default.
+func namesRoot(stacks []map[string]any, dir string) bool {
+	for _, doc := range stacks {
+		if root := stackRoot(doc); root != "" && path.Clean(root) == dir {
+			return true
+		}
+	}
+	return false
 }
 
 // exists reports whether p names anything on disk. A path that cannot be
@@ -93,12 +335,19 @@ func exists(p string) bool {
 	return err == nil || !errors.Is(err, fs.ErrNotExist)
 }
 
-// gitTracks reports whether git tracks name in the work tree at dir. Not a
-// work tree, no git, or any other failure reads as untracked.
+// isDir reports whether p is a directory.
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+// gitTracks reports whether git tracks name, or for a directory any file
+// under it, in the work tree at dir. Not a work tree, no git, or any other
+// failure reads as untracked.
 func gitTracks(dir, name string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), legacyLayoutGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "ls-files", "--error-unmatch", "--", name) // #nosec G204 -- fixed argv; name is one of two constants
+	cmd := exec.CommandContext(ctx, "git", "ls-files", "--error-unmatch", "--", name) // #nosec G204 -- fixed argv; name is one of the fixed legacy paths
 	cmd.Dir = dir
 	return cmd.Run() == nil
 }

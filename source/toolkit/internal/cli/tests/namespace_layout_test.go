@@ -106,7 +106,7 @@ func TestBothLayoutsAreRefused(t *testing.T) {
 func TestAnExplicitConfigNamedLikeTheRootLevelManifestIsRead(t *testing.T) {
 	work := t.TempDir()
 	config := filepath.Join(work, ".agentic-toolkit.yaml")
-	writeFile(t, config, "stacks: []\n")
+	writeFile(t, config, "root: agentic\nstacks: []\n")
 	writeFile(t, filepath.Join(work, "agentic", "workflows", "triage.yaml"), workflowBody("triage", "Triage"))
 
 	if _, _, err := runCLI(t, work, "--config", config, "lock", "--cache", t.TempDir()); err != nil {
@@ -131,7 +131,7 @@ func TestAnOutsideConfigRootsItsPathsAtItsOwnDirectory(t *testing.T) {
 	work := t.TempDir()
 	ci := filepath.Join(work, "ci")
 	config := filepath.Join(ci, "ci.yaml")
-	writeFile(t, config, "stacks: []\n")
+	writeFile(t, config, "root: agentic\nstacks: []\n")
 	writeFile(t, filepath.Join(ci, "agentic", "workflows", "triage.yaml"), workflowBody("triage", "From ci"))
 	writeFile(t, filepath.Join(work, "agentic", "workflows", "triage.yaml"), workflowBody("triage", "From the cwd"))
 
@@ -207,4 +207,203 @@ func TestMemoryCommandsOutsideHooksRefuseTheRootLevelLayout(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(work, ".memory")); err == nil {
 		t.Error("a store was created")
 	}
+}
+
+const layoutSkill = "---\ndescription: A skill the layout tests place.\n---\n\nBody.\n"
+
+// oldLayoutRepo lays out a git working tree with the entry manifest (body
+// manifest) in the Toolkit namespace and files elsewhere, staging the paths
+// in tracked.
+func oldLayoutRepo(t *testing.T, manifest string, files map[string]string, tracked ...string) string {
+	t.Helper()
+	work := t.TempDir()
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), manifest)
+	for name, body := range files {
+		writeFile(t, filepath.Join(work, filepath.FromSlash(name)), body)
+	}
+	runGitOK(t, work, "init", "-q")
+	if len(tracked) > 0 {
+		runGitOK(t, work, append([]string{"add", "--"}, tracked...)...)
+	}
+	return work
+}
+
+// renderRefusal runs render in work and returns the refusal it fails with.
+func renderRefusal(t *testing.T, work string) string {
+	t.Helper()
+	_, _, err := runCLI(t, work, "render", "--cache", t.TempDir())
+	if err == nil {
+		t.Fatal("render ran over the old layout")
+	}
+	if !strings.Contains(err.Error(), "legacy_layout") {
+		t.Fatalf("render failed, but not with the layout refusal:\n%v", err)
+	}
+	return err.Error()
+}
+
+// renderIsNotRefused runs render in work and fails the test only when it is
+// refused for its layout.
+func renderIsNotRefused(t *testing.T, work string) {
+	t.Helper()
+	_, _, err := runCLI(t, work, "render", "--cache", t.TempDir())
+	if err != nil && strings.Contains(err.Error(), "legacy_layout") {
+		t.Errorf("render refused a layout the repo chose:\n%v", err)
+	}
+}
+
+func TestTheOldDirectoryLayoutIsRefusedWithTheMovesIntoTheNamespace(t *testing.T) {
+	work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+		"agentic/skills/own/SKILL.md":        layoutSkill,
+		".memory/notes/a-note.md":            "note\n",
+		"definitions/skills/shared/SKILL.md": layoutSkill,
+		"stacks/default.yaml":                "skills:\n  - shared\n",
+	}, "agentic", ".memory", "definitions", "stacks")
+
+	msg := renderRefusal(t, work)
+	want := "git mv agentic .agentic-toolkit/definitions && git mv .memory .agentic-toolkit/memory && git mv definitions .agentic-toolkit/catalog && git mv stacks .agentic-toolkit/catalog/stacks"
+	if !strings.Contains(msg, want) {
+		t.Errorf("refusal lacks %q:\n%s", want, msg)
+	}
+	if strings.Contains(msg, "mkdir") {
+		t.Errorf("refusal creates a directory that exists or that a move creates:\n%s", msg)
+	}
+}
+
+// A directory git does not track, such as a store holding only candidates,
+// gets a plain mv: git mv refuses a path outside the index.
+func TestAnUntrackedOldDirectoryIsRefusedWithAPlainMv(t *testing.T) {
+	work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+		"agentic/skills/own/SKILL.md":     layoutSkill,
+		".memory/candidates/a-finding.md": "finding\n",
+	}, "agentic")
+
+	msg := renderRefusal(t, work)
+	want := "git mv agentic .agentic-toolkit/definitions && mv .memory .agentic-toolkit/memory"
+	if !strings.Contains(msg, want) {
+		t.Errorf("refusal lacks %q:\n%s", want, msg)
+	}
+}
+
+// Every legacy path in one tree is named in one refusal, the directory a move
+// needs created first.
+func TestTheRootLevelManifestAndAnOldStacksDirectoryAreRefusedTogether(t *testing.T) {
+	work := t.TempDir()
+	writeFile(t, filepath.Join(work, ".agentic-toolkit.yaml"), "stacks: []\n")
+	writeFile(t, filepath.Join(work, "stacks", "default.yaml"), "extends:\n  - ./base.yaml\n")
+
+	msg := renderRefusal(t, work)
+	want := "mkdir -p .agentic-toolkit/catalog && mv .agentic-toolkit.yaml .agentic-toolkit/manifest.yaml && mv stacks .agentic-toolkit/catalog/stacks"
+	if !strings.Contains(msg, want) {
+		t.Errorf("refusal lacks %q:\n%s", want, msg)
+	}
+}
+
+// With both layouts present no command is safe to suggest: either directory
+// may hold what the other lacks.
+func TestBothDirectoryLayoutsAreRefusedWithAMergeByHand(t *testing.T) {
+	work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+		"agentic/skills/own/SKILL.md":                      layoutSkill,
+		".agentic-toolkit/definitions/skills/new/SKILL.md": layoutSkill,
+		".memory/notes/a-note.md":                          "note\n",
+	}, "agentic", ".memory")
+
+	msg := renderRefusal(t, work)
+	for _, want := range []string{
+		"git mv .memory .agentic-toolkit/memory",
+		"merge by hand agentic/ into .agentic-toolkit/definitions/",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal lacks %q:\n%s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "mv agentic") {
+		t.Errorf("refusal moves a directory over its replacement:\n%s", msg)
+	}
+}
+
+// A path the manifest or a stack sets is the repo's decision, not the old
+// default, so the directory it names is never asked to move.
+func TestAnOldDirectoryTheRepoNamesIsNotRefused(t *testing.T) {
+	t.Run("root and memory.root", func(t *testing.T) {
+		work := oldLayoutRepo(t, "root: agentic\nmemory:\n  root: .memory\n", map[string]string{
+			"agentic/skills/own/SKILL.md": layoutSkill,
+			".memory/notes/a-note.md":     "note\n",
+		}, "agentic", ".memory")
+		renderIsNotRefused(t, work)
+	})
+	t.Run("bump.catalog", func(t *testing.T) {
+		work := oldLayoutRepo(t, "bump:\n  catalog: definitions\n", map[string]string{
+			"definitions/skills/shared/SKILL.md": layoutSkill,
+			"stacks/default.yaml":                "skills:\n  - shared\n",
+		}, "definitions", "stacks")
+		renderIsNotRefused(t, work)
+	})
+	t.Run("a stack's root", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"definitions/skills/shared/SKILL.md": layoutSkill,
+			"stacks/default.yaml":                "root: definitions\nskills:\n  - shared\n",
+		}, "definitions", "stacks")
+		renderIsNotRefused(t, work)
+	})
+}
+
+// definitions/ and stacks/ are common names: only a directory with a
+// catalog's shape is asked to move, and a stack is recognised by its keys
+// however wrong the rest of it is.
+func TestOnlyADirectoryShapedLikeTheCatalogIsRefused(t *testing.T) {
+	t.Run("other content", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"definitions/schema.json": "{}\n",
+			"stacks/network.yaml":     "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Vpc:\n    Type: AWS::EC2::VPC\n",
+		}, "definitions", "stacks")
+		renderIsNotRefused(t, work)
+	})
+	t.Run("a stack with a mistake", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"stacks/default.yaml": "skills:\n  - shared\ndescripton: misspelt\n",
+		}, "stacks")
+		msg := renderRefusal(t, work)
+		if !strings.Contains(msg, "git mv stacks .agentic-toolkit/catalog/stacks") {
+			t.Errorf("refusal lacks the stacks move:\n%s", msg)
+		}
+	})
+}
+
+// A stack whose root is the default, in a source that keeps its catalog in a
+// root definitions/, fails naming the layout and the move, not each name it
+// could not find. That is how a pin of a remote repo in the old layout fails.
+func TestAStackOverAnOldCatalogFailsNamingTheMove(t *testing.T) {
+	t.Run("remote", func(t *testing.T) {
+		src := t.TempDir()
+		writeFile(t, filepath.Join(src, "definitions", "skills", "foo", "SKILL.md"), layoutSkill)
+		writeFile(t, filepath.Join(src, "stacks", "default.yaml"), "skills:\n  - foo\n")
+		url, _ := fixtureRepoFromDir(t, src)
+		work := t.TempDir()
+		writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "stacks:\n  - "+url+"/stacks/default.yaml@main\n")
+
+		_, _, err := runCLI(t, work, "lock", "--cache", t.TempDir())
+		if err == nil {
+			t.Fatal("lock resolved a stack over an old catalog")
+		}
+		for _, want := range []string{"outside the toolkit namespace", "git mv definitions .agentic-toolkit/catalog", "pin a ref"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("failure lacks %q:\n%v", want, err)
+			}
+		}
+	})
+	t.Run("local", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks:\n  - ./tooling/stack.yaml\nbump:\n  catalog: definitions\n", map[string]string{
+			"definitions/skills/foo/SKILL.md": layoutSkill,
+			"tooling/stack.yaml":              "skills:\n  - foo\n",
+		})
+		_, _, err := runCLI(t, work, "lock", "--cache", t.TempDir())
+		if err == nil {
+			t.Fatal("lock resolved a stack over an old catalog")
+		}
+		for _, want := range []string{"outside the toolkit namespace", "git mv definitions .agentic-toolkit/catalog", "root: definitions"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("failure lacks %q:\n%v", want, err)
+			}
+		}
+	})
 }
