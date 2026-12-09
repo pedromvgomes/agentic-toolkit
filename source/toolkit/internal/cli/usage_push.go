@@ -1063,12 +1063,15 @@ func (p *pusher) forDestination(pending []usagestate.Batch, tok usagetoken.Token
 // recordFlush stamps a completed drain for --min-interval. A partial run, one
 // that left rows unstaged because the Outbox was full or ctx ended before it
 // staged every chosen session, has not flushed everything, so it stamps
-// nothing and the next run is not skipped.
+// nothing and the next run is not skipped. Nor does a run that finds a batch
+// in the Outbox when it stamps: staging takes the state lock, not the delivery
+// lock, so another push can stage a batch while this one sends its snapshot,
+// and a stamp then would let --min-interval skip runs while that batch waits.
 func (p *pusher) recordFlush(partial bool) {
 	if partial {
 		return
 	}
-	_ = p.store.RecordFlush(p.now())
+	_, _ = p.store.RecordFlushIfDrained(p.now())
 }
 
 // outboxFull folds a full Outbox, which ends a run with 6, into res by the

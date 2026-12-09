@@ -102,6 +102,29 @@ func (s *Store) RecordFlush(at time.Time) error {
 	return s.updateFlush(func(st *FlushState) { st.LastFlush = at })
 }
 
+// RecordFlushIfDrained stamps at as the last flush only when the Outbox holds
+// no batch, and reports whether it did. The Outbox is read under the same lock
+// the stamp is written under, so a batch staged while a delivery was sending
+// its snapshot of the Outbox, or one held back for another destination, leaves
+// no stamp and the next --min-interval run is not skipped while it is pending.
+// A corrupt batch is skipped and left in place, as Pending moves it aside.
+func (s *Store) RecordFlushIfDrained(at time.Time) (bool, error) {
+	drained := false
+	err := s.updateFlushIf(func(st *FlushState) (bool, error) {
+		ob, _, err := readOutbox(s.dir, false, false)
+		if err != nil {
+			return false, err
+		}
+		if len(ob.batches) > 0 {
+			return false, nil
+		}
+		st.LastFlush = at
+		drained = true
+		return true, nil
+	})
+	return drained, err
+}
+
 // RecordFailure stamps at as the last failed flush, with reason cut to a
 // bound. The last successful flush is kept.
 func (s *Store) RecordFailure(at time.Time, reason string) error {
@@ -114,7 +137,17 @@ func (s *Store) RecordFailure(at time.Time, reason string) error {
 // updateFlush applies change to the flush stamps under the lock and replaces
 // the file atomically. A corrupt file is moved aside to a quarantine name
 // first and the stamps start from zero.
-func (s *Store) updateFlush(change func(*FlushState)) (err error) {
+func (s *Store) updateFlush(change func(*FlushState)) error {
+	return s.updateFlushIf(func(st *FlushState) (bool, error) {
+		change(st)
+		return true, nil
+	})
+}
+
+// updateFlushIf is updateFlush with a change that may decline: when change
+// reports false or an error, the file is left as it was, apart from a corrupt
+// one already moved aside.
+func (s *Store) updateFlushIf(change func(*FlushState) (bool, error)) (err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return err
@@ -141,7 +174,10 @@ func (s *Store) updateFlush(change func(*FlushState)) (err error) {
 			return err
 		}
 	}
-	change(&st)
+	write, err := change(&st)
+	if err != nil || !write {
+		return err
+	}
 	data, err := st.marshal()
 	if err != nil {
 		return err

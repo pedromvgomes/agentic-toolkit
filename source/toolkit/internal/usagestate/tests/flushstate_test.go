@@ -73,6 +73,58 @@ func TestFlushAndFailureStampsAreKeptApart(t *testing.T) {
 	assertNoLeftovers(t, stateDir)
 }
 
+func TestRecordFlushIfDrainedStampsAnEmptyOutbox(t *testing.T) {
+	s, stateDir, _ := newStore(t)
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+
+	drained, err := s.RecordFlushIfDrained(at)
+	if err != nil {
+		t.Fatalf("RecordFlushIfDrained: %v", err)
+	}
+	if !drained {
+		t.Error("RecordFlushIfDrained = false on an empty Outbox, want true")
+	}
+	if st := mustFlushState(t, s); !st.LastFlush.Equal(at) {
+		t.Errorf("LastFlush = %v, want %v", st.LastFlush, at)
+	}
+	assertNoLeftovers(t, stateDir)
+}
+
+func TestRecordFlushIfDrainedStampsNothingWhileABatchIsPending(t *testing.T) {
+	s, _, transcripts := newStore(t)
+	earlier := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	if err := s.RecordFlush(earlier); err != nil {
+		t.Fatalf("RecordFlush: %v", err)
+	}
+	if err := s.RecordFailure(earlier.Add(time.Minute), "HTTP 503"); err != nil {
+		t.Fatalf("RecordFailure: %v", err)
+	}
+	mustStage(t, s, transcript(t, transcripts, "a.jsonl"), rows("msg_1"))
+
+	drained, err := s.RecordFlushIfDrained(earlier.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("RecordFlushIfDrained: %v", err)
+	}
+	if drained {
+		t.Error("RecordFlushIfDrained = true with a batch pending, want false")
+	}
+	st := mustFlushState(t, s)
+	if !st.LastFlush.Equal(earlier) || st.FailureReason != "HTTP 503" {
+		t.Errorf("FlushState = %+v, want the earlier stamps kept", st)
+	}
+	if n := len(mustPending(t, s)); n != 1 {
+		t.Errorf("%d batches pending, want the staged batch kept", n)
+	}
+}
+
+func TestRecordFlushIfDrainedReturnsErrBusyWhileAnotherHolderKeepsTheLock(t *testing.T) {
+	s, stateDir, _ := newStore(t)
+	holdLock(t, filepath.Join(stateDir, "usage.lock"))
+	if _, err := s.RecordFlushIfDrained(time.Now()); !errors.Is(err, usagestate.ErrBusy) {
+		t.Fatalf("RecordFlushIfDrained under a held lock: err = %v, want ErrBusy", err)
+	}
+}
+
 func TestFlushStateIsReadableWhileAnotherHolderKeepsTheLock(t *testing.T) {
 	s, stateDir, _ := newStore(t)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)

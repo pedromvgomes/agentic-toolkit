@@ -269,6 +269,61 @@ func forEachPushMode(t *testing.T, body func(t *testing.T, mode pushMode)) {
 	}
 }
 
+func TestUsagePushStampsAFlushOnceItDrainsTheOutbox(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, _ := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		if n := pendingBatches(t, run); n != 0 {
+			t.Errorf("%d batches left in the Outbox, want 0", n)
+		}
+		if flush := stateFile(t, run, "flush.json"); !strings.Contains(flush, "last_flush") {
+			t.Errorf("flush.json = %q, want a complete flush stamped", flush)
+		}
+	})
+}
+
+func TestUsagePushStampsNoFlushWhenABatchIsStagedWhileItDelivers(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		home := t.TempDir()
+		stateDir := filepath.Join(home, ".state", "agentic-toolkit", "usage")
+		other := filepath.Join(t.TempDir(), "other.jsonl")
+		if err := os.WriteFile(other, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The endpoint stages a batch of its own before answering, as a push
+		// staging under the state lock does while this one sends its snapshot.
+		srv := newIngestServer(t, func(call int, rows []ingestRow, r *http.Request) (int, string) {
+			if call == 1 {
+				store, err := usagestate.Open(stateDir)
+				if err != nil {
+					t.Errorf("Open: %v", err)
+				} else if _, err := store.Stage(other, []usage.Row{{Harness: usage.Harness, SessionID: "sess-2", MessageID: "msg_concurrent", Model: "claude-opus-5-5", InputTokens: 1, OutputTokens: 1}}); err != nil {
+					t.Errorf("Stage: %v", err)
+				}
+			}
+			return acceptEvery(call, rows, r)
+		})
+		token, _ := pushToken(t, srv.URL)
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Home: home, Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		if got := strings.Join(srv.messageIDs(), ","); got != "msg_1,msg_2" {
+			t.Errorf("rows sent = %q, want the snapshot's msg_1,msg_2 alone", got)
+		}
+		if n := pendingBatches(t, run); n != 1 {
+			t.Errorf("%d batches in the Outbox, want the concurrently staged batch left pending", n)
+		}
+		if flush := stateFile(t, run, "flush.json"); strings.Contains(flush, "last_flush") {
+			t.Errorf("flush.json = %q, want no complete flush stamped while a batch is pending", flush)
+		}
+	})
+}
+
 func TestUsagePushDeliversTheSessionAndEmptiesTheOutbox(t *testing.T) {
 	forEachPushMode(t, func(t *testing.T, mode pushMode) {
 		srv := newIngestServer(t, acceptEvery)
