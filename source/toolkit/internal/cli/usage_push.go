@@ -879,11 +879,24 @@ func firstCwd(ctx context.Context, path string) (string, error) {
 	return "", nil
 }
 
-// send delivers every pending batch and decides the run's code.
+// send delivers every pending batch and decides the run's code. It holds the
+// delivery lock from reading the Outbox until the outcome is stamped, so no
+// other run posts the same batches or stamps its outcome in between. A run
+// that finds another delivering skips the send and stamps nothing: the rows
+// it staged stay in the Outbox for the next run.
 func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, outboxFull bool) pushResult {
 	if staged > 0 {
 		p.say("staged %d rows", staged)
 	}
+	release, ok, err := p.store.TryDeliver()
+	if err != nil {
+		return pushResult{code: pushExitNotStarted, err: err}
+	}
+	if !ok {
+		p.say("skipped sending: another push is delivering")
+		return p.outboxFull(pushResult{}, outboxFull)
+	}
+	defer func() { _ = release() }()
 	pending, err := p.store.Pending()
 	if errors.Is(err, usagestate.ErrBusy) {
 		return p.busy()

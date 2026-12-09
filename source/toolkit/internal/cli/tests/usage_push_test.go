@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
 // Exit codes of `agtk usage push`.
@@ -841,4 +842,42 @@ func TestUsagePushHookStagesTheOwnTranscriptButNotASymlinkedSubagentsDirectoryWh
 	if log := stateFile(t, run, "hook.log"); !strings.Contains(log, "agent-a1.jsonl: skipped") {
 		t.Errorf("hook.log = %q, want the subagent transcript outside the own root reported", log)
 	}
+}
+
+func TestUsagePushSkipsSendingAndStampsNothingWhileAnotherPushDelivers(t *testing.T) {
+	forEachPushMode(t, func(t *testing.T, mode pushMode) {
+		srv := newIngestServer(t, acceptEvery)
+		token, secret := pushToken(t, srv.URL)
+		home := t.TempDir()
+		store, err := usagestate.Open(filepath.Join(home, ".state", "agentic-toolkit", "usage"))
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		release, ok, err := store.TryDeliver()
+		if err != nil || !ok {
+			t.Fatalf("TryDeliver = ok %v, err %v; want the lock", ok, err)
+		}
+		defer func() { _ = release() }()
+
+		run := runPush(t, pushCase{mode: mode, opts: binaryOptions{Home: home, Token: token}})
+
+		wantPushCode(t, mode, run, 0)
+		if n := srv.requests(); n != 0 {
+			t.Errorf("%d requests, want none while another push delivers", n)
+		}
+		if n := pendingBatches(t, run); n != 1 {
+			t.Errorf("%d batches in the Outbox, want the staged rows left for the next run", n)
+		}
+		if flush := stateFile(t, run, "flush.json"); flush != "" {
+			t.Errorf("flush.json = %q, want no stamp from a run that sent nothing", flush)
+		}
+		said := run.Stdout
+		if mode.hook {
+			said = stateFile(t, run, "hook.log")
+		}
+		if !strings.Contains(said, "another push is delivering") {
+			t.Errorf("output = %q, want the skip reported", said)
+		}
+		wantNoSecret(t, run, token, secret)
+	})
 }

@@ -7,6 +7,7 @@
 // Layout:
 //
 //	usage.lock      flock target serialising every reader and writer of the state
+//	deliver.lock    flock target held by the one flusher posting the Outbox and stamping its outcome
 //	ledger.json     {"version": 1, "files": {"<transcript path>": {"sent": ["<message id>", ...]}}}
 //	outbox/         one file per pending batch
 //	scan.json       {"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456, "resume_offset": 100, "resume_digest": "<hex>"}}}
@@ -51,6 +52,11 @@
 //     process killed at any point leaves each one whole. A process that cannot
 //     take a lock within a bounded wait gets ErrBusy rather than hanging a
 //     hook.
+//   - A flusher takes the delivery lock with TryDeliver before reading the
+//     pending batches and holds it until the flush's outcome is stamped. One
+//     that cannot take it does not post: another flusher is delivering. The
+//     delivery lock is always taken before the state lock, never while
+//     holding it.
 //   - A Ledger, batch or scan file that cannot be read is moved aside to a
 //     quarantine name and treated as empty; re-sent rows are harmless. A flush
 //     file that cannot be read reads as no stamps and is moved aside by the
