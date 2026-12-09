@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -50,7 +51,7 @@ func ParseSession(mainPath string, opts Options, accounts AccountMap) (Result, e
 		res.Skipped += r.Skipped
 	}
 
-	id := ResolveIdentity(sessionCwd(res.Rows), os.LookupEnv)
+	id := ResolveIdentity(context.Background(), sessionCwd(res.Rows), os.LookupEnv)
 	acct := ResolveAccount(mainPath, accounts, os.LookupEnv)
 	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
 	for i := range res.Rows {

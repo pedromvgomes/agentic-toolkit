@@ -473,9 +473,12 @@ func (p *pusher) stage(ctx context.Context) (staged int, outboxFull bool, res pu
 			p.warn("stopped staging: %s", ctx.Err())
 			break
 		}
-		n, err := p.stageSession(main, stamps, opts)
+		n, err := p.stageSession(ctx, main, stamps, opts)
 		staged += n
 		switch {
+		case err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()):
+			p.warn("stopped staging %s: %s", main, err)
+			return staged, false, pushResult{}, true
 		case errors.Is(err, usagestate.ErrOutboxFull):
 			p.warn("the Outbox is full; the rows left out are staged once it drains")
 			return staged, true, pushResult{}, true
@@ -737,7 +740,15 @@ func sessionChanged(mainPath string, stamps map[string]usagestate.ScanStamp) boo
 // run reports and skips a file that lies outside the own root's projects
 // directory once its symlinks are resolved, such as one reached through a
 // subagents directory that is a symlink.
-func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
+//
+// ctx bounds the session: each file's parse is abandoned within one line of
+// ctx ending, the identity's git read ends with it, and ctx is checked again
+// before each file is staged. A session that ctx ends before its identity is
+// resolved stages nothing, since an identity whose git read was cut short
+// would stamp the rows with the wrong Repo; one that ctx ends while staging
+// keeps the files already staged. Either way ctx's error is returned, and a
+// file left unstaged keeps its old scan stamp, so a later run resumes it.
+func (p *pusher) stageSession(ctx context.Context, mainPath string, stamps map[string]usagestate.ScanStamp, opts usage.Options) (int, error) {
 	type parsed struct {
 		path    string
 		stamp   usagestate.ScanStamp
@@ -763,7 +774,10 @@ func (p *pusher) stageSession(mainPath string, stamps map[string]usagestate.Scan
 		old, seen := stamps[f]
 		file := parsed{path: f, stamp: stamp, changed: !seen || old != stamp}
 		if file.changed {
-			r, err := usage.ParseFile(f, opts)
+			r, err := usage.ParseFileContext(ctx, f, opts)
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
 			if err != nil {
 				p.warn("%s: %s", f, err)
 				continue
@@ -791,7 +805,10 @@ find:
 			break
 		}
 		if !f.changed {
-			c, err := firstCwd(f.path)
+			c, err := firstCwd(ctx, f.path)
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
 			if err != nil {
 				p.warn("%s: %s", f.path, err)
 				continue
@@ -809,7 +826,10 @@ find:
 			}
 		}
 	}
-	id := usage.ResolveIdentity(cwd, lookup)
+	id := usage.ResolveIdentity(ctx, cwd, lookup)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	acct := usage.ResolveAccount(mainPath, p.accounts, lookup)
 	id.AccountUUID, id.OrganizationUUID, id.UserEmail = acct.AccountUUID, acct.OrganizationUUID, acct.UserEmail
 
@@ -817,6 +837,9 @@ find:
 	for _, f := range files {
 		if !f.changed {
 			continue
+		}
+		if ctx.Err() != nil {
+			return staged, ctx.Err()
 		}
 		for i := range f.rows {
 			f.rows[i].Identity = id
@@ -864,9 +887,9 @@ func recordCwd(path string) (string, error) {
 // transcript that has one, or "" when no row does. It parses the file with
 // ParseFile itself: a message split across non-adjacent records takes its
 // stop reason from any of them and its cwd from the last, and a reimplemented
-// scan would disagree with the rows that are staged.
-func firstCwd(path string) (string, error) {
-	res, err := usage.ParseFile(path, usage.Options{})
+// scan would disagree with the rows that are staged. The parse ends with ctx.
+func firstCwd(ctx context.Context, path string) (string, error) {
+	res, err := usage.ParseFileContext(ctx, path, usage.Options{})
 	if err != nil {
 		return "", err
 	}

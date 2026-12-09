@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -544,6 +545,28 @@ func TestEmptyFileYieldsNothing(t *testing.T) {
 func TestMissingFileIsAnError(t *testing.T) {
 	if _, err := usage.ParseFile(filepath.Join(t.TempDir(), "nope.jsonl"), opts); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestAnEndedContextStopsTheParseAndReturnsNoRows(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := usage.ParseFileContext(ctx, filepath.Join("testdata", "split.jsonl"), opts)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if len(res.Rows) != 0 || len(res.Held) != 0 {
+		t.Errorf("res = %+v, want empty", res)
+	}
+}
+
+func TestALiveContextParsesTheSameRowsAsParseFile(t *testing.T) {
+	got, err := usage.ParseFileContext(context.Background(), filepath.Join("testdata", "split.jsonl"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := parse(t, "split.jsonl"); !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseFileContext = %+v, want %+v", got, want)
 	}
 }
 

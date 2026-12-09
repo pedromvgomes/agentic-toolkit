@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
 func TestRecentTranscriptsJudgesEachTranscriptByItsOwnTime(t *testing.T) {
@@ -114,7 +119,7 @@ func TestFirstCwdMatchesTheCwdOfTheFirstRowParseFileEmits(t *testing.T) {
 			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := firstCwd(path)
+			got, err := firstCwd(context.Background(), path)
 			if err != nil || got != c.want {
 				t.Errorf("firstCwd = %q, %v; want %q", got, err, c.want)
 			}
@@ -166,5 +171,83 @@ func TestAllStagesASessionWhoseOnlyRecentFileIsASubagent(t *testing.T) {
 	got := recentTranscripts(context.Background(), []string{root}, now.Add(-pushRecent))
 	if len(got) != 1 || got[0] != mainPath {
 		t.Errorf("recentTranscripts = %v, want [%s]", got, mainPath)
+	}
+}
+
+// stagingSession writes a session of a main transcript and one subagent
+// transcript, each holding one finished row, and returns a pusher over a fresh
+// state directory and the session's main transcript.
+func stagingSession(t *testing.T) (*pusher, string) {
+	t.Helper()
+	root := t.TempDir()
+	mainPath := filepath.Join(root, "projects", "-p", "s.jsonl")
+	sub := filepath.Join(root, "projects", "-p", "s", subagentsDir, "agent-1.jsonl")
+	for path, id := range map[string]string{mainPath: "a", sub: "b"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line := `{"type":"assistant","sessionId":"s","cwd":"` + root + `","message":{"id":"` + id + `","model":"m","stop_reason":"end_turn","usage":{"input_tokens":1}}}` + "\n"
+		if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := usagestate.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pusher{
+		lookup: func(string) (string, bool) { return "", false },
+		env:    &Env{Stdout: io.Discard, Stderr: &bytes.Buffer{}},
+		store:  store,
+	}
+	return p, mainPath
+}
+
+func TestStagingASessionWhoseContextHasEndedStagesAndStampsNothing(t *testing.T) {
+	p, mainPath := stagingSession(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	n, err := p.stageSession(ctx, mainPath, map[string]usagestate.ScanStamp{}, usage.Options{})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if n != 0 {
+		t.Errorf("staged %d rows, want 0", n)
+	}
+	stamps, err := p.store.ScanStamps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stamps) != 0 {
+		t.Errorf("stamped %v, want nothing, so a later run parses every file", stamps)
+	}
+	pending, err := p.store.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Errorf("pending = %d batches, want 0", len(pending))
+	}
+}
+
+func TestStagingASessionUnderALiveContextStagesAndStampsEveryFile(t *testing.T) {
+	p, mainPath := stagingSession(t)
+
+	n, err := p.stageSession(context.Background(), mainPath, map[string]usagestate.ScanStamp{}, usage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Errorf("staged %d rows, want 2", n)
+	}
+	stamps, err := p.store.ScanStamps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range sessionFiles(mainPath) {
+		if _, ok := stamps[f]; !ok {
+			t.Errorf("%s was not stamped", f)
+		}
 	}
 }

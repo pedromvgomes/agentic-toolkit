@@ -3,6 +3,7 @@ package usage
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -99,6 +100,14 @@ type pending struct {
 // written is read up to its last complete line. Only failing to open or
 // read the file is an error.
 func ParseFile(path string, opts Options) (Result, error) {
+	return ParseFileContext(context.Background(), path, opts)
+}
+
+// ParseFileContext is ParseFile ending early when ctx does. ctx is checked
+// before each line is read, so a large transcript is abandoned within one
+// line of ctx ending; the rows read by then are discarded and ctx's error is
+// returned, because a partial file would stage rows its later lines replace.
+func ParseFileContext(ctx context.Context, path string, opts Options) (Result, error) {
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return Result{}, err
@@ -114,6 +123,9 @@ func ParseFile(path string, opts Options) (Result, error) {
 
 	r := bufio.NewReader(f)
 	for {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
 		line, readErr := r.ReadBytes('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return Result{}, readErr
