@@ -51,6 +51,13 @@ func ensureDir(dir string) error {
 	if err != nil {
 		return fmt.Errorf("usagestate: stat %s: %w", dir, err)
 	}
+	return checkDir(dir, fi)
+}
+
+// checkDir is ensureDir's check of a directory that already exists: fi, dir's
+// own Lstat, must be a directory owned by the current user and writable by no
+// one else.
+func checkDir(dir string, fi os.FileInfo) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("usagestate: %s is not a directory", dir)
 	}

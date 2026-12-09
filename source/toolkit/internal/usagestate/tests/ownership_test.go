@@ -133,3 +133,50 @@ func TestAnExistingOwnerOnlyStateDirectoryIsUsed(t *testing.T) {
 		t.Errorf("hook.log holds %d lines, want 1", got)
 	}
 }
+
+func TestPendingRefusesAnOutboxWritableByOtherAccounts(t *testing.T) {
+	for _, mode := range []os.FileMode{0o720, 0o702, 0o777} {
+		s, stateDir, tdir := newStore(t)
+		mustStage(t, s, transcript(t, tdir, "a.jsonl"), rows("msg_1"))
+		outbox := filepath.Join(stateDir, "outbox")
+		if err := os.Chmod(outbox, mode); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+
+		if b, err := s.Pending(); err == nil {
+			t.Errorf("Pending over an Outbox with mode %#o returned %d batches and no error", mode, len(b))
+		}
+	}
+}
+
+func TestPendingRefusesAnOutboxThatIsASymlink(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	mustStage(t, s, transcript(t, tdir, "a.jsonl"), rows("msg_1"))
+	outbox := filepath.Join(stateDir, "outbox")
+	moved := filepath.Join(t.TempDir(), "outbox")
+	if err := os.Rename(outbox, moved); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if err := os.Symlink(moved, outbox); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	if _, err := s.Pending(); err == nil {
+		t.Error("Pending through a symlinked Outbox returned no error")
+	}
+}
+
+func TestPendingReadsAnOwnerOnlyOutbox(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	mustStage(t, s, file, rows("msg_1"))
+	fi, err := os.Lstat(filepath.Join(stateDir, "outbox"))
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("Outbox mode = %#o, want 0700", perm)
+	}
+
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), []string{"msg_1"})
+}

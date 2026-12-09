@@ -178,9 +178,22 @@ type outbox struct {
 // batch never stops the scan. A skipped or quarantined batch still counts
 // towards highest, so a new batch is never written over it. Batch.Rows is
 // filled only when withRows is true; the keys and row counts come either way.
+// An Outbox directory that is a symlink, is owned by another account or is
+// writable by one is an error, as it is to writeBatch: a batch planted there
+// would be sent under the operator's credential.
 func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
 	ob = &outbox{pending: map[Key]struct{}{}}
 	odir := outboxDir(dir)
+	fi, err := os.Lstat(odir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ob, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("usagestate: stat %s: %w", odir, err)
+	}
+	if err := checkDir(odir, fi); err != nil {
+		return nil, nil, err
+	}
 	entries, err := os.ReadDir(odir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ob, nil, nil
