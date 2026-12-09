@@ -65,7 +65,7 @@ Each entry in `extends:` and in the per-category lists (`skills`, `agents`, `rul
 
 - **External URL** — contains `.git/` as the boundary between repo URL and in-repo path. Optional `@<ref>` selects a git ref (branch, tag, sha). Example: `github.com/owner/repo.git/skills/foo@main`. The resolver fetches the repo and locates the bundle/file at the in-repo path.
 - **Local path** — starts with `./` or `/`. Resolved relative to the directory holding the stack file itself. Example: `./team-skills/foo` in a stack at `repo/.agentic-toolkit/catalog/stacks/team.yaml` resolves to `repo/.agentic-toolkit/catalog/stacks/team-skills/foo`.
-- **Bare name** — anything else. Resolved under `<root>/<plural>/<name>...` in the stack file's source FS. The default `root` is `.agentic-toolkit/definitions`, and a Stack's own default is `.agentic-toolkit/catalog`; override it with the top-level `root:` field.
+- **Bare name** — anything else. Resolved under `<root>/<plural>/<name>...` in the stack file's source FS. The default `root` is `.agentic-toolkit/catalog`; override it with the top-level `root:` field.
 
 Bare names are not permitted in `extends:` — every extends entry must be either a URL or a `./path`.
 
