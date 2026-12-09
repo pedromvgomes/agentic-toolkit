@@ -1,7 +1,7 @@
 ---
 about: "The cloud-init hook runs no `--help` probe and does not grep `--render`"
 saw:
-  - definitions/hooks/cloud-init-claude-session-start.yaml
+  - .agentic-toolkit/catalog/hooks/cloud-init-claude-session-start.yaml
   - source/toolkit/internal/cli/tests/testdata/help-probes.txt
 targets: agtk-exit-codes-and-help-stream-are-read-by-hooks-and-skills
 verdict: now-false

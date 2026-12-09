@@ -64,7 +64,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   (stdlib-only strict `owner/repo` parser for a checkout's remote URL, shared by `review` and
   `cli`), `config` (the user's `config.yaml`: `auto_update.*`), `selfupdate` (`agtk update`, with the embedded minisign key), `bump` (`agtk bump check`: read-only; resolves each locked remote Pin live, compares
   referenced content at the candidate version, applies semver/branch/prefix/cooldown policy, and
-  exits 0, 1 or 11; only the files named in `live_resolution_surface_test.go` may import it or
+  exits 0, 1 or 11; scans the stacks under the catalog's `stacks/`, falling back to a root `stacks/` and reporting, rather than failing on, files there that are not stacks; only the files named in `live_resolution_surface_test.go` may import it or
   name the live provider and prober), `adapters` (per-platform render targets, over the shared
   `adapters/fsops`)
 - `.agentic-toolkit/` — the repo's Toolkit namespace (see CONTEXT.md): the entry manifest and lockfile,
