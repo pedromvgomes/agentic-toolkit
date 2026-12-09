@@ -46,19 +46,22 @@ type ScanRecord struct {
 // scanDoc is the on-disk form:
 //
 //	{"version": 1, "files": {"<transcript path>": {"size": 123, "mtime_ns": 456,
-//	  "resume_offset": 100, "resume_digest": "<hex>"}}}
+//	  "resume_offset": 100, "resume_digest": "<hex>", "resume_stopped_ids": ["<id>"]}}}
 //
-// An entry without resume_offset resumes at byte zero, a full parse.
+// An entry without resume_offset resumes at byte zero, a full parse. An entry
+// without resume_stopped_ids resumes with no message counted as stopped
+// before its resume point.
 type scanDoc struct {
 	Version int                     `json:"version"`
 	Files   map[string]scanEntryDoc `json:"files"`
 }
 
 type scanEntryDoc struct {
-	Size         int64  `json:"size"`
-	ModTime      int64  `json:"mtime_ns"`
-	ResumeOffset int64  `json:"resume_offset,omitempty"`
-	ResumeDigest string `json:"resume_digest,omitempty"`
+	Size         int64    `json:"size"`
+	ModTime      int64    `json:"mtime_ns"`
+	ResumeOffset int64    `json:"resume_offset,omitempty"`
+	ResumeDigest string   `json:"resume_digest,omitempty"`
+	StoppedIDs   []string `json:"resume_stopped_ids,omitempty"`
 }
 
 func parseScan(raw []byte) (map[string]ScanRecord, error) {
@@ -73,7 +76,7 @@ func parseScan(raw []byte) (map[string]ScanRecord, error) {
 	for path, e := range doc.Files {
 		rec := ScanRecord{Stamp: ScanStamp{Size: e.Size, ModTime: e.ModTime}}
 		if e.ResumeOffset > 0 {
-			rec.Resume = usage.Resume{Offset: e.ResumeOffset, Digest: e.ResumeDigest}
+			rec.Resume = usage.Resume{Offset: e.ResumeOffset, Digest: e.ResumeDigest, StoppedIDs: e.StoppedIDs}
 		}
 		out[path] = rec
 	}
@@ -130,6 +133,7 @@ func saveScan(dir string, stamps map[string]ScanRecord) error {
 			ModTime:      rec.Stamp.ModTime,
 			ResumeOffset: rec.Resume.Offset,
 			ResumeDigest: rec.Resume.Digest,
+			StoppedIDs:   rec.Resume.StoppedIDs,
 		}
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -70,7 +71,7 @@ func parseFrom(t *testing.T, path string, from usage.Resume) usage.Result {
 func TestParsesResumedAtEachNextStageTheRowsOfWholeParsesAtEveryPrefix(t *testing.T) {
 	lines := growingTranscript(t,
 		"split.jsonl", "followed.jsonl", "ignored.jsonl", "skipped.jsonl",
-		"trailing_held.jsonl", "tokens.jsonl", "trailing_stopped.jsonl", "trailing_absent_stop.jsonl")
+		"stopped_before_usage.jsonl", "trailing_held.jsonl", "tokens.jsonl", "trailing_stopped.jsonl", "trailing_absent_stop.jsonl")
 	path := filepath.Join(t.TempDir(), "t.jsonl")
 
 	var whole, resumed staged
@@ -206,6 +207,132 @@ func TestAnAppendedTranscriptResumesAtItsNext(t *testing.T) {
 	if want := []string{"trailing_stopped_msg_1", "trailing_stopped_msg_2"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("rows = %v, want only the appended messages %v", ids, want)
 	}
+}
+
+// assistantLine is one assistant record of message id, carrying a stop_reason
+// when stop is set and usage when usable is.
+func assistantLine(id string, stop, usable bool) string {
+	reason := "null"
+	if stop {
+		reason = `"end_turn"`
+	}
+	u := ""
+	if usable {
+		u = `,"usage":{"input_tokens":1,"output_tokens":2}`
+	}
+	return `{"type":"assistant","sessionId":"sess-1","timestamp":"2026-10-10T06:42:50.000Z","message":{"id":"` + id +
+		`","model":"claude-opus-5-5","stop_reason":` + reason + u + "}}\n"
+}
+
+// pushInSteps writes each step's lines appended to the ones before, parses
+// each from the Next of the parse before, and returns the rows the resumed
+// parses staged, keeping the first row of each message id, and the last parse.
+func pushInSteps(t *testing.T, path string, steps ...[]string) (staged, usage.Result) {
+	t.Helper()
+	var got staged
+	var next usage.Resume
+	var last usage.Result
+	body := ""
+	for _, step := range steps {
+		body += strings.Join(step, "")
+		writeTranscript(t, path, body)
+		last = parseFrom(t, path, next)
+		if last.From != next.Offset {
+			t.Fatalf("parse started at %d, want the resume point %d", last.From, next.Offset)
+		}
+		got.add(last.Rows)
+		next = last.Next
+	}
+	return got, last
+}
+
+func TestAStopBeforeTheResumePointCountsForTheMessagesLaterUsage(t *testing.T) {
+	cases := map[string][][]string{
+		"adjacent": {
+			{assistantLine("msg_a", true, false)},
+			{assistantLine("msg_a", false, true)},
+		},
+		"with a message between": {
+			{assistantLine("msg_a", true, false), assistantLine("msg_b", false, true)},
+			{assistantLine("msg_a", false, true)},
+		},
+		"with a message pushed between": {
+			{assistantLine("msg_a", true, false)},
+			{assistantLine("msg_b", false, true)},
+			{assistantLine("msg_a", false, true)},
+		},
+	}
+	for name, steps := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "t.jsonl")
+			got, last := pushInSteps(t, path, steps...)
+			if last.From == 0 {
+				t.Fatal("the last parse started at byte zero, want it resumed")
+			}
+			whole, err := usage.ParseFile(path, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.rows, whole.Rows) {
+				t.Errorf("resumed parses staged %+v, a whole parse yields %+v", got.rows, whole.Rows)
+			}
+			if !reflect.DeepEqual(last.Held, whole.Held) {
+				t.Errorf("resumed parse held %v, a whole parse holds %v", last.Held, whole.Held)
+			}
+		})
+	}
+}
+
+func TestNextCarriesTheMessagesStoppedWithoutUsage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	writeTranscript(t, path, assistantLine("msg_a", true, false)+assistantLine("msg_b", false, true)+assistantLine("msg_c", true, true))
+	res := parseFrom(t, path, usage.Resume{})
+	if want := []string{"msg_a"}; !reflect.DeepEqual(res.Next.StoppedIDs, want) {
+		t.Errorf("StoppedIDs = %v, want %v", res.Next.StoppedIDs, want)
+	}
+}
+
+func TestTooManyStoppedMessagesPinNextAtTheEarliestOfThem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	head := assistantLine("msg_first", true, true)
+	var stops []string
+	for i := range usage.MaxStoppedIDs + 1 {
+		stops = append(stops, assistantLine(fmt.Sprintf("msg_%d", i), true, false))
+	}
+	writeTranscript(t, path, head+strings.Join(stops, ""))
+	res := parseFrom(t, path, usage.Resume{})
+	if res.Next.Offset != int64(len(head)) {
+		t.Errorf("Next.Offset = %d, want %d, the first line of the earliest stopped message", res.Next.Offset, len(head))
+	}
+	if len(res.Next.StoppedIDs) != 0 {
+		t.Errorf("StoppedIDs = %v, want none: the resume point reads them again", res.Next.StoppedIDs)
+	}
+
+	var steps [][]string
+	steps = append(steps, append([]string{head}, stops...))
+	for i := range usage.MaxStoppedIDs + 1 {
+		steps = append(steps, []string{assistantLine(fmt.Sprintf("msg_%d", i), false, true)})
+	}
+	got, _ := pushInSteps(t, path, steps...)
+	whole, err := usage.ParseFile(path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.rows, whole.Rows) {
+		t.Errorf("resumed parses staged %d rows, a whole parse yields %d", len(got.rows), len(whole.Rows))
+	}
+}
+
+func TestAResumePointCarryingTooManyStoppedMessagesIsParsedWhole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	writeTranscript(t, path, strings.Join(growingTranscript(t, "tokens.jsonl"), ""))
+	next := parseFrom(t, path, usage.Resume{}).Next
+	next.StoppedIDs = make([]string, usage.MaxStoppedIDs+1)
+	res := parseFrom(t, path, next)
+	if res.From != 0 {
+		t.Errorf("From = %d with a resume point over the stopped-id bound, want 0", res.From)
+	}
+	wantResult(t, path, res)
 }
 
 // wantResult fails unless res holds the rows and held messages a parse of

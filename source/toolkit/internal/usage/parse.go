@@ -60,7 +60,18 @@ type Resume struct {
 	// Digest is the hex SHA-256 of Offset and the first and last
 	// resumeWindow bytes before it.
 	Digest string
+	// StoppedIDs lists, in order of first appearance, the message ids whose
+	// records before Offset carry a stop_reason and no usable usage. A parse
+	// resumed at Offset counts each as stopped, as a parse from byte zero
+	// does. It holds at most MaxStoppedIDs ids; a Resume holding more is not
+	// one a parse returns, and a parse given one starts at byte zero.
+	StoppedIDs []string
 }
+
+// MaxStoppedIDs bounds Resume.StoppedIDs. A parse that would carry more pins
+// Next at the first line of the earliest stopped message it read without a
+// usable record, so the next parse reads that message's records again.
+const MaxStoppedIDs = 256
 
 // resumeWindow is how many bytes at each end of the parsed prefix Digest
 // covers. The bytes just before a resume point are whole transcript lines,
@@ -115,6 +126,35 @@ type pending struct {
 	stopped bool
 	// first is the offset of the line holding the id's first record.
 	first int64
+	// carried is set for an id the parse was resumed with in
+	// Resume.StoppedIDs, whose records all lie before the parse's start.
+	carried bool
+}
+
+// stoppedBefore returns the resume point and the StoppedIDs of a parse whose
+// Next would otherwise be next: the ids, in seen order, that are stopped with
+// no usable record and whose first record lies before next. When those exceed
+// MaxStoppedIDs, next moves back to the first line of the earliest one this
+// parse read, and only the carried ones remain: a carried id's records lie
+// before the parse's start, so no resume point can read them again.
+func stoppedBefore(seen []string, byID map[string]*pending, next int64) (int64, []string) {
+	var carried, read []string
+	earliest := next
+	for _, id := range seen {
+		p := byID[id]
+		switch {
+		case !p.stopped || p.winner != nil:
+		case p.carried:
+			carried = append(carried, id)
+		case p.first < next:
+			read = append(read, id)
+			earliest = min(earliest, p.first)
+		}
+	}
+	if len(carried)+len(read) > MaxStoppedIDs {
+		return earliest, carried
+	}
+	return next, append(carried, read...)
 }
 
 // ParseFile reads the Claude Code transcript at path and returns its Usage
@@ -144,8 +184,9 @@ func ParseFileContext(ctx context.Context, path string, opts Options) (Result, e
 
 // ParseFileFrom is ParseFileContext starting at from.Offset when the file is
 // still the one from was taken from: at least from.Offset bytes long, with
-// from.Digest over its bytes before that offset. Otherwise, as when the file
-// was truncated or replaced, it parses from byte zero. Result.From says which.
+// from.Digest over its bytes before that offset, and from holding at most
+// MaxStoppedIDs stopped ids. Otherwise, as when the file was truncated or
+// replaced, it parses from byte zero. Result.From says which.
 //
 // Started at a Next an earlier parse returned, it yields every row a parse
 // from byte zero yields for a message whose first record lies after the
@@ -153,7 +194,8 @@ func ParseFileContext(ctx context.Context, path string, opts Options) (Result, e
 // by Next's definition; it can come back as a row again, built from its later
 // records only, which a caller that keys rows by message id already holds.
 // A message whose records before the offset carry a stop_reason but no usable
-// usage takes its stop from the records after the offset alone.
+// usage is in from.StoppedIDs, and its records after the offset yield the row
+// or the held message a parse from byte zero yields.
 func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) (Result, error) {
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
@@ -162,7 +204,7 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 	defer f.Close()
 
 	var res Result
-	if from.Offset > 0 {
+	if from.Offset > 0 && len(from.StoppedIDs) <= MaxStoppedIDs {
 		if ok, err := resumable(f, from); err != nil {
 			return Result{}, err
 		} else if ok {
@@ -173,8 +215,18 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 		}
 	}
 
-	var order []string
+	// order lists ids by their first usable record; seen lists every id by
+	// its first appearance, the carried ones first.
+	var order, seen []string
 	byID := map[string]*pending{}
+	if res.From > 0 {
+		for _, id := range from.StoppedIDs {
+			if _, dup := byID[id]; !dup {
+				byID[id] = &pending{stopped: true, carried: true}
+				seen = append(seen, id)
+			}
+		}
+	}
 	// lastID is the message id of the last assistant record carrying one,
 	// usable or not: every other message has a different id after it.
 	var lastID string
@@ -206,10 +258,11 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 				} else {
 					id := rec.Message.ID
 					lastID = id
-					p, seen := byID[id]
-					if !seen {
+					p, ok := byID[id]
+					if !ok {
 						p = &pending{first: start}
 						byID[id] = p
+						seen = append(seen, id)
 					}
 					if rec.Message.stopped() {
 						p.stopped = true
@@ -240,7 +293,8 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 		}
 		res.Rows = append(res.Rows, toRow(p.winner, opts))
 	}
-	res.Next = Resume{Offset: next}
+	next, stopped := stoppedBefore(seen, byID, next)
+	res.Next = Resume{Offset: next, StoppedIDs: stopped}
 	if next > 0 {
 		d, err := prefixDigest(f, next)
 		if err != nil {

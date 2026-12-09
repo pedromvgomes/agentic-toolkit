@@ -197,11 +197,59 @@ func TestStageScannedFromRecordsTheResumePointBesideTheStamp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ScanRecords: %v", err)
 	}
-	if want := (usagestate.ScanRecord{Stamp: stampOf(t, file), Resume: resume}); recs[file] != want {
+	if want := (usagestate.ScanRecord{Stamp: stampOf(t, file), Resume: resume}); !reflect.DeepEqual(recs[file], want) {
 		t.Errorf("record = %+v, want %+v", recs[file], want)
 	}
 	if mustStamps(t, s)[file] != stampOf(t, file) {
 		t.Error("ScanStamps does not return the stamp recorded beside the resume point")
+	}
+}
+
+func TestAResumePointKeepsItsStoppedMessageIDsAcrossAWrite(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	writeFile(t, file, "one line\n")
+	resume := usage.Resume{Offset: 9, Digest: "abc", StoppedIDs: []string{"msg_a", "msg_b"}}
+
+	if _, err := s.StageScannedFrom(file, stampOf(t, file), resume, rows("msg_1")); err != nil {
+		t.Fatalf("StageScannedFrom: %v", err)
+	}
+	recs, err := s.ScanRecords()
+	if err != nil {
+		t.Fatalf("ScanRecords: %v", err)
+	}
+	if !reflect.DeepEqual(recs[file].Resume, resume) {
+		t.Errorf("Resume = %+v, want %+v", recs[file].Resume, resume)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"resume_stopped_ids"`) {
+		t.Errorf("scan.json = %s, want the stopped ids under resume_stopped_ids", raw)
+	}
+}
+
+func TestAScanEntryWithoutStoppedMessageIDsResumesWithNone(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	raw, err := json.Marshal(map[string]any{
+		"version": 1,
+		"files": map[string]any{file: map[string]any{
+			"size": 12, "mtime_ns": 34, "resume_offset": 9, "resume_digest": "abc",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(stateDir, "scan.json"), string(raw))
+
+	recs, err := s.ScanRecords()
+	if err != nil {
+		t.Fatalf("ScanRecords: %v", err)
+	}
+	if got := recs[file].Resume; got.Offset != 9 || len(got.StoppedIDs) != 0 {
+		t.Errorf("Resume = %+v, want offset 9 and no stopped ids", got)
 	}
 }
 
@@ -215,7 +263,7 @@ func TestStageScannedRecordsAResumePointAtByteZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ScanRecords: %v", err)
 	}
-	if recs[file].Resume != (usage.Resume{}) {
+	if !reflect.DeepEqual(recs[file].Resume, usage.Resume{}) {
 		t.Errorf("Resume = %+v, want the zero Resume", recs[file].Resume)
 	}
 }
@@ -237,7 +285,7 @@ func TestAScanEntryWithoutAResumePointReadsAsResumingAtByteZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ScanRecords: %v", err)
 	}
-	if want := (usagestate.ScanRecord{Stamp: usagestate.ScanStamp{Size: 12, ModTime: 34}}); recs[file] != want {
+	if want := (usagestate.ScanRecord{Stamp: usagestate.ScanStamp{Size: 12, ModTime: 34}}); !reflect.DeepEqual(recs[file], want) {
 		t.Errorf("record = %+v, want %+v", recs[file], want)
 	}
 

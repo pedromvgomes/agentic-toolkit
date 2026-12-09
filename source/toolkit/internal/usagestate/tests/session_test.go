@@ -75,7 +75,7 @@ func TestStageScannedSessionWritesTheLedgerAndStampsOnceAfterEveryFileIsStaged(t
 	recs := mustRecords(t, s)
 	led := ledgerOnDisk(t, stateDir)
 	for i, f := range in {
-		if want := (usagestate.ScanRecord{Stamp: f.Stamp, Resume: f.Resume}); recs[f.FileKey] != want {
+		if want := (usagestate.ScanRecord{Stamp: f.Stamp, Resume: f.Resume}); !reflect.DeepEqual(recs[f.FileKey], want) {
 			t.Errorf("record of file %d = %+v, want %+v", i, recs[f.FileKey], want)
 		}
 		if want := idRange(i*2, i*2+2); !reflect.DeepEqual(led[f.FileKey], want) {
