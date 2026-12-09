@@ -334,11 +334,15 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 		var wait time.Duration
 		var waitSet bool
 		status, header, respBody, err := s.post(ctx, payload)
-		if err != nil {
+		if status == 0 {
 			fail = s.fail(KindFailed, 0, "request failed: %s", err)
 		} else {
 			switch classify(status) {
 			case classAnswer:
+				if err != nil {
+					fail = s.fail(KindInvalidAnswer, status, "HTTP %d is not a valid answer: %s", status, err)
+					break
+				}
 				resp, perr := ParseResponse(respBody)
 				if perr == nil && resp.Accepted+len(resp.Rejected) != len(rows) {
 					perr = fmt.Errorf("accepted %d and rejected %d for %d rows sent", resp.Accepted, len(resp.Rejected), len(rows))
@@ -357,7 +361,7 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 				fail = s.fail(KindInvalidAnswer, status, "HTTP %d is not a valid answer: %s", status, perr)
 			case classAuth:
 				e := s.fail(KindAuth, status, "the endpoint refused %s (HTTP %d)", s.token.Redacted(), status)
-				if status == http.StatusUnauthorized {
+				if status == http.StatusUnauthorized && err == nil {
 					if tok, perr := ParseUnauthorized(respBody); perr == nil {
 						e.Token = &tok
 						e.msg = s.scrub(fmt.Sprintf("usageingest: the endpoint refused %s as %s (HTTP %d)", s.token.Redacted(), tok.State, status))
@@ -439,7 +443,10 @@ func (s *Sender) reject(rows []encodedRow, status int, res *Result) {
 	}
 }
 
-// post makes one request under the request timeout and reads its body.
+// post makes one request under the request timeout and reads its body. A
+// body that cannot be read is returned as an error beside the status and
+// headers, which the response already carried: an error with status 0 is one
+// that got no response at all.
 func (s *Sender) post(ctx context.Context, payload []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -457,7 +464,7 @@ func (s *Sender) post(ctx context.Context, payload []byte) (int, http.Header, []
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("read response: %w", err)
+		return resp.StatusCode, resp.Header, nil, fmt.Errorf("read response: %w", err)
 	}
 	if len(data) > maxResponseBytes {
 		data = nil

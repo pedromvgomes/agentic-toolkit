@@ -279,6 +279,63 @@ func TestA404Or405StopsAsMisconfigured(t *testing.T) {
 	}
 }
 
+// unreadableBody is a response body whose read fails after part of it.
+type unreadableBody struct{ sent bool }
+
+func (b *unreadableBody) Read(p []byte) (int, error) {
+	if !b.sent {
+		b.sent = true
+		return copy(p, `{"schema_version":1,`), nil
+	}
+	return 0, errors.New("connection reset mid-body")
+}
+
+func (b *unreadableBody) Close() error { return nil }
+
+// unreadableBodyDoer answers every request with status and a body that cannot
+// be read.
+type unreadableBodyDoer struct {
+	status   int
+	requests int
+}
+
+func (d *unreadableBodyDoer) Do(req *http.Request) (*http.Response, error) {
+	d.requests++
+	return &http.Response{StatusCode: d.status, Header: http.Header{}, Body: &unreadableBody{}, Request: req}, nil
+}
+
+func TestAnAuthOrMisconfiguredStatusStopsAsSuchWhenItsBodyCannotBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		kind   Kind
+	}{{401, KindAuth}, {403, KindAuth}, {404, KindMisconfigured}, {405, KindMisconfigured}} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			doer := &unreadableBodyDoer{status: tc.status}
+			s, sl := newTestSender(t, doer, false)
+			_, err := s.Send(context.Background(), testRows(1))
+			e := sendError(t, err, tc.kind)
+			if e.Status != tc.status || e.Token != nil {
+				t.Errorf("error %+v", e)
+			}
+			if doer.requests != 1 || len(sl.waits) != 0 {
+				t.Errorf("%d requests and waits %v", doer.requests, sl.waits)
+			}
+		})
+	}
+}
+
+func TestA2xxWhoseBodyCannotBeReadIsAnInvalidAnswer(t *testing.T) {
+	doer := &unreadableBodyDoer{status: 200}
+	s, _ := newTestSender(t, doer, false)
+	_, err := s.Send(context.Background(), testRows(1))
+	if e := sendError(t, err, KindInvalidAnswer); e.Status != 200 {
+		t.Errorf("status %d, want 200", e.Status)
+	}
+	if doer.requests != DefaultAttempts {
+		t.Errorf("%d requests, want %d", doer.requests, DefaultAttempts)
+	}
+}
+
 func TestA413HalvesTheRequestDownToOneRowAndRejectsARowStillTooLarge(t *testing.T) {
 	rows := testRows(5)
 	tooLarge := rows[3].MessageID
