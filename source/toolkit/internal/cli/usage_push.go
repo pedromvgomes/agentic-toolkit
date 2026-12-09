@@ -57,6 +57,14 @@ const (
 		"--min-interval returns at once when the last flush that delivered every\n" +
 		"pending batch is more recent than the interval.\n" +
 		"\n" +
+		"Each batch is bound when staged to the destination of the token the run\n" +
+		"resolved: its endpoint and key id, never its secret. A batch is sent only\n" +
+		"to that destination; one bound to another, after the token or its endpoint\n" +
+		"changed, stays pending and the run warns. --rebind-pending binds every such\n" +
+		"batch to the current token's destination and sends it, for a deliberate\n" +
+		"rotation. A batch staged with no destination recorded is bound to the\n" +
+		"current destination before it is sent.\n" +
+		"\n" +
 		"Exit codes:\n" +
 		"  0  done, or nothing to send\n" +
 		"  1  did not start: another run holds the usage state, config.yaml\n" +
@@ -68,14 +76,16 @@ const (
 		"  4  the endpoint refused the token (401 or 403); the batches stay\n" +
 		"  5  some rows were rejected; they are logged to rejected.log and not\n" +
 		"     sent again\n" +
-		"  6  delivery failed after retries, the Outbox is full, or the answer was\n" +
-		"     not a valid response; the batches stay\n" +
+		"  6  delivery failed after retries, the Outbox is full, the answer was\n" +
+		"     not a valid response, or batches bound to another destination were\n" +
+		"     held back; the batches stay\n" +
 		"When several apply the first of 3, 4, 6 and 5 is the code. With --hook\n" +
 		"the code is always 0."
 	usagePushSessionUsage     = "stage the session whose main transcript is at this path"
 	usagePushAllUsage         = "stage every transcript modified in the last 7 days under the own root and each usage.accounts root"
 	usagePushHookUsage        = "run as a Claude Code hook: read the session from the payload on stdin, print nothing, always exit 0"
 	usagePushMinIntervalUsage = "return at once when the last complete flush is more recent than this"
+	usagePushRebindUsage      = "bind pending batches staged for another endpoint or key to the current token's and send them"
 )
 
 // Exit codes of `agtk usage push`. 2 is the App's own, for a usage error.
@@ -121,6 +131,7 @@ type pushOptions struct {
 	all         bool
 	hook        bool
 	minInterval time.Duration
+	rebind      bool
 }
 
 func newUsagePushSpec() *spec.Command {
@@ -128,11 +139,12 @@ func newUsagePushSpec() *spec.Command {
 	all := spec.BoolFlag("all", usagePushAllUsage)
 	hook := spec.BoolFlag("hook", usagePushHookUsage)
 	minInterval := spec.DurationFlag("min-interval", usagePushMinIntervalUsage)
+	rebind := spec.BoolFlag("rebind-pending", usagePushRebindUsage)
 	return &spec.Command{
 		Name:        "push",
 		Summary:     usagePushSummary,
-		Description: synopsis("agtk usage push (--session <transcript> | --all | --hook) [--min-interval <duration>]", usagePushLong),
-		Flags:       []spec.Flag{session, all, hook, minInterval},
+		Description: synopsis("agtk usage push (--session <transcript> | --all | --hook) [--min-interval <duration>] [--rebind-pending]", usagePushLong),
+		Flags:       []spec.Flag{session, all, hook, minInterval, rebind},
 		// A config.yaml that does not load must not stop a hook, so the
 		// command reads the configuration itself.
 		Annotations: map[string]string{
@@ -142,6 +154,7 @@ func newUsagePushSpec() *spec.Command {
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			opts := pushOptions{
 				session: session.Get(inv), all: all.Get(inv), hook: hook.Get(inv), minInterval: minInterval.Get(inv),
+				rebind: rebind.Get(inv),
 			}
 			if opts.session == "" && !opts.all && !opts.hook {
 				return &flagUsageError{msg: "agtk usage push needs --session, --all or --hook"}
@@ -360,6 +373,9 @@ func (p *pusher) run(ctx context.Context) pushResult {
 	if err != nil {
 		return p.failed(pushResult{code: pushExitMisconfigured, err: err})
 	}
+	// Every batch this run stages is bound to the token's destination, so a
+	// later run holding another token does not send it there.
+	p.store = p.store.WithDestination(tok.Destination())
 
 	staged, outboxFull, res, ok := p.stage(ctx)
 	if !ok {
@@ -904,7 +920,14 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 	if err != nil {
 		return pushResult{code: pushExitNotStarted, err: err}
 	}
+	pending, held, stop, ok := p.forDestination(pending, tok)
+	if !ok {
+		return stop
+	}
 	if len(pending) == 0 {
+		if held.code != 0 {
+			return p.outboxFull(held, outboxFull)
+		}
 		p.say("nothing to send")
 		p.recordFlush(outboxFull)
 		return p.outboxFull(pushResult{}, outboxFull)
@@ -930,7 +953,9 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 	var res pushResult
 	switch {
 	case err == nil:
-		p.recordFlush(outboxFull)
+		if held.code == 0 {
+			p.recordFlush(outboxFull)
+		}
 		if fr.Rejected > 0 {
 			res = pushResult{code: pushExitRejected, err: fmt.Errorf("%d rows were rejected and are logged to rejected.log in the usage state directory", fr.Rejected)}
 		}
@@ -945,7 +970,46 @@ func (p *pusher) send(ctx context.Context, tok usagetoken.Token, staged int, out
 			p.reportToken(ie.Token)
 		}
 	}
-	return p.outboxFull(res, outboxFull)
+	return p.outboxFull(worsePush(res, held), outboxFull)
+}
+
+// forDestination picks the pending batches this run may send to tok's
+// destination. A batch bound to it is sent. An unbound batch, staged with no
+// destination recorded, is bound to it first and then sent, so a failed
+// delivery leaves it bound where it was offered. A batch bound to another
+// destination is held back unless --rebind-pending is set, which binds it to
+// tok's first. Batches held back are warned about once, naming how many, and
+// held is then the delivery code, so the run stamps no complete flush. A batch
+// is bound under the delivery lock the caller holds. When ok is false the run
+// ends with stop.
+func (p *pusher) forDestination(pending []usagestate.Batch, tok usagetoken.Token) (send []usagestate.Batch, held, stop pushResult, ok bool) {
+	dest := tok.Destination()
+	others := 0
+	for _, b := range pending {
+		if b.Destination != "" && b.Destination != dest && !p.opts.rebind {
+			others++
+			continue
+		}
+		if b.Destination != dest {
+			bound, present, err := p.store.Bind(b, dest)
+			if errors.Is(err, usagestate.ErrBusy) {
+				return nil, pushResult{}, p.busy(), false
+			}
+			if err != nil {
+				return nil, pushResult{}, pushResult{code: pushExitNotStarted, err: err}, false
+			}
+			if !present {
+				continue
+			}
+			b = bound
+		}
+		send = append(send, b)
+	}
+	if others > 0 {
+		p.warn("%d pending batches were staged for another ingest endpoint or key and are not sent to %s; they stay in the Outbox, and `agtk usage push --rebind-pending` sends them with this token", others, tok.Redacted())
+		held = pushResult{code: pushExitDelivery, err: fmt.Errorf("%d pending batches bound to another destination were not sent", others)}
+	}
+	return send, held, pushResult{}, true
 }
 
 // recordFlush stamps a completed drain for --min-interval. A run that left

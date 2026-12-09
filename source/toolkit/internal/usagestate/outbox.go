@@ -54,9 +54,13 @@ type Batch struct {
 	// ID tells this batch apart from a later one written under the same
 	// Number after this one was acknowledged. Ack removes only the batch
 	// whose ID it is given.
-	ID   string
-	Keys []Key
-	Rows []usage.Row
+	ID string
+	// Destination is the ingest destination the batch was staged for, as
+	// usagetoken.Token.Destination gives it, or "" for an unbound batch
+	// staged by a Store given none. It names no secret.
+	Destination string
+	Keys        []Key
+	Rows        []usage.Row
 	// Bytes is the batch file's serialised size.
 	Bytes int64
 
@@ -67,14 +71,16 @@ type Batch struct {
 
 // batchDoc is the on-disk form:
 //
-//	{"version": 1, "id": "<hex>", "keys": [{"file": ..., "message_id": ...}], "rows": [...]}
+//	{"version": 1, "id": "<hex>", "destination": "<destination>", "keys": [{"file": ..., "message_id": ...}], "rows": [...]}
 //
-// keys and rows are parallel and must be the same length.
+// keys and rows are parallel and must be the same length. destination is
+// left out of an unbound batch, so a document without it reads as unbound.
 type batchDoc struct {
-	Version int         `json:"version"`
-	ID      string      `json:"id"`
-	Keys    []Key       `json:"keys"`
-	Rows    []usage.Row `json:"rows"`
+	Version     int         `json:"version"`
+	ID          string      `json:"id"`
+	Destination string      `json:"destination,omitempty"`
+	Keys        []Key       `json:"keys"`
+	Rows        []usage.Row `json:"rows"`
 }
 
 func outboxDir(dir string) string {
@@ -112,8 +118,8 @@ func newBatchID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func marshalBatch(id string, keys []Key, rows []usage.Row) ([]byte, error) {
-	raw, err := json.Marshal(batchDoc{Version: batchVersion, ID: id, Keys: keys, Rows: rows})
+func marshalBatch(id, dest string, keys []Key, rows []usage.Row) ([]byte, error) {
+	raw, err := json.Marshal(batchDoc{Version: batchVersion, ID: id, Destination: dest, Keys: keys, Rows: rows})
 	if err != nil {
 		return nil, fmt.Errorf("usagestate: marshal batch: %w", err)
 	}
@@ -123,10 +129,11 @@ func marshalBatch(id string, keys []Key, rows []usage.Row) ([]byte, error) {
 // batchHeadDoc is batchDoc with the rows left undecoded, for callers that need
 // a batch's id, keys and row count and not the rows themselves.
 type batchHeadDoc struct {
-	Version int               `json:"version"`
-	ID      string            `json:"id"`
-	Keys    []Key             `json:"keys"`
-	Rows    []json.RawMessage `json:"rows"`
+	Version     int               `json:"version"`
+	ID          string            `json:"id"`
+	Destination string            `json:"destination,omitempty"`
+	Keys        []Key             `json:"keys"`
+	Rows        []json.RawMessage `json:"rows"`
 }
 
 // parseBatch decodes a batch file. The rows are decoded into Batch.Rows only
@@ -139,7 +146,7 @@ func parseBatch(number int, raw []byte, withRows bool) (Batch, error) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			return Batch{}, err
 		}
-		head = batchHeadDoc{Version: doc.Version, ID: doc.ID, Keys: doc.Keys, Rows: make([]json.RawMessage, len(doc.Rows))}
+		head = batchHeadDoc{Version: doc.Version, ID: doc.ID, Destination: doc.Destination, Keys: doc.Keys, Rows: make([]json.RawMessage, len(doc.Rows))}
 		rows = doc.Rows
 	} else if err := json.Unmarshal(raw, &head); err != nil {
 		return Batch{}, err
@@ -153,7 +160,7 @@ func parseBatch(number int, raw []byte, withRows bool) (Batch, error) {
 	if len(head.Keys) != len(head.Rows) {
 		return Batch{}, fmt.Errorf("%d keys for %d rows", len(head.Keys), len(head.Rows))
 	}
-	return Batch{Number: number, ID: head.ID, Keys: head.Keys, Rows: rows, Bytes: int64(len(raw)), rowCount: len(head.Rows)}, nil
+	return Batch{Number: number, ID: head.ID, Destination: head.Destination, Keys: head.Keys, Rows: rows, Bytes: int64(len(raw)), rowCount: len(head.Rows)}, nil
 }
 
 // outbox is the Outbox as one scan of its directory found it.

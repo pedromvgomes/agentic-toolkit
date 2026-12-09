@@ -2,7 +2,9 @@ package usagestate
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -29,6 +31,9 @@ type Hooks struct {
 type Store struct {
 	dir   string
 	hooks Hooks
+	// dest is the destination every batch this Store stages is bound to; ""
+	// stages unbound batches.
+	dest string
 }
 
 // Open returns the Store in dir, creating dir when absent. dir is usually
@@ -43,6 +48,16 @@ func OpenWith(dir string, h Hooks) (*Store, error) {
 		return nil, err
 	}
 	return &Store{dir: dir, hooks: h}, nil
+}
+
+// WithDestination returns a Store over the same directory that binds every
+// batch it stages to dest, the destination the rows are to be sent to (see
+// Batch.Destination). dest must name no secret. The Store it is called on is
+// unchanged and stages unbound batches when it was given no destination.
+func (s *Store) WithDestination(dest string) *Store {
+	c := *s
+	c.dest = dest
+	return &c
 }
 
 // StageResult says what one Stage call did. It is populated whenever Stage
@@ -170,14 +185,14 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanRecord) (res 
 		var raw []byte
 		var oversize []usage.Row
 		for {
-			n, raw, err = fitBatch(id, keys, fresh, outboxLimit-ob.bytes)
+			n, raw, err = fitBatch(id, s.dest, keys, fresh, outboxLimit-ob.bytes)
 			if err != nil {
 				return res, err
 			}
 			if n == len(fresh) {
 				break
 			}
-			alone, err := marshalBatch(id, keys[n:n+1], fresh[n:n+1])
+			alone, err := marshalBatch(id, s.dest, keys[n:n+1], fresh[n:n+1])
 			if err != nil {
 				return res, err
 			}
@@ -262,8 +277,8 @@ func logOversize(dir string, rows []usage.Row) error {
 // fitBatch returns how many leading rows a new batch can hold within room
 // bytes, and that batch serialised. When even one row does not fit it returns
 // 0 and no bytes.
-func fitBatch(id string, keys []Key, rows []usage.Row, room int64) (int, []byte, error) {
-	raw, err := marshalBatch(id, keys, rows)
+func fitBatch(id, dest string, keys []Key, rows []usage.Row, room int64) (int, []byte, error) {
+	raw, err := marshalBatch(id, dest, keys, rows)
 	if err != nil {
 		return 0, nil, err // [lydite:exclude_from_mutation][the count is read only when the error is nil, and the caller returns on error before using it]
 	}
@@ -275,7 +290,7 @@ func fitBatch(id string, keys []Key, rows []usage.Row, room int64) (int, []byte,
 	lo, hi := 0, len(rows)-1 // [lydite:exclude_from_mutation][the full set of rows is already known not to fit, so any upper bound at or above len(rows)-1 bisects to the same longest prefix]
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
-		b, err := marshalBatch(id, keys[:mid], rows[:mid])
+		b, err := marshalBatch(id, dest, keys[:mid], rows[:mid])
 		if err != nil {
 			return 0, nil, err
 		}
@@ -288,14 +303,16 @@ func fitBatch(id string, keys []Key, rows []usage.Row, room int64) (int, []byte,
 	if lo == 0 {
 		return 0, nil, nil
 	}
-	raw, err = marshalBatch(id, keys[:lo], rows[:lo])
+	raw, err = marshalBatch(id, dest, keys[:lo], rows[:lo])
 	if err != nil {
 		return 0, nil, err
 	}
 	return lo, raw, nil
 }
 
-// Pending returns every batch in the Outbox, oldest first. A corrupt batch is
+// Pending returns every batch in the Outbox, oldest first, whatever
+// destination each is bound to: choosing which to send is the caller's. A
+// corrupt batch is
 // moved aside to a quarantine name and left out; Stats lists it.
 func (s *Store) Pending() (batches []Batch, err error) {
 	lk, err := acquire(s.dir)
@@ -312,6 +329,53 @@ func (s *Store) Pending() (batches []Batch, err error) {
 		return nil, err
 	}
 	return ob.batches, nil
+}
+
+// Bind binds b to dest, rewriting its file with the same id, keys and rows,
+// and returns the batch as rewritten. It reports false, writing nothing, when
+// b's number no longer holds b: it was acknowledged, or a later batch reuses
+// the number. A batch already bound to dest is returned as it is.
+func (s *Store) Bind(b Batch, dest string) (out Batch, ok bool, err error) {
+	lk, err := acquire(s.dir)
+	if err != nil {
+		return b, false, err
+	}
+	defer func() {
+		if rerr := lk.release(); rerr != nil && err == nil { // [lydite:exclude_from_mutation][the operator matters only when closing the lock descriptor fails, which needs fault injection to provoke]
+			err = fmt.Errorf("usagestate: release lock: %w", rerr)
+		}
+	}()
+	path := filepath.Join(outboxDir(s.dir), batchFileName(b.Number))
+	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own batch file in its state directory
+	if errors.Is(err, fs.ErrNotExist) {
+		return b, false, nil
+	}
+	if err != nil {
+		return b, false, fmt.Errorf("usagestate: read %s: %w", path, err)
+	}
+	var head batchHeadDoc
+	if json.Unmarshal(raw, &head) != nil {
+		return b, false, nil
+	}
+	on, perr := parseBatch(b.Number, raw, false)
+	if perr != nil || on.ID != b.ID {
+		return b, false, nil
+	}
+	b.Destination = dest
+	if head.Destination == dest {
+		return b, true, nil
+	}
+	head.Destination = dest
+	rewritten, err := json.Marshal(head)
+	if err != nil {
+		return b, false, fmt.Errorf("usagestate: marshal batch: %w", err)
+	}
+	rewritten = append(rewritten, '\n')
+	if err := writeBatch(s.dir, b.Number, rewritten); err != nil {
+		return b, false, err
+	}
+	b.Bytes = int64(len(rewritten))
+	return b, true, nil
 }
 
 // Ack removes b from the Outbox once Ingest has accepted it. Acknowledging a

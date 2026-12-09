@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/url"
@@ -124,6 +125,21 @@ func (t Token) Endpoint() string { return t.endpoint }
 
 // KeyID returns the key id the Worker looks the key up by. It is not secret.
 func (t Token) KeyID() string { return t.keyID }
+
+// Destination identifies where t sends rows, for recording beside rows staged
+// to be sent there: "sha256:" and the hex SHA-256 of the endpoint, normalised
+// as SameEndpoint compares it, and the key id. The secret is not an input, so
+// nothing of it can be recovered from the value, and the endpoint's path is
+// not written out. Two tokens of one key id at one endpoint share it; a token
+// of another key id, or naming another endpoint, does not. The zero Token's is
+// "".
+func (t Token) Destination() string {
+	if t.IsZero() {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(normaliseEndpoint(t.endpoint) + "\x00" + t.keyID))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 // IsZero reports whether t is the zero Token, which is no token.
 func (t Token) IsZero() bool { return t.raw == "" }

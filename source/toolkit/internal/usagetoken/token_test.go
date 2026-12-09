@@ -175,6 +175,57 @@ func TestRedactedNamesTheKeyIDAndHostAndNothingSecret(t *testing.T) {
 	}
 }
 
+// withSecret replaces raw's secret segment with 32 bytes of fill and fixes its
+// checksum.
+func withSecret(raw string, fill byte) string {
+	parts := strings.Split(raw, ".")
+	parts[3] = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{fill}, 32))
+	body := strings.Join(parts[:4], ".")
+	sum := sha256.Sum256([]byte(body))
+	b32 := base32.StdEncoding.WithPadding(base32.NoPadding)
+	return body + "." + strings.ToLower(b32.EncodeToString(sum[:]))[:6]
+}
+
+func TestDestinationTellsEndpointsAndKeysApartAndIgnoresTheSecret(t *testing.T) {
+	dest := func(raw string) string {
+		t.Helper()
+		tok, err := usagetoken.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok.Destination()
+	}
+	base := mint("https://usage.example.com/agtk", "k1")
+	a := dest(base)
+	if a == "" {
+		t.Fatal("a token's Destination is empty")
+	}
+	if got := dest(withSecret(base, 0x5a)); got != a {
+		t.Errorf("Destination differs for another secret of the same key: %q, %q", got, a)
+	}
+	if got := dest(mint("https://USAGE.example.com/agtk", "k1")); got != a {
+		t.Errorf("Destination differs for the same endpoint with its host in another case: %q, %q", got, a)
+	}
+	for _, other := range []string{
+		mint("https://usage.example.com/agtk", "k2"),
+		mint("https://usage.example.com/other", "k1"),
+		mint("https://dev.example.com/agtk", "k1"),
+	} {
+		if got := dest(other); got == a {
+			t.Errorf("Destination of another key or endpoint equals %q", a)
+		}
+	}
+	checksum := base[strings.LastIndex(base, ".")+1:]
+	for _, leaked := range []string{secretOf(base), checksum, "usage.example.com", "/agtk", "k1"} {
+		if strings.Contains(a, leaked) {
+			t.Errorf("Destination = %q, which carries %q", a, leaked)
+		}
+	}
+	if (usagetoken.Token{}).Destination() != "" {
+		t.Error("the zero Token has a Destination")
+	}
+}
+
 func TestTheZeroTokenIsNoToken(t *testing.T) {
 	var tok usagetoken.Token
 	if !tok.IsZero() || tok.String() != "" || tok.Endpoint() != "" || tok.KeyID() != "" {
