@@ -7,7 +7,7 @@ description: What this repository is, how to build and test it, and the boundari
 A toolkit that distributes agent definitions (skills, agents, rules, hooks, MCP servers,
 settings) from source repos into consumer repos, and drives a repo-resident memory store and a
 multi-model code-review flow. Two things in one repo: a catalog of definitions under
-`definitions/` plus shareable `stacks/` bundling them, and the `agtk` CLI that consumer repos run
+`.agentic-toolkit/catalog/` plus shareable stacks in `.agentic-toolkit/catalog/stacks/` bundling them, and the `agtk` CLI that consumer repos run
 to render a chosen stack into their platform's native layout (`.claude/`, `CLAUDE.md`,
 `.agents/`, `AGENTS.md`, `.codex/`).
 
@@ -26,8 +26,8 @@ before writing about any of those concepts. Terms there are precise and words li
 - **Test**: `make test` (`go -C source/toolkit test ./...`)
 - **Single test / package**: `go -C source/toolkit test ./internal/cli/tests -run TestName`
 - **Format**: `make fmt` (`gofmt -s -w .`)
-- **Regenerate the schema docs**: `make generate` — `definitions/SCHEMA.md` and
-  `definitions/CONFIG-SCHEMA.md` are generated from the structs and committed
+- **Regenerate the schema docs**: `make generate` — `docs/SCHEMA.md` and
+  `docs/CONFIG-SCHEMA.md` are generated from the structs and committed
 - **Vet**: `make vet`
 - **Full check** (fmt + vet + test + gofmt cleanliness): `make check`
 
@@ -67,12 +67,16 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   exits 0, 1 or 11; only the files named in `live_resolution_surface_test.go` may import it or
   name the live provider and prober), `adapters` (per-platform render targets, over the shared
   `adapters/fsops`)
-- `definitions/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
+- `.agentic-toolkit/` — the repo's Toolkit namespace (see CONTEXT.md): the entry manifest and lockfile,
+  `code-review/` (review manifest and notes), `definitions/` (what only this repo uses),
+  `catalog/` (what it publishes, below), `memory/` (the memory store) and `repo.md` (absent here;
+  this file is the repo's description)
+- `.agentic-toolkit/catalog/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
   `instructions/`, `mcp/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid
   categories the schema defines and this repo currently ships none of; a workflow definition
   is validated through the hatua SDK and rendered by no adapter (ADR 0031). See
-  [`definitions/SCHEMA.md`](definitions/SCHEMA.md) for the shape each category's files must take.
-- `stacks/` — shareable manifests consumer repos `extends:`: `default.yaml` (the feature flow,
+  [`docs/SCHEMA.md`](docs/SCHEMA.md) for the shape each category's files must take.
+- `.agentic-toolkit/catalog/stacks/` — shareable manifests consumer repos `extends:`: `default.yaml` (the feature flow,
   workflow-agnostic skills, the plan-approval instruction and a session-start hook that runs
   `agtk cloud init` (one line and nothing else unless one of `AGTK_GH_USER`,
   `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), extending `memory.yaml` and
@@ -90,15 +94,15 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   verified by `agtk backlog verify` → review → open PR)
 - `docs/releases/` — one `vX.Y.Z.md` per release. Merging a new one to `main` is the release:
   `.github/workflows/auto-release.yml` dispatches `release.yml`, which tags and publishes.
-  Nobody pushes a tag (ADR 0030, 0035); the repo-local `release` skill under `agentic/skills/` carries the procedure
+  Nobody pushes a tag (ADR 0030, 0035); the repo-local `release` skill under `.agentic-toolkit/definitions/skills/` carries the procedure
 - `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
   `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
 
 ## Definitions catalog
 
-Adding or changing a definition means editing a file under `definitions/<category>/...` and, if
-it should ship by default, wiring it into `stacks/default.yaml` (or another stack). Read
-[`definitions/SCHEMA.md`](definitions/SCHEMA.md) first — each category has a fixed shape, and
+Adding or changing a definition means editing a file under `.agentic-toolkit/catalog/<category>/...` and, if
+it should ship by default, wiring it into `.agentic-toolkit/catalog/stacks/default.yaml` (or another stack). Read
+[`docs/SCHEMA.md`](docs/SCHEMA.md) first — each category has a fixed shape, and
 `source/toolkit/internal/definitions` validates against it at render time. A definition no
 stack lists is never opened and never reported: adding the file is not adding the definition.
 
@@ -111,7 +115,7 @@ stack lists is never opened and never reported: adding the file is not adding th
 - Keep a skill's `SKILL.md` under the size budget in `source/toolkit/internal/cli/tests/skill_size_budget_test.go`;
   text only a conditional branch needs goes in the skill's `references/`, read where it applies
 - Add a stack-render test under `source/toolkit/internal/cli/tests/` when a stack's rendered output changes
-- Update `docs/CONSUMER-GUIDE.md` and `definitions/skills/using-agentic-toolkit/REFERENCE.md`
+- Update `docs/CONSUMER-GUIDE.md` and `.agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md`
   together when changing entry-manifest/stack semantics — the two describe the same
   entry-manifest-vs-Stack model from different angles (the guide is the fuller reference,
   `REFERENCE.md` is scoped to what an agent inside a consumer repo needs), and updating one
@@ -119,7 +123,7 @@ stack lists is never opened and never reported: adding the file is not adding th
 
 ### Ask first
 - Renumbering or superseding an existing ADR
-- Changing what a released stack (`stacks/*.yaml`) bundles by default for existing consumers
+- Changing what a released stack (`.agentic-toolkit/catalog/stacks/*.yaml`) bundles by default for existing consumers
 
 ### Never do
 - Duplicate CONTEXT.md's glossary definitions elsewhere — link to it instead

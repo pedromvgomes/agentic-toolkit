@@ -6,8 +6,8 @@ into your editor's native layout (Claude Code today; Cursor, Copilot, OpenCode
 on the roadmap).
 
 For the canonical schema reference, see
-[`definitions/SCHEMA.md`](../definitions/SCHEMA.md) (definition catalog) and
-[`definitions/CONFIG-SCHEMA.md`](../definitions/CONFIG-SCHEMA.md) (entry
+[`SCHEMA.md`](SCHEMA.md) (definition catalog) and
+[`CONFIG-SCHEMA.md`](CONFIG-SCHEMA.md) (entry
 manifest + stack + lockfile). This guide is the practical companion — it
 explains *how to think about* the model, not just *what fields exist*.
 
@@ -20,19 +20,31 @@ the **Toolkit namespace** at the repo root:
 - `.agentic-toolkit/lock.yaml` — pinned record of every git source the
   resolver fetched. Resolver-written; **commit it**.
 
-Configuration for one part of `agtk` goes in a subdirectory of
-`.agentic-toolkit/`. Content you commit — a memory store, local definitions
-under `root:` — lives where your entry manifest names it, outside the
-namespace: every path the entry manifest names is relative to the repo root,
-the directory holding `.agentic-toolkit/`, not to `.agentic-toolkit/` itself.
-See **Toolkit namespace** in [`CONTEXT.md`](../CONTEXT.md) for which a given
-file is.
+The rest of what `agtk` reads and a repo commits sits beside them, at the same
+paths in every repo, and each path can be overridden in the entry manifest:
+
+```
+.agentic-toolkit/
+  manifest.yaml  lock.yaml
+  repo.md          the repo's description, the `context:` file
+  code-review/     the review manifest and review notes (a fixed path)
+  definitions/     the definitions only this repo uses; `root:` defaults here
+  catalog/         what the repo publishes: definitions, and stacks in stacks/
+  memory/          the memory store; `memory.root` defaults here
+```
+
+Every path the entry manifest names is relative to the repo root, the
+directory holding `.agentic-toolkit/`, not to `.agentic-toolkit/` itself. See
+**Toolkit namespace** in [`CONTEXT.md`](../CONTEXT.md) for which a given
+file is. A repo that still has the older layout (`agentic/`, `.memory/`, a
+root `definitions/` or `stacks/`) is refused with the commands that move it;
+see [MIGRATION.md](MIGRATION.md).
 
 The entry manifest composes one or more shared **stacks** (`stacks:`) and
 finds the rest of your own content by convention: anything you drop under
-`<root>/<category>/` (default `root` is `agentic`) renders without being
+`<root>/<category>/` (default `root` is `.agentic-toolkit/definitions`) renders without being
 named in the manifest. A stack — the shareable unit published at
-`stacks/*.yaml` in any repo, including this one — is a different, related
+`.agentic-toolkit/catalog/stacks/*.yaml` in any repo, including this one — is a different, related
 shape: it uses `extends:` to layer other stacks and lists definitions by
 name per category, because a stack is meant to be imported into many repos
 rather than scanned out of one repo's tree.
@@ -42,11 +54,12 @@ rather than scanned out of one repo's tree.
 ```yaml
 # .agentic-toolkit/manifest.yaml
 description: optional, only meaningful if this file is ever imported as a stack
-root: agentic                # convention root for your own content; default shown
-context: ./CONTEXT.md        # optional, one file describing this repo to tooling
+root: .agentic-toolkit/definitions  # convention root for your own content; default shown
+context: ./CONTEXT.md        # optional, one file describing this repo to tooling;
+                              # default .agentic-toolkit/repo.md, which may be absent
 
 stacks:                       # imported stacks — applied in declared order, later wins
-  - github.com/owner/repo.git/stacks/default.yaml@ref
+  - github.com/owner/repo.git/.agentic-toolkit/catalog/stacks/default.yaml@ref
   - ./internal/team-stack.yaml
 
 platforms:                    # optional, defaults to [claude]
@@ -54,7 +67,7 @@ platforms:                    # optional, defaults to [claude]
   - codex
 
 memory:                        # optional, defaults shown
-  root: .memory
+  root: .agentic-toolkit/memory
 
 bump:                          # optional, default shown
   cooldown_days: 7
@@ -64,8 +77,8 @@ bump:                          # optional, default shown
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `description` | no | One-line summary, read only if this file is itself imported as a stack. |
-| `root` | no | Convention root under which your own content is scanned by category directory. Default: `agentic`. |
-| `context` | no | Path to one file of free-form repo description, surfaced to tooling that needs to describe the consumer. |
+| `root` | no | Convention root under which your own content is scanned by category directory. Default: `.agentic-toolkit/definitions`. |
+| `context` | no | Path to one file of free-form repo description, surfaced to tooling that needs to describe the consumer. Default: `.agentic-toolkit/repo.md`; an absent default is fine, an explicit path that does not exist is an error. |
 | `stacks` | no | Shared stacks to compose into this entry manifest. Each entry is a URL (with `.git/` boundary) or a local `./path`. Bare names not allowed. |
 | `platforms` | no | Rendering targets. Defaults to `[claude]`. See **Rendering targets** below. |
 | `memory` | no | Where the repo-resident memory store lives and which agent curates it. See **Memory store** below. |
@@ -77,44 +90,44 @@ you own is found by convention scanning instead.
 ## Convention scanning
 
 Your own skills, instructions, rules, agents, commands, hooks, MCP servers
-settings and workflows live under `<root>/<category>/` (default `root` is `agentic`),
-one directory per category: `agentic/skills/`, `agentic/instructions/`,
-`agentic/rules/`, `agentic/agents/`, `agentic/commands/`, `agentic/hooks/`,
-`agentic/mcp/`, `agentic/settings/`, `agentic/workflows/`. Drop a bundle there and it renders — you
+settings and workflows live under `<root>/<category>/` (default `root` is `.agentic-toolkit/definitions`),
+one directory per category: `.agentic-toolkit/definitions/skills/`, `…/instructions/`,
+`…/rules/`, `…/agents/`, `…/commands/`, `…/hooks/`,
+`…/mcp/`, `…/settings/`, `…/workflows/`. Drop a bundle there and it renders — you
 never name it in `.agentic-toolkit/manifest.yaml`.
 
 This repo's own entry manifest is a worked example:
 [`.agentic-toolkit/manifest.yaml`](../.agentic-toolkit/manifest.yaml) composes shared stacks
 under `stacks:`, and
-[`agentic/instructions/agentic-toolkit-repo.md`](../agentic/instructions/agentic-toolkit-repo.md)
-renders because it sits under `agentic/instructions/`, without being listed
+[`.agentic-toolkit/definitions/instructions/agentic-toolkit-repo.md`](../.agentic-toolkit/definitions/instructions/agentic-toolkit-repo.md)
+renders because it sits under `.agentic-toolkit/definitions/instructions/`, without being listed
 anywhere.
 
 The `using-agentic-toolkit` skill
-(`definitions/skills/using-agentic-toolkit/`) covers the same ground —
+(`.agentic-toolkit/catalog/skills/using-agentic-toolkit/`) covers the same ground —
 adding local definitions, importing definitions from other repos, authoring
 local stacks — packaged for an agent working inside a consumer repo to
 consult inline rather than for a human reading this guide.
 
 ## Stack fields
 
-A stack — a file at `stacks/*.yaml` in any repo, meant to be shared through
+A stack — a file at `.agentic-toolkit/catalog/stacks/*.yaml` in any repo, meant to be shared through
 an entry manifest's `stacks:` or another stack's `extends:` — keeps the
 per-category-list shape:
 
 ```yaml
-# stacks/my-team.yaml (or any stack file)
+# .agentic-toolkit/catalog/stacks/my-team.yaml (or any stack file)
 description: optional, shown by tooling when this stack is imported
-root: ./definitions          # optional, default for bare-name lookups
+root: ./definitions          # optional; default for bare-name lookups is .agentic-toolkit/catalog
 
 extends:                     # imported stacks — applied in declared order, later wins
-  - github.com/owner/repo.git/stacks/default.yaml@ref
+  - github.com/owner/repo.git/.agentic-toolkit/catalog/stacks/default.yaml@ref
   - ./internal/team-stack.yaml
 
 skills:                      # add definitions on top
   - settle-decisions         # bare → resolved under <root>/skills/settle-decisions/SKILL.md
   - ./local-skills/foo       # path → relative to this stack file's directory
-  - github.com/owner/repo.git/skills/baz@ref   # external URL
+  - github.com/owner/repo.git/.agentic-toolkit/catalog/skills/baz@ref   # external URL
 agents:    [...]
 rules:     [...]
 instructions: [...]
@@ -128,7 +141,7 @@ workflows: [...]
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `description` | no | One-line summary shown by tooling when this stack is imported. |
-| `root` | no | Convention root for bare-name lookups, relative to the stack file's repo root. Default: `definitions`. |
+| `root` | no | Convention root for bare-name lookups, relative to the stack file's repo root. Default: `.agentic-toolkit/catalog`. |
 | `extends` | no | Other stacks to layer under this one. Each entry is a URL (with `.git/` boundary) or a local `./path`. Bare names not allowed. |
 | `skills` / `agents` / `rules` / `instructions` / `commands` / `hooks` / `mcp` / `settings` / `workflows` | no | Per-category definition lists. Each entry is a URL, a local path, or a bare name. |
 
@@ -140,13 +153,14 @@ manifest's `stacks:`, are strings the parser disambiguates by shape:
 - **External URL** — contains `.git/` as the boundary between repo URL
   and in-repo path. Optional `@<ref>` selects a git ref. The resolver
   fetches the repo and locates the bundle/file at the in-repo path.
-  Example: `github.com/owner/repo.git/skills/foo@main`.
+  Example: `github.com/owner/repo.git/.agentic-toolkit/catalog/skills/foo@main`.
 - **Local path** — starts with `./` or `/`. Resolved relative to the
   directory holding the file itself. Example: in a stack at
-  `repo/stacks/team.yaml`, `./shared/foo` → `repo/stacks/shared/foo`.
+  `repo/.agentic-toolkit/catalog/stacks/team.yaml`, `./shared/foo` →
+  `repo/.agentic-toolkit/catalog/stacks/shared/foo`.
 - **Bare name** — anything else. Only valid in a stack's per-category
   lists, resolved under `<root>/<plural>/<name>...` in the stack file's
-  source FS. The default `root` is `definitions`; override per stack file.
+  source FS. The default `root` is `.agentic-toolkit/catalog`; override per stack file.
 
 Bare names are not permitted in `extends:` or in `stacks:` — every entry
 there must be either a URL or a `./path`. An entry manifest has no
@@ -273,7 +287,7 @@ targets from the same definitions:
 
 ```yaml
 stacks:
-  - https://github.com/you/your-toolkit.git/stacks/default.yaml@main
+  - https://github.com/you/your-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
 platforms:
   - claude
   - codex
@@ -359,7 +373,7 @@ Three things to know before opting into `codex`:
 `.agents/` is agtk's output for this platform, so nothing you maintain by
 hand belongs inside it: a repo ignores a rendered root wholesale, and that
 ignore rule reaches whatever is committed underneath. The memory store's
-default sits outside it for exactly this reason — see **Toolkit namespace**
+default sits in the Toolkit namespace, not in a rendered root, for exactly this reason — see **Toolkit namespace**
 in [CONTEXT.md](../CONTEXT.md).
 
 ## A custom review manifest
@@ -367,7 +381,7 @@ in [CONTEXT.md](../CONTEXT.md).
 A repo that declares no review manifest gets the built-in one, and `agtk
 code-review init` writes that same manifest into the repo for you to edit. One
 that writes `.agentic-toolkit/code-review/manifest.yaml` replaces it whole; the
-field reference is in [`definitions/CONFIG-SCHEMA.md`](../definitions/CONFIG-SCHEMA.md).
+field reference is in [`CONFIG-SCHEMA.md`](CONFIG-SCHEMA.md).
 
 The built-in review is one reviewer: a `unified` run covering correctness,
 security and performance, with no judge, no validator and no attacker. Its
@@ -497,15 +511,17 @@ prompts; the reviewer still reads the whole tree. A review manifest that sets
 
 `agtk memory` manages a repo-resident store of durable notes about your
 codebase — invariants, rationale, gotchas and dead ends that cost real
-exploration to learn. It defaults to `.memory/` at the repo root,
+exploration to learn. It defaults to `.agentic-toolkit/memory/`,
 is committed, and is reviewed in PRs like any other source. Set
 `memory.root` to put it somewhere else; keep that somewhere outside every
 platform's rendered tree, for the reason **Toolkit namespace** gives in
 [CONTEXT.md](../CONTEXT.md).
 
-A store scaffolded under an older `agtk`, at `.agents/memory/`, is reported
-rather than read as a repo with no notes. Move it with `git mv .agents/memory
-.memory`, or set `memory.root: .agents/memory` to leave it where it is.
+A store at an earlier default, `.memory/` or `.agents/memory/`, is refused
+rather than read as a repo with no notes, and the refusal prints the move:
+`git mv .memory .agentic-toolkit/memory` (plain `mv` for untracked files, and
+a `merge by hand` when both directories exist). Setting `memory.root` to the
+old path leaves the store where it is. See [MIGRATION.md](MIGRATION.md).
 
 Wherever you put it, the pre-approved permissions for reading the index and
 staging candidates follow it: the `claude` adapter builds them from the root
@@ -542,7 +558,7 @@ counts. See `docs/adr/0023-memory-retrieval-is-a-file-scan-behind-a-ranker.md`.
 without re-deriving resolution from the manifest:
 
 ```json
-{ "root": ".memory", "project_root": "." }
+{ "root": ".agentic-toolkit/memory", "project_root": "." }
 ```
 
 `root` is where notes and candidates live — `memory.root` if the entry
@@ -649,7 +665,7 @@ ones included, can pass the cooldown.
 
 `bump.catalog` is a directory of the repo, relative to its root, that holds the
 catalog the bump scan reads. An absolute path, or one that climbs out of the
-repo with `..`, is refused. Every stack file under `stacks/` must resolve its bare
+repo with `..`, is refused. Every stack file under `.agentic-toolkit/catalog/stacks/` must resolve its bare
 names under the same root as `bump.catalog`; a stack whose root differs fails
 `bump check` with a `RootMismatchError`.
 
@@ -762,7 +778,7 @@ does not hold; the hook reapplies the identity each session.
    - `AGTK_GH_USER` and `AGTK_GH_EMAIL`: your identity.
    - `AGTK_SIGNING_KEY_B64`: the private key, base64-encoded on one line. On Linux:
      `base64 -w0 < key`. On macOS: `base64 < key | tr -d '\n'`.
-3. List only `stacks/default.yaml` in the consumer repo's manifest. It brings the hook and the
+3. List only the `default.yaml` stack in the consumer repo's manifest. It brings the hook and the
    `no-attribution` stack, which switches off Claude Code's attribution lines.
 4. Keep the setup script's install-agtk and `agtk render` lines, and drop its key block (the
    step that wrote `~/.ssh/commit_signing_key`). Under the default policy `.claude/` is
@@ -809,13 +825,13 @@ commands); before the subcommand they are a usage error (exit 2):
   `--config` at a worktree's `.agentic-toolkit/manifest.yaml`.
 
 - **`--source <dir>` [`--stack <name>`]** — apply a *toolkit source tree*
-  that lives elsewhere on disk (a checkout with `stacks/` and
-  `definitions/`), exactly as if `agtk` were run inside it. Bare-name
-  definitions resolve against `<dir>/definitions/`, while the lockfile and
+  that lives elsewhere on disk (a checkout with a `.agentic-toolkit/catalog/`),
+  exactly as if `agtk` were run inside it. Bare-name
+  definitions resolve against `<dir>/.agentic-toolkit/catalog/`, while the lockfile and
   rendered output land in the working directory — the source tree is never
   written to. Without `--stack`, the entry is
   `<dir>/.agentic-toolkit/manifest.yaml`;
-  with it, the entry is `<dir>/stacks/<name>.yaml`.
+  with it, the entry is `<dir>/.agentic-toolkit/catalog/stacks/<name>.yaml`.
 
   ```bash
   # render this repo's `rust` stack into the current project,
@@ -868,15 +884,15 @@ You only want what a published stack already gives you:
 
 ```yaml
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
 ```
 
 ### Recipe 2 — compose two shared stacks
 
 ```yaml
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/bare-repos.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/bare-repos.yaml@main
 ```
 
 Later entries win on conflicts, so layer narrower/opinionated stacks
@@ -890,53 +906,53 @@ manifest has no per-category lists of its own — `stacks:` only composes
 whole stacks — so name the one-off entries in a small local stack instead:
 
 ```yaml
-# stacks/extras.yaml
+# .agentic-toolkit/catalog/stacks/extras.yaml
 skills:
-  - github.com/pedromvgomes/gt.git/agentic/skills/use-gt@main
+  - github.com/pedromvgomes/gt.git/.agentic-toolkit/catalog/skills/use-gt@main
 rules:
-  - github.com/pedromvgomes/gt.git/rules/worktree-per-session.md@main
+  - github.com/pedromvgomes/gt.git/.agentic-toolkit/catalog/rules/worktree-per-session.md@main
 ```
 
 ```yaml
 # .agentic-toolkit/manifest.yaml
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
-  - ./stacks/extras.yaml
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
+  - ./.agentic-toolkit/catalog/stacks/extras.yaml
 ```
 
-No need to publish `stacks/extras.yaml` anywhere else — a local `./path`
+No need to publish `extras.yaml` anywhere else — a local `./path`
 stack is enough to carry a handful of definitions you only need in this
 repo.
 
 ### Recipe 4 — keep your own definitions in this repo
 
 You have project-local skills you don't want to publish anywhere. Drop
-them under `<root>/<category>/` (default root `agentic`) and they render
+them under `<root>/<category>/` (default root `.agentic-toolkit/definitions`) and they render
 without being listed anywhere:
 
 ```
-agentic/skills/code-review-style/SKILL.md
-agentic/skills/perf-profiler/SKILL.md
-agentic/rules/no-experimental-apis.md
+.agentic-toolkit/definitions/skills/code-review-style/SKILL.md
+.agentic-toolkit/definitions/skills/perf-profiler/SKILL.md
+.agentic-toolkit/definitions/rules/no-experimental-apis.md
 ```
 
 ```yaml
 # .agentic-toolkit/manifest.yaml
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
 ```
 
 Local skills follow the same bundle layout as published ones
 (`<dir>/SKILL.md` with companion files alongside). You pick the folder
-under `agentic/skills/` — there's no further naming step.
+under `.agentic-toolkit/definitions/skills/` — there's no further naming step.
 
-If you'd rather keep your own content somewhere other than `agentic/`, set
+If you'd rather keep your own content somewhere other than `.agentic-toolkit/definitions/`, set
 `root`:
 
 ```yaml
 root: ./internal-toolkit
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
 ```
 
 and drop content under `./internal-toolkit/skills/`,
@@ -950,10 +966,10 @@ Once you're pulling in more than one thing, list them all under `stacks:`
 ```yaml
 # .agentic-toolkit/manifest.yaml
 stacks:
-  - ./stacks/default.yaml
-  - ./stacks/plannotator.yaml
-  - ./stacks/serena.yaml
-  - ./stacks/rtk.yaml
+  - ./.agentic-toolkit/catalog/stacks/default.yaml
+  - ./.agentic-toolkit/catalog/stacks/plannotator.yaml
+  - ./.agentic-toolkit/catalog/stacks/serena.yaml
+  - ./.agentic-toolkit/catalog/stacks/rtk.yaml
 ```
 
 Each entry is a stack file with the shape described in **Stack fields**
@@ -972,7 +988,7 @@ without the default stack, list it like any other stack:
 
 ```yaml
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/no-attribution.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/no-attribution.yaml@main
 ```
 
 The setting carries `platforms: [claude]`, so the `codex` platform renders nothing for it.

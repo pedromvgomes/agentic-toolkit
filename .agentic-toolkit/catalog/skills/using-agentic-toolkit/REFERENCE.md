@@ -10,7 +10,7 @@ repo ships.
 ## 1. Add your own definition (convention scan)
 
 Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it anywhere:
-`root:` defaults to `agentic`, and each category has one fixed directory under it.
+`root:` defaults to `.agentic-toolkit/definitions`, and each category has one fixed directory under it.
 
 | Category | Path under `<root>/` | Shape |
 |---|---|---|
@@ -25,7 +25,7 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 | workflow | `workflows/<id>.yaml` | flat `*.yaml` / `*.yml`; hatua's format, renders nothing |
 
 ```
-agentic/
+.agentic-toolkit/definitions/
 ├── skills/code-review-style/SKILL.md      # skill "code-review-style"
 ├── skills/code-review-style/checklist.md  # companion, copied verbatim
 ├── agents/perf-profiler/AGENT.md          # agent "perf-profiler"
@@ -39,7 +39,7 @@ agentic/
 ```
 
 Anything the shape does not cover is ignored, not failed — a `README.md` beside the hooks is not
-a broken definition. A skill or agent is a *directory*; a loose `agentic/skills/foo.md` is
+a broken definition. A skill or agent is a *directory*; a loose `.agentic-toolkit/definitions/skills/foo.md` is
 invisible to the scan.
 
 A workflow definition renders nothing on any platform. Read it with `agtk workflow show <id> --json`
@@ -51,16 +51,16 @@ rejects a stack's unknown `workflows:` key with `unknown_field`.
 
 For a skill or an agent, the name is the directory name, and a `name:` in frontmatter must equal
 it. For the file-shaped categories, a `name:` in frontmatter wins and the filename is only the
-fallback — so `agentic/instructions/style.md` declaring `name: house-style` renders as the
+fallback — so `.agentic-toolkit/definitions/instructions/style.md` declaring `name: house-style` renders as the
 instruction `house-style`.
 
 ### What is and is not an error
 
 - **A missing category directory is an empty one.** You do not create eight empty directories to
   use the ninth.
-- **A missing `context:` file is a hard error.** `context:` names one file of free-form repo
-  prose (rendered as the instruction `context`); naming a file this repo does not have fails the
-  resolve.
+- **A missing explicit `context:` file is a hard error.** `context:` names one file of free-form
+  repo prose (rendered as the instruction `context`); naming a file this repo does not have fails
+  the resolve. Left unset it defaults to `.agentic-toolkit/repo.md`, and an absent default is fine.
 - **Two files in one scanned category declaring the same `name:` is a hard error**, naming both
   files. Which one you meant is not knowable, and dropping one silently would render an
   incomplete repo. Every category is still scanned and every file still parsed, so one run
@@ -71,20 +71,20 @@ instruction `house-style`.
 An entry manifest has no per-category lists, so one-off imports go through a small local stack:
 
 ```yaml
-# stacks/extras.yaml
+# .agentic-toolkit/catalog/stacks/extras.yaml
 skills:
-  - github.com/pedromvgomes/gt.git/agentic/skills/use-gt@main
+  - github.com/pedromvgomes/gt.git/.agentic-toolkit/catalog/skills/use-gt@main
 rules:
-  - github.com/pedromvgomes/gt.git/rules/worktree-per-session.md@main
+  - github.com/pedromvgomes/gt.git/.agentic-toolkit/catalog/rules/worktree-per-session.md@main
 mcp:
-  - github.com/someorg/tools.git/definitions/mcp/sentry.yaml@v1.2.0
+  - github.com/someorg/tools.git/.agentic-toolkit/catalog/mcp/sentry.yaml@v1.2.0
 ```
 
 ```yaml
 # .agentic-toolkit/manifest.yaml — its ./paths are relative to the repo root
 stacks:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
-  - ./stacks/extras.yaml
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
+  - ./.agentic-toolkit/catalog/stacks/extras.yaml
 ```
 
 Then `agtk lock && agtk render` (or `agtk sync`) — the URL entries need pins.
@@ -117,11 +117,11 @@ A local stack is an ordinary stack file that happens to live in this repo and is
 `./path`. It never needs publishing.
 
 ```yaml
-# stacks/team.yaml
+# .agentic-toolkit/catalog/stacks/team.yaml
 description: Team conventions layered over the shared default stack.
 extends:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
-root: ./definitions          # where bare names resolve; default is `definitions`
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
+root: ./definitions          # where bare names resolve; default is `.agentic-toolkit/catalog`
 skills:
   - settle-decisions         # bare → <root>/skills/settle-decisions/SKILL.md in this repo
   - ./local-skills/foo       # path → relative to this stack file's directory
@@ -134,8 +134,8 @@ Three constraints, all of them consequences of a stack being its own type:
 - `root:`, `context:`, `memory:`, `bump:` and `platforms:` **do not exist on a stack**. Setting `memory:`
   or `platforms:` at the top level of a stack is a parse error that names the field and points at
   the entry manifest. (A stack's `root:` above is a *different* field with a different meaning:
-  where bare names resolve, defaulting to `definitions`. The entry manifest's `root:` names the
-  convention-scan root and defaults to `agentic`.)
+  where bare names resolve, defaulting to `.agentic-toolkit/catalog`. The entry manifest's `root:`
+  names the convention-scan root and defaults to `.agentic-toolkit/definitions`.)
 - Bare names are valid only in a stack's per-category lists — never in `extends:` or `stacks:`,
   where every entry is a URL or a `./path`.
 - A bare name resolves inside the stack file's *own* source, so a bare name in a stack you
@@ -153,7 +153,7 @@ bump:
 
 `bump.catalog` names a directory of the repo, relative to its root, that holds the catalog the bump
 scan reads; an absolute path or one that climbs out with `..` is refused. Every stack file under
-`stacks/` must resolve its bare names under the same root as `bump.catalog`; a mismatch fails
+`.agentic-toolkit/catalog/stacks/` must resolve its bare names under the same root as `bump.catalog`; a mismatch fails
 `bump check` with a `RootMismatchError`.
 
 Two limits. The age is the later of the commit's date and the annotated tag's date, and whoever made the commit or tag sets those dates, not the push, so any tag, annotated ones included, can pass the cooldown.
@@ -164,9 +164,9 @@ to parse.
 
 ## 3b. Suppress attribution
 
-The default stack extends `stacks/no-attribution.yaml`, so a consumer on the default stack gets
+The default stack extends `no-attribution.yaml`, so a consumer on the default stack gets
 it in cloud and local sessions alike. To adopt it without the default stack, list
-`github.com/pedromvgomes/agentic-toolkit.git/stacks/no-attribution.yaml@main` under `stacks:`.
+`github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/no-attribution.yaml@main` under `stacks:`.
 It lists the `no-attribution` setting, which renders
 `attribution: {commit: "", pr: "", sessionUrl: false}` into `.claude/settings.json`. It is
 Claude-only (`platforms: [claude]`). Limits: a higher-precedence settings scope that sets
@@ -197,7 +197,7 @@ refused over a hand-placed file at a render target is reported per checkout, and
 Environment recipe: set `AGTK_GH_USER`, `AGTK_GH_EMAIL` and `AGTK_SIGNING_KEY_B64` as environment
 variables (the last from `base64 -w0 < key` on Linux, `base64 < key | tr -d '\n'` on macOS, of a
 passphrase-less signing-only key registered on GitHub as a signing key); list only
-`stacks/default.yaml`; keep the setup script's install-agtk and `agtk render` lines, since a fresh
+the `default.yaml` stack; keep the setup script's install-agtk and `agtk render` lines, since a fresh
 checkout has no gitignored `.claude/` for the hook to live in (the hook does not render), and drop its `git config --global`
 and key-writing block. Whether the setup script re-runs per session is not verified. If it runs only when the environment is built, the hook runs only in a session on the checkout the script rendered whose gitignored `.claude/` is still there; a session on a fresh clone has no `.claude/`, so no hook and no identity, silently, until the setup script renders that checkout before Claude starts. In that case a session on an environment built before a lockfile change runs the output rendered at build time until `agtk render` is run in it or the environment is rebuilt; running `agtk render` after a lockfile bump is correct either way. The agent can read the signing key (the variable
 and the 0600 file `~/.ssh/agtk_signing_key`), so the key should be signing-only and rotated; see
@@ -246,8 +246,8 @@ the network. `sync` relocks when the lockfile looks stale, so a hook wired to it
 refs like `@main` live and writes whatever hooks and MCP servers they now point to into
 `.claude/settings.json` and `.mcp.json`, with nobody having looked at what changed.
 
-`render` still writes what the repo's own committed manifest, lockfile and `agentic/hooks/` and
-`agentic/mcp/` name, verbatim, so a user-level hook fires in every repo it opens and does not make
+`render` still writes what the repo's own committed manifest, lockfile and `.agentic-toolkit/definitions/hooks/` and
+`…/mcp/` name, verbatim, so a user-level hook fires in every repo it opens and does not make
 an unreviewed repo safe. Trusting a repo's committed automation is the platform's workspace-trust
 decision, not something this hook choice settles.
 
@@ -274,7 +274,7 @@ is reported as a diagnostic, not an error.
 
 **A file-shaped override collides on the frontmatter `name:`, not on the entry you wrote.** For
 rule, instruction, command, hook, mcp and setting, the name comes from the file's own
-frontmatter (falling back to the filename). So a local `agentic/instructions/style.md` intended
+frontmatter (falling back to the filename). So a local `.agentic-toolkit/definitions/instructions/style.md` intended
 to replace an upstream instruction whose frontmatter says `name: house-style` does not replace
 it — the two have different names and both render. Match the upstream `name:` to override it.
 Skills and agents are not affected: their name is the bundle directory's name, and frontmatter
@@ -308,6 +308,17 @@ A `CLAUDE.md` with no markers gets the block appended; a missing one is created 
 block. To change what is inside the region, change an instruction definition. Under the `codex`
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of
 `rules:` on every render.
+
+**The old layout is refused, not read.** A repo's content defaults to `.agentic-toolkit/definitions/`
+(its own definitions), `.agentic-toolkit/memory/` (the memory store) and `.agentic-toolkit/catalog/`
+(what it publishes, with stacks in `catalog/stacks/`). Run on its default invocation, a command
+finds `agentic/`, `.memory/`, or a root `definitions/` or `stacks/` that has a catalog's shape,
+and refuses with the exact `git mv` (plain `mv` for an untracked path; `merge by hand` when both
+layouts hold the directory). Setting `root:`, `memory.root` or `bump.catalog` in the entry
+manifest keeps a directory where it is. A stack with no `root:`, no `.agentic-toolkit/catalog/`
+beside it and a `definitions/` that exists, such as one fetched from a pin that predates the move,
+fails naming the layout change. Update agtk before bumping such a pin: an older agtk reads an empty
+memory store on the moved layout. `docs/MIGRATION.md` has the commands.
 
 **Rendered trees are not places to commit into.** `.claude/`, `.agents/` and `.codex/` belong to
 their platform. Keep your own content — definitions under `root:`, the memory store — outside

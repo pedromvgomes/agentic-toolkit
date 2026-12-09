@@ -1142,7 +1142,7 @@ the second.
 
 **"Root"** — three unrelated meanings, always qualify which: `root:` in a **Stack** is the
 convention root for bare-name **Definition** lookups; `root:` in an **Entry manifest** is the
-convention root for locally-scanned **Definition**s (default `"agentic"`); `memory.root` is the
+convention root for locally-scanned **Definition**s (default `.agentic-toolkit/definitions`); `memory.root` is the
 **Memory store** location.
 
 **"Agent"** — a **Definition** **Category**, and also the thing that runs one. `memory.agent`

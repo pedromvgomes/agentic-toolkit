@@ -55,10 +55,11 @@ If `<repo_root>/.agentic-toolkit/manifest.yaml` exists, record `agtk_managed: tr
 its source, never directly, since the next render overwrites a direct edit; a file agtk does not render is handled exactly as in a
 repo without agtk. Resolve from the manifest:
 
-- `rules_src` — `<repo_root>/<root>/rules/`, where `<root>` is the manifest's `root:`, `agentic` when it is absent. Read the field;
-  a repo that set its own root keeps nothing under `agentic/`.
+- `rules_src` — `<repo_root>/<root>/rules/`, where `<root>` is the manifest's `root:`, `.agentic-toolkit/definitions` when it is absent. Read the field;
+  a repo that set its own root keeps nothing under `.agentic-toolkit/definitions/`.
 - `instructions_src` — `<repo_root>/<root>/instructions/`.
-- `context_file` — the manifest's `context:` path, relative to `repo_root`, when it is set.
+- `context_file` — the manifest's `context:` path, relative to `repo_root`, when it is set;
+  otherwise `.agentic-toolkit/repo.md` when that file exists.
 - `codex_rendered` — whether `platforms:` lists `codex`. Omitting `platforms:` renders Claude Code only.
 
 What agtk renders, and so what this agent never edits directly:

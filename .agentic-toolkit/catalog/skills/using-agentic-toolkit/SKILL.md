@@ -25,7 +25,7 @@ mental model you need before opening it.
 
 `.agentic-toolkit/manifest.yaml` is the **entry manifest**; every path it names (`root:`, `context:`,
 `memory.root`, a `./path` stack) is relative to the repo root, not to `.agentic-toolkit/`. A file
-under `stacks/*.yaml` — here or in any other repo — is a **stack**. They are different types (ADR 0016), and the
+under `.agentic-toolkit/catalog/stacks/` — here or in any other repo — is a **stack**. They are different types (ADR 0016), and the
 difference is what most mistakes come down to:
 
 | | Entry manifest | Stack |
@@ -40,13 +40,13 @@ about the consumer, not something a shared stack asserts on its behalf.
 
 ## Two ways to get a definition
 
-- **Your own, by convention.** Anything under `<root>/<category>/` (default root `agentic`, so
-  `agentic/skills/`, `agentic/mcp/`, …) renders without being listed anywhere. This is the path
+- **Your own, by convention.** Anything under `<root>/<category>/` (default root `.agentic-toolkit/definitions`, so
+  `.agentic-toolkit/definitions/skills/`, `…/mcp/`, …) renders without being listed anywhere. This is the path
   for content this repo owns.
 - **Someone else's, through a stack.** `stacks:` on the entry manifest and `extends:` on a stack
   each take a URL (with `.git/` as the boundary between repo and in-repo path, optional `@ref`)
   or a local `./path`. A bare name is never valid there — bare names only resolve inside a
-  stack's own per-category lists, against that stack's `root:` (default `definitions`).
+  stack's own per-category lists, against that stack's `root:` (default `.agentic-toolkit/catalog`).
 
 The entry manifest has no per-category lists, so importing a handful of individual definitions
 from another repo means writing a small local stack and listing it under `stacks:`. REFERENCE.md
@@ -72,7 +72,7 @@ no pin, which is why `render` alone is enough for them.
 
 - Read [REFERENCE.md](REFERENCE.md) for the per-category directory shape and the collision rules.
   It also covers re-rendering ignored output on every session start with a user-level hook (§3e).
-- Check `definitions/SCHEMA.md` in the source repo you are pulling from for the frontmatter each
+- Check `docs/SCHEMA.md` in the source repo you are pulling from for the frontmatter each
   category requires — `description` is required everywhere, and hook/mcp/setting have required
   fields of their own.
 - Never edit rendered output: `.claude/`, `.agents/`, `.codex/`, the managed region of

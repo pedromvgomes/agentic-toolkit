@@ -269,3 +269,87 @@ and the memory commands fall back to the default store location. An older
 `agtk cloud init --render` skips a moved checkout without a word, since it
 finds no manifest at the path it knows; the checkout is simply left
 unrendered until the agtk it runs is updated.
+
+## Moving the content into the Toolkit namespace
+
+The repo's own definitions, the memory store and a published catalog live
+inside `.agentic-toolkit/` too, at paths every repo shares (see [ADR
+0049](adr/0049-a-repo-keeps-its-agentic-content-in-one-namespace.md)):
+
+| Before | After |
+|---|---|
+| `agentic/` (the entry manifest's `root:`) | `.agentic-toolkit/definitions/` |
+| `.memory/` (`.agents/memory/` in older stores) | `.agentic-toolkit/memory/` |
+| `definitions/` (a published catalog) | `.agentic-toolkit/catalog/` |
+| `stacks/` (shareable stacks) | `.agentic-toolkit/catalog/stacks/` |
+| `definitions/SCHEMA.md`, `definitions/CONFIG-SCHEMA.md` | `docs/SCHEMA.md`, `docs/CONFIG-SCHEMA.md` |
+| the `context:` file, wherever it was | `.agentic-toolkit/repo.md` by default |
+
+A stack's `root:` defaults to `.agentic-toolkit/catalog`, so a stack with no
+`root:` resolves its bare names there. A stack that sets `root:` keeps
+resolving them where it says, and so does an entry manifest that sets
+`root:`, `memory.root`, `context:` or `bump.catalog`: only a path left at its
+default moves. `bump.catalog` stays opt-in. A `context:` left unset is fine
+when `.agentic-toolkit/repo.md` is absent; an explicit `context:` naming a
+file that does not exist is an error.
+
+### What agtk refuses
+
+Run on its default invocation (no `--config`, no `--source`), every command
+that reads the manifest refuses a tree that still holds the old layout, and
+the refusal prints the moves. It names `agentic/` and `.memory/` whenever the
+manifest does not set `root:` or `memory.root`. It names a root `definitions/`
+or `stacks/` only when the directory has a catalog's shape (a category
+directory such as `skills/`, or a stack file) and the manifest sets no
+`bump.catalog`. A tree holding both layouts of one directory is refused with
+`merge by hand <old>/ into <new>/`: agtk cannot tell which copy of a file is
+the one to keep.
+
+A stack whose `root:` is left at its default, with no `.agentic-toolkit/catalog/`
+beside it but a `definitions/` that exists, fails naming the layout change.
+That covers a stack fetched from a remote pin that predates the move: bump
+the pin to a release at or after v0.30.0, or set `root: ./definitions` in a
+stack you own.
+
+### The commands
+
+From the repository root, for each directory that exists:
+
+```bash
+mkdir -p .agentic-toolkit
+git mv agentic .agentic-toolkit/definitions
+git mv .memory .agentic-toolkit/memory
+git mv definitions .agentic-toolkit/catalog
+mkdir -p docs
+git mv .agentic-toolkit/catalog/SCHEMA.md docs/SCHEMA.md
+git mv .agentic-toolkit/catalog/CONFIG-SCHEMA.md docs/CONFIG-SCHEMA.md
+git mv stacks .agentic-toolkit/catalog/stacks
+```
+
+The last three apply only to a repo that publishes a catalog; the schema docs
+are generated, so `make generate` in this repo rewrites them where they now
+belong. Move the catalog before the stacks, which land inside it. Then update
+every path of your own that named the old ones: an `extends:` or `stacks:`
+entry such as `./stacks/default.yaml`, a link in a document, a `paths:` glob
+in a review note, a `.gitignore` rule or a CI step.
+
+A path git does not track needs a plain `mv` rather than `git mv`. That is
+the case for a memory store whose `candidates/` hold notes the curator staged
+and nobody committed: `git mv .memory …` refuses, or moves only the tracked
+part. Use `mv .memory .agentic-toolkit/memory` there.
+
+If the working tree already holds both (a new `.agentic-toolkit/memory/` made
+by a newer agtk and an old `.memory/` with candidates in it), the refusal says
+`merge by hand`. Copy what the old directory has that the new one lacks, with
+`mv` for an untracked file and `git mv` for a tracked one, and remove the
+emptied old directory.
+
+### Version skew
+
+Update agtk before you bump a pin to a release with the new layout, and before
+anyone moves a repo. An older agtk looks for the memory store at `.memory/`,
+finds nothing there on the moved layout, and reads an empty store: the
+session hooks report no notes and a curator run starts from nothing. An older
+agtk also resolves a stack's bare names under `definitions/`, which a moved
+catalog no longer has. Every machine and CI job that renders the repo needs
+the new agtk first.

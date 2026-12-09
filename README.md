@@ -4,10 +4,10 @@ A toolkit for initializing repositories with shared agent assets — skills, age
 
 This repository is two things in one:
 
-- **A catalog of definitions** under `definitions/` plus a set of shareable **stacks** under `stacks/` that bundle them — the reusable assets that consumer repos extend.
+- **A catalog of definitions** under `.agentic-toolkit/catalog/` plus a set of shareable **stacks** under `.agentic-toolkit/catalog/stacks/` that bundle them — the reusable assets that consumer repos extend.
 - **A CLI (`agtk`)** that consumer repos run to render the chosen stacks into their target platform's native layout.
 
-A consumer repo opts in by committing an entry manifest at **`.agentic-toolkit/manifest.yaml`**: it composes one or more shareable stacks (URLs to other repos' `stacks/*.yaml`) and optionally adds project-local definitions on top, and its lockfile `.agentic-toolkit/lock.yaml` pins what they resolved to. See [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md) for the full walkthrough.
+A consumer repo opts in by committing an entry manifest at **`.agentic-toolkit/manifest.yaml`**: it composes one or more shareable stacks (URLs to other repos' `.agentic-toolkit/catalog/stacks/*.yaml`) and optionally adds project-local definitions on top, and its lockfile `.agentic-toolkit/lock.yaml` pins what they resolved to. See [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md) for the full walkthrough.
 
 ## Install
 
@@ -38,11 +38,11 @@ release tags stay plain semver instead of needing a `source/toolkit/` prefix.
 
 ## What you get
 
-- **Definition catalog** under `definitions/` covering nine typed categories: `skill`, `agent`, `command`, `rule`, `instruction`, `hook`, `mcp`, `setting`, `workflow`. See [`definitions/SCHEMA.md`](definitions/SCHEMA.md) for shapes.
-- **Shareable stacks** under `stacks/` that bundle catalog definitions for consumers to extend: `default.yaml` (the feature flow, the workflow-agnostic skills, the plan-approval instruction, and a Claude `SessionStart` hook that runs `agtk cloud init`; the hook prints one line and does nothing unless one of `AGTK_GH_USER`, `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), `memory.yaml` (the memory store, its commands and the memory-first instruction — extended by `default.yaml`, and adoptable on its own), `no-attribution.yaml` (switches off the commit trailer, PR line and session link Claude Code adds to published text; Claude-only, and extended by `default.yaml`), `maintenance.yaml` (skills only some repositories want: `merge-dependabot` and the upstream `skill-creator`; not extended by `default.yaml`, adopt it alongside), and one stack per integration — `context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`, `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml` — and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills.
+- **Definition catalog** under `.agentic-toolkit/catalog/` covering nine typed categories: `skill`, `agent`, `command`, `rule`, `instruction`, `hook`, `mcp`, `setting`, `workflow`. See [`docs/SCHEMA.md`](docs/SCHEMA.md) for shapes.
+- **Shareable stacks** under `.agentic-toolkit/catalog/stacks/` that bundle catalog definitions for consumers to extend: `default.yaml` (the feature flow, the workflow-agnostic skills, the plan-approval instruction, and a Claude `SessionStart` hook that runs `agtk cloud init`; the hook prints one line and does nothing unless one of `AGTK_GH_USER`, `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), `memory.yaml` (the memory store, its commands and the memory-first instruction — extended by `default.yaml`, and adoptable on its own), `no-attribution.yaml` (switches off the commit trailer, PR line and session link Claude Code adds to published text; Claude-only, and extended by `default.yaml`), `maintenance.yaml` (skills only some repositories want: `merge-dependabot` and the upstream `skill-creator`; not extended by `default.yaml`, adopt it alongside), and one stack per integration — `context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`, `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml` — and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills.
 - **`agtk` CLI** with `init`, `lock`, `fetch`, `plan`, `render`, `sync`, `status`, `memory`, `config`, `update`, `version`. Run any subcommand with `--help` for flags; `--config`, `--source` and `--stack` go after the subcommand.
 - **Lockfile-driven workflow.** `agtk lock` resolves the entry-point stack's `extends:` graph to commit SHAs; `agtk fetch` hydrates the cache deterministically; `agtk render` writes Claude Code's expected layout under `.claude/`. `agtk sync` collapses all three into one command for the common case.
-- **Feature flow.** `/plan-initiative` plans a request on opus without reading the codebase, has its draft reviewed by a second model, and puts the approved plan on the backlog as an Initiative whose Features are written in full, with a mockup of every screen, and whose items are stubs. `/detail-feature owner/repo#N` details every item of a Feature on opus; `detail-backlog-item` details one item, or saves mid-work progress as an issue. `/implement-backlog-item owner/repo#N` — or a person adding `agtk:queued` for the Factory — verifies the item with `agtk backlog verify`, marks it `agtk:in-progress`, lands one task per subagent on sonnet, reviews in a capped loop, opens the PR with its `Closes` lines and flags the later items its work made stale. The flow ships in `stacks/default.yaml`, which also sets the session's default model to sonnet. See [docs/FEATURE-FLOW.md](docs/FEATURE-FLOW.md).
+- **Feature flow.** `/plan-initiative` plans a request on opus without reading the codebase, has its draft reviewed by a second model, and puts the approved plan on the backlog as an Initiative whose Features are written in full, with a mockup of every screen, and whose items are stubs. `/detail-feature owner/repo#N` details every item of a Feature on opus; `detail-backlog-item` details one item, or saves mid-work progress as an issue. `/implement-backlog-item owner/repo#N` — or a person adding `agtk:queued` for the Factory — verifies the item with `agtk backlog verify`, marks it `agtk:in-progress`, lands one task per subagent on sonnet, reviews in a capped loop, opens the PR with its `Closes` lines and flags the later items its work made stale. The flow ships in the `default.yaml` stack, which also sets the session's default model to sonnet. See [docs/FEATURE-FLOW.md](docs/FEATURE-FLOW.md).
 - **Workflow definitions.** `workflows/` is a ninth definition category holding hatua-format workflow documents. They render nothing; `agtk workflow show <id> --json` prints the one a repository resolves to and `agtk workflow schema` prints the JSON Schema of that output.
 - **Repo-resident memory.** `agtk memory` manages a committed store of durable notes about the consumer's own codebase — invariants, rationale, gotchas, dead ends — each anchored to the content it was derived from, so a note that has gone stale says so. Deterministic and model-free, hence safe in hooks and CI. See the memory section of [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md).
 - **Auto-update** that checks GitHub releases in the background (a release build, outside CI, at most once per `auto_update.check_interval`; switch it off with `auto_update.enabled: false` or `AGTK_NO_UPDATE_CHECK`) and self-replaces from the signature-verified archive when you run `agtk update`. `agtk config show` lists the user configuration.
@@ -56,17 +56,22 @@ agentic-toolkit/
     cmd/agtk/           # CLI entrypoint
     internal/           # CLI implementation (private packages)
     tools/              # code generators run via `go generate`
-  definitions/          # the catalog
-    rules/              # rule definitions
-    skills/             # skill definitions
-    instructions/       # CLAUDE.md / AGENTS.md sections
-    ...
-  stacks/               # shareable stack manifests for consumers to extend
-    default.yaml
-    memory.yaml
-    context7.yaml
-    serena.yaml
-    ...
+  docs/                 # guides, ADRs, release notes, SCHEMA.md and CONFIG-SCHEMA.md
+  .agentic-toolkit/     # the Toolkit namespace
+    manifest.yaml       # this repo's entry manifest, and lock.yaml beside it
+    code-review/        # review manifest and review notes
+    definitions/        # definitions only this repo uses
+    memory/             # the memory store
+    catalog/            # what the repo publishes
+      skills/           # skill definitions
+      instructions/     # CLAUDE.md / AGENTS.md sections
+      ...
+      stacks/           # shareable stack manifests for consumers to extend
+        default.yaml
+        memory.yaml
+        context7.yaml
+        serena.yaml
+        ...
   install.sh            # platform-detecting installer (curl | sh entry point)
   .goreleaser.yaml      # release-time build matrix (darwin/linux × amd64/arm64)
 ```
@@ -84,4 +89,4 @@ make install    # go install with the same ldflags
 
 Released versions are git tags in semver form: `v0.1.0`, `v1.2.3`. A release is the merge of its notes: a pull request that adds `docs/releases/v<X.Y.Z>.md` merges to `main`, and `.github/workflows/auto-release.yml` then dispatches `.github/workflows/release.yml`, which tags that commit and runs goreleaser, which publishes archives, `checksums.txt` and its minisign signature `checksums.txt.minisig` to a GitHub Release whose body is the notes file. Nobody pushes a tag, and a tag pushed by hand releases nothing (ADR 0030, ADR 0035). The `release` skill carries the procedure.
 
-Consumer repos pin to a tag, branch, or commit SHA — same convention GitHub Actions uses (e.g. `extends: github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@v0.1.0`).
+Consumer repos pin to a tag, branch, or commit SHA — same convention GitHub Actions uses (e.g. `extends: github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@v0.30.0`).
