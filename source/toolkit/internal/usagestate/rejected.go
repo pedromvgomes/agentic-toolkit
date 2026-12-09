@@ -223,9 +223,10 @@ func appendLog(dir, name string, entries [][]byte) (err error) {
 
 // openLog opens path for appending, creating it owner-only when absent, and
 // returns it with its size. A non-empty log that does not end in a newline is
-// given one first.
+// given one first. A symlink at path is refused rather than followed, so the
+// entries cannot be redirected into another file.
 func openLog(path string) (*os.File, int64, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, fileMode) // #nosec G304 -- agtk's own log in its state directory
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND|syscall.O_NOFOLLOW, fileMode) // #nosec G304 -- agtk's own log in its state directory
 	if err != nil {
 		return nil, 0, fmt.Errorf("usagestate: open %s: %w", path, err)
 	}
@@ -260,10 +261,11 @@ func openLog(path string) (*os.File, int64, error) {
 
 // acquireLog takes the exclusive log lock in dir, retrying a non-blocking
 // flock until lockWait has passed, then returns ErrBusy. Closing the returned
-// file releases it.
+// file releases it. A symlink at the lock's path is refused rather than
+// followed.
 func acquireLog(dir string) (*os.File, error) {
 	path := filepath.Join(dir, logLockName)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, fileMode) // #nosec G304 -- agtk's own lock file in its state directory
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, fileMode) // #nosec G304 -- agtk's own lock file in its state directory
 	if err != nil {
 		return nil, fmt.Errorf("usagestate: open %s: %w", path, err)
 	}
