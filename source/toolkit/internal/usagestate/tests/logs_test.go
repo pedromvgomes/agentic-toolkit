@@ -254,6 +254,36 @@ func TestATornLastLineIsEndedBeforeTheNextEntry(t *testing.T) {
 	}
 }
 
+func TestRejectedIdentifiersAreCutToABoundAndStayDistinguishable(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	b := onePending(t, s, file, "msg_1")
+	long := strings.Repeat("i", 2*logLimit)
+	rejected := []usagestate.Rejected{
+		{SessionID: long + "a", MessageID: long + "a", Reason: "r"},
+		{SessionID: long + "b", MessageID: long + "b", Reason: "r"},
+	}
+	if err := s.AckRejected(b, rejected); err != nil {
+		t.Fatalf("AckRejected: %v", err)
+	}
+	got := rejectedLog(t, stateDir)
+	if len(got) != 2 {
+		t.Fatalf("rejected.log = %d lines, want 2", len(got))
+	}
+	for _, l := range got {
+		if len(l.SessionID) != 256 || len(l.MessageID) != 256 {
+			t.Errorf("identifiers are %d and %d bytes, want both cut to 256", len(l.SessionID), len(l.MessageID))
+		}
+	}
+	if got[0].MessageID == got[1].MessageID || got[0].SessionID == got[1].SessionID {
+		t.Error("two long identifiers sharing a prefix were cut to the same text")
+	}
+	fi, err := os.Stat(filepath.Join(stateDir, "rejected.log"))
+	if err != nil || fi.Size() > logLimit {
+		t.Errorf("rejected.log = %v, %v, want at most %d bytes", fi, err, logLimit)
+	}
+}
+
 func TestEachLogIsCappedWithOneRotatedGeneration(t *testing.T) {
 	s, stateDir, tdir := newStore(t)
 	file := transcript(t, tdir, "a.jsonl")

@@ -3,6 +3,8 @@
 package usagestate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +40,11 @@ const (
 	// maxLogText bounds a hook message and a rejection reason. Longer text is
 	// cut on a rune boundary.
 	maxLogText = 4 << 10
+
+	// maxLogID bounds a rejected row's session and message identifiers. A
+	// longer one is cut and ends in a hash of the whole, so it can still be
+	// correlated.
+	maxLogID = 256
 )
 
 // Rejected is a row Ingest acknowledged without storing: re-sending it cannot
@@ -85,7 +92,7 @@ func (s *Store) AckRejected(b Batch, rejected []Rejected) (err error) {
 		at := time.Now().UTC().Format(time.RFC3339)
 		entries := make([][]byte, 0, len(rejected))
 		for _, r := range rejected {
-			raw, err := json.Marshal(rejectedEntry{At: at, Batch: b.ID, SessionID: r.SessionID, MessageID: r.MessageID, Reason: clip(r.Reason)})
+			raw, err := json.Marshal(rejectedEntry{At: at, Batch: b.ID, SessionID: clipID(r.SessionID), MessageID: clipID(r.MessageID), Reason: clip(r.Reason)})
 			if err != nil {
 				return fmt.Errorf("usagestate: marshal rejected row: %w", err)
 			}
@@ -139,10 +146,27 @@ func clip(text string) string {
 	return text[:cut]
 }
 
+// clipID bounds an identifier to maxLogID bytes. A longer one keeps a prefix
+// and ends in "~" and 16 hex digits of its SHA-256, so two long identifiers
+// that share a prefix still differ.
+func clipID(id string) string {
+	if len(id) <= maxLogID {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	suffix := "~" + hex.EncodeToString(sum[:8])
+	cut := maxLogID - len(suffix)
+	for cut > 0 && !utf8.RuneStart(id[cut]) {
+		cut--
+	}
+	return id[:cut] + suffix
+}
+
 // appendLog appends each entry to dir's log name under the log lock, rotating
 // the log first whenever an entry would take a non-empty log past logLimit. A
 // log whose last line was cut short by a crash is ended with a newline before
-// the first entry, so the torn line never runs into a whole one.
+// the first entry, so the torn line never runs into a whole one. An entry
+// longer than logLimit is not written: no entry can take a log past its bound.
 func appendLog(dir, name string, entries [][]byte) (err error) {
 	if err := ensureDir(dir); err != nil {
 		return err
@@ -171,6 +195,9 @@ func appendLog(dir, name string, entries [][]byte) (err error) {
 		}
 	}()
 	for _, e := range entries {
+		if len(e) > logLimit {
+			continue
+		}
 		if size > 0 && size+int64(len(e)) > logLimit {
 			if err := f.Close(); err != nil {
 				return fmt.Errorf("usagestate: close %s: %w", path, err)
