@@ -131,11 +131,12 @@ func TestAProbeSendsAnEmptyBatchAndReturnsTheTokenState(t *testing.T) {
 
 func TestTheEndpointsRejectionsAreReturnedScrubbedAndTruncated(t *testing.T) {
 	long := strings.Repeat("é", maxReasonBytes)
+	sid := testRow(0).SessionID
 	body := fmt.Sprintf(`{"schema_version":1,"accepted":0,"rejected":[
-		{"session_id":"s","message_id":"a","reason":"bad token %s here"},
-		{"session_id":"s","message_id":"b","reason":"secret %s"},
-		{"session_id":"s","message_id":"c","reason":%q}],
-		"token":{"state":"active","expires_at":null}}`, prefixToken, prefixSecret, long)
+		{"session_id":%[1]q,"message_id":"msg_000000","reason":"bad token %[2]s here"},
+		{"session_id":%[1]q,"message_id":"msg_000001","reason":"secret %[3]s"},
+		{"session_id":%[1]q,"message_id":"msg_000002","reason":%[4]q}],
+		"token":{"state":"active","expires_at":null}}`, sid, prefixToken, prefixSecret, long)
 	doer := &fakeDoer{replies: []reply{{status: 200, body: body}}}
 	s, _ := newTestSender(t, doer, false)
 	res, err := s.Send(context.Background(), testRows(3))
@@ -407,6 +408,74 @@ func TestAnInvalidAnswerIsRetriedThenReported(t *testing.T) {
 				t.Errorf("%d requests and %d waits", len(doer.requests), len(sl.waits))
 			}
 		})
+	}
+}
+
+// rejecting is a 2xx body accepting accepted rows and rejecting each of refs,
+// given as session and message id pairs.
+func rejecting(accepted int, refs ...[2]string) string {
+	items := make([]string, len(refs))
+	for i, r := range refs {
+		items[i] = fmt.Sprintf(`{"session_id":%q,"message_id":%q,"reason":"no"}`, r[0], r[1])
+	}
+	return fmt.Sprintf(`{"schema_version":1,"accepted":%d,"rejected":[%s],"token":{"state":"active","expires_at":null}}`, accepted, strings.Join(items, ","))
+}
+
+func TestARejectionThatDoesNotNameADistinctSentRowIsAnInvalidAnswer(t *testing.T) {
+	sid := testRow(0).SessionID
+	for name, body := range map[string]string{
+		"the same row twice": rejecting(0, [2]string{sid, "msg_000000"}, [2]string{sid, "msg_000000"}),
+		"an unknown row":     rejecting(1, [2]string{sid, "msg_999999"}),
+		"another session":    rejecting(1, [2]string{"other-session", "msg_000000"}),
+		"the token as an id": rejecting(1, [2]string{sid, prefixToken}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: 200, body: body} }}
+			s, _ := newTestSender(t, doer, false)
+			res, err := s.Send(context.Background(), testRows(2))
+			e := sendError(t, err, KindInvalidAnswer)
+			if strings.Contains(e.Error(), prefixSecret) {
+				t.Errorf("the error carries the token: %v", e)
+			}
+			if len(res.Rejected) != 0 || res.Accepted != 0 {
+				t.Errorf("result %+v, want nothing acknowledged", res)
+			}
+		})
+	}
+}
+
+func TestFlushKeepsABatchWhoseAnswerRejectsOneRowTwice(t *testing.T) {
+	sid := testRow(0).SessionID
+	doer := &fakeDoer{answer: func(*http.Request, int) reply {
+		return reply{status: 200, body: rejecting(0, [2]string{sid, "msg_000000"}, [2]string{sid, "msg_000000"})}
+	}}
+	s, _ := newTestSender(t, doer, false)
+	acked := 0
+	fr, err := s.Flush(context.Background(), []usagestate.Batch{{Rows: testRows(2)}}, func(usagestate.Batch, []Rejection) error {
+		acked++
+		return nil
+	})
+	sendError(t, err, KindInvalidAnswer)
+	if acked != 0 || fr.Acked != 0 {
+		t.Errorf("%d acks, flush result %+v: the batch was acknowledged", acked, fr)
+	}
+}
+
+func TestARejectionCarriesTheSentRowsIdentifiers(t *testing.T) {
+	rows := testRows(3)
+	doer := &fakeDoer{replies: []reply{{status: 200, body: rejecting(1, [2]string{rows[2].SessionID, rows[2].MessageID}, [2]string{rows[0].SessionID, rows[0].MessageID})}}}
+	s, _ := newTestSender(t, doer, false)
+	res, err := s.Send(context.Background(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Accepted != 1 || len(res.Rejected) != 2 {
+		t.Fatalf("result %+v", res)
+	}
+	for i, want := range []usage.Row{rows[2], rows[0]} {
+		if got := res.Rejected[i]; got.SessionID != want.SessionID || got.MessageID != want.MessageID {
+			t.Errorf("rejection %d names %s/%s, want %s/%s", i, got.SessionID, got.MessageID, want.SessionID, want.MessageID)
+		}
 	}
 }
 

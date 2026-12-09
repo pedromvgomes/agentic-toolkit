@@ -310,12 +310,13 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 				if perr == nil && resp.Accepted+len(resp.Rejected) != len(rows) {
 					perr = fmt.Errorf("accepted %d and rejected %d for %d rows sent", resp.Accepted, len(resp.Rejected), len(rows))
 				}
+				var rejected []Rejection
+				if perr == nil {
+					rejected, perr = s.matchRejections(rows, resp.Rejected)
+				}
 				if perr == nil {
 					res.Accepted += resp.Accepted
-					for _, r := range resp.Rejected {
-						r.Reason = s.reason(r.Reason)
-						res.Rejected = append(res.Rejected, r)
-					}
+					res.Rejected = append(res.Rejected, rejected...)
 					tok := resp.Token
 					res.Token = &tok
 					return nil
@@ -371,6 +372,31 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 			return fail
 		}
 	}
+}
+
+// matchRejections pairs each rejection of an answer with a distinct row of the
+// request it answers, and returns them carrying that row's own identifiers
+// and the reason prepared by reason. A rejection naming a row that was not
+// sent, or one already rejected, is an error: without it a rejection could
+// stand in for a row the endpoint never stored, and that row would be
+// acknowledged and lost. Every identifier returned is therefore one of a row
+// that was sent, and the endpoint's own text reaches nothing written but the
+// reason.
+func (s *Sender) matchRejections(rows []encodedRow, rejected []Rejection) ([]Rejection, error) {
+	unused := make(map[usage.MessageRef]int, len(rows))
+	for _, r := range rows {
+		unused[r.ref]++
+	}
+	out := make([]Rejection, 0, len(rejected))
+	for i, r := range rejected {
+		ref := usage.MessageRef{SessionID: r.SessionID, MessageID: r.MessageID}
+		if unused[ref] == 0 {
+			return nil, fmt.Errorf("rejection %d names a row not sent in the request, or one already rejected", i)
+		}
+		unused[ref]--
+		out = append(out, Rejection{SessionID: ref.SessionID, MessageID: ref.MessageID, Reason: s.reason(r.Reason)})
+	}
+	return out, nil
 }
 
 // reject adds every row of a request the endpoint refused by status to res.
