@@ -157,7 +157,7 @@ files under `.agentic-toolkit/catalog/stacks/`, or, when that directory does not
 holding a stack-shaped `.yaml` or `.yml` file: a map with a top-level `extends`, or whose every
 top-level key is a Stack key and one is a category. A map with a `root` and a key that misses a
 category by case or one trailing `s` (`skill:`) is read as a stack, so the check fails naming it. Any
-other file there is skipped and named in the report with the reason, and in the `--json` body's
+other file there, and a stack-shaped one when `.agentic-toolkit/catalog/stacks/` exists (`shadowed by` it), is skipped and named in the report with the reason, and in the `--json` body's
 `skipped` list as `{path, reason}`. Every scanned stack file must resolve its bare names under the same
 root as `bump.catalog`; a mismatch fails `bump check` with a `RootMismatchError`.
 

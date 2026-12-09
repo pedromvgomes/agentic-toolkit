@@ -675,8 +675,9 @@ or whose every top-level key is a Stack key and one is a category; `root` and
 category by case or one trailing `s`, such as `skill:`, is read as a stack too,
 so the check fails naming the file and the key instead of skipping it. Every
 other file there, including one that is not valid YAML such as a Helm template,
-is left out of the scan and named in the report as
-`stacks/<file>: skipped, not a stack (<reason>)`; under `--json` the same files
+and a stack-shaped one when `.agentic-toolkit/catalog/stacks/` exists (reason
+`shadowed by .agentic-toolkit/catalog/stacks`), is left out of the scan and named in the report as
+`stacks/<file>: skipped (<reason>)`; under `--json` the same files
 are listed in the body's `skipped` array, each as `{path, reason}`.
 Every scanned stack file must resolve its bare names under the same root as
 `bump.catalog`; a stack whose root differs fails `bump check` with a

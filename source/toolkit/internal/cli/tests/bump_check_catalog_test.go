@@ -240,7 +240,7 @@ func TestBumpCheckCatalogNamesARootStacksFileItSkipped(t *testing.T) {
 		"stacks/deploy.yaml": "{{- if .Values.enabled }}\napiVersion: v1\n{{- end }}\n",
 	})
 
-	const want = "stacks/deploy.yaml: skipped, not a stack (not valid YAML"
+	const want = "stacks/deploy.yaml: skipped (not valid YAML"
 	res := runBumpCheck(t, dir)
 	if res.code != 0 || !strings.Contains(res.stdout, want) || !strings.Contains(res.stdout, "contributes nothing") {
 		t.Errorf("exit %d, the report does not name the skipped file beside the catalog note:\n%s%s", res.code, res.stdout, res.stderr)
@@ -269,6 +269,29 @@ func TestBumpCheckCatalogListsARootStacksFileItSkippedInTheJSONBody(t *testing.T
 	if res.code != 0 || len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/deploy.yaml" ||
 		!strings.Contains(body.Skipped[0].Reason, "not valid YAML") {
 		t.Errorf("exit %d, skipped = %+v, want stacks/deploy.yaml skipped as not valid YAML\n%s", res.code, body.Skipped, res.stdout)
+	}
+}
+
+func TestBumpCheckCatalogListsAShadowedRootStacksFileInTheJSONBody(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+		"stacks/pub.yaml":                          "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+	})
+
+	res := runBumpCheck(t, dir, "--json")
+	var body struct {
+		Skipped []struct {
+			Path   string `json:"path"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
+		t.Fatalf("exit %d, stdout is not one JSON object: %v\n%s", res.code, err, res.stdout)
+	}
+	if len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/pub.yaml" ||
+		!strings.Contains(body.Skipped[0].Reason, "shadowed by .agentic-toolkit/catalog/stacks") {
+		t.Errorf("exit %d, skipped = %+v, want stacks/pub.yaml shadowed\n%s", res.code, body.Skipped, res.stdout)
 	}
 }
 

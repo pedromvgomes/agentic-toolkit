@@ -192,13 +192,12 @@ type SkippedFile struct {
 	Reason string
 }
 
-// SkippedNote names each file under the root `stacks/` the scan did not read
-// as a stack, one line each, or is "" when there is none. Without it a stack
+// SkippedNote names each file under the root `stacks/` the scan did not read, one line each, or is "" when there is none. Without it a stack
 // whose shape the scan misjudges drops out of the report with no trace.
 func (s *Scan) SkippedNote() string {
 	lines := make([]string, 0, len(s.Skipped))
 	for _, f := range s.Skipped {
-		lines = append(lines, fmt.Sprintf("%s: skipped, not a stack (%s)", f.Path, f.Reason))
+		lines = append(lines, fmt.Sprintf("%s: skipped (%s)", f.Path, f.Reason))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -216,14 +215,14 @@ type stacksDir struct {
 // scanStacksDir returns the directory whose stack files a scan reads:
 // stack.StacksDir when it exists, otherwise a root `stacks/` holding at least
 // one stack-shaped .yaml or .yml file, otherwise stack.StacksDir, which then holds none.
-// Every file under the root `stacks/` is judged once, and each one that is not
-// a candidate is returned as skipped whichever directory is chosen.
+// Every file under the root `stacks/` is judged once, and each one the scan
+// does not read is returned as skipped whichever directory is chosen: a
+// stack-shaped file is skipped as shadowed when stack.StacksDir wins.
 // Without the fallback, a repository that sets `bump.catalog` to keep its
 // catalog at the root scans no stack at all and reports none of their Pins.
 func scanStacksDir(fsys fs.FS) (stacksDir, error) {
-	if _, err := fs.Stat(fsys, stack.StacksDir); err == nil || !errors.Is(err, fs.ErrNotExist) {
-		return stacksDir{dir: stack.StacksDir}, nil
-	}
+	_, statErr := fs.Stat(fsys, stack.StacksDir)
+	namespaced := statErr == nil || !errors.Is(statErr, fs.ErrNotExist)
 	out := stacksDir{dir: stack.StacksDir, candidates: map[string]bool{}}
 	err := fs.WalkDir(fsys, rootStacksDir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -239,17 +238,20 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 		if err != nil {
 			return err
 		}
-		if ok {
-			out.candidates[p] = true
-		} else {
+		switch {
+		case !ok:
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: reason})
+		case namespaced:
+			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "shadowed by " + stack.StacksDir})
+		default:
+			out.candidates[p] = true
 		}
 		return nil
 	})
 	if err != nil {
 		return stacksDir{}, fmt.Errorf("scan %s/: %w", rootStacksDir, err)
 	}
-	if len(out.candidates) > 0 {
+	if !namespaced && len(out.candidates) > 0 {
 		out.dir = rootStacksDir
 	}
 	return out, nil

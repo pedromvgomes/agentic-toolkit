@@ -406,7 +406,7 @@ func assertSkipped(t *testing.T, s *bump.Scan, paths []string, reasons ...string
 		t.Fatalf("note = %q, want one line per skipped file %v", note, paths)
 	}
 	for i, p := range paths {
-		if !strings.HasPrefix(lines[i], p+": skipped, not a stack (") {
+		if !strings.HasPrefix(lines[i], p+": skipped (") {
 			t.Errorf("note line %q does not name %s as skipped", lines[i], p)
 		}
 		if i < len(reasons) && !strings.Contains(lines[i], reasons[i]) {
@@ -425,6 +425,19 @@ func TestARootStacksFileThatIsNotValidYamlIsReportedSkippedAndTheScanSucceeds(t 
 		t.Errorf("stacks = %v, want none", s.Stacks)
 	}
 	assertSkipped(t, s, []string{"stacks/broken.yaml"}, "not valid YAML")
+}
+
+func TestAStackShapedRootStacksFileBesideTheNamespaceStacksDirIsReportedShadowed(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - github.com/o/ns.git/skills/x@v1.0.0\n",
+		"stacks/pub.yaml":                          "skills:\n  - github.com/o/pub.git/skills/y@v1.0.0\n",
+		"stacks/deploy.yaml":                       "skills: [unterminated\n",
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	if len(s.Stacks) != 1 || s.Stacks[0].Path != ".agentic-toolkit/catalog/stacks/new.yaml" {
+		t.Errorf("stacks = %v, want only the namespace stack", s.Stacks)
+	}
+	assertSkipped(t, s, []string{"stacks/deploy.yaml", "stacks/pub.yaml"}, "not valid YAML", "shadowed by .agentic-toolkit/catalog/stacks")
 }
 
 func TestAScanWithNothingSkippedHasNoSkippedNote(t *testing.T) {
