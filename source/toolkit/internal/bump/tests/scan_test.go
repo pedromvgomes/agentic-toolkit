@@ -359,3 +359,26 @@ func TestAScanFailsWhenItsInputsCannotBeRead(t *testing.T) {
 		}
 	}
 }
+
+func TestARootStacksDirectoryHoldingOnlyNonStackYamlIsNotScanned(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/network.yaml":                          "Resources:\n  Vpc:\n    Type: AWS::EC2::VPC\n",
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	if len(s.Stacks) != 0 {
+		t.Errorf("stacks = %v, want none", s.Stacks)
+	}
+}
+
+func TestANonStackFileBesideARealStackInTheRootStacksDirectoryIsSkipped(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/real.yaml":                "root: definitions\nskills:\n  - foo\n",
+		"stacks/network.yaml":             "Resources:\n  Vpc:\n    Type: AWS::EC2::VPC\n",
+		"definitions/skills/foo/SKILL.md": skillBody("foo", "one"),
+	})
+	s := scan(t, fsys, "definitions")
+	if len(s.Stacks) != 1 || s.Stacks[0].Path != "stacks/real.yaml" {
+		t.Errorf("stacks = %v, want only stacks/real.yaml", s.Stacks)
+	}
+}

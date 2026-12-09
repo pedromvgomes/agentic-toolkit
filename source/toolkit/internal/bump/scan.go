@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/goccy/go-yaml"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
@@ -179,7 +182,7 @@ const rootStacksDir = "stacks"
 
 // scanStacksDir returns the directory whose stack files a scan reads:
 // stack.StacksDir when it exists, otherwise a root `stacks/` holding at least
-// one .yaml or .yml file, otherwise stack.StacksDir, which then holds none.
+// one stack-shaped .yaml or .yml file, otherwise stack.StacksDir, which then holds none.
 // Without the fallback, a repository that sets `bump.catalog` to keep its
 // catalog at the root scans no stack at all and reports none of their Pins.
 func scanStacksDir(fsys fs.FS) (string, error) {
@@ -194,7 +197,7 @@ func scanStacksDir(fsys fs.FS) (string, error) {
 			}
 			return err
 		}
-		if !e.IsDir() && isStackFile(p) {
+		if !e.IsDir() && isStackFile(p) && hasStackShape(fsys, p) {
 			found = true
 			return fs.SkipAll
 		}
@@ -214,9 +217,34 @@ func isStackFile(p string) bool {
 	return ext == ".yaml" || ext == ".yml"
 }
 
+// hasStackShape reports whether the file at p decodes as a map with a top-level
+// `extends` key or a key naming a definitions category directory. The root
+// `stacks/` directory is shared with unrelated YAML, such as infrastructure
+// templates, which a strict stack parse would reject or misread.
+func hasStackShape(fsys fs.FS, p string) bool {
+	raw, err := fs.ReadFile(fsys, p)
+	if err != nil {
+		return false
+	}
+	var doc map[string]any
+	if yaml.Unmarshal(raw, &doc) != nil {
+		return false
+	}
+	if _, ok := doc["extends"]; ok {
+		return true
+	}
+	for _, c := range definitions.AllCategories {
+		if _, ok := doc[c.CategoryDir()]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // scanStacks parses every .yaml or .yml file at or below dir, sorted by path.
 // A repository with no dir has none; a file that does not parse fails the
-// scan, since its references cannot be read.
+// scan, since its references cannot be read. Under the root `stacks/` a file
+// without the shape of a stack is not a stack and is skipped.
 func scanStacks(fsys fs.FS, dir string) ([]ScannedStack, error) {
 	var out []ScannedStack
 	err := fs.WalkDir(fsys, dir, func(p string, e fs.DirEntry, err error) error {
@@ -230,6 +258,9 @@ func scanStacks(fsys fs.FS, dir string) ([]ScannedStack, error) {
 			return nil
 		}
 		if !isStackFile(p) {
+			return nil
+		}
+		if dir == rootStacksDir && !hasStackShape(fsys, p) {
 			return nil
 		}
 		st, err := stack.ParseInFS(fsys, p)
