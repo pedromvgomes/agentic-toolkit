@@ -243,6 +243,74 @@ func TestPrefixOfExactlyTheOutboxBoundIsStagedAndTheRestDeferred(t *testing.T) {
 	}
 }
 
+// oversizeRow returns a row with message id whose one-row batch exceeds the
+// Outbox's bound however empty the Outbox is.
+func oversizeRow(id string) usage.Row {
+	r := row(id)
+	r.Cwd = strings.Repeat("x", outboxLimit+1)
+	return r
+}
+
+func TestARowTooLargeForAnEmptyOutboxIsRejectedAndTheRowsAfterItAreStaged(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	in := []usage.Row{oversizeRow("msg_0000"), row("msg_0001"), oversizeRow("msg_0002"), row("msg_0003")}
+
+	res, err := s.StageScanned(file, usagestate.ScanStamp{Size: 1}, in)
+	if err != nil {
+		t.Fatalf("Stage with oversize rows: %v", err)
+	}
+	if res.Staged != 2 || res.Rejected != 2 || res.Deferred != 0 || res.Batch == 0 {
+		t.Errorf("Stage = %+v, want 2 staged and 2 rejected", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), []string{"msg_0001", "msg_0003"})
+	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], idRange(0, 4))
+	stamps, err := s.ScanStamps()
+	if err != nil {
+		t.Fatalf("ScanStamps: %v", err)
+	}
+	if stamps[file] != (usagestate.ScanStamp{Size: 1}) {
+		t.Errorf("scan stamp = %+v, want the transcript's stamp recorded", stamps[file])
+	}
+
+	got := rejectedLog(t, stateDir)
+	if len(got) != 2 || got[0].MessageID != "msg_0000" || got[1].MessageID != "msg_0002" {
+		t.Fatalf("rejected.log = %+v, want msg_0000 and msg_0002", got)
+	}
+	for _, e := range got {
+		if e.Reason != usagestate.ReasonOversize || e.SessionID != "sess-1" || e.Batch != "" {
+			t.Errorf("rejected.log entry %+v, want %q under no batch", e, usagestate.ReasonOversize)
+		}
+	}
+
+	res = mustStage(t, s, file, in)
+	if res.Staged != 0 || res.Rejected != 0 || res.Skipped != 4 {
+		t.Errorf("restage = %+v, want every row skipped", res)
+	}
+	if n := len(rejectedLog(t, stateDir)); n != 2 {
+		t.Errorf("rejected.log holds %d entries after a restage, want 2", n)
+	}
+}
+
+func TestARowThatFitsAnEmptyOutboxButNotTheRoomLeftIsDeferredNotRejected(t *testing.T) {
+	s, stateDir, tdir := newStore(t)
+	file := transcript(t, tdir, "a.jsonl")
+	fill := rowFillingTheOutbox(t, s, file, "msg_0000", "msg_0001")
+	mustStage(t, s, file, []usage.Row{fill})
+
+	res, err := s.Stage(file, bulkyRows(3, 1<<20)[2:])
+	if !errors.Is(err, usagestate.ErrOutboxFull) {
+		t.Fatalf("Stage err = %v, want ErrOutboxFull", err)
+	}
+	if res.Staged != 0 || res.Deferred != 1 || res.Rejected != 0 {
+		t.Errorf("Stage = %+v, want the row deferred", res)
+	}
+	if got := rejectedLog(t, stateDir); len(got) != 0 {
+		t.Errorf("rejected.log = %+v, want nothing logged", got)
+	}
+	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], []string{"msg_0000", "msg_0001"})
+}
+
 func TestStatsReportsAStateDirectoryItCannotList(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a directory whatever its mode")

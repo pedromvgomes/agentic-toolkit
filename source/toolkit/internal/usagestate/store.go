@@ -1,9 +1,11 @@
 package usagestate
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
 )
@@ -57,6 +59,10 @@ type StageResult struct {
 	// Deferred is how many new rows did not fit in the Outbox. They are in
 	// neither the Ledger nor the Outbox, so a later Stage offers them again.
 	Deferred int
+	// Rejected is how many rows were too large for a batch of their own to
+	// fit an empty Outbox. Each is logged to rejected.log and recorded in the
+	// Ledger, so it is never offered again.
+	Rejected int
 	// Pruned is how many Ledger entries were dropped because their transcript
 	// no longer exists.
 	Pruned int
@@ -72,8 +78,11 @@ type StageResult struct {
 // because they are pending. Rows found pending but unrecorded are recorded in
 // the Ledger by that next Stage.
 //
-// When nothing is new, no batch is written. When the Outbox cannot take every
-// new row within its bound, Stage stages the longest prefix that fits, records
+// When nothing is new, no batch is written. A row whose batch alone would
+// exceed the Outbox's bound even when the Outbox is empty can never be staged:
+// it is logged to rejected.log, recorded in the Ledger, and the rows after it
+// are staged as if it were absent. When the Outbox cannot take every other new
+// row within its bound, Stage stages the longest prefix that fits, records
 // exactly those, and returns ErrOutboxFull beside a result saying so.
 //
 // Stage also drops Ledger entries whose transcript no longer exists.
@@ -149,9 +158,35 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanStamp) (res S
 		if err != nil {
 			return res, err
 		}
-		n, raw, err := fitBatch(id, keys, fresh, outboxLimit-ob.bytes)
-		if err != nil {
-			return res, err
+		var n int
+		var raw []byte
+		var oversize []usage.Row
+		for {
+			n, raw, err = fitBatch(id, keys, fresh, outboxLimit-ob.bytes)
+			if err != nil {
+				return res, err
+			}
+			if n == len(fresh) {
+				break
+			}
+			alone, err := marshalBatch(id, keys[n:n+1], fresh[n:n+1])
+			if err != nil {
+				return res, err
+			}
+			if int64(len(alone)) <= outboxLimit {
+				break
+			}
+			oversize = append(oversize, fresh[n])
+			led.add(fileKey, keys[n].MessageID)
+			changed = true
+			keys = append(keys[:n:n], keys[n+1:]...)
+			fresh = append(fresh[:n:n], fresh[n+1:]...)
+		}
+		if len(oversize) > 0 {
+			if err := logOversize(s.dir, oversize); err != nil {
+				return res, err
+			}
+			res.Rejected = len(oversize)
 		}
 		if n < len(fresh) {
 			full = true
@@ -194,6 +229,26 @@ func (s *Store) stage(fileKey string, rows []usage.Row, stamp *ScanStamp) (res S
 		}
 	}
 	return res, nil
+}
+
+// ReasonOversize is the rejected.log reason of a row too large for a batch of
+// its own to fit the Outbox's bound.
+const ReasonOversize = "row exceeds the outbox limit"
+
+// logOversize appends one rejected.log line per row, under no batch, giving
+// ReasonOversize. It runs before the Ledger records the rows, so a crash
+// between the two logs them again on the next Stage rather than never.
+func logOversize(dir string, rows []usage.Row) error {
+	at := time.Now().UTC().Format(time.RFC3339)
+	entries := make([][]byte, 0, len(rows))
+	for _, r := range rows {
+		raw, err := json.Marshal(rejectedEntry{At: at, SessionID: clipID(r.SessionID), MessageID: clipID(r.MessageID), Reason: ReasonOversize})
+		if err != nil {
+			return fmt.Errorf("usagestate: marshal rejected row: %w", err)
+		}
+		entries = append(entries, append(raw, '\n'))
+	}
+	return appendLog(dir, rejectedLogName, entries)
 }
 
 // fitBatch returns how many leading rows a new batch can hold within room
