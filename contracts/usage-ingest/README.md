@@ -73,7 +73,7 @@ time or null. A 2xx body that does not validate, or whose `accepted` plus the nu
 | Status | Meaning | The sender |
 |---|---|---|
 | 2xx | an answer | acknowledges the batch; `rejected` rows are logged and never re-sent |
-| 400, 422 | the request's rows are refused | treats every row of the request as rejected, with the status as the reason |
+| 400, 422 | the request is refused | halves the request and sends each half, to isolate the refused rows, at most 32 halvings per send; a request of one row is rejected with the status as the reason, and rows accepted in a half are stored |
 | 401, 403 | the token is unknown, revoked or not allowed | stops and keeps the batch; a 401 body may be the response object with `state: revoked` |
 | 404, 405 | the endpoint is wrong | stops as misconfigured and keeps the batch |
 | 413 | the body is too large | halves the request and retries, down to one row |
@@ -81,3 +81,6 @@ time or null. A 2xx body that does not validate, or whose `accepted` plus the nu
 | 5xx | the Worker failed | keeps the batch and retries with backoff |
 
 A transport error is handled as a 5xx.
+
+The sender may send the halves of a request the Worker refused, so a refused request must have no
+side effects on its rows: the Worker stores nothing from a request it answers with 400 or 422.
