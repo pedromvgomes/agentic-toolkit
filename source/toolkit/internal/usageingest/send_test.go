@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -737,19 +739,113 @@ func TestTheDefaultClientFollowsNoRedirect(t *testing.T) {
 func TestTheDefaultClientSendsAPlainHTTPRequestPastAnEnvironmentProxy(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "http://proxy.invalid:3128")
 	t.Setenv("http_proxy", "http://proxy.invalid:3128")
-	tr, ok := NewHTTPClient().Transport.(*http.Transport)
-	if !ok || tr.Proxy == nil {
-		t.Fatalf("transport %T has no proxy function", NewHTTPClient().Transport)
+	by, ok := NewHTTPClient().Transport.(*bySchemeTransport)
+	if !ok {
+		t.Fatalf("transport %T does not route by scheme", NewHTTPClient().Transport)
 	}
-	for _, endpoint := range []string{"http://LocalHost:1234/v1/ingest", "http://localhost:1234/v1/ingest", "http://127.0.0.1:1234/v1/ingest", "http://[::1]:1234/v1/ingest"} {
-		req, err := http.NewRequest(http.MethodPost, endpoint, nil)
-		if err != nil {
-			t.Fatal(err)
+	for _, tr := range []*http.Transport{by.plain, by.other} {
+		if tr.Proxy == nil {
+			t.Fatal("a transport has no proxy function")
 		}
-		proxy, err := tr.Proxy(req)
-		if err != nil || proxy != nil {
-			t.Errorf("proxy for %s = %v, %v; want a direct request", endpoint, proxy, err)
+		for _, endpoint := range []string{"http://LocalHost:1234/v1/ingest", "http://localhost:1234/v1/ingest", "http://127.0.0.1:1234/v1/ingest", "http://[::1]:1234/v1/ingest"} {
+			req, err := http.NewRequest(http.MethodPost, endpoint, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			proxy, err := tr.Proxy(req)
+			if err != nil || proxy != nil {
+				t.Errorf("proxy for %s = %v, %v; want a direct request", endpoint, proxy, err)
+			}
 		}
+	}
+}
+
+// remoteConn is one end of a pipe that reports remote as its peer's address.
+type remoteConn struct {
+	net.Conn
+	remote net.Addr
+}
+
+func (c remoteConn) RemoteAddr() net.Addr { return c.remote }
+
+func TestAPlainHTTPRequestIsRefusedOverAConnectionToANonLoopbackAddress(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	received := make(chan int, 1)
+	go func() {
+		n, _ := io.Copy(io.Discard, server)
+		received <- int(n)
+	}()
+	dialed := ""
+	dial := func(_ context.Context, _, addr string) (net.Conn, error) {
+		dialed = addr
+		return remoteConn{Conn: client, remote: &net.TCPAddr{IP: net.ParseIP("203.0.113.7"), Port: 8787}}, nil
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://localhost:8787/v1/ingest", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer secret")
+
+	resp, err := newHTTPClient(dial).Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("a plain http request was sent over a connection to a non-loopback address")
+	}
+	if dialed != "localhost:8787" {
+		t.Errorf("dialed %q, want localhost:8787", dialed)
+	}
+	select {
+	case n := <-received:
+		if n != 0 {
+			t.Errorf("%d bytes reached the non-loopback peer, want none", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the refused connection was left open")
+	}
+}
+
+func TestAnHTTPSRequestIsNotSentThroughTheLoopbackCheck(t *testing.T) {
+	plainDials := 0
+	dial := func(context.Context, string, string) (net.Conn, error) {
+		plainDials++
+		return nil, errors.New("plain dial")
+	}
+	by := newHTTPClient(dial).Transport.(*bySchemeTransport)
+	by.other.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("other dial")
+	}
+	by.other.Proxy = nil
+	req, err := http.NewRequest(http.MethodPost, "https://example.com/v1/ingest", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = by.RoundTrip(req)
+	if err == nil || !strings.Contains(err.Error(), "other dial") || plainDials != 0 {
+		t.Errorf("https request: %v after %d plain dials, want it dialled by the other transport only", err, plainDials)
+	}
+}
+
+func TestAPlainHTTPRequestToALoopbackServerIsSent(t *testing.T) {
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/ingest", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer secret")
+
+	resp, err := NewHTTPClient().Do(req)
+	if err != nil {
+		t.Fatalf("plain http request to %s: %v", srv.URL, err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || auth != "Bearer secret" {
+		t.Errorf("status %d, Authorization %q; want the request delivered", resp.StatusCode, auth)
 	}
 }
 

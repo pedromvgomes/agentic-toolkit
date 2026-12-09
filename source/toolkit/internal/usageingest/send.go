@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,17 +61,79 @@ type Doer interface {
 // never through a proxy: a token admits http only for a loopback endpoint, and
 // the environment's proxy exemption matches only the exact spelling
 // "localhost", so an endpoint such as http://LocalHost:8787 would otherwise
-// carry the bearer token in cleartext through HTTP_PROXY.
+// carry the bearer token in cleartext through HTTP_PROXY. A plain http
+// request is sent only over a connection whose remote address is loopback: a
+// token admits the name localhost without resolving it, and a resolver that
+// maps it elsewhere would otherwise receive the bearer token in cleartext.
 func NewHTTPClient() *http.Client {
+	return newHTTPClient((&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext)
+}
+
+// dialFunc opens a connection, as net.Dialer.DialContext does.
+type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// newHTTPClient is NewHTTPClient with plain http connections opened by dial.
+func newHTTPClient(dial dialFunc) *http.Client {
 	t := &http.Transport{}
 	if def, ok := http.DefaultTransport.(*http.Transport); ok {
 		t = def.Clone()
 	}
 	t.Proxy = directForPlainHTTP(http.ProxyFromEnvironment)
+	plain := t.Clone()
+	plain.DialContext = loopbackOnly(dial)
 	return &http.Client{
-		Transport:     t,
+		Transport:     &bySchemeTransport{plain: plain, other: t},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// bySchemeTransport sends a plain http request through plain and any other
+// through other. The two keep separate connection pools, so a connection
+// plain refused is never reused by other, nor the reverse.
+type bySchemeTransport struct {
+	plain, other *http.Transport
+}
+
+func (b *bySchemeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL != nil && strings.EqualFold(r.URL.Scheme, "http") {
+		return b.plain.RoundTrip(r)
+	}
+	return b.other.RoundTrip(r)
+}
+
+// loopbackOnly returns a dial function that opens a connection with dial and
+// closes it, unused, unless its remote address is a loopback IP. The address
+// checked is the one connected to, after the name was resolved.
+func loopbackOnly(dial dialFunc) dialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		if !loopbackAddr(conn.RemoteAddr()) {
+			remote := conn.RemoteAddr()
+			_ = conn.Close()
+			return nil, fmt.Errorf("refusing a plain http connection to %s: %v is not a loopback address", addr, remote)
+		}
+		return conn, nil
+	}
+}
+
+func loopbackAddr(a net.Addr) bool {
+	var ip net.IP
+	switch a := a.(type) {
+	case *net.TCPAddr:
+		ip = a.IP
+	case nil:
+		return false
+	default:
+		host, _, err := net.SplitHostPort(a.String())
+		if err != nil {
+			return false
+		}
+		ip = net.ParseIP(host)
+	}
+	return ip != nil && ip.IsLoopback()
 }
 
 // directForPlainHTTP returns a proxy function that sends an http request
