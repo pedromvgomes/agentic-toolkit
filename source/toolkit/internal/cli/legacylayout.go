@@ -342,17 +342,15 @@ func stackDocuments(dir string) []map[string]any {
 }
 
 // readStackDocument decodes the file at p as a generic map and reports whether
-// it has the shape of a Stack.
+// it has the shape of a Stack. A file that cannot be read or does not decode
+// in full is not one, whatever part of it decoded.
 func readStackDocument(p string) (map[string]any, bool) {
-	raw, err := os.ReadFile(p) // #nosec G304 -- a stack file of the working tree
-	if err != nil {
-		return nil, false
-	}
 	var doc map[string]any
-	if yaml.Unmarshal(raw, &doc) != nil {
-		return nil, false
+	raw, err := os.ReadFile(p) // #nosec G304 -- a stack file of the working tree
+	if err == nil {
+		err = yaml.Unmarshal(raw, &doc)
 	}
-	if ok, _ := stack.HasStackShape(doc); !ok {
+	if ok, _ := stack.HasStackShape(doc); err != nil || !ok {
 		return nil, false
 	}
 	return doc, true

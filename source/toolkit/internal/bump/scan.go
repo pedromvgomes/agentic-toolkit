@@ -233,10 +233,11 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 		if e.IsDir() || !isStackFile(p) {
 			return nil
 		}
-		ok, reason, err := hasStackShape(fsys, p)
+		raw, err := fs.ReadFile(fsys, p)
 		if err != nil {
 			return err
 		}
+		ok, reason := hasStackShape(raw)
 		switch {
 		case !ok:
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: reason})
@@ -261,26 +262,21 @@ func isStackFile(p string) bool {
 	return ext == ".yaml" || ext == ".yml"
 }
 
-// hasStackShape reports whether the file at p is a stack candidate under the
-// root `stacks/`, and when it is not, why. Only a file that cannot be read is
-// an error. A document that is not valid YAML is not a candidate; any other
-// document is judged by stack.HasStackShape. A candidate is then parsed
-// strictly, so a stack with a near-miss category fails naming the file and
-// the key rather than dropping every Pin it names out of the report.
-func hasStackShape(fsys fs.FS, p string) (bool, string, error) {
-	raw, err := fs.ReadFile(fsys, p)
-	if err != nil {
-		return false, "", err
-	}
+// hasStackShape reports whether raw, a file under the root `stacks/`, is a
+// stack candidate, and when it is not, why. A document that is not valid YAML
+// is not a candidate; any other document is judged by stack.HasStackShape. A
+// candidate is then parsed strictly, so a stack with a near-miss category
+// fails naming the file and the key rather than dropping every Pin it names
+// out of the report.
+func hasStackShape(raw []byte) (bool, string) {
 	var doc any
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		// The parser's message quotes the source over several lines; its
 		// first line keeps the note to one line per file.
 		msg, _, _ := strings.Cut(err.Error(), "\n")
-		return false, "not valid YAML: " + msg, nil
+		return false, "not valid YAML: " + msg
 	}
-	ok, reason := stack.HasStackShape(doc)
-	return ok, reason, nil
+	return stack.HasStackShape(doc)
 }
 
 // scanStacks parses every .yaml or .yml file at or below sd.dir, sorted by
