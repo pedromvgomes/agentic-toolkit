@@ -15,11 +15,11 @@ one. Such a command never pushes usage itself.
 
 ## Known limit
 
-A provider that cannot deny individual tools, codex today, gets no `DenyTools` list: its read-only
-sandbox blocks writes and allows reads anywhere, and the pinned driver cannot restrict a path for
-it. The token file therefore stays readable to a codex run. This is accepted because a review or
-curation runs against a repository the operator controls. Do not add a deny list to a provider
-that cannot apply one: the driver refuses it and the run never starts.
+A provider whose dialect cannot deny individual tools, such as codex, gets no `DenyTools` list. It
+is confined only by its sandbox mode, which blocks writes and allows reads anywhere, so the token
+file is readable to such a run. Reading it takes a model run steered by the text it reviews, and
+the token is a write-only, revocable key. Do not add a deny list to a provider that cannot apply
+one: the driver refuses it and the run never starts.
 
 ## Example
 
