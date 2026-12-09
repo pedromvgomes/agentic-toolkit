@@ -12,7 +12,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	"math/big"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
@@ -267,8 +269,13 @@ func ParseUnauthorized(data []byte) (TokenState, error) {
 }
 
 // integral reads n as an int. JSON Schema's integer admits 1.0 and 1e2, so a
-// number is accepted when it is exactly integral and in range, however it is
-// written.
+// number is accepted when it is exactly integral and within ±2^53, however it
+// is written. A literal that is not a plain integer is read as an exact
+// rational, never through a float, which would round 0.99999999999999999 to
+// 1; one longer than maxNumberLiteral bytes or with an exponent beyond
+// ±maxNumberExponent is refused before it is read, since no such literal of
+// bounded length is an integer in range and reading it costs time in the
+// exponent's size.
 func integral(raw json.RawMessage) (int, bool) {
 	if len(raw) == 0 || raw[0] == '"' || string(raw) == "null" {
 		return 0, false
@@ -277,11 +284,60 @@ func integral(raw json.RawMessage) (int, bool) {
 	if i, err := n.Int64(); err == nil {
 		return int(i), int64(int(i)) == i
 	}
-	f, err := n.Float64()
-	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f != math.Trunc(f) || f < -(1<<53) || f > 1<<53 {
+	if len(raw) > maxNumberLiteral || !numberLiteral(string(raw)) {
 		return 0, false
 	}
-	return int(f), true
+	r, ok := new(big.Rat).SetString(string(raw))
+	if !ok || !r.IsInt() {
+		return 0, false
+	}
+	i := r.Num()
+	if !i.IsInt64() || i.Int64() < -(1<<53) || i.Int64() > 1<<53 {
+		return 0, false
+	}
+	return int(i.Int64()), true
+}
+
+// The bounds on a number literal integral reads exactly. A literal within
+// maxNumberLiteral bytes has fewer digits than that, so an exponent beyond
+// ±maxNumberExponent puts it outside ±2^53 or leaves it fractional.
+const (
+	maxNumberLiteral  = 64
+	maxNumberExponent = 100
+)
+
+// numberLiteral reports whether s is a JSON number whose exponent, if it has
+// one, lies within ±maxNumberExponent.
+func numberLiteral(s string) bool {
+	mant, exp, hasExp := strings.Cut(strings.ToLower(s), "e")
+	mant = strings.TrimPrefix(mant, "-")
+	whole, frac, _ := strings.Cut(mant, ".")
+	if !digits(whole) || (strings.Contains(mant, ".") && !digits(frac)) {
+		return false
+	}
+	if !hasExp {
+		return true
+	}
+	if exp != "" && (exp[0] == '+' || exp[0] == '-') {
+		exp = exp[1:]
+	}
+	if !digits(exp) {
+		return false
+	}
+	e, err := strconv.Atoi(exp)
+	return err == nil && e <= maxNumberExponent
+}
+
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func checkVersion(v json.RawMessage) error {

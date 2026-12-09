@@ -275,6 +275,12 @@ func TestResponseNumbersAreIntegersHoweverTheyAreWritten(t *testing.T) {
 		{"1e0", "2E0", 2, true},
 		{"1", "0.5", 0, false},
 		{"1", "1e400", 0, false},
+		{"1", "0.99999999999999999", 0, false},
+		{"1", "1.00000000000000001", 0, false},
+		{"1", "2.0e0", 2, true},
+		{"1", "20e-1", 2, true},
+		{"1", "9007199254740993.0", 0, false},
+		{"1", "1e999999999", 0, false},
 		{"1", "-1.0", 0, false},
 		{"1", `"2"`, 0, false},
 		{"1", "null", 0, false},
@@ -289,5 +295,23 @@ func TestResponseNumbersAreIntegersHoweverTheyAreWritten(t *testing.T) {
 	}
 	if _, err := ParseUnauthorized([]byte(`{"schema_version":1.0,"token":{"state":"revoked","expires_at":null}}`)); err != nil {
 		t.Errorf("ParseUnauthorized with schema_version 1.0: %v", err)
+	}
+}
+
+func TestANumberWithAHugeExponentIsRefusedWithoutReadingIt(t *testing.T) {
+	body := []byte(`{"schema_version":1,"accepted":1e999999999,"rejected":[],"token":{"state":"active","expires_at":null}}`)
+	start := time.Now()
+	if _, err := ParseResponse(body); err == nil {
+		t.Error("ParseResponse accepted 1e999999999 as a count")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("ParseResponse took %v over a huge exponent, want it refused before reading the number", d)
+	}
+}
+
+func TestANumberLiteralLongerThanTheBoundIsRefused(t *testing.T) {
+	body := []byte(`{"schema_version":1,"accepted":2.` + strings.Repeat("0", 80) + `,"rejected":[],"token":{"state":"active","expires_at":null}}`)
+	if _, err := ParseResponse(body); err == nil {
+		t.Error("ParseResponse accepted a count written in more bytes than the bound")
 	}
 }
