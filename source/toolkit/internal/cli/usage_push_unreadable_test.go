@@ -128,3 +128,57 @@ func TestAllCountsOnlyReadSessionsTowardTheSessionBudget(t *testing.T) {
 		t.Errorf("no warning that the budget was reached; stderr:\n%s", stderr.String())
 	}
 }
+
+func TestAllStoppedAtTheSessionBudgetStampsNoFlush(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	for i := 0; i <= pushMaxSessions; i++ {
+		path := filepath.Join(root, "projects", "-p", fmt.Sprintf("readable-%d.jsonl", i))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(assistantLine(fmt.Sprintf("r%d", i), root)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mod := now.Add(-time.Minute * time.Duration(i+1))
+		if err := os.Chtimes(path, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	store, err := usagestate.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pusher{
+		opts:   pushOptions{all: true},
+		lookup: func(string) (string, bool) { return "", false },
+		now:    time.Now,
+		env:    &Env{Stdout: io.Discard, Stderr: &bytes.Buffer{}},
+		store:  store,
+		roots:  []string{root},
+	}
+	st, res, ok := p.stage(context.Background())
+	if !ok {
+		t.Fatalf("stage = %+v", res)
+	}
+	// Every staged batch is delivered, so only the session left unstaged can
+	// keep the flush from counting as complete.
+	batches, err := store.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range batches {
+		if err := store.Ack(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.recordFlush(st.partial())
+	fs, err := store.FlushState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fs.LastFlush.IsZero() {
+		t.Errorf("LastFlush = %v after an --all run left a session past the budget unstaged, want no flush stamped", fs.LastFlush)
+	}
+}

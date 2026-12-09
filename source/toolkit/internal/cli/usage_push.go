@@ -487,8 +487,9 @@ type staging struct {
 	// outboxFull is set when the Outbox could not take every row; the rows
 	// left out are offered again by a later run.
 	outboxFull bool
-	// cut is set when ctx ended before every chosen session was staged, or
-	// before --all finished looking for sessions; a later run stages the rest.
+	// cut is set when ctx ended before every chosen session was staged, when
+	// --all stopped at pushMaxSessions, or when ctx ended before --all finished
+	// looking for sessions; a later run stages the rest.
 	cut bool
 }
 
@@ -532,6 +533,7 @@ func (p *pusher) stage(ctx context.Context) (st staging, res pushResult, ok bool
 		}
 		if i >= budgeted && picked == pushMaxSessions {
 			p.warn("staged the %d most recent changed sessions that could be read; the rest are staged by a later run", pushMaxSessions)
+			st.cut = true
 			break
 		}
 		n, rejected, read, err := p.stageSession(ctx, main, stamps, opts)
@@ -1107,14 +1109,17 @@ func (p *pusher) deliver(ctx context.Context, sender *usageingest.Sender, batche
 }
 
 // recordFlush stamps a completed drain for --min-interval. A partial run, one
-// that left rows unstaged because the Outbox was full or ctx ended before it
-// staged every chosen session, has not flushed everything, so it stamps
-// nothing and the next run is not skipped. Nor does a run that finds a batch
-// in the Outbox when it stamps: staging takes the state lock, not the delivery
-// lock, so another push can stage a batch while this one sends its snapshot,
-// and a stamp then would let --min-interval skip runs while that batch waits.
+// that left rows unstaged because the Outbox was full, --all stopped at its
+// budget or ctx ended before it staged every chosen session, has not flushed
+// everything, so it stamps nothing and the next run is not skipped. Nor does a
+// run that stages nothing, such as --rebind-pending alone: it read no
+// transcript, so changed sessions may wait unstaged. Nor does a run that finds
+// a batch in the Outbox when it stamps: staging takes the state lock, not the
+// delivery lock, so another push can stage a batch while this one sends its
+// snapshot, and a stamp then would let --min-interval skip runs while that
+// batch waits.
 func (p *pusher) recordFlush(partial bool) {
-	if partial {
+	if partial || !p.opts.stages() {
 		return
 	}
 	_, _ = p.store.RecordFlushIfDrained(p.now())

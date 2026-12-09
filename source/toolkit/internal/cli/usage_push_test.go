@@ -233,6 +233,7 @@ func TestStagingASessionUnderALiveContextStagesAndStampsEveryFile(t *testing.T) 
 
 func TestAFullOutboxLeavesNoFlushStampSoTheNextMinIntervalRunIsNotSkipped(t *testing.T) {
 	p, _ := stagingSession(t)
+	p.opts = pushOptions{all: true}
 	p.now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
 	res := p.send(context.Background(), usagetoken.Token{}, staging{outboxFull: true})

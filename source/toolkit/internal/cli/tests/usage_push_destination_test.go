@@ -316,3 +316,58 @@ func TestUsagePushRunsTheRecoveryCommandItPrintsForAHeldBatchAndSendsIt(t *testi
 	}
 	wantNoSecret(t, again, tokenB, secretB)
 }
+
+func TestUsagePushRebindPendingAloneStampsNoFlushSoAMinIntervalHookStillRuns(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	// A batch bound to another destination is left pending by no failed run,
+	// so no cooldown stands between the two runs below.
+	store, err := usagestate.Open(filepath.Join(home, ".state", "agentic-toolkit", "usage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := filepath.Join(t.TempDir(), "held.jsonl")
+	writeFileMode(t, held, "", 0o600)
+	stamped := time.Date(2026, 10, 10, 6, 42, 53, 0, time.UTC)
+	rows := []usage.Row{
+		{Harness: usage.Harness, SessionID: "sess-1", MessageID: "msg_1", Model: "claude-opus-5-5", Host: usage.HostLocal, Timestamp: stamped, InputTokens: 1, OutputTokens: 1},
+		{Harness: usage.Harness, SessionID: "sess-1", MessageID: "msg_2", Model: "claude-opus-5-5", Host: usage.HostLocal, Timestamp: stamped, InputTokens: 1, OutputTokens: 1},
+	}
+	if _, err := store.WithDestination("another-destination").Stage(held, rows); err != nil {
+		t.Fatal(err)
+	}
+	srvB := newIngestServer(t, acceptEvery)
+	tokenB, _ := pushToken(t, srvB.URL)
+
+	rebound := runBinaryWith(t, binaryOptions{Home: home, Token: tokenB}, "usage", "push", "--rebind-pending")
+
+	if rebound.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", rebound.Code, rebound.Stderr)
+	}
+	if n := pendingBatches(t, rebound); n != 0 {
+		t.Fatalf("%d batches pending, want the rebound batch delivered", n)
+	}
+	if flush := stateFile(t, rebound, "flush.json"); strings.Contains(flush, "last_flush") {
+		t.Errorf("flush.json = %q, want no complete flush stamped by a run that staged nothing", flush)
+	}
+
+	const rel = "-work-example/sess-2.jsonl"
+	transcript := strings.NewReplacer("sess-1", "sess-2", "msg_", "msg_b").Replace(pushTranscript)
+	payload, err := json.Marshal(map[string]string{
+		"session_id":      "sess-2",
+		"hook_event_name": "Stop",
+		"transcript_path": filepath.Join(home, ".claude", "projects", rel),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := runBinaryWith(t, binaryOptions{Home: home, Transcripts: map[string]string{rel: transcript}, Stdin: string(payload)},
+		"usage", "push", "--hook", "--min-interval", "1h")
+
+	if hook.Code != 0 {
+		t.Fatalf("hook: exit %d, want 0; stderr %q", hook.Code, hook.Stderr)
+	}
+	if got := strings.Join(srvB.messageIDs(), ","); got != "msg_1,msg_2,msg_b1,msg_b2" {
+		t.Errorf("rows sent = %q, want the hook run after --rebind-pending to send msg_b1,msg_b2 too", got)
+	}
+}
