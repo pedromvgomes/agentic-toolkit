@@ -11,7 +11,6 @@ import (
 
 	"github.com/goccy/go-yaml"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
@@ -262,26 +261,12 @@ func isStackFile(p string) bool {
 	return ext == ".yaml" || ext == ".yml"
 }
 
-// stackKeys are the top-level keys a Stack declares.
-var stackKeys = func() map[string]bool {
-	keys := map[string]bool{"description": true, "root": true, "extends": true}
-	for _, c := range definitions.AllCategories {
-		keys[c.CategoryDir()] = true
-	}
-	return keys
-}()
-
 // hasStackShape reports whether the file at p is a stack candidate under the
-// root `stacks/`, which is shared with unrelated YAML such as infrastructure
-// and Helm templates, and when it is not, why. Only a file that cannot be read
-// is an error. A document that is not valid YAML, or is not a map, is not a
-// candidate. A map is a candidate when it has a top-level `extends`, or when
-// every top-level key is a Stack key and one of them is a category; `root`
-// and `description` never qualify a file on their own. A map with a `root`
-// and a key that misses a category by case or one trailing `s` is a candidate too, so
-// the strict parse fails naming the file and the key; without that, a stack
-// with a mistyped category is skipped and every Pin it names drops out of the
-// report. A candidate is then parsed strictly.
+// root `stacks/`, and when it is not, why. Only a file that cannot be read is
+// an error. A document that is not valid YAML is not a candidate; any other
+// document is judged by stack.HasStackShape. A candidate is then parsed
+// strictly, so a stack with a near-miss category fails naming the file and
+// the key rather than dropping every Pin it names out of the report.
 func hasStackShape(fsys fs.FS, p string) (bool, string, error) {
 	raw, err := fs.ReadFile(fsys, p)
 	if err != nil {
@@ -294,58 +279,8 @@ func hasStackShape(fsys fs.FS, p string) (bool, string, error) {
 		msg, _, _ := strings.Cut(err.Error(), "\n")
 		return false, "not valid YAML: " + msg, nil
 	}
-	var keys []string
-	switch m := doc.(type) {
-	case map[string]any:
-		for k := range m {
-			keys = append(keys, k)
-		}
-	case map[any]any:
-		for k := range m {
-			keys = append(keys, fmt.Sprint(k))
-		}
-	default:
-		return false, "not a map", nil
-	}
-	slices.Sort(keys)
-	var outside []string
-	category, root, nearMiss := false, false, false
-	for _, k := range keys {
-		switch {
-		case k == "extends":
-			return true, "", nil
-		case !stackKeys[k]:
-			outside = append(outside, k)
-			nearMiss = nearMiss || missesACategory(k)
-		case k == "root":
-			root = true
-		case k != "description":
-			category = true
-		}
-	}
-	if root && nearMiss {
-		return true, "", nil
-	}
-	if len(outside) > 0 {
-		return false, "has keys outside a Stack: " + strings.Join(outside, ", "), nil
-	}
-	if !category {
-		return false, "no category or extends key", nil
-	}
-	return true, "", nil
-}
-
-// missesACategory reports whether k is a category's directory name with a
-// trailing `s` added or removed, or as it is, compared case-insensitively.
-func missesACategory(k string) bool {
-	k = strings.ToLower(k)
-	for _, c := range definitions.AllCategories {
-		dir := strings.ToLower(c.CategoryDir())
-		if k == dir || k == dir+"s" || k+"s" == dir {
-			return true
-		}
-	}
-	return false
+	ok, reason := stack.HasStackShape(doc)
+	return ok, reason, nil
 }
 
 // scanStacks parses every .yaml or .yml file at or below sd.dir, sorted by

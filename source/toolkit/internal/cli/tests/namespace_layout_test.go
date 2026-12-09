@@ -362,8 +362,8 @@ func TestAnOldDirectoryTheRepoNamesIsNotRefused(t *testing.T) {
 }
 
 // definitions/ and stacks/ are common names: only a directory with a
-// catalog's shape is asked to move, and a stack is recognised by its keys
-// however wrong the rest of it is.
+// catalog's shape is asked to move. A stack is recognised by its keys, as
+// stack.HasStackShape judges them, however wrong the rest of it is.
 func TestOnlyADirectoryShapedLikeTheCatalogIsRefused(t *testing.T) {
 	t.Run("other content", func(t *testing.T) {
 		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
@@ -391,13 +391,32 @@ func TestOnlyADirectoryShapedLikeTheCatalogIsRefused(t *testing.T) {
 	})
 	t.Run("a stack with a mistake", func(t *testing.T) {
 		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
-			"stacks/default.yaml": "skills:\n  - shared\ndescripton: misspelt\n",
+			"stacks/default.yaml": "extends:\n  - ./base.yaml\nskills: shared\ndescripton: misspelt\n",
 		}, "stacks")
 		msg := renderRefusal(t, work)
 		if !strings.Contains(msg, "git mv stacks .agentic-toolkit/catalog/stacks") {
 			t.Errorf("refusal lacks the stacks move:\n%s", msg)
 		}
 	})
+	t.Run("a stack written as .yml", func(t *testing.T) {
+		work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+			"stacks/default.yml": "skills:\n  - shared\n",
+		}, "stacks")
+		msg := renderRefusal(t, work)
+		if !strings.Contains(msg, "git mv stacks .agentic-toolkit/catalog/stacks") {
+			t.Errorf("refusal lacks the stacks move:\n%s", msg)
+		}
+	})
+}
+
+// A Kubernetes Role carries `rules`, a category's name, beside keys no Stack
+// declares. Read as a stack it sets no root, and every command would be
+// refused with a move of a directory that holds no stack at all.
+func TestAKubernetesRoleInStacksIsNotRefused(t *testing.T) {
+	work := oldLayoutRepo(t, "stacks: []\n", map[string]string{
+		"stacks/rbac.yaml": "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: reader\nrules:\n  - apiGroups: [\"\"]\n    resources: [pods]\n    verbs: [get]\n",
+	}, "stacks")
+	renderIsNotRefused(t, work)
 }
 
 // A stack whose root is the default, in a source that keeps its catalog in a

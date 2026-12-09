@@ -321,11 +321,12 @@ func holdsFileNamed(dir, name string) bool {
 	return false
 }
 
-// stackDocuments returns every *.yaml in dir that has the shape of a Stack —
-// a top-level `extends:` or category list — decoded as a generic map. Reading
+// stackDocuments returns every *.yaml or *.yml in dir that has the shape of a
+// Stack, as stack.HasStackShape judges it, decoded as a generic map. Reading
 // it as a map rather than a Stack means a stack carrying a mistake elsewhere
-// still counts, and a YAML file of another kind (a CloudFormation template,
-// keyed by Resources and AWSTemplateFormatVersion) does not.
+// still counts, and a YAML file of another kind that shares the directory (a
+// CloudFormation template, or a Kubernetes Role whose `rules` names a
+// category) does not.
 func stackDocuments(dir string) []map[string]any {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -333,7 +334,7 @@ func stackDocuments(dir string) []map[string]any {
 	}
 	var out []map[string]any
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" {
+		if ext := filepath.Ext(e.Name()); e.IsDir() || (ext != ".yaml" && ext != ".yml") {
 			continue
 		}
 		if doc, ok := readStackDocument(filepath.Join(dir, e.Name())); ok {
@@ -354,16 +355,10 @@ func readStackDocument(p string) (map[string]any, bool) {
 	if yaml.Unmarshal(raw, &doc) != nil {
 		return nil, false
 	}
-	keys := map[string]bool{"extends": true}
-	for _, c := range definitions.AllCategories {
-		keys[c.CategoryDir()] = true
+	if ok, _ := stack.HasStackShape(doc); !ok {
+		return nil, false
 	}
-	for k := range doc {
-		if keys[k] {
-			return doc, true
-		}
-	}
-	return nil, false
+	return doc, true
 }
 
 // rootNamingStacks returns the stack documents that can name the catalog's
