@@ -944,10 +944,13 @@ func (c *checker) begin(b BeginOptions) error {
 }
 
 // beginLedger is the phase's ledger at path and the ledger_state begin
-// reports. A lost ledger is set aside, and a missing one is created with b.Max
-// as its cap. A resumed ledger keeps its stored cap: a b.Max given above it is
-// refused, and one equal to or below it changes nothing. The caller holds the
-// ledger's lock.
+// reports. A missing ledger is created with b.Max as its cap. A lost one is set
+// aside and replaced by a ledger capped at DefaultMax, or at a lower b.Max the caller gave: its
+// stored cap cannot be read, so the owner raises the new one with raise-cap,
+// and a b.Max above DefaultMax is reported as max_clamped_from rather than
+// refused, so recovering a lost ledger takes one begin. A resumed ledger keeps
+// its stored cap: a b.Max given above it is refused, and one equal to or below
+// it changes nothing. The caller holds the ledger's lock.
 func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, error) {
 	ledger, lost, err := c.load(path)
 	if err != nil {
@@ -965,19 +968,27 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 		}
 	}
 	var extra obj
+	max := b.Max
 	switch {
 	case lost != "":
 		if err := setAside(path); err != nil {
 			return nil, nil, err
 		}
 		extra = obj{"ledger_state": "lost", "lost_reason": lost}
+		max = DefaultMax
+		if b.MaxGiven && b.Max < DefaultMax {
+			max = b.Max
+		}
+		if b.MaxGiven && b.Max > DefaultMax {
+			extra["max_clamped_from"] = b.Max
+		}
 	case ledger == nil:
 		extra = obj{"ledger_state": "created"}
 	default:
 		extra = obj{"ledger_state": "resumed"}
 	}
 	if ledger == nil {
-		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
+		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
 	}
 	return ledger, extra, nil
@@ -986,10 +997,10 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 // keepsStoredCap refuses a --max given above ledger's stored cap. begin runs
 // unprompted, and raising a cap is the owner's decision, so the refusal names
 // no command that raises it. The refusal holds only against begin on a
-// readable ledger: a session that deletes or rewrites the ledger file,
-// rewrites history until the ledger reads as lost, or switches branch name
-// begins a phase with any cap up to Cap, the trust limit ADR 0051 states for
-// an acceptance.
+// readable ledger: a session that deletes or rewrites the ledger file, or
+// switches branch name, begins a phase with any cap up to Cap, the trust limit
+// ADR 0051 states for an acceptance. A ledger lost to a history rewrite is
+// replaced at DefaultMax.
 func keepsStoredCap(b BeginOptions, ledger obj) error {
 	if stored := asInt(ledger["max"]); b.MaxGiven && int64(b.Max) > stored {
 		return refuse("the phase's cap is %d; raising it is the owner's decision", stored)

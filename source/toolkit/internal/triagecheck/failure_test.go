@@ -194,25 +194,35 @@ func TestARefusedAcceptanceThatCannotBeNotedFails(t *testing.T) {
 }
 
 // A lost ledger that cannot be set aside fails begin, which neither reads it
-// nor writes a new ledger over it.
+// nor writes a new ledger over it, with or without a --max.
 func TestALostLedgerThatCannotBeSetAsideFailsBegin(t *testing.T) {
-	r := newRepo(t)
-	r.mustBegin("pass")
-	if err := os.WriteFile(r.ledgerFile(), []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r.readOnlyLedgerDir()
-	res, err := r.attempt(func(o Options) (int, error) {
-		return Begin(o, BeginOptions{Phase: "local", Step: "pass", Max: Cap})
-	})
-	if err == nil || res.stdout != "" {
-		t.Fatalf("begin over a lost ledger it could not set aside exited %d, %v:\n%s", res.code, err, res.stdout)
-	}
-	if got, err := os.ReadFile(r.ledgerFile()); err != nil || string(got) != "not json" {
-		t.Errorf("the lost ledger was not left in place: %q, %v", got, err)
-	}
-	if left, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(left) != 0 {
-		t.Errorf("the lost ledger was set aside: %v", left)
+	for _, c := range []struct {
+		name string
+		b    BeginOptions
+	}{
+		{"no --max", BeginOptions{Max: DefaultMax}},
+		{"the ceiling --max", BeginOptions{Max: Cap, MaxGiven: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.mustBegin("pass")
+			if err := os.WriteFile(r.ledgerFile(), []byte("not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.readOnlyLedgerDir()
+			b := c.b
+			b.Phase, b.Step = "local", "pass"
+			res, err := r.attempt(func(o Options) (int, error) { return Begin(o, b) })
+			if err == nil || res.stdout != "" {
+				t.Fatalf("begin over a lost ledger it could not set aside exited %d, %v:\n%s", res.code, err, res.stdout)
+			}
+			if got, err := os.ReadFile(r.ledgerFile()); err != nil || string(got) != "not json" {
+				t.Errorf("the lost ledger was not left in place: %q, %v", got, err)
+			}
+			if left, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(left) != 0 {
+				t.Errorf("the lost ledger was set aside: %v", left)
+			}
+		})
 	}
 }
 

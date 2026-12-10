@@ -438,6 +438,75 @@ func TestBeginWithAnInvalidMaxLeavesALostLedgerInPlace(t *testing.T) {
 		map[string]any{"ledger_state": "lost", "lost_reason": "unreadable: unexpected EOF"})
 }
 
+// A lost ledger's stored cap cannot be read, so begin replaces it with a
+// ledger capped at the default whatever --max it is given. A --max above the
+// default is reported as clamped rather than refused, so the recovery takes one
+// begin, and the owner raises the new ledger's cap with raise-cap.
+func TestBeginReplacesALostLedgerAtTheDefaultCap(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		b       BeginOptions
+		clamped any
+		want    int
+	}{
+		{"no --max", BeginOptions{Max: DefaultMax}, nil, DefaultMax},
+		{"a --max not given", BeginOptions{Max: Cap}, nil, DefaultMax},
+		{"the default --max", BeginOptions{Max: DefaultMax, MaxGiven: true}, nil, DefaultMax},
+		{"a --max below the default", BeginOptions{Max: 1, MaxGiven: true}, nil, 1},
+		{"a --max one below the default", BeginOptions{Max: DefaultMax - 1, MaxGiven: true}, nil, DefaultMax - 1},
+		{"a --max one above the default", BeginOptions{Max: DefaultMax + 1, MaxGiven: true}, float64(DefaultMax + 1), DefaultMax},
+		{"the ceiling --max", BeginOptions{Max: Cap, MaxGiven: true}, float64(Cap), DefaultMax},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+			res := r.begin(c.b)
+			if res.code != 0 || res.stderr != "" {
+				t.Fatalf("begin over a lost ledger exited %d:\n%s", res.code, res.stderr)
+			}
+			out := res.out(t)
+			wantFields(t, "begin", out, map[string]any{"ledger_state": "lost",
+				"lost_reason": "unreadable: unexpected EOF", "max": float64(c.want)})
+			if got, ok := out["max_clamped_from"]; ok != (c.clamped != nil) || got != c.clamped {
+				t.Errorf("begin reported max_clamped_from %#v (present %v), want %#v", got, ok, c.clamped)
+			}
+			if got := r.ledger()["max"]; got != float64(c.want) {
+				t.Errorf("the replacement ledger's cap is %v, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+// The owner raises the cap of a ledger that replaced a lost one as of any
+// other ledger.
+func TestTheOwnerRaisesTheCapOfALedgerThatReplacedALostOne(t *testing.T) {
+	r := newRepo(t)
+	r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+	if res := r.begin(BeginOptions{Max: Cap, MaxGiven: true}); res.code != 0 {
+		t.Fatalf("begin over a lost ledger exited %d:\n%s", res.code, res.stderr)
+	}
+	if res := r.raiseCap(Cap); res.code != 0 || res.stderr != "" {
+		t.Fatalf("raise-cap exited %d:\n%s", res.code, res.stderr)
+	}
+	if got := r.ledger()["max"]; got != float64(Cap) {
+		t.Errorf("the raised cap is %v, want %d", got, Cap)
+	}
+}
+
+// A phase with no ledger at all takes the --max begin is given, up to the
+// ceiling, and reports nothing clamped.
+func TestBeginCreatesAMissingLedgerWithTheGivenCap(t *testing.T) {
+	r := newRepo(t)
+	out := r.begin(BeginOptions{Max: Cap, MaxGiven: true}).out(t)
+	wantFields(t, "begin", out, map[string]any{"ledger_state": "created", "max": float64(Cap)})
+	if got, ok := out["max_clamped_from"]; ok {
+		t.Errorf("begin on a missing ledger reported max_clamped_from %v", got)
+	}
+	if got := r.ledger()["max"]; got != float64(Cap) {
+		t.Errorf("the created ledger's cap is %v, want %d", got, Cap)
+	}
+}
+
 // path creates the ledger's directory, so a file saved beside the ledger by a
 // shell redirect has somewhere to go before any step has begun.
 func TestPathCreatesTheLedgerDirectory(t *testing.T) {

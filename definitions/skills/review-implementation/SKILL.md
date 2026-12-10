@@ -79,8 +79,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
    and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it
    yourself. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
    phase was already under way, means the ledger was lost — the phase restarts at pass 1 and the report says so.
-   If the owner's `raise-cap` refuses for want of a ledger, the ledger was lost: run `begin`
-   without `--max` and tell the owner the phase restarted at the default cap.
+   On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask
+   the owner to run `raise-cap`.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
    `--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three
