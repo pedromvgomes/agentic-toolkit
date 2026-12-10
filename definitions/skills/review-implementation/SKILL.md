@@ -143,16 +143,19 @@ each by file and line, and say the branch is not clean: a person decides what it
 **After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop and
 nothing else. An acceptance comes before `record`, in the step that decides the finding, as
 `triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
-the phase. If the owner then asks for work by hand, such as fixing a finding, the same rules
-still hold:
+the phase. If the owner then asks for work by hand, such as fixing a finding, what the ledger
+still takes depends on the stop:
 
-- Every commit that lands after the last review is reviewed by a pass of its own, delta only,
-  while passes remain under the cap.
-- Every finding is recorded in the ledger, or, where the contract has no field for it, listed in
+- After `capped` or `left for a person`, a commit made by hand is reviewed by a pass of its own,
+  delta only, where `begin` opens one: when `status` prints `next` as `review`.
+- After `stalled` or `triage unreliable`, `begin` opens no pass and `record` has no step to
+  record into, so no commit made by hand can be reviewed through the ledger. List each under
+  "Unreviewed commits", report the work as hand-run and the branch as not done.
+- Every finding is recorded in the ledger where a step is open to take it, and otherwise listed in
   the report as unrecorded.
 - The report says the loop was resumed by hand, why, and what the ledger could not hold.
 
-Work by hand never ends with "done" while a fix is unreviewed and passes remain.
+Work by hand never ends with "done" while a commit is unreviewed.
 
 ## Reporting
 
@@ -171,17 +174,20 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
   `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
-  `next` value and the `standing` list that `agtk code-review triage status --phase local`
-  printed when it ended; a dry run reads no status, so it quotes no `next` or `standing` and does
-  not continue. A loop that stopped for any other reason did not finish: it says what it was
-  doing and continues, or reports that it could not continue and why. The loop never stops
-  because a pass found "little", because the cost is rising, or because a repeat finding looks
-  accepted.
+  `next` value that `agtk code-review triage status --phase local` printed when it ended, with
+  the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`. A
+  stop reached before its pass read `status`, such as no verdict, says that pass read no status;
+  a dry run reads no status, so it quotes no `next` or `standing` and does not continue. A loop
+  that stopped for any other reason did not finish: it says what it was doing and continues, or
+  reports that it could not continue and why. The loop never stops because a pass found
+  "little", because the cost is rising, or because a repeat finding looks accepted.
 - **Unreviewed commits.** List every commit on the branch that no review has read, with its
-  subject, taken from `git log <began_at>..HEAD` with the `began_at` the last pass's `begin`
-  printed: `begin` refuses modified tracked files, so that review read that commit. When none,
-  say so. A loop that ends with unreviewed commits says "ends with unreviewed commits" in the
-  outcome, and is never reported as done, even when the last review was clean.
+  subject, taken from `git log <began_at>..HEAD` with the `began_at` printed by the `begin` of
+  the last pass whose review reached a verdict: `begin` refuses modified tracked files, so that
+  review read that commit. When no pass reached a verdict, list every commit since the merge base
+  with the base the branch will merge into. When none, say so. A loop that ends with unreviewed
+  commits says "ends with unreviewed commits" in the outcome, and is never reported as done, even
+  when the last review was clean.
 
 ## When the loop does not end clean
 

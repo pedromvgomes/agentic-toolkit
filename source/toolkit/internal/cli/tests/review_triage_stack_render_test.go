@@ -1831,7 +1831,8 @@ func TestBulletAfterStopsAtTheNextBullet(t *testing.T) {
 // The local loop's first pass reviews the working tree, so its `range:` line
 // ends in no git ref and `git log` on it fails. The HEAD that pass's `begin`
 // snapshotted is the commit that review read, because `begin` refuses
-// modified tracked files.
+// modified tracked files, but only when the review reached a verdict: a pass
+// that stopped at no verdict began at a head nothing read.
 func TestTheLocalLoopTakesTheReviewedHeadFromThePassStartNotARangeLine(t *testing.T) {
 	apply := renderDefaultStack(t)
 	rel := ".claude/skills/review-implementation/SKILL.md"
@@ -1842,8 +1843,11 @@ func TestTheLocalLoopTakesTheReviewedHeadFromThePassStartNotARangeLine(t *testin
 	if strings.Contains(bullet, "range:") {
 		t.Errorf("%s takes the reviewed head from a `range:` line: %q", rel, bullet)
 	}
-	if !strings.Contains(bullet, "`git log <began_at>..HEAD` with the `began_at` the last pass's `begin` printed") {
-		t.Errorf("%s does not take the reviewed head from the `began_at` the pass's `begin` printed: %q", rel, bullet)
+	if !strings.Contains(bullet, "`git log <began_at>..HEAD` with the `began_at` printed by the `begin` of the last pass whose review reached a verdict") {
+		t.Errorf("%s does not take the reviewed head from the `began_at` of the last pass that reached a verdict: %q", rel, bullet)
+	}
+	if !strings.Contains(bullet, "When no pass reached a verdict, list every commit since the merge base") {
+		t.Errorf("%s does not list the whole branch when no pass reached a verdict: %q", rel, bullet)
 	}
 }
 
@@ -1902,7 +1906,8 @@ func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 			continue
 		}
 		for _, want := range []string{
-			"quote the `next` value and the `standing` list that `" + status + "` printed when it ended",
+			"quote the `next` value that `" + status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`.",
+			"says that pass read no status",
 			"A loop that stopped for any other reason did not finish",
 			"The loop never stops because a pass found \"little\"",
 		} {
@@ -1913,8 +1918,9 @@ func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 	}
 }
 
-// Work done by hand after a stall or a cap lands commits no pass has read; a report that
-// calls it done ships them unreviewed.
+// Work done by hand after a stop that is not clean lands commits no pass has read; a report
+// that calls it done ships them unreviewed. After a stall `begin` refuses every pass, so the
+// skill sends those commits to the report rather than to a pass the checker cannot open.
 func TestHandRunWorkAfterAStopIsReviewedAndReportedAsHandRun(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for _, rel := range []string{
@@ -1923,10 +1929,11 @@ func TestHandRunWorkAfterAStopIsReviewedAndReportedAsHandRun(t *testing.T) {
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 		for _, want := range []string{
-			"Every commit that lands after the last review is reviewed by a pass of its own, delta only, while passes remain under the cap.",
-			"listed in the report as unrecorded",
+			"a commit made by hand is reviewed by a pass of its own, delta only, where `begin` opens one: when `status` prints `next` as `review`.",
+			"`begin` opens no pass and `record` has no step to record into, so no commit made by hand can be reviewed through the ledger. List each under \"Unreviewed commits\", report the work as hand-run",
+			"recorded in the ledger where a step is open to take it, and otherwise listed in the report as unrecorded",
 			"The report says the loop was resumed by hand, why, and what the ledger could not hold.",
-			"Work by hand never ends with \"done\" while a fix is unreviewed and passes remain.",
+			"Work by hand never ends with \"done\" while a commit is unreviewed.",
 			"says \"ends with unreviewed commits\" in the outcome",
 		} {
 			if !strings.Contains(text, want) {

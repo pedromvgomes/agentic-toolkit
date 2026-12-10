@@ -257,15 +257,18 @@ reviews it; with no pass left, the phase ends `capped`.
 nothing else. An acceptance comes before `record`, in the step that decides the finding, as
 `triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
 the phase. If the owner then asks for work by hand, such as fixing a finding or answering
-threads, the same rules still hold:
+threads, what the ledger still takes depends on the stop:
 
-- Every commit that lands after the last review is reviewed by a pass of its own, delta only,
-  while passes remain under the cap.
+- After any other stop, a commit made by hand is reviewed by a pass of its own, delta only,
+  where `begin` opens one: when `status` prints `next` as `review`.
+- After `next` is `stalled`, or after `triage unreliable`, `begin` opens no pass and `record`
+  has no step to record into, so no commit made by hand can be reviewed through the ledger. List
+  each under "Unreviewed commits", report the work as hand-run and the pull request as not done.
 - Every finding still gets a reply on its thread. A decision made by hand is recorded in the
-  ledger, or, where the contract has no field for it, listed in the report as unrecorded.
+  ledger where a step is open to take it, and otherwise listed in the report as unrecorded.
 - The report says the loop was resumed by hand, why, and what the ledger could not hold.
 
-Work by hand never ends with "done" while a fix is unreviewed and passes remain.
+Work by hand never ends with "done" while a commit is unreviewed.
 
 ## Reporting
 
@@ -293,11 +296,13 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   person decides whether it matters.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
   `capped`, `no verdict`, `unchecked thread`, `triage unreliable` or `left for a person`) and
-  quote the `next` value and the `standing` list that `agtk code-review triage status --phase pr`
-  printed when it ended. A loop that stopped for any other reason did not finish: it says what it
-  was doing and continues, or reports that it could not continue and why. The loop never stops
-  because a pass found "little", because the cost is rising, or because a repeat finding looks
-  accepted.
+  quote the `next` value that `agtk code-review triage status --phase pr` printed when it ended,
+  with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
+  `capped`. A stop reached before its pass read `status`, such as no verdict or an unchecked
+  thread, says that pass read no status. A loop that stopped for any other reason did not
+  finish: it says what it was doing and continues, or reports that it could not continue and
+  why. The loop never stops because a pass found "little", because the cost is rising, or
+  because a repeat finding looks accepted.
 - **Unreviewed commits.** List every commit on the branch that no review has read, with its
   subject, taken from `git log <last reviewed head>..HEAD`, where the head is
   `pull_request.head_sha` from the last `agtk code-review run --pr --json` output that reached a
