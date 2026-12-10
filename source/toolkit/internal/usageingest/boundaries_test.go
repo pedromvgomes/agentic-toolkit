@@ -171,6 +171,11 @@ func TestIntegralRefusesWhatIsNotAnIntegerInRange(t *testing.T) {
 		{"2.0", 2, true},
 		{"2." + strings.Repeat("0", 62), 2, true},
 		{"2." + strings.Repeat("0", 63), 0, false},
+		{"-9007199254740992", -9007199254740992, true},
+		{"0e100", 0, true},
+		{"0e101", 0, false},
+		{"9e0", 9, true},
+		{"4/2", 0, false},
 	} {
 		if got, ok := integral([]byte(tc.raw)); got != tc.want || ok != tc.ok {
 			t.Errorf("integral(%q) = %d, %v; want %d, %v", tc.raw, got, ok, tc.want, tc.ok)
