@@ -25,20 +25,20 @@ func TestLoopRunFailsOutsideAGitRepositoryWithoutRunningAPanel(t *testing.T) {
 // The whole branch's base is named only for a repository the command can
 // locate, whose default branch it finds, and whose review base it can anchor to.
 func TestWholeBranchOriginNamesWhyItCannotAnchorTheBranch(t *testing.T) {
-	if _, err := wholeBranchOrigin(t.TempDir(), "main"); err == nil || !strings.Contains(err.Error(), "locate the repository") {
-		t.Errorf("a directory outside a repository: %v", err)
+	if origin, err := wholeBranchOrigin(t.TempDir(), "main"); err == nil || !strings.Contains(err.Error(), "locate the repository") || origin != "" {
+		t.Errorf("a directory outside a repository: origin %q: %v", origin, err)
 	}
 
 	work := initRepo(t)
 	loopGit(t, work, "checkout", "--quiet", "-b", "feature/x")
 	loopGit(t, work, "commit", "--quiet", "--allow-empty", "-m", "first")
-	if _, err := wholeBranchOrigin(work, "HEAD"); err == nil || !strings.Contains(err.Error(), "the branch's own base is not found") {
-		t.Errorf("a repository with no default branch: %v", err)
+	if origin, err := wholeBranchOrigin(work, "HEAD"); err == nil || !strings.Contains(err.Error(), "the branch's own base is not found") || origin != "" {
+		t.Errorf("a repository with no default branch: origin %q: %v", origin, err)
 	}
 
 	work, _, _ = loopRepo(t, "feature/x")
-	if _, err := wholeBranchOrigin(work, "no-such-ref"); err == nil || !strings.Contains(err.Error(), "anchor the whole branch's base") {
-		t.Errorf("a review base naming nothing: %v", err)
+	if origin, err := wholeBranchOrigin(work, "no-such-ref"); err == nil || !strings.Contains(err.Error(), "anchor the whole branch's base") || origin != "" {
+		t.Errorf("a review base naming nothing: origin %q: %v", origin, err)
 	}
 	origin, err := wholeBranchOrigin(work, "HEAD")
 	if err != nil || origin == "" {
