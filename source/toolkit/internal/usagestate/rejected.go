@@ -198,7 +198,7 @@ func appendLog(dir, name string, entries [][]byte) (err error) {
 		if len(e) > logLimit {
 			continue
 		}
-		if size > 0 && size+int64(len(e)) > logLimit {
+		if size+int64(len(e)) > logLimit {
 			if err := f.Close(); err != nil {
 				return fmt.Errorf("usagestate: close %s: %w", path, err)
 			}
