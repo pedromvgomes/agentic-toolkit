@@ -2,7 +2,6 @@ package usage
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -119,7 +118,7 @@ func recordCwd(ctx context.Context, path string) (string, error) {
 		var rec struct {
 			Cwd string `json:"cwd"`
 		}
-		if len(bytes.TrimSpace(line)) > 0 && json.Unmarshal(line, &rec) == nil && rec.Cwd != "" {
+		if json.Unmarshal(line, &rec) == nil && rec.Cwd != "" {
 			return rec.Cwd, nil
 		}
 		if readErr != nil {

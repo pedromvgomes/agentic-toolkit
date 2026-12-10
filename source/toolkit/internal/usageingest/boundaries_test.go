@@ -177,3 +177,10 @@ func TestIntegralRefusesWhatIsNotAnIntegerInRange(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDialerGivesUpAfterThirtySecondsAndKeepsAliveEveryThirty(t *testing.T) {
+	d := newDialer()
+	if d.Timeout != 30*time.Second || d.KeepAlive != 30*time.Second {
+		t.Errorf("dialer timeout %s, keep-alive %s; want 30s each", d.Timeout, d.KeepAlive)
+	}
+}

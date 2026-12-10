@@ -149,10 +149,7 @@ func stoppedBefore(seen []string, byID map[string]*pending, next int64) []string
 			stopped = append(stopped, id)
 		}
 	}
-	if len(stopped) > MaxStoppedIDs {
-		stopped = stopped[len(stopped)-MaxStoppedIDs:]
-	}
-	return stopped
+	return stopped[max(0, len(stopped)-MaxStoppedIDs):]
 }
 
 // ParseFile reads the Claude Code transcript at path and returns its Usage
@@ -204,7 +201,7 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 	defer f.Close()
 
 	var res Result
-	if from.Offset > 0 && len(from.StoppedIDs) <= MaxStoppedIDs {
+	if from.Offset >= 1 && len(from.StoppedIDs) <= MaxStoppedIDs {
 		if ok, err := resumable(f, from); err != nil {
 			return Result{}, err
 		} else if ok {

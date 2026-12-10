@@ -67,7 +67,12 @@ type Doer interface {
 // token admits the name localhost without resolving it, and a resolver that
 // maps it elsewhere would otherwise receive the bearer token in cleartext.
 func NewHTTPClient() *http.Client {
-	return newHTTPClient((&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext)
+	return newHTTPClient(newDialer().DialContext)
+}
+
+// newDialer is the dialer every connection to the endpoint is opened with.
+func newDialer() *net.Dialer {
+	return &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 }
 
 // dialFunc opens a connection, as net.Dialer.DialContext does.
