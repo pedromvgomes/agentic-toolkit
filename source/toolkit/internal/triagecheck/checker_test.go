@@ -43,7 +43,14 @@ func newRepo(t *testing.T) *repo {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	r := &repo{t: t, dir: t.TempDir(), files: t.TempDir(), bin: t.TempDir()}
+	// git reports a repository's real path, so the expected ledger paths must be
+	// built from the real path too: on macOS a temp directory sits behind the
+	// /var -> /private/var symlink.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &repo{t: t, dir: dir, files: t.TempDir(), bin: t.TempDir()}
 	for name, target := range map[string]string{"git": git, "sh": sh} {
 		if err := os.Symlink(target, filepath.Join(r.bin, name)); err != nil {
 			t.Fatal(err)
