@@ -15,6 +15,7 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -272,6 +273,44 @@ func TestLoopRunAnchorsALaterPassAtTheWholeBranchWhenTheLedgerHoldsNoOriginBase(
 	if got.Base != first || got.OriginBase != baseSHA {
 		t.Errorf("the second pass reviewed base %s against origin %s, want base %s against the whole branch's base %s",
 			got.Base, got.OriginBase, first, baseSHA)
+	}
+}
+
+// The default branch merged into the branch between passes must not move the
+// origin base past the narrowed range's base.
+func TestLoopRunKeepsTheOriginBaseBehindTheRangeWhenTheDefaultBranchIsMergedIn(t *testing.T) {
+	work, baseSHA, _ := loopRepo(t, "feature/x")
+	first := localChange(t, work)
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+		t.Fatalf("the first review failed: %v\n%s", err, stderr)
+	}
+	commit := func(name, body, msg string) {
+		writeTestFile(t, work, name, body)
+		loopGit(t, work, "add", "-A")
+		loopGit(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--quiet", "-m", msg)
+	}
+	loopGit(t, work, "checkout", "--quiet", "main")
+	commit("upstream.go", "package a\n\nfunc upstream() {}\n", "upstream")
+	loopGit(t, work, "update-ref", "refs/remotes/origin/main", "main")
+	loopGit(t, work, "checkout", "--quiet", "feature/x")
+	loopGit(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "merge", "--quiet", "--no-ff", "-m", "merge default", "main")
+	commit("c.go", "package a\n\nfunc four() {}\n", "fix")
+	recordLocalPass(t, work, []string{loopGit(t, work, "rev-parse", "HEAD")}, "")
+
+	engine := &cannedEngine{review: reviewFor(true)}
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run); err != nil {
+		t.Fatalf("the second review failed: %v\n%s", err, stderr)
+	}
+	if len(engine.calls) != 1 {
+		t.Fatalf("the engine ran %d times, want 1", len(engine.calls))
+	}
+	got := engine.calls[0]
+	if got.Base != first || got.OriginBase != baseSHA {
+		t.Errorf("the second pass reviewed base %s against origin %s, want base %s against origin %s",
+			got.Base, got.OriginBase, first, baseSHA)
+	}
+	if !review.IsAncestor(work, got.OriginBase, got.Base) {
+		t.Errorf("origin base %s is not an ancestor of the pass's base %s", got.OriginBase, got.Base)
 	}
 }
 

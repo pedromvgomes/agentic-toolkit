@@ -128,7 +128,7 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		// The ledger holds no origin base, so the narrowed range's merge base
 		// would stand in for it and code the branch added in earlier passes
 		// would be judged preexisting. The whole branch's base anchors origin
-		// at the merge base of the default branch and the head instead.
+		// at the merge base of the default branch and the pass's review base instead.
 		root, err := review.RepoRoot(env.WorkDir)
 		if err != nil {
 			return fmt.Errorf("locate the repository: %w", err)
@@ -137,7 +137,15 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		if err != nil {
 			return fmt.Errorf("the ledger holds no origin base and the branch's own base is not found: %w", err)
 		}
-		flags.originBase, flags.originBaseNamed = whole, true
+		// The default branch moves on and may be merged into the branch between
+		// passes; its merge base with the head would then be newer than the
+		// narrowed range's base. Anchored to the pass's review base it stays an
+		// ancestor of it.
+		origin, err := review.MergeBase(root, whole, p.ReviewBase)
+		if err != nil {
+			return fmt.Errorf("anchor the whole branch's base to the pass's review base: %w", err)
+		}
+		flags.originBase, flags.originBaseNamed = origin, true
 	}
 	res, runErr := reviewChange(ctx, env, target, flags, seam, engine)
 	if runErr != nil || (!res.Available && !res.AlreadyReviewed) {
