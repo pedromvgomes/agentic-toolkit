@@ -16,6 +16,11 @@ code-review:
 code-review approve: --pr
 code-review explain: --base --context --head --json --panel --pr
 code-review init: --dry-run --force
+code-review loop:
+code-review loop begin: --max --phase --resume --step
+code-review loop path: --phase
+code-review loop raise: --max --phase
+code-review loop status: --phase
 code-review panels: --base --context --head --json
 code-review post: --pr
 code-review register: --app-id --dry-run --key-file --key-stdin
@@ -24,7 +29,6 @@ code-review signals:
 code-review triage:
 code-review triage begin: --max --phase --resume --step
 code-review triage path: --phase
-code-review triage raise: --max --phase
 code-review triage record: --findings --phase --report --verdicts
 code-review triage status: --phase
 completion:

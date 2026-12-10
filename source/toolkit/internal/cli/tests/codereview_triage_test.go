@@ -1,14 +1,10 @@
 package tests
 
 import (
-	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"go.vipengele.org/cli/spec"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
 // The checkout is the change under review, so a file in it at a path a checker
@@ -65,9 +61,6 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 		{"record", "--phase", "local", "--findings", "review.json"},
 		{"status"},
 		{"status", "--phase", "neither"},
-		{"raise"},
-		{"raise", "--phase", "local"},
-		{"raise", "--phase", "neither", "--max", "6"},
 	} {
 		_, stderr, err := runCLI(t, work, append([]string{"code-review", "triage"}, args...)...)
 		if code := exitCodeOf(t, err); code != usageErrorExit {
@@ -90,57 +83,58 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 	}
 }
 
-// runTriageRaise runs `code-review triage raise` against work with terminal
-// answering which standard streams are terminals.
-func runTriageRaise(t *testing.T, work string, terminal func(spec.Stream) bool, max string) (code int, stdout, stderr string) {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	env := isolatedEnv(t, work, strings.NewReader(""), &out, &errOut)
-	env.Terminal = terminal
-	code = cli.ExecuteApp(cli.Options{Env: env}, []string{"code-review", "triage", "raise", "--phase", "local", "--max", max})
-	return code, out.String(), errOut.String()
-}
-
-// Raising a cap lets a review loop run past where it was told to stop, so
-// only a person at a terminal raises one: without a terminal on both standard
-// input and output, raise refuses with 1 and leaves the cap as it was.
-func TestCodeReviewTriageRaiseRefusesWithoutATerminal(t *testing.T) {
+// Skills parse the stdout of triage begin, status and path and act on their
+// exit status, so each still prints what its loop counterpart prints and
+// exits as it does; the one line it adds, on stderr, names the loop command.
+func TestDeprecatedTriageCommandsRunTheirLoopCounterparts(t *testing.T) {
 	work := gitProject(t, nil)
-	if stdout, stderr, err := runCLI(t, work, "code-review", "triage", "begin", "--phase", "local", "--max", "1"); err != nil {
-		t.Fatalf("begin failed: %v\n%s%s", err, stdout, stderr)
+	ledger, _, err := runCLI(t, work, "code-review", "loop", "path", "--phase", "local")
+	if err != nil {
+		t.Fatalf("loop path failed: %v", err)
 	}
-	for name, terminal := range map[string]func(spec.Stream) bool{
-		"neither":     nil,
-		"stdin only":  func(s spec.Stream) bool { return s == spec.Stdin },
-		"stdout only": func(s spec.Stream) bool { return s == spec.Stdout },
+	for _, c := range []struct {
+		sub   string
+		args  []string
+		reset bool
+	}{
+		{"begin", []string{"--phase", "local", "--max", "3"}, true},
+		{"status", []string{"--phase", "local"}, false},
+		{"path", []string{"--phase", "local"}, false},
 	} {
-		code, stdout, stderr := runTriageRaise(t, work, terminal, "3")
-		if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "refused: ") || !strings.Contains(stderr, "a person runs it in a terminal") {
-			t.Errorf("raise with a terminal on %s exited %d:\n%s%s", name, code, stdout, stderr)
+		if c.reset {
+			if err := os.RemoveAll(filepath.Dir(strings.TrimSpace(ledger))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		triageOut, triageErr, err := runCLI(t, work, append([]string{"code-review", "triage", c.sub}, c.args...)...)
+		if err != nil {
+			t.Fatalf("code-review triage %s failed: %v\n%s", c.sub, err, triageErr)
+		}
+		want := `agtk: "code-review triage ` + c.sub + `" is deprecated; use "code-review loop ` + c.sub + `"` + "\n"
+		if triageErr != want {
+			t.Errorf("code-review triage %s wrote %q to stderr, want %q", c.sub, triageErr, want)
+		}
+		if c.reset {
+			if err := os.RemoveAll(filepath.Dir(strings.TrimSpace(ledger))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		loopOut, loopErr, err := runCLI(t, work, append([]string{"code-review", "loop", c.sub}, c.args...)...)
+		if err != nil || loopErr != "" {
+			t.Fatalf("code-review loop %s failed: %v\n%s", c.sub, err, loopErr)
+		}
+		if triageOut == "" || triageOut != loopOut {
+			t.Errorf("code-review triage %s printed\n%s\nwhere code-review loop %s printed\n%s", c.sub, triageOut, c.sub, loopOut)
 		}
 	}
-	stdout, stderr, err := runCLI(t, work, "code-review", "triage", "status", "--phase", "local")
-	if err != nil || !strings.Contains(stdout, `"max": 1,`) || strings.Contains(stdout, `"raised"`) {
-		t.Errorf("a refused raise changed the cap: %v\n%s%s", err, stdout, stderr)
+	for _, sub := range []string{"begin", "status", "path"} {
+		_, stderr, err := runCLI(t, work, "code-review", "triage", sub)
+		if code := exitCodeOf(t, err); code != usageErrorExit || !strings.Contains(stderr, "is deprecated") {
+			t.Errorf("code-review triage %s with no phase exited %d, want %d:\n%s", sub, code, usageErrorExit, stderr)
+		}
 	}
-}
-
-// At a terminal, raise lifts the phase's cap and records the raise.
-func TestCodeReviewTriageRaiseLiftsTheCapAtATerminal(t *testing.T) {
-	work := gitProject(t, nil)
-	if stdout, stderr, err := runCLI(t, work, "code-review", "triage", "begin", "--phase", "local", "--max", "1"); err != nil {
-		t.Fatalf("begin failed: %v\n%s%s", err, stdout, stderr)
-	}
-	terminal := func(spec.Stream) bool { return true }
-	code, stdout, stderr := runTriageRaise(t, work, terminal, "8")
-	if code != 0 || !strings.Contains(stdout, `"max": 8,`) || !strings.Contains(stdout, `"raised_from": 1,`) {
-		t.Fatalf("raise at a terminal exited %d:\n%s%s", code, stdout, stderr)
-	}
-	stdout, stderr, err := runCLI(t, work, "code-review", "triage", "status", "--phase", "local")
-	if err != nil || !strings.Contains(stdout, `"max": 8,`) || !strings.Contains(stdout, `"raised": [`) {
-		t.Errorf("status after a raise: %v\n%s%s", err, stdout, stderr)
-	}
-	if code, _, stderr := runTriageRaise(t, work, terminal, "8"); code != 1 || stderr != "refused: --max must be above the current cap of 8\n" {
-		t.Errorf("a raise to the current cap exited %d:\n%s", code, stderr)
+	if res := runBinaryIn(t, work, "", "code-review", "triage", "begin", "--help"); res.Code != 0 ||
+		!strings.Contains(res.Stdout, "deprecated: use loop begin") {
+		t.Errorf("code-review triage begin --help does not name its replacement:\n%s%s", res.Stdout, res.Stderr)
 	}
 }
