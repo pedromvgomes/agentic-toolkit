@@ -202,9 +202,9 @@ themselves: typing `! agtk code-review accept ...` in the session runs it as the
 The acceptance comes before `record`, within the step that decides the finding. When a finding
 is one the owner may want to live with, or its fix would end `unfixed` because the owner declines
 it, the Fixer asks the owner before recording the step, and once the owner has run
-`agtk code-review accept`, records `accept` for it in the same step. With no step open the
-command refuses and writes nothing, so the owner accepts only after `agtk code-review triage
-begin`. Once a step records the finding `unfixed`, the phase is `stalled`, and an acceptance
+`agtk code-review accept`, records `accept` for it in the same step. The command refuses and
+writes nothing unless a pass step is open, since only a pass reads an acceptance, so the owner
+accepts only after `agtk code-review triage begin` opens the pass. Once a step records the finding `unfixed`, the phase is `stalled`, and an acceptance
 recorded afterwards does not reopen it. The Fixer records `accept` in the report with:
 
 - `accepted_by`: the owner's own words in the session, quoted. When the owner recorded the

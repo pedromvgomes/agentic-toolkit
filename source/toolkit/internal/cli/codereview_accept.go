@@ -21,8 +21,9 @@ const (
 		"the same fingerprint needs the owner's acceptance again.\n" +
 		"\n" +
 		"Accepting a finding already accepted in the open step changes nothing. A\n" +
-		"phase with no ledger is refused, and so is one with no step open: run\n" +
-		"`agtk code-review triage begin` first.\n" +
+		"phase with no ledger is refused, and so is one with no pass open: only a\n" +
+		"pass reads an acceptance, so run it while the pass that decides the\n" +
+		"finding is open, after `agtk code-review triage begin`.\n" +
 		"\n" +
 		"The command is not pre-approved, so it raises a permission prompt. The prompt\n" +
 		"shows only the phase and the fingerprint: compare the fingerprint with the\n" +

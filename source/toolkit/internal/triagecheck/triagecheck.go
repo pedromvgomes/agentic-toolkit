@@ -531,18 +531,35 @@ func save(path string, ledger obj) error {
 		return err
 	}
 	tmp := f.Name()
-	_, err = f.Write(append(body, '\n'))
+	err = writeAndClose(f, append(body, '\n'))
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		// The write's or the rename's error is the one reported: a temporary
+		// file that also cannot be removed adds nothing the caller can act on.
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// syncFile is the part of *os.File that writeAndClose uses.
+type syncFile interface {
+	Write(p []byte) (int, error)
+	Sync() error
+	Close() error
+}
+
+// writeAndClose writes body to f and syncs it, and closes f whatever fails.
+// It returns the first error of the three, so a failed write is never
+// reported as a ledger saved.
+func writeAndClose(f syncFile, body []byte) error {
+	_, err := f.Write(body)
 	if err == nil {
 		err = f.Sync()
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
 	}
 	return err
 }
@@ -1059,11 +1076,9 @@ func (c *checker) record(r RecordOptions) error {
 	if err != nil {
 		return err
 	}
-	noted := false
-	if len(errs) > 0 {
-		if noted, err = c.noteRefusedAcceptances(ledger, open); err != nil {
-			return err
-		}
+	noted, err := c.noteRefusedAcceptances(ledger, open)
+	if err != nil {
+		return err
 	}
 	if c.allForm(errs) {
 		if noted {

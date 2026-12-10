@@ -1253,3 +1253,94 @@ func TestAcceptWithNoStepOpenIsRefusedAndWritesNothing(t *testing.T) {
 		t.Errorf("accepting with no step open left %d acceptances, want 1", got)
 	}
 }
+
+// Only a pass reads an owner's acceptance, so an acceptance recorded while a
+// check is open would cover no step that reads it: accept is refused while a
+// check is open, and writes nothing.
+func TestAcceptWhileACheckIsOpenIsRefusedAndWritesNothing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+	r.mustBegin("check")
+
+	before := r.ledger()
+	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: "fp-1"}) })
+	wantFailure(t, "an acceptance while a check is open", res,
+		"refused: the open step is a check, and only a pass reads an acceptance: "+
+			"record it while the pass that decides the finding is open\n")
+	if after := r.ledger(); !reflect.DeepEqual(after, before) {
+		t.Errorf("a refused acceptance changed the ledger:\nbefore %v\nafter  %v", before, after)
+	}
+	if _, ok := r.ledger()["acceptances"]; ok {
+		t.Errorf("an acceptance while a check is open wrote one: %v", r.ledger()["acceptances"])
+	}
+}
+
+// An issue reference that fails any of its checks yields no repository, no
+// number and no issue, only the form error saying which check it failed.
+func TestAnIssueRefThatFailsItsChecksYieldsNothing(t *testing.T) {
+	for _, c := range []struct {
+		name, gh, ref, err string
+	}{
+		{"a bare number", "", "#3", "fp-1: a deferral names its issue with its repository, not as a bare #3: " +
+			"record the URL gh issue create printed, or owner/repo#N"},
+		{"a repository gh cannot name", "", "owner/repo#7",
+			`fp-1: could not confirm issue owner/repo#7 is in the repository under review: ` +
+				`the current repository could not be resolved: exec: "gh": executable file not found in $PATH`},
+		{"an issue of another repository", labelled("open"), "other/repo#7",
+			"fp-1: issue other/repo#7 is in other/repo, not owner/repo, the repository under review; " +
+				"a deferral's issue is in the repository under review"},
+		{"a closed issue", `echo '{"state": "closed"}'; exit 0`, "owner/repo#7",
+			"fp-1: issue owner/repo#7 is closed, not open"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			if c.gh != "" {
+				r.withGH(ownerRepo, c.gh)
+			}
+			var errs []string
+			repo, number, issue, ok := newChecker(Options{Dir: r.dir}).openIssueUnderReview("fp-1", c.ref, "a deferral", "", &errs)
+			if ok || repo != "" || number != "" || issue != nil {
+				t.Errorf("a failed reference yielded ok %v, repository %q, number %q, issue %v", ok, repo, number, issue)
+			}
+			if !reflect.DeepEqual(errs, []string{c.err}) {
+				t.Errorf("errors = %q, want %q", errs, c.err)
+			}
+		})
+	}
+}
+
+// A report refused for how it is written, with no unrecorded acceptance to
+// note, leaves the ledger file as it was: the refusal writes nothing.
+func TestARefusedReportWithNothingToNoteLeavesTheLedgerFileAlone(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	before, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFailure(t, "a deferral to a bare number", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{deferral("fp-1", "#3")}),
+		refusedReport("fp-1: a deferral names its issue with its repository, not as a bare #3: "+
+			"record the URL gh issue create printed, or owner/repo#N"))
+	after, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Error("a refused report with nothing to note rewrote the ledger file")
+	}
+}
+
+// Status lists accepted findings and refused acceptance claims only when the
+// ledger holds some.
+func TestStatusOmitsAcceptanceListsTheLedgerHoldsNoneOf(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+	st := r.status()
+	for _, key := range []string{"accepted", "refused_acceptances", "owner_acceptances"} {
+		if v, ok := st[key]; ok {
+			t.Errorf("a ledger with no acceptances listed %s: %v", key, v)
+		}
+	}
+}

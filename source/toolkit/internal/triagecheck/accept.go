@@ -27,8 +27,9 @@ type AcceptOptions struct {
 // changes nothing; one whose latest acceptance was recorded in another step,
 // or in none, gets a new record beside it. A phase with no ledger, or a lost
 // one, is refused: the acceptance belongs to the findings of a phase under
-// review. So is a phase with no step open: the record would cover no step,
-// and a pass's accept decision is checked only while its step is open.
+// review. So is a phase with no pass open, whether no step is open or a check
+// is: only a pass reads an acceptance, and only while its step is open, so a
+// record made then would cover no step that reads it.
 func Accept(o Options, a AcceptOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.accept(a))
@@ -62,6 +63,10 @@ func (c *checker) accept(a AcceptOptions) error {
 	if len(open) == 0 {
 		return refuse("no step is open to record the acceptance in: the owner accepts a finding " +
 			"while the pass that decides it is open; run `agtk code-review triage begin` first")
+	}
+	if open["step"] != "pass" {
+		return refuse("the open step is a %s, and only a pass reads an acceptance: "+
+			"record it while the pass that decides the finding is open", str(open["step"]))
 	}
 	if recorded, ok := ownerAcceptances(ledger)[fp]; ok && coversOpenStep(recorded, open) {
 		return c.printSummary(ledger, path, obj{"acceptance_state": "already recorded", "acceptance": recorded})

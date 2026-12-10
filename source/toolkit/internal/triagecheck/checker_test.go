@@ -622,3 +622,71 @@ func TestSaveDoesNotWriteThroughASymlinkBesideTheLedger(t *testing.T) {
 		t.Errorf("temporary files remain: %v", left)
 	}
 }
+
+// fakeFile records the calls writeAndClose makes and fails the ones it is
+// told to.
+type fakeFile struct {
+	writeErr, syncErr, closeErr error
+	calls                       []string
+}
+
+func (f *fakeFile) Write(p []byte) (int, error) {
+	f.calls = append(f.calls, "write")
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return len(p), nil
+}
+
+func (f *fakeFile) Sync() error {
+	f.calls = append(f.calls, "sync")
+	return f.syncErr
+}
+
+func (f *fakeFile) Close() error {
+	f.calls = append(f.calls, "close")
+	return f.closeErr
+}
+
+// A ledger's temporary file is written, synced and closed; the first failure
+// is the one reported, nothing is synced after a failed write, and the file
+// is closed whatever fails.
+func TestWriteAndCloseReportsTheFirstFailure(t *testing.T) {
+	writeErr, syncErr, closeErr := errors.New("disk full"), errors.New("sync failed"), errors.New("close failed")
+	for _, c := range []struct {
+		name  string
+		file  *fakeFile
+		err   error
+		calls []string
+	}{
+		{"nothing failing", &fakeFile{}, nil, []string{"write", "sync", "close"}},
+		{"a failed write", &fakeFile{writeErr: writeErr, closeErr: closeErr}, writeErr, []string{"write", "close"}},
+		{"a failed sync", &fakeFile{syncErr: syncErr, closeErr: closeErr}, syncErr, []string{"write", "sync", "close"}},
+		{"a failed close", &fakeFile{closeErr: closeErr}, closeErr, []string{"write", "sync", "close"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := writeAndClose(c.file, []byte("{}\n")); !errors.Is(err, c.err) || (c.err == nil && err != nil) {
+				t.Errorf("writeAndClose returned %v, want %v", err, c.err)
+			}
+			if !reflect.DeepEqual(c.file.calls, c.calls) {
+				t.Errorf("writeAndClose called %v, want %v", c.file.calls, c.calls)
+			}
+		})
+	}
+}
+
+// A save that cannot rename its temporary file over the ledger reports the
+// failure and removes the temporary file.
+func TestASaveThatCannotRenameLeavesNoTemporaryFile(t *testing.T) {
+	ledger := filepath.Join(t.TempDir(), "ledgers", "local.json")
+	if err := os.MkdirAll(filepath.Join(ledger, "occupied"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(ledger, obj{"version": float64(Version)}); err == nil {
+		t.Error("a save over a directory reported success")
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(ledger), ".local.json.*.tmp"))
+	if len(left) != 0 {
+		t.Errorf("temporary files remain: %v", left)
+	}
+}
