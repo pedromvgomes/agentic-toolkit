@@ -106,7 +106,7 @@ func commitOf(root, ref string) (string, error) {
 	if strings.HasPrefix(ref, "-") {
 		return "", fmt.Errorf("resolve %s to a commit: a ref cannot begin with a dash", ref)
 	}
-	cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", ref+"^{commit}") // #nosec G204 -- fixed argv; ref is refused above when it could be read as an option
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {

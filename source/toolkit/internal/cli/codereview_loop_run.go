@@ -106,15 +106,8 @@ var errNoVerdict = errors.New("the review reached no verdict")
 // each hold its lock only from their read to their save, and RecordReview reads
 // it again, so a write made to it while the review ran is kept.
 func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engine reviewEngine) error {
-	phase := "local"
-	if a.pr != 0 {
-		phase = "pr"
-	}
-	o := reviewloop.Options{Dir: env.WorkDir, Stdout: env.Stdout, Stderr: env.Stderr}
-	var ready func(branch, head string) error
-	if phase == "pr" {
-		ready = func(branch, head string) error { return pullRequestOnBranch(ctx, env, a.pr, branch, head, seam) }
-	}
+	phase := loopRunPhase(a)
+	o := loopOptions(env)
 	lock, code, err := reviewloop.LockReview(o, phase)
 	if err != nil {
 		return err
@@ -123,42 +116,65 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		return spec.Coded(code, spec.Reported(errLedgerStatus))
 	}
 	defer func() { _ = lock.Release() }()
-	p, code, err := reviewloop.OpenReview(o, phase, ready)
+	p, err := openLoopPass(ctx, env, o, a, phase, seam)
 	if err != nil {
 		return err
 	}
-	if code != 0 {
-		return spec.Coded(code, spec.Reported(errLedgerStatus))
+	res, err := reviewLoopPass(ctx, env, a, p, phase, seam, engine)
+	if err != nil {
+		return err
 	}
+	return recordLoopPass(env, o, phase, p, res)
+}
 
+// loopOptions is the ledger's options for a command run in env.
+func loopOptions(env *Env) reviewloop.Options {
+	return reviewloop.Options{Dir: env.WorkDir, Stdout: env.Stdout, Stderr: env.Stderr}
+}
+
+// loopRunPhase is the phase a is asked to review: pr when it names a pull
+// request, and local otherwise.
+func loopRunPhase(a loopRunArgs) string {
+	if a.pr != 0 {
+		return "pr"
+	}
+	return "local"
+}
+
+// openLoopPass opens or continues the phase's pass. On the pr phase the pull
+// request is checked against the pass's branch and head first.
+func openLoopPass(ctx context.Context, env *Env, o reviewloop.Options, a loopRunArgs, phase string, seam clientSeam) (reviewloop.Pass, error) {
+	var ready func(branch, head string) error
+	if phase == "pr" {
+		ready = func(branch, head string) error { return pullRequestOnBranch(ctx, env, a.pr, branch, head, seam) }
+	}
+	p, code, err := reviewloop.OpenReview(o, phase, ready)
+	if err != nil {
+		return p, err
+	}
+	if code != 0 {
+		return p, spec.Coded(code, spec.Reported(errLedgerStatus))
+	}
+	return p, nil
+}
+
+// reviewLoopPass runs the review of pass p. A review that reaches no verdict
+// leaves the pass open and is an error. The pull request's head, branch and
+// state are checked against the pass's by the review itself, before a panel
+// runs, so a review that returns here has read the head the pass began at.
+func reviewLoopPass(ctx context.Context, env *Env, a loopRunArgs, p reviewloop.Pass, phase string, seam clientSeam, engine reviewEngine) (reviewRunResult, error) {
 	target, flags := loopRunTarget(a, p)
 	if phase == "local" && p.ReviewBase != "" && !flags.originBaseNamed {
-		// The ledger holds no origin base, so the narrowed range's merge base
-		// would stand in for it and code the branch added in earlier passes
-		// would be judged preexisting. The whole branch's base anchors origin
-		// at the merge base of the default branch and the pass's review base instead.
-		root, err := review.RepoRoot(env.WorkDir)
+		origin, err := wholeBranchOrigin(env.WorkDir, p.ReviewBase)
 		if err != nil {
-			return fmt.Errorf("locate the repository: %w", err)
-		}
-		whole, err := review.DetectBase(root)
-		if err != nil {
-			return fmt.Errorf("the ledger holds no origin base and the branch's own base is not found: %w", err)
-		}
-		// The default branch moves on and may be merged into the branch between
-		// passes; its merge base with the head would then be newer than the
-		// narrowed range's base. Anchored to the pass's review base it stays an
-		// ancestor of it.
-		origin, err := review.MergeBase(root, whole, p.ReviewBase)
-		if err != nil {
-			return fmt.Errorf("anchor the whole branch's base to the pass's review base: %w", err)
+			return reviewRunResult{}, err
 		}
 		flags.originBase, flags.originBaseNamed = origin, true
 	}
 	res, runErr := reviewChange(ctx, env, target, flags, seam, engine)
 	if runErr != nil {
 		if code, err := ledgerdoc.Finish(env.Stderr, runErr); err == nil && code != 0 {
-			return spec.Coded(code, spec.Reported(errLedgerStatus))
+			return reviewRunResult{}, spec.Coded(code, spec.Reported(errLedgerStatus))
 		}
 	}
 	if runErr != nil || (!res.Available && !res.AlreadyReviewed) {
@@ -166,28 +182,37 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		if runErr == nil {
 			runErr = errNoVerdict
 		}
-		return runErr
+		return reviewRunResult{}, runErr
 	}
-	if phase == "pr" && res.HeadRef != p.Branch {
-		fmt.Fprintf(env.Stderr, "refused: pull request #%d is on %s, not %s, the branch this ledger is kept for; nothing was recorded\n",
-			a.pr, res.HeadRef, p.Branch)
-		return spec.Coded(1, spec.Reported(errLedgerStatus))
+	return res, nil
+}
+
+// wholeBranchOrigin is the origin base of a narrowed local range whose ledger
+// holds none. The narrowed range's own merge base would stand in for it and
+// code the branch added in earlier passes would be judged preexisting, so the
+// whole branch's base anchors it instead. The default branch moves on and may
+// be merged into the branch between passes; its merge base with the head would
+// then be newer than the narrowed range's base, so the whole branch's base is
+// anchored to the pass's review base and stays an ancestor of it.
+func wholeBranchOrigin(dir, reviewBase string) (string, error) {
+	root, err := review.RepoRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("locate the repository: %w", err)
 	}
-	if phase == "pr" && res.HeadSHA != p.Head {
-		// The review reads and posts against the head it resolved, which is
-		// the one recorded. A push that landed before it resolved moves that
-		// head past the commit the pass began at; recording it would account
-		// the pass for a head its commits never reached. A push that lands
-		// after it resolved is not seen here: the next pass's push-first check
-		// refuses until the branch carries it. A review posted through a relay
-		// is the exception: the relay refuses a post whose commit is no longer
-		// the head, so the run returns an error above, records nothing and
-		// leaves the pass open for a rerun to review the pushed head.
-		fmt.Fprintf(env.Stderr, "refused: pull request #%d's head moved to %s before the review resolved it, and the pass began at %s; "+
-			"nothing was recorded and the pass stays open\n", a.pr, ledgerdoc.Prefix(res.HeadSHA, 12), ledgerdoc.Prefix(p.Head, 12))
-		return spec.Coded(1, spec.Reported(errLedgerStatus))
+	whole, err := review.DetectBase(root)
+	if err != nil {
+		return "", fmt.Errorf("the ledger holds no origin base and the branch's own base is not found: %w", err)
 	}
-	code, err = reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
+	origin, err := review.MergeBase(root, whole, reviewBase)
+	if err != nil {
+		return "", fmt.Errorf("anchor the whole branch's base to the pass's review base: %w", err)
+	}
+	return origin, nil
+}
+
+// recordLoopPass records res in pass p and says what was recorded.
+func recordLoopPass(env *Env, o reviewloop.Options, phase string, p reviewloop.Pass, res reviewRunResult) error {
+	code, err := reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
 		Head: res.HeadSHA, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
 		CostUSD: res.CostUSD, Scope: res.Scope, Fingerprints: res.Fingerprints,
 	})

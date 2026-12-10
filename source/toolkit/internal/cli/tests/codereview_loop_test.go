@@ -182,3 +182,15 @@ func TestCodeReviewLoopRunAcceptsPullRequestNumberOne(t *testing.T) {
 		t.Errorf("--pr 1 did not reach the pull request lookup: %v\n%s", err, stderr)
 	}
 }
+
+// A loop subcommand run outside a git repository fails with an error of its
+// own, not a usage error and not a ledger status.
+func TestCodeReviewLoopFailsOutsideAGitRepository(t *testing.T) {
+	_, stderr, err := runCLI(t, t.TempDir(), "code-review", "loop", "status", "--phase", "local")
+	if err == nil {
+		t.Fatal("loop status outside a repository succeeded")
+	}
+	if code := exitCodeOf(t, err); code == usageErrorExit || code == 0 {
+		t.Errorf("loop status outside a repository exited %d: %v\n%s", code, err, stderr)
+	}
+}

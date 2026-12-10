@@ -243,8 +243,16 @@ func TestAWithheldRunIsNotRelayed(t *testing.T) {
 // read as an option.
 func TestCommitOfRefusesARefThatBeginsWithADash(t *testing.T) {
 	work := initRepo(t)
-	if sha, err := commitOf(work, "--abbrev-ref"); err == nil {
-		t.Errorf("a ref beginning with a dash resolved to %q", sha)
+	if sha, err := commitOf(work, "--abbrev-ref"); err == nil || sha != "" {
+		t.Errorf("a ref beginning with a dash resolved to %q: %v", sha, err)
+	}
+}
+
+// A ref naming nothing resolves to no commit and an error.
+func TestCommitOfReturnsNoCommitForARefThatNamesNothing(t *testing.T) {
+	work := initRepo(t)
+	if sha, err := commitOf(work, "no-such-ref"); err == nil || sha != "" {
+		t.Errorf("a ref naming nothing resolved to %q: %v", sha, err)
 	}
 }
 
