@@ -323,8 +323,9 @@ form. A fix whose checks fail is discarded like any other and the remark is repo
 The next pass reviews `base`..HEAD, so it reads the sweep commits as it reads the fix commits,
 and a finding it raises on one is triaged like any other. The ledger holds no GREEN finding.
 
-The Fixer never sweeps when `status` answers `clean`, `left`, `capped`, `stalled`, `check` or
-`unreliable`, or when the pass just recorded was the last the cap allows. A sweep commit then
+The Fixer never sweeps when `status` answers `clean`, `left`, `capped`, `stalled` or
+`unreliable`, or answers `check` and the Dismissal check then leaves `status` answering anything
+but `review`. A sweep commit then
 either moves HEAD past a clean head, which reopens the phase and spends a pass, or lands where no
 pass reviews it, which ends the phase `capped` with the commit unreviewed. Every GREEN remark is
 then left, with the reason **would reopen a clean phase** on `clean` and `left`, and **no pass
