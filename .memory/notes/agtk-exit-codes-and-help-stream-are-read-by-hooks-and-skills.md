@@ -22,7 +22,7 @@ anchors:
   - path: definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml
     blob: 2d3e57947d13
   - path: definitions/hooks/cloud-init-claude-session-start.yaml
-    blob: 01c3680b0eeb
+    blob: 8238d186e142
 confidence: suspect
 ---
 
@@ -48,13 +48,15 @@ taken from the explorer's re-check and only some were re-read.
 **Help is grepped**
 
 - `--help` is read from stdout: `help_probes_test.go` asserts `res.Stdout` for `backlog verify|state|closes` and
-  `pr wait`; cloud init's probe reads `Stdout+Stderr`. `testdata/help-probes.txt` lists every `agtk <cmd>` a skill or
+  `pr wait`. `testdata/help-probes.txt` lists every `agtk <cmd>` a skill or
   hook probes.
 - Skills probe `agtk pr wait --help 2>/dev/null | grep -qF '8  action needed:'`
   (`implement-backlog-item/SKILL.md:146`, `merge-dependabot/SKILL.md:108`), pinned by
   `TestPRWaitHelpListsExit8AsActionNeeded`; that line tells a binary that moved action needed to 8 from one that did not.
-- The footers hook runs `--help >/dev/null 2>&1 || exit 0` (`no-authoring-footers-claude-pre-tool-use.yaml:15`); the
-  cloud-init hook greps `--render` (`cloud-init-claude-session-start.yaml:24`).
+- The footers hook runs `--help >/dev/null 2>&1 || exit 0` (`no-authoring-footers-claude-pre-tool-use.yaml:15`). The
+  cloud-init hook runs no `--help` probe and greps nothing (`cloud-init-claude-session-start.yaml:23-29`).
+  `help-probes.txt` still lists `cloud init` and `TestCloudInitHelpNamesRender` (`help_probes_test.go:17`) still pins
+  `--render` in its help, because a hook rendered from an older pin of the default stack still greps it.
 
 Not re-verified: which stream the library sends help to when stdout is not a terminal. See
 [[hook-must-tolerate-an-older-agtk]] and [[help-probe-cannot-detect-a-missing-subcommand]].
