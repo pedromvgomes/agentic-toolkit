@@ -1,0 +1,7 @@
+{
+  "toolkit": {
+    "above": 2,
+    "worst": 110,
+    "producer": "go 1.27.4"
+  }
+}
