@@ -331,7 +331,8 @@ _Avoid_: run, invocation, job
 **Panel**:
 A named set of **Reviewer**s, with how many instances of each to run and whether findings are
 validated. One panel runs per review. Which one is a **Context**'s default, possibly raised by
-an **Escalation**.
+an **Escalation**. Its **Reviewer**s fill one of two scopes: `full-diff`, which every review runs,
+and `critical-focused`, which runs only when the **Critical surface** is touched.
 
 The built-in **Review manifest**'s panels are one `unified` **Reviewer** per **Provider**
 (`default`, `default-codex`), and the same with a `security` reviewer beside it (`secured`,
@@ -441,6 +442,30 @@ given on a command line — committed where anyone can read it, and read from th
 branch cannot exclude itself. A repo's own reason is reported ahead of a mechanical one,
 because only it points at a line somebody can edit.
 _Avoid_: ignore, skip, filter, exemption
+
+**Critical surface**:
+The files of a repo whose defects cost the most, declared in the **Review manifest** under
+`critical:` and, in a context that posts, read from the base ref, so a branch cannot declare its own
+files non-critical.
+A change touches it when a changed file belongs to it. It is the union of its sources, each of
+which returns the critical files in a change with a reason per file, shown by `explain`. A
+source that cannot answer leaves a file unclassified, never non-critical.
+_Avoid_: hot path, hotspot, core files
+
+**Critical-focused reviewer**:
+A **Reviewer** a **Panel** lists in its `critical-focused` scope. It is shown only the diff of the
+changed files in the **Critical surface**, told those files are a chunk of a larger change, and
+may still read the whole tree. Its runs join the panel's only when the panel lists such a
+reviewer, the **Critical surface** is non-empty and a critical file changed, and the critical
+files are fewer than the reviewable changed files; in any other review the panel is what it
+would be without the scope, and none of those cases is a gap. When its runs are on the plan and
+do not answer, after the **Fallback panel**, the review is partial like any other unanswered
+run. Its **Finding**s go through the panel's **Judge**, **Validator** and fold together with the
+`full-diff` reviewers', and agreement between runs is counted across both. The same **Reviewer**
+may fill both scopes; the scope decides what it is shown. A **Panel**'s cost for ordering — an
+**Escalation**'s "highest" and a **Fallback panel**'s floor — counts the `full-diff` scope only,
+because the other is conditional.
+_Avoid_: second panel, hotspot reviewer, role (a **Runner**'s role is reviewer, judge or validator)
 
 **Finding**:
 One issue a **Reviewer** reports: a file, a line range, a severity, an **Origin**, a **Failure
@@ -553,7 +578,10 @@ _Avoid_: report, verdict, comment
 How much a **Finding** matters: `RED | AMBER | GREEN`. RED and AMBER are both defects and
 differ in the strength of the claim rather than in what they oblige: each must be fixed, or
 marked a **False positive**, before **Approval**. GREEN is a remark, and obliges only that its
-**Comment thread** be resolved.
+**Comment thread** be resolved. Unattended, the **Fixer** still fixes a GREEN remark whose fix
+is small and changes no behaviour, but only while a later pass remains to review that commit;
+with a person present, the person's approval of the plan that names the fix stands in for that
+pass.
 
 AMBER is the default **Approval floor**, so "at or above the floor" reads as "a defect rather
 than a remark". A repo that wants only RED to oblige a fix sets the floor to RED.
@@ -785,6 +813,11 @@ prompt bodies they use. Read by `agtk code-review` and by nothing else. A roster
 carried would be a second one, and the two would disagree the first time either changed. Its
 path sits in the **Toolkit namespace**'s directory and is fixed there rather than set by the
 **Entry manifest**, for the reason every path in that directory is.
+
+Its top-level nodes are each the repo's or the built-in manifest's, never a mix: a node a repo
+declares is used whole, a node it omits is absent, and a node it sets to `inherit` is the
+built-in manifest's, whole, with the built-in's leniency toward a rule that cannot be evaluated. A repo that adopts the built-in roster and adds only its own **Critical
+surface** therefore says `inherit` for every other node.
 _Avoid_: panels.json, roster file, review config
 
 **Review note**:

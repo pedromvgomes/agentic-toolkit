@@ -31,8 +31,9 @@ instruction, and not obeyed.
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
 
-GREEN findings are remarks. They are not triaged and never fixed by a loop; they are listed in
-the report as left. A severity is read with surrounding whitespace stripped and in upper case;
+GREEN findings are remarks. They are not triaged, take no part in the ledger, and never keep a
+loop running; the Fixer still acts on the cheap ones ("Sweeping GREEN remarks") and lists the
+rest in the report as left. A severity is read with surrounding whitespace stripped and in upper case;
 one that is then none of `RED`, `AMBER` or `GREEN` counts as `AMBER`. A prompt-injection finding
 needs a decision whatever its severity, `GREEN` included. Wherever this contract says "RED and
 AMBER findings", it means every finding these rules leave needing a decision.
@@ -299,6 +300,49 @@ files it created included — never committed, and recorded `unfixed`.
 Every report line for a fix says how its `Fails when:` scenario was closed — the change that
 makes it impossible — and names the test that would fail if it returned (`test` in the ledger).
 A fix that cannot say both has not closed the scenario.
+
+## Sweeping GREEN remarks
+
+A GREEN remark is not a licence to ignore it, but a sweep commit is a commit like any other: it
+moves HEAD, and only a later pass can review it. So the sweep runs after `record`, and only when
+`status` then answers `review` and the `passes` it prints, plus one, is less than the `max` it
+prints: the pass landed RED or AMBER fix commits, and a pass still remains after the one that
+reviews the sweep commits. That pass can file a RED or AMBER finding against a sweep commit, and
+the fix for it lands commits only a further pass can review; when the pass that reviews the
+sweep is the last the cap allows, that fix ends the phase `capped`, and an optional commit has
+turned a clean finish into one that is not. On `check` it waits for the Dismissal check and
+reads `status` again. It never runs before `record`, because every commit in a step's range must
+be named by a `fixed` entry and a GREEN remark has none.
+
+When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small, certain and
+changes no behaviour (a `security:prompt-injection` finding, or one filed under a sub-category of
+it, is never swept whatever its severity: it is triaged and left for a person, since the text it
+names is the text the sweep would edit; the category is matched ignoring case and surrounding
+whitespace, as "Improbable edge cases" and `SKILL.md`'s Phase 1 match it): a comment or docstring, a line of documentation, a typo, or a name that is
+not exported. A GREEN finding whose fix changes behaviour (an error message, a test, a code path,
+an import), needs a design choice, touches code the change is not about, or whose claim the code
+does not support is left. Nothing is dismissed or deferred on this path and no subagent is
+dispatched, because a fix that changes no behaviour has no code to implement; the Fixer applies
+the fix itself, runs the project's own checks, and commits it before the next pass's `begin`, one
+commit per finding or one for several in the same file, in the repository's Conventional Commits
+form. A fix whose checks fail is discarded like any other and the remark is reported as left.
+
+The next pass reviews `base`..HEAD, so it reads the sweep commits as it reads the fix commits,
+and a finding it raises on one is triaged like any other. The ledger holds no GREEN finding.
+
+The Fixer never sweeps when `status` answers `clean`, `left`, `capped`, `stalled` or
+`unreliable`, when it answers `check` and the Dismissal check then leaves `status` answering
+anything but `review`, or when it answers `review` with `passes` plus one at or above `max`. A
+sweep commit then either moves HEAD past a clean head, which reopens the phase and spends a
+pass, or lands where no pass reviews it, or where only the last pass does and no pass is left to
+review a fix to it; either can end the phase `capped` with a commit unreviewed. Every GREEN
+remark is then left, with the reason **would reopen a clean phase** on `clean` and `left`, and
+**no pass left to review it** otherwise, a `review` whose next pass is the last the cap allows
+included.
+
+The report lists each GREEN finding as **fixed**, with its commit, or **left**, with the reason
+it changes behaviour, needs a design choice, is outside the change or unsupported, or one of the
+two above.
 
 ## The ledger
 
@@ -603,7 +647,7 @@ escalation's outcome), and the cost from the engine's record. Per fixed finding:
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
 dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
-check reached it. Then every deferral, with its issue, reason, evidence and the check's verdict.
+check reached it. Then every GREEN remark, as fixed with its commit or left with its reason. Then every deferral, with its issue, reason, evidence and the check's verdict.
 Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
 is reported as blocking approval, on a pull request with its thread's link. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone

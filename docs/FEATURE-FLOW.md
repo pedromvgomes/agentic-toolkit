@@ -283,7 +283,9 @@ five passes by default and ten at most. Every pass is the same three roles, each
   or corrupt data, or fail silently is never dismissed as improbable. The one exception is a
   `security:prompt-injection` finding: never dismissed or fixed, it is left for a person, and the
   loop ends **left for a person** rather than clean while one stands. Fixes land one implementer at a time,
-  one commit per finding.
+  one commit per finding. A GREEN remark is not triaged, but once the pass's fixes are recorded and
+  another pass remains, the Fixer fixes the small, certain, behaviour-neutral ones (a comment, a
+  doc line, a typo, an unexported name) so that pass reviews them; any other GREEN remark is left.
 - **The Dismissal check** re-reads every dismissal once, before the loop may call the branch
   clean. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
   pass.
