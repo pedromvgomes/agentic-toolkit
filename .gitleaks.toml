@@ -12,17 +12,17 @@ useDefault = true
 description = "the usage ingest contract's example tokens: invented values in the token format, committed so the Collector and the Worker both parse them and neither can drift; each file is named, so a new example is scanned until it is added here with its reason"
 targetRules = ["generic-api-key"]
 paths = [
-  '''(^|/)contracts/usage-ingest/v1/examples/tokens\.json$''',
-  '''(^|/)contracts/usage-ingest/v1/examples/valid/token-response-basic\.json$''',
-  '''(^|/)contracts/usage-ingest/v1/examples/invalid/token-response-upper-case-checksum\.json$''',
+  '''^contracts/usage-ingest/v1/examples/tokens\.json$''',
+  '''^contracts/usage-ingest/v1/examples/valid/token-response-basic\.json$''',
+  '''^contracts/usage-ingest/v1/examples/invalid/token-response-upper-case-checksum\.json$''',
 ]
 
 [[allowlists]]
 description = "an invalid example whose point is a value that only looks like a token"
 targetRules = ["github-pat"]
-paths = ['''(^|/)contracts/usage-ingest/v1/examples/invalid/token-response-not-a-token\.json$''']
+paths = ['''^contracts/usage-ingest/v1/examples/invalid/token-response-not-a-token\.json$''']
 
 [[allowlists]]
 description = "the Collector's test helper builds a token in the contract's format to send to a test endpoint; it is invented and names no real key"
 targetRules = ["generic-api-key"]
-paths = ['''(^|/)source/toolkit/internal/usageingest/helpers_test\.go$''']
+paths = ['''^source/toolkit/internal/usageingest/helpers_test\.go$''']
