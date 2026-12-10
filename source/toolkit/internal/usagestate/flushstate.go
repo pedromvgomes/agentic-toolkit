@@ -111,12 +111,13 @@ func (s *Store) RecordFlush(at time.Time) error {
 func (s *Store) RecordFlushIfDrained(at time.Time) (bool, error) {
 	drained := false
 	err := s.updateFlushIf(func(st *FlushState) (bool, error) {
+		var write bool
 		ob, _, err := readOutbox(s.dir, false, false)
 		if err != nil {
-			return false, err
+			return write, err
 		}
 		if len(ob.batches) > 0 {
-			return false, nil
+			return write, nil
 		}
 		st.LastFlush = at
 		drained = true
