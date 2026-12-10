@@ -242,14 +242,32 @@ func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
 func TestARefusedReportClaimingNoAcceptanceWritesNothing(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
-	r.readOnlyLedgerDir()
+	before, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytesBefore, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
 	res, err := r.attempt(func(o Options) (int, error) {
 		return Record(o, RecordOptions{Phase: "local",
 			Findings: r.doc("review.json", obj{"findings": []any{finding("fp-1", "RED")}}),
 			Report:   r.doc("report.json", obj{"entries": []any{}})})
 	})
 	if err != nil {
-		t.Fatalf("refusing a report that notes nothing failed to save: %v", err)
+		t.Fatalf("refusing a report that notes nothing failed: %v", err)
+	}
+	after, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytesAfter, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) || !bytes.Equal(bytesBefore, bytesAfter) {
+		t.Error("refusing a report that notes nothing rewrote the ledger")
 	}
 	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: the report does not hold together") {
 		t.Errorf("the report was not refused (exit %d):\n%s", res.code, res.stderr)
