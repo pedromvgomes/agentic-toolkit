@@ -4,8 +4,9 @@ Read by `pr-review-resolver` before Phase 1 of a run invoked with `--unattended`
 
 Invoked with `--unattended`, the skill runs with nobody at the keyboard. A loop such as
 `review-pull-request` passes it, and a person asking to address comments never gets it by
-default. `--max <n>` is passed through to `agtk code-review triage begin` and caps the phase
-below 5. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
+default. `--max <n>` is passed through to `agtk code-review triage begin` and sets the cap of a
+phase that has no ledger yet, 1 to 10 (5 when it is not given); raising the cap of an existing
+phase is the owner's decision, made with `agtk code-review raise-cap`. Run from a clean checkout of the pull request's head branch, up to date with it. The phases below
 still apply, with these differences:
 
 - **Every unresolved thread is handled**: agtk's, bots', and people's. A thread whose latest
@@ -45,13 +46,20 @@ Follow `references/triage.md` with phase `pr`; `agtk code-review triage` is its 
 working files go in the ledger's directory (`agtk code-review triage path --phase pr`), never in
 the worktree. Each run:
 
-1. `agtk code-review triage status --phase pr`. On `stalled`, `capped`, `unreliable` or `left`,
-   triage nothing and report the outcome (`left` is **left for a person**). On `clean`, triage nothing: the phase is clean at HEAD. A push past the
+1. `agtk code-review triage status --phase pr`. On `stalled`, `unreliable`, `left` or `capped`,
+   triage nothing and report the outcome (`left` is **left for a person**). On `capped` with a
+   `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
+   `agtk code-review raise-cap --phase pr --max <n>`: raising a cap is the owner's decision, so
+   the run never raises it, with that command or with `begin --max`. On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are
    triaged in a pass of their own. On `open`, begin that step again as "Clean, stalled, capped"
    says, with `--resume` when `head_moved` is true.
 2. On `review`: `agtk code-review triage begin --phase pr [--max <n>]`, which gives the pass
-   number. Write `pr-pass<N>-review.json` from the threads, as "On a pull request" says, with every
+   number, passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin`
+   refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the
+   report asks the owner to run `agtk code-review raise-cap`. On `lost` a `--max` above 5 is
+   clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run
+   `raise-cap`. Write `pr-pass<N>-review.json` from the threads, as "On a pull request" says, with every
    prompt-injection thread, resolved or not, even one whose latest comment is this account's: a
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. That is this pass's review.

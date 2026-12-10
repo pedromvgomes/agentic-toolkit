@@ -29,7 +29,7 @@ const (
 
 	codeReviewTriagePhaseUsage    = "the review phase: local (before the pull request) or pr (after it); required"
 	codeReviewTriageStepUsage     = "the step to open: pass, or check for the Dismissal check (default pass)"
-	codeReviewTriageMaxUsage      = "the most passes the phase may take (default 5)"
+	codeReviewTriageMaxUsage      = "the most passes the phase may take, 1 to 10; sets a new phase's cap, and a phase that has a ledger refuses one above its stored cap (default 5)"
 	codeReviewTriageResumeUsage   = "resume the open step HEAD has moved past"
 	codeReviewTriageFindingsUsage = "the pass's review document, holding its findings"
 	codeReviewTriageVerdictsUsage = "the Dismissal check's verdicts"
@@ -119,7 +119,7 @@ func newCodeReviewTriagePathSpec() *spec.Command {
 func newCodeReviewTriageBeginSpec() *spec.Command {
 	phase := triagePhaseFlag()
 	step := spec.StringFlag("step", codeReviewTriageStepUsage, spec.Complete(spec.CompleteChoices(triagecheck.Steps...)))
-	max := spec.IntFlag("max", codeReviewTriageMaxUsage, spec.Default(triagecheck.Cap))
+	max := spec.IntFlag("max", codeReviewTriageMaxUsage, spec.Default(triagecheck.DefaultMax))
 	resume := spec.BoolFlag("resume", codeReviewTriageResumeUsage)
 	return triageSubcommand("begin", codeReviewTriageBeginSummary, []spec.Flag{phase, step, max, resume},
 		func(inv *spec.Invocation) (triageCall, error) {
@@ -131,7 +131,7 @@ func newCodeReviewTriageBeginSpec() *spec.Command {
 			if err != nil {
 				return nil, err
 			}
-			b := triagecheck.BeginOptions{Phase: p, Step: s, Max: max.Get(inv), Resume: resume.Get(inv)}
+			b := triagecheck.BeginOptions{Phase: p, Step: s, Max: max.Get(inv), MaxGiven: max.IsSet(inv), Resume: resume.Get(inv)}
 			return func(o triagecheck.Options) (int, error) { return triagecheck.Begin(o, b) }, nil
 		})
 }

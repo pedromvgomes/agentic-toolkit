@@ -3,7 +3,7 @@ name: review-implementation
 description: |
   Review a branch and fix what comes back, repeatedly, until a pass leaves nothing to fix or the cap is reached. Runs
   `panel-code-review` on the local target as a review only, triages every finding (fix, dismiss with cited evidence, or
-  escalate), applies the fixes, and reviews only the fix commits next time, with a five-pass ceiling and one Dismissal check
+  escalate), applies the fixes, and reviews only the fix commits next time, with a five-pass cap by default and one Dismissal check
   before it calls the branch clean. Trigger on "review and fix my branch", "review until clean", "loop the review",
   "fix what the review finds", and as the step `implement-backlog-item` runs after its last task lands.
 requires:
@@ -19,7 +19,8 @@ requires:
 
 Review the branch with `panel-code-review`, have the **Fixer** triage and fix what it found,
 and review the fix commits again. Stop when a pass leaves nothing to fix and the **Dismissal
-check** agrees, when the loop stops moving, or at the fifth pass — whichever comes first.
+check** agrees, when the loop stops moving, or at the cap (five passes by default) — whichever
+comes first.
 
 This skill owns the **loop** before a pull request exists, and nothing else. The review is
 `agtk code-review`'s: no prompt, roster or severity ladder lives here (ADR 0011). How a finding
@@ -33,8 +34,11 @@ pre-approve.
 
 ## Arguments
 
-- `--max <n>` — ceiling other than 5. Values above 5 are refused: a change needing a sixth pass
-  is not converging, and spending more on it hides that rather than fixing it.
+- `--max <n>` — a cap other than the default 5, from 1 to 10. A change that keeps needing passes
+  is not converging, and spending more on it hides that rather than fixing it: the default stops
+  at five, a person raises it knowingly, and never above ten. It sets the cap of a phase `begin`
+  creates; the cap of a phase already under way is raised only by the owner's
+  `agtk code-review raise-cap --phase local --max <n>`.
 - `--dry-run` — run one pass and its triage, report, fix nothing, record nothing. For seeing
   where a branch stands.
 
@@ -57,8 +61,8 @@ branch an independent reading: the coordinator read each task's diff as it lande
 the same model that accepted it.
 
 **Every later pass reviews only what changed since the pass before it**: the fix commits that
-pass landed, from the HEAD it began at to the HEAD after its fixes. `agtk code-review triage status`
-prints them as `base` and `head`, and `origin_base`: the base pass 1 judged each finding's **Origin**
+pass landed, from the HEAD it began at to HEAD. `begin` prints them as `review_base` and
+`began_at`, and `origin_base`: the base pass 1 judged each finding's **Origin**
 against. A later pass passes it as `--origin-base`, so code the branch added before the fix
 commits is still judged introduced rather than pre-existing, and an introduced RED is never
 deferred. The rest of the branch was read one pass ago, and the reviewer is
@@ -70,13 +74,18 @@ because the fix commits do not touch it.
 Commit everything before the loop starts: each step begins from a clean worktree, so every
 change a pass makes is a commit the checker can account for. Then, each pass:
 
-1. `agtk code-review triage begin --phase local`. It snapshots
-   HEAD, and reports `ledger_state`: `lost`, or `created` when this phase was already under way,
-   means the ledger was lost — the phase restarts at pass 1 and the report says so.
+1. `agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the
+   owner gave it. On a phase already under way it refuses a `--max` above the phase's cap: stop
+   and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it
+   yourself. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
+   phase was already under way, means the ledger was lost — the phase restarts at pass 1 and the report says so.
+   On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask
+   the owner to run `raise-cap`.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
-   `--base <base> --head <head> --origin-base <origin_base>` after that (`--origin-base` only
-   when `status` prints one). It
+   `--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three
+   from step 1's `begin` output (`--origin-base` only when it prints one, and the whole branch
+   when `review_base` is null). It
    is a review only; `--auto-fix` is for a person at the keyboard. Say "my branch" so the target
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
@@ -117,7 +126,7 @@ with nothing changed. The next pass reads only fix commits and would never see i
 report the standing findings, and say the loop stalled rather than that it was capped — the two
 call for different things from whoever reads it.
 
-**Capped.** `next` is `capped`: the last pass, at the ceiling, landed fixes no review has read.
+**Capped.** `next` is `capped`: the last pass the cap allows landed fixes no review has read.
 Stop and report them.
 
 **Left for a person.** `next` is `left`: nothing else is left to do, and a

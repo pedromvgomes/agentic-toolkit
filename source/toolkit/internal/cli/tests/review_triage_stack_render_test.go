@@ -1652,3 +1652,113 @@ func TestTheUnattendedResolverRepliesToAnAcceptedFinding(t *testing.T) {
 		t.Errorf("%s does not say %q", rel, want)
 	}
 }
+
+// `begin` refuses a `--max` above an existing phase's cap, so a resolver that hands it the
+// invocation's `--max` on every pass stops a phase that still has passes left. A lost ledger's
+// cap cannot be read, so `begin` clamps a larger `--max` to the default and the owner raises it.
+func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review raise-cap`",
+		"On `lost` a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run `raise-cap`.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// `begin` sets a new phase's cap, so a `--max` the local loop never hands it leaves the cap
+// at five whatever the owner asked for.
+func TestTheLocalLoopPassesMaxToBegin(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "`agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the owner gave it."
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// Raising a phase's cap is the owner's decision, and the triage group runs without a prompt,
+// so a loop that reaches its cap reports it and asks the owner to run `raise-cap` rather than
+// raising the cap through `begin --max` or running `raise-cap` itself. A lost ledger restarts
+// at the default cap, and a larger `--max` waits on the owner's `raise-cap`.
+func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/pr-review-resolver/references/unattended.md": {
+			"On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`",
+		},
+		".claude/skills/review-pull-request/SKILL.md": {
+			"the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`; the loop never raises the cap itself",
+		},
+		".claude/skills/review-implementation/SKILL.md": {
+			"stop and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it yourself",
+			"On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask the owner to run `raise-cap`.",
+		},
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"Raising an existing phase's cap is the owner's decision, made with `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group",
+		},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		for _, unwanted := range []string{
+			"go to step 2's `begin --phase pr --max <n>` instead of stopping",
+			"only the resolver's `begin` raises the cap",
+			"**Capped** applies once that raise has been attempted",
+			"or raises the cap of one already open",
+		} {
+			if strings.Contains(text, unwanted) {
+				t.Errorf("%s raises the cap from inside the loop: %q", rel, unwanted)
+			}
+		}
+	}
+}
+
+// The local loop's first call in a pass is `begin`, after which `status` reads `open` and
+// prints no `base` or `head`; only `begin` prints the range a later pass reviews, the pass
+// after a `raise-cap` among them.
+func TestTheLocalLoopTakesALaterPassRangeFromBegin(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/review-implementation/SKILL.md": {
+			"`--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three from step 1's `begin` output (`--origin-base` only when it prints one, and the whole branch when `review_base` is null)",
+		},
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"`begin` prints both, as `review_base` and `began_at`; pass them as `--base <review_base> --head <began_at>`",
+		},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		for _, unwanted := range []string{"when `status` prints one", "`agtk code-review triage status` prints them as `base` and `head`"} {
+			if strings.Contains(text, unwanted) {
+				t.Errorf("%s takes a later pass's range from status: %q", rel, unwanted)
+			}
+		}
+	}
+}
+
+// A ledger resumed without `--max` keeps the cap it stored, so a loop counting its own
+// invocation's `--max` stops while the ledger still has passes left.
+func TestThePullRequestLoopCapsOnTheLedgersMax(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-pull-request/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	if want := "or `passes` has reached the `max` `status` printed with a thread still waiting"; !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+	if unwanted := "this loop has run its last pass (`--max`, five by default)"; strings.Contains(text, unwanted) {
+		t.Errorf("%s caps on the invocation's --max rather than the ledger's: %q", rel, unwanted)
+	}
+}

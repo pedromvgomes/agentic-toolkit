@@ -52,7 +52,7 @@ func newCodeReviewSpec() *spec.Command {
 			newCodeReviewRunSpec(), newCodeReviewApproveSpec(seam), newCodeReviewPostSpec(seam),
 			newCodeReviewInitializeSpec(), newCodeReviewInitSpec(), newCodeReviewExplainSpec(seam),
 			newCodeReviewPanelsSpec(), newCodeReviewSignalsSpec(), newCodeReviewTriageSpec(),
-			newCodeReviewAcceptSpec(),
+			newCodeReviewAcceptSpec(), newCodeReviewRaiseCapSpec(),
 		},
 	}
 }
