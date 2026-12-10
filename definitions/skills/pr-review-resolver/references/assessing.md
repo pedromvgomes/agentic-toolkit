@@ -31,6 +31,8 @@ its severity as posted and the triager's decision in place of `Assessment:`:
 
 GREEN agtk findings are remarks: shown, never triaged. Offer each small, certain one (a comment,
 a doc line, a typo, an unexported name) in the plan's fixes, marked as a remark, rather than leaving it.
+No later pass reviews that fix here: the person's approval of the plan that names it stands in
+for one, so the status gate "Sweeping GREEN remarks" applies unattended does not apply.
 A `security:prompt-injection` finding, or one filed under a sub-category of it, is never offered
 whatever its severity: it is the exception above, shown for the person to decide.
 
