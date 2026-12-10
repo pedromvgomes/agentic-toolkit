@@ -305,7 +305,8 @@ func TestOpenReviewRefusesABeginOpenedPassWithCommitsOnTop(t *testing.T) {
 	_, res := r.openReview(nil)
 	wantFailure(t, "a review of a begin-opened pass with commits on top", res, "refused: the open pass began at "+start[:12]+
 		", was opened by `begin`, and HEAD has moved since: its start is kept so the commits since count as its fixes. "+
-		"Continue it with `agtk code-review loop begin --step pass --resume` and record it with `agtk code-review triage record`\n")
+		"Continue it with `agtk code-review loop begin --phase local --step pass --resume` and record it with "+
+		"`agtk code-review triage record --phase local`\n")
 	open, _ := r.ledger()["open"].(map[string]any)
 	if open["head"] != start {
 		t.Errorf("the refused review moved the pass's head to %v, want %s", open["head"], start)
@@ -316,6 +317,25 @@ func TestOpenReviewRefusesABeginOpenedPassWithCommitsOnTop(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(r.ledgerFile()); string(after) != string(before) {
 		t.Errorf("a refused review changed the ledger:\n%s", after)
+	}
+}
+
+// A pass `loop run` opened and `begin` then resumed is owned by `begin`, so
+// commits made on top are refused a review and the pass keeps its start.
+func TestOpenReviewRefusesAResumedPassWithCommitsOnTop(t *testing.T) {
+	r := newRepo(t)
+	start := r.mustOpenReview().Head
+	r.mustBegin("pass")
+	if open, _ := r.ledger()["open"].(map[string]any); open["opened_by"] != nil {
+		t.Fatalf("the resumed pass still carries the opened_by mark: %v", open["opened_by"])
+	}
+	r.commit("a.go", 1)
+	_, res := r.openReview(nil)
+	if res.code == 0 || !strings.Contains(res.stderr, "was opened by `begin`") {
+		t.Errorf("the review of a resumed pass with commits on top was not refused (exit %d):\n%s", res.code, res.stderr)
+	}
+	if open, _ := r.ledger()["open"].(map[string]any); open["head"] != start {
+		t.Errorf("the refused review moved the pass's head to %v, want %s", open["head"], start)
 	}
 }
 

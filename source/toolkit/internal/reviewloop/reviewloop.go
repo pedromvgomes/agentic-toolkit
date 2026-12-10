@@ -295,6 +295,10 @@ func (lp *loop) resumeStep(b BeginOptions, ledger *Ledger, extra obj) error {
 	}
 	// Resuming keeps the step's start and the untracked files that existed
 	// then, so whatever the step produced since is still checked at record.
+	// The pass is then owned by begin and triage, so `loop run` must not move
+	// its start: the mark would let it restart the pass past commits that fix
+	// a review it never read.
+	delete(opened, openedByKey)
 	opened["resumed"] = now()
 	if err := ledger.Save(); err != nil {
 		return err

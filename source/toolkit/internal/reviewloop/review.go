@@ -88,7 +88,7 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 	switch current["next"] {
 	case "open":
 		open := ledger.doc["open"].(obj)
-		moved, err := lp.continuable(open, head)
+		moved, err := lp.continuable(phase, open, head)
 		if err != nil {
 			return Pass{}, err
 		}
@@ -144,7 +144,7 @@ const (
 // range `triage record` reads.
 // A pass whose start is not in HEAD's history is refused, since nothing it
 // began from survives to review against.
-func (lp *loop) continuable(open obj, head string) (bool, error) {
+func (lp *loop) continuable(phase string, open obj, head string) (bool, error) {
 	step := ledgerdoc.AsString(open["step"])
 	if step != "pass" {
 		return false, ledgerdoc.Refuse("a %s step is open: record it with `agtk code-review triage record` before a pass reviews", step)
@@ -159,8 +159,9 @@ func (lp *loop) continuable(open obj, head string) (bool, error) {
 	if open[openedByKey] != openedByRun {
 		return false, ledgerdoc.Refuse("the open pass began at %s, was opened by `begin`, and HEAD has moved since: "+
 			"its start is kept so the commits since count as its fixes. Continue it with "+
-			"`agtk code-review loop begin --step pass --resume` and record it with `agtk code-review triage record`",
-			ledgerdoc.Prefix(start, 12))
+			"`agtk code-review loop begin --phase %s --step pass --resume` and record it with "+
+			"`agtk code-review triage record --phase %s`",
+			ledgerdoc.Prefix(start, 12), phase, phase)
 	}
 	if !lp.git.IsAncestor(start, head) {
 		return false, ledgerdoc.Refuse("the open pass began at %s and HEAD has moved since: its review would read commits "+
