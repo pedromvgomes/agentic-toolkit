@@ -976,8 +976,8 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 		}
 		extra = obj{"ledger_state": "lost", "lost_reason": lost}
 		max = DefaultMax
-		if b.MaxGiven && b.Max < DefaultMax {
-			max = b.Max
+		if b.MaxGiven {
+			max = min(b.Max, DefaultMax)
 		}
 		if b.MaxGiven && b.Max > DefaultMax {
 			extra["max_clamped_from"] = b.Max
