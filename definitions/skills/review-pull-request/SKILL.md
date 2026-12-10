@@ -257,18 +257,18 @@ reviews it; with no pass left, the phase ends `capped`.
 nothing else. An acceptance comes before `record`, in the step that decides the finding, as
 `triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
 the phase. If the owner then asks for work by hand, such as fixing a finding or answering
-threads, what the ledger still takes depends on the stop:
+threads, what the ledger still takes is decided by what `status` prints as `next` after each
+commit made by hand, whatever the stop:
 
-- After `left for a person`, `no verdict` or `unchecked thread`, a commit made by hand is
-  reviewed by a pass of its own, delta only, where `begin` opens one: when `status` prints `next`
-  as `review`.
-- After `capped`, `begin` opens no pass until the owner runs
-  `agtk code-review raise-cap --phase pr --max <n>`: ask the owner to, and never run it yourself.
-  Until then, list each commit made by hand under "Unreviewed commits", and report the work as
-  hand-run and the pull request as not done.
-- After `next` is `stalled`, or after `triage unreliable`, `begin` opens no pass and `record`
-  has no step to record into, so no commit made by hand can be reviewed through the ledger. List
-  each under "Unreviewed commits", report the work as hand-run and the pull request as not done.
+- `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
+- `capped`: `begin` opens no pass until the owner runs
+  `agtk code-review raise-cap --phase pr --max <n>`: ask the owner to, and never run it
+  yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
+  work as hand-run and the pull request as not done. A `max` already at 10 cannot be raised, so
+  its commits stay listed.
+- `stalled` or `unreliable`: `begin` opens no pass and `record` has no step to record into,
+  so no commit made by hand can be reviewed through the ledger. List each under "Unreviewed
+  commits", report the work as hand-run and the pull request as not done.
 - Every finding still gets a reply on its thread. A decision made by hand is recorded in the
   ledger where a step is open to take it, and otherwise listed in the report as unrecorded.
 - The report says the loop was resumed by hand, why, and what the ledger could not hold.

@@ -1649,11 +1649,11 @@ func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *test
 	}
 }
 
-// A capped phase opens no pass however many commits land, so a commit made by
-// hand after `capped` waits on the owner's raise-cap. A skill that groups
-// `capped` with the stops where `begin` still opens a pass sends the agent
-// into a refusal with no instruction and no ask of the owner.
-func TestALoopStoppedCappedSendsHandMadeCommitsToTheOwnersRaiseCap(t *testing.T) {
+// After any stop, a commit made by hand on a phase at its cap makes `status` print
+// `capped`, and a capped phase opens no pass however many commits land. A skill that keys
+// the raise-cap instruction to the stop that ended the loop leaves a `left` stop at its cap
+// with a refusal, no instruction and no ask of the owner.
+func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, phase := range map[string]string{
 		".claude/skills/review-implementation/SKILL.md": "local",
@@ -1666,15 +1666,18 @@ func TestALoopStoppedCappedSendsHandMadeCommitsToTheOwnersRaiseCap(t *testing.T)
 			continue
 		}
 		after, _, _ = strings.Cut(after, "Work by hand never ends with")
-		want := "After `capped`, `begin` opens no pass until the owner runs `agtk code-review raise-cap --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself."
-		if !strings.Contains(after, want) {
-			t.Errorf("%s does not send a commit made by hand after `capped` to the owner's raise-cap: %q", rel, after)
+		for _, want := range []string{
+			"what the ledger still takes is decided by what `status` prints as `next` after each commit made by hand, whatever the stop:",
+			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review raise-cap --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
+			"Until then, list each commit made by hand under \"Unreviewed commits\"",
+			"A `max` already at 10 cannot be raised",
+		} {
+			if !strings.Contains(after, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
 		}
-		if !strings.Contains(after, "Until then, list each commit made by hand under \"Unreviewed commits\"") {
-			t.Errorf("%s does not list a commit made by hand after `capped` as unreviewed", rel)
-		}
-		if strings.Contains(after, "After `capped` or") || strings.Contains(after, "any other stop") {
-			t.Errorf("%s groups `capped` with the stops where `begin` still opens a pass", rel)
+		if strings.Contains(after, "After `capped`") || strings.Contains(after, "After `left for a person`") {
+			t.Errorf("%s keys work by hand to the stop rather than to what `status` prints", rel)
 		}
 	}
 }
@@ -1953,9 +1956,10 @@ func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 }
 
 // Work done by hand after a stop that is not clean lands commits no pass has read; a report
-// that calls it done ships them unreviewed. After a stall `begin` refuses every pass, so the
-// skill sends those commits to the report rather than to a pass the checker cannot open.
-func TestHandRunWorkAfterAStopIsReviewedAndReportedAsHandRun(t *testing.T) {
+// that calls it done ships them unreviewed. Once `status` prints `stalled` or `unreliable`,
+// `begin` refuses every pass, so the skill sends those commits to the report rather than to
+// a pass the checker cannot open.
+func TestHandMadeCommitsAreReviewedOrReportedByWhatStatusPrints(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for _, rel := range []string{
 		".claude/skills/review-implementation/SKILL.md",
@@ -1963,7 +1967,8 @@ func TestHandRunWorkAfterAStopIsReviewedAndReportedAsHandRun(t *testing.T) {
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 		for _, want := range []string{
-			"a commit made by hand is reviewed by a pass of its own, delta only, where `begin` opens one: when `status` prints `next` as `review`.",
+			"- `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.",
+			"- `stalled` or `unreliable`: `begin` opens no pass",
 			"`begin` opens no pass and `record` has no step to record into, so no commit made by hand can be reviewed through the ledger. List each under \"Unreviewed commits\", report the work as hand-run",
 			"recorded in the ledger where a step is open to take it, and otherwise listed in the report as unrecorded",
 			"The report says the loop was resumed by hand, why, and what the ledger could not hold.",
