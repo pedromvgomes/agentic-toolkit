@@ -203,39 +203,6 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// Writing the default is the one moment a skipped rule becomes a review that
-// will not run, so init says which rule and what to do. Silence here is a
-// mystery at the next review, in a repo that was reviewing fine a moment ago.
-func TestInitNamesARuleThisRepoCannotEvaluate(t *testing.T) {
-	dir := initRepo(t)
-	gitIn(t, dir, "config", "commit.gpgsign", "false")
-	// A language with no symbol extractor, which is what makes the default's
-	// referencing_files rules unreadable here.
-	if err := os.WriteFile(filepath.Join(dir, "main.zig"), []byte("pub fn main() void {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "-A")
-	gitIn(t, dir, "commit", "-m", "base")
-	gitIn(t, dir, "checkout", "-b", "feature")
-	if err := os.WriteFile(filepath.Join(dir, "main.zig"), []byte("pub fn main() void {}\npub fn other() void {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "-A")
-	gitIn(t, dir, "commit", "-m", "change")
-
-	var out, errOut bytes.Buffer
-	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, WorkDir: dir}
-	if err := runCodeReviewInit(env, false, false); err != nil {
-		t.Fatalf("init: %v", err)
-	}
-
-	for _, want := range []string{"cannot be evaluated", "referencing_files", "refuses"} {
-		if !strings.Contains(errOut.String(), want) {
-			t.Errorf("init said nothing about %q:\nstdout: %s\nstderr: %s", want, out.String(), errOut.String())
-		}
-	}
-}
-
 // Writing the default beside a manifest left at the legacy path would end a
 // migration in the worst way: the new path exists, so every loader stops
 // looking at the old one and finds the default instead of refusing.

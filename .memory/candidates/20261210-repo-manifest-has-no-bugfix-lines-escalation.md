@@ -1,8 +1,10 @@
 ---
-about: "This repo's review manifest has no bugfix-lines escalation, and a named panel does not avoid an unreadable rule"
+about: "This repo reviews with the embedded default manifest, which escalates on auth, crypto, concurrency, sensitive-data and ci-cd only"
 saw:
-  - .agentic-toolkit/code-review/manifest.yaml
+  - source/toolkit/internal/review/default.yaml
   - source/toolkit/internal/review/selection.go
 ---
 
-`.agentic-toolkit/code-review/manifest.yaml` escalates on `migrations`, `ci-cd` and `iac` only. It carries no `bugfix-lines` signal: that signal walks git history over every changed hunk under a 200-hunk budget, a wide change exhausts the budget, and `review.Select` returns an error for a rule it cannot read when the manifest is not the embedded default (`selection.go`, the `undecided && !m.Builtin` branch). A named `--panel` does not avoid it: every escalation rule is evaluated before the override decides the panel, so the override only stops a fired rule from raising the panel. The embedded default (`source/toolkit/internal/review/default.yaml`) still lists `bugfix-lines` and skips the rule when it cannot be read; making a repo's own manifest do the same is issue 373.
+This repo declares no `.agentic-toolkit/code-review/manifest.yaml`, so every review uses the manifest embedded in the binary (`source/toolkit/internal/review/default.yaml`, `Builtin`). Its `escalate:` rules raise to the `secured` panels on `auth`, `crypto`, `concurrency`, `sensitive-data` and `ci-cd`. The history signals (`fix-revert`, `bugfix-lines`), `migrations`, `iac` and the `referencing_files` count are still signals a custom manifest can name, and the default no longer does.
+
+The reason is `review.Select` (`selection.go`, the `undecided && !m.Builtin` branch): a rule whose signal cannot be read is skipped and reported for the embedded default, and is an error for a manifest a repo wrote. `fix-revert` and `bugfix-lines` read git history under a 200-hunk budget that a wide change exhausts, and `referencing_files` is unavailable for a file type the build does not recognise, so a repo-written manifest naming any of them refuses to plan the review of a wide change. A named `--panel` does not avoid it, because every rule is evaluated before the override decides the panel. `agtk code-review init` writes the default verbatim, so a repo that adopts a custom manifest from it inherits only the five signals above.

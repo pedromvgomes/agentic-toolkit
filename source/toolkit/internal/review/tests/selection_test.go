@@ -325,31 +325,6 @@ func TestARepoOwnRuleIsRefusedWhenItCannotBeRead(t *testing.T) {
 	}
 }
 
-// The built-in default was never asked for. Refusing there turns a language
-// the toolkit does not recognise into a review that cannot run at all, in
-// exactly the repos with no manifest to edit — and the advice the refusal
-// gives cannot be taken, because the rule ships in the binary.
-func TestTheBuiltinDefaultSkipsARuleItCannotRead(t *testing.T) {
-	m, err := review.DefaultManifest()
-	if err != nil {
-		t.Fatalf("DefaultManifest: %v", err)
-	}
-	p := profile(1, 10, review.UnavailableCount("no symbol extractor for unrecognised files"))
-
-	sel, err := review.Select(m, review.ContextWorktree, p, "")
-	if err != nil {
-		t.Fatalf("the built-in default refused a review it was never asked to gate: %v", err)
-	}
-	if len(sel.Skipped) != 1 {
-		t.Fatalf("skipped = %v, want the referencing_files rule reported", sel.Skipped)
-	}
-	// Reported, never silent: a rule that quietly never fires is the failure
-	// the whole unavailable-is-never-low rule exists to prevent.
-	if !strings.Contains(sel.Explain(m, p), "skipped:") {
-		t.Errorf("explain does not report the skipped rule:\n%s", sel.Explain(m, p))
-	}
-}
-
 // Excluded files are grouped by reason and truncated, so a dependency bump
 // reports one line rather than four hundred.
 func TestExplainSummarisesExclusions(t *testing.T) {
@@ -526,20 +501,16 @@ func TestSizeAloneKeepsEachContextsOwnDefault(t *testing.T) {
 	}
 }
 
-// Every risk signal raises to the secured panels at any size, on each
-// context's own roster: the signal decides that a security reviewer reads the
-// change, and the context decides on which provider.
+// Every risk signal the default escalates on raises to the secured panels at
+// any size, on each context's own roster: the signal decides that a security
+// reviewer reads the change, and the context decides on which provider.
 func TestEveryRiskSignalRaisesToTheSecuredPanels(t *testing.T) {
 	for _, signal := range []review.Signal{
 		review.SignalAuth,
 		review.SignalCrypto,
 		review.SignalConcurrency,
 		review.SignalSensitiveData,
-		review.SignalFixRevert,
-		review.SignalMigrations,
 		review.SignalCICD,
-		review.SignalIaC,
-		review.SignalBugfixLines,
 	} {
 		t.Run(string(signal), func(t *testing.T) {
 			for _, lines := range []int{5, 40, 300} {
@@ -554,13 +525,23 @@ func TestEveryRiskSignalRaisesToTheSecuredPanels(t *testing.T) {
 	}
 }
 
-// Widely used code raises the same way on both contexts, on each context's
-// own roster.
-func TestAWidelyReferencedChangeRaisesOnBothContexts(t *testing.T) {
-	assertPanels(t, &review.Profile{
-		ChangedFiles: 3, ChangedLines: 40, Signals: review.NewSignalSet(),
-		ReferencingFiles: review.AvailableCount(200),
-	}, "secured", "secured-codex")
+// The signals the default does not escalate on, and a change referenced from
+// many files, leave each context on its own default: a custom manifest may
+// still raise on them.
+func TestSignalsTheDefaultDoesNotEscalateOnKeepEachContextsOwnDefault(t *testing.T) {
+	for _, signal := range []review.Signal{
+		review.SignalFixRevert,
+		review.SignalMigrations,
+		review.SignalIaC,
+		review.SignalBugfixLines,
+	} {
+		set := review.NewSignalSet()
+		set.Add(signal)
+		assertPanels(t, &review.Profile{
+			ChangedFiles: 3, ChangedLines: 40, Signals: set,
+			ReferencingFiles: review.AvailableCount(200),
+		}, "default", "default-codex")
+	}
 }
 
 // assertPanels selects from the built-in default in both contexts and checks
