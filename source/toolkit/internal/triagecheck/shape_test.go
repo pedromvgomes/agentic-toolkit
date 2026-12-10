@@ -47,6 +47,29 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		{"the ledger 'entries' is dict", func(l obj) { l["entries"] = obj{} }},
 		{"entry 0 is a int, not an object", func(l obj) { l["entries"] = []any{1} }},
 		{"entry 0 'dismissal_check' is bool", func(l obj) { l["entries"].([]any)[0].(obj)["dismissal_check"] = false }},
+		{"the ledger 'acceptances' is dict", func(l obj) { l["acceptances"] = obj{} }},
+		{"acceptance 0 is a str, not an object", func(l obj) { l["acceptances"] = []any{"fp"} }},
+		{"acceptance 0 has no 'head'", func(l obj) { l["acceptances"] = []any{obj{"fingerprint": "fp", "time": "t"}} }},
+		{"acceptance 0 'fingerprint' is int", func(l obj) {
+			l["acceptances"] = []any{obj{"fingerprint": 1, "head": "abc", "time": "t"}}
+		}},
+		{"acceptance 0 'step' is int", func(l obj) {
+			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t", "step": 1, "pass": 1}}
+		}},
+		{"acceptance 0 'pass' is str", func(l obj) {
+			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t", "step": "pass", "pass": "1"}}
+		}},
+		{"the ledger 'refused_acceptances' is dict", func(l obj) { l["refused_acceptances"] = obj{} }},
+		{"refused acceptance 0 is a str, not an object", func(l obj) { l["refused_acceptances"] = []any{"fp"} }},
+		{"refused acceptance 0 has no 'head'", func(l obj) {
+			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "time": "t", "pass": 1}}
+		}},
+		{"refused acceptance 0 has no 'pass'", func(l obj) {
+			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t"}}
+		}},
+		{"refused acceptance 0 'pass' is str", func(l obj) {
+			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t", "pass": "1"}}
+		}},
 	} {
 		l := validLedger()
 		c.mutate(l)
@@ -56,5 +79,57 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 	}
 	if err := checkShape([]any{}); err == nil || !strings.Contains(err.Error(), "the ledger is a list, not an object") {
 		t.Errorf("checkShape of a list = %v", err)
+	}
+}
+
+// A ledger written before any owner accepted a finding has no acceptances and
+// still loads: it is not set aside as lost, and one holding acceptances of the
+// right shape loads too.
+func TestALedgerWithoutAcceptancesStillLoads(t *testing.T) {
+	l := validLedger()
+	if _, ok := l["acceptances"]; ok {
+		t.Fatal("the fixture already holds acceptances")
+	}
+	if err := checkShape(l); err != nil {
+		t.Errorf("a ledger without acceptances was refused: %v", err)
+	}
+	l["acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "2026-01-01T00:00:00Z"},
+		obj{"fingerprint": "fp", "head": "abc", "time": "2026-01-01T00:00:00Z", "step": "pass", "pass": 1}}
+	if err := checkShape(l); err != nil {
+		t.Errorf("a ledger with acceptances was refused: %v", err)
+	}
+
+	r := newRepo(t)
+	r.mustBegin("pass")
+	ledger := r.ledger()
+	delete(ledger, "acceptances")
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	st := r.status()
+	if st["ledger_state"] == "lost" {
+		t.Fatalf("a ledger without acceptances was set aside: %v", st["lost_reason"])
+	}
+	wantFields(t, "the phase", st, map[string]any{"next": "open"})
+	r.accept("fp-1")
+	if got := len(r.ledger()["acceptances"].([]any)); got != 1 {
+		t.Errorf("an acceptance into a ledger without acceptances left %d, want 1", got)
+	}
+}
+
+// A ledger in which no pass claimed an acceptance the owner had not recorded
+// has no refused_acceptances and still loads, and one holding refused claims
+// of the right shape loads too.
+func TestALedgerWithoutRefusedAcceptancesStillLoads(t *testing.T) {
+	l := validLedger()
+	if _, ok := l["refused_acceptances"]; ok {
+		t.Fatal("the fixture already holds refused_acceptances")
+	}
+	if err := checkShape(l); err != nil {
+		t.Errorf("a ledger without refused_acceptances was refused: %v", err)
+	}
+	l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "2026-01-01T00:00:00Z", "pass": 1}}
+	if err := checkShape(l); err != nil {
+		t.Errorf("a ledger with a refused acceptance was refused: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -102,18 +103,79 @@ func TestTheDefaultStackNeverPreApprovesAFileInTheCheckout(t *testing.T) {
 	}
 }
 
-// Approving a pull request and registering a repository are a person's
-// decisions, so neither is pre-approved.
+// bashRuleAllows reports whether a `Bash(...)` permission rule pre-approves
+// command. `*` matches any characters, a trailing `:*` matches the prefix alone
+// or the prefix followed by arguments, and runs of whitespace compare equal.
+func bashRuleAllows(rule, command string) bool {
+	pattern, ok := strings.CutPrefix(rule, "Bash(")
+	if !ok {
+		return false
+	}
+	pattern = strings.Join(strings.Fields(strings.TrimSuffix(pattern, ")")), " ")
+	command = strings.Join(strings.Fields(command), " ")
+
+	expr := ""
+	if prefix, ok := strings.CutSuffix(pattern, ":*"); ok {
+		expr = regexp.QuoteMeta(prefix) + "( .*)?"
+	} else {
+		parts := strings.Split(pattern, "*")
+		for i, part := range parts {
+			parts[i] = regexp.QuoteMeta(part)
+		}
+		expr = strings.Join(parts, ".*")
+	}
+	return regexp.MustCompile("^" + expr + "$").MatchString(command)
+}
+
+func TestBashRuleAllowsMatchesWildcardGrantsAndNothingNarrower(t *testing.T) {
+	const accept = "agtk code-review accept --phase pr --fingerprint 0123456789ab"
+	const acceptLocal = "agtk code-review accept --phase local --fingerprint 0123456789ab"
+	const approve = "agtk code-review approve --pr 7"
+	const initialize = "agtk code-review initialize --app-id 1 --key-file k.pem"
+
+	for _, tc := range []struct {
+		rule, command string
+		want          bool
+	}{
+		{"Bash(agtk code-review accept:*)", accept, true},
+		{"Bash(agtk code-review accept --phase*)", accept, true},
+		{"Bash(agtk code-review accept*)", accept, true},
+		{"Bash(agtk *)", accept, true},
+		{"Bash(agtk  code-review   accept *)", accept, true},
+		{"Bash(agtk code-review accept)", accept, false},
+		{"Bash(agtk code-review triage *)", accept, false},
+		{"Bash(agtk code-review acceptance:*)", accept, false},
+		{"Read(agtk *)", accept, false},
+		{"Bash(agtk code-review approve --pr*)", approve, true},
+		{"Bash(agtk code-review accept --phase local*)", acceptLocal, true},
+		{"Bash(agtk code-review initialize:*)", initialize, true},
+		{"Bash(agtk code-review triage *)", acceptLocal, false},
+		{"Bash(agtk code-review triage *)", approve, false},
+		{"Bash(agtk code-review triage *)", initialize, false},
+	} {
+		if got := bashRuleAllows(tc.rule, tc.command); got != tc.want {
+			t.Errorf("bashRuleAllows(%q, %q) = %v, want %v", tc.rule, tc.command, got, tc.want)
+		}
+	}
+}
+
+// Approving a pull request, registering a repository and accepting a review
+// finding are a person's decisions, so no allow rule, whatever wildcard form it
+// takes, pre-approves them.
 func TestTheDefaultStackDoesNotPreApproveApprovingOrRegistering(t *testing.T) {
 	allow := allowList(t, renderDefaultStack(t))
 
-	for _, rule := range []string{
-		"Bash(agtk code-review approve*)",
-		"Bash(agtk code-review register*)",
-		"Bash(agtk code-review*)",
+	for _, command := range []string{
+		"agtk code-review accept --phase pr --fingerprint 0123456789ab",
+		"agtk code-review accept --phase local --fingerprint 0123456789ab",
+		"agtk code-review approve --pr 7",
+		"agtk code-review register --app-id 1 --key-file k.pem",
+		"agtk code-review initialize --app-id 1 --key-file k.pem",
 	} {
-		if hasRule(allow, rule) {
-			t.Errorf("the default stack pre-approves %q", rule)
+		for _, rule := range allow {
+			if bashRuleAllows(rule, command) {
+				t.Errorf("the default stack rule %q pre-approves %q", rule, command)
+			}
 		}
 	}
 }

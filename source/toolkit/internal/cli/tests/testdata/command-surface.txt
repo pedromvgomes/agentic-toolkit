@@ -13,6 +13,7 @@ bump check: --cache --json
 cloud:
 cloud init: --render --render-root
 code-review:
+code-review accept: --fingerprint --phase
 code-review approve: --pr
 code-review explain: --base --context --head --json --panel --pr
 code-review init: --dry-run --force

@@ -103,8 +103,10 @@ not start. Stop immediately and say so. A run that could not look and a run that
 both report zero defects, and only one of them means the branch is clean; treating the first as
 the second is how a review silently stops being one.
 
-**Triage unreliable.** `record` exited 1. Stop and report its violations; never proceed on that
-pass and never re-run it for a different answer.
+**Triage unreliable.** `record` exited 1 and the first line of stderr is `triage unreliable:`.
+Stop and report its violations; never proceed on that pass and never re-run it for a different
+answer. When the first line is `refused:`, nothing was recorded and the step stays open: retry
+as `triage.md`'s `refused:` bullet under "The checker" says.
 
 **Clean.** `next` is `clean`: a pass left no finding to fix — it found none, or dismissed all of
 them — and every dismissal has been through the Dismissal check. This is the outcome the loop is

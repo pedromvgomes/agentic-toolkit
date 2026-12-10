@@ -98,8 +98,9 @@ evidence; a caller that might be written one day is not one.
 A defect that is real may be **deferred** instead of fixed when its fix does not belong to this
 change: it lies in code or behaviour the change is not about. An AMBER or GREEN finding may be
 deferred whatever its origin; a RED one only when its **Origin** is `preexisting`, the same input
-already failing the same way at the change's base. An introduced RED is always fixed in the
-change that made it, and a finding with no origin is introduced. The Fixer records
+already failing the same way at the change's base. An introduced RED is never deferred: it is
+fixed in the change that made it, unless its owner accepts it ("Acceptance by the owner"). A
+finding with no origin is introduced. The Fixer records
 it, not the triager, because the triager reads the repository and not the change's scope: the
 triager answers `fix`, and the Fixer records `defer` in its place. A deferral carries:
 
@@ -176,6 +177,70 @@ an overturned one is fixed. A deferral is not a dismissal: its thread gets no `a
 positive` marking, so it keeps waiting for a person and approval waits on it. A phase whose
 findings are fixed, dismissed with the check's agreement or deferred is clean, and its report
 lists each deferral with its issue.
+
+## Acceptance by the owner
+
+A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED
+included, is **accepted**. An acceptance never covers a GREEN remark, which is not triaged, or a
+prompt-injection finding, which is only ever left for a person. An acceptance covers the pass it
+was recorded in: a later pass that reports the same fingerprint needs the owner's acceptance
+again. Acceptance is not the Fixer's decision, and the Fixer never records one on its own. The owner
+records it by running:
+
+```bash
+agtk code-review accept --phase <phase> --fingerprint <fingerprint>
+```
+
+which writes an acceptance record for that fingerprint into the phase's ledger. The command is
+not pre-approved: it raises a permission prompt, as `agtk code-review approve` does, so a
+session cannot run it without a prompt. The prompt shows only the phase and the fingerprint, and
+the command checks the fingerprint against no review, so a session that asks the owner about one
+finding and runs the command for another misdirects the acceptance. The owner compares the
+prompt's fingerprint with the finding's in the review JSON before approving, or runs the command
+themselves: typing `! agtk code-review accept ...` in the session runs it as the user.
+
+The acceptance comes before `record`, within the step that decides the finding. When a finding
+is one the owner may want to live with, or its fix would end `unfixed` because the owner declines
+it, the Fixer asks the owner before recording the step, and once the owner has run
+`agtk code-review accept`, records `accept` for it in the same step. The command refuses and
+writes nothing unless a pass step is open, since only a pass reads an acceptance, so the owner
+accepts only after `agtk code-review triage begin` opens the pass. Once a step records the finding `unfixed`, the phase is `stalled`, and an acceptance
+recorded afterwards does not reopen it. The Fixer records `accept` in the report with:
+
+- `accepted_by`: the owner's own words in the session, quoted. When the owner recorded the
+  acceptance with `agtk code-review accept` and said nothing in the session, as in an unattended
+  run, it quotes the record instead, written `agtk code-review accept at <time>` with the
+  record's time from `status`'s `owner_acceptances`. It is information for the reader; the
+  ledger's acceptance record is what the checker holds it to.
+- `reason`: what the owner decided, in one line.
+- `risk`: the failure scenario that remains, restated.
+- `tracked`: an open issue in the repository under review that carries the fix, or `none`.
+
+The outcome is `accepted`. It is not `unfixed`, so it never stalls the phase. The Dismissal check
+does not judge it, because the owner's decision is not a claim about the code. Its thread gets a
+reply that starts `agtk: accepted by owner:` and then the risk and the tracked issue, and the
+thread stays open. The checker refuses an `accept` decision whose fingerprint has no acceptance
+record in the ledger: the step is not recorded and stays open, so it can be recorded again
+once the owner has run `agtk code-review accept` for that fingerprint. The refused claim is noted
+under `refused_acceptances` (fingerprint, head, time, pass), once per head however often the step
+is retried, and the refusal asks for the owner rather than naming a command to run.
+`agtk code-review triage status` lists every record the ledger holds, from every pass, under
+`owner_acceptances` (fingerprint, head, time, `covers_open_step`), so the Fixer can check one
+exists before recording. `covers_open_step` is true only for a record made while the open step
+was open, the one record `record` takes; with no step open it is false. It lists the refused
+claims under `refused_acceptances`; an `accepted` finding that also has a refused claim carries
+`accepted_after_refused_claim: true`. The record is trust-based: it raises the bar
+and leaves an audit trail, and it is not an unforgeable boundary. The ledger is at
+`<git-common-dir>/agtk-review-ledger/<branch>/<phase>.json`. In an ordinary clone, which every
+cloud session is, that is under `<repo>/.git`, inside the session's working directory, and the
+Fixer writes deferral bodies into the same directory. A session whose file edits are auto-approved
+can write an acceptance record with no prompt, and the checker cannot tell it from the command's.
+
+An accepted finding at or above the approval floor keeps blocking `agtk code-review approve`:
+its reply carries no `agtk: false positive` line. A phase whose findings are fixed, dismissed
+with the check's agreement, deferred or accepted is clean for the loop, not approvable; approving
+over an accepted finding is a person's call. The report lists every accepted finding with its
+risk.
 
 ## Improbable edge cases
 
@@ -261,11 +326,12 @@ the Dismissal check.
   "entries": [{
     "pass": 1, "fingerprint": "…", "path": "…", "line": 42,
     "severity": "RED|AMBER", "category": "…", "origin": "introduced|preexisting",
-    "decision": "fix|dismiss|escalate|defer",
-    "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred",
+    "decision": "fix|dismiss|escalate|defer|accept",
+    "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred|accepted",
     "evidence": ["path:line"], "reason": "…",
     "improbable": false, "improbable_because": "…|null", "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
+    "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
     "dismissal_check": null, "check_reason": "…"
   }]
 }
@@ -330,8 +396,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   list of strings. An ill-shaped document fails the step like any other violation.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
   decision names a fingerprint it did not report.
-- Decision, escalation and outcome agree: `defer` ends `deferred`; `dismiss` ends `dismissed`; `fix`, `local-fix` and
-  `reproduced` end `fixed` or `unfixed`; `no-repro` ends `dismissed`; `person` ends `left`.
+- Decision, escalation and outcome agree: `defer` ends `deferred`; `accept` ends `accepted`;
+  `dismiss` ends `dismissed`; `fix`, `local-fix` and `reproduced` end `fixed` or `unfixed`; `no-repro` ends `dismissed`; `person` ends `left`.
 - A `security:prompt-injection` finding is never `dismissed` — plainly, as improbable, or by
   `no-repro` — and ends `escalate`/`person`/`left`; no other finding is left for a person.
 - Every `fixed` entry names a commit in this step's range, and every commit in the range is
@@ -345,6 +411,13 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   origin is not `preexisting`: a
   deferral that fails one of these is refused like a report whose fields disagree, and recorded
   again once corrected.
+- An acceptance's fingerprint has an acceptance record in the phase's ledger, written by the
+  owner's `agtk code-review accept`; without one the step is refused and not recorded, the
+  refused claim is noted under `refused_acceptances` and listed by `status`, and the step is
+  recorded again once the owner has accepted the finding. It quotes the owner in
+  `accepted_by`, as information, and gives a `reason`, a `risk` and `tracked`: `none`, or an
+  issue in the repository under review that `gh` finds open, read as a deferral's issue is but
+  with no label required. It cites no code.
 - No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `improbable_because`. Its category alone never refuses it.
 - After the step, no tracked file is modified and no untracked file exists that was not there
@@ -358,12 +431,18 @@ told apart by the first line of stderr:
   prompt-injection finding dismissed, an improbable dismissal the rules forbid, an ill-shaped
   document). The ledger is marked `unreliable` — **triage unreliable**: stop and report the
   violations; never proceed on that step, and never re-run it to get a different answer.
-- `refused:` — nothing was recorded and the step is still open. Either the command could not run
+- `refused:` — the step was not recorded and is still open; an acceptance the owner never
+  recorded is the one thing noted, under `refused_acceptances`. Either the command could not run
   (a file that does not parse as JSON), or the report does not hold together: a decision the
   outcome cannot follow, an escalation recorded on a finding that was not escalated, a
-  fingerprint decided twice or not at all. Correct the report so its fields agree, and run
-  `record` again. A refusal costs nothing, because a corrected report is judged against git
-  exactly as the first was.
+  fingerprint decided twice or not at all, an acceptance the owner has not recorded, no ledger or
+  no open step. To retry, run `agtk code-review triage status --phase <phase>` first, with the phase `record` refused; when it does not answer
+  `open`, there is no step to record, so follow what it answers. For an acceptance the owner has
+  not recorded, have the owner run `agtk code-review accept`, wait until `status` lists the
+  fingerprint under `owner_acceptances` with `covers_open_step` true, and then run `record` again
+  on the same open step; a record from an earlier pass is listed too and is refused again. For
+  any other refusal, correct the report so its fields agree and run `record` again. A refusal
+  costs nothing, because a corrected report is judged against git exactly as the first was.
 
 ## Passes, and what each reviews
 
@@ -494,6 +573,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
 - A deferral's reply is posted once the Dismissal check agrees, in the shape `references/responding.md`
   gives: it names the issue and carries no `agtk: false positive` line, so the thread keeps
   waiting for a person.
+- An accepted finding's reply carries no `agtk: false positive` line, so every accepted finding
+  at or above the approval floor is reported as blocking approval, with its thread's link.
 - Dismissal replies are posted once the Dismissal check agrees; an overturned dismissal gets the
   fix reply instead, so no reply is ever retracted.
 - People still resolve threads. The loop never resolves a thread, never approves and never
@@ -506,7 +587,9 @@ escalation's outcome), and the cost from the engine's record. Per fixed finding:
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
 dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
-check reached it. Then every deferral, with its issue, reason, evidence and the check's verdict. Then every finding left for a
+check reached it. Then every deferral, with its issue, reason, evidence and the check's verdict.
+Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
+is reported as blocking approval, on a pull request with its thread's link. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone
 resolved the thread). Then the outcome:
 `clean`, `left for a person`, `stalled`, `capped`, `unreliable` or no verdict, and whether the

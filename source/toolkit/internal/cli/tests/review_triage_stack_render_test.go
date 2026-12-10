@@ -1484,3 +1484,171 @@ func TestTheTriageContractSpellsTheCheckerAsItIsPreApproved(t *testing.T) {
 		t.Errorf("triage.md does not spell the Dismissal check's record command out in full")
 	}
 }
+
+// An introduced RED is never deferred, but its owner may accept it. A contract
+// that says such a finding is always fixed leaves the Fixer no outcome for one
+// the owner has decided to live with, and the phase stalls on it forever.
+func TestTheTriageContractNeverSaysAnIntroducedRedIsAlwaysFixed(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+
+	if strings.Contains(contract, "An introduced RED is always fixed in the change that made it") {
+		t.Errorf("%s says an introduced RED is always fixed, which contradicts acceptance by the owner", rel)
+	}
+	if !strings.Contains(contract, "unless its owner accepts it") {
+		t.Errorf("%s does not say an introduced RED is fixed unless its owner accepts it", rel)
+	}
+}
+
+// An accepted finding's reply carries no false-positive marking, so one at or
+// above the approval floor keeps approval waiting. A contract that reads as if
+// approval honours the acceptance sends the owner to approve and find it refused.
+func TestTheTriageContractSaysAnAcceptedFindingKeepsApprovalWaiting(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+
+	for _, want := range []string{
+		"An accepted finding at or above the approval floor keeps blocking `agtk code-review approve`",
+		"every accepted finding at or above the approval floor is reported as blocking approval, with its thread's link",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	if strings.Contains(contract, "so approval sees what was lived with") {
+		t.Errorf("%s implies approval honours an acceptance", rel)
+	}
+}
+
+// The checker takes `accept` only for a RED or AMBER finding that is not a
+// prompt injection, and only for the pass it was recorded in. A contract that
+// offers acceptance for any severity sends the owner to record a GREEN or
+// prompt-injection fingerprint no pass can ever accept.
+func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+
+	for _, want := range []string{
+		"A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED included, is **accepted**.",
+		"An acceptance never covers a GREEN remark, which is not triaged, or a prompt-injection finding, which is only ever left for a person.",
+		"An acceptance covers the pass it was recorded in: a later pass that reports the same fingerprint needs the owner's acceptance again.",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	if strings.Contains(contract, "whatever its severity or origin, is **accepted**") {
+		t.Errorf("%s says a finding of any severity may be accepted", rel)
+	}
+}
+
+// `record` exits 1 both for a refused step, which stays open and may be
+// recorded again, and for an unreliable one, which ends the loop. A loop that
+// reads every exit 1 as unreliable abandons a step that only waits for the
+// owner's acceptance; one that retries every exit 1 re-runs a step the checker
+// judged against git until it gets a different answer. `status` lists an
+// acceptance from an earlier pass too, so a retry that waits only for the
+// fingerprint to be listed is refused again on every attempt; the contract
+// states the retry once, and both loops point to it.
+func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	contractRel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, contractRel)), " ")
+	_, bullet, _ := strings.Cut(contract, "- `refused:` —")
+	bullet, _, _ = strings.Cut(bullet, "## ")
+	for _, want := range []string{
+		"run `agtk code-review triage status --phase <phase>` first",
+		"does not answer `open`",
+		"lists the fingerprint under `owner_acceptances` with `covers_open_step` true",
+		"run `record` again on the same open step",
+		"correct the report",
+	} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("%s's `refused:` bullet does not say %q", contractRel, want)
+		}
+	}
+	if !strings.Contains(contract, "`owner_acceptances` (fingerprint, head, time, `covers_open_step`)") {
+		t.Errorf("%s does not name `covers_open_step` where it describes `owner_acceptances`", contractRel)
+	}
+
+	for _, rel := range []string{
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/pr-review-resolver/references/unattended.md",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range []string{
+			"first line of stderr",
+			"`triage unreliable:`",
+			"never re-run it",
+			"`refused:`",
+			"the step stays open",
+			"retry as `triage.md`'s `refused:` bullet under \"The checker\" says",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		for _, stale := range []string{"`record` exited 1. Stop", "Exit 1 is **triage unreliable**"} {
+			if strings.Contains(text, stale) {
+				t.Errorf("%s reads every exit 1 of `record` as triage unreliable: %q", rel, stale)
+			}
+		}
+		if strings.Contains(text, "lists the fingerprint under `owner_acceptances`") {
+			t.Errorf("%s states the retry itself rather than pointing to the contract", rel)
+		}
+	}
+	unattended := strings.Join(strings.Fields(readRendered(t, apply,
+		".claude/skills/pr-review-resolver/references/unattended.md")), " ")
+	if !strings.Contains(unattended, "report the fingerprint as waiting on the owner's `agtk code-review accept`") {
+		t.Errorf("unattended.md does not report an unrecorded acceptance as waiting on the owner")
+	}
+}
+
+// A step that records a finding unfixed ends the phase stalled, and an
+// acceptance recorded after it reopens nothing. A contract that leaves the
+// acceptance for after the stop sends the owner to accept a finding the phase
+// can no longer take, so the acceptance has to come before `record`.
+func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"The acceptance comes before `record`, within the step that decides the finding.",
+		"an acceptance recorded afterwards does not reopen it",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// `accept` records no words, so a run that retries after the owner's acceptance has no
+// quote to give unless the contract names the record as the quote.
+func TestAnUnattendedAcceptanceQuotesTheOwnersRecordWhenTheOwnerSaidNothing(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, want := range map[string]string{
+		".claude/skills/pr-review-resolver/references/triage.md":     "written `agtk code-review accept at <time>`",
+		".claude/skills/pr-review-resolver/references/unattended.md": "quotes the record as `accepted_by`",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// Without a reply on an accepted finding's thread the App's comment stays last and the
+// outer loop reads the thread as waiting.
+func TestTheUnattendedResolverRepliesToAnAcceptedFinding(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval at or above the floor"
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
