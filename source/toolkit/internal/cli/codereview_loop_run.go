@@ -134,15 +134,8 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 			"nothing was recorded and the pass stays open\n", a.pr, ledgerdoc.Prefix(res.HeadSHA, 12), ledgerdoc.Prefix(p.Head, 12))
 		return spec.Coded(1, spec.Reported(errLedgerStatus))
 	}
-	head := res.HeadSHA
-	if head == "" {
-		// A first local pass reviews the working tree, which ends at no
-		// commit; the pass began at HEAD with no tracked file modified, so the
-		// tree it read is that commit's.
-		head = p.Head
-	}
 	code, err = reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
-		Head: head, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
+		Head: res.HeadSHA, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
 		CostUSD: res.CostUSD, Scope: res.Scope,
 	})
 	if err != nil {
@@ -171,8 +164,12 @@ func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 		target.pr, target.prNamed = a.pr, true
 		return target, flags
 	}
+	// The head is always the commit the pass began at, so an untracked file
+	// is no part of the review the pass records. The first pass leaves the
+	// base empty, which reviews from the default base's merge-base.
+	target.head = p.Head
 	if p.ReviewBase != "" {
-		target.base, target.head = p.ReviewBase, p.Head
+		target.base = p.ReviewBase
 		if p.OriginBase != "" {
 			flags.originBase, flags.originBaseNamed = p.OriginBase, true
 		}

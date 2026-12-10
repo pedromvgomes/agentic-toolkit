@@ -128,7 +128,7 @@ func TestLoopRunOpensTheFirstLocalPassAndRecordsItsReview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the first pass's review failed: %v\n%s", err, stderr)
 	}
-	if len(engine.calls) != 1 || engine.calls[0].Head != "" {
+	if len(engine.calls) != 1 || engine.calls[0].Head != head {
 		t.Fatalf("the engine was handed %+v, want one review of the whole branch", engine.calls)
 	}
 	if !strings.Contains(stdout, "panel:") {
@@ -143,6 +143,25 @@ func TestLoopRunOpensTheFirstLocalPassAndRecordsItsReview(t *testing.T) {
 	}
 	if max := storedLedger(t, work, "local")["max"]; max != float64(reviewloop.Cap) {
 		t.Errorf("the ledger was created with a cap of %v, want %d", max, reviewloop.Cap)
+	}
+}
+
+// An untracked file is no part of the first pass: it reviews commits up to the
+// head the pass records, never the working tree.
+func TestLoopRunFirstLocalPassReviewsTheHeadItRecordsNotTheWorkingTree(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	head := localChange(t, work)
+	writeTestFile(t, work, "untracked.go", "package a\n\nfunc stray() {}\n")
+	engine := &cannedEngine{review: reviewFor(true)}
+
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run); err != nil {
+		t.Fatalf("the first pass's review failed: %v\n%s", err, stderr)
+	}
+	if len(engine.calls) != 1 || engine.calls[0].Head != head {
+		t.Fatalf("the engine was handed %+v, want one review ending at head %s", engine.calls, head)
+	}
+	if reviewed := openReview(t, work, "local"); reviewed["head"] != head {
+		t.Errorf("the pass holds the review %v, want head %s", reviewed, head)
 	}
 }
 
