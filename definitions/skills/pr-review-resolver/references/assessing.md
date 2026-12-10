@@ -30,7 +30,7 @@ its severity as posted and the triager's decision in place of `Assessment:`:
   dismisses nor fixes it.
 
 GREEN agtk findings are remarks: shown, never triaged. Offer each small, certain one (a comment,
-a doc line, a name, a typo) in the plan's fixes, marked as a remark, rather than leaving it.
+a doc line, a typo, an unexported name) in the plan's fixes, marked as a remark, rather than leaving it.
 
 After the person's selection, dispatch `dismissal-verifier` with every dismissal they kept, as
 "The Dismissal check" hands it them. Its verdict is final: an overturned dismissal joins the

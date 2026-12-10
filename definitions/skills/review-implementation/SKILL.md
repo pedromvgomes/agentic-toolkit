@@ -47,7 +47,7 @@ pre-approve.
 RED and AMBER, at the severity the finding shows. `CONTEXT.md` defines both as defects that
 differ in the strength of the claim rather than in what they oblige, so the loop triages them
 alike. GREEN is a remark: it is never triaged and never keeps the loop running, but the
-Fixer fixes the small, certain ones (a comment, a doc line, a name, a typo) as `triage.md`'s
+Fixer fixes the small, certain ones (a comment, a doc line, a typo, an unexported name) as `triage.md`'s
 "Sweeping GREEN remarks" says; the rest are listed in the report as left.
 
 The default panels have no validator and no judge, so a finding arrives as the reviewer filed

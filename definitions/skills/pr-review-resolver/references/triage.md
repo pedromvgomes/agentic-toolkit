@@ -310,15 +310,15 @@ moves HEAD, and only a later pass can review it. So the sweep runs after `record
 `record`, because every commit in a step's range must be named by a `fixed` entry and a GREEN
 remark has none.
 
-When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small and certain:
-a comment or docstring, a line of documentation, a name, a typo, an unused import, a missing
-error message or test case, or any other change confined to a few lines whose effect the finding
-states and the code confirms. A GREEN finding whose fix needs a design choice, touches code the
-change is not about, or whose claim the code does not support is left. Nothing is dismissed or
-deferred on this path and no subagent is dispatched; the Fixer applies the fix itself, runs the
-project's own checks, and commits it before the next pass's `begin`, one commit per finding or
-one for several in the same file, in the repository's Conventional Commits form. A fix whose
-checks fail is discarded like any other and the remark is reported as left.
+When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small, certain and
+changes no behaviour: a comment or docstring, a line of documentation, a typo, or a name that is
+not exported. A GREEN finding whose fix changes behaviour (an error message, a test, a code path,
+an import), needs a design choice, touches code the change is not about, or whose claim the code
+does not support is left. Nothing is dismissed or deferred on this path and no subagent is
+dispatched, because a fix that changes no behaviour has no code to implement; the Fixer applies
+the fix itself, runs the project's own checks, and commits it before the next pass's `begin`, one
+commit per finding or one for several in the same file, in the repository's Conventional Commits
+form. A fix whose checks fail is discarded like any other and the remark is reported as left.
 
 The next pass reviews `base`..HEAD, so it reads the sweep commits as it reads the fix commits,
 and a finding it raises on one is triaged like any other. The ledger holds no GREEN finding.
@@ -331,7 +331,8 @@ then left, with the reason **would reopen a clean phase** on `clean` and `left`,
 left to review it** otherwise.
 
 The report lists each GREEN finding as **fixed**, with its commit, or **left**, with the reason
-it was too large, outside the change or unsupported, or one of the two above.
+it changes behaviour, needs a design choice, is outside the change or unsupported, or one of the
+two above.
 
 ## The ledger
 
