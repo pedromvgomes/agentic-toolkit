@@ -357,13 +357,13 @@ func (c *checker) record(r RecordOptions) error {
 // fingerprint the step claimed accepted with no owner's acceptance in the
 // ledger, at the current HEAD, and reports whether it noted any. The note
 // leaves the open step as it is: the step is still unrecorded.
-func (c *checker) noteRefusedAcceptances(ledger *reviewloop.Ledger, open reviewloop.OpenStep) (bool, error) {
+func (c *checker) noteRefusedAcceptances(ledger *reviewloop.Ledger, open reviewloop.OpenStep) (noted bool, err error) {
 	if len(c.unrecordedAcceptances) == 0 {
 		return false, nil
 	}
 	head, err := c.git.Head()
-	if err != nil {
-		return false, err
+	if err == nil {
+		noted = ledger.NoteRefusedAcceptances(c.unrecordedAcceptances, head, open.Pass)
 	}
-	return ledger.NoteRefusedAcceptances(c.unrecordedAcceptances, head, open.Pass), nil
+	return noted, err
 }
