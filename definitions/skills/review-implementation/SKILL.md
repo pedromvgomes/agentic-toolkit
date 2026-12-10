@@ -101,7 +101,11 @@ When `next` is `check`, run the Dismissal check as `triage.md` describes, then r
 again. Run the passes one at a time. Two reviews of the same branch at once read different
 trees, because the first one's fixes land while the second is reading.
 
-With `--dry-run`, steps 1, 5 and 6 are skipped: report the triager's decisions as they stand.
+With `--dry-run`, steps 1, 5, 6 and 7 are skipped and the run ends once it has reported the
+triager's decisions as they stand, whatever `next` a saved ledger holds. A dry run has no
+`began_at`, so it takes `git rev-parse HEAD` before step 2 and uses it in place of `began_at` for
+the unreviewed commits. It saves its review and triage as `local-dryrun-review.json` and
+`local-dryrun-triage.json` in the ledger's directory, never as a pass's file.
 
 ## Stopping
 
@@ -133,6 +137,23 @@ Stop and report them.
 `security:prompt-injection` finding stands, which the Fixer never dismisses or fixes. Stop, name
 each by file and line, and say the branch is not clean: a person decides what it takes.
 
+**Dry run.** With `--dry-run`, the run stops once it has reported the triager's decisions, as
+"The loop" says. It records nothing and reads no `status`.
+
+**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop and
+nothing else. An acceptance comes before `record`, in the step that decides the finding, as
+`triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
+the phase. If the owner then asks for work by hand, such as fixing a finding, the same rules
+still hold:
+
+- Every commit that lands after the last review is reviewed by a pass of its own, delta only,
+  while passes remain under the cap.
+- Every finding is recorded in the ledger, or, where the contract has no field for it, listed in
+  the report as unrecorded.
+- The report says the loop was resumed by hand, why, and what the ledger could not hold.
+
+Work by hand never ends with "done" while a fix is unreviewed and passes remain.
+
 ## Reporting
 
 One line per pass: the pass number, the panel that ran, how many RED and AMBER findings it
@@ -147,6 +168,20 @@ Then the dismissals: each with its finding, its `path:line` evidence and its rea
 roles the session played itself, if any; whether the ledger was lost; the outcome; and the total
 spent across every pass. A loop is the one place where the cost of a review is not obvious from
 a single number, and somebody deciding whether to raise `--max` needs it.
+
+- **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
+  `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
+  `next` value and the `standing` list that `agtk code-review triage status --phase local`
+  printed when it ended; a dry run reads no status, so it quotes no `next` or `standing` and does
+  not continue. A loop that stopped for any other reason did not finish: it says what it was
+  doing and continues, or reports that it could not continue and why. The loop never stops
+  because a pass found "little", because the cost is rising, or because a repeat finding looks
+  accepted.
+- **Unreviewed commits.** List every commit on the branch that no review has read, with its
+  subject, taken from `git log <began_at>..HEAD` with the `began_at` the last pass's `begin`
+  printed: `begin` refuses modified tracked files, so that review read that commit. When none,
+  say so. A loop that ends with unreviewed commits says "ends with unreviewed commits" in the
+  outcome, and is never reported as done, even when the last review was clean.
 
 ## When the loop does not end clean
 

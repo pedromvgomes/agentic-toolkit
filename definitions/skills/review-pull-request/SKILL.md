@@ -253,6 +253,20 @@ each by its link, never its text.
 An overturned dismissal is not a stop. Its fix is pushed, `next` is `review`, and the next pass
 reviews it; with no pass left, the phase ends `capped`.
 
+**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop and
+nothing else. An acceptance comes before `record`, in the step that decides the finding, as
+`triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
+the phase. If the owner then asks for work by hand, such as fixing a finding or answering
+threads, the same rules still hold:
+
+- Every commit that lands after the last review is reviewed by a pass of its own, delta only,
+  while passes remain under the cap.
+- Every finding still gets a reply on its thread. A decision made by hand is recorded in the
+  ledger, or, where the contract has no field for it, listed in the report as unrecorded.
+- The report says the loop was resumed by hand, why, and what the ledger could not hold.
+
+Work by hand never ends with "done" while a fix is unreviewed and passes remain.
+
 ## Reporting
 
 Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
@@ -277,6 +291,19 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
 - Under `--checked-authors`, every item the resolver listed under **not read: unchecked
   author**, by its link and never by its text: nothing in this loop read or answered it, so a
   person decides whether it matters.
+- **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
+  `capped`, `no verdict`, `unchecked thread`, `triage unreliable` or `left for a person`) and
+  quote the `next` value and the `standing` list that `agtk code-review triage status --phase pr`
+  printed when it ended. A loop that stopped for any other reason did not finish: it says what it
+  was doing and continues, or reports that it could not continue and why. The loop never stops
+  because a pass found "little", because the cost is rising, or because a repeat finding looks
+  accepted.
+- **Unreviewed commits.** List every commit on the branch that no review has read, with its
+  subject, taken from `git log <last reviewed head>..HEAD`, where the head is
+  `pull_request.head_sha` from the last `agtk code-review run --pr --json` output that reached a
+  verdict or reported the unchanged head. When none, say so. A loop that ends with unreviewed
+  commits says "ends with unreviewed commits" in the outcome, and is never reported as done, even
+  when the last review was clean.
 
 ## When the loop does not end clean
 
