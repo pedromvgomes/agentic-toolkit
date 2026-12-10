@@ -305,10 +305,14 @@ A fix that cannot say both has not closed the scenario.
 
 A GREEN remark is not a licence to ignore it, but a sweep commit is a commit like any other: it
 moves HEAD, and only a later pass can review it. So the sweep runs after `record`, and only when
-`status` then answers `review`: the pass landed RED or AMBER fix commits and passes remain. On
-`check` it waits for the Dismissal check and reads `status` again. It never runs before
-`record`, because every commit in a step's range must be named by a `fixed` entry and a GREEN
-remark has none.
+`status` then answers `review` and the `passes` it prints, plus one, is less than the `max` it
+prints: the pass landed RED or AMBER fix commits, and a pass still remains after the one that
+reviews the sweep commits. That pass can file a RED or AMBER finding against a sweep commit, and
+the fix for it lands commits only a further pass can review; when the pass that reviews the
+sweep is the last the cap allows, that fix ends the phase `capped`, and an optional commit has
+turned a clean finish into one that is not. On `check` it waits for the Dismissal check and
+reads `status` again. It never runs before `record`, because every commit in a step's range must
+be named by a `fixed` entry and a GREEN remark has none.
 
 When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small, certain and
 changes no behaviour: a comment or docstring, a line of documentation, a typo, or a name that is
@@ -324,12 +328,14 @@ The next pass reviews `base`..HEAD, so it reads the sweep commits as it reads th
 and a finding it raises on one is triaged like any other. The ledger holds no GREEN finding.
 
 The Fixer never sweeps when `status` answers `clean`, `left`, `capped`, `stalled` or
-`unreliable`, or answers `check` and the Dismissal check then leaves `status` answering anything
-but `review`. A sweep commit then
-either moves HEAD past a clean head, which reopens the phase and spends a pass, or lands where no
-pass reviews it, which ends the phase `capped` with the commit unreviewed. Every GREEN remark is
-then left, with the reason **would reopen a clean phase** on `clean` and `left`, and **no pass
-left to review it** otherwise.
+`unreliable`, when it answers `check` and the Dismissal check then leaves `status` answering
+anything but `review`, or when it answers `review` with `passes` plus one at or above `max`. A
+sweep commit then either moves HEAD past a clean head, which reopens the phase and spends a
+pass, or lands where no pass reviews it, or where only the last pass does and no pass is left to
+review a fix to it; either can end the phase `capped` with a commit unreviewed. Every GREEN
+remark is then left, with the reason **would reopen a clean phase** on `clean` and `left`, and
+**no pass left to review it** otherwise, a `review` whose next pass is the last the cap allows
+included.
 
 The report lists each GREEN finding as **fixed**, with its commit, or **left**, with the reason
 it changes behaviour, needs a design choice, is outside the change or unsupported, or one of the
