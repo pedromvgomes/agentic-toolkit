@@ -1,9 +1,11 @@
 package triagecheck
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -52,9 +54,9 @@ func TestAReportThatDoesNotHoldTogetherIsRefused(t *testing.T) {
 		{"a finding left undecided", []any{finding("fp-1", "RED"), finding("fp-2", " amber "), finding("fp-3", "PURPLE")},
 			[]any{dismissal("fp-1")}, []string{"fp-2: received no decision", "fp-3: received no decision"}},
 		{"an unknown decision", red, []any{with(dismissal("fp-1"), obj{"decision": "ignore"})},
-			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer"}},
+			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer|accept"}},
 		{"an unknown outcome", red, []any{with(dismissal("fp-1"), obj{"outcome": "gone"})},
-			[]string{"fp-1: outcome 'gone' is not one of fixed|dismissed|unfixed|left|deferred"}},
+			[]string{"fp-1: outcome 'gone' is not one of fixed|dismissed|unfixed|left|deferred|accepted"}},
 		{"an escalation with no settlement", red, []any{with(dismissal("fp-1"), obj{"decision": "escalate"})},
 			[]string{"fp-1: escalated with no resolution (None)"}},
 		{"an escalation settled as nothing known", red,
@@ -152,7 +154,7 @@ func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
 		{"a form error beside a contradiction",
 			[]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
 			[]any{with(dismissal("fp-1"), obj{"decision": "ignore"}), improbable(obj{"fingerprint": "fp-2", "harm": "data"})},
-			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer",
+			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer|accept",
 				"fp-2: dismissed as improbable with harm 'data'; only harm none may be"}},
 		{"ill-shaped documents", []any{"fp-1", obj{"severity": "RED"}}, []any{3, obj{"fingerprint": 1}},
 			[]string{"findings 0 is a str, not an object", "findings 1 has no 'fingerprint'",
@@ -666,7 +668,7 @@ func TestADeferralToALabelledOpenIssueHolds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := "api repos/{owner}/{repo} --jq .full_name\napi repos/owner/repo/issues/7\napi repos/owner/repo/issues/7\n"; string(calls) != want {
+			if want := "api repos/{owner}/{repo} --jq .full_name\napi repos/owner/repo/issues/7\n"; string(calls) != want {
 				t.Errorf("gh was called:\n%s\nwant:\n%s", calls, want)
 			}
 			r.mustBegin("check")
@@ -676,6 +678,201 @@ func TestADeferralToALabelledOpenIssueHolds(t *testing.T) {
 			wantFields(t, "the deferred entry", entry(t, r.ledger(), 1, "fp-1"), map[string]any{"issue": c.ref, "commit": nil})
 		})
 	}
+}
+
+// accept records the owner's acceptance of fp, and fails the test unless it
+// held.
+func (r *repo) accept(fp string) map[string]any {
+	r.t.Helper()
+	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: fp}) })
+	if res.code != 0 || res.stderr != "" {
+		r.t.Fatalf("accept %s exited %d:\n%s", fp, res.code, res.stderr)
+	}
+	return res.out(r.t)
+}
+
+func acceptance(fp, tracked string) obj {
+	return obj{"fingerprint": fp, "decision": "accept", "outcome": "accepted",
+		"accepted_by": `"ship it, I will live with the panic"`, "reason": "the owner ships it as it is",
+		"risk": "a nil config panics at start-up", "tracked": tracked}
+}
+
+// An acceptance that does not quote the owner, give the decision and the
+// remaining risk, and say where the fix is tracked is refused, and accept
+// ends accepted and nothing else.
+func TestAnAcceptanceThatDoesNotHoldTogetherIsRefused(t *testing.T) {
+	red := []any{finding("fp-1", "RED")}
+	for _, c := range []struct {
+		name    string
+		entries []any
+		errs    []string
+	}{
+		{"an acceptance with no owner's words", []any{without(acceptance("fp-1", "none"), "accepted_by")},
+			[]string{"fp-1: an acceptance quotes no accepted_by: the owner's own words accepting the finding"}},
+		{"an acceptance with empty owner's words", []any{with(acceptance("fp-1", "none"), obj{"accepted_by": " "})},
+			[]string{"fp-1: an acceptance quotes no accepted_by: the owner's own words accepting the finding"}},
+		{"an acceptance with no reason", []any{without(acceptance("fp-1", "none"), "reason")},
+			[]string{"fp-1: an acceptance gives no reason: what the owner decided"}},
+		{"an acceptance with no risk", []any{with(acceptance("fp-1", "none"), obj{"risk": ""})},
+			[]string{"fp-1: an acceptance gives no risk: the failure scenario that remains"}},
+		{"an acceptance with no tracked", []any{without(acceptance("fp-1", "none"), "tracked")},
+			[]string{"fp-1: an acceptance names no tracked: an open issue that carries the fix, or none"}},
+		{"an acceptance with nothing but its decision",
+			[]any{obj{"fingerprint": "fp-1", "decision": "accept", "outcome": "accepted"}},
+			[]string{"fp-1: an acceptance quotes no accepted_by: the owner's own words accepting the finding",
+				"fp-1: an acceptance gives no reason: what the owner decided",
+				"fp-1: an acceptance gives no risk: the failure scenario that remains",
+				"fp-1: an acceptance names no tracked: an open issue that carries the fix, or none"}},
+		{"an acceptance tracked by a bare number", []any{acceptance("fp-1", "#3")},
+			[]string{"fp-1: an acceptance names its issue with its repository, not as a bare #3: " +
+				"record the URL gh issue create printed, or owner/repo#N"}},
+		{"an acceptance tracked by something else", []any{acceptance("fp-1", "later")},
+			[]string{"fp-1: an acceptance names an issue as owner/repo#N or an issue URL, or none, not 'later'"}},
+		{"an acceptance that ends fixed", []any{with(acceptance("fp-1", "none"), obj{"outcome": "fixed"})},
+			[]string{"fp-1: accept/None cannot end fixed"}},
+		{"an acceptance that ends dismissed", []any{with(acceptance("fp-1", "none"), obj{"outcome": "dismissed"})},
+			[]string{"fp-1: accept/None cannot end dismissed"}},
+		{"an acceptance that ends deferred", []any{with(acceptance("fp-1", "none"), obj{"outcome": "deferred"})},
+			[]string{"fp-1: accept/None cannot end deferred"}},
+		{"a deferral that ends accepted", []any{with(acceptance("fp-1", "none"), obj{"decision": "defer"})},
+			[]string{"fp-1: defer/None cannot end accepted"}},
+		{"a fix that ends accepted", []any{with(acceptance("fp-1", "none"), obj{"decision": "fix"})},
+			[]string{"fp-1: fix/None cannot end accepted"}},
+		{"an escalation that ends accepted",
+			[]any{with(acceptance("fp-1", "none"), obj{"decision": "escalate", "escalation": "reproduced"})},
+			[]string{"fp-1: escalate/reproduced cannot end accepted"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.mustBegin("pass")
+			r.accept("fp-1")
+			wantFailure(t, c.name, r.recordPass(red, c.entries), refusedReport(c.errs...))
+			if st := r.status(); st["next"] != "open" {
+				t.Errorf("a refused report left the phase %v, not open", st["next"])
+			}
+		})
+	}
+}
+
+// An acceptance's tracked issue is read through gh as a deferral's is: it is
+// an open issue of the repository under review. Its labels are not read.
+func TestAnAcceptanceIsTrackedByAnOpenIssueOfTheRepositoryUnderReview(t *testing.T) {
+	for _, c := range []struct {
+		name, issue, ref, err string
+	}{
+		{"a closed issue", `echo '{"state": "closed"}'; exit 0`, "owner/repo#7",
+			"fp-1: issue owner/repo#7 is closed, not open"},
+		{"an issue of another repository", labelled("open"), "other/repo#7",
+			"fp-1: issue other/repo#7 is in other/repo, not owner/repo, the repository under review; " +
+				"an acceptance's issue is in the repository under review"},
+		{"an issue gh cannot read", "exit 3", "owner/repo#8",
+			"fp-1: could not confirm issue owner/repo#8 exists: gh: Not Found (HTTP 404)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.withGH(ownerRepo, c.issue)
+			r.mustBegin("pass")
+			r.accept("fp-1")
+			wantFailure(t, c.name, r.recordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", c.ref)}), refusedReport(c.err))
+		})
+	}
+
+	t.Run("an open issue carrying no label", func(t *testing.T) {
+		r := newRepo(t)
+		log := r.withGH(ownerRepo, labelled("open"))
+		r.mustBegin("pass")
+		r.accept("fp-1")
+		r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "https://github.com/owner/repo/issues/7")})
+		calls, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "api repos/{owner}/{repo} --jq .full_name\napi repos/owner/repo/issues/7\n"; string(calls) != want {
+			t.Errorf("gh was called:\n%s\nwant:\n%s", calls, want)
+		}
+		wantFields(t, "the phase", r.status(), map[string]any{"next": "clean",
+			"accepted": []any{map[string]any{"fingerprint": "fp-1", "tracked": "https://github.com/owner/repo/issues/7"}}})
+	})
+}
+
+// An issue is read through gh once per run, however many accepted findings it
+// tracks; each distinct issue is read once.
+func TestRecordReadsATrackedIssueOnceForSeveralAcceptances(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		refs  []string
+		reads string
+	}{
+		{"one issue", []string{"owner/repo#7", "Owner/Repo#7", "https://github.com/owner/repo/issues/7"},
+			"api repos/owner/repo/issues/7\n"},
+		{"two issues", []string{"owner/repo#7", "owner/repo#8", "owner/repo#7"},
+			"api repos/owner/repo/issues/7\napi repos/owner/repo/issues/8\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			log := r.withGH(ownerRepo, labelled("open"))
+			script := "#!/bin/sh\n" +
+				`echo "$*" >> '` + log + "'\n" +
+				`[ "$*" = 'api repos/{owner}/{repo} --jq .full_name' ] && { echo owner/repo; exit 0; }` + "\n" +
+				`case "$*" in 'api repos/owner/repo/issues/'[78]) echo '{"state": "open"}'; exit 0;; esac` + "\n" +
+				`echo "gh: Not Found (HTTP 404)" >&2; exit 1` + "\n"
+			if err := os.WriteFile(filepath.Join(r.bin, "gh"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r.mustBegin("pass")
+			var findings, acceptances []any
+			for i, ref := range c.refs {
+				fp := fmt.Sprintf("fp-%d", i+1)
+				r.accept(fp)
+				findings = append(findings, finding(fp, "RED"))
+				acceptances = append(acceptances, acceptance(fp, ref))
+			}
+			r.mustRecordPass(findings, acceptances)
+			calls, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "api repos/{owner}/{repo} --jq .full_name\n" + c.reads; string(calls) != want {
+				t.Errorf("gh was called:\n%s\nwant:\n%s", calls, want)
+			}
+		})
+	}
+}
+
+// An accepted finding, an introduced RED included, is not left unfixed and is
+// not a dismissal: it never stalls the phase, the Dismissal check never judges
+// it, and the phase reaches clean with it listed.
+func TestAnAcceptedIntroducedRedNeitherStallsNorAwaitsTheCheck(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	r.accept("fp-2")
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "AMBER"), finding("fp-3", "RED")},
+		[]any{acceptance("fp-1", " none "), acceptance("fp-2", "none"), dismissal("fp-3")})
+	ledger := r.ledger()
+	wantFields(t, "the pass", lastStep(t, ledger), map[string]any{"unfixed": []any{}, "commits": []any{}})
+	wantFields(t, "the accepted entry", entry(t, ledger, 1, "fp-1"), map[string]any{"decision": "accept",
+		"outcome": "accepted", "origin": "introduced", "accepted_by": `"ship it, I will live with the panic"`,
+		"reason": "the owner ships it as it is", "risk": "a nil config panics at start-up", "tracked": "none",
+		"issue": nil, "commit": nil, "dismissal_check": nil})
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "check", "dismissals_unchecked": 1.0})
+
+	r.mustBegin("check")
+	wantFailure(t, "a verdict on an acceptance",
+		r.recordCheck([]any{obj{"fingerprint": "fp-1", "verdict": "agree"}, obj{"fingerprint": "fp-3", "verdict": "agree"}}, []any{}),
+		unreliable("'fp-1': a verdict on no dismissal awaiting the check"))
+
+	r = newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	r.accept("fp-2")
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "AMBER"), finding("fp-3", "RED")},
+		[]any{acceptance("fp-1", "none"), acceptance("fp-2", "none"), dismissal("fp-3")})
+	r.mustBegin("check")
+	mustHold(t, r.recordCheck([]any{obj{"fingerprint": "fp-3", "verdict": "agree"}}, []any{}))
+	wantFields(t, "the accepted entry after the check", entry(t, r.ledger(), 1, "fp-1"), map[string]any{"dismissal_check": nil})
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "clean", "dismissals_unchecked": 0.0,
+		"accepted": []any{map[string]any{"fingerprint": "fp-1", "tracked": "none"}, map[string]any{"fingerprint": "fp-2", "tracked": "none"}}})
 }
 
 // The check's documents are read before anything is judged: one that cannot
@@ -695,4 +892,455 @@ func TestACheckFromAMissingDocumentIsRefused(t *testing.T) {
 			"refused: "+missing+": open "+missing+": no such file or directory\n")
 	}
 	wantFields(t, "the phase", r.status(), map[string]any{"next": "open", "step": "check"})
+}
+
+// The triager's report is a model's text, so an accept decision does not
+// stand for the owner's: a pass that accepts a finding the owner recorded no
+// acceptance of, an introduced RED included, is refused and not recorded, and
+// an acceptance of another finding does not cover it. The refused claim is
+// noted under refused_acceptances, once per head however often it is retried,
+// and the refusal hands the session no command to run. Once the owner accepts
+// the finding, the same report records and reaches clean, and status still
+// lists the refused claim.
+func TestAnAcceptanceTheOwnerNeverRecordedIsRefusedAndNoted(t *testing.T) {
+	for name, accepted := range map[string][]string{"no acceptance": nil, "another finding's": {"fp-2"}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.mustBegin("pass")
+			for _, fp := range accepted {
+				r.accept(fp)
+			}
+			findings, entries := []any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "none")}
+			res := r.recordPass(findings, entries)
+			wantFailure(t, "an acceptance the owner never recorded", res,
+				refusedAcceptanceReport("fp-1: accepted, but the ledger holds no acceptance of it by the owner; "+
+					"only the owner records one (triage.md, Acceptance by the owner); "+
+					"ask the owner, and record this step again once they have"))
+			if strings.Contains(res.stderr, "agtk code-review accept") {
+				t.Errorf("the refusal hands the session the owner's command:\n%s", res.stderr)
+			}
+			ledger := r.ledger()
+			if open, ok := ledger["open"].(map[string]any); !ok || open["step"] != "pass" {
+				t.Errorf("a refused pass closed its step: %v", ledger["open"])
+			}
+			if got, ok := ledger["entries"].([]any); !ok || len(got) != 0 {
+				t.Errorf("a refused pass recorded entries: %v", ledger["entries"])
+			}
+			if got := len(asList(ledger["acceptances"])); got != len(accepted) {
+				t.Errorf("a refused claim wrote an acceptance: %v", ledger["acceptances"])
+			}
+			refused := asList(ledger["refused_acceptances"])
+			if len(refused) != 1 {
+				t.Fatalf("a refused claim left %d refused_acceptances, want 1: %v", len(refused), refused)
+			}
+			claim := refused[0].(map[string]any)
+			wantFields(t, "the refused claim", claim, map[string]any{"fingerprint": "fp-1", "head": r.head(), "pass": 1.0})
+			wantFields(t, "the phase", r.status(), map[string]any{"next": "open", "step": "pass",
+				"refused_acceptances": []any{map[string]any{"fingerprint": "fp-1", "head": r.head(), "time": claim["time"], "pass": 1.0}}})
+
+			wantFailure(t, "a retry at the same head", r.recordPass(findings, entries), res.stderr)
+			if got := len(asList(r.ledger()["refused_acceptances"])); got != 1 {
+				t.Errorf("a retry at the same head left %d refused_acceptances, want 1", got)
+			}
+
+			r.accept("fp-1")
+			r.mustRecordPass(findings, entries)
+			wantFields(t, "the phase", r.status(), map[string]any{"next": "clean",
+				"refused_acceptances": []any{map[string]any{"fingerprint": "fp-1", "head": r.head(), "time": claim["time"], "pass": 1.0}},
+				"accepted":            []any{map[string]any{"fingerprint": "fp-1", "tracked": "none", "accepted_after_refused_claim": true}}})
+		})
+	}
+}
+
+// An acceptance the owner never recorded is noted under refused_acceptances
+// when the same report also contradicts the contract, so the step marks the
+// ledger unreliable instead of being refused.
+func TestAnUnrecordedAcceptanceIsNotedWhenTheStepIsUnreliable(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	injected := with(finding("fp-2", "RED"), obj{"category": "security:prompt-injection"})
+	res := r.recordPass([]any{finding("fp-1", "RED"), injected},
+		[]any{acceptance("fp-1", "none"), dismissal("fp-2")})
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "triage unreliable:\n") {
+		t.Fatalf("exited %d, want the step unreliable:\n%s", res.code, res.stderr)
+	}
+	ledger := r.ledger()
+	if ledger["unreliable"] == nil {
+		t.Errorf("the ledger is not unreliable: %v", ledger)
+	}
+	refused := asList(ledger["refused_acceptances"])
+	if len(refused) != 1 {
+		t.Fatalf("an unreliable step left %d refused_acceptances, want 1: %v", len(refused), refused)
+	}
+	wantFields(t, "the refused claim", refused[0].(map[string]any), map[string]any{"fingerprint": "fp-1", "head": r.head(), "pass": 1.0})
+}
+
+// The status names every acceptance the owner recorded, with the head and
+// time it was made at, before any pass decides on the finding, so the triager
+// can see which accept decisions will hold.
+func TestStatusNamesTheOwnersAcceptances(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	if _, ok := r.status()["owner_acceptances"]; ok {
+		t.Errorf("a ledger with no acceptances listed some: %v", r.status()["owner_acceptances"])
+	}
+	r.accept("fp-1")
+	owner := r.ledger()["acceptances"].([]any)[0].(map[string]any)
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "open",
+		"owner_acceptances": []any{map[string]any{"fingerprint": "fp-1", "head": r.head(), "time": owner["time"], "covers_open_step": true}}})
+}
+
+// An acceptance recorded in an earlier pass stays listed, and a retry that
+// waits for its fingerprint to be listed would record a step the checker
+// refuses again; covers_open_step tells the one the open step takes from the
+// one it refuses, and with no step open it covers nothing.
+func TestStatusMarksWhichOwnerAcceptancesCoverTheOpenStep(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	sha := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+		[]any{acceptance("fp-1", "none"), fixedBy("fp-2", sha)})
+
+	owners := asList(r.status()["owner_acceptances"])
+	if len(owners) != 1 || owners[0].(map[string]any)["covers_open_step"] != false {
+		t.Errorf("with no step open, an acceptance covered one: %v", owners)
+	}
+
+	r.mustBegin("pass")
+	owners = asList(r.status()["owner_acceptances"])
+	if len(owners) != 1 || owners[0].(map[string]any)["covers_open_step"] != false {
+		t.Errorf("a pass-1 acceptance covered pass 2: %v", owners)
+	}
+
+	r.accept("fp-1")
+	owners = asList(r.status()["owner_acceptances"])
+	if len(owners) != 2 {
+		t.Fatalf("status listed %d owner_acceptances, want 2: %v", len(owners), owners)
+	}
+	for i, want := range []bool{false, true} {
+		if got := owners[i].(map[string]any)["covers_open_step"]; got != want {
+			t.Errorf("owner_acceptances[%d] covers_open_step = %v, want %v", i, got, want)
+		}
+	}
+}
+
+// The owner's acceptance is recorded with the head it was made at, and the
+// pass that accepts the finding carries that record into its entry and
+// reaches clean.
+func TestAnAcceptanceTheOwnerRecordedLetsThePassReachClean(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	out := r.accept("fp-1")
+	if out["acceptance_state"] != "recorded" {
+		t.Errorf("the first acceptance was %v, not recorded", out["acceptance_state"])
+	}
+	owner := r.ledger()["acceptances"].([]any)[0].(map[string]any)
+	wantFields(t, "the owner's acceptance", owner, map[string]any{"fingerprint": "fp-1", "head": r.head()})
+
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "none")})
+	wantFields(t, "the accepted entry", entry(t, r.ledger(), 1, "fp-1"), map[string]any{
+		"acceptance": map[string]any{"head": owner["head"], "time": owner["time"]}})
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "clean",
+		"accepted": []any{map[string]any{"fingerprint": "fp-1", "tracked": "none"}}})
+}
+
+// A stalled phase is terminal: once a step has closed with the finding
+// unfixed, no step is open to record an acceptance in, so accepting it is
+// refused and never reopens the phase.
+func TestAnAcceptanceAfterAStalledStepLeavesThePhaseStalled(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	unfixed := obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"}
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{unfixed})
+	wantFields(t, "the step", lastStep(t, r.ledger()), map[string]any{"unfixed": []any{"fp-1"}})
+	wantFields(t, "the phase after the pass", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
+
+	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: "fp-1"}) })
+	wantFailure(t, "an acceptance in a stalled phase", res, refusedWithNoStepOpen)
+	if got := asList(r.ledger()["acceptances"]); len(got) != 0 {
+		t.Errorf("an acceptance in a stalled phase wrote one: %v", got)
+	}
+	wantFields(t, "the phase after the acceptance", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
+}
+
+// An acceptance belongs to a phase under review: a phase with no ledger, and
+// a fingerprint no finding could carry, are refused and write nothing.
+func TestAcceptRefusesWhatNoFindingCarries(t *testing.T) {
+	r := newRepo(t)
+	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: "fp-1"}) })
+	wantFailure(t, "an acceptance with no ledger", res,
+		"refused: no ledger to record the acceptance in (absent): the phase has no findings under review\n")
+	if _, err := os.Stat(r.ledgerFile()); err == nil {
+		t.Error("an acceptance with no ledger created one")
+	}
+	r.mustBegin("pass")
+	for _, fp := range []string{"", " fp-1"} {
+		res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: fp}) })
+		wantFailure(t, "an acceptance of "+repr(fp), res,
+			"refused: the fingerprint "+repr(fp)+" is not one a finding carries\n")
+	}
+	if _, ok := r.ledger()["acceptances"]; ok {
+		t.Errorf("a refused acceptance wrote one: %v", r.ledger()["acceptances"])
+	}
+}
+
+// The phase's accepted list is what stands accepted: a fingerprint accepted
+// in two passes is listed once, and one a later pass fixed is not listed.
+func TestTheAcceptedListNamesWhatStandsAcceptedOnce(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	r.accept("fp-2")
+	sha := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED"), finding("fp-3", "RED")},
+		[]any{acceptance("fp-1", "none"), acceptance("fp-2", "none"), fixedBy("fp-3", sha)})
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	sha2 := r.commit("a.go", 2)
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+		[]any{acceptance("fp-1", "none"), fixedBy("fp-2", sha2)})
+	wantFields(t, "the phase", r.status(), map[string]any{
+		"accepted": []any{map[string]any{"fingerprint": "fp-1", "tracked": "none"}}})
+}
+
+// editLedger rewrites the phase's ledger through edit.
+func (r *repo) editLedger(edit func(ledger map[string]any)) {
+	r.t.Helper()
+	ledger := r.ledger()
+	edit(ledger)
+	body, err := json.Marshal(ledger)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(r.ledgerFile(), body, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// An owner's acceptance covers the step it was recorded in and no later one:
+// a later pass that reports the same fingerprint, at another head and with a
+// wider risk, is refused until the owner accepts it again, and then carries
+// the new acceptance. Status lists both.
+func TestAnAcceptanceFromAnEarlierPassDoesNotCoverALaterOne(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	sha := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+		[]any{acceptance("fp-1", "none"), fixedBy("fp-2", sha)})
+
+	r.mustBegin("pass")
+	findings := []any{finding("fp-1", "RED")}
+	entries := []any{with(acceptance("fp-1", "none"), obj{"risk": "a nil config corrupts the store"})}
+	wantFailure(t, "a later pass on an earlier acceptance", r.recordPass(findings, entries),
+		refusedAcceptanceReport("fp-1: accepted, but the owner's acceptance of it was recorded in another step; "+
+			"only the owner records one (triage.md, Acceptance by the owner); "+
+			"ask the owner, and record this step again once they have"))
+	if got := len(asList(r.ledger()["acceptances"])); got != 1 {
+		t.Errorf("a refused claim wrote an acceptance: %v", r.ledger()["acceptances"])
+	}
+
+	if out := r.accept("fp-1"); out["acceptance_state"] != "recorded" {
+		t.Errorf("accepting in the later step was %v, not recorded", out["acceptance_state"])
+	}
+	owners := asList(r.ledger()["acceptances"])
+	if len(owners) != 2 {
+		t.Fatalf("accepting in the later step left %d acceptances, want 2: %v", len(owners), owners)
+	}
+	latest := owners[1].(map[string]any)
+	r.mustRecordPass(findings, entries)
+	wantFields(t, "the later accepted entry", entry(t, r.ledger(), 2, "fp-1"), map[string]any{
+		"acceptance": map[string]any{"head": r.head(), "time": latest["time"]}})
+	if got := asList(r.status()["owner_acceptances"]); len(got) != 2 {
+		t.Errorf("status listed %d owner_acceptances, want 2: %v", len(got), got)
+	}
+}
+
+// An acceptance is bound to the step open when it was recorded, not to a time:
+// one recorded in pass 1 within the second pass 2 began covers pass 2 no more
+// than an older one does. The claim is refused, and accepting again writes a
+// new record.
+func TestAnAcceptanceRecordedInTheSecondTheNextPassBeganDoesNotCoverIt(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	sha := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+		[]any{acceptance("fp-1", "none"), fixedBy("fp-2", sha)})
+
+	r.mustBegin("pass")
+	r.editLedger(func(ledger map[string]any) {
+		started := ledger["open"].(map[string]any)["started"]
+		ledger["acceptances"].([]any)[0].(map[string]any)["time"] = started
+	})
+	findings := []any{finding("fp-1", "RED")}
+	entries := []any{acceptance("fp-1", "none")}
+	wantFailure(t, "a pass on an acceptance from the second it began", r.recordPass(findings, entries),
+		refusedAcceptanceReport("fp-1: accepted, but the owner's acceptance of it was recorded in another step; "+
+			"only the owner records one (triage.md, Acceptance by the owner); "+
+			"ask the owner, and record this step again once they have"))
+
+	if out := r.accept("fp-1"); out["acceptance_state"] != "recorded" {
+		t.Errorf("accepting in the later step was %v, not recorded", out["acceptance_state"])
+	}
+	owners := asList(r.ledger()["acceptances"])
+	if len(owners) != 2 {
+		t.Fatalf("accepting in the later step left %d acceptances, want 2: %v", len(owners), owners)
+	}
+	wantFields(t, "the later acceptance", owners[1].(map[string]any), map[string]any{"step": "pass", "pass": 2.0})
+	r.mustRecordPass(findings, entries)
+}
+
+// An acceptance that names no step covers no open step: accepting again records a new
+// acceptance, and the step is recorded against that one.
+func TestAnAcceptanceNamingNoStepCoversNone(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	r.editLedger(func(ledger map[string]any) {
+		a := ledger["acceptances"].([]any)[0].(map[string]any)
+		delete(a, "step")
+		delete(a, "pass")
+	})
+	if out := r.accept("fp-1"); out["acceptance_state"] != "recorded" {
+		t.Errorf("accepting over a record naming no step was %v, not recorded", out["acceptance_state"])
+	}
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "none")})
+}
+
+// Accepting a finding again within the step its acceptance was recorded in
+// changes nothing.
+func TestAcceptingTwiceInOneStepRecordsOnce(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	first := r.accept("fp-1")
+	if first["acceptance_state"] != "recorded" {
+		t.Errorf("the first acceptance was %v, not recorded", first["acceptance_state"])
+	}
+	again := r.accept("fp-1")
+	if again["acceptance_state"] != "already recorded" {
+		t.Errorf("a second acceptance in the step was %v, not already recorded", again["acceptance_state"])
+	}
+	wantFields(t, "the repeated acceptance", again["acceptance"].(map[string]any), first["acceptance"].(map[string]any))
+	if got := len(r.ledger()["acceptances"].([]any)); got != 1 {
+		t.Errorf("accepting a finding twice in one step left %d acceptances, want 1", got)
+	}
+}
+
+// refusedWithNoStepOpen is what accept prints when no step is open.
+const refusedWithNoStepOpen = "refused: no step is open to record the acceptance in: the owner accepts a finding " +
+	"while the pass that decides it is open; run `agtk code-review triage begin` first\n"
+
+// An acceptance covers the step open when it was recorded, and a step is
+// recorded only while open: with no step open, accept is refused whether or
+// not the finding was accepted before, and writes nothing.
+func TestAcceptWithNoStepOpenIsRefusedAndWritesNothing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "none")})
+
+	for _, fp := range []string{"fp-1", "fp-2"} {
+		before := r.ledger()
+		res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: fp}) })
+		wantFailure(t, "an acceptance of "+fp+" with no step open", res, refusedWithNoStepOpen)
+		if after := r.ledger(); !reflect.DeepEqual(after, before) {
+			t.Errorf("a refused acceptance of %s changed the ledger:\nbefore %v\nafter  %v", fp, before, after)
+		}
+	}
+	if got := len(r.ledger()["acceptances"].([]any)); got != 1 {
+		t.Errorf("accepting with no step open left %d acceptances, want 1", got)
+	}
+}
+
+// Only a pass reads an owner's acceptance, so an acceptance recorded while a
+// check is open would cover no step that reads it: accept is refused while a
+// check is open, and writes nothing.
+func TestAcceptWhileACheckIsOpenIsRefusedAndWritesNothing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+	r.mustBegin("check")
+
+	before := r.ledger()
+	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: "fp-1"}) })
+	wantFailure(t, "an acceptance while a check is open", res,
+		"refused: the open step is a check, and only a pass reads an acceptance: "+
+			"record it while the pass that decides the finding is open\n")
+	if after := r.ledger(); !reflect.DeepEqual(after, before) {
+		t.Errorf("a refused acceptance changed the ledger:\nbefore %v\nafter  %v", before, after)
+	}
+	if _, ok := r.ledger()["acceptances"]; ok {
+		t.Errorf("an acceptance while a check is open wrote one: %v", r.ledger()["acceptances"])
+	}
+}
+
+// An issue reference that fails any of its checks yields no repository, no
+// number and no issue, only the form error saying which check it failed.
+func TestAnIssueRefThatFailsItsChecksYieldsNothing(t *testing.T) {
+	for _, c := range []struct {
+		name, gh, ref, err string
+	}{
+		{"a bare number", "", "#3", "fp-1: a deferral names its issue with its repository, not as a bare #3: " +
+			"record the URL gh issue create printed, or owner/repo#N"},
+		{"a repository gh cannot name", "", "owner/repo#7",
+			`fp-1: could not confirm issue owner/repo#7 is in the repository under review: ` +
+				`the current repository could not be resolved: exec: "gh": executable file not found in $PATH`},
+		{"an issue of another repository", labelled("open"), "other/repo#7",
+			"fp-1: issue other/repo#7 is in other/repo, not owner/repo, the repository under review; " +
+				"a deferral's issue is in the repository under review"},
+		{"a closed issue", `echo '{"state": "closed"}'; exit 0`, "owner/repo#7",
+			"fp-1: issue owner/repo#7 is closed, not open"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			if c.gh != "" {
+				r.withGH(ownerRepo, c.gh)
+			}
+			var errs []string
+			repo, number, issue, ok := newChecker(Options{Dir: r.dir}).openIssueUnderReview("fp-1", c.ref, "a deferral", "", &errs)
+			if ok || repo != "" || number != "" || issue != nil {
+				t.Errorf("a failed reference yielded ok %v, repository %q, number %q, issue %v", ok, repo, number, issue)
+			}
+			if !reflect.DeepEqual(errs, []string{c.err}) {
+				t.Errorf("errors = %q, want %q", errs, c.err)
+			}
+		})
+	}
+}
+
+// A report refused for how it is written, with no unrecorded acceptance to
+// note, leaves the ledger file as it was: the refusal writes nothing.
+func TestARefusedReportWithNothingToNoteLeavesTheLedgerFileAlone(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	before, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFailure(t, "a deferral to a bare number", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{deferral("fp-1", "#3")}),
+		refusedReport("fp-1: a deferral names its issue with its repository, not as a bare #3: "+
+			"record the URL gh issue create printed, or owner/repo#N"))
+	after, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Error("a refused report with nothing to note rewrote the ledger file")
+	}
+}
+
+// Status lists accepted findings and refused acceptance claims only when the
+// ledger holds some.
+func TestStatusOmitsAcceptanceListsTheLedgerHoldsNoneOf(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+	st := r.status()
+	for _, key := range []string{"accepted", "refused_acceptances", "owner_acceptances"} {
+		if v, ok := st[key]; ok {
+			t.Errorf("a ledger with no acceptances listed %s: %v", key, v)
+		}
+	}
 }

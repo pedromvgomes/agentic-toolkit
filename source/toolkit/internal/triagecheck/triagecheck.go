@@ -19,14 +19,32 @@
 // origin is introduced, so an introduced RED is never deferred. The Dismissal
 // check judges a deferral as it judges a dismissal.
 //
+// A RED or AMBER finding the owner has decided to live with, of either origin,
+// is accepted. A GREEN remark is not triaged and a prompt-injection finding is
+// only ever left for a person, so neither is accepted. An acceptance covers the
+// pass it was recorded in; a later pass that reports the same fingerprint needs
+// the owner's acceptance again. The owner records the acceptance with `agtk code-review accept`,
+// which is not pre-approved and so prompts; a pass's accept decision for a
+// fingerprint the ledger holds no such acceptance of is refused, recording
+// nothing, and the step can be recorded again once the owner has accepted it.
+// The record raises the bar and leaves an audit trail, but it is trust-based:
+// anything that can write the ledger file can add one. The entry
+// gives the decision (reason), the failure scenario that remains (risk), and
+// an open issue of the repository under review that carries the fix, or none
+// (tracked). The owner's words it quotes (accepted_by) are the triager's text
+// and establish nothing. An accepted finding never stalls the phase, and the
+// Dismissal check does not judge it.
+//
 // The first pass's review document names the origin base every finding's
 // origin was judged against (origin_base). The ledger keeps it, and status
 // prints it, so a later pass that reviews only fix commits judges origin
 // against the same base.
 //
 // A report whose fields do not agree with each other (a decision the outcome
-// cannot follow, a missing decision) is refused and nothing is recorded: the
-// step stays open and the report is corrected and recorded again. A step that
+// cannot follow, a missing decision) is refused and the step is not recorded:
+// it stays open and the report is corrected and recorded again. An accept
+// decision the owner never recorded is noted under refused_acceptances as the
+// step is refused. A step that
 // contradicts git or the contract marks the ledger unreliable.
 //
 // Git and GitHub are read through the git and gh executables on PATH, run in
@@ -50,8 +68,10 @@ import (
 const (
 	// Version is the ledger format the checker reads and writes.
 	Version = 1
-	// Cap is the most passes a phase may take, and the default of --max.
-	Cap = 5
+	// Cap is the most passes a phase may take: the ceiling of --max.
+	Cap = 10
+	// DefaultMax is the cap a phase is created with when --max is not given.
+	DefaultMax = 5
 )
 
 // Phases are the review phases a ledger is kept for: before the pull request
@@ -62,12 +82,12 @@ var Phases = []string{"local", "pr"}
 var Steps = []string{"pass", "check"}
 
 var (
-	decisions   = []string{"fix", "dismiss", "escalate", "defer"}
+	decisions   = []string{"fix", "dismiss", "escalate", "defer", "accept"}
 	escalations = []string{"local-fix", "reproduced", "no-repro", "person"}
-	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred"}
+	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred", "accepted"}
 	// A deferred finding is real and is not fixed in this change: an open
 	// issue records it. A finding of these severities is deferred only when its
-	// origin is preexisting: a RED the change introduced is always fixed in it.
+	// origin is preexisting: a RED the change introduced is never deferred.
 	deferrableOnlyIfPreexisting = []string{"RED"}
 	// Whether a finding's defect was already reachable at the change's base. A
 	// finding that carries no origin is introduced: uncertainty never lets a
@@ -83,11 +103,16 @@ var (
 	harms = []string{"none", "security", "data", "silent"}
 	// The outcomes the Dismissal check judges: a deferral is a decision that a
 	// finding is not fixed here, and is as open to being wrong as a dismissal.
+	// An accepted finding is not judged: the owner's decision to live with it
+	// is not a claim about the code.
 	checked = []string{"dismissed", "deferred"}
 )
 
 const (
 	deferredLabel = "agtk:deferred"
+	// trackedByNone is what an accepted finding's tracked names when no issue
+	// carries its fix.
+	trackedByNone = "none"
 	// A finding filed under this category, or under a sub-category of it such
 	// as security:prompt-injection:suppression, says the change carries text
 	// written to steer a reviewer. Only a person decides what to do about it:
@@ -130,8 +155,8 @@ type checker struct {
 	Options
 	// formErrors are the errors that are a mistake in how a report was
 	// written, not a contradiction of git or of the contract. A step whose
-	// errors are all of this kind is refused and nothing is recorded, so the
-	// report can be corrected and recorded again.
+	// errors are all of this kind is refused and not recorded, so the report
+	// can be corrected and recorded again.
 	formErrors map[string]bool
 	// warnings are what a recorded step noticed without refusing it.
 	warnings []string
@@ -139,6 +164,19 @@ type checker struct {
 	// run makes.
 	repo, repoErr string
 	repoRead      bool
+	// issues is each issue a run has read through gh, by lower-cased
+	// repository and number.
+	issues map[string]issueRead
+	// acceptances is the owner's latest acceptance the ledger holds of each
+	// fingerprint, read when a pass is recorded.
+	acceptances map[string]obj
+	// open is the step a pass is recorded into; an acceptance recorded before
+	// it started does not hold for it.
+	open obj
+	// unrecordedAcceptances is each fingerprint a pass claimed accepted that
+	// the ledger holds no owner's acceptance of recorded while the step was
+	// open, in the order it was judged.
+	unrecordedAcceptances []string
 }
 
 func newChecker(o Options) *checker {
@@ -272,7 +310,67 @@ func checkShape(doc any) error {
 			return err
 		}
 	}
+	// A ledger written before any owner accepted a finding has no acceptances,
+	// and reads as one with none.
+	accepted, err := require(ledger, "acceptances", []string{kindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range asList(accepted) {
+		if err := checkAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
+	// A ledger in which no pass claimed an acceptance the owner had not
+	// recorded has no refused_acceptances, and reads as one with none.
+	refused, err := require(ledger, "refused_acceptances", []string{kindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range asList(refused) {
+		if err := checkRefusedAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// checkRefusedAcceptanceShape fails unless refused acceptance n has every key
+// the commands read.
+func checkRefusedAcceptanceShape(n int, raw any) error {
+	where := fmt.Sprintf("refused acceptance %d", n)
+	refused, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
+	}
+	for _, key := range []string{"fingerprint", "head", "time"} {
+		if _, err := require(refused, key, []string{kindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	_, err := require(refused, "pass", []string{kindInt}, where, false)
+	return err
+}
+
+// checkAcceptanceShape fails unless the owner's acceptance n has every key
+// the commands read.
+func checkAcceptanceShape(n int, raw any) error {
+	where := fmt.Sprintf("acceptance %d", n)
+	accepted, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
+	}
+	for _, key := range []string{"fingerprint", "head", "time"} {
+		if _, err := require(accepted, key, []string{kindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	// An acceptance recorded while no step was open names none.
+	if _, err := require(accepted, "step", []string{kindStr}, where, true); err != nil {
+		return err
+	}
+	_, err := require(accepted, "pass", []string{kindInt}, where, true)
+	return err
 }
 
 // checkOpenShape fails unless the open step has every key the commands read.
@@ -417,6 +515,9 @@ func (c *checker) load(path string) (obj, string, error) {
 	return ledger, "", nil
 }
 
+// save writes ledger to path whole, through a temporary file renamed over it,
+// so a reader never sees a torn ledger. The caller holds the ledger's lock:
+// without it, a write made between another writer's load and save is lost.
 func save(path string, ledger obj) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
@@ -425,11 +526,44 @@ func save(path string, ledger obj) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(body, '\n'), 0o600); err != nil {
+	// A fresh, exclusively created file never follows a link planted at a
+	// predictable name beside the ledger.
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := f.Name()
+	err = writeAndClose(f, append(body, '\n'))
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		// The write's or the rename's error is the one reported: a temporary
+		// file that also cannot be removed adds nothing the caller can act on.
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// syncFile is the part of *os.File that writeAndClose uses.
+type syncFile interface {
+	Write(p []byte) (int, error)
+	Sync() error
+	Close() error
+}
+
+// writeAndClose writes body to f and syncs it, and closes f whatever fails.
+// It returns the first error of the three, so a failed write is never
+// reported as a ledger saved.
+func writeAndClose(f syncFile, body []byte) error {
+	_, err := f.Write(body)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // setAside moves a lost ledger to path.lost-<time>, beside where it was.
@@ -550,10 +684,21 @@ func (c *checker) state(ledger obj) (obj, error) {
 		return obj{"next": "stalled", "standing": last["unfixed"]}, nil
 	}
 	if truthy(last["commits"]) {
-		if passes(ledger) >= max {
-			return obj{"next": "capped", "unreviewed": last["commits"]}, nil
+		// The range ends at HEAD, not at the step's head_after: a commit made
+		// since, while the phase sat capped or between steps, is otherwise
+		// outside every pass's range, and the next pass opens at HEAD.
+		current, err := c.head()
+		if err != nil {
+			return nil, err
 		}
-		return obj{"next": "review", "base": last["head_before"], "head": last["head_after"]}, nil
+		if passes(ledger) >= max {
+			unreviewed, err := c.commitsBetween(asString(last["head_before"]), current)
+			if err != nil {
+				return nil, err
+			}
+			return obj{"next": "capped", "unreviewed": strsToAny(unreviewed)}, nil
+		}
+		return obj{"next": "review", "base": last["head_before"], "head": current}, nil
 	}
 	if len(awaitingCheck(ledger)) > 0 {
 		return obj{"next": "check"}, nil
@@ -613,18 +758,111 @@ func (c *checker) summary(ledger obj, path string, extra obj) (obj, error) {
 	if len(deferred) > 0 {
 		out["deferred"] = deferred
 	}
+	if accepted := standingAcceptances(ledger); len(accepted) > 0 {
+		out["accepted"] = accepted
+	}
+	// covers_open_step says whether `record` on the open step takes the
+	// acceptance. With no step open there is no step to cover, so it is false
+	// on every row, though coversOpenStep lets every acceptance stand then.
+	open, _ := ledger["open"].(obj)
+	var owner []any
+	for _, raw := range asList(ledger["acceptances"]) {
+		a := raw.(obj)
+		owner = append(owner, obj{"fingerprint": a["fingerprint"], "head": a["head"], "time": a["time"],
+			"covers_open_step": len(open) > 0 && coversOpenStep(a, open)})
+	}
+	if len(owner) > 0 {
+		out["owner_acceptances"] = owner
+	}
+	claimed := map[string]bool{}
+	var refused []any
+	for _, raw := range asList(ledger["refused_acceptances"]) {
+		r := raw.(obj)
+		claimed[asString(r["fingerprint"])] = true
+		refused = append(refused, obj{"fingerprint": r["fingerprint"], "head": r["head"], "time": r["time"], "pass": r["pass"]})
+	}
+	if len(refused) > 0 {
+		out["refused_acceptances"] = refused
+	}
+	// An accepted finding a pass claimed before the owner had recorded its
+	// acceptance is marked, so the order of claim and record stays visible.
+	for _, raw := range asList(out["accepted"]) {
+		if a := raw.(obj); claimed[asString(a["fingerprint"])] {
+			a["accepted_after_refused_claim"] = true
+		}
+	}
 	for k, v := range extra {
 		out[k] = v
 	}
 	return out, nil
 }
 
-// Path prints the phase's ledger path.
+// standingAcceptances is each fingerprint whose latest entry ends accepted,
+// once, in the order each was first recorded, with that entry's tracked. A
+// fingerprint a later pass fixed, or decided otherwise, is not accepted.
+func standingAcceptances(ledger obj) []any {
+	var order []string
+	latest := map[string]obj{}
+	for _, raw := range asList(ledger["entries"]) {
+		e := raw.(obj)
+		fp := asString(e["fingerprint"])
+		if _, ok := latest[fp]; !ok {
+			order = append(order, fp)
+		}
+		latest[fp] = e
+	}
+	var out []any
+	for _, fp := range order {
+		if e := latest[fp]; e["outcome"] == "accepted" {
+			out = append(out, obj{"fingerprint": e["fingerprint"], "tracked": e["tracked"]})
+		}
+	}
+	return out
+}
+
+// noteRefusedAcceptances adds to refused_acceptances each fingerprint the step
+// claimed accepted with no owner's acceptance in the ledger, at the current
+// HEAD, and reports whether it added any. A fingerprint already noted at that
+// HEAD is not noted again, so a retried step does not grow the list. The note
+// leaves the open step as it is: the step is still unrecorded.
+func (c *checker) noteRefusedAcceptances(ledger, open obj) (added bool, err error) {
+	if len(c.unrecordedAcceptances) == 0 {
+		return false, nil
+	}
+	head, err := c.head()
+	if err != nil {
+		return added, err
+	}
+	noted := map[[2]string]bool{}
+	for _, raw := range asList(ledger["refused_acceptances"]) {
+		r := raw.(obj)
+		noted[[2]string{asString(r["fingerprint"]), asString(r["head"])}] = true
+	}
+	for _, fp := range c.unrecordedAcceptances {
+		key := [2]string{fp, head}
+		if noted[key] {
+			continue
+		}
+		noted[key] = true
+		ledger["refused_acceptances"] = append(asList(ledger["refused_acceptances"]),
+			obj{"fingerprint": fp, "head": head, "time": now(), "pass": open["pass"]})
+		added = true
+	}
+	return added, nil
+}
+
+// Path prints the phase's ledger path and creates the directory that holds
+// it, so a file saved beside the ledger by a shell redirect has somewhere to
+// go before any step has begun. The ledger itself is not created: an empty
+// directory leaves the phase's ledger absent.
 func Path(o Options, phase string) (int, error) {
 	c := newChecker(o)
 	return c.finish(func() error {
 		path, _, err := c.ledgerPath(phase)
 		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(c.Stdout, path)
@@ -637,9 +875,13 @@ type BeginOptions struct {
 	Phase string
 	// Step is pass or check.
 	Step string
-	// Max is the most passes the phase may take; it is read only when the
-	// ledger is created.
+	// Max is the most passes the phase may take. A ledger begin creates
+	// takes it as its cap.
 	Max int
+	// MaxGiven says Max was given explicitly. Only then does a resumed
+	// ledger read Max, refusing one above its stored cap. RaiseCap raises
+	// a stored cap.
+	MaxGiven bool
 	// Resume keeps an open step HEAD has moved past.
 	Resume bool
 }
@@ -651,7 +893,16 @@ func Begin(o Options, b BeginOptions) (int, error) {
 }
 
 func (c *checker) begin(b BeginOptions) error {
-	path, ledger, extra, err := c.beginLedger(b)
+	path, branch, err := c.ledgerPath(b.Phase)
+	if err != nil {
+		return err
+	}
+	unlock, err := lockLedger(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ledger, extra, err := c.beginLedger(b, path, branch)
 	if err != nil {
 		return err
 	}
@@ -692,42 +943,74 @@ func (c *checker) begin(b BeginOptions) error {
 	return c.printSummary(ledger, path, extra)
 }
 
-// beginLedger is the phase's ledger path, its ledger and the ledger_state
-// begin reports. A lost ledger is set aside, and a missing one is created
-// with b.Max as its cap.
-func (c *checker) beginLedger(b BeginOptions) (string, obj, obj, error) {
-	path, branch, err := c.ledgerPath(b.Phase)
-	if err != nil {
-		return "", nil, nil, err
-	}
+// beginLedger is the phase's ledger at path and the ledger_state begin
+// reports. A missing ledger is created with b.Max as its cap. A lost one is set
+// aside and replaced by a ledger capped at DefaultMax, or at a lower b.Max the caller gave: its
+// stored cap cannot be read, so the owner raises the new one with raise-cap,
+// and a b.Max above DefaultMax is reported as max_clamped_from rather than
+// refused, so recovering a lost ledger takes one begin. A resumed ledger keeps
+// its stored cap: a b.Max given above it is refused, and one equal to or below
+// it changes nothing. The caller holds the ledger's lock.
+func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, error) {
 	ledger, lost, err := c.load(path)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, nil, err
+	}
+	// The cap is checked before a lost ledger is set aside: a refused begin
+	// moves nothing, so its retry still reports the ledger lost. A lost
+	// ledger loads as nil.
+	if (ledger == nil || b.MaxGiven) && (b.Max < 1 || b.Max > Cap) {
+		return nil, nil, refuse("--max must be between 1 and %d", Cap)
+	}
+	if ledger != nil {
+		if err := keepsStoredCap(b, ledger); err != nil {
+			return nil, nil, err
+		}
 	}
 	var extra obj
+	max := b.Max
 	switch {
 	case lost != "":
 		if err := setAside(path); err != nil {
-			return "", nil, nil, err
+			return nil, nil, err
 		}
 		extra = obj{"ledger_state": "lost", "lost_reason": lost}
+		max = DefaultMax
+		if b.MaxGiven {
+			max = min(b.Max, DefaultMax)
+		}
+		if b.MaxGiven && b.Max > DefaultMax {
+			extra["max_clamped_from"] = b.Max
+		}
 	case ledger == nil:
 		extra = obj{"ledger_state": "created"}
 	default:
 		extra = obj{"ledger_state": "resumed"}
 	}
 	if ledger == nil {
-		if b.Max < 1 || b.Max > Cap {
-			return "", nil, nil, refuse("--max must be between 1 and %d", Cap) // [lydite:exclude_from_mutation][callers read the ledger path only when err is nil]
-		}
-		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
+		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
 	}
-	return path, ledger, extra, nil
+	return ledger, extra, nil
+}
+
+// keepsStoredCap refuses a --max given above ledger's stored cap. begin runs
+// unprompted, and raising a cap is the owner's decision, so the refusal names
+// no command that raises it. The refusal holds only against begin on a
+// readable ledger: a session that deletes or rewrites the ledger file, or
+// switches branch name, begins a phase with any cap up to Cap, the trust limit
+// ADR 0051 states for an acceptance. A ledger lost to a history rewrite is
+// replaced at DefaultMax.
+func keepsStoredCap(b BeginOptions, ledger obj) error {
+	if stored := asInt(ledger["max"]); b.MaxGiven && int64(b.Max) > stored {
+		return refuse("the phase's cap is %d; raising it is the owner's decision", stored)
+	}
+	return nil
 }
 
 // resumeStep resumes the open step when b begins that step and HEAD is where
-// it began, or has moved on from there and b resumes it.
+// it began, or has moved on from there and b resumes it. The caller holds the
+// ledger's lock.
 func (c *checker) resumeStep(b BeginOptions, ledger obj, path string, extra obj) error {
 	opened := ledger["open"].(obj)
 	step := asString(opened["step"])
@@ -796,9 +1079,12 @@ type RecordOptions struct {
 }
 
 // Record checks the open step's report against git and records it in the
-// ledger. A report that does not hold together is refused with nothing
+// ledger. A report that does not hold together is refused and the step is not
 // recorded (exit 1, `refused:`); a step that contradicts git or the contract
-// marks the ledger unreliable (exit 1, `triage unreliable:`).
+// marks the ledger unreliable (exit 1, `triage unreliable:`). An acceptance a
+// report claims that the owner never recorded is noted under
+// refused_acceptances whether the step is refused or makes the ledger
+// unreliable.
 func Record(o Options, r RecordOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.record(r))
@@ -809,6 +1095,11 @@ func (c *checker) record(r RecordOptions) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockLedger(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	ledger, lost, err := c.load(path)
 	if err != nil {
 		return err
@@ -842,8 +1133,21 @@ func (c *checker) record(r RecordOptions) error {
 	if err != nil {
 		return err
 	}
+	noted, err := c.noteRefusedAcceptances(ledger, open)
+	if err != nil {
+		return err
+	}
 	if c.allForm(errs) {
-		fmt.Fprintln(c.Stderr, "refused: the report does not hold together; nothing was recorded and the step is still open.")
+		if noted {
+			if err := save(path, ledger); err != nil {
+				return err
+			}
+		}
+		fmt.Fprint(c.Stderr, "refused: the report does not hold together; the step was not recorded and is still open.")
+		if len(c.unrecordedAcceptances) > 0 {
+			fmt.Fprint(c.Stderr, " Each acceptance the owner never recorded is noted under refused_acceptances.")
+		}
+		fmt.Fprintln(c.Stderr)
 		fmt.Fprintln(c.Stderr, "Correct the report and run record again:")
 		for _, e := range errs {
 			fmt.Fprintln(c.Stderr, "  - "+e)

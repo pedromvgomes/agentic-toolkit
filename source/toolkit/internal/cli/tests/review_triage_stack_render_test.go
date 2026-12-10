@@ -1484,3 +1484,500 @@ func TestTheTriageContractSpellsTheCheckerAsItIsPreApproved(t *testing.T) {
 		t.Errorf("triage.md does not spell the Dismissal check's record command out in full")
 	}
 }
+
+// An introduced RED is never deferred, but its owner may accept it. A contract
+// that says such a finding is always fixed leaves the Fixer no outcome for one
+// the owner has decided to live with, and the phase stalls on it forever.
+func TestTheTriageContractNeverSaysAnIntroducedRedIsAlwaysFixed(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+
+	if strings.Contains(contract, "An introduced RED is always fixed in the change that made it") {
+		t.Errorf("%s says an introduced RED is always fixed, which contradicts acceptance by the owner", rel)
+	}
+	if !strings.Contains(contract, "unless its owner accepts it") {
+		t.Errorf("%s does not say an introduced RED is fixed unless its owner accepts it", rel)
+	}
+}
+
+// An accepted finding's reply carries no false-positive marking, so one at or
+// above the approval floor keeps approval waiting. A contract that reads as if
+// approval honours the acceptance sends the owner to approve and find it refused.
+func TestTheTriageContractSaysAnAcceptedFindingKeepsApprovalWaiting(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+
+	for _, want := range []string{
+		"An accepted finding at or above the approval floor keeps blocking `agtk code-review approve`",
+		"every accepted finding at or above the approval floor is reported as blocking approval, with its thread's link",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	if strings.Contains(contract, "so approval sees what was lived with") {
+		t.Errorf("%s implies approval honours an acceptance", rel)
+	}
+}
+
+// The checker takes `accept` only for a RED or AMBER finding that is not a
+// prompt injection, and only for the pass it was recorded in. A contract that
+// offers acceptance for any severity sends the owner to record a GREEN or
+// prompt-injection fingerprint no pass can ever accept.
+func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+
+	for _, want := range []string{
+		"A RED or AMBER finding the owner has decided to live with, of either origin, an introduced RED included, is **accepted**.",
+		"An acceptance never covers a GREEN remark, which is not triaged, or a prompt-injection finding, which is only ever left for a person.",
+		"An acceptance covers the pass it was recorded in: a later pass that reports the same fingerprint needs the owner's acceptance again.",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	if strings.Contains(contract, "whatever its severity or origin, is **accepted**") {
+		t.Errorf("%s says a finding of any severity may be accepted", rel)
+	}
+}
+
+// `record` exits 1 both for a refused step, which stays open and may be
+// recorded again, and for an unreliable one, which ends the loop. A loop that
+// reads every exit 1 as unreliable abandons a step that only waits for the
+// owner's acceptance; one that retries every exit 1 re-runs a step the checker
+// judged against git until it gets a different answer. `status` lists an
+// acceptance from an earlier pass too, so a retry that waits only for the
+// fingerprint to be listed is refused again on every attempt; the contract
+// states the retry once, and both loops point to it.
+func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	contractRel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, contractRel)), " ")
+	_, bullet, _ := strings.Cut(contract, "- `refused:` —")
+	bullet, _, _ = strings.Cut(bullet, "## ")
+	for _, want := range []string{
+		"run `agtk code-review triage status --phase <phase>` first",
+		"does not answer `open`",
+		"lists the fingerprint under `owner_acceptances` with `covers_open_step` true",
+		"run `record` again on the same open step",
+		"correct the report",
+	} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("%s's `refused:` bullet does not say %q", contractRel, want)
+		}
+	}
+	if !strings.Contains(contract, "`owner_acceptances` (fingerprint, head, time, `covers_open_step`)") {
+		t.Errorf("%s does not name `covers_open_step` where it describes `owner_acceptances`", contractRel)
+	}
+
+	for _, rel := range []string{
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/pr-review-resolver/references/unattended.md",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range []string{
+			"first line of stderr",
+			"`triage unreliable:`",
+			"never re-run it",
+			"`refused:`",
+			"the step stays open",
+			"retry as `triage.md`'s `refused:` bullet under \"The checker\" says",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		for _, stale := range []string{"`record` exited 1. Stop", "Exit 1 is **triage unreliable**"} {
+			if strings.Contains(text, stale) {
+				t.Errorf("%s reads every exit 1 of `record` as triage unreliable: %q", rel, stale)
+			}
+		}
+		if strings.Contains(text, "lists the fingerprint under `owner_acceptances`") {
+			t.Errorf("%s states the retry itself rather than pointing to the contract", rel)
+		}
+	}
+	unattended := strings.Join(strings.Fields(readRendered(t, apply,
+		".claude/skills/pr-review-resolver/references/unattended.md")), " ")
+	if !strings.Contains(unattended, "report the fingerprint as waiting on the owner's `agtk code-review accept`") {
+		t.Errorf("unattended.md does not report an unrecorded acceptance as waiting on the owner")
+	}
+}
+
+// A step that records a finding unfixed ends the phase stalled, and an
+// acceptance recorded after it reopens nothing. A contract that leaves the
+// acceptance for after the stop sends the owner to accept a finding the phase
+// can no longer take, so the acceptance has to come before `record`.
+func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	contract := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"The acceptance comes before `record`, within the step that decides the finding.",
+		"an acceptance recorded afterwards does not reopen it",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+
+	for _, rel := range []string{
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/review-pull-request/SKILL.md",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
+		if !ok {
+			t.Errorf("%s has no paragraph for a stop that is not clean", rel)
+			continue
+		}
+		after, _, ok = strings.Cut(after, "Work by hand never ends with")
+		if !ok {
+			t.Errorf("%s does not end its paragraph for a stop that is not clean with the rule on work by hand", rel)
+			continue
+		}
+		if strings.Contains(after, "accepting one") || strings.Contains(after, "accepting a finding") {
+			t.Errorf("%s lists accepting a finding as work after a stop that is not clean: %q", rel, after)
+		}
+		if !strings.Contains(after, "does not reopen the phase") {
+			t.Errorf("%s does not say an acceptance after a stall leaves the phase stalled", rel)
+		}
+	}
+}
+
+// After any stop, a commit made by hand on a phase at its cap makes `status` print
+// `capped`, and a capped phase opens no pass however many commits land. A skill that keys
+// the raise-cap instruction to the stop that ended the loop leaves a `left` stop at its cap
+// with a refusal, no instruction and no ask of the owner.
+func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, phase := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "local",
+		".claude/skills/review-pull-request/SKILL.md":   "pr",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
+		if !ok {
+			t.Errorf("%s has no paragraph for a stop that is not clean", rel)
+			continue
+		}
+		after, _, _ = strings.Cut(after, "Work by hand never ends with")
+		for _, want := range []string{
+			"what the ledger still takes is decided by what `status` prints as `next` after each commit made by hand, whatever the stop:",
+			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review raise-cap --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
+			"Until then, list each commit made by hand under \"Unreviewed commits\"",
+			"A `max` already at 10 cannot be raised",
+		} {
+			if !strings.Contains(after, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		if strings.Contains(after, "After `capped`") || strings.Contains(after, "After `left for a person`") {
+			t.Errorf("%s keys work by hand to the stop rather than to what `status` prints", rel)
+		}
+	}
+}
+
+// `accept` records no words, so a run that retries after the owner's acceptance has no
+// quote to give unless the contract names the record as the quote.
+func TestAnUnattendedAcceptanceQuotesTheOwnersRecordWhenTheOwnerSaidNothing(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, want := range map[string]string{
+		".claude/skills/pr-review-resolver/references/triage.md":     "written `agtk code-review accept at <time>`",
+		".claude/skills/pr-review-resolver/references/unattended.md": "quotes the record as `accepted_by`",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// Without a reply on an accepted finding's thread the App's comment stays last and the
+// outer loop reads the thread as waiting.
+func TestTheUnattendedResolverRepliesToAnAcceptedFinding(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval at or above the floor"
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// `begin` refuses a `--max` above an existing phase's cap, so a resolver that hands it the
+// invocation's `--max` on every pass stops a phase that still has passes left. A lost ledger's
+// cap cannot be read, so `begin` clamps a larger `--max` to the default and the owner raises it.
+func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review raise-cap`",
+		"On `lost` a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run `raise-cap`.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// `begin` sets a new phase's cap, so a `--max` the local loop never hands it leaves the cap
+// at five whatever the owner asked for.
+func TestTheLocalLoopPassesMaxToBegin(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "`agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the owner gave it."
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// Raising a phase's cap is the owner's decision, and the triage group runs without a prompt,
+// so a loop that reaches its cap reports it and asks the owner to run `raise-cap` rather than
+// raising the cap through `begin --max` or running `raise-cap` itself. A lost ledger restarts
+// at the default cap, and a larger `--max` waits on the owner's `raise-cap`.
+func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/pr-review-resolver/references/unattended.md": {
+			"On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`",
+		},
+		".claude/skills/review-pull-request/SKILL.md": {
+			"the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`; the loop never raises the cap itself",
+		},
+		".claude/skills/review-implementation/SKILL.md": {
+			"stop and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it yourself",
+			"On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask the owner to run `raise-cap`.",
+		},
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"Raising an existing phase's cap is the owner's decision, made with `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group",
+		},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		for _, unwanted := range []string{
+			"go to step 2's `begin --phase pr --max <n>` instead of stopping",
+			"only the resolver's `begin` raises the cap",
+			"**Capped** applies once that raise has been attempted",
+			"or raises the cap of one already open",
+		} {
+			if strings.Contains(text, unwanted) {
+				t.Errorf("%s raises the cap from inside the loop: %q", rel, unwanted)
+			}
+		}
+	}
+}
+
+// The local loop's first call in a pass is `begin`, after which `status` reads `open` and
+// prints no `base` or `head`; only `begin` prints the range a later pass reviews, the pass
+// after a `raise-cap` among them.
+func TestTheLocalLoopTakesALaterPassRangeFromBegin(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/review-implementation/SKILL.md": {
+			"`--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three from step 1's `begin` output (`--origin-base` only when it prints one, and the whole branch when `review_base` is null)",
+		},
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"`begin` prints both, as `review_base` and `began_at`; pass them as `--base <review_base> --head <began_at>`",
+		},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		for _, unwanted := range []string{"when `status` prints one", "`agtk code-review triage status` prints them as `base` and `head`"} {
+			if strings.Contains(text, unwanted) {
+				t.Errorf("%s takes a later pass's range from status: %q", rel, unwanted)
+			}
+		}
+	}
+}
+
+// A ledger resumed without `--max` keeps the cap it stored, so a loop counting its own
+// invocation's `--max` stops while the ledger still has passes left.
+func TestThePullRequestLoopCapsOnTheLedgersMax(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-pull-request/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	if want := "or `passes` has reached the `max` `status` printed with a thread still waiting"; !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+	if unwanted := "this loop has run its last pass (`--max`, five by default)"; strings.Contains(text, unwanted) {
+		t.Errorf("%s caps on the invocation's --max rather than the ledger's: %q", rel, unwanted)
+	}
+}
+
+// `agtk code-review run --pr --json` prints no `range:` line; the reviewed head is
+// `pull_request.head_sha`, so the unreviewed-commits report must name that field.
+func TestThePullRequestLoopTakesTheReviewedHeadFromHeadSHA(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	raw := readRendered(t, apply, ".claude/skills/review-pull-request/SKILL.md")
+	bullet, ok := bulletAfter(raw, "**Unreviewed commits.**")
+	if !ok {
+		t.Fatal("review-pull-request has no unreviewed-commits report")
+	}
+	if strings.Contains(bullet, "`range:`") {
+		t.Error("the unreviewed-commits report reads the reviewed head from a `range:` line the JSON output does not have")
+	}
+	if !strings.Contains(bullet, "pull_request.head_sha") {
+		t.Error("the unreviewed-commits report does not take the reviewed head from pull_request.head_sha")
+	}
+}
+
+// bulletAfter returns the text from marker to the next line starting with "- " or "## ",
+// whitespace collapsed.
+func bulletAfter(raw, marker string) (string, bool) {
+	_, rest, ok := strings.Cut(raw, marker)
+	if !ok {
+		return "", false
+	}
+	var kept []string
+	for _, line := range strings.Split(rest, "\n") {
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "## ") {
+			break
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(strings.Fields(strings.Join(kept, " ")), " "), true
+}
+
+func TestBulletAfterStopsAtTheNextBullet(t *testing.T) {
+	got, ok := bulletAfter("- **A.** one\n  two\n- **B.** three\n## H\n", "**A.**")
+	if !ok || got != "one two" {
+		t.Errorf("got %q, %v", got, ok)
+	}
+	got, _ = bulletAfter("**A.** one\n## H\n- x\n", "**A.**")
+	if got != "one" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// The local loop's first pass reviews the working tree, so its `range:` line
+// ends in no git ref and `git log` on it fails. The HEAD that pass's `begin`
+// snapshotted is the commit that review read, because `begin` refuses
+// modified tracked files, but only when the review reached a verdict: a pass
+// that stopped at no verdict began at a head nothing read.
+func TestTheLocalLoopTakesTheReviewedHeadFromThePassStartNotARangeLine(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	bullet, ok := bulletAfter(readRendered(t, apply, rel), "**Unreviewed commits.**")
+	if !ok {
+		t.Fatalf("%s has no Unreviewed commits bullet", rel)
+	}
+	if strings.Contains(bullet, "range:") {
+		t.Errorf("%s takes the reviewed head from a `range:` line: %q", rel, bullet)
+	}
+	if !strings.Contains(bullet, "`git log <began_at>..HEAD` with the `began_at` printed by the `begin` of the last pass whose review reached a verdict") {
+		t.Errorf("%s does not take the reviewed head from the `began_at` of the last pass that reached a verdict: %q", rel, bullet)
+	}
+	if !strings.Contains(bullet, "When no pass reached a verdict, list every commit since the merge base") {
+		t.Errorf("%s does not list the whole branch when no pass reached a verdict: %q", rel, bullet)
+	}
+}
+
+// A dry run skips `begin`, so it has no `began_at` for the unreviewed-commits list.
+func TestTheDryRunTakesTheReviewedHeadBeforeTheReview(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "it takes `git rev-parse HEAD` before step 2 and uses it in place of `began_at`"
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// A saved ledger at `next: check` would send a dry run into the Dismissal check, which
+// records to the ledger; and a dry run reads no status, so its report quotes none.
+func TestTheDryRunEndsBeforeActingOnTheLedger(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"steps 1, 5, 6 and 7 are skipped and the run ends once it has reported the triager's decisions as they stand, whatever `next` a saved ledger holds",
+		"`left for a person` or `dry run`)",
+		"a dry run reads no status, so it quotes no `next` or `standing` and does not continue",
+		"**Dry run.**",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// A dry run has no pass number, so a file named for a pass would overwrite an open
+// pass's review.
+func TestTheDryRunWritesNoPassFile(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "It saves its review and triage as `local-dryrun-review.json` and `local-dryrun-triage.json` in the ledger's directory, never as a pass's file."
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// A loop's own account of why it stopped is only checkable against what `status`
+// printed; a stop the report cannot name is a loop that quit partway.
+func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, status := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "agtk code-review triage status --phase local",
+		".claude/skills/review-pull-request/SKILL.md":   "agtk code-review triage status --phase pr",
+	} {
+		bullet, ok := bulletAfter(readRendered(t, apply, rel), "**The stop, by name.**")
+		if !ok {
+			t.Errorf("%s does not report its stop by name", rel)
+			continue
+		}
+		for _, want := range []string{
+			"quote the `next` value that `" + status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`.",
+			"says that pass read no status",
+			"A loop that stopped for any other reason did not finish",
+			"The loop never stops because a pass found \"little\"",
+		} {
+			if !strings.Contains(bullet, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}
+
+// Work done by hand after a stop that is not clean lands commits no pass has read; a report
+// that calls it done ships them unreviewed. Once `status` prints `stalled` or `unreliable`,
+// `begin` refuses every pass, so the skill sends those commits to the report rather than to
+// a pass the checker cannot open.
+func TestHandMadeCommitsAreReviewedOrReportedByWhatStatusPrints(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for _, rel := range []string{
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/review-pull-request/SKILL.md",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range []string{
+			"- `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.",
+			"- `stalled` or `unreliable`: `begin` opens no pass",
+			"`begin` opens no pass and `record` has no step to record into, so no commit made by hand can be reviewed through the ledger. List each under \"Unreviewed commits\", report the work as hand-run",
+			"recorded in the ledger where a step is open to take it, and otherwise listed in the report as unrecorded",
+			"The report says the loop was resumed by hand, why, and what the ledger could not hold.",
+			"Work by hand never ends with \"done\" while a commit is unreviewed.",
+			"says \"ends with unreviewed commits\" in the outcome",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}

@@ -40,7 +40,8 @@ var (
 		{"improbable", []string{kindBool, kindNone}}, {"improbable_because", []string{kindStr, kindNone}},
 		{"harm", []string{kindStr, kindNone}}, {"commit", []string{kindStr, kindNone}},
 		{"test", []string{kindStr, kindNone}}, {"fix_files", []string{kindList, kindNone}},
-		{"issue", []string{kindStr, kindNone}}}
+		{"issue", []string{kindStr, kindNone}}, {"accepted_by", []string{kindStr, kindNone}},
+		{"risk", []string{kindStr, kindNone}}, {"tracked", []string{kindStr, kindNone}}}
 	verdictFields = []field{{"fingerprint", []string{kindStr}}, {"verdict", []string{kindStr, kindNone}},
 		{"reason", []string{kindStr, kindNone}}}
 	checkFixFields = []field{{"fingerprint", []string{kindStr}}, {"outcome", []string{kindStr, kindNone}},
@@ -214,32 +215,47 @@ func (c *checker) currentRepository() (string, string) {
 // repository under review instead.
 func (c *checker) checkIssue(fp string, f obj, ref any, errs *[]string) {
 	refStr, _ := ref.(string)
-	named, number, ok := c.parseIssueRef(fp, ref, errs)
-	if !ok {
-		return
-	}
-	repo, why := c.currentRepository()
-	if repo == "" {
-		c.form(errs, "%s: could not confirm issue %s is in the repository under review: "+
-			"the current repository could not be resolved: %s", fp, refStr, why)
-		return
-	}
-	if !strings.EqualFold(named, repo) {
-		c.form(errs, "%s: issue %s is in %s, not %s, the repository under review; a deferral's issue is "+
-			"in the repository under review", fp, refStr, named, repo)
-		return
-	}
-	issue, ok := c.readOpenIssue(fp, refStr, repo, number, errs)
+	repo, number, issue, ok := c.openIssueUnderReview(fp, ref, "a deferral", "", errs)
 	if !ok {
 		return
 	}
 	c.checkIssueLabels(fp, f, refStr, repo, number, issue, errs)
 }
 
-// parseIssueRef reads a deferral's issue reference as the repository it names
-// and the issue's number. A reference that is not one, names a repository
-// with a dot segment, or names no repository is a form error.
-func (c *checker) parseIssueRef(fp string, ref any, errs *[]string) (string, string, bool) {
+// openIssueUnderReview reads the issue ref names, and fails, as a form error,
+// unless it names its repository, that repository is the one under review,
+// and gh answers with an open issue there. who names the record the issue
+// belongs to in the messages, and alt any reference it accepts besides an
+// issue. It returns the repository, the issue's number and the issue.
+func (c *checker) openIssueUnderReview(fp string, ref any, who, alt string, errs *[]string) (string, string, obj, bool) {
+	refStr, _ := ref.(string)
+	named, number, ok := c.parseIssueRef(fp, ref, who, alt, errs)
+	if !ok {
+		return "", "", nil, false
+	}
+	repo, why := c.currentRepository()
+	if repo == "" {
+		c.form(errs, "%s: could not confirm issue %s is in the repository under review: "+
+			"the current repository could not be resolved: %s", fp, refStr, why)
+		return "", "", nil, false
+	}
+	if !strings.EqualFold(named, repo) {
+		c.form(errs, "%s: issue %s is in %s, not %s, the repository under review; %s's issue is "+
+			"in the repository under review", fp, refStr, named, repo, who)
+		return "", "", nil, false
+	}
+	issue, ok := c.readOpenIssue(fp, refStr, repo, number, errs)
+	if !ok {
+		return "", "", nil, false
+	}
+	return repo, number, issue, true
+}
+
+// parseIssueRef reads an issue reference as the repository it names and the
+// issue's number. A reference that is not one, names a repository with a dot
+// segment, or names no repository is a form error; who and alt word the
+// messages as openIssueUnderReview's do.
+func (c *checker) parseIssueRef(fp string, ref any, who, alt string, errs *[]string) (string, string, bool) {
 	refStr, isStr := ref.(string)
 	var m []string
 	if isStr {
@@ -253,12 +269,12 @@ func (c *checker) parseIssueRef(fp string, ref any, errs *[]string) (string, str
 		}
 	}
 	if m == nil || hasDotSegment(named) {
-		c.form(errs, "%s: a deferral names an issue as owner/repo#N or an issue URL, not %s", fp, repr(ref))
+		c.form(errs, "%s: %s names an issue as owner/repo#N or an issue URL%s, not %s", fp, who, alt, repr(ref))
 		return "", "", false // [lydite:exclude_from_mutation][callers read the repository and number only when ok is true]
 	}
 	if named == "" {
-		c.form(errs, "%s: a deferral names its issue with its repository, not as a bare %s: record the URL "+
-			"gh issue create printed, or owner/repo#N", fp, strings.TrimSpace(refStr))
+		c.form(errs, "%s: %s names its issue with its repository, not as a bare %s: record the URL "+
+			"gh issue create printed, or owner/repo#N", fp, who, strings.TrimSpace(refStr))
 		return "", "", false // [lydite:exclude_from_mutation][callers read the repository and number only when ok is true]
 	}
 	number := group(issueRef, m, "number")
@@ -282,27 +298,55 @@ func hasDotSegment(named string) bool {
 	return false
 }
 
+// issueRead is what one read of an issue came to: the open issue, or the form
+// error to report, worded for the record and reference that asked.
+type issueRead struct {
+	issue obj
+	fail  func(fp, refStr string) string
+}
+
 // readOpenIssue reads issue number of repo through gh, and fails, as a form
-// error, unless gh answers with an open issue that is not a pull request.
+// error, unless gh answers with an open issue that is not a pull request. An
+// issue is read once per run, however many records name it, so the calls made
+// under the ledger lock are one per distinct issue.
 func (c *checker) readOpenIssue(fp, refStr, repo, number string, errs *[]string) (obj, bool) {
-	res, err := c.gh("api", fmt.Sprintf("repos/%s/issues/%s", repo, number))
-	if err != nil {
-		c.form(errs, "%s: could not confirm issue %s exists: %v", fp, refStr, err)
+	key := strings.ToLower(repo) + "#" + number
+	read, ok := c.issues[key]
+	if !ok {
+		read = c.fetchOpenIssue(repo, number)
+		if c.issues == nil {
+			c.issues = map[string]issueRead{}
+		}
+		c.issues[key] = read
+	}
+	if read.fail != nil {
+		c.form(errs, "%s", read.fail(fp, refStr))
 		return nil, false
 	}
+	return read.issue, true
+}
+
+// fetchOpenIssue makes the gh call readOpenIssue caches.
+func (c *checker) fetchOpenIssue(repo, number string) issueRead {
+	failure := func(format string, args ...any) issueRead {
+		return issueRead{fail: func(fp, refStr string) string {
+			return fmt.Sprintf("%s: "+format, append([]any{fp, refStr}, args...)...)
+		}}
+	}
+	res, err := c.gh("api", fmt.Sprintf("repos/%s/issues/%s", repo, number))
+	if err != nil {
+		return failure("could not confirm issue %[2]s exists: %[3]v", err)
+	}
 	if res.code != 0 {
-		c.form(errs, "%s: could not confirm issue %s exists: %s", fp, refStr, res.complaint())
-		return nil, false
+		return failure("could not confirm issue %[2]s exists: %[3]s", res.complaint())
 	}
 	doc, _ := parseJSON([]byte(res.stdout))
 	issue, ok := doc.(obj)
 	if !ok {
-		c.form(errs, "%s: could not confirm issue %s exists: gh did not answer with an issue", fp, refStr)
-		return nil, false
+		return failure("could not confirm issue %[2]s exists: gh did not answer with an issue")
 	}
 	if truthy(issue["pull_request"]) {
-		c.form(errs, "%s: %s is a pull request, not an issue", fp, refStr)
-		return nil, false
+		return failure("%[2]s is a pull request, not an issue")
 	}
 	state, isState := issue["state"].(string)
 	if !isState || strings.ToUpper(strings.TrimSpace(state)) != "OPEN" {
@@ -310,10 +354,9 @@ func (c *checker) readOpenIssue(fp, refStr, repo, number string, errs *[]string)
 		if truthy(issue["state"]) {
 			shown = str(issue["state"])
 		}
-		c.form(errs, "%s: issue %s is %s, not open", fp, refStr, shown)
-		return nil, false
+		return failure("issue %[2]s is %[3]s, not open", shown)
 	}
-	return issue, true
+	return issueRead{issue: issue}
 }
 
 // checkIssueLabels requires issue to carry agtk:deferred and the label of
@@ -505,6 +548,7 @@ func (c *checker) recordPass(ledger obj, r RecordOptions) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.acceptances, c.open = ownerAcceptances(ledger), open
 	var errs []string
 	// Both documents are judged, so the report names every ill-shaped item.
 	findings, okF := shaped(rawFindings, "findings", findingFields, &errs)
@@ -625,6 +669,8 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 		c.checkCitations(fp, e["evidence"], errs, "dismissal")
 	case "deferred":
 		c.checkDeferral(fp, e, f, errs)
+	case "accepted":
+		c.checkAcceptance(fp, e, errs)
 	}
 	checkHarm(fp, e, errs)
 	return found
@@ -660,6 +706,8 @@ func (c *checker) allowedOutcomes(fp string, e obj, injected bool, errs *[]strin
 		return []string{"dismissed"}
 	case "defer":
 		return []string{"deferred"}
+	case "accept":
+		return []string{"accepted"}
 	default:
 		return []string{"fixed", "unfixed"}
 	}
@@ -701,6 +749,49 @@ func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
 	c.checkIssue(fp, f, e["issue"], errs)
 }
 
+// checkAcceptance holds an owner's acceptance to the contract: the owner
+// recorded it through `agtk code-review accept` while this step was open, so
+// consent given to an earlier pass, at another head and for another risk,
+// does not carry over; and the entry quotes the
+// owner's words, gives the decision and the failure scenario that remains,
+// and names where the fix is tracked: an open issue in the repository under
+// review, or none. The quoted words are the triager's text, so only the
+// recorded acceptance stands for the owner's decision: an entry claiming one
+// the ledger does not hold refuses the step, which is recorded again once the
+// owner has recorded the acceptance, and the claim is noted under
+// refused_acceptances. The refusal addresses the owner and carries no command
+// to run, so the session reading it is not handed the owner's step. The issue
+// carries no label the acceptance depends on, so its labels are not read. An
+// acceptance cites no code: the owner's decision is not a claim about it.
+func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
+	const ask = "only the owner records one (triage.md, Acceptance by the owner); " +
+		"ask the owner, and record this step again once they have"
+	if a, ok := c.acceptances[fp]; !ok {
+		c.unrecordedAcceptances = append(c.unrecordedAcceptances, fp)
+		c.form(errs, "%s: accepted, but the ledger holds no acceptance of it by the owner; "+ask, fp)
+	} else if !coversOpenStep(a, c.open) {
+		c.unrecordedAcceptances = append(c.unrecordedAcceptances, fp)
+		c.form(errs, "%s: accepted, but the owner's acceptance of it was recorded in another step; "+ask, fp)
+	}
+	if strings.TrimSpace(asString(e["accepted_by"])) == "" {
+		c.form(errs, "%s: an acceptance quotes no accepted_by: the owner's own words accepting the finding", fp)
+	}
+	if strings.TrimSpace(asString(e["reason"])) == "" {
+		c.form(errs, "%s: an acceptance gives no reason: what the owner decided", fp)
+	}
+	if strings.TrimSpace(asString(e["risk"])) == "" {
+		c.form(errs, "%s: an acceptance gives no risk: the failure scenario that remains", fp)
+	}
+	tracked := strings.TrimSpace(asString(e["tracked"]))
+	switch tracked {
+	case "":
+		c.form(errs, "%s: an acceptance names no tracked: an open issue that carries the fix, or %s", fp, trackedByNone)
+	case trackedByNone:
+	default:
+		c.openIssueUnderReview(fp, e["tracked"], "an acceptance", ", or "+trackedByNone, errs)
+	}
+}
+
 // checkHarm holds a decision's harm to the contract: improbable is a reason
 // only to dismiss, only with harm none and only with its unlikely
 // preconditions named, and a harm is one of harms.
@@ -728,12 +819,16 @@ func (c *checker) passEntries(pass any, want, seen orderedFindings) ([]any, []st
 	var unfixed []string
 	for _, fp := range seen.order {
 		e, f := seen.byFP[fp], want.byFP[fp]
-		var commit, issue any
+		var commit, issue, acceptedBy, risk, tracked, ownerAcceptance any
 		switch e["outcome"] {
 		case "fixed":
 			commit = c.resolveCommit(asString(e["commit"]))
 		case "deferred":
 			issue = e["issue"]
+		case "accepted":
+			acceptedBy, risk, tracked = e["accepted_by"], e["risk"], strings.TrimSpace(asString(e["tracked"]))
+			a := c.acceptances[fp]
+			ownerAcceptance = obj{"head": a["head"], "time": a["time"]}
 		case "unfixed":
 			unfixed = append(unfixed, fp)
 		}
@@ -761,6 +856,10 @@ func (c *checker) passEntries(pass any, want, seen orderedFindings) ([]any, []st
 			"test":               e["test"],
 			"fix_files":          listOrEmpty(e["fix_files"]),
 			"issue":              issue,
+			"accepted_by":        acceptedBy,
+			"acceptance":         ownerAcceptance,
+			"risk":               risk,
+			"tracked":            tracked,
 			"dismissal_check":    nil,
 		})
 	}

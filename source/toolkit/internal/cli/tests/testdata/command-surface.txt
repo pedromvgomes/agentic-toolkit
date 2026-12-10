@@ -13,11 +13,13 @@ bump check: --cache --json
 cloud:
 cloud init: --render --render-root
 code-review:
+code-review accept: --fingerprint --phase
 code-review approve: --pr
 code-review explain: --base --context --head --json --panel --pr
 code-review init: --dry-run --force
 code-review panels: --base --context --head --json
 code-review post: --pr
+code-review raise-cap: --max --phase
 code-review register: --app-id --dry-run --key-file --key-stdin
 code-review run: --base --context --dry-run --force --full --head --json --max-parallel --no-post --panel --pr --timeout
 code-review signals:

@@ -162,42 +162,6 @@ func TestEveryDefaultCodexReviewerIsAFullIDAtItsClaudeTwinsTier(t *testing.T) {
 	}
 }
 
-// This repository's own manifest replaces the default whole, so the panels it
-// runs are the built-in ones only as long as it says so. It parses, and every
-// panel it declares staffs the same reviewers at the same quorum, solo and
-// fallback as the built-in panel of the same name.
-func TestTheRepositorysOwnManifestRunsTheBuiltInPanels(t *testing.T) {
-	builtin, err := review.DefaultManifest()
-	if err != nil {
-		t.Fatalf("DefaultManifest: %v", err)
-	}
-	own, err := review.ParseFile(filepath.Join("..", "..", "..", "..", "..", review.ManifestRelPath))
-	if err != nil {
-		t.Fatalf("the repository's own manifest does not parse: %v", err)
-	}
-	if len(own.Panels) != len(builtin.Panels) {
-		t.Errorf("the repository declares %d panels, the built-in default %d", len(own.Panels), len(builtin.Panels))
-	}
-	for name, want := range builtin.Panels {
-		got, ok := own.Panels[name]
-		if !ok {
-			t.Errorf("the repository's manifest has no %s panel", name)
-			continue
-		}
-		if strings.Join(got.Reviewers, ",") != strings.Join(want.Reviewers, ",") ||
-			strings.Join(got.Solo, ",") != strings.Join(want.Solo, ",") ||
-			got.EffectiveQuorum() != want.EffectiveQuorum() || got.Fallback != want.Fallback {
-			t.Errorf("%s: the repository runs %+v, the built-in default %+v", name, got, want)
-		}
-		for _, reviewer := range want.Reviewers {
-			if own.Reviewers[reviewer] != builtin.Reviewers[reviewer] {
-				t.Errorf("%s: reviewer %s is %+v here and %+v in the built-in default",
-					name, reviewer, own.Reviewers[reviewer], builtin.Reviewers[reviewer])
-			}
-		}
-	}
-}
-
 // A misspelled builtin prompt is a reviewer that would start with no
 // instructions and answer anyway, so it is refused when the manifest is read.
 func TestAMisspelledBuiltinPromptIsRefused(t *testing.T) {

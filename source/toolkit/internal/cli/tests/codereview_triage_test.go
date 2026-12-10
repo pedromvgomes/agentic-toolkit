@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -79,5 +81,180 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 		"--findings", "missing.json", "--report", "missing.json")
 	if code := exitCodeOf(t, err); code != 1 || !strings.Contains(stderr, "refused: missing.json") {
 		t.Errorf("a record from missing documents exited %d:\n%s", code, stderr)
+	}
+}
+
+// begin without --max creates a phase with the default cap and leaves a
+// stored cap alone. With --max it refuses a cap above the stored one, and
+// `code-review raise-cap` raises it, never lowering it.
+func TestCodeReviewRaiseCapRaisesWhatBeginRefusesToRaise(t *testing.T) {
+	work := gitProject(t, nil)
+	run := func(args ...string) map[string]any {
+		t.Helper()
+		stdout, stderr, err := runCLI(t, work, args...)
+		if err != nil {
+			t.Fatalf("%v failed: %v\n%s", args, err, stderr)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatalf("%v printed no JSON: %v\n%s", args, err, stdout)
+		}
+		return out
+	}
+	begin := []string{"code-review", "triage", "begin", "--phase", "local"}
+	if out := run(begin...); out["max"] != 5.0 {
+		t.Errorf("begin without --max created a cap of %v, want 5", out["max"])
+	}
+	if out := run(append(begin, "--max", "3")...); out["max"] != 5.0 {
+		t.Errorf("begin --max 3 left a cap of %v, want 5", out["max"])
+	}
+	if res := runBinaryIn(t, work, "", append(begin, "--max", "10")...); res.Code != 1 ||
+		!strings.Contains(res.Stderr, "refused: the phase's cap is 5; raising it is the owner's decision") {
+		t.Errorf("begin raising the cap exited %d:\n%s", res.Code, res.Stderr)
+	}
+
+	raise := []string{"code-review", "raise-cap", "--phase", "local", "--max"}
+	out := run(append(raise, "10")...)
+	if out["max"] != 10.0 || out["max_raised_from"] != 5.0 || out["cap_state"] != "raised" {
+		t.Errorf("raise-cap --max 10: max %v raised from %v (%v), want 10 raised from 5",
+			out["max"], out["max_raised_from"], out["cap_state"])
+	}
+	out = run(append(raise, "4")...)
+	if out["max"] != 10.0 || out["cap_state"] != "unchanged" {
+		t.Errorf("raise-cap --max 4: max %v (%v), want 10 unchanged", out["max"], out["cap_state"])
+	}
+	if out := run(begin...); out["max"] != 10.0 {
+		t.Errorf("begin after the raise read a cap of %v, want 10", out["max"])
+	}
+	if res := runBinaryIn(t, work, "", append(raise, "11")...); res.Code != 1 ||
+		!strings.Contains(res.Stderr, "refused: --max must be between 1 and 10") {
+		t.Errorf("a raise past the ceiling exited %d:\n%s", res.Code, res.Stderr)
+	}
+	if res := runBinaryIn(t, work, "", "code-review", "raise-cap", "--phase", "pr", "--max", "6"); res.Code != 1 ||
+		!strings.Contains(res.Stderr, "refused: no ledger to raise the cap of (absent)") {
+		t.Errorf("a raise of a phase with no ledger exited %d:\n%s", res.Code, res.Stderr)
+	}
+}
+
+// raise-cap reads its flags before it runs the checker: a phase or cap left
+// out, or a phase the checker does not know, is a usage error.
+func TestCodeReviewRaiseCapReadsItsFlagsAsUsage(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, args := range [][]string{
+		{},
+		{"--phase", "local"},
+		{"--max", "6"},
+		{"--phase", "neither", "--max", "6"},
+		{"--phase", "local", "--max", "six"},
+	} {
+		_, stderr, err := runCLI(t, work, append([]string{"code-review", "raise-cap"}, args...)...)
+		if code := exitCodeOf(t, err); code != usageErrorExit {
+			t.Errorf("code-review raise-cap %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
+		}
+	}
+}
+
+// A phase created below the default cap keeps it when a later begin omits
+// --max: the flag's default is not a --max the owner gave, so begin neither
+// refuses it nor changes the cap.
+func TestCodeReviewTriageBeginWithoutMaxKeepsACapBelowTheDefault(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--max", "3"}, "created"},
+		{nil, "resumed"},
+	} {
+		args := append([]string{"code-review", "triage", "begin", "--phase", "local"}, step.args...)
+		stdout, stderr, err := runCLI(t, work, args...)
+		if err != nil {
+			t.Fatalf("begin %v failed: %v\n%s", step.args, err, stderr)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatalf("begin %v printed no JSON: %v\n%s", step.args, err, stdout)
+		}
+		if out["ledger_state"] != step.want || out["max"] != 3.0 {
+			t.Errorf("begin %v: ledger %v with max %v, want %s with max 3", step.args, out["ledger_state"], out["max"], step.want)
+		}
+	}
+}
+
+// The owner's acceptance of a finding is a person's decision, so the triage
+// group, which runs unprompted, cannot write one: a record whose report
+// accepts a finding leaves the ledger without an acceptance and is refused,
+// the step still open. `code-review accept` writes it, and the same report
+// then records and reaches clean.
+func TestTheOwnersAcceptanceIsWrittenOnlyByTheAcceptCommand(t *testing.T) {
+	docs := t.TempDir()
+	review := filepath.Join(docs, "review.json")
+	report := filepath.Join(docs, "report.json")
+	writeFile(t, review, `{"findings": [{"fingerprint": "fp-1", "severity": "RED", "path": "README.md", "start_line": 1}]}`)
+	writeFile(t, report, `{"entries": [{"fingerprint": "fp-1", "decision": "accept", "outcome": "accepted", `+
+		`"accepted_by": "ship it", "reason": "the owner ships it", "risk": "it fails", "tracked": "none", `+
+		`"acceptances": [{"fingerprint": "fp-1", "head": "x", "time": "t"}]}]}`)
+	record := []string{"code-review", "triage", "record", "--phase", "local", "--findings", review, "--report", report}
+
+	acceptances := func(t *testing.T, work string) []any {
+		t.Helper()
+		path, _, err := runCLI(t, work, "code-review", "triage", "path", "--phase", "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(strings.TrimSpace(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ledger map[string]any
+		if err := json.Unmarshal(data, &ledger); err != nil {
+			t.Fatal(err)
+		}
+		list, _ := ledger["acceptances"].([]any)
+		return list
+	}
+
+	work := gitProject(t, nil)
+	if _, stderr, err := runCLI(t, work, "code-review", "triage", "begin", "--phase", "local"); err != nil {
+		t.Fatalf("begin failed: %v\n%s", err, stderr)
+	}
+	_, stderr, err := runCLI(t, work, record...)
+	if code := exitCodeOf(t, err); code != 1 || !strings.Contains(stderr, "refused: the report does not hold together") ||
+		!strings.Contains(stderr, "fp-1: accepted, but the ledger holds no acceptance of it by the owner") {
+		t.Errorf("a record accepting a finding the owner never accepted exited %d:\n%s", code, stderr)
+	}
+	if got := acceptances(t, work); len(got) != 0 {
+		t.Errorf("triage record wrote an acceptance: %v", got)
+	}
+
+	if _, stderr, err := runCLI(t, work, "code-review", "accept", "--phase", "local", "--fingerprint", "fp-1"); err != nil {
+		t.Fatalf("code-review accept failed: %v\n%s", err, stderr)
+	}
+	if got := acceptances(t, work); len(got) != 1 || got[0].(map[string]any)["fingerprint"] != "fp-1" {
+		t.Errorf("code-review accept wrote %v, want one acceptance of fp-1", got)
+	}
+	stdout, stderr, err := runCLI(t, work, record...)
+	if err != nil || !strings.Contains(stdout, `"next": "clean"`) {
+		t.Errorf("a record of an acceptance the owner recorded failed: %v\n%s%s", err, stdout, stderr)
+	}
+	if got := acceptances(t, work); len(got) != 1 {
+		t.Errorf("triage record changed the acceptances: %v", got)
+	}
+}
+
+// accept reads its flags before it runs the checker: a phase or fingerprint
+// left out, or a phase the checker does not know, is a usage error.
+func TestCodeReviewAcceptReadsItsFlagsAsUsage(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, args := range [][]string{
+		{},
+		{"--phase", "local"},
+		{"--fingerprint", "fp-1"},
+		{"--phase", "neither", "--fingerprint", "fp-1"},
+	} {
+		_, stderr, err := runCLI(t, work, append([]string{"code-review", "accept"}, args...)...)
+		if code := exitCodeOf(t, err); code != usageErrorExit {
+			t.Errorf("code-review accept %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
+		}
 	}
 }
