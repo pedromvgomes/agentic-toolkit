@@ -535,10 +535,10 @@ func (d *headMovesAfterFirstRead) Do(req *http.Request) (*http.Response, error) 
 	return d.graphQLDoer.Do(req)
 }
 
-// A push that lands while the review runs moves the pull request's head past
-// the commit the pass began at: the review of it is not recorded, and the pass
-// stays open holding no review.
-func TestLoopRunRecordsNothingWhenThePullRequestHeadMovesDuringTheReview(t *testing.T) {
+// A push that lands before the review resolves its pull request moves the head
+// past the commit the pass began at: the review of it is not recorded, and the
+// pass stays open holding no review.
+func TestLoopRunRecordsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolvedIt(t *testing.T) {
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
 	loopGit(t, work, "push", "--quiet", "origin", moved+":refs/pull/7/head")
@@ -548,7 +548,7 @@ func TestLoopRunRecordsNothingWhenThePullRequestHeadMovesDuringTheReview(t *test
 
 	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
 	wantRefused(t, "a pull request whose head moved during the review", err, stderr,
-		"pull request #7's head moved to "+moved[:12]+" while the review ran, and the pass began at "+headSHA[:12])
+		"pull request #7's head moved to "+moved[:12]+" before the review resolved it, and the pass began at "+headSHA[:12])
 	if doer.reads < 2 {
 		t.Fatalf("the pull request was read %d times, want once before the pass and once by the review", doer.reads)
 	}
@@ -558,6 +558,30 @@ func TestLoopRunRecordsNothingWhenThePullRequestHeadMovesDuringTheReview(t *test
 	open, _ := storedLedger(t, work, "pr")["open"].(map[string]any)
 	if open["step"] != "pass" || open["head"] != headSHA {
 		t.Errorf("the pass did not stay open at %s: %v", headSHA, open)
+	}
+}
+
+// A push that lands while the panel runs is not seen: the review is bound to the
+// head it resolved, so that commit is the one recorded as reviewed.
+func TestLoopRunRecordsTheHeadTheReviewResolvedWhenAPushLandsWhileThePanelRuns(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
+	doer := postingDoer(baseSHA, headSHA, reviewsOf())
+	engine := func(context.Context, reviewrun.Options) (*reviewrun.Review, error) {
+		doer.rest["/repos/acme/widgets/pulls/7"] = fmt.Sprintf(
+			`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
+			baseSHA, moved)
+		return reviewFor(true), nil
+	}
+	seam := clientSeam{dir: registration(t), doer: doer}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine)
+	if err != nil {
+		t.Fatalf("the review failed: %v\n%s", err, stderr)
+	}
+	reviewed := openReview(t, work, "pr")
+	if reviewed["head"] != headSHA {
+		t.Errorf("the pass holds the review %v, want the head %s the review resolved", reviewed, headSHA)
 	}
 }
 

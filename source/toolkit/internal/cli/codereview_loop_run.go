@@ -29,8 +29,11 @@ const (
 		"origin base the first pass recorded. --pr reviews the open pull request\n" +
 		"and posts to it, and is refused unless its head branch is the one\n" +
 		"checked out, which the ledger is kept for, and its head is HEAD: a local\n" +
-		"commit not yet pushed is pushed before the pass reviews. A head that\n" +
-		"moves while the review runs records nothing and leaves the pass open.\n" +
+		"commit not yet pushed is pushed before the pass reviews. The pass records\n" +
+		"the commit the review resolved and read. A head that has moved by the\n" +
+		"time the review resolves it records nothing and leaves the pass open; a\n" +
+		"push made after that is reviewed by the next pass, whose push-first\n" +
+		"check refuses until the branch has it.\n" +
 		"\n" +
 		"A review that reaches a verdict, or finds the pull request's head already\n" +
 		"carrying one, is recorded in the open pass: the head it read, whether it\n" +
@@ -161,10 +164,13 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		return spec.Coded(1, spec.Reported(errLedgerStatus))
 	}
 	if phase == "pr" && res.HeadSHA != p.Head {
-		// A push that lands while the review runs moves the pull request's
+		// The review reads and posts against the head it resolved, which is
+		// the one recorded. A push that landed before it resolved moves that
 		// head past the commit the pass began at; recording it would account
-		// the pass for a head its commits never reached.
-		fmt.Fprintf(env.Stderr, "refused: pull request #%d's head moved to %s while the review ran, and the pass began at %s; "+
+		// the pass for a head its commits never reached. A push that lands
+		// after it resolved is not seen here: the next pass's push-first check
+		// refuses until the branch carries it.
+		fmt.Fprintf(env.Stderr, "refused: pull request #%d's head moved to %s before the review resolved it, and the pass began at %s; "+
 			"nothing was recorded and the pass stays open\n", a.pr, ledgerdoc.Prefix(res.HeadSHA, 12), ledgerdoc.Prefix(p.Head, 12))
 		return spec.Coded(1, spec.Reported(errLedgerStatus))
 	}
