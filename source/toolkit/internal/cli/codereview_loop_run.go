@@ -37,7 +37,8 @@ const (
 		"reached a verdict, its scope and its cost. One that reaches no verdict\n" +
 		"records nothing and leaves the pass open, so a rerun continues it and\n" +
 		"spends nothing of the cap. A pass that already holds its review is\n" +
-		"refused: it is triaged and recorded first.\n" +
+		"refused: it is triaged and recorded first. A run on a branch and phase\n" +
+		"whose review another run is still running is refused before it reviews.\n" +
 		"\n" +
 		"--base, --head, --origin-base, --force, --full, --dry-run and --no-post are\n" +
 		"not accepted. The range is the ledger's to choose, and the others review a\n" +
@@ -91,9 +92,11 @@ func newCodeReviewLoopRunSpec() *spec.Command {
 var errNoVerdict = errors.New("the review reached no verdict")
 
 // loopRun opens or continues the phase's pass, runs its review through engine
-// and records what the review established in the pass. The ledger is not held
-// across the review: RecordReview reads it again, so a write made to it while
-// the review ran is kept.
+// and records what the review established in the pass. The phase's review lock
+// is held from before the pass is opened until the review is recorded, so a
+// second run on the same branch and phase is refused before it spends a panel.
+// The ledger itself is not held across the review: RecordReview reads it
+// again, so a write made to it while the review ran is kept.
 func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engine reviewEngine) error {
 	phase := "local"
 	if a.pr != 0 {
@@ -104,6 +107,14 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 	if phase == "pr" {
 		ready = func(branch, head string) error { return pullRequestOnBranch(ctx, env, a.pr, branch, head, seam) }
 	}
+	lock, code, err := reviewloop.LockReview(o, phase)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return spec.Coded(code, spec.Reported(errLedgerStatus))
+	}
+	defer func() { _ = lock.Release() }()
 	p, code, err := reviewloop.OpenReview(o, phase, ready)
 	if err != nil {
 		return err
