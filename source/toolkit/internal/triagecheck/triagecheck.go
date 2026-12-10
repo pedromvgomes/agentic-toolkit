@@ -812,20 +812,19 @@ func standingAcceptances(ledger obj) []any {
 // HEAD, and reports whether it added any. A fingerprint already noted at that
 // HEAD is not noted again, so a retried step does not grow the list. The note
 // leaves the open step as it is: the step is still unrecorded.
-func (c *checker) noteRefusedAcceptances(ledger, open obj) (bool, error) {
+func (c *checker) noteRefusedAcceptances(ledger, open obj) (added bool, err error) {
 	if len(c.unrecordedAcceptances) == 0 {
 		return false, nil
 	}
 	head, err := c.head()
 	if err != nil {
-		return false, err
+		return added, err
 	}
 	noted := map[[2]string]bool{}
 	for _, raw := range asList(ledger["refused_acceptances"]) {
 		r := raw.(obj)
 		noted[[2]string{asString(r["fingerprint"]), asString(r["head"])}] = true
 	}
-	added := false
 	for _, fp := range c.unrecordedAcceptances {
 		key := [2]string{fp, head}
 		if noted[key] {
