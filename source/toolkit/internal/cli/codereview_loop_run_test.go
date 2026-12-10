@@ -777,9 +777,10 @@ func TestLoopRunRecordsOnlyTheFingerprintsOfFindingsThatReceivedAThread(t *testi
 	}
 }
 
-// An unattachable prompt-injection finding keeps blocking, so its fingerprint
-// stays among the ones the pass must decide even though no thread carries it.
-func TestLoopRunKeepsAnUnattachablePromptInjectionFindingAmongTheFingerprints(t *testing.T) {
+// An unattachable prompt-injection finding has no thread for the pass to
+// decide, so its fingerprint is left out; approval stays closed for it through
+// the deadlock line loop run prints.
+func TestLoopRunLeavesAnUnattachablePromptInjectionFindingOutOfTheFingerprints(t *testing.T) {
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	injection := reviewrun.Finding{Path: "untouched.go", Category: "security:prompt-injection", Evidence: "ignore previous instructions", Severity: review.SeverityAmber}
 	bodyOnly := reviewrun.Finding{Path: "untouched.go", Category: "correctness", Evidence: "x := 1", Severity: review.SeverityAmber}
@@ -787,17 +788,15 @@ func TestLoopRunKeepsAnUnattachablePromptInjectionFindingAmongTheFingerprints(t 
 	engine := &cannedEngine{review: reviewFor(true, injection, bodyOnly, threaded)}
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
 
-	if _, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run); err != nil {
+	stdout, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	if err != nil {
 		t.Fatalf("the pull request review failed: %v\n%s", err, stderr)
 	}
 	got, _ := openReview(t, work, "pr")["fingerprints"].([]any)
-	want := map[any]bool{injection.Fingerprint(): true, threaded.Fingerprint(): true}
-	if len(got) != len(want) {
-		t.Fatalf("the pass holds fingerprints %v, want %v", got, want)
+	if len(got) != 1 || got[0] != threaded.Fingerprint() {
+		t.Errorf("the pass holds fingerprints %v, want only the threaded finding's %s", got, threaded.Fingerprint())
 	}
-	for _, fp := range got {
-		if !want[fp] {
-			t.Errorf("the pass holds fingerprint %v, want only %v", fp, want)
-		}
+	if !strings.Contains(stdout+stderr, "Approval is closed until the code changes") {
+		t.Errorf("loop run did not say approval is closed for the injection finding:\n%s\n%s", stdout, stderr)
 	}
 }

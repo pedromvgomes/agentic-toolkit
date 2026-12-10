@@ -78,20 +78,17 @@ func (r *reviewRunResult) absorb(review *reviewrun.Review) {
 }
 
 // keepThreaded drops from Fingerprints the findings place gives no thread. A
-// pull request pass decides the findings that have a thread to answer on; one
-// stated only in the review body is no part of what the pass is handed, so
-// recording its fingerprint would fail the pass for leaving it out. An
-// unattachable prompt-injection finding is the exception: it keeps blocking
-// with no thread, so its fingerprint stays for the pass to decide.
+// pull request pass decides the findings that have a thread to answer on; the
+// phase's findings document is built from threads, so a fingerprint with no
+// thread would make triage record refuse the pass. That holds for an
+// unattachable prompt-injection finding too: approval stays closed for it
+// through the placement's deadlock check, which loop run prints.
 func (r *reviewRunResult) keepThreaded(place reviewpost.Placement) {
 	if r.Fingerprints == nil {
 		return
 	}
 	bodyOnly := map[string]bool{}
 	for _, f := range place.Unattachable {
-		if f.Injected() {
-			continue
-		}
 		bodyOnly[f.Fingerprint()] = true
 	}
 	kept := []string{}
