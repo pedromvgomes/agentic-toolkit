@@ -292,20 +292,25 @@ func TestNextCarriesTheMessagesStoppedWithoutUsage(t *testing.T) {
 	}
 }
 
-func TestTooManyStoppedMessagesPinNextAtTheEarliestOfThem(t *testing.T) {
+func TestTooManyStoppedMessagesEvictTheOldestAndNextStillAdvances(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "t.jsonl")
 	head := assistantLine("msg_first", true, true)
-	var stops []string
+	var stops, kept []string
 	for i := range usage.MaxStoppedIDs + 1 {
-		stops = append(stops, assistantLine(fmt.Sprintf("msg_%d", i), true, false))
+		id := fmt.Sprintf("msg_%d", i)
+		stops = append(stops, assistantLine(id, true, false))
+		if i > 0 {
+			kept = append(kept, id)
+		}
 	}
-	writeTranscript(t, path, head+strings.Join(stops, ""))
+	body := head + strings.Join(stops, "")
+	writeTranscript(t, path, body)
 	res := parseFrom(t, path, usage.Resume{})
-	if res.Next.Offset != int64(len(head)) {
-		t.Errorf("Next.Offset = %d, want %d, the first line of the earliest stopped message", res.Next.Offset, len(head))
+	if res.Next.Offset != int64(len(body)) {
+		t.Errorf("Next.Offset = %d, want %d, the end of the file", res.Next.Offset, len(body))
 	}
-	if len(res.Next.StoppedIDs) != 0 {
-		t.Errorf("StoppedIDs = %v, want none: the resume point reads them again", res.Next.StoppedIDs)
+	if !reflect.DeepEqual(res.Next.StoppedIDs, kept) {
+		t.Errorf("StoppedIDs = %v, want the newest %d stopped ids %v", res.Next.StoppedIDs, usage.MaxStoppedIDs, kept)
 	}
 
 	var steps [][]string
@@ -320,6 +325,50 @@ func TestTooManyStoppedMessagesPinNextAtTheEarliestOfThem(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.rows, whole.Rows) {
 		t.Errorf("resumed parses staged %d rows, a whole parse yields %d", len(got.rows), len(whole.Rows))
+	}
+}
+
+// syntheticLine is one assistant record of message id that Claude Code wrote
+// itself: the synthetic model, a stop_reason and usage.
+func syntheticLine(id string) string {
+	return `{"type":"assistant","sessionId":"sess-1","timestamp":"2026-10-10T06:42:50.000Z","message":{"id":"` + id +
+		`","model":"<synthetic>","stop_reason":"end_turn","usage":{"input_tokens":0,"output_tokens":0}}}` + "\n"
+}
+
+func TestNextReachesTheEndPastMoreSyntheticStopsThanTheBound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	var steps [][]string
+	n := 0
+	for s := range 4 {
+		var step []string
+		for range usage.MaxStoppedIDs/2 + 1 {
+			step = append(step, syntheticLine(fmt.Sprintf("msg_syn_%d", n)))
+			n++
+		}
+		step = append(step, assistantLine(fmt.Sprintf("msg_real_%d", s), true, true))
+		steps = append(steps, step)
+	}
+	got, last := pushInSteps(t, path, steps...)
+
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last.Next.Offset != fi.Size() {
+		t.Errorf("Next.Offset = %d, want %d, the end of the file", last.Next.Offset, fi.Size())
+	}
+	if last.From == 0 {
+		t.Error("the last parse started at byte zero, want it resumed")
+	}
+	if len(last.Rows) != 1 || last.Rows[0].MessageID != "msg_real_3" {
+		t.Errorf("the last parse yielded %+v, want only the appended message msg_real_3", last.Rows)
+	}
+	whole, err := usage.ParseFile(path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.rows, whole.Rows) {
+		t.Errorf("resumed parses staged %+v, a whole parse yields %+v", got.rows, whole.Rows)
 	}
 }
 

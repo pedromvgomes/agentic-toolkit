@@ -64,14 +64,18 @@ type Resume struct {
 	// StoppedIDs lists, in order of first appearance, the message ids whose
 	// records before Offset carry a stop_reason and no usable usage. A parse
 	// resumed at Offset counts each as stopped, as a parse from byte zero
-	// does. It holds at most MaxStoppedIDs ids; a Resume holding more is not
-	// one a parse returns, and a parse given one starts at byte zero.
+	// does. It holds at most MaxStoppedIDs ids, the most recent ones; a
+	// Resume holding more is not one a parse returns, and a parse given one
+	// starts at byte zero.
 	StoppedIDs []string
 }
 
-// MaxStoppedIDs bounds Resume.StoppedIDs. A parse that would carry more pins
-// Next at the first line of the earliest stopped message it read without a
-// usable record, so the next parse reads that message's records again.
+// MaxStoppedIDs bounds Resume.StoppedIDs. A parse that would carry more drops
+// the oldest: the ids it was resumed with first, then the earliest it read,
+// down to MaxStoppedIDs. Next never moves back for them, so every parse
+// advances. A dropped id's later records read as an unstopped message's: its
+// row comes once a record of another message follows, and until then it is
+// held.
 const MaxStoppedIDs = 256
 
 // resumeWindow is how many bytes at each end of the parsed prefix Digest
@@ -132,30 +136,23 @@ type pending struct {
 	carried bool
 }
 
-// stoppedBefore returns the resume point and the StoppedIDs of a parse whose
-// Next would otherwise be next: the ids, in seen order, that are stopped with
-// no usable record and whose first record lies before next. When those exceed
-// MaxStoppedIDs, next moves back to the first line of the earliest one this
-// parse read, and only the carried ones remain: a carried id's records lie
-// before the parse's start, so no resume point can read them again.
-func stoppedBefore(seen []string, byID map[string]*pending, next int64) (int64, []string) {
-	var carried, read []string
-	earliest := next
+// stoppedBefore returns the StoppedIDs of a parse whose Next is next: the ids,
+// in seen order, that are stopped with no usable record and whose first record
+// lies before next, carried ones first. When those exceed MaxStoppedIDs, only
+// the last MaxStoppedIDs of them are kept, so the carried ones are dropped
+// before any this parse read, and next never moves back to read them again.
+func stoppedBefore(seen []string, byID map[string]*pending, next int64) []string {
+	var stopped []string
 	for _, id := range seen {
 		p := byID[id]
-		switch {
-		case !p.stopped || p.winner != nil:
-		case p.carried:
-			carried = append(carried, id)
-		case p.first < next:
-			read = append(read, id)
-			earliest = min(earliest, p.first)
+		if p.stopped && p.winner == nil && (p.carried || p.first < next) {
+			stopped = append(stopped, id)
 		}
 	}
-	if len(carried)+len(read) > MaxStoppedIDs {
-		return earliest, carried
+	if len(stopped) > MaxStoppedIDs {
+		stopped = stopped[len(stopped)-MaxStoppedIDs:]
 	}
-	return next, append(carried, read...)
+	return stopped
 }
 
 // ParseFile reads the Claude Code transcript at path and returns its Usage
@@ -164,7 +161,8 @@ func stoppedBefore(seen []string, byID map[string]*pending, next int64) (int64, 
 // A streamed message is written as several records sharing one message id,
 // not necessarily adjacent. The last usable record in file order wins, and
 // every field of the row comes from it. A message is complete when any of
-// its records carries a stop_reason, or when a record of a different
+// its records not of the synthetic model carries a stop_reason, or when a
+// record of a different
 // assistant message follows its last record; only the file's final
 // assistant message can be neither, and it is held rather than emitted.
 //
@@ -195,8 +193,9 @@ func ParseFileContext(ctx context.Context, path string, opts Options) (Result, e
 // by Next's definition; it can come back as a row again, built from its later
 // records only, which a caller that keys rows by message id already holds.
 // A message whose records before the offset carry a stop_reason but no usable
-// usage is in from.StoppedIDs, and its records after the offset yield the row
-// or the held message a parse from byte zero yields.
+// usage is in from.StoppedIDs unless MaxStoppedIDs dropped it, and its records
+// after the offset yield the row or the held message a parse from byte zero
+// yields; a dropped one's are read as described at MaxStoppedIDs.
 func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) (Result, error) {
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
@@ -265,7 +264,10 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 						byID[id] = p
 						seen = append(seen, id)
 					}
-					if rec.Message.stopped() {
+					// A synthetic record completes no message: no model wrote
+					// it, so its stop_reason says nothing about the message's
+					// other records.
+					if rec.Message.stopped() && rec.Message.Model != syntheticModel {
 						p.stopped = true
 					}
 					if rec.Message.Usage == nil || rec.Message.Model == syntheticModel {
@@ -294,8 +296,7 @@ func ParseFileFrom(ctx context.Context, path string, opts Options, from Resume) 
 		}
 		res.Rows = append(res.Rows, toRow(p.winner, opts))
 	}
-	next, stopped := stoppedBefore(seen, byID, next)
-	res.Next = Resume{Offset: next, StoppedIDs: stopped}
+	res.Next = Resume{Offset: next, StoppedIDs: stoppedBefore(seen, byID, next)}
 	if next > 0 {
 		d, err := prefixDigest(f, next)
 		if err != nil {
