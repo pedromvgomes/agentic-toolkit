@@ -83,11 +83,19 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 	branch := ledgerdoc.AsString(ledger.doc["branch"])
 	switch current["next"] {
 	case "open":
-		if err := continuable(ledger.doc["open"].(obj), head); err != nil {
+		open := ledger.doc["open"].(obj)
+		moved, err := lp.continuable(open, head)
+		if err != nil {
 			return Pass{}, err
 		}
 		if ready != nil {
 			if err := ready(branch, head); err != nil {
+				return Pass{}, err
+			}
+		}
+		if moved {
+			open["head"] = head
+			if err := ledger.Save(); err != nil {
 				return Pass{}, err
 			}
 		}
@@ -109,22 +117,30 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 }
 
 // continuable refuses an open step a review cannot run in: the Dismissal
-// check, a pass that already holds its review, and a pass HEAD has moved past,
-// whose commits made since it began would be counted as its fixes.
-func continuable(open obj, head string) error {
+// check, a pass that already holds its review, and a pass HEAD has moved past
+// other than by commits on top of where it began. It reports moved when the
+// pass is to continue at HEAD rather than where it began: a pass that holds no
+// review has no findings for the commits made since to fix, so it begins again
+// at HEAD with its number and review base, and its review reads those commits.
+// A pass whose start is not in HEAD's history is refused, since nothing it
+// began from survives to review against.
+func (lp *loop) continuable(open obj, head string) (bool, error) {
 	step := ledgerdoc.AsString(open["step"])
 	if step != "pass" {
-		return ledgerdoc.Refuse("a %s step is open: record it with `agtk code-review triage record` before a pass reviews", step)
+		return false, ledgerdoc.Refuse("a %s step is open: record it with `agtk code-review triage record` before a pass reviews", step)
 	}
 	if open["reviewed"] != nil {
-		return ledgerdoc.Refuse("this pass already holds its review; triage it and record it with `agtk code-review triage record`")
+		return false, ledgerdoc.Refuse("this pass already holds its review; triage it and record it with `agtk code-review triage record`")
 	}
 	start := ledgerdoc.AsString(open["head"])
-	if start != head {
-		return ledgerdoc.Refuse("the open pass began at %s and HEAD has moved since: its review would read commits "+
+	if start == head {
+		return false, nil
+	}
+	if !lp.git.IsAncestor(start, head) {
+		return false, ledgerdoc.Refuse("the open pass began at %s and HEAD has moved since: its review would read commits "+
 			"the pass then counts as its fixes", ledgerdoc.Prefix(start, 12))
 	}
-	return nil
+	return true, nil
 }
 
 // refuseReview is the refusal of a review in a phase whose next step is not a

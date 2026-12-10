@@ -251,15 +251,88 @@ func TestOpenReviewRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 	})
 }
 
-// A review in an open pass HEAD has moved past would read commits the pass
-// then counts as its fixes, so it is refused.
-func TestOpenReviewRefusesAPassHEADHasMovedPast(t *testing.T) {
+// A pass that holds no review has no findings for commits made since it began
+// to fix, so when HEAD has moved on from its start the pass continues at HEAD:
+// the same number and review base, nothing of the cap spent, and ready judges
+// the new head.
+func TestOpenReviewContinuesAReviewlessPassAtAHEADThatMovedOnFromItsStart(t *testing.T) {
+	r := newRepo(t)
+	origin := r.head()
+	first := r.mustOpenReview()
+	fix := r.commit("a.go", 1)
+	r.recordPass([]string{fix}, origin)
+	opened := r.mustOpenReview()
+	moved := r.commit("a.go", 2)
+	var readyAt string
+	p, res := r.openReview(func(_, head string) error { readyAt = head; return nil })
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Fatalf("the pass was not continued at the moved HEAD (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	want := Pass{Branch: "feat", Number: 2, Max: Cap, Head: moved, ReviewBase: first.Head, OriginBase: origin}
+	if p != want {
+		t.Errorf("the continued pass is %+v, want %+v", p, want)
+	}
+	if opened.Number != p.Number || opened.ReviewBase != p.ReviewBase {
+		t.Errorf("continuing moved the pass from %+v to %+v", opened, p)
+	}
+	if readyAt != moved {
+		t.Errorf("ready was handed head %q, want the moved HEAD %s", readyAt, moved)
+	}
+	open, _ := r.ledger()["open"].(map[string]any)
+	wantFields(t, "the continued pass", open, map[string]any{"head": moved, "pass": 2.0, "review_base": first.Head})
+	wantFields(t, "status", r.status(), map[string]any{"next": "open", "step": "pass", "passes": 1.0})
+	if res := r.recordReview(p, Reviewed{Head: moved, Available: true}); res.code != 0 || res.stderr != "" {
+		t.Errorf("the review of the continued pass was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+}
+
+// A pass whose start is not in HEAD's history, after a rebase or a reset, is
+// refused whether or not it holds a review, and the ledger is left as it was.
+func TestOpenReviewRefusesAReviewlessPassWhoseStartHEADNoLongerHolds(t *testing.T) {
+	r := newRepo(t)
+	r.commit("a.go", 1)
+	p := r.mustOpenReview()
+	r.git("reset", "--quiet", "--hard", "HEAD~1")
+	r.commit("a.go", 2)
+	before, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := r.openReview(nil)
+	wantFailure(t, "a review after HEAD was rewritten", res, "refused: the open pass began at "+p.Head[:12]+
+		" and HEAD has moved since: its review would read commits the pass then counts as its fixes\n")
+	if after, _ := os.ReadFile(r.ledgerFile()); string(after) != string(before) {
+		t.Errorf("a refused review changed the ledger:\n%s", after)
+	}
+}
+
+// A pass that holds its review is triaged and recorded where it is; a review
+// at a HEAD that moved on is refused rather than taking the pass's place.
+func TestOpenReviewRefusesAPassHoldingItsReviewAfterHEADMoved(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	if res := r.recordReview(p, Reviewed{Head: p.Head, Available: true}); res.code != 0 {
+		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+	r.commit("a.go", 1)
+	_, res := r.openReview(nil)
+	wantFailure(t, "a second review after HEAD moved", res,
+		"refused: this pass already holds its review; triage it and record it with `agtk code-review triage record`\n")
+	if head := r.ledger()["open"].(map[string]any)["head"]; head != p.Head {
+		t.Errorf("the refused review moved the pass's head to %v, want %s", head, p.Head)
+	}
+}
+
+// A moved HEAD that ready refuses leaves the pass where it began.
+func TestOpenReviewKeepsAReviewlessPassWhereItBeganWhenReadyRefusesTheMovedHEAD(t *testing.T) {
 	r := newRepo(t)
 	p := r.mustOpenReview()
 	r.commit("a.go", 1)
-	_, res := r.openReview(nil)
-	wantFailure(t, "a review after HEAD moved", res, "refused: the open pass began at "+p.Head[:12]+
-		" and HEAD has moved since: its review would read commits the pass then counts as its fixes\n")
+	_, res := r.openReview(func(string, string) error { return ledgerdoc.Refuse("the pull request is elsewhere") })
+	wantFailure(t, "a moved HEAD ready refused", res, "refused: the pull request is elsewhere\n")
+	if head := r.ledger()["open"].(map[string]any)["head"]; head != p.Head {
+		t.Errorf("a refused review moved the pass's head to %v, want %s", head, p.Head)
+	}
 }
 
 // What ready refuses is refused before the ledger is written, and a modified
