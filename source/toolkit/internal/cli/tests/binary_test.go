@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,8 +154,10 @@ func runAgtk(t *testing.T, dir, home, stdin string, extra []string, args []strin
 		"GIT_TERMINAL_PROMPT=0",
 		// A test binary built with coverage warns on stderr when it has no
 		// directory for the data it collects, and tests that expect a silent
-		// run would read that warning as output.
-		"GOCOVERDIR=" + t.TempDir(),
+		// run would read that warning as output. Under `go test -cover` the
+		// child writes into the directory the parent merges its own profile
+		// from, so code only a child runs counts as covered.
+		"GOCOVERDIR=" + coverDir(t),
 		actAsAgtk + "=1",
 	}, extra...)
 	var out, errBuf bytes.Buffer
@@ -172,4 +175,16 @@ func runAgtk(t *testing.T, dir, home, stdin string, extra []string, args []strin
 	res.Stdout = out.String()
 	res.Stderr = errBuf.String()
 	return res
+}
+
+// coverDir is the directory a child run of this test binary writes its
+// coverage data to: the one `go test -cover` hands this binary as
+// -test.gocoverdir, whose every counter file is merged into the profile when
+// the tests end, or a temporary directory when the run collects no coverage.
+func coverDir(t *testing.T) string {
+	t.Helper()
+	if f := flag.Lookup("test.gocoverdir"); f != nil && f.Value.String() != "" {
+		return f.Value.String()
+	}
+	return t.TempDir()
 }
