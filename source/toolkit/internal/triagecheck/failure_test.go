@@ -116,8 +116,8 @@ func TestAnAcceptanceAtAnUnresolvableHeadIsRefused(t *testing.T) {
 }
 
 // A ledger holding a recorded step is checked against the branch's history
-// before anything reads it, so begin and accept are refused while git cannot
-// resolve HEAD, and the ledger is left as it was rather than set aside.
+// before anything reads it, so begin, accept and raise-cap are refused while
+// git cannot resolve HEAD, and the ledger is left as it was rather than set aside.
 func TestALedgerWithStepsIsNotReadAtAnUnresolvableHead(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
@@ -129,6 +129,7 @@ func TestALedgerWithStepsIsNotReadAtAnUnresolvableHead(t *testing.T) {
 	r.unbornHead()
 	wantGitRefusal(t, "begin at an unborn HEAD", r.begin(BeginOptions{}))
 	wantGitRefusal(t, "accept at an unborn HEAD", r.run(acceptIn("local", "fp-1")))
+	wantGitRefusal(t, "raise-cap at an unborn HEAD", r.raiseCap(Cap))
 	if after, err := os.ReadFile(r.ledgerFile()); err != nil || !bytes.Equal(after, before) {
 		t.Errorf("the ledger changed (%v):\n%s\nwant:\n%s", err, after, before)
 	}
@@ -240,4 +241,53 @@ func TestAnIssueGhCannotRunForIsRefused(t *testing.T) {
 	want := refusedReport("fp-1: could not confirm issue owner/repo#7 exists: fork/exec " +
 		filepath.Join(r.bin, "gh") + ": exec format error")
 	wantFailure(t, "an issue gh cannot run for", res, want)
+}
+
+// A pass that landed fixes is read up to HEAD, so status is refused while git
+// cannot resolve HEAD, even for a last step with no head_after to check the
+// branch's history against.
+func TestAPhaseWithFixesIsNotReadAtAnUnresolvableHead(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	fix := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", fix)})
+	r.editLedger(func(ledger map[string]any) {
+		steps := ledger["steps"].([]any)
+		steps[len(steps)-1].(map[string]any)["head_after"] = ""
+	})
+	r.unbornHead()
+	wantGitRefusal(t, "status at an unborn HEAD", r.run(func(o Options) (int, error) { return Status(o, "local") }))
+}
+
+// A capped phase lists the commits since its last pass began, so a last pass
+// whose start git cannot find refuses status rather than listing none.
+func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
+	r := newRepo(t)
+	if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+	}
+	fix := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", fix)})
+	unknown := strings.Repeat("0", 40)
+	r.editLedger(func(ledger map[string]any) {
+		steps := ledger["steps"].([]any)
+		steps[len(steps)-1].(map[string]any)["head_before"] = unknown
+	})
+	res := r.run(func(o Options) (int, error) { return Status(o, "local") })
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-list --reverse "+unknown+".."+fix+": ") || res.stdout != "" {
+		t.Errorf("status of a capped phase whose last pass began at an unknown commit exited %d:\n%s%s", res.code, res.stdout, res.stderr)
+	}
+}
+
+// path creates the ledger's directory, so a git directory holding a file
+// where that directory goes fails path, which prints no ledger path.
+func TestPathThatCannotCreateTheLedgerDirectoryFails(t *testing.T) {
+	r := newRepo(t)
+	if err := os.WriteFile(filepath.Join(r.dir, ".git", "agtk-review-ledger"), []byte("a file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.attempt(func(o Options) (int, error) { return Path(o, "local") })
+	if err == nil || res.code != 0 || res.stdout != "" {
+		t.Errorf("path under a file exited %d, %v:\n%s", res.code, err, res.stdout)
+	}
 }
