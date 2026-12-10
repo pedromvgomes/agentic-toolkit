@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // repo is a git repository on branch feat whose first commit holds a.go, ten
@@ -141,7 +143,7 @@ func (r *repo) run(f func(Options) (int, error)) result {
 	return result{code, stdout.String(), stderr.String()}
 }
 
-func (r *repo) begin(b BeginOptions) result {
+func (r *repo) begin(b reviewloop.BeginOptions) result {
 	r.t.Helper()
 	if b.Phase == "" {
 		b.Phase = "local"
@@ -150,16 +152,16 @@ func (r *repo) begin(b BeginOptions) result {
 		b.Step = "pass"
 	}
 	if b.Max == 0 {
-		b.Max = Cap
+		b.Max = reviewloop.Cap
 	}
-	return r.run(func(o Options) (int, error) { return Begin(o, b) })
+	return r.run(func(o Options) (int, error) { return reviewloop.Begin(o, b) })
 }
 
 // mustBegin opens step, fails the test unless it opened, and returns what
 // begin printed.
 func (r *repo) mustBegin(step string) map[string]any {
 	r.t.Helper()
-	res := r.begin(BeginOptions{Step: step})
+	res := r.begin(reviewloop.BeginOptions{Step: step})
 	if res.code != 0 || res.stderr != "" {
 		r.t.Fatalf("begin %s exited %d:\n%s", step, res.code, res.stderr)
 	}
@@ -214,7 +216,7 @@ func mustHold(t *testing.T, res result) map[string]any {
 
 func (r *repo) status() map[string]any {
 	r.t.Helper()
-	res := r.run(func(o Options) (int, error) { return Status(o, "local") })
+	res := r.run(func(o Options) (int, error) { return reviewloop.Status(o, "local") })
 	if res.code != 0 {
 		r.t.Fatalf("status exited %d:\n%s", res.code, res.stderr)
 	}
@@ -337,7 +339,7 @@ func TestALedgerWhoseHistoryWasRewrittenIsLost(t *testing.T) {
 // capped instead.
 func TestThePhaseReviewsWhatNoPassHasAndStopsAtItsCap(t *testing.T) {
 	r := newRepo(t)
-	if res := r.begin(BeginOptions{Max: 2}); res.code != 0 {
+	if res := r.begin(reviewloop.BeginOptions{Max: 2}); res.code != 0 {
 		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
 	}
 	first := r.head()
@@ -351,11 +353,11 @@ func TestThePhaseReviewsWhatNoPassHasAndStopsAtItsCap(t *testing.T) {
 	r.mustRecordPass([]any{finding("fp-2", "RED")}, []any{fixedBy("fp-2", sha2)})
 	wantFields(t, "a phase that spent its cap on fixes", r.status(),
 		map[string]any{"next": "capped", "unreviewed": []any{sha2}, "passes": 2.0})
-	wantFailure(t, "a pass past the cap", r.begin(BeginOptions{}),
+	wantFailure(t, "a pass past the cap", r.begin(reviewloop.BeginOptions{}),
 		"refused: the phase is capped; a pass begins only when it is review\n")
 
 	r = newRepo(t)
-	if res := r.begin(BeginOptions{Max: 2}); res.code != 0 {
+	if res := r.begin(reviewloop.BeginOptions{Max: 2}); res.code != 0 {
 		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
 	}
 	clean := r.head()

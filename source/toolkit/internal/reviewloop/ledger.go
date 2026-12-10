@@ -105,6 +105,13 @@ func awaits(entry obj) bool {
 	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil
 }
 
+// openStep opens step number at head, with the untracked files the worktree
+// holds and the base the step's review reads from.
+func (l *Ledger) openStep(step string, number int64, head string, untracked []string, reviewBase any) {
+	l.doc["open"] = obj{"step": step, "pass": number, "head": head, "started": now(),
+		"untracked": ledgerdoc.StrsToAny(untracked), "review_base": reviewBase}
+}
+
 // AppendPass records the open pass: its entries, then originBase as the
 // phase's origin base unless it is empty, then the step.
 func (l *Ledger) AppendPass(s Step, entries []obj, originBase string) {
@@ -124,9 +131,12 @@ func (l *Ledger) AppendCheck(s Step) {
 	l.appendStep("check", s)
 }
 
+// appendStep records the open step as name. The review `loop run` recorded in
+// the step stays with it, so every recorded pass that ran a review says which
+// head it reviewed and what that cost.
 func (l *Ledger) appendStep(name string, s Step) {
 	open, _ := l.doc["open"].(obj)
-	l.doc["steps"] = append(ledgerdoc.AsList(l.doc["steps"]), obj{
+	step := obj{
 		"step":         name,
 		"pass":         open["pass"],
 		"head_before":  open["head"],
@@ -136,7 +146,11 @@ func (l *Ledger) appendStep(name string, s Step) {
 		"unfixed":      ledgerdoc.StrsToAny(s.Unfixed),
 		"warnings":     ledgerdoc.StrsToAny(s.Warnings),
 		"recorded":     now(),
-	})
+	}
+	if reviewed, ok := open["reviewed"].(obj); ok {
+		step["reviewed"] = maps.Clone(reviewed)
+	}
+	l.doc["steps"] = append(ledgerdoc.AsList(l.doc["steps"]), step)
 }
 
 // ApplyVerdicts sets, on the entry at each index of Entries, every field its

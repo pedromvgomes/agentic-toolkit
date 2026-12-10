@@ -36,9 +36,6 @@
 // Git and GitHub are read through the git and gh executables on PATH, run in
 // the repository the ledger belongs to.
 //
-// Path, Begin, Status and Raise, and the options and constants they take, are
-// reviewloop's, named here for the triage command group.
-//
 // Contract: pr-review-resolver's references/triage.md. Exit status: 0 the step
 // holds (or the command succeeded), 1 the step is unreliable or the command
 // refused.
@@ -57,36 +54,8 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
-// Cap is reviewloop.Cap.
-const Cap = reviewloop.Cap
-
-// Phases is reviewloop.Phases.
-var Phases = reviewloop.Phases
-
-// Steps is reviewloop.Steps.
-var Steps = reviewloop.Steps
-
 // Options is where a command runs and writes.
 type Options = reviewloop.Options
-
-// BeginOptions are what begin opens.
-type BeginOptions = reviewloop.BeginOptions
-
-// RaiseOptions are the phase whose cap is raised and the cap it is raised to.
-type RaiseOptions = reviewloop.RaiseOptions
-
-// Path prints the phase's ledger path.
-func Path(o Options, phase string) (int, error) { return reviewloop.Path(o, phase) }
-
-// Begin snapshots HEAD and opens a step, or resumes the one that is open.
-func Begin(o Options, b BeginOptions) (int, error) { return reviewloop.Begin(o, b) }
-
-// Status prints the ledger and what the phase does next.
-func Status(o Options, phase string) (int, error) { return reviewloop.Status(o, phase) }
-
-// Raise lifts the cap of the phase's ledger to r.Max and records the raise in
-// it.
-func Raise(o Options, r RaiseOptions) (int, error) { return reviewloop.Raise(o, r) }
 
 type obj = ledgerdoc.Obj
 

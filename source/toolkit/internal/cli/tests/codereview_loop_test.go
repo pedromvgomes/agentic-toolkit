@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -25,11 +26,42 @@ func TestCodeReviewLoopReadsItsFlagsAsUsage(t *testing.T) {
 		{"raise"},
 		{"raise", "--phase", "local"},
 		{"raise", "--phase", "neither", "--max", "6"},
+		{"run"},
+		{"run", "--local", "--pr", "7"},
+		{"run", "--pr", "0"},
 	} {
 		_, stderr, err := runCLI(t, work, append([]string{"code-review", "loop"}, args...)...)
 		if code := exitCodeOf(t, err); code != usageErrorExit {
 			t.Errorf("code-review loop %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
 		}
+	}
+}
+
+// loop run takes its range from the ledger and reviews each head once, so the
+// flags that name a range, review a head again or do not review are usage
+// errors, refused before any ledger is written.
+func TestCodeReviewLoopRunRefusesTheFlagsThatBypassTheLoop(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, flag := range [][]string{
+		{"--force"}, {"--full"}, {"--dry-run"}, {"--no-post"},
+		{"--base", "main"}, {"--head", "HEAD"}, {"--origin-base", "main"},
+	} {
+		args := append([]string{"code-review", "loop", "run", "--local"}, flag...)
+		_, stderr, err := runCLI(t, work, args...)
+		if code := exitCodeOf(t, err); code != usageErrorExit || !strings.Contains(fmt.Sprint(err)+stderr, "unknown flag: "+flag[0]) {
+			t.Errorf("loop run %s exited %d, want %d naming the flag: %v\n%s", flag[0], code, usageErrorExit, err, stderr)
+		}
+	}
+	path, stderr, err := runCLI(t, work, "code-review", "loop", "path", "--phase", "local")
+	if err != nil {
+		t.Fatalf("loop path: %v\n%s", err, stderr)
+	}
+	if _, err := os.Stat(strings.TrimSpace(path)); !os.IsNotExist(err) {
+		t.Errorf("a refused loop run wrote a ledger: %v", err)
+	}
+	stdout, _, _ := runCLI(t, work, "code-review", "loop", "run", "--help")
+	if !strings.Contains(stdout, "which is what the loop exists to stop") {
+		t.Errorf("loop run's help does not say why those flags are refused:\n%s", stdout)
 	}
 }
 

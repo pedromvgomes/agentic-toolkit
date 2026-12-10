@@ -20,6 +20,7 @@ code-review loop:
 code-review loop begin: --max --phase --resume --step
 code-review loop path: --phase
 code-review loop raise: --max --phase
+code-review loop run: --json --local --panel --pr
 code-review loop status: --phase
 code-review panels: --base --context --head --json
 code-review post: --pr

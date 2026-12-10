@@ -10,7 +10,9 @@ import (
 
 func (r *repo) raise(max int) result {
 	r.t.Helper()
-	return r.run(func(o Options) (int, error) { return Raise(o, RaiseOptions{Phase: "local", Max: max}) })
+	return r.run(func(o Options) (int, error) {
+		return reviewloop.Raise(o, reviewloop.RaiseOptions{Phase: "local", Max: max})
+	})
 }
 
 // mustRaise raises the phase's cap to max and fails the test unless it did.
@@ -28,7 +30,7 @@ func (r *repo) mustRaise(max int) map[string]any {
 func capped(t *testing.T) (*repo, string) {
 	t.Helper()
 	r := newRepo(t)
-	if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+	if res := r.begin(reviewloop.BeginOptions{Max: 1}); res.code != 0 {
 		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
 	}
 	sha := r.commit("a.go", 1)
@@ -118,7 +120,7 @@ func TestRaiseRefusesACapNotAboveTheCurrentOneOrAboveTheCeiling(t *testing.T) {
 func TestRaiseKeepsAnOpenStepOpen(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
-	wantFields(t, "raise", r.mustRaise(Cap+1), map[string]any{"next": "open", "step": "pass", "max": float64(Cap + 1)})
+	wantFields(t, "raise", r.mustRaise(reviewloop.Cap+1), map[string]any{"next": "open", "step": "pass", "max": float64(reviewloop.Cap + 1)})
 	r.mustRecordPass([]any{}, []any{})
-	wantFields(t, "status", r.status(), map[string]any{"next": "clean", "max": float64(Cap + 1)})
+	wantFields(t, "status", r.status(), map[string]any{"next": "clean", "max": float64(reviewloop.Cap + 1)})
 }

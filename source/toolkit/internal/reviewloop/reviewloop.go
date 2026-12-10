@@ -4,6 +4,14 @@
 // lifts its cap (Raise); the triage checker records each step into it through
 // Ledger's methods, which change nothing else.
 //
+// `loop run` reviews through OpenReview and RecordReview: the first opens the
+// pass a review runs in, or continues the open pass that holds no review yet;
+// the second records, in that pass, the head the review read, whether it
+// reached a verdict and what it cost. A review that reaches no verdict is never
+// recorded, so its pass stays open and a rerun continues it: passes are
+// counted from recorded steps, so the rerun spends nothing of the cap. The
+// engine that runs the review is the caller's; this package never reaches it.
+//
 // A phase's cap is set when its ledger is created and spent one pass at a
 // time. Raise lifts the cap of an existing ledger, never above RaiseCeiling,
 // and the ledger keeps every raise (raised: from, to, at), so a phase that ran
@@ -139,8 +147,7 @@ func (lp *loop) begin(b BeginOptions) error {
 	if err != nil {
 		return err
 	}
-	ledger.doc["open"] = obj{"step": b.Step, "pass": number, "head": head, "started": now(),
-		"untracked": ledgerdoc.StrsToAny(untracked), "review_base": current["base"]}
+	ledger.openStep(b.Step, number, head, untracked, current["base"])
 	if err := ledger.Save(); err != nil {
 		return err
 	}

@@ -122,7 +122,37 @@ func checkOpenShape(open obj) error {
 		return err
 	}
 	if _, present := open["untracked"]; present {
-		return ledgerdoc.RequireStrings(open, "untracked", "the open step")
+		if err := ledgerdoc.RequireStrings(open, "untracked", "the open step"); err != nil {
+			return err
+		}
+	}
+	return checkReviewedShape(open, "the open step")
+}
+
+// checkReviewedShape fails unless the review a step holds, when it holds one,
+// has every key `loop run` writes, each of its type. A step that ran no review
+// through `loop run` has no reviewed key.
+func checkReviewedShape(step obj, where string) error {
+	raw, err := ledgerdoc.Require(step, "reviewed", []string{ledgerdoc.KindDict}, where, true)
+	if err != nil || raw == nil {
+		return err
+	}
+	reviewed := raw.(obj)
+	where += " review"
+	for _, f := range []struct {
+		key   string
+		kinds []string
+	}{
+		{"head", []string{ledgerdoc.KindStr}},
+		{"at", []string{ledgerdoc.KindStr}},
+		{"available", []string{ledgerdoc.KindBool}},
+		{"already_reviewed", []string{ledgerdoc.KindBool}},
+		{"cost_usd", []string{ledgerdoc.KindInt, ledgerdoc.KindFloat}},
+		{"scope", []string{ledgerdoc.KindStr}},
+	} {
+		if _, err := ledgerdoc.Require(reviewed, f.key, f.kinds, where, false); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -155,7 +185,7 @@ func checkStepShape(n int, raw any) error {
 			return err
 		}
 	}
-	return nil
+	return checkReviewedShape(step, where)
 }
 
 // checkEntryShape fails unless ledger entry n has every key the commands

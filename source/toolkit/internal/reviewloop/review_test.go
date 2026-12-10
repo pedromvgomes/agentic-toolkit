@@ -1,0 +1,280 @@
+package reviewloop
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+)
+
+// openReview opens or continues the local phase's pass for a review, with
+// ready run before anything is written.
+func (r *repo) openReview(ready func(string) error) (Pass, result) {
+	r.t.Helper()
+	var p Pass
+	res := r.run(func(o Options) (int, error) {
+		var code int
+		var err error
+		p, code, err = OpenReview(o, "local", ready)
+		return code, err
+	})
+	return p, res
+}
+
+// mustOpenReview opens or continues the local phase's pass and fails the test
+// unless it did, silently.
+func (r *repo) mustOpenReview() Pass {
+	r.t.Helper()
+	p, res := r.openReview(nil)
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		r.t.Fatalf("the review's pass did not open (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	return p
+}
+
+func (r *repo) recordReview(p Pass, rv Reviewed) result {
+	r.t.Helper()
+	return r.run(func(o Options) (int, error) { return RecordReview(o, "local", p, rv) })
+}
+
+// recordPass records the open pass as a step that landed commits and left
+// nothing standing, with originBase as the phase's origin base.
+func (r *repo) recordPass(commits []string, originBase string) {
+	r.t.Helper()
+	ledger, lost, err := Load(r.dir, "local")
+	if err != nil || ledger == nil {
+		r.t.Fatalf("the ledger did not load: %v %q", err, lost)
+	}
+	ledger.AppendPass(Step{HeadAfter: r.head(), Commits: commits}, nil, originBase)
+	ledger.ClearOpen()
+	if err := ledger.Save(); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// A phase with no ledger is due its first review: the pass opens with the
+// default cap and no review base, so the review reads the whole branch, and
+// nothing is printed on stdout.
+func TestOpenReviewOpensTheFirstPassOfAPhaseWithNoLedger(t *testing.T) {
+	r := newRepo(t)
+	var readyFor string
+	p, res := r.openReview(func(branch string) error { readyFor = branch; return nil })
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Fatalf("the first review's pass did not open (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	want := Pass{Branch: "feat", Number: 1, Max: Cap, Head: r.head(), Opened: true}
+	if p != want {
+		t.Errorf("the first pass is %+v, want %+v", p, want)
+	}
+	if readyFor != "feat" {
+		t.Errorf("ready was handed %q, want the ledger's branch", readyFor)
+	}
+	wantFields(t, "status", r.status(), map[string]any{"next": "open", "step": "pass", "max": float64(Cap), "passes": 0.0})
+}
+
+// A pass opened for a review that reached no verdict holds no review, so the
+// next review continues it: the same pass, with nothing written and nothing of
+// the cap spent.
+func TestOpenReviewContinuesAnOpenPassThatHoldsNoReview(t *testing.T) {
+	r := newRepo(t)
+	first := r.mustOpenReview()
+	before, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := r.mustOpenReview()
+	first.Opened = false
+	if again != first {
+		t.Errorf("the continued pass is %+v, want %+v", again, first)
+	}
+	after, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("continuing the pass changed the ledger:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+// A review recorded in its pass says which head it read, what it reached and
+// what it cost; status shows it, and the pass takes no second review.
+func TestRecordReviewKeepsTheReviewInItsPass(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	if res := r.recordReview(p, Reviewed{Head: p.Head, Available: true, CostUSD: 0.25, Scope: "whole"}); res.code != 0 || res.stderr != "" {
+		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+	reviewed, _ := r.ledger()["open"].(map[string]any)["reviewed"].(map[string]any)
+	wantFields(t, "the recorded review", reviewed, map[string]any{"head": p.Head, "available": true,
+		"already_reviewed": false, "cost_usd": 0.25, "scope": "whole"})
+	if at, _ := reviewed["at"].(string); at == "" {
+		t.Errorf("the recorded review says not when it was recorded: %v", reviewed)
+	}
+	if got, _ := r.status()["reviewed"].(map[string]any); got["head"] != p.Head {
+		t.Errorf("status does not show the open pass's review: %v", r.status())
+	}
+	const held = "refused: this pass already holds its review; triage it and record it with `agtk code-review triage record`\n"
+	_, res := r.openReview(nil)
+	wantFailure(t, "a second review in the pass", res, held)
+	wantFailure(t, "a second record in the pass", r.recordReview(p, Reviewed{Head: p.Head, Available: true}), held)
+}
+
+// A review is recorded into the ledger as it is when the review ends, so a
+// raise of the cap made while it ran is kept.
+func TestRecordReviewKeepsARaiseMadeWhileTheReviewRan(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	if res := r.raise(Cap + 2); res.code != 0 {
+		t.Fatalf("the raise exited %d:\n%s", res.code, res.stderr)
+	}
+	if res := r.recordReview(p, Reviewed{Head: p.Head, AlreadyReviewed: true}); res.code != 0 {
+		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+	ledger := r.ledger()
+	if ledger["max"] != float64(Cap+2) {
+		t.Errorf("recording the review lost the raise: max is %v", ledger["max"])
+	}
+	if reviewed, ok := ledger["open"].(map[string]any)["reviewed"].(map[string]any); !ok || reviewed["already_reviewed"] != true {
+		t.Errorf("the review was not recorded beside the raise: %v", ledger["open"])
+	}
+}
+
+// A review whose pass is no longer the one open is refused, and nothing is
+// recorded.
+func TestRecordReviewRefusesAPassNoLongerOpen(t *testing.T) {
+	r := newRepo(t)
+	wantFailure(t, "a record with no ledger", r.recordReview(Pass{Number: 1}, Reviewed{}),
+		"refused: no ledger to record the review into (absent); nothing was recorded\n")
+	p := r.mustOpenReview()
+	r.recordPass(nil, "")
+	wantFailure(t, "a record after the pass was recorded", r.recordReview(p, Reviewed{Head: p.Head, Available: true}),
+		"refused: pass 1 is no longer open; nothing was recorded\n")
+}
+
+// The review a pass held is kept with the pass when the pass is recorded.
+func TestARecordedPassKeepsItsReview(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	if res := r.recordReview(p, Reviewed{Head: p.Head, Available: true, CostUSD: 1.5}); res.code != 0 {
+		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+	r.recordPass(nil, "")
+	steps, _ := r.ledger()["steps"].([]any)
+	if len(steps) != 1 {
+		t.Fatalf("the ledger holds %d steps, want 1", len(steps))
+	}
+	reviewed, _ := steps[0].(map[string]any)["reviewed"].(map[string]any)
+	wantFields(t, "the recorded pass's review", reviewed, map[string]any{"head": p.Head, "cost_usd": 1.5})
+	if _, ok := r.status()["reviewed"]; ok {
+		t.Error("status shows a review with no pass open")
+	}
+}
+
+// A pass after the first reviews from the pass before it to where it began,
+// and is judged against the origin base the first pass recorded.
+func TestOpenReviewGivesALaterPassItsRangeAndOriginBase(t *testing.T) {
+	r := newRepo(t)
+	origin := r.head()
+	first := r.mustOpenReview()
+	fix := r.commit("a.go", 1)
+	r.recordPass([]string{fix}, origin)
+	p := r.mustOpenReview()
+	want := Pass{Branch: "feat", Number: 2, Max: Cap, Head: fix, ReviewBase: first.Head, OriginBase: origin, Opened: true}
+	if p != want {
+		t.Errorf("the second pass is %+v, want %+v", p, want)
+	}
+}
+
+// A review runs only in a pass: a phase whose next step is anything else is
+// refused, naming that step, and the ledger is left as it was.
+func TestOpenReviewRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
+	t.Run("capped", func(t *testing.T) {
+		r := newRepo(t)
+		if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+			t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+		}
+		r.recordPass([]string{r.commit("a.go", 1)}, "")
+		_, res := r.openReview(nil)
+		wantFailure(t, "a review past the cap", res,
+			"refused: the phase is capped: it has taken all 1 of its passes. A person decides whether it runs past "+
+				"its cap, by running `agtk code-review loop raise --phase local --max <n>` in a terminal\n")
+	})
+	t.Run("check", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustOpenReview()
+		ledger, _, err := Load(r.dir, "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ledger.AppendPass(Step{HeadAfter: r.head()},
+			[]obj{{"fingerprint": "fp-1", "outcome": "dismissed", "dismissal_check": nil}}, "")
+		ledger.ClearOpen()
+		if err := ledger.Save(); err != nil {
+			t.Fatal(err)
+		}
+		_, res := r.openReview(nil)
+		wantFailure(t, "a review with a check due", res,
+			"refused: the phase is check: a Dismissal check is due, opened with `agtk code-review loop begin --phase local --step check`\n")
+	})
+	t.Run("clean", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustOpenReview()
+		r.recordPass(nil, "")
+		before, err := os.ReadFile(r.ledgerFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, res := r.openReview(nil)
+		wantFailure(t, "a review of a clean phase", res, "refused: the phase is clean: nothing is left to review\n")
+		if after, _ := os.ReadFile(r.ledgerFile()); string(after) != string(before) {
+			t.Errorf("a refused review changed the ledger:\n%s", after)
+		}
+	})
+	t.Run("check open", func(t *testing.T) {
+		r := newRepo(t)
+		r.writeFile(".git/agtk-review-ledger/feat/local.json", `{"version": 1, "phase": "local", "branch": "feat", "max": 5,
+  "unreliable": null, "steps": [], "entries": [], "open": {"step": "check", "pass": 0, "head": "`+r.head()+`"}}`)
+		_, res := r.openReview(nil)
+		wantFailure(t, "a review while the check is open", res,
+			"refused: a check step is open: record it with `agtk code-review triage record` before a pass reviews\n")
+	})
+}
+
+// A review in an open pass HEAD has moved past would read commits the pass
+// then counts as its fixes, so it is refused.
+func TestOpenReviewRefusesAPassHEADHasMovedPast(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	r.commit("a.go", 1)
+	_, res := r.openReview(nil)
+	wantFailure(t, "a review after HEAD moved", res, "refused: the open pass began at "+p.Head[:12]+
+		" and HEAD has moved since: its review would read commits the pass then counts as its fixes\n")
+}
+
+// What ready refuses is refused before the ledger is written, and a modified
+// tracked file is refused as begin refuses it.
+func TestOpenReviewWritesNothingItRefuses(t *testing.T) {
+	r := newRepo(t)
+	_, res := r.openReview(func(string) error { return ledgerdoc.Refuse("the pull request is elsewhere") })
+	wantFailure(t, "a review ready refused", res, "refused: the pull request is elsewhere\n")
+	if _, err := os.Stat(r.ledgerFile()); !os.IsNotExist(err) {
+		t.Errorf("a review ready refused wrote a ledger: %v", err)
+	}
+	r.writeFile("a.go", "changed\n")
+	_, res = r.openReview(nil)
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: tracked files are modified") {
+		t.Errorf("a review over a modified file exited %d:\n%s", res.code, res.stderr)
+	}
+}
+
+// A review a step holds has every field `loop run` writes, each of its type;
+// a ledger whose review does not is lost.
+func TestALedgerWhoseReviewIsMalformedIsLost(t *testing.T) {
+	r := newRepo(t)
+	r.writeFile(".git/agtk-review-ledger/feat/local.json", `{"version": 1, "phase": "local", "branch": "feat", "max": 5,
+  "unreliable": null, "steps": [], "entries": [], "open": {"step": "pass", "pass": 1, "head": "`+r.head()+`",
+  "reviewed": {"head": "x", "at": "t", "available": "yes", "already_reviewed": false, "cost_usd": 0, "scope": ""}}}`)
+	wantFields(t, "status", r.status(), map[string]any{"ledger_state": "lost",
+		"lost_reason": "unreadable: the open step review 'available' is str"})
+}

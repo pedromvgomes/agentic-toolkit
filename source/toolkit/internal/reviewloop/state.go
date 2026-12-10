@@ -120,6 +120,9 @@ func (l *Ledger) Summary(extra obj) (obj, error) {
 	if ledgerdoc.Truthy(ledger["raised"]) {
 		out["raised"] = ledger["raised"]
 	}
+	if open, ok := ledger["open"].(obj); ok && open["reviewed"] != nil {
+		out["reviewed"] = open["reviewed"]
+	}
 	var deferred []any
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
 		if e := raw.(obj); e["outcome"] == "deferred" {

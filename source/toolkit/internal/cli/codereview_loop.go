@@ -16,8 +16,9 @@ const (
 	codeReviewLoopSummary = "The review loop: owns the phase's ledger and decides what it does next"
 	codeReviewLoopLong    = "Keeps the review loop of a phase. The loop owns the phase's review ledger:\n" +
 		"it opens each pass and Dismissal check, holds the pass cap, and decides\n" +
-		"from the ledger what the phase does next. A triage step is checked and\n" +
-		"recorded into the ledger by `code-review triage record`.\n" +
+		"from the ledger what the phase does next. `loop run` runs a pass's review\n" +
+		"and records it. A triage step is checked and recorded into the ledger by\n" +
+		"`code-review triage record`.\n" +
 		"\n" +
 		"Exit status: 0 the command succeeded, 1 the command was refused, 2 a usage\n" +
 		"error."
@@ -44,7 +45,7 @@ const (
 // nothing more is printed for it.
 var errLedgerStatus = errors.New("the command was refused or the step is unreliable")
 
-// newCodeReviewLoopSpec is the loop group: path, begin, status, raise.
+// newCodeReviewLoopSpec is the loop group: path, begin, status, raise, run.
 func newCodeReviewLoopSpec() *spec.Command {
 	return &spec.Command{
 		Name:        "loop",
@@ -53,6 +54,7 @@ func newCodeReviewLoopSpec() *spec.Command {
 		Commands: []*spec.Command{
 			newCodeReviewLoopPathSpec(), newCodeReviewLoopBeginSpec(),
 			newCodeReviewLoopStatusSpec(), newCodeReviewLoopRaiseSpec(),
+			newCodeReviewLoopRunSpec(),
 		},
 	}
 }

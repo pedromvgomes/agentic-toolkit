@@ -1,0 +1,408 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
+)
+
+// loopGit runs git in work and returns what it printed, trimmed.
+func loopGit(t *testing.T, work string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = work
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// loopRepo is prRepo's checkout on branch, the head branch of pull request 7
+// when it is feature/x, with nothing committed on it yet.
+func loopRepo(t *testing.T, branch string) (work, baseSHA, headSHA string) {
+	t.Helper()
+	work, baseSHA, headSHA = prRepo(t)
+	loopGit(t, work, "checkout", "--quiet", "-b", branch)
+	return work, baseSHA, headSHA
+}
+
+// ledgerOf is the path of work's ledger for phase.
+func ledgerOf(t *testing.T, work, phase string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if code, err := reviewloop.Path(reviewloop.Options{Dir: work, Stdout: &out}, phase); code != 0 || err != nil {
+		t.Fatalf("the ledger path: %d %v", code, err)
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// storedLedger is work's ledger for phase as it is stored.
+func storedLedger(t *testing.T, work, phase string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(ledgerOf(t, work, phase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// openReview is the review the open step of work's ledger for phase holds,
+// and nil when it holds none.
+func openReview(t *testing.T, work, phase string) map[string]any {
+	t.Helper()
+	open, _ := storedLedger(t, work, phase)["open"].(map[string]any)
+	reviewed, _ := open["reviewed"].(map[string]any)
+	return reviewed
+}
+
+// recordLocalPass records the local phase's open pass as a step that landed
+// commits, with originBase as the phase's origin base.
+func recordLocalPass(t *testing.T, work string, commits []string, originBase string) {
+	t.Helper()
+	ledger, lost, err := reviewloop.Load(work, "local")
+	if err != nil || ledger == nil {
+		t.Fatalf("the ledger did not load: %v %q", err, lost)
+	}
+	ledger.AppendPass(reviewloop.Step{HeadAfter: loopGit(t, work, "rev-parse", "HEAD"), Commits: commits}, nil, originBase)
+	ledger.ClearOpen()
+	if err := ledger.Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loopRunIn runs `loop run` in work through engine and returns what it wrote
+// on stdout and stderr, and its error.
+func loopRunIn(t *testing.T, work string, a loopRunArgs, seam clientSeam, engine reviewEngine) (string, string, error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, WorkDir: work}
+	err := loopRun(context.Background(), env, a, seam, engine)
+	return out.String(), errOut.String(), err
+}
+
+// wantRefused fails unless err is a refusal that exits 1 and stderr says why.
+func wantRefused(t *testing.T, what string, err error, stderr, why string) {
+	t.Helper()
+	var coded *spec.CodedError
+	if !errors.As(err, &coded) || coded.Code() != 1 || !strings.Contains(stderr, "refused: "+why) {
+		t.Errorf("%s was not refused with %q: %v\n%s", what, why, err, stderr)
+	}
+}
+
+// The first local pass of a phase with no ledger reviews the whole branch,
+// and records the head it read and what it cost in the pass it opened.
+func TestLoopRunOpensTheFirstLocalPassAndRecordsItsReview(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	head := localChange(t, work)
+	engine := &cannedEngine{review: costing(reviewFor(true), 0.25)}
+
+	stdout, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run)
+	if err != nil {
+		t.Fatalf("the first pass's review failed: %v\n%s", err, stderr)
+	}
+	if len(engine.calls) != 1 || engine.calls[0].Head != "" {
+		t.Fatalf("the engine was handed %+v, want one review of the whole branch", engine.calls)
+	}
+	if !strings.Contains(stdout, "panel:") {
+		t.Errorf("the review was not printed:\n%s", stdout)
+	}
+	if !strings.HasSuffix(stderr, "agtk: loop run: pass 1 of 5, review recorded\n") {
+		t.Errorf("stderr does not name the pass:\n%s", stderr)
+	}
+	reviewed := openReview(t, work, "local")
+	if reviewed["head"] != head || reviewed["available"] != true || reviewed["already_reviewed"] != false || reviewed["cost_usd"] != 0.25 {
+		t.Errorf("the pass holds the review %v, want head %s, a verdict and its cost", reviewed, head)
+	}
+	if max := storedLedger(t, work, "local")["max"]; max != float64(reviewloop.Cap) {
+		t.Errorf("the ledger was created with a cap of %v, want %d", max, reviewloop.Cap)
+	}
+}
+
+// A review that reaches no verdict records nothing and leaves its pass open:
+// the rerun reviews in the same pass and spends nothing of the cap.
+func TestLoopRunLeavesThePassOpenWhenTheReviewReachesNoVerdict(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	localChange(t, work)
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(false)}).run)
+	if err == nil || !strings.Contains(err.Error(), "could not reach a verdict") {
+		t.Fatalf("a review with no verdict did not fail with the engine's error: %v", err)
+	}
+	if !strings.HasSuffix(stderr, "agtk: loop run: pass 1 of 5, no verdict; the pass stays open\n") {
+		t.Errorf("stderr does not say the pass stays open:\n%s", stderr)
+	}
+	if reviewed := openReview(t, work, "local"); reviewed != nil {
+		t.Errorf("a review with no verdict was recorded: %v", reviewed)
+	}
+
+	_, stderr, err = loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run)
+	if err != nil || !strings.HasSuffix(stderr, "agtk: loop run: pass 1 of 5, review recorded\n") {
+		t.Fatalf("the rerun did not review in the same pass: %v\n%s", err, stderr)
+	}
+	ledger := storedLedger(t, work, "local")
+	if steps, _ := ledger["steps"].([]any); len(steps) != 0 {
+		t.Errorf("a rerun recorded steps: %v", steps)
+	}
+	if pass := ledger["open"].(map[string]any)["pass"]; pass != 1.0 {
+		t.Errorf("the rerun reviewed in pass %v, want 1", pass)
+	}
+}
+
+// A pass takes one review: a second run in it is refused until it is triaged
+// and recorded, and runs no panel.
+func TestLoopRunRefusesASecondReviewInTheSamePass(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	localChange(t, work)
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+		t.Fatalf("the first review failed: %v\n%s", err, stderr)
+	}
+	engine := &cannedEngine{review: reviewFor(true)}
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run)
+	wantRefused(t, "a second review in the pass", err, stderr, "this pass already holds its review; triage it")
+	if len(engine.calls) != 0 {
+		t.Errorf("a refused review ran a panel: %+v", engine.calls)
+	}
+}
+
+// A local pass after the first reviews the range the ledger gives it, from
+// the pass before it to where it began, judged against the origin base the
+// first pass recorded.
+func TestLoopRunGivesALaterLocalPassItsRangeFromTheLedger(t *testing.T) {
+	work, baseSHA, _ := loopRepo(t, "feature/x")
+	first := localChange(t, work)
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+		t.Fatalf("the first review failed: %v\n%s", err, stderr)
+	}
+	writeTestFile(t, work, "c.go", "package a\n\nfunc four() {}\n")
+	loopGit(t, work, "add", "-A")
+	loopGit(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--quiet", "-m", "fix")
+	fix := loopGit(t, work, "rev-parse", "HEAD")
+	recordLocalPass(t, work, []string{fix}, baseSHA)
+
+	engine := &cannedEngine{review: reviewFor(true)}
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{panel: "quick"}, clientSeam{}, engine.run)
+	if err != nil {
+		t.Fatalf("the second review failed: %v\n%s", err, stderr)
+	}
+	if len(engine.calls) != 1 {
+		t.Fatalf("the engine ran %d times, want 1", len(engine.calls))
+	}
+	got := engine.calls[0]
+	if got.Base != first || got.Head != fix || got.OriginBase != baseSHA || got.Panel != "quick" {
+		t.Errorf("the second pass reviewed base %s head %s origin %s panel %q, want %s..%s against %s with the quick panel",
+			got.Base, got.Head, got.OriginBase, got.Panel, first, fix, baseSHA)
+	}
+	if !strings.HasSuffix(stderr, "agtk: loop run: pass 2 of 5, review recorded\n") {
+		t.Errorf("stderr does not name the second pass:\n%s", stderr)
+	}
+	if reviewed := openReview(t, work, "local"); reviewed["head"] != fix {
+		t.Errorf("the second pass holds the review %v, want head %s", reviewed, fix)
+	}
+}
+
+// writeTestFile writes body to name in dir.
+func writeTestFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A phase that is not due a review is refused, naming what it does instead,
+// and no panel runs.
+func TestLoopRunRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
+	t.Run("capped", func(t *testing.T) {
+		work, _, _ := loopRepo(t, "feature/x")
+		if code, err := reviewloop.Begin(reviewloop.Options{Dir: work}, reviewloop.BeginOptions{Phase: "local", Step: "pass", Max: 1}); code != 0 || err != nil {
+			t.Fatalf("begin: %d %v", code, err)
+		}
+		fix := localChange(t, work)
+		recordLocalPass(t, work, []string{fix}, "")
+		engine := &cannedEngine{review: reviewFor(true)}
+		_, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run)
+		wantRefused(t, "a review past the cap", err, stderr, "the phase is capped")
+		if !strings.Contains(stderr, "A person decides whether it runs past its cap, by running `agtk code-review loop raise --phase local") {
+			t.Errorf("the refusal does not say a person raises the cap:\n%s", stderr)
+		}
+		if len(engine.calls) != 0 {
+			t.Errorf("a capped phase ran a panel: %+v", engine.calls)
+		}
+	})
+	t.Run("check", func(t *testing.T) {
+		work, _, _ := loopRepo(t, "feature/x")
+		localChange(t, work)
+		if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+			t.Fatalf("the first review failed: %v\n%s", err, stderr)
+		}
+		ledger, _, err := reviewloop.Load(work, "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ledger.AppendPass(reviewloop.Step{HeadAfter: loopGit(t, work, "rev-parse", "HEAD")},
+			[]map[string]any{{"fingerprint": "fp-1", "outcome": "dismissed", "dismissal_check": nil}}, "")
+		ledger.ClearOpen()
+		if err := ledger.Save(); err != nil {
+			t.Fatal(err)
+		}
+		engine := &cannedEngine{review: reviewFor(true)}
+		_, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run)
+		wantRefused(t, "a review with a check due", err, stderr,
+			"the phase is check: a Dismissal check is due, opened with `agtk code-review loop begin --phase local --step check`")
+		if len(engine.calls) != 0 {
+			t.Errorf("a phase due its check ran a panel: %+v", engine.calls)
+		}
+	})
+	t.Run("clean", func(t *testing.T) {
+		work, _, _ := loopRepo(t, "feature/x")
+		localChange(t, work)
+		if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+			t.Fatalf("the first review failed: %v\n%s", err, stderr)
+		}
+		recordLocalPass(t, work, nil, "")
+		engine := &cannedEngine{review: reviewFor(true)}
+		_, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run)
+		wantRefused(t, "a review of a clean phase", err, stderr, "the phase is clean")
+		if len(engine.calls) != 0 {
+			t.Errorf("a clean phase ran a panel: %+v", engine.calls)
+		}
+	})
+}
+
+// The review is recorded into the ledger as it stands when the review ends,
+// so a raise of the cap made while the review ran is kept.
+func TestLoopRunKeepsARaiseMadeWhileTheReviewRan(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	localChange(t, work)
+	engine := func(context.Context, reviewrun.Options) (*reviewrun.Review, error) {
+		if code, err := reviewloop.Raise(reviewloop.Options{Dir: work}, reviewloop.RaiseOptions{Phase: "local", Max: 8}); code != 0 || err != nil {
+			t.Errorf("the raise during the review: %d %v", code, err)
+		}
+		return reviewFor(true), nil
+	}
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine); err != nil {
+		t.Fatalf("the review failed: %v\n%s", err, stderr)
+	}
+	ledger := storedLedger(t, work, "local")
+	if ledger["max"] != 8.0 {
+		t.Errorf("recording the review lost the raise: max is %v", ledger["max"])
+	}
+	if raised, _ := ledger["raised"].([]any); len(raised) != 1 {
+		t.Errorf("recording the review lost the raise's record: %v", ledger["raised"])
+	}
+	if openReview(t, work, "local") == nil {
+		t.Error("the review was not recorded beside the raise")
+	}
+}
+
+// A pull request review posts, and its pass records the head GitHub reported,
+// the scope it read and what it cost. With --json, stdout is the review's JSON
+// and nothing else.
+func TestLoopRunReviewsAPullRequestAndRecordsTheHeadItReviewed(t *testing.T) {
+	work, baseSHA, headSHA := loopRepo(t, "feature/x")
+	engine := &cannedEngine{review: costing(reviewFor(true), 1.5)}
+	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
+
+	stdout, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7, json: true}, seam, engine.run)
+	if err != nil {
+		t.Fatalf("the pull request review failed: %v\n%s", err, stderr)
+	}
+	if !json.Valid([]byte(stdout)) {
+		t.Errorf("stdout under --json is not one JSON document:\n%s", stdout)
+	}
+	if !strings.HasSuffix(stderr, "agtk: loop run: pass 1 of 5, review recorded\n") {
+		t.Errorf("stderr does not name the pass:\n%s", stderr)
+	}
+	reviewed := openReview(t, work, "pr")
+	if reviewed["head"] != headSHA || reviewed["available"] != true || reviewed["cost_usd"] != 1.5 || reviewed["scope"] == "" {
+		t.Errorf("the pass holds the review %v, want head %s, a verdict, its scope and its cost", reviewed, headSHA)
+	}
+}
+
+// A pull request head that already carries a completed review runs no panel,
+// and its pass records that review as the one the pass holds.
+func TestLoopRunRecordsAPullRequestHeadThatAlreadyCarriesAReview(t *testing.T) {
+	work, baseSHA, headSHA := loopRepo(t, "feature/x")
+	engine := &cannedEngine{review: reviewFor(true)}
+	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewedBy(headSHA, true))}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	if err != nil {
+		t.Fatalf("the review of an already-reviewed head failed: %v\n%s", err, stderr)
+	}
+	if len(engine.calls) != 0 {
+		t.Errorf("an already-reviewed head ran a panel: %+v", engine.calls)
+	}
+	if !strings.HasSuffix(stderr, "agtk: loop run: pass 1 of 5, review recorded: the head already carried one\n") {
+		t.Errorf("stderr does not say the head already carried a review:\n%s", stderr)
+	}
+	reviewed := openReview(t, work, "pr")
+	if reviewed["head"] != headSHA || reviewed["already_reviewed"] != true || reviewed["available"] != false {
+		t.Errorf("the pass holds the review %v, want head %s already reviewed", reviewed, headSHA)
+	}
+}
+
+// The ledger is kept per branch, so a pull request whose head branch is not
+// the one checked out is refused before a panel runs or a ledger is written.
+func TestLoopRunRefusesAPullRequestOnAnotherBranch(t *testing.T) {
+	work, baseSHA, headSHA := loopRepo(t, "other")
+	engine := &cannedEngine{review: reviewFor(true)}
+	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	wantRefused(t, "a pull request on another branch", err, stderr, "pull request #7 is on feature/x, not other")
+	if len(engine.calls) != 0 {
+		t.Errorf("a pull request on another branch ran a panel: %+v", engine.calls)
+	}
+	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
+		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	}
+}
+
+// Plain `code-review run` keeps no loop: it reviews a phase whose loop is
+// capped, and neither writes that ledger nor creates one.
+func TestPlainRunNeitherReadsNorWritesALedger(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	if code, err := reviewloop.Begin(reviewloop.Options{Dir: work}, reviewloop.BeginOptions{Phase: "local", Step: "pass", Max: 1}); code != 0 || err != nil {
+		t.Fatalf("begin: %d %v", code, err)
+	}
+	fix := localChange(t, work)
+	recordLocalPass(t, work, []string{fix}, "")
+	before, err := os.ReadFile(ledgerOf(t, work, "local"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	engine := &cannedEngine{review: reviewFor(true)}
+	if _, _, err := reviewWith(t, work, reviewTarget{context: "worktree"}, runFlags{}, clientSeam{}, engine); err != nil {
+		t.Fatalf("a plain run beside a capped loop failed: %v", err)
+	}
+	if len(engine.calls) != 1 {
+		t.Errorf("a plain run beside a capped loop ran %d panels, want 1", len(engine.calls))
+	}
+	after, err := os.ReadFile(ledgerOf(t, work, "local"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("a plain run changed the ledger:\n%s\nwant:\n%s", after, before)
+	}
+	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
+		t.Errorf("a plain run created a ledger: %v", err)
+	}
+}
