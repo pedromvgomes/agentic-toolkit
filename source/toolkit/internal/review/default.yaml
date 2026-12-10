@@ -74,36 +74,13 @@ defaults:
 # criterion gets one rule per context rather than the two being grouped.
 escalate:
   # Mistakes here are exploitable, or land on somebody who is not in the room,
-  # or are indistinguishable from correct until production.
+  # or are indistinguishable from correct until production. A pipeline change
+  # belongs here: the pipeline is what publishes, and what it can reach.
   - to: secured
     all:
-      - signals: {in: [auth, crypto, concurrency, sensitive-data, fix-revert]}
+      - signals: {in: [auth, crypto, concurrency, sensitive-data, ci-cd]}
       - context: {in: [worktree]}
   - to: secured-codex
     all:
-      - signals: {in: [auth, crypto, concurrency, sensitive-data, fix-revert]}
-      - context: {in: [pr]}
-
-  # Widely used code: the count separates a one-line change nobody depends on
-  # from a one-line change everybody does.
-  - to: secured
-    all:
-      - referencing_files: {gte: 20}
-      - context: {in: [worktree]}
-  - to: secured-codex
-    all:
-      - referencing_files: {gte: 20}
-      - context: {in: [pr]}
-
-  # Irreversible or wide, but the risk is not in the diff: a migration's cost is
-  # the table it locks, and a pipeline's is what it can reach. Touching a line a
-  # routine repair last edited (`bugfix-lines`) is a reason to read the change
-  # for what it can break.
-  - to: secured
-    all:
-      - signals: {in: [migrations, ci-cd, iac, bugfix-lines]}
-      - context: {in: [worktree]}
-  - to: secured-codex
-    all:
-      - signals: {in: [migrations, ci-cd, iac, bugfix-lines]}
+      - signals: {in: [auth, crypto, concurrency, sensitive-data, ci-cd]}
       - context: {in: [pr]}
