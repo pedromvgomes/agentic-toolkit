@@ -315,7 +315,10 @@ reads `status` again. It never runs before `record`, because every commit in a s
 be named by a `fixed` entry and a GREEN remark has none.
 
 When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small, certain and
-changes no behaviour: a comment or docstring, a line of documentation, a typo, or a name that is
+changes no behaviour (a `security:prompt-injection` finding, or one filed under a sub-category of
+it, is never swept whatever its severity: it is triaged and left for a person, since the text it
+names is the text the sweep would edit; the category is matched ignoring case and surrounding
+whitespace, as above): a comment or docstring, a line of documentation, a typo, or a name that is
 not exported. A GREEN finding whose fix changes behaviour (an error message, a test, a code path,
 an import), needs a design choice, touches code the change is not about, or whose claim the code
 does not support is left. Nothing is dismissed or deferred on this path and no subagent is
