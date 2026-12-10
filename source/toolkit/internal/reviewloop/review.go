@@ -99,6 +99,7 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 		}
 		if moved {
 			open["head"] = head
+			open["untracked"] = ledgerdoc.StrsToAny(untracked)
 			if err := ledger.Save(); err != nil {
 				return Pass{}, err
 			}
@@ -126,6 +127,8 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 // pass is to continue at HEAD rather than where it began: a pass that holds no
 // review has no findings for the commits made since to fix, so it begins again
 // at HEAD with its number and review base, and its review reads those commits.
+// The untracked files it records are those present when it restarts, so one
+// added since the pass began is not a stray when the pass is recorded.
 // A pass whose start is not in HEAD's history is refused, since nothing it
 // began from survives to review against.
 func (lp *loop) continuable(open obj, head string) (bool, error) {

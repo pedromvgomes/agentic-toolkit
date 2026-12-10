@@ -289,6 +289,22 @@ func TestOpenReviewContinuesAReviewlessPassAtAHEADThatMovedOnFromItsStart(t *tes
 	}
 }
 
+// The untracked files a pass records are those present when it continues at the
+// moved HEAD, so a file added before the pass restarted is not left out of its
+// untracked list.
+func TestOpenReviewRecordsTheUntrackedFilesPresentWhenAPassContinuesAtAMovedHEAD(t *testing.T) {
+	r := newRepo(t)
+	r.mustOpenReview()
+	r.commit("a.go", 1)
+	r.writeFile("notes.txt", "scratch\n")
+	r.mustOpenReview()
+	open, _ := r.ledger()["open"].(map[string]any)
+	got, _ := open["untracked"].([]any)
+	if len(got) != 1 || got[0] != "notes.txt" {
+		t.Errorf("the continued pass records untracked %v, want [notes.txt]", open["untracked"])
+	}
+}
+
 // A pass whose start is not in HEAD's history, after a rebase or a reset, is
 // refused whether or not it holds a review, and the ledger is left as it was.
 func TestOpenReviewRefusesAReviewlessPassWhoseStartHEADNoLongerHolds(t *testing.T) {
