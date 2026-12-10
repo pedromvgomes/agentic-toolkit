@@ -783,7 +783,7 @@ func TestAnAcceptanceIsTrackedByAnOpenIssueOfTheRepositoryUnderReview(t *testing
 		r.mustBegin("pass")
 		r.accept("fp-1")
 		r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "https://github.com/owner/repo/issues/7")})
-		calls, err := os.ReadFile(log) // #nosec G304 -- the fake gh's own log
+		calls, err := os.ReadFile(log)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -816,7 +816,7 @@ func TestRecordReadsATrackedIssueOnceForSeveralAcceptances(t *testing.T) {
 				`[ "$*" = 'api repos/{owner}/{repo} --jq .full_name' ] && { echo owner/repo; exit 0; }` + "\n" +
 				`case "$*" in 'api repos/owner/repo/issues/'[78]) echo '{"state": "open"}'; exit 0;; esac` + "\n" +
 				`echo "gh: Not Found (HTTP 404)" >&2; exit 1` + "\n"
-			if err := os.WriteFile(filepath.Join(r.bin, "gh"), []byte(script), 0o700); err != nil { // #nosec G306 -- the fake gh has to be executable
+			if err := os.WriteFile(filepath.Join(r.bin, "gh"), []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			r.mustBegin("pass")
@@ -828,7 +828,7 @@ func TestRecordReadsATrackedIssueOnceForSeveralAcceptances(t *testing.T) {
 				acceptances = append(acceptances, acceptance(fp, ref))
 			}
 			r.mustRecordPass(findings, acceptances)
-			calls, err := os.ReadFile(log) // #nosec G304 -- the fake gh's own log
+			calls, err := os.ReadFile(log)
 			if err != nil {
 				t.Fatal(err)
 			}

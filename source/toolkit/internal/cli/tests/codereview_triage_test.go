@@ -105,7 +105,7 @@ func TestTheOwnersAcceptanceIsWrittenOnlyByTheAcceptCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := os.ReadFile(strings.TrimSpace(path)) // #nosec G304 -- the ledger of the test's own repository
+		data, err := os.ReadFile(strings.TrimSpace(path))
 		if err != nil {
 			t.Fatal(err)
 		}

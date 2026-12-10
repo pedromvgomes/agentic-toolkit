@@ -162,7 +162,7 @@ func TestBashRuleAllowsMatchesWildcardGrantsAndNothingNarrower(t *testing.T) {
 // Approving a pull request, registering a repository and accepting a review
 // finding are a person's decisions, so no allow rule, whatever wildcard form it
 // takes, pre-approves them.
-func TestNoDefaultStackRuleAllowsAnAcceptanceApprovalOrRegistration(t *testing.T) {
+func TestTheDefaultStackDoesNotPreApproveApprovingOrRegistering(t *testing.T) {
 	allow := allowList(t, renderDefaultStack(t))
 
 	for _, command := range []string{

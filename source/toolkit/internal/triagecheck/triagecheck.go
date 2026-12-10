@@ -943,7 +943,7 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 	}
 	if ledger == nil {
 		if b.Max < 1 || b.Max > Cap {
-			return nil, nil, refuse("--max must be between 1 and %d", Cap) // [lydite:exclude_from_mutation][callers read the ledger only when err is nil]
+			return nil, nil, refuse("--max must be between 1 and %d", Cap)
 		}
 		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
