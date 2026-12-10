@@ -777,15 +777,25 @@ func commentRange(c githubapp.ReviewComment) string {
 // to be retryable without re-running it, and the review is complete in memory
 // before anything is sent.
 func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runFlags, seam clientSeam) error {
+	_, err := reviewPullRequest(ctx, env, target, flags, seam, reviewrun.Run)
+	return err
+}
+
+// reviewPullRequest is codeReviewPR with what the run established returned
+// beside its error, and with the engine that runs the panel handed in.
+func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags runFlags,
+	seam clientSeam, engine reviewEngine,
+) (reviewRunResult, error) {
+	var res reviewRunResult
 	if err := checkPullRequestFlags(target, target.contextNamed); err != nil {
-		return err
+		return res, err
 	}
 	if flags.dryRun && flags.noPost {
-		return errors.New("--dry-run spends nothing and --no-post runs the panel and withholds only the post; pass one")
+		return res, errors.New("--dry-run spends nothing and --no-post runs the panel and withholds only the post; pass one")
 	}
 	root, err := review.RepoRoot(env.WorkDir)
 	if err != nil {
-		return fmt.Errorf("locate the repository: %w", err)
+		return res, fmt.Errorf("locate the repository: %w", err)
 	}
 	// A run that posts resolves as the App, and so refuses here on a machine
 	// that holds no registration, before any panel is spent on a review it
@@ -802,8 +812,9 @@ func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runF
 		t, err = readPullRequest(ctx, root, target.pr, seam)
 	}
 	if err != nil {
-		return err
+		return res, err
 	}
+	res.HeadSHA, res.HeadRef = t.pr.HeadSHA, t.pr.HeadRef
 
 	// Read before a reviewer is started. A head that already carries a review
 	// that reached a verdict costs one query to recognise and a whole panel to
@@ -812,34 +823,44 @@ func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runF
 	// to rediscover, so it suppresses nothing.
 	reviews, reviewsErr := t.reader.ReadSubmittedReviews(ctx, t.pr.Number)
 	if !flags.dryRun && !flags.force && reviewsErr == nil && carriesAVerdictFor(reviews, t.pr.HeadSHA) {
-		return reportUnchangedHead(env, t, flags.json)
+		res.AlreadyReviewed = true
+		return res, reportUnchangedHead(env, t, flags.json)
 	}
 	t.scope = chooseScope(root, t, reviews, reviewsErr, flags.full)
+	res.Scope = t.scope.describe()
 	opts := t.options(root, target, flags, priorThreads(ctx, t, reviewsErr))
 
 	if flags.dryRun {
 		opts.Preview = true
 		plan, _, _, reviewRoot, err := reviewrun.Prepare(opts)
 		if err != nil {
-			return err
+			return res, err
 		}
 		defer func() { _ = reviewRoot.Close() }()
 		if flags.json {
-			return writeJSON(env, pullRequestPlanJSON(t, plan, opts.Threads))
+			return res, writeJSON(env, pullRequestPlanJSON(t, plan, opts.Threads))
 		}
 		fmt.Fprintf(env.Stdout, "scope:    %s\n", t.scope.describe())
 		reviewrun.RenderPlan(env.Stdout, plan)
 		renderEnvelope(env.Stdout, t, opts.Threads)
-		return nil
+		return res, nil
 	}
 
 	scrubDispatchSecrets()
-	result, err := reviewrun.Run(ctx, opts)
+	result, err := engine(ctx, opts)
 	if err != nil {
-		return err
+		return res, err
 	}
+	res.absorb(result)
+	res.Relayed = relaysReview(t, result, flags)
 	payload, place := reviewpost.Build(result, t.pr, t.added)
-	return deliverReview(ctx, env, t, result, payload, place, route, flags)
+	return res, deliverReview(ctx, env, t, result, payload, place, route, flags)
+}
+
+// relaysReview reports whether deliverReview hands result to a relay: it is
+// neither withheld nor blocked, and nothing this machine holds can post it.
+func relaysReview(t *pullRequestTarget, result *reviewrun.Review, flags runFlags) bool {
+	return !flags.noPost && !result.Blocked && t.client == nil
 }
 
 // scrubDispatchSecrets removes every environment variable this process reads
@@ -887,7 +908,7 @@ func deliverReview(ctx context.Context, env *Env, t *pullRequestTarget, result *
 		}
 		return unavailableError(result)
 	}
-	if t.client == nil {
+	if relaysReview(t, result, flags) {
 		return relayReview(ctx, env, t, result, payload, place, route)
 	}
 
