@@ -43,22 +43,18 @@ func newCodeReviewTriageSpec() *spec.Command {
 	}
 }
 
-// deprecatedTriageAlias is loop's command under triage.
+// deprecatedTriageAlias is loop's command under triage, reached as
+// `code-review triage <name>`, which names its replacement. Skills parse its
+// stdout and act on its exit status, so both stay those of loop; the one line
+// it adds goes to stderr.
 func deprecatedTriageAlias(loop *spec.Command) *spec.Command {
-	return deprecatedAlias(loop.Name, "code-review triage "+loop.Name, "code-review loop "+loop.Name, loop)
-}
-
-// deprecatedAlias is cmd under name, reached as the command path old, which
-// names its replacement new. Skills parse its stdout and act on its exit
-// status, so both stay those of cmd; the one line it adds goes to stderr.
-func deprecatedAlias(name, old, new string, cmd *spec.Command) *spec.Command {
-	alias := *cmd
-	alias.Name = name
-	alias.Summary = "deprecated: use " + strings.TrimPrefix(new, "code-review ")
-	alias.Description = alias.Summary + ".\n\n" + cmd.Description
-	run := cmd.Run
+	old, replacement := "code-review triage "+loop.Name, "code-review loop "+loop.Name
+	alias := *loop
+	alias.Summary = "deprecated: use " + strings.TrimPrefix(replacement, "code-review ")
+	alias.Description = alias.Summary + ".\n\n" + loop.Description
+	run := loop.Run
 	alias.Run = func(ctx context.Context, inv *spec.Invocation) error {
-		if _, err := fmt.Fprintf(inv.Env.Stderr, "agtk: %q is deprecated; use %q\n", old, new); err != nil {
+		if _, err := fmt.Fprintf(inv.Env.Stderr, "agtk: %q is deprecated; use %q\n", old, replacement); err != nil {
 			return err
 		}
 		return run(ctx, inv)

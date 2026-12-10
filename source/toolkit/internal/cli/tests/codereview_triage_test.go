@@ -147,9 +147,8 @@ func TestDeprecatedTriageCommandsRunTheirLoopCounterparts(t *testing.T) {
 
 // begin without --max creates a phase with the default cap and leaves a
 // stored cap alone. With --max it refuses a cap above the stored one, and
-// `code-review raise-cap`, which runs `code-review loop raise`, raises it from
-// a terminal and never lowers it.
-func TestCodeReviewRaiseCapRaisesWhatBeginRefusesToRaise(t *testing.T) {
+// `code-review loop raise` raises it from a terminal and never lowers it.
+func TestCodeReviewLoopRaiseRaisesWhatBeginRefusesToRaise(t *testing.T) {
 	work := gitProject(t, nil)
 	run := func(args ...string) map[string]any {
 		t.Helper()
@@ -175,51 +174,50 @@ func TestCodeReviewRaiseCapRaisesWhatBeginRefusesToRaise(t *testing.T) {
 		t.Errorf("begin raising the cap exited %d:\n%s", res.Code, res.Stderr)
 	}
 
-	const deprecated = `agtk: "code-review raise-cap" is deprecated; use "code-review loop raise"` + "\n"
-	if code, stdout, stderr := runRaiseCap(t, work, nil, "local", "10"); code != 1 || stdout != "" ||
-		!strings.HasPrefix(stderr, deprecated+"refused: loop raise ") {
-		t.Errorf("raise-cap without a terminal exited %d:\n%s%s", code, stdout, stderr)
+	if code, stdout, stderr := runLoopRaisePhase(t, work, nil, "local", "10"); code != 1 || stdout != "" ||
+		!strings.HasPrefix(stderr, "refused: loop raise ") {
+		t.Errorf("loop raise without a terminal exited %d:\n%s%s", code, stdout, stderr)
 	}
 	terminal := func(spec.Stream) bool { return true }
-	code, stdout, stderr := runRaiseCap(t, work, terminal, "local", "10")
+	code, stdout, stderr := runLoopRaisePhase(t, work, terminal, "local", "10")
 	var out map[string]any
-	if code != 0 || stderr != deprecated || json.Unmarshal([]byte(stdout), &out) != nil {
-		t.Fatalf("raise-cap --max 10 at a terminal exited %d:\n%s%s", code, stdout, stderr)
+	if code != 0 || stderr != "" || json.Unmarshal([]byte(stdout), &out) != nil {
+		t.Fatalf("loop raise --max 10 at a terminal exited %d:\n%s%s", code, stdout, stderr)
 	}
 	if out["max"] != 10.0 || out["raised_from"] != 5.0 {
-		t.Errorf("raise-cap --max 10: max %v raised from %v, want 10 raised from 5", out["max"], out["raised_from"])
+		t.Errorf("loop raise --max 10: max %v raised from %v, want 10 raised from 5", out["max"], out["raised_from"])
 	}
-	if code, _, stderr := runRaiseCap(t, work, terminal, "local", "4"); code != 1 ||
-		stderr != deprecated+"refused: --max must be above the current cap of 10\n" {
-		t.Errorf("raise-cap --max 4 exited %d:\n%s", code, stderr)
+	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "local", "4"); code != 1 ||
+		stderr != "refused: --max must be above the current cap of 10\n" {
+		t.Errorf("loop raise --max 4 exited %d:\n%s", code, stderr)
 	}
 	if out := run(begin...); out["max"] != 10.0 {
 		t.Errorf("begin after the raise read a cap of %v, want 10", out["max"])
 	}
-	if code, _, stderr := runRaiseCap(t, work, terminal, "local", "11"); code != 1 ||
+	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "local", "11"); code != 1 ||
 		!strings.Contains(stderr, "refused: --max must be at most 10") {
 		t.Errorf("a raise past the ceiling exited %d:\n%s", code, stderr)
 	}
-	if code, _, stderr := runRaiseCap(t, work, terminal, "pr", "6"); code != 1 ||
+	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "pr", "6"); code != 1 ||
 		!strings.Contains(stderr, "refused: no ledger whose cap to raise (absent)") {
 		t.Errorf("a raise of a phase with no ledger exited %d:\n%s", code, stderr)
 	}
 }
 
-// runRaiseCap runs `code-review raise-cap` against work with terminal
+// runLoopRaisePhase runs `code-review loop raise` against work with terminal
 // answering which standard streams are terminals.
-func runRaiseCap(t *testing.T, work string, terminal func(spec.Stream) bool, phase, max string) (code int, stdout, stderr string) {
+func runLoopRaisePhase(t *testing.T, work string, terminal func(spec.Stream) bool, phase, max string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	env := isolatedEnv(t, work, strings.NewReader(""), &out, &errOut)
 	env.Terminal = terminal
-	code = cli.ExecuteApp(cli.Options{Env: env}, []string{"code-review", "raise-cap", "--phase", phase, "--max", max})
+	code = cli.ExecuteApp(cli.Options{Env: env}, []string{"code-review", "loop", "raise", "--phase", phase, "--max", max})
 	return code, out.String(), errOut.String()
 }
 
-// raise-cap reads its flags before it runs the loop: a phase or cap left
+// loop raise reads its flags before it runs the loop: a phase or cap left
 // out, or a phase the loop does not know, is a usage error.
-func TestCodeReviewRaiseCapReadsItsFlagsAsUsage(t *testing.T) {
+func TestCodeReviewLoopRaiseReadsItsFlagsAsUsage(t *testing.T) {
 	work := gitProject(t, nil)
 	for _, args := range [][]string{
 		{},
@@ -228,9 +226,9 @@ func TestCodeReviewRaiseCapReadsItsFlagsAsUsage(t *testing.T) {
 		{"--phase", "neither", "--max", "6"},
 		{"--phase", "local", "--max", "six"},
 	} {
-		_, stderr, err := runCLI(t, work, append([]string{"code-review", "raise-cap"}, args...)...)
+		_, stderr, err := runCLI(t, work, append([]string{"code-review", "loop", "raise"}, args...)...)
 		if code := exitCodeOf(t, err); code != usageErrorExit {
-			t.Errorf("code-review raise-cap %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
+			t.Errorf("code-review loop raise %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
 		}
 	}
 }

@@ -25,7 +25,6 @@ code-review loop run: --json --local --panel --pr
 code-review loop status: --phase
 code-review panels: --base --context --head --json
 code-review post: --pr
-code-review raise-cap: --max --phase
 code-review register: --app-id --dry-run --key-file --key-stdin
 code-review run: --base --context --dry-run --force --full --head --json --max-parallel --no-post --panel --pr --timeout
 code-review signals:
