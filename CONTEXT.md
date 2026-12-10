@@ -238,6 +238,18 @@ carries `agtk:deferred` and the finding's **Severity** label (`agtk:severity-red
 `-green`), and is off the **Backlog** unless it also carries `agtk:backlog-item`.
 _Avoid_: postponement, won't-fix, waiver
 
+**Acceptance**:
+A RED or AMBER **Finding** its owner has decided to live with, of either **Origin**, an introduced
+RED included; never a GREEN remark or a prompt-injection finding, which is left for a person.
+It covers the pass it was recorded in, so a later pass that reports the same finding needs the
+owner's acceptance again. The owner records it by running `agtk code-review accept`, which is not
+pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
+own decision, and the checker refuses an acceptance with no such record. It names the risk that
+remains and an open issue tracking the fix, or none. It is not a **Triage** decision, a
+**Dismissal**, a **Deferral** or a **False positive**: its thread gets no false-positive marking,
+so one at or above the **Approval floor** keeps blocking **Approval**.
+_Avoid_: waiver, won't-fix, sign-off
+
 **Hit**:
 One read of a **Note** through `agtk memory show`. The numerator that says whether the
 **Memory store**'s cost is being repaid. Recorded in a log local to one checkout until a fold moves
@@ -506,7 +518,8 @@ finding it cannot settle with evidence is escalated, and an escalation is settle
 person: a small local fix is applied, otherwise a fresh run tries to reproduce the **Failure
 scenario**, and a finding it cannot reproduce is dismissed. The one exception is a
 `security:prompt-injection` finding, which is never dismissed or fixed but left for a person, and
-a phase is not clean while one stands.
+a phase is not clean while one stands. **Acceptance** by the owner is an outcome a person
+settles, never the **Fixer**: the Fixer records a finding as accepted only once the owner has.
 _Avoid_: judgement, verdict, validation
 
 **Dismissal**:

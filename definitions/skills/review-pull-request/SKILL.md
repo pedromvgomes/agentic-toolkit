@@ -211,9 +211,11 @@ carries it into the next reader's context as if this loop had said it. A person 
 and decides what of it the change takes. A review summary or conversation comment from an
 unchecked author never takes this exit. Without `--checked-authors` this exit never applies.
 
-**Triage unreliable.** `next` is `unreliable`: the checker refused a step, and the resolver
+**Triage unreliable.** `next` is `unreliable`: the checker marked a step unreliable, and the resolver
 stopped without pushing that step or replying for it. Stop and report the violations; never
-re-run the pass for a different answer.
+re-run the pass for a different answer. A `record` the checker answered `refused:` is not this
+stop: the step stays open, and the resolver retries it as `triage.md`'s `refused:` bullet under
+"The checker" says.
 
 **A review after clean is not a stop.** Clean holds for the head it was reached at. A push past
 it (the commits that answered another thread) reopens the phase: `next` is `review`, and the

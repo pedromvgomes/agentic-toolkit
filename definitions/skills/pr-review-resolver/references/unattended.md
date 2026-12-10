@@ -58,7 +58,13 @@ the worktree. Each run:
 3. Dispatch `review-triager` with its RED and AMBER findings, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
-   Exit 1 is **triage unreliable**: push nothing, post no reply for this pass, and report the violations.
+   Exit 1 is one of two things, told apart by the first line of stderr. `triage unreliable:` is
+   **triage unreliable**: push nothing, post no reply for this pass, report the violations, and
+   never re-run it. `refused:` records nothing and the step stays open: retry as `triage.md`'s
+   `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
+   quotes the record as `accepted_by`, as `triage.md` says. Nobody is there to ask for an acceptance the owner
+   has not recorded, so push nothing, post no reply, and report the fingerprint as waiting on the
+   owner's `agtk code-review accept`.
 4. `agtk code-review triage status --phase pr`. On `check`, run "The Dismissal check" now: an
    overturned dismissal is fixed and committed like any other fix.
 5. Only then handle the other threads (Phase 2 above), so their commits stay outside every
@@ -69,6 +75,9 @@ Replies, posted after the push, in the shapes `references/responding.md` gives:
 - a fixed finding — the fix reply, naming the commit and the test that fails if it returns;
 - a dismissal whose `dismissal_check` is `agree` and whose thread carries no reply from this
   account — the dismissal reply, whatever pass made it;
+- an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked
+  issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval
+  at or above the floor;
 - a dismissal still unchecked — no reply yet: its thread stays waiting;
 - a deferral whose `dismissal_check` is `agree` and whose thread carries no reply from this
   account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
