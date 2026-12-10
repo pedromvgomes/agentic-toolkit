@@ -84,6 +84,73 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 	}
 }
 
+// begin without --max creates a phase with the default cap and leaves a
+// stored cap alone; with --max it raises the stored cap, never lowering it.
+func TestCodeReviewTriageBeginRaisesTheCapOnlyWhenMaxIsGiven(t *testing.T) {
+	work := gitProject(t, nil)
+	begin := func(args ...string) map[string]any {
+		t.Helper()
+		stdout, stderr, err := runCLI(t, work, append([]string{"code-review", "triage", "begin", "--phase", "local"}, args...)...)
+		if err != nil {
+			t.Fatalf("begin %v failed: %v\n%s", args, err, stderr)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatalf("begin %v printed no JSON: %v\n%s", args, err, stdout)
+		}
+		return out
+	}
+	for _, step := range []struct {
+		args       []string
+		max        float64
+		raisedFrom any
+	}{
+		{nil, 5, nil},
+		{[]string{"--max", "3"}, 5, nil},
+		{[]string{"--max", "10"}, 10, 5.0},
+		{nil, 10, nil},
+	} {
+		out := begin(step.args...)
+		if out["max"] != step.max || out["max_raised_from"] != step.raisedFrom {
+			t.Errorf("begin %v: max %v raised from %v, want %v raised from %v",
+				step.args, out["max"], out["max_raised_from"], step.max, step.raisedFrom)
+		}
+	}
+	if res := runBinaryIn(t, work, "", "code-review", "triage", "begin", "--phase", "local", "--max", "11"); res.Code != 1 ||
+		!strings.Contains(res.Stderr, "refused: --max must be between 1 and 10") {
+		t.Errorf("a --max past the ceiling exited %d:\n%s", res.Code, res.Stderr)
+	}
+}
+
+// A phase created below the default cap keeps it when a later begin omits
+// --max: the flag's default is not a --max the owner gave, so it raises nothing.
+func TestCodeReviewTriageBeginWithoutMaxKeepsACapBelowTheDefault(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--max", "3"}, "created"},
+		{nil, "resumed"},
+	} {
+		args := append([]string{"code-review", "triage", "begin", "--phase", "local"}, step.args...)
+		stdout, stderr, err := runCLI(t, work, args...)
+		if err != nil {
+			t.Fatalf("begin %v failed: %v\n%s", step.args, err, stderr)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatalf("begin %v printed no JSON: %v\n%s", step.args, err, stdout)
+		}
+		if out["ledger_state"] != step.want || out["max"] != 3.0 {
+			t.Errorf("begin %v: ledger %v with max %v, want %s with max 3", step.args, out["ledger_state"], out["max"], step.want)
+		}
+		if raised, ok := out["max_raised_from"]; ok {
+			t.Errorf("begin %v raised the cap from %v", step.args, raised)
+		}
+	}
+}
+
 // The owner's acceptance of a finding is a person's decision, so the triage
 // group, which runs unprompted, cannot write one: a record whose report
 // accepts a finding leaves the ledger without an acceptance and is refused,

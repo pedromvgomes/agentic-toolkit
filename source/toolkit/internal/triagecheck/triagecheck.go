@@ -68,8 +68,10 @@ import (
 const (
 	// Version is the ledger format the checker reads and writes.
 	Version = 1
-	// Cap is the most passes a phase may take, and the default of --max.
-	Cap = 5
+	// Cap is the most passes a phase may take: the ceiling of --max.
+	Cap = 10
+	// DefaultMax is the cap a phase is created with when --max is not given.
+	DefaultMax = 5
 )
 
 // Phases are the review phases a ledger is kept for: before the pull request
@@ -682,10 +684,21 @@ func (c *checker) state(ledger obj) (obj, error) {
 		return obj{"next": "stalled", "standing": last["unfixed"]}, nil
 	}
 	if truthy(last["commits"]) {
-		if passes(ledger) >= max {
-			return obj{"next": "capped", "unreviewed": last["commits"]}, nil
+		// The range ends at HEAD, not at the step's head_after: a commit made
+		// since, while the phase sat capped or between steps, is otherwise
+		// outside every pass's range, and the next pass opens at HEAD.
+		current, err := c.head()
+		if err != nil {
+			return nil, err
 		}
-		return obj{"next": "review", "base": last["head_before"], "head": last["head_after"]}, nil
+		if passes(ledger) >= max {
+			unreviewed, err := c.commitsBetween(asString(last["head_before"]), current)
+			if err != nil {
+				return nil, err
+			}
+			return obj{"next": "capped", "unreviewed": strsToAny(unreviewed)}, nil
+		}
+		return obj{"next": "review", "base": last["head_before"], "head": current}, nil
 	}
 	if len(awaitingCheck(ledger)) > 0 {
 		return obj{"next": "check"}, nil
@@ -838,12 +851,18 @@ func (c *checker) noteRefusedAcceptances(ledger, open obj) (added bool, err erro
 	return added, nil
 }
 
-// Path prints the phase's ledger path.
+// Path prints the phase's ledger path and creates the directory that holds
+// it, so a file saved beside the ledger by a shell redirect has somewhere to
+// go before any step has begun. The ledger itself is not created: an empty
+// directory leaves the phase's ledger absent.
 func Path(o Options, phase string) (int, error) {
 	c := newChecker(o)
 	return c.finish(func() error {
 		path, _, err := c.ledgerPath(phase)
 		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(c.Stdout, path)
@@ -856,9 +875,12 @@ type BeginOptions struct {
 	Phase string
 	// Step is pass or check.
 	Step string
-	// Max is the most passes the phase may take; it is read only when the
-	// ledger is created.
+	// Max is the most passes the phase may take. A ledger begin creates
+	// takes it as its cap.
 	Max int
+	// MaxGiven says Max was given explicitly. Only then does a resumed
+	// ledger read Max, raising its cap to it and never lowering it.
+	MaxGiven bool
 	// Resume keeps an open step HEAD has moved past.
 	Resume bool
 }
@@ -922,11 +944,19 @@ func (c *checker) begin(b BeginOptions) error {
 
 // beginLedger is the phase's ledger at path and the ledger_state begin
 // reports. A lost ledger is set aside, and a missing one is created with b.Max
-// as its cap. The caller holds the ledger's lock.
+// as its cap. A resumed ledger's cap is raised to b.Max when b.MaxGiven and
+// b.Max is the greater, and is never lowered. The caller holds the ledger's
+// lock.
 func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, error) {
 	ledger, lost, err := c.load(path)
 	if err != nil {
 		return nil, nil, err
+	}
+	// The cap is checked before a lost ledger is set aside: a refused begin
+	// moves nothing, so its retry still reports the ledger lost. A lost
+	// ledger loads as nil.
+	if (ledger == nil || b.MaxGiven) && (b.Max < 1 || b.Max > Cap) {
+		return nil, nil, refuse("--max must be between 1 and %d", Cap)
 	}
 	var extra obj
 	switch {
@@ -941,11 +971,13 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 		extra = obj{"ledger_state": "resumed"}
 	}
 	if ledger == nil {
-		if b.Max < 1 || b.Max > Cap {
-			return nil, nil, refuse("--max must be between 1 and %d", Cap)
-		}
 		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
+	} else if stored := asInt(ledger["max"]); b.MaxGiven && int64(b.Max) > stored {
+		// The raise is saved with the step begin opens or resumes, so a begin
+		// that is refused leaves the stored cap as it was.
+		ledger["max"] = b.Max
+		extra["max_raised_from"] = stored
 	}
 	return ledger, extra, nil
 }

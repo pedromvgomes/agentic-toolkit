@@ -151,7 +151,7 @@ func (r *repo) begin(b BeginOptions) result {
 		b.Step = "pass"
 	}
 	if b.Max == 0 {
-		b.Max = Cap
+		b.Max = DefaultMax
 	}
 	return r.run(func(o Options) (int, error) { return Begin(o, b) })
 }
@@ -424,11 +424,51 @@ func TestALedgerWhoseHistoryWasRewrittenIsLost(t *testing.T) {
 		"lost_reason": "its last recorded head " + recorded[:12] + " is not in this branch's history"})
 }
 
+// A refused cap leaves a lost ledger where it is, so the retry still reports
+// the phase's ledger lost rather than created.
+func TestBeginWithAnInvalidMaxLeavesALostLedgerInPlace(t *testing.T) {
+	r := newRepo(t)
+	r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+	wantFailure(t, "a cap above the ceiling on a lost ledger", r.begin(BeginOptions{Max: Cap + 1, MaxGiven: true}),
+		"refused: --max must be between 1 and 10\n")
+	if lost, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(lost) != 0 {
+		t.Errorf("a refused begin set the lost ledger aside: %v", lost)
+	}
+	wantFields(t, "begin with a valid cap", r.mustBegin("pass"),
+		map[string]any{"ledger_state": "lost", "lost_reason": "unreadable: unexpected EOF"})
+}
+
+// path creates the ledger's directory, so a file saved beside the ledger by a
+// shell redirect has somewhere to go before any step has begun.
+func TestPathCreatesTheLedgerDirectory(t *testing.T) {
+	r := newRepo(t)
+	res := r.run(func(o Options) (int, error) { return Path(o, "local") })
+	if res.code != 0 || res.stderr != "" {
+		t.Fatalf("path exited %d:\n%s", res.code, res.stderr)
+	}
+	dir := filepath.Dir(strings.TrimSpace(res.stdout))
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Errorf("path did not create the ledger's directory %s: %v", dir, err)
+	}
+	if _, err := os.Stat(r.ledgerFile()); !os.IsNotExist(err) {
+		t.Errorf("path created the ledger itself: %v", err)
+	}
+}
+
+// The directory path creates holds no ledger, so status still reads the phase
+// as one with no ledger yet.
+func TestStatusReadsAnAbsentLedgerAsAbsentAfterPath(t *testing.T) {
+	r := newRepo(t)
+	r.run(func(o Options) (int, error) { return Path(o, "local") })
+	wantFields(t, "status after path", r.status(), map[string]any{"ledger_state": "absent",
+		"lost_reason": nil, "next": "review", "passes": 0.0})
+}
+
 func TestBeginRefusesWhatItCannotOpen(t *testing.T) {
 	r := newRepo(t)
 	for _, max := range []int{-1, Cap + 1} {
 		wantFailure(t, fmt.Sprintf("a cap of %d", max), r.begin(BeginOptions{Max: max}),
-			"refused: --max must be between 1 and 5\n")
+			"refused: --max must be between 1 and 10\n")
 	}
 	wantFailure(t, "a check before any pass", r.begin(BeginOptions{Step: "check"}),
 		"refused: the phase is review; the check begins only when it is check\n")
@@ -443,7 +483,7 @@ func TestBeginRefusesWhatItCannotOpen(t *testing.T) {
 }
 
 // The cap is read when the ledger is created, at either end of its range.
-func TestBeginTakesACapFromOneToFive(t *testing.T) {
+func TestBeginTakesACapFromOneToTen(t *testing.T) {
 	for _, max := range []int{1, Cap} {
 		r := newRepo(t)
 		res := r.begin(BeginOptions{Max: max})
@@ -535,6 +575,151 @@ func TestThePhaseReviewsWhatNoPassHasAndStopsAtItsCap(t *testing.T) {
 	last := r.commit("a.go", 2)
 	wantFields(t, "a clean phase with its cap spent and HEAD moved on", r.status(),
 		map[string]any{"next": "capped", "unreviewed": []any{last}, "clean_at": later})
+}
+
+// A phase begun without --max stops at the default; --max given to a later
+// begin raises the stored cap up to Cap, and the phase reviews again.
+func TestGivingMaxRaisesACappedPhase(t *testing.T) {
+	r := newRepo(t)
+	var lastBase, lastFix string
+	for n := 1; n <= DefaultMax; n++ {
+		r.mustBegin("pass")
+		lastBase = r.head()
+		lastFix = r.commit("a.go", n)
+		fp := fmt.Sprintf("fp-%d", n)
+		r.mustRecordPass([]any{finding(fp, "RED")}, []any{fixedBy(fp, lastFix)})
+	}
+	wantFields(t, "a phase that spent the default cap", r.status(), map[string]any{"next": "capped",
+		"unreviewed": []any{lastFix}, "max": float64(DefaultMax), "passes": float64(DefaultMax)})
+
+	res := r.begin(BeginOptions{Max: Cap, MaxGiven: true})
+	if res.code != 0 {
+		t.Fatalf("a begin raising the cap exited %d:\n%s", res.code, res.stderr)
+	}
+	wantFields(t, "the begin that raised the cap", res.out(t), map[string]any{"max": float64(Cap),
+		"max_raised_from": float64(DefaultMax), "ledger_state": "resumed", "step_state": "opened",
+		"pass_number": float64(DefaultMax + 1), "review_base": lastBase})
+	if got := r.ledger()["max"]; got != float64(Cap) {
+		t.Errorf("the stored cap is %v after the raise, want %d", got, Cap)
+	}
+	r.mustRecordPass([]any{}, []any{})
+	wantFields(t, "the raised phase", r.status(), map[string]any{"next": "clean", "max": float64(Cap)})
+}
+
+// The phase's next step is read from the stored cap, so a capped ledger
+// whose cap is raised reads review with nothing else changed.
+func TestACappedLedgerWithARaisedCapReadsReview(t *testing.T) {
+	r := newRepo(t)
+	if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+	}
+	first := r.head()
+	sha := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha)})
+	wantFields(t, "a phase at its cap", r.status(), map[string]any{"next": "capped", "unreviewed": []any{sha}})
+	res := r.begin(BeginOptions{Max: 2, MaxGiven: true})
+	if res.code != 0 {
+		t.Fatalf("a begin raising the cap exited %d:\n%s", res.code, res.stderr)
+	}
+	wantFields(t, "the begin that raised the cap", res.out(t), map[string]any{"max_raised_from": 1.0,
+		"max": 2.0, "review_base": first, "pass_number": 2.0, "step_state": "opened"})
+}
+
+// A capped phase's unreviewed commits run from its last pass's start to HEAD,
+// so a commit made while it sits capped is listed beside the pass's own fix.
+func TestACappedPhaseListsCommitsMadeAfterItsLastFix(t *testing.T) {
+	r := newRepo(t)
+	if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+	}
+	fix := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", fix)})
+	later := r.commit("b.go", 1)
+	wantFields(t, "a capped phase with a commit made since", r.status(),
+		map[string]any{"next": "capped", "unreviewed": []any{fix, later}})
+}
+
+// The pass after a step that landed fixes reviews up to HEAD, not to the head
+// that step ended at: a commit made since, while the phase sat capped, is
+// otherwise outside every review range, and a next pass that lands nothing
+// leaves the phase clean at a head no review read.
+func TestAPassAfterARaisedCapReviewsCommitsMadeWhileCapped(t *testing.T) {
+	r := newRepo(t)
+	if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+	}
+	first := r.head()
+	fix := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", fix)})
+	wantFields(t, "a phase at its cap", r.status(), map[string]any{"next": "capped", "unreviewed": []any{fix}})
+	later := r.commit("b.go", 1)
+
+	// The cap as a begin with a higher --max stores it, read before that
+	// begin opens its step.
+	ledger := r.ledger()
+	ledger["max"] = 2
+	body, err := json.Marshal(ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.ledgerFile(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantFields(t, "a raised phase with a commit made while capped", r.status(),
+		map[string]any{"next": "review", "base": first, "head": later})
+
+	out := r.mustBegin("pass")
+	wantFields(t, "the pass after the raise", out, map[string]any{"pass_number": 2.0, "review_base": first, "began_at": later})
+}
+
+// Without --max a resumed ledger keeps its stored cap, whatever the default.
+func TestABeginWithoutMaxKeepsTheStoredCap(t *testing.T) {
+	for _, max := range []int{3, Cap} {
+		r := newRepo(t)
+		if res := r.begin(BeginOptions{Max: max, MaxGiven: true}); res.code != 0 {
+			t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+		}
+		r.mustRecordPass([]any{}, []any{})
+		r.commit("a.go", 1)
+		out := r.mustBegin("pass")
+		wantFields(t, "a begin without --max", out, map[string]any{"max": float64(max), "ledger_state": "resumed"})
+		if _, ok := out["max_raised_from"]; ok {
+			t.Errorf("a begin without --max reported a raise from a cap of %d: %v", max, out["max_raised_from"])
+		}
+	}
+}
+
+// --max never lowers a stored cap, and a resumed ledger refuses one out of
+// range as a new one does.
+func TestMaxNeverLowersAStoredCap(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{}, []any{})
+	r.commit("a.go", 1)
+	wantFailure(t, "a raise past the ceiling", r.begin(BeginOptions{Max: Cap + 1, MaxGiven: true}),
+		"refused: --max must be between 1 and 10\n")
+	res := r.begin(BeginOptions{Max: 3, MaxGiven: true})
+	if res.code != 0 {
+		t.Fatalf("a begin with a lower --max exited %d:\n%s", res.code, res.stderr)
+	}
+	out := res.out(t)
+	wantFields(t, "a begin with a lower --max", out, map[string]any{"max": float64(DefaultMax), "step_state": "opened"})
+	if _, ok := out["max_raised_from"]; ok {
+		t.Errorf("a lower --max reported a raise: %v", out["max_raised_from"])
+	}
+	if got := r.ledger()["max"]; got != float64(DefaultMax) {
+		t.Errorf("the stored cap is %v after a lower --max, want %d", got, DefaultMax)
+	}
+	same := r.begin(BeginOptions{Max: DefaultMax, MaxGiven: true})
+	if same.code != 0 {
+		t.Fatalf("a begin with --max equal to the stored cap exited %d:\n%s", same.code, same.stderr)
+	}
+	out = same.out(t)
+	wantFields(t, "a begin with --max equal to the stored cap", out,
+		map[string]any{"max": float64(DefaultMax), "step_state": "resumed"})
+	if _, ok := out["max_raised_from"]; ok {
+		t.Errorf("a --max equal to the stored cap reported a raise: %v", out["max_raised_from"])
+	}
 }
 
 func TestRecordRefusesWithNoStepToRecord(t *testing.T) {
