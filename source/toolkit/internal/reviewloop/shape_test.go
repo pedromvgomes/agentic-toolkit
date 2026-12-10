@@ -133,3 +133,50 @@ func TestALedgerWithoutRefusedAcceptancesStillLoads(t *testing.T) {
 		t.Errorf("a ledger with a refused acceptance was refused: %v", err)
 	}
 }
+
+// A raise whose first cap is the highest begin accepts is refused for what it
+// reaches, not for where it starts; one that starts above that is refused for
+// where it starts.
+func TestARaiseFromTheCeilingIsRefusedForWhatItReaches(t *testing.T) {
+	l := validLedger()
+	l["max"] = Cap + 1
+	l["raised"] = []any{obj{"from": Cap, "to": Cap + 1, "at": "t"}}
+	if err := checkShape(l); err == nil || err.Error() != "raise 0 reaches 11, above 10" {
+		t.Errorf("checkShape = %v, want %q", err, "raise 0 reaches 11, above 10")
+	}
+	l["max"] = Cap + 2
+	l["raised"] = []any{obj{"from": Cap + 1, "to": Cap + 2, "at": "t"}}
+	if err := checkShape(l); err == nil || err.Error() != "raise 0 starts from 11, outside 1..10" {
+		t.Errorf("checkShape = %v, want %q", err, "raise 0 starts from 11, outside 1..10")
+	}
+}
+
+// A review's fingerprints are a list of strings when it holds them, and the
+// ledger is unreadable when they are not.
+func TestAReviewsFingerprintsMustBeAListOfStrings(t *testing.T) {
+	withReviewed := func(fingerprints any) obj {
+		l := validLedger()
+		reviewed := obj{"head": "x", "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+		if fingerprints != nil {
+			reviewed["fingerprints"] = fingerprints
+		}
+		l["open"].(obj)["reviewed"] = reviewed
+		return l
+	}
+	for _, ok := range []any{nil, []any{}, []any{"fp-a", "fp-b"}} {
+		if err := checkShape(withReviewed(ok)); err != nil {
+			t.Errorf("fingerprints %v were refused: %v", ok, err)
+		}
+	}
+	for _, c := range []struct {
+		fingerprints any
+		want         string
+	}{
+		{"fp-a", "the open step review 'fingerprints' is str"},
+		{[]any{"fp-a", 1}, "the open step review 'fingerprints' holds something that is not a string"},
+	} {
+		if err := checkShape(withReviewed(c.fingerprints)); err == nil || err.Error() != c.want {
+			t.Errorf("fingerprints %v: checkShape = %v, want %q", c.fingerprints, err, c.want)
+		}
+	}
+}

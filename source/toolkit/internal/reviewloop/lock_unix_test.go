@@ -163,3 +163,19 @@ func TestTheReviewLockLeavesTheLedgerFree(t *testing.T) {
 		}
 	}
 }
+
+// A lock that cannot be taken at all, as opposed to one another holds, is an
+// error and not a held-by-someone-else answer.
+func TestTryLockOfAClosedFileFails(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	held, err := tryLock(f)
+	if held || err == nil || !strings.Contains(err.Error(), "lock "+f.Name()) {
+		t.Errorf("tryLock = %v, %v; want an error naming the file", held, err)
+	}
+}
