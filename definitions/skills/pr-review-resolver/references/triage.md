@@ -552,17 +552,25 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
 - **The review file is built from the threads.** `run --pr --json` carries no findings list, so
   a pass's `<review.json>` is `{"findings": [...]}` with one entry per open agtk finding thread
   (root comment by the review App's login, one fingerprint marker, as `pr-review-resolver`'s
-  "agtk findings" defines it) whose fingerprint the ledger has no entry for and whose latest
-  comment is not this account's: `fingerprint` from its marker, `severity` and `category` from
-  its heading, `origin` `preexisting` when the heading carries ` · _pre-existing_` after its
-  bold severity span (absent, `introduced`), `path` and `start_line` from its thread. The checker accepts that shape as it
-  accepts `run --json`'s. A pass with no such thread is still begun and recorded, with an empty
-  list.
+  "agtk findings" defines it) whose `root` no review file of a pass the ledger records lists. A
+  thread is identified by `root`, its root comment's id, never by its fingerprint: the engine
+  posts a finding again on a new thread when its only thread is outdated, and that thread is
+  triaged on its own evidence even when the fingerprint was decided before. With the ledger
+  lost, every such thread is triaged again. Each entry takes `root` from its thread,
+  `fingerprint` from its marker, `severity` and `category` from its heading, `origin`
+  `preexisting` when the heading carries ` · _pre-existing_` after its bold severity span
+  (absent, `introduced`), `path` and `start_line` from its thread. The checker accepts that
+  shape as it accepts `run --json`'s and ignores `root`; threads sharing a fingerprint share its
+  one decision. The triager and the Dismissal check are handed every such thread's text, and a
+  dismissal or deferral stands only when its evidence stops every one of those threads'
+  scenarios; otherwise the fingerprint is fixed or escalated. A pass with no such thread is
+  still begun and recorded, with an empty list.
 - **A prompt-injection thread is in every pass's review file.** Every agtk finding thread whose
   category is `security:prompt-injection` or a sub-category of it is listed, resolved or not,
-  even when the ledger has an entry for it and even when its latest comment is this account's
-  left-for-a-person reply. That reply is what the rule above skips, so without this a lost `pr`
-  ledger drops the finding and the phase reads clean while it stands; listed, it is recorded
+  even when an earlier pass's review file lists its `root` and even when its latest comment is
+  this account's left-for-a-person reply. The rule above skips a resolved thread, so without this
+  a lost `pr` ledger drops a finding someone resolved and the phase reads clean while it stands;
+  listed, it is recorded
   `escalate`/`person`/`left` again and the phase ends **left for a person**.
 - **A resolved prompt-injection thread still stands.** The pull request's author can resolve a
   thread on their own change, so a resolved one is no sign that a person settled the finding.
