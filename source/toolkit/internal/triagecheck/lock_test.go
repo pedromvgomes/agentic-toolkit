@@ -12,7 +12,8 @@ import (
 
 // An acceptance made while a pass is being recorded lands in the same ledger:
 // each writer holds the ledger's lock from load to save, so neither rewrites
-// the ledger over the other's write.
+// the ledger over the other's write. An acceptance that takes the lock after
+// the record closed the step is refused and writes nothing.
 func TestAnAcceptanceRacingARecordLosesNeither(t *testing.T) {
 	r := newRepo(t)
 	review := r.doc("review.json", obj{"findings": []any{}})
@@ -35,17 +36,21 @@ func TestAnAcceptanceRacingARecordLosesNeither(t *testing.T) {
 				AcceptOptions{Phase: phase, Fingerprint: "fp-1"})
 		})
 		wg.Wait()
-		for n, what := range []string{"record", "accept"} {
-			if errs[n] != nil || codes[n] != 0 {
-				t.Fatalf("%s %s exited %d (%v):\n%s", what, phase, codes[n], errs[n], stderr[n].String())
-			}
+		if errs[0] != nil || codes[0] != 0 {
+			t.Fatalf("record %s exited %d (%v):\n%s", phase, codes[0], errs[0], stderr[0].String())
+		}
+		want := 1
+		if codes[1] == 1 && stderr[1].String() == refusedWithNoStepOpen {
+			want = 0
+		} else if errs[1] != nil || codes[1] != 0 {
+			t.Fatalf("accept %s exited %d (%v):\n%s", phase, codes[1], errs[1], stderr[1].String())
 		}
 		ledger := r.ledgerOf(phase)
 		if ledger["open"] != nil {
 			t.Errorf("%s: the recorded pass was lost: the step is still open", phase)
 		}
-		if got, _ := ledger["acceptances"].([]any); len(got) != 1 {
-			t.Errorf("%s: the acceptance was lost: the ledger holds %d acceptances", phase, len(got))
+		if got, _ := ledger["acceptances"].([]any); len(got) != want {
+			t.Errorf("%s: the ledger holds %d acceptances, want %d", phase, len(got), want)
 		}
 	}
 }

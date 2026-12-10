@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -1044,8 +1045,9 @@ func TestAnAcceptanceTheOwnerRecordedLetsThePassReachClean(t *testing.T) {
 		"accepted": []any{map[string]any{"fingerprint": "fp-1", "tracked": "none"}}})
 }
 
-// A stalled phase is terminal: an acceptance recorded once a step has closed
-// with the finding unfixed covers no open step, so it never reopens the phase.
+// A stalled phase is terminal: once a step has closed with the finding
+// unfixed, no step is open to record an acceptance in, so accepting it is
+// refused and never reopens the phase.
 func TestAnAcceptanceAfterAStalledStepLeavesThePhaseStalled(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
@@ -1054,7 +1056,11 @@ func TestAnAcceptanceAfterAStalledStepLeavesThePhaseStalled(t *testing.T) {
 	wantFields(t, "the step", lastStep(t, r.ledger()), map[string]any{"unfixed": []any{"fp-1"}})
 	wantFields(t, "the phase after the pass", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
 
-	r.accept("fp-1")
+	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: "fp-1"}) })
+	wantFailure(t, "an acceptance in a stalled phase", res, refusedWithNoStepOpen)
+	if got := asList(r.ledger()["acceptances"]); len(got) != 0 {
+		t.Errorf("an acceptance in a stalled phase wrote one: %v", got)
+	}
 	wantFields(t, "the phase after the acceptance", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
 }
 
@@ -1204,8 +1210,7 @@ func TestAnAcceptanceNamingNoStepCoversNone(t *testing.T) {
 }
 
 // Accepting a finding again within the step its acceptance was recorded in
-// changes nothing, and so does accepting it again once that step closed and
-// before another opens.
+// changes nothing.
 func TestAcceptingTwiceInOneStepRecordsOnce(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
@@ -1221,12 +1226,30 @@ func TestAcceptingTwiceInOneStepRecordsOnce(t *testing.T) {
 	if got := len(r.ledger()["acceptances"].([]any)); got != 1 {
 		t.Errorf("accepting a finding twice in one step left %d acceptances, want 1", got)
 	}
+}
 
+// refusedWithNoStepOpen is what accept prints when no step is open.
+const refusedWithNoStepOpen = "refused: no step is open to record the acceptance in: the owner accepts a finding " +
+	"while the pass that decides it is open; run `agtk code-review triage begin` first\n"
+
+// An acceptance covers the step open when it was recorded, and a step is
+// recorded only while open: with no step open, accept is refused whether or
+// not the finding was accepted before, and writes nothing.
+func TestAcceptWithNoStepOpenIsRefusedAndWritesNothing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.accept("fp-1")
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{acceptance("fp-1", "none")})
-	if after := r.accept("fp-1"); after["acceptance_state"] != "already recorded" {
-		t.Errorf("an acceptance with no step open was %v, not already recorded", after["acceptance_state"])
+
+	for _, fp := range []string{"fp-1", "fp-2"} {
+		before := r.ledger()
+		res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: fp}) })
+		wantFailure(t, "an acceptance of "+fp+" with no step open", res, refusedWithNoStepOpen)
+		if after := r.ledger(); !reflect.DeepEqual(after, before) {
+			t.Errorf("a refused acceptance of %s changed the ledger:\nbefore %v\nafter  %v", fp, before, after)
+		}
 	}
 	if got := len(r.ledger()["acceptances"].([]any)); got != 1 {
-		t.Errorf("accepting a finding with no step open left %d acceptances, want 1", got)
+		t.Errorf("accepting with no step open left %d acceptances, want 1", got)
 	}
 }

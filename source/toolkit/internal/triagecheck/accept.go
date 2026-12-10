@@ -25,8 +25,10 @@ type AcceptOptions struct {
 // recorded.
 // Accepting a fingerprint already accepted while the open step was open
 // changes nothing; one whose latest acceptance was recorded in another step,
-// or in none, gets a new record beside it. A phase with no ledger, or a lost one, is refused: the
-// acceptance belongs to the findings of a phase under review.
+// or in none, gets a new record beside it. A phase with no ledger, or a lost
+// one, is refused: the acceptance belongs to the findings of a phase under
+// review. So is a phase with no step open: the record would cover no step,
+// and a pass's accept decision is checked only while its step is open.
 func Accept(o Options, a AcceptOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.accept(a))
@@ -57,6 +59,10 @@ func (c *checker) accept(a AcceptOptions) error {
 		return refuse("no ledger to record the acceptance in (%s): the phase has no findings under review", lost)
 	}
 	open, _ := ledger["open"].(obj)
+	if len(open) == 0 {
+		return refuse("no step is open to record the acceptance in: the owner accepts a finding " +
+			"while the pass that decides it is open; run `agtk code-review triage begin` first")
+	}
 	if recorded, ok := ownerAcceptances(ledger)[fp]; ok && coversOpenStep(recorded, open) {
 		return c.printSummary(ledger, path, obj{"acceptance_state": "already recorded", "acceptance": recorded})
 	}
@@ -64,10 +70,7 @@ func (c *checker) accept(a AcceptOptions) error {
 	if err != nil {
 		return err
 	}
-	recorded := obj{"fingerprint": fp, "head": head, "time": now()}
-	if len(open) > 0 {
-		recorded["step"], recorded["pass"] = open["step"], asInt(open["pass"])
-	}
+	recorded := obj{"fingerprint": fp, "head": head, "time": now(), "step": open["step"], "pass": asInt(open["pass"])}
 	ledger["acceptances"] = append(asList(ledger["acceptances"]), recorded)
 	if err := save(path, ledger); err != nil {
 		return err

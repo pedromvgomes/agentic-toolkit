@@ -20,8 +20,9 @@ const (
 		"acceptance covers the pass it was recorded in: a later pass that reports\n" +
 		"the same fingerprint needs the owner's acceptance again.\n" +
 		"\n" +
-		"Accepting a finding already accepted changes nothing. A phase with no\n" +
-		"ledger is refused.\n" +
+		"Accepting a finding already accepted in the open step changes nothing. A\n" +
+		"phase with no ledger is refused, and so is one with no step open: run\n" +
+		"`agtk code-review triage begin` first.\n" +
 		"\n" +
 		"The command is not pre-approved, so it raises a permission prompt. The prompt\n" +
 		"shows only the phase and the fingerprint: compare the fingerprint with the\n" +
