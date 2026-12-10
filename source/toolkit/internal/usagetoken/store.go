@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
@@ -119,9 +120,19 @@ func Resolve() (Token, Source, error) {
 
 // readFile reads the token file after checking, on the open descriptor, that
 // it is a regular file no wider than 0600, so the file checked is the file
-// read.
+// read. The file is opened relative to its directory, so a symlink cannot lead
+// the open out of it, and without blocking, so a FIFO at the path is refused
+// rather than waited on.
 func readFile(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNoToken
+	}
+	if err != nil {
+		return nil, fmt.Errorf("usagetoken: read %s: %w", path, err)
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile(filepath.Base(path), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNoToken
 	}

@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -122,18 +124,55 @@ func TestResolveRefusesATokenFileWiderThan0600(t *testing.T) {
 	}
 }
 
-func TestResolveRefusesASymlinkToAWideFile(t *testing.T) {
+func TestResolveDoesNotFollowASymlinkOutOfTheStateDirectory(t *testing.T) {
 	path := isolate(t)
 	target := filepath.Join(t.TempDir(), "elsewhere")
-	writeTokenFile(t, target, mint("https://usage.example.com", "k1"), 0o644)
+	writeTokenFile(t, target, mint("https://usage.example.com", "k1"), 0o600)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := usagetoken.Resolve(); !errors.Is(err, usagetoken.ErrInsecureFile) {
-		t.Errorf("err = %v, want ErrInsecureFile", err)
+	tok, _, err := usagetoken.Resolve()
+	if err == nil || errors.Is(err, usagetoken.ErrNoToken) || !tok.IsZero() {
+		t.Errorf("Resolve = (%s, %v), want an error and no token", tok.Redacted(), err)
+	}
+}
+
+func TestResolveRefusesATokenFileThatIsAFIFOWithoutBlocking(t *testing.T) {
+	path := isolate(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := usagetoken.Resolve()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, usagetoken.ErrInsecureFile) {
+			t.Errorf("err = %v, want ErrInsecureFile", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Resolve blocked on a FIFO")
+	}
+}
+
+func TestResolveReportsAStateDirectoryThatIsNotADirectory(t *testing.T) {
+	path := isolate(t)
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Dir(path), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := usagetoken.Resolve(); err == nil || errors.Is(err, usagetoken.ErrNoToken) {
+		t.Errorf("err = %v, want a read error", err)
 	}
 }
 
