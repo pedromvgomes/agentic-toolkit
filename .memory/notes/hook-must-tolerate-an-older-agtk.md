@@ -1,12 +1,14 @@
 ---
 name: hook-must-tolerate-an-older-agtk
 kind: gotcha
-description: A rendered hook that calls an agtk subcommand must probe that the subcommand exists, because the installed binary can be older than the catalog ref that rendered the hook.
+description: A rendered hook that calls an agtk subcommand must decide what an older binary without it does, because the installed agtk can be older than the catalog ref that rendered the hook.
 anchors:
   - path: definitions/hooks/no-authoring-footers-claude-pre-tool-use.yaml
     blob: 2d3e57947d13
   - path: definitions/hooks/cloud-init-claude-session-start.yaml
-    blob: 01c3680b0eeb
+    blob: 8238d186e142
+  - path: source/toolkit/internal/cli/tests/cloud_init_hook_test.go
+    blob: f9184b383e17
 confidence: verified
 ---
 
@@ -20,8 +22,12 @@ hook error on every Bash call.
 also covers a missing binary (127), and only then runs the real call at `:16` so its exit status
 propagates (exit 2 still blocks).
 
-`definitions/hooks/cloud-init-claude-session-start.yaml:24` is the stricter form of the same
-rule: `agtk cloud init --help 2>&1 | grep -q -- '--render' || exit 0`. Its comment at `:20-23`
-gives the reason an exit-status probe is not enough there: a binary without `cloud init` answers
-`--help` with the parent command's help and exit 0, so the probe greps for the flag the hook
-needs. See [[help-probe-cannot-detect-a-missing-subcommand]].
+`definitions/hooks/cloud-init-claude-session-start.yaml` makes the opposite choice on purpose. It
+has no capability probe: it guards only with `command -v agtk >/dev/null 2>&1 || exit 0` (`:23`), so
+a missing binary is silent, and runs `agtk cloud init` (`:29`). An agtk without `cloud init` sets no
+identity, so it is allowed to reach the `Note:` failure message (`:30`) with its unknown-command
+error rather than be skipped (comment `:20-22`). A `SessionStart` hook that fails open and says so
+is safe here; a `PreToolUse` hook is not. Pinned by `TestTheCloudInitHookReportsAFailureAndStaysOpen`
+and `TestTheCloudInitHookIsSilentWithoutAnAgtk` in
+`source/toolkit/internal/cli/tests/cloud_init_hook_test.go`. See
+[[help-probe-cannot-detect-a-missing-subcommand]].

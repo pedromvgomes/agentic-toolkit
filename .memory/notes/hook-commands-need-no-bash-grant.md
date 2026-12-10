@@ -4,18 +4,17 @@ kind: gotcha
 description: A hook's handler.command is run by the harness, not the model, so it needs no Bash(...) allow entry; only agtk commands an agent itself issues do.
 anchors:
   - path: definitions/hooks/cloud-init-claude-session-start.yaml
-    blob: 01c3680b0eeb
+    blob: 8238d186e142
   - path: definitions/settings/memory-permissions.yaml
     blob: 0a687f250bde
   - path: definitions/settings/skill-permissions.yaml
-    blob: 9f7ed4061000
+    blob: 968b6ab22c29
   - path: source/toolkit/internal/cli/tests/default_stack_render_test.go
     blob: e76c4cc06764
 confidence: suspect
 ---
 
-`definitions/hooks/cloud-init-claude-session-start.yaml` runs `agtk cloud init` directly (`:24`,
-`:30`), yet no `definitions/settings/*.yaml` carries a `Bash(agtk cloud ...)` grant: the only
+`definitions/hooks/cloud-init-claude-session-start.yaml` runs `agtk cloud init` directly, with no `--render` (`:29`), yet no `definitions/settings/*.yaml` carries a `Bash(agtk cloud ...)` grant: the only
 "cloud" in that directory is a comment at `definitions/settings/no-attribution.yaml:8`. Every
 `agtk` subcommand an agent is expected to run via Bash does have an entry
 (`definitions/settings/memory-permissions.yaml:7-12`,
