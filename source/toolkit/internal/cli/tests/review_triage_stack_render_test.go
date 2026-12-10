@@ -1624,6 +1624,62 @@ func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *test
 			t.Errorf("%s does not say %q", rel, want)
 		}
 	}
+
+	for _, rel := range []string{
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/review-pull-request/SKILL.md",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
+		if !ok {
+			t.Errorf("%s has no paragraph for a stop that is not clean", rel)
+			continue
+		}
+		after, _, ok = strings.Cut(after, "Work by hand never ends with")
+		if !ok {
+			t.Errorf("%s does not end its paragraph for a stop that is not clean with the rule on work by hand", rel)
+			continue
+		}
+		if strings.Contains(after, "accepting one") || strings.Contains(after, "accepting a finding") {
+			t.Errorf("%s lists accepting a finding as work after a stop that is not clean: %q", rel, after)
+		}
+		if !strings.Contains(after, "does not reopen the phase") {
+			t.Errorf("%s does not say an acceptance after a stall leaves the phase stalled", rel)
+		}
+	}
+}
+
+// After any stop, a commit made by hand on a phase at its cap makes `status` print
+// `capped`, and a capped phase opens no pass however many commits land. A skill that keys
+// the raise-cap instruction to the stop that ended the loop leaves a `left` stop at its cap
+// with a refusal, no instruction and no ask of the owner.
+func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, phase := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "local",
+		".claude/skills/review-pull-request/SKILL.md":   "pr",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
+		if !ok {
+			t.Errorf("%s has no paragraph for a stop that is not clean", rel)
+			continue
+		}
+		after, _, _ = strings.Cut(after, "Work by hand never ends with")
+		for _, want := range []string{
+			"what the ledger still takes is decided by what `status` prints as `next` after each commit made by hand, whatever the stop:",
+			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review raise-cap --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
+			"Until then, list each commit made by hand under \"Unreviewed commits\"",
+			"A `max` already at 10 cannot be raised",
+		} {
+			if !strings.Contains(after, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+		if strings.Contains(after, "After `capped`") || strings.Contains(after, "After `left for a person`") {
+			t.Errorf("%s keys work by hand to the stop rather than to what `status` prints", rel)
+		}
+	}
 }
 
 // `accept` records no words, so a run that retries after the owner's acceptance has no
@@ -1760,5 +1816,168 @@ func TestThePullRequestLoopCapsOnTheLedgersMax(t *testing.T) {
 	}
 	if unwanted := "this loop has run its last pass (`--max`, five by default)"; strings.Contains(text, unwanted) {
 		t.Errorf("%s caps on the invocation's --max rather than the ledger's: %q", rel, unwanted)
+	}
+}
+
+// `agtk code-review run --pr --json` prints no `range:` line; the reviewed head is
+// `pull_request.head_sha`, so the unreviewed-commits report must name that field.
+func TestThePullRequestLoopTakesTheReviewedHeadFromHeadSHA(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	raw := readRendered(t, apply, ".claude/skills/review-pull-request/SKILL.md")
+	bullet, ok := bulletAfter(raw, "**Unreviewed commits.**")
+	if !ok {
+		t.Fatal("review-pull-request has no unreviewed-commits report")
+	}
+	if strings.Contains(bullet, "`range:`") {
+		t.Error("the unreviewed-commits report reads the reviewed head from a `range:` line the JSON output does not have")
+	}
+	if !strings.Contains(bullet, "pull_request.head_sha") {
+		t.Error("the unreviewed-commits report does not take the reviewed head from pull_request.head_sha")
+	}
+}
+
+// bulletAfter returns the text from marker to the next line starting with "- " or "## ",
+// whitespace collapsed.
+func bulletAfter(raw, marker string) (string, bool) {
+	_, rest, ok := strings.Cut(raw, marker)
+	if !ok {
+		return "", false
+	}
+	var kept []string
+	for _, line := range strings.Split(rest, "\n") {
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "## ") {
+			break
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(strings.Fields(strings.Join(kept, " ")), " "), true
+}
+
+func TestBulletAfterStopsAtTheNextBullet(t *testing.T) {
+	got, ok := bulletAfter("- **A.** one\n  two\n- **B.** three\n## H\n", "**A.**")
+	if !ok || got != "one two" {
+		t.Errorf("got %q, %v", got, ok)
+	}
+	got, _ = bulletAfter("**A.** one\n## H\n- x\n", "**A.**")
+	if got != "one" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// The local loop's first pass reviews the working tree, so its `range:` line
+// ends in no git ref and `git log` on it fails. The HEAD that pass's `begin`
+// snapshotted is the commit that review read, because `begin` refuses
+// modified tracked files, but only when the review reached a verdict: a pass
+// that stopped at no verdict began at a head nothing read.
+func TestTheLocalLoopTakesTheReviewedHeadFromThePassStartNotARangeLine(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	bullet, ok := bulletAfter(readRendered(t, apply, rel), "**Unreviewed commits.**")
+	if !ok {
+		t.Fatalf("%s has no Unreviewed commits bullet", rel)
+	}
+	if strings.Contains(bullet, "range:") {
+		t.Errorf("%s takes the reviewed head from a `range:` line: %q", rel, bullet)
+	}
+	if !strings.Contains(bullet, "`git log <began_at>..HEAD` with the `began_at` printed by the `begin` of the last pass whose review reached a verdict") {
+		t.Errorf("%s does not take the reviewed head from the `began_at` of the last pass that reached a verdict: %q", rel, bullet)
+	}
+	if !strings.Contains(bullet, "When no pass reached a verdict, list every commit since the merge base") {
+		t.Errorf("%s does not list the whole branch when no pass reached a verdict: %q", rel, bullet)
+	}
+}
+
+// A dry run skips `begin`, so it has no `began_at` for the unreviewed-commits list.
+func TestTheDryRunTakesTheReviewedHeadBeforeTheReview(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "it takes `git rev-parse HEAD` before step 2 and uses it in place of `began_at`"
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// A saved ledger at `next: check` would send a dry run into the Dismissal check, which
+// records to the ledger; and a dry run reads no status, so its report quotes none.
+func TestTheDryRunEndsBeforeActingOnTheLedger(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"steps 1, 5, 6 and 7 are skipped and the run ends once it has reported the triager's decisions as they stand, whatever `next` a saved ledger holds",
+		"`left for a person` or `dry run`)",
+		"a dry run reads no status, so it quotes no `next` or `standing` and does not continue",
+		"**Dry run.**",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// A dry run has no pass number, so a file named for a pass would overwrite an open
+// pass's review.
+func TestTheDryRunWritesNoPassFile(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-implementation/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	want := "It saves its review and triage as `local-dryrun-review.json` and `local-dryrun-triage.json` in the ledger's directory, never as a pass's file."
+	if !strings.Contains(text, want) {
+		t.Errorf("%s does not say %q", rel, want)
+	}
+}
+
+// A loop's own account of why it stopped is only checkable against what `status`
+// printed; a stop the report cannot name is a loop that quit partway.
+func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, status := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "agtk code-review triage status --phase local",
+		".claude/skills/review-pull-request/SKILL.md":   "agtk code-review triage status --phase pr",
+	} {
+		bullet, ok := bulletAfter(readRendered(t, apply, rel), "**The stop, by name.**")
+		if !ok {
+			t.Errorf("%s does not report its stop by name", rel)
+			continue
+		}
+		for _, want := range []string{
+			"quote the `next` value that `" + status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`.",
+			"says that pass read no status",
+			"A loop that stopped for any other reason did not finish",
+			"The loop never stops because a pass found \"little\"",
+		} {
+			if !strings.Contains(bullet, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}
+
+// Work done by hand after a stop that is not clean lands commits no pass has read; a report
+// that calls it done ships them unreviewed. Once `status` prints `stalled` or `unreliable`,
+// `begin` refuses every pass, so the skill sends those commits to the report rather than to
+// a pass the checker cannot open.
+func TestHandMadeCommitsAreReviewedOrReportedByWhatStatusPrints(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for _, rel := range []string{
+		".claude/skills/review-implementation/SKILL.md",
+		".claude/skills/review-pull-request/SKILL.md",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range []string{
+			"- `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.",
+			"- `stalled` or `unreliable`: `begin` opens no pass",
+			"`begin` opens no pass and `record` has no step to record into, so no commit made by hand can be reviewed through the ledger. List each under \"Unreviewed commits\", report the work as hand-run",
+			"recorded in the ledger where a step is open to take it, and otherwise listed in the report as unrecorded",
+			"The report says the loop was resumed by hand, why, and what the ledger could not hold.",
+			"Work by hand never ends with \"done\" while a commit is unreviewed.",
+			"says \"ends with unreviewed commits\" in the outcome",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
 	}
 }
