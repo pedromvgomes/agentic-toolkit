@@ -578,7 +578,10 @@ _Avoid_: report, verdict, comment
 How much a **Finding** matters: `RED | AMBER | GREEN`. RED and AMBER are both defects and
 differ in the strength of the claim rather than in what they oblige: each must be fixed, or
 marked a **False positive**, before **Approval**. GREEN is a remark, and obliges only that its
-**Comment thread** be resolved.
+**Comment thread** be resolved. Unattended, the **Fixer** still fixes a GREEN remark whose fix
+is small and changes no behaviour, but only while a later pass remains to review that commit;
+with a person present, the person's approval of the plan that names the fix stands in for that
+pass.
 
 AMBER is the default **Approval floor**, so "at or above the floor" reads as "a defect rather
 than a remark". A repo that wants only RED to oblige a fix sets the floor to RED.

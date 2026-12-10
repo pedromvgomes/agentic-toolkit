@@ -210,8 +210,10 @@ thread leaves the pull request no better off than before.
   phase `local`, for this one review: read that file first. The `review-triager` decides fix,
   dismiss or escalate; escalations are settled and fixes applied as it says; the
   `dismissal-verifier` checks every dismissal before you call the change done. Report the
-  fixes, the dismissals with their evidence, and that GREEN was left. Reviewing the fix commits
-  again, pass after pass, is `review-implementation`'s.
+  fixes, the dismissals with their evidence, and each GREEN remark as left. No GREEN sweep runs
+  here, because this skill runs no later pass to review a sweep commit: every GREEN remark is
+  reported as left, with the reason "no pass left to review it". Sweeping GREEN remarks, and
+  reviewing the fix commits again, pass after pass, is `review-implementation`'s.
 - otherwise: end with the choice `references/findings.md` gives, and wait. Implement only what
   was selected, and run the project's own checks — a command the repo documents or its CI runs,
   falling back to the stack default (`go test ./...` and `go vet ./...`, `cargo test` and

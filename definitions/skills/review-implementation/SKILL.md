@@ -46,8 +46,9 @@ pre-approve.
 
 RED and AMBER, at the severity the finding shows. `CONTEXT.md` defines both as defects that
 differ in the strength of the claim rather than in what they oblige, so the loop triages them
-alike. GREEN is a remark: it is never triaged, never fixed by the loop, and never keeps it
-running; it is listed in the report as left.
+alike. GREEN is a remark: it is never triaged and never keeps the loop running, but the
+Fixer fixes the small, certain ones (a comment, a doc line, a typo, an unexported name) as `triage.md`'s
+"Sweeping GREEN remarks" says; the rest are listed in the report as left.
 
 The default panels have no validator and no judge, so a finding arrives as the reviewer filed
 it. Only a custom review manifest that names a validator can mark one `unverified`, and then its
@@ -98,7 +99,11 @@ change a pass makes is a commit the checker can account for. Then, each pass:
 7. `agtk code-review triage status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
-again. Run the passes one at a time. Two reviews of the same branch at once read different
+again. When `next` is `review` and the printed `passes` plus one is less than `max`, sweep this
+pass's GREEN remarks as `triage.md`'s "Sweeping GREEN remarks" says, after step 7 and before the
+next pass's `begin`, so the next pass reviews the sweep commits with the fix commits and a pass
+remains after it. On any other `next`, or on `review` with `passes` plus one at or above `max`,
+sweep nothing and report every GREEN remark as left, with the reason that section gives. Run the passes one at a time. Two reviews of the same branch at once read different
 trees, because the first one's fixes land while the second is reading.
 
 With `--dry-run`, steps 1, 5, 6 and 7 are skipped and the run ends once it has reported the
