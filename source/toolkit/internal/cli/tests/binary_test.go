@@ -151,6 +151,10 @@ func runAgtk(t *testing.T, dir, home, stdin string, extra []string, args []strin
 		"XDG_CACHE_HOME=" + home + "/.cache",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
+		// A test binary built with coverage warns on stderr when it has no
+		// directory for the data it collects, and tests that expect a silent
+		// run would read that warning as output.
+		"GOCOVERDIR=" + t.TempDir(),
 		actAsAgtk + "=1",
 	}, extra...)
 	var out, errBuf bytes.Buffer
