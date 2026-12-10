@@ -1090,3 +1090,13 @@ func TestARunIsDeniedTheUsageTokenFile(t *testing.T) {
 		t.Errorf("a provider that cannot deny tools was sent %v", codex.DisallowedTools)
 	}
 }
+
+func TestARequestFailsWhenTheUsageStateDirectoryCannotBeLocated(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", "")
+	req, err := request(review.Runner{Provider: "claudecode"}, "prompt", findingSchema,
+		&Root{Code: t.TempDir(), Work: t.TempDir()}, 0)
+	if err == nil {
+		t.Errorf("request = %+v, want an error: a run denied nothing would leave the token file readable", req.DisallowedTools)
+	}
+}

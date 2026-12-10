@@ -37,3 +37,15 @@ func TestDisallowRefusesARealRunOnAProviderThatCannotDeny(t *testing.T) {
 		t.Errorf("disallow = %v, %v; want the delegation tools and the usage state directory %v", got, err, want)
 	}
 }
+
+func TestDisallowFailsWhenTheUsageStateDirectoryCannotBeLocated(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", "")
+	p, err := newProvider("claudecode")
+	if err != nil {
+		t.Fatalf("newProvider: %v", err)
+	}
+	if got, err := disallow(p, false); err == nil {
+		t.Errorf("disallow = %v, want an error: a run denied nothing would leave the token file readable", got)
+	}
+}
