@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 	"github.com/pedromvgomes/agentic-toolkit/internal/triagecheck"
 )
@@ -56,7 +57,8 @@ type reviewRunResult struct {
 	// succeeded.
 	Relayed bool
 	// Fingerprints is the fingerprints of the findings this run's panel
-	// reported that a pass must decide. It is nil when no panel reached a
+	// reported that a pass must decide, less, on a pull request, those the
+	// review states in its body alone. It is nil when no panel reached a
 	// verdict, and empty, not nil, when one did and reported none.
 	Fingerprints []string
 }
@@ -73,6 +75,27 @@ func (r *reviewRunResult) absorb(review *reviewrun.Review) {
 			}
 		}
 	}
+}
+
+// keepThreaded drops from Fingerprints the findings place gives no thread. A
+// pull request pass decides the findings that have a thread to answer on; one
+// stated only in the review body is no part of what the pass is handed, so
+// recording its fingerprint would fail the pass for leaving it out.
+func (r *reviewRunResult) keepThreaded(place reviewpost.Placement) {
+	if r.Fingerprints == nil {
+		return
+	}
+	bodyOnly := map[string]bool{}
+	for _, f := range place.Unattachable {
+		bodyOnly[f.Fingerprint()] = true
+	}
+	kept := []string{}
+	for _, fp := range r.Fingerprints {
+		if !bodyOnly[fp] {
+			kept = append(kept, fp)
+		}
+	}
+	r.Fingerprints = kept
 }
 
 // commitOf resolves ref to the commit it names in root. A ref that begins

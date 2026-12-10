@@ -757,3 +757,22 @@ func TestLoopRunRecordsTheFingerprintsOfTheFindingsItsReviewReported(t *testing.
 		t.Errorf("the pass holds fingerprints %v, want only the RED finding's %s", got, red.Fingerprint())
 	}
 }
+
+// A pull request pass decides the findings that received a thread, so a
+// finding on a path the pull request does not touch, stated in the review
+// body alone, is not among the fingerprints the pass holds.
+func TestLoopRunRecordsOnlyTheFingerprintsOfFindingsThatReceivedAThread(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	bodyOnly := reviewrun.Finding{Path: "untouched.go", Category: "correctness", Evidence: "x := 1", Severity: review.SeverityAmber}
+	threaded := reviewrun.Finding{Path: "a.go", Category: "correctness", Evidence: "func inserted() {}", Severity: review.SeverityAmber}
+	engine := &cannedEngine{review: reviewFor(true, bodyOnly, threaded)}
+	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
+
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run); err != nil {
+		t.Fatalf("the pull request review failed: %v\n%s", err, stderr)
+	}
+	got, _ := openReview(t, work, "pr")["fingerprints"].([]any)
+	if len(got) != 1 || got[0] != threaded.Fingerprint() {
+		t.Errorf("the pass holds fingerprints %v, want only the threaded finding's %s", got, threaded.Fingerprint())
+	}
+}

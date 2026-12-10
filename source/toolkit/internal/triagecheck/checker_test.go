@@ -170,7 +170,9 @@ func (r *repo) mustBegin(step string) map[string]any {
 
 func (r *repo) record(o RecordOptions) result {
 	r.t.Helper()
-	o.Phase = "local"
+	if o.Phase == "" {
+		o.Phase = "local"
+	}
 	return r.run(func(opts Options) (int, error) { return Record(opts, o) })
 }
 

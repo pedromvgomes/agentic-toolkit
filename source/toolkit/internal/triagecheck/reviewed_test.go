@@ -51,18 +51,23 @@ func TestRecordTakesAPassThatHoldsNoReview(t *testing.T) {
 // reviewedPass opens a pass for a review and records the review with the
 // fingerprints it reported.
 func (r *repo) reviewedPass(fingerprints []string) {
+	r.reviewedPassIn("local", fingerprints)
+}
+
+// reviewedPassIn is reviewedPass for the named phase.
+func (r *repo) reviewedPassIn(phase string, fingerprints []string) {
 	r.t.Helper()
 	var p reviewloop.Pass
 	if res := r.run(func(o Options) (int, error) {
 		var code int
 		var err error
-		p, code, err = reviewloop.OpenReview(o, "local", nil)
+		p, code, err = reviewloop.OpenReview(o, phase, nil)
 		return code, err
 	}); res.code != 0 {
 		r.t.Fatalf("the review's pass did not open (exit %d):\n%s", res.code, res.stderr)
 	}
 	if res := r.run(func(o Options) (int, error) {
-		return reviewloop.RecordReview(o, "local", p, reviewloop.Reviewed{Head: p.Head, Available: true, Fingerprints: fingerprints})
+		return reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{Head: p.Head, Available: true, Fingerprints: fingerprints})
 	}); res.code != 0 {
 		r.t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
 	}
@@ -94,4 +99,18 @@ func TestRecordTakesAnEmptyFindingsDocumentWhenItsReviewReportedNone(t *testing.
 	r := newRepo(t)
 	r.reviewedPass([]string{})
 	r.mustRecordPass([]any{}, []any{})
+}
+
+// A pull request pass is handed the findings that have a thread, so a record
+// against exactly those holds when the review's stored fingerprints are the
+// threaded findings' alone.
+func TestRecordTakesAPullRequestPassAgainstTheThreadedFindingsItsReviewReported(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPassIn("pr", []string{"fp-1"})
+	sha := r.commit("a.go", 1)
+	res := r.record(RecordOptions{
+		Phase:    "pr",
+		Findings: r.doc("review.json", obj{"findings": []any{finding("fp-1", "AMBER")}}),
+		Report:   r.doc("report.json", obj{"entries": []any{fixedBy("fp-1", sha)}})})
+	mustHold(t, res)
 }

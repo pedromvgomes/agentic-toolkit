@@ -921,6 +921,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	res.absorb(result)
 	res.Relayed = relaysReview(t, result, flags)
 	payload, place := reviewpost.Build(result, t.pr, t.added)
+	res.keepThreaded(place)
 	return res, deliverReview(ctx, env, t, result, payload, place, route, flags)
 }
 
