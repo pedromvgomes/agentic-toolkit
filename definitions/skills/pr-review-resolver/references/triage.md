@@ -449,11 +449,14 @@ told apart by the first line of stderr:
 A **phase** runs before the pull request is opened (`local`) and again after it (`pr`).
 
 - **Pass 1** reviews the full diff of the change.
-- **Every later pass** reviews only the fix commits of the step before it: base = the HEAD that
-  step began at, head = the HEAD after its fixes. `agtk code-review triage status` prints both
-  as `base` and `head`; pass them as `--base <base> --head <head>`, with `--origin-base <origin_base>`
-  when `status` prints one, so code the branch added before this pass is still judged
-  introduced. A lost ledger restarts at pass 1, which derives it again.
+- **Every later pass** reviews only what changed since the step before it began: base = the HEAD
+  that step began at, head = HEAD, so a commit made after its fixes, while the phase sat capped or
+  between steps, is in the range too. `begin` prints both, as `review_base` and `began_at`; pass
+  them as `--base <review_base> --head <began_at>`, with `--origin-base <origin_base>` when
+  `begin` prints one, so code the branch added before this pass is still judged introduced.
+  `status` reports that range as `base` and `head` only while `next` is `review`: once `begin`
+  has opened the pass, or reopened a capped phase, it reads `open` and prints neither. A lost
+  ledger restarts at pass 1, which derives it again.
 
 - **A clean phase whose HEAD has moved on reopens.** `clean` holds for the head it was reached
   at. Commits past it are unreviewed, and a review of them can report a fingerprint the ledger
@@ -499,8 +502,10 @@ resumes it too.
 - **Left for a person** is the one stop no Fixer can reach past: the phase did everything it
   could, and it is not clean while a prompt-injection finding stands. It is checked last, so a
   phase with anything else to do does that first.
-- **Capped**: at most **5 passes per phase** (`--max` lowers it, never raises it). Capped with a
-  finding standing or a fix unreviewed is **not clean**.
+- **Capped**: **5 passes per phase** by default. `--max` sets the cap from 1 to 10; given to
+  `begin` on a phase that already has a ledger, it raises that phase's cap and never lowers it, so
+  a capped phase reads `review` again once a person raises it. Capped with a finding standing or
+  a fix unreviewed is **not clean**.
 - Stalled, capped and unreliable are failures to converge: the change is not ready.
 
 ## The Dismissal check

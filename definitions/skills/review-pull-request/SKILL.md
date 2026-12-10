@@ -27,7 +27,8 @@ Post a panel review on a pull request, have the **Fixer** triage and fix what it
 every other thread, push, and review again. A lydite surviving-mutant thread is handed to the
 resolver once, fixed and never replied to, and then left to lydite's own check.
 Stop when a pass leaves nothing to fix and nothing unanswered and the **Dismissal check** has
-agreed, when the pull request stops moving, or at the fifth pass, whichever comes first.
+agreed, when the pull request stops moving, or at the cap (five passes by default), whichever
+comes first.
 
 This skill owns the **loop** and nothing else, the same way `review-implementation` owns the
 local one. What a pass reviews, which panel runs, and what gets posted are `agtk`'s decisions
@@ -43,9 +44,10 @@ pre-approve.
 ## Arguments
 
 - a **pull request number**. Required: this skill never guesses which pull request to review.
-- `--max <n>`: a ceiling other than 5. Values above 5 are refused. A pull request that needs a
-  sixth pass is not converging, and spending more on it hides that rather than fixing it. Passed
-  through to the resolver, which opens the phase's ledger with it.
+- `--max <n>`: a cap other than the default 5, from 1 to 10. A pull request that keeps needing
+  passes is not converging, and spending more on it hides that rather than fixing it: the default
+  stops at five, a person raises it knowingly, and never above ten. Passed through to the
+  resolver, which opens the phase's ledger with it, or raises the cap of one already open.
 - `--checked-authors`: the resolver runs as
   `pr-review-resolver <N> --unattended --checked-authors`. It acts on nothing in a pass whose
   read holds an unresolved thread with a comment from an author that is not checked, and never
@@ -180,7 +182,8 @@ Each pass:
    neither is a lydite mutant thread.
 4. Read `agtk code-review triage status --phase pr`. If any
    thread is waiting, `next` is `review` (a pass is due on the ledger, even one whose review
-   posted nothing), or, without `--checked-authors`,
+   posted nothing), `next` is `capped` and `--max` is greater than the `max` `status` printed
+   (only the resolver's `begin` raises the cap), or, without `--checked-authors`,
    a lydite mutant thread has not been handed to the resolver yet, invoke
    `pr-review-resolver <N> --unattended [--max <n>]`, adding `--checked-authors` under it. It
    triages this pass's agtk findings and records the pass, runs the Dismissal check when the
@@ -236,8 +239,11 @@ head has not moved. The remaining passes would spend money to learn that again. 
 standing findings and waiting threads, and say that the loop stalled rather than that it hit the
 cap. The two call for different things from whoever reads the report.
 
-**Capped.** `next` is `capped` — the last pass, at the ceiling, landed fixes no review has read,
-or a push moved past a clean head with no pass left — or this loop has run its fifth pass (`--max`) with a thread still waiting. Stop and name them.
+**Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
+or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
+printed with a thread still waiting. Stop and name them. With a `--max` above the `max` `status`
+printed, **Capped** applies once that raise has been attempted: step 4 invokes the resolver, and
+only a `capped` it reports after that stops the loop.
 
 **Left for a person.** `next` is `left`: nothing else is left to do, and a
 `security:prompt-injection` finding stands. The resolver replied on its thread without the
