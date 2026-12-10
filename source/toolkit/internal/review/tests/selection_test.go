@@ -411,6 +411,45 @@ escalate:
 	}
 }
 
+// A manifest that ships with agtk skips a rule it cannot read and says so; a
+// repo's own manifest refuses instead. The skip is reported in the selection
+// and in the explanation, so an unreadable rule never goes silent.
+func TestTheBuiltinDefaultSkipsARuleItCannotRead(t *testing.T) {
+	src := `
+version: 1
+reviewers:
+  correctness: {provider: claudecode, prompt: builtin:correctness}
+  security:    {provider: claudecode, prompt: builtin:security}
+judge:     {provider: claudecode, prompt: builtin:judge}
+validator: {provider: claudecode, prompt: builtin:validator}
+panels:
+  light: {reviewers: [correctness]}
+  heavy: {reviewers: [correctness, security], quorum: 2}
+defaults: {worktree: light, pr: light}
+escalate:
+  - to: heavy
+    all:
+      - referencing_files: {gte: 20}
+`
+	m := mustParse(t, src)
+	m.Builtin = true
+	p := profile(1, 10, review.UnavailableCount("no symbol extractor for unrecognised files"))
+
+	sel, err := review.Select(m, review.ContextWorktree, p, "")
+	if err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	if sel.Panel != "light" {
+		t.Errorf("panel = %q, want the default panel", sel.Panel)
+	}
+	if len(sel.Skipped) != 1 || sel.Skipped[0].Index != 0 || sel.Skipped[0].To != "heavy" {
+		t.Fatalf("skipped = %+v, want the one unreadable rule reported", sel.Skipped)
+	}
+	if got := sel.Explain(m, p); !strings.Contains(got, "skipped:") {
+		t.Errorf("Explain does not report the skipped rule:\n%s", got)
+	}
+}
+
 // A panel's shape says what it spends; its description is the only thing that
 // says what it is for, which is what a reader deciding whether to override it
 // needs.
