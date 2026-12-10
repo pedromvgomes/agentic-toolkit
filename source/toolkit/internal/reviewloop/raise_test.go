@@ -1,6 +1,7 @@
 package reviewloop
 
 import (
+	"fmt"
 	"os"
 	"testing"
 )
@@ -44,6 +45,14 @@ func TestALedgerWhoseRaisesDoNotHoldIsUnreadable(t *testing.T) {
 		{"raise 0 has no 'at'", func(l obj) { delete(l["raised"].([]any)[0].(obj), "at") }},
 		{"raise 0 lowers the cap from 5 to 5", func(l obj) { l["raised"].([]any)[0].(obj)["to"] = 5 }},
 		{"raise 1 starts from 6, not the 7 the raise before it reached", func(l obj) { l["raised"].([]any)[1].(obj)["from"] = 6 }},
+		{"raise 0 starts from 9, outside 1..5", func(l obj) {
+			l["raised"] = []any{obj{"from": 9, "to": 12, "at": "t"}}
+			l["max"] = 12
+		}},
+		{"raise 1 reaches 51, above 50", func(l obj) {
+			l["max"] = 51
+			l["raised"].([]any)[1].(obj)["to"] = 51
+		}},
 		{"the ledger 'max' is 12, not the 9 its last raise reached", func(l obj) { l["max"] = 12 }},
 	} {
 		l := raised()
@@ -56,5 +65,18 @@ func TestALedgerWhoseRaisesDoNotHoldIsUnreadable(t *testing.T) {
 	empty["raised"] = []any{}
 	if err := checkShape(empty); err != nil {
 		t.Errorf("a ledger with an empty list of raises was refused: %v", err)
+	}
+}
+
+// A ledger that records no raise holds a max the loop could have begun with:
+// one above the cap, or below one, is a hand edit and the ledger is unreadable.
+func TestALedgerWithNoRaiseAndAMaxOutsideTheCapIsUnreadable(t *testing.T) {
+	for _, max := range []int{0, 6} {
+		l := validLedger()
+		l["max"] = max
+		want := fmt.Sprintf("the ledger 'max' is %d, outside 1..5 with no raise recorded", max)
+		if err := checkShape(l); err == nil || err.Error() != want {
+			t.Errorf("max %d: checkShape = %v, want %q", max, err, want)
+		}
 	}
 }

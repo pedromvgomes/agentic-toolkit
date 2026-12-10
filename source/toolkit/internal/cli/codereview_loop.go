@@ -18,7 +18,8 @@ const (
 		"it opens each pass and Dismissal check, holds the pass cap, and decides\n" +
 		"from the ledger what the phase does next. `loop run` runs a pass's review\n" +
 		"and records it. A triage step is checked and recorded into the ledger by\n" +
-		"`code-review triage record`.\n" +
+		"`code-review triage record`. The ledger is an unauthenticated file, and the\n" +
+		"terminal guard on `loop raise` deters an agent's ordinary use only.\n" +
 		"\n" +
 		"Exit status: 0 the command succeeded, 1 the command was refused, 2 a usage\n" +
 		"error."
@@ -157,7 +158,8 @@ func newCodeReviewLoopStatusSpec() *spec.Command {
 // newCodeReviewLoopRaiseSpec is raise. A loop that reaches its cap stops for
 // a person, and raising it is that person's call: an agent's shell tool runs
 // with no terminal, so raise refuses unless standard input and output are
-// both one, before the ledger is read.
+// both one, before the ledger is read. The ledger is an unauthenticated file,
+// so the terminal guard deters an agent's ordinary use only.
 func newCodeReviewLoopRaiseSpec() *spec.Command {
 	phase := reviewPhaseFlag()
 	max := spec.IntFlag("max", codeReviewLoopRaiseMaxUsage)

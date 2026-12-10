@@ -291,7 +291,10 @@ type RaiseOptions struct {
 }
 
 // Raise lifts the cap of the phase's ledger to r.Max and records the raise in
-// it. A phase with no ledger, or a lost one, has no cap to raise.
+// it. A phase with no ledger, or a lost one, has no cap to raise. The ledger is
+// an unauthenticated file: the terminal guard on `loop raise` deters an agent's
+// ordinary use of it and stops nothing that edits the file directly, which the
+// shape check can only bound.
 func Raise(o Options, r RaiseOptions) (int, error) {
 	lp := newLoop(o)
 	return lp.finish(lp.raise(r))

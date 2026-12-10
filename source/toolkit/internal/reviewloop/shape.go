@@ -69,12 +69,21 @@ func checkShape(doc any) error {
 
 // checkRaisedShape fails unless every raise the ledger records has its from,
 // to and at, each raise starts at the cap the one before it reached, lifts it,
-// and the last reaches the ledger's max. A ledger that records no raise has no
-// raised key.
+// and the last reaches the ledger's max. The first raise starts within 1..Cap
+// and no raise reaches past RaiseCeiling; a ledger that records no raise has
+// a max within 1..Cap. A ledger that records no raise has no raised key.
+// Nothing authenticates the file, so these bounds are all the code can hold a
+// hand-edited ledger to.
 func checkRaisedShape(ledger obj) error {
 	raised, err := ledgerdoc.Require(ledger, "raised", []string{ledgerdoc.KindList}, "the ledger", true)
-	if err != nil || raised == nil {
+	if err != nil {
 		return err
+	}
+	if raised == nil || len(raised.([]any)) == 0 {
+		if max := ledgerdoc.AsInt(ledger["max"]); max < 1 || max > Cap {
+			return fmt.Errorf("the ledger 'max' is %d, outside 1..%d with no raise recorded", max, Cap)
+		}
+		return nil
 	}
 	var reached int64
 	for n, raw := range raised.([]any) {
@@ -95,9 +104,15 @@ func checkRaisedShape(ledger obj) error {
 		if n > 0 && from != reached {
 			return fmt.Errorf("%s starts from %d, not the %d the raise before it reached", where, from, reached)
 		}
+		if n == 0 && (from < 1 || from > Cap) {
+			return fmt.Errorf("%s starts from %d, outside 1..%d", where, from, Cap)
+		}
+		if to > RaiseCeiling {
+			return fmt.Errorf("%s reaches %d, above %d", where, to, RaiseCeiling)
+		}
 		reached = to
 	}
-	if len(raised.([]any)) > 0 && reached != ledgerdoc.AsInt(ledger["max"]) {
+	if reached != ledgerdoc.AsInt(ledger["max"]) {
 		return fmt.Errorf("the ledger 'max' is %d, not the %d its last raise reached", ledgerdoc.AsInt(ledger["max"]), reached)
 	}
 	return nil
