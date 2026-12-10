@@ -97,15 +97,16 @@ escalate:
   # that refuses; the signals still raise.
 
   # Irreversible or wide, but the risk is not in the diff: a migration's cost is
-  # the table it locks, and a pipeline's is what it can reach. Touching a line a
-  # routine repair last edited (`bugfix-lines`) is a reason to read the change
-  # for what it can break.
+  # the table it locks, and a pipeline's is what it can reach. No bugfix-lines
+  # signal: it walks git history over every changed hunk under a fixed budget, so
+  # on a wide change the history is not read, the signal is undetermined, and a
+  # manifest of a repo's own refuses to plan the review at all.
   - to: secured
     all:
-      - signals: {in: [migrations, ci-cd, iac, bugfix-lines]}
+      - signals: {in: [migrations, ci-cd, iac]}
       - context: {in: [worktree]}
   - to: secured-codex
     all:
-      - signals: {in: [migrations, ci-cd, iac, bugfix-lines]}
+      - signals: {in: [migrations, ci-cd, iac]}
       - context: {in: [pr]}
 
