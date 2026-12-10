@@ -1,6 +1,10 @@
 # The allowlist for the secret scan, in gitleaks' own configuration: `lydite scan`
 # passes no --config, so gitleaks reads this file from the repository root.
 #
+# Paths are matched as the scan reports them, which is repository-relative: lydite
+# runs gitleaks over the repository root as its working directory, so each pattern
+# is anchored with ^ and names one file.
+#
 # Every entry names a rule and a path and says why. A blanket exclude of a
 # fixture directory is deliberately not here: a fixture is committed code, and a
 # credential in one is a credential in the repository.
