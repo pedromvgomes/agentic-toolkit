@@ -24,6 +24,7 @@ code-review signals:
 code-review triage:
 code-review triage begin: --max --phase --resume --step
 code-review triage path: --phase
+code-review triage raise: --max --phase
 code-review triage record: --findings --phase --report --verdicts
 code-review triage status: --phase
 completion:

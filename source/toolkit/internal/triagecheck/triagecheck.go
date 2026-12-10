@@ -32,6 +32,11 @@
 // Git and GitHub are read through the git and gh executables on PATH, run in
 // the repository the ledger belongs to.
 //
+// A phase's cap is set when its ledger is created and spent one pass at a
+// time. Raise lifts the cap of an existing ledger, never above RaiseCeiling,
+// and the ledger keeps every raise (raised: from, to, at), so a phase that ran
+// past its first cap says who allowed it and when.
+//
 // Contract: pr-review-resolver's references/triage.md. Exit status: 0 the step
 // holds (or the command succeeded), 1 the step is unreliable or the command
 // refused.
@@ -52,6 +57,8 @@ const (
 	Version = 1
 	// Cap is the most passes a phase may take, and the default of --max.
 	Cap = 5
+	// RaiseCeiling is the most passes a raise may allow a phase.
+	RaiseCeiling = 50
 )
 
 // Phases are the review phases a ledger is kept for: before the pull request
@@ -245,6 +252,9 @@ func checkShape(doc any) error {
 			return err
 		}
 	}
+	if err := checkRaisedShape(ledger); err != nil {
+		return err
+	}
 	opened, err := require(ledger, "open", []string{kindDict, kindNone}, "the ledger", false)
 	if err != nil {
 		return err
@@ -271,6 +281,42 @@ func checkShape(doc any) error {
 		if err := checkEntryShape(n, raw); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkRaisedShape fails unless every raise the ledger records has its from,
+// to and at, each raise starts at the cap the one before it reached, lifts it,
+// and the last reaches the ledger's max. A ledger that records no raise has no
+// raised key.
+func checkRaisedShape(ledger obj) error {
+	raised, err := require(ledger, "raised", []string{kindList}, "the ledger", true)
+	if err != nil || raised == nil {
+		return err
+	}
+	var reached int64
+	for n, raw := range raised.([]any) {
+		where := fmt.Sprintf("raise %d", n)
+		raise, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", where, kindOf(raw))
+		}
+		for _, f := range []struct{ key, kind string }{{"from", kindInt}, {"to", kindInt}, {"at", kindStr}} {
+			if _, err := require(raise, f.key, []string{f.kind}, where, false); err != nil {
+				return err
+			}
+		}
+		from, to := asInt(raise["from"]), asInt(raise["to"])
+		if to <= from {
+			return fmt.Errorf("%s lowers the cap from %d to %d", where, from, to)
+		}
+		if n > 0 && from != reached {
+			return fmt.Errorf("%s starts from %d, not the %d the raise before it reached", where, from, reached)
+		}
+		reached = to
+	}
+	if len(raised.([]any)) > 0 && reached != asInt(ledger["max"]) {
+		return fmt.Errorf("the ledger 'max' is %d, not the %d its last raise reached", asInt(ledger["max"]), reached)
 	}
 	return nil
 }
@@ -604,6 +650,9 @@ func (c *checker) summary(ledger obj, path string, extra obj) (obj, error) {
 	if truthy(ledger["origin_base"]) {
 		out["origin_base"] = ledger["origin_base"]
 	}
+	if truthy(ledger["raised"]) {
+		out["raised"] = ledger["raised"]
+	}
 	var deferred []any
 	for _, raw := range asList(ledger["entries"]) {
 		if e := raw.(obj); e["outcome"] == "deferred" {
@@ -902,4 +951,49 @@ func Status(o Options, phase string) (int, error) {
 		out["entries"] = ledger["entries"]
 		return c.print(out)
 	}())
+}
+
+// RaiseOptions are the phase whose cap is raised and the cap it is raised to.
+type RaiseOptions struct {
+	Phase string
+	// Max is the phase's new cap: above its current one, and at most
+	// RaiseCeiling.
+	Max int
+}
+
+// Raise lifts the cap of the phase's ledger to r.Max and records the raise in
+// it. A phase with no ledger, or a lost one, has no cap to raise.
+func Raise(o Options, r RaiseOptions) (int, error) {
+	c := newChecker(o)
+	return c.finish(c.raise(r))
+}
+
+func (c *checker) raise(r RaiseOptions) error {
+	if r.Max > RaiseCeiling {
+		return refuse("--max must be at most %d", RaiseCeiling)
+	}
+	path, _, err := c.ledgerPath(r.Phase)
+	if err != nil {
+		return err
+	}
+	ledger, lost, err := c.load(path)
+	if err != nil {
+		return err
+	}
+	if ledger == nil {
+		if lost == "" {
+			lost = "absent"
+		}
+		return refuse("no ledger whose cap to raise (%s): begin creates one", lost)
+	}
+	from := asInt(ledger["max"])
+	if int64(r.Max) <= from {
+		return refuse("--max must be above the current cap of %d", from)
+	}
+	ledger["max"] = r.Max
+	ledger["raised"] = append(asList(ledger["raised"]), obj{"from": from, "to": r.Max, "at": now()})
+	if err := save(path, ledger); err != nil {
+		return err
+	}
+	return c.printSummary(ledger, path, obj{"raised_from": from})
 }

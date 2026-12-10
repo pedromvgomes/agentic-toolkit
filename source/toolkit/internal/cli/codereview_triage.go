@@ -26,6 +26,7 @@ const (
 	codeReviewTriageBeginSummary  = "Snapshot HEAD and open a triage step; refuses modified tracked files"
 	codeReviewTriageRecordSummary = "Check a step's report against git and record it in the ledger"
 	codeReviewTriageStatusSummary = "Print the ledger and what the phase does next"
+	codeReviewTriageRaiseSummary  = "Raise a phase's pass cap; run by a person at a terminal"
 
 	codeReviewTriagePhaseUsage    = "the review phase: local (before the pull request) or pr (after it); required"
 	codeReviewTriageStepUsage     = "the step to open: pass, or check for the Dismissal check (default pass)"
@@ -34,6 +35,12 @@ const (
 	codeReviewTriageFindingsUsage = "the pass's review document, holding its findings"
 	codeReviewTriageVerdictsUsage = "the Dismissal check's verdicts"
 	codeReviewTriageReportUsage   = "the triager's report of the step; required"
+	codeReviewTriageRaiseMaxUsage = "the phase's new cap: above its current one, and at most 50; required"
+
+	// codeReviewTriageRaiseNoTerminal is raise's refusal when stdin or stdout
+	// is not a terminal.
+	codeReviewTriageRaiseNoTerminal = "refused: raise lets a review loop run past its cap, so a person runs it " +
+		"in a terminal; standard input and output must both be one, and an agent's shell tool has neither\n"
 )
 
 // errTriageStatus carries a refused or unreliable step's exit status 1. The
@@ -41,7 +48,8 @@ const (
 // printed for it.
 var errTriageStatus = errors.New("the triage step was refused or is unreliable")
 
-// newCodeReviewTriageSpec is the triage group: path, begin, record, status.
+// newCodeReviewTriageSpec is the triage group: path, begin, record, status,
+// raise.
 func newCodeReviewTriageSpec() *spec.Command {
 	return &spec.Command{
 		Name:        "triage",
@@ -50,6 +58,7 @@ func newCodeReviewTriageSpec() *spec.Command {
 		Commands: []*spec.Command{
 			newCodeReviewTriagePathSpec(), newCodeReviewTriageBeginSpec(),
 			newCodeReviewTriageRecordSpec(), newCodeReviewTriageStatusSpec(),
+			newCodeReviewTriageRaiseSpec(),
 		},
 	}
 }
@@ -164,5 +173,32 @@ func newCodeReviewTriageStatusSpec() *spec.Command {
 				return nil, err
 			}
 			return func(o triagecheck.Options) (int, error) { return triagecheck.Status(o, p) }, nil
+		})
+}
+
+// newCodeReviewTriageRaiseSpec is raise. A loop that reaches its cap stops for
+// a person, and raising it is that person's call: an agent's shell tool runs
+// with no terminal, so raise refuses unless standard input and output are
+// both one, before the checker reads anything.
+func newCodeReviewTriageRaiseSpec() *spec.Command {
+	phase := triagePhaseFlag()
+	max := spec.IntFlag("max", codeReviewTriageRaiseMaxUsage)
+	return triageSubcommand("raise", codeReviewTriageRaiseSummary, []spec.Flag{phase, max},
+		func(inv *spec.Invocation) (triageCall, error) {
+			p, err := triageChoice(inv, phase, triagecheck.Phases, "")
+			if err != nil {
+				return nil, err
+			}
+			if !max.IsSet(inv) {
+				return nil, &flagUsageError{msg: "--max is required"}
+			}
+			r := triagecheck.RaiseOptions{Phase: p, Max: max.Get(inv)}
+			if !inv.Env.IsTerminal(spec.Stdin) || !inv.Env.IsTerminal(spec.Stdout) {
+				return func(o triagecheck.Options) (int, error) {
+					_, err := fmt.Fprint(o.Stderr, codeReviewTriageRaiseNoTerminal)
+					return 1, err
+				}, nil
+			}
+			return func(o triagecheck.Options) (int, error) { return triagecheck.Raise(o, r) }, nil
 		})
 }
