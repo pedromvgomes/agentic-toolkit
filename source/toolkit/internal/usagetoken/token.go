@@ -144,7 +144,7 @@ func (t Token) Destination() string {
 // IsZero reports whether t is the zero Token, which is no token.
 func (t Token) IsZero() bool { return t.raw == "" }
 
-// Redacted describes t for a log or status line by its key id and endpoint
+// Redacted names t as an ingest token for a log or status line, by its key id and endpoint
 // host only. The secret, the endpoint's path and the checksum are left out.
 func (t Token) Redacted() string {
 	if t.IsZero() {
@@ -154,7 +154,7 @@ func (t Token) Redacted() string {
 	if u, err := url.Parse(t.endpoint); err == nil {
 		host = strings.ToLower(u.Hostname())
 	}
-	return fmt.Sprintf("ingest key %s at %s", t.keyID, host)
+	return fmt.Sprintf("ingest token with key id %s at %s", t.keyID, host)
 }
 
 // SameEndpoint reports whether a and b are the same endpoint by token.md:

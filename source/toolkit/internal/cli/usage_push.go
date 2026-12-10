@@ -88,7 +88,7 @@ const (
 	usagePushAllUsage         = "stage every transcript modified in the last 7 days under the own root and each usage.accounts root"
 	usagePushHookUsage        = "run as a Claude Code hook: read the session from the payload on stdin, print nothing, always exit 0"
 	usagePushMinIntervalUsage = "return at once when the last complete flush is more recent than this"
-	usagePushRebindUsage      = "bind pending batches staged for another endpoint or key to the current token's and send them"
+	usagePushRebindUsage      = "bind pending batches staged for another endpoint or key id to the current token's and send them"
 )
 
 // Exit codes of `agtk usage push`. 2 is the App's own, for a usage error.
@@ -1056,7 +1056,7 @@ func (p *pusher) forDestination(pending []usagestate.Batch, tok usagetoken.Token
 		send = append(send, b)
 	}
 	if others > 0 {
-		p.warn("%d pending batches were staged for another ingest endpoint or key and are not sent to %s; they stay in the Outbox, and `agtk usage push --rebind-pending` sends them with this token", others, tok.Redacted())
+		p.warn("%d pending batches were staged for another ingest endpoint or key id and are not sent to %s; they stay in the Outbox, and `agtk usage push --rebind-pending` sends them with this token", others, tok.Redacted())
 		held = pushResult{code: pushExitDelivery, err: fmt.Errorf("%d pending batches bound to another destination were not sent", others)}
 	}
 	return send, held

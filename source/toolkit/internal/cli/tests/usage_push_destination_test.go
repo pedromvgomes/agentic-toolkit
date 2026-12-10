@@ -114,7 +114,7 @@ func TestUsagePushHoldsABatchStagedForAnotherDestinationAndExitsSix(t *testing.T
 		t.Errorf("%d batches pending, want the batch kept", n)
 	}
 	wantBoundTo(t, again, destinationOf(t, tokenA))
-	if !strings.Contains(again.Stderr, "1 pending batches were staged for another ingest endpoint or key") ||
+	if !strings.Contains(again.Stderr, "1 pending batches were staged for another ingest endpoint or key id") ||
 		!strings.Contains(again.Stderr, "--rebind-pending") {
 		t.Errorf("stderr = %q, want the held batch counted and the way to send it named", again.Stderr)
 	}
