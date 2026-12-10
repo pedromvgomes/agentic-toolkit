@@ -56,8 +56,8 @@ after that span gives its origin `preexisting` (absent, it is `introduced`).
 
 The **Fixer** acts on them under `references/triage.md` (rendered beside this file): read it
 before Phase 2 whenever an agtk finding is open. GREEN is a remark, never triaged and never
-keeping a loop running, but its small fixes (a comment, a doc line, a name, a typo) are made
-under "Sweeping GREEN remarks". Unattended, every step of that file runs, ledger and checker included
+keeping a loop running, but its small fixes (a comment, a doc line, a typo, an unexported name)
+are made under "Sweeping GREEN remarks". Unattended, every step of that file runs, ledger and checker included
 (`references/unattended.md`). With a person present, the triager's decisions are the
 assessments the person chooses from (`references/assessing.md`), and the plan, its review and
 its approval run as Phase 3 says.
