@@ -1,0 +1,24 @@
+# The allowlist for the secret scan, in gitleaks' own configuration: `lydite scan`
+# passes no --config, so gitleaks reads this file from the repository root.
+#
+# Every entry names a rule and a path and says why. A blanket exclude of a
+# fixture directory is deliberately not here: a fixture is committed code, and a
+# credential in one is a credential in the repository.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "the usage ingest contract's example tokens: invented values in the token format, committed so the Collector and the Worker both parse them and neither can drift"
+targetRules = ["generic-api-key"]
+paths = ['''contracts/usage-ingest/v1/examples/''']
+
+[[allowlists]]
+description = "an invalid example whose point is a value that only looks like a token"
+targetRules = ["github-pat"]
+paths = ['''contracts/usage-ingest/v1/examples/invalid/token-response-not-a-token\.json''']
+
+[[allowlists]]
+description = "the Collector's test helper builds a token in the contract's format to send to a test endpoint; it is invented and names no real key"
+targetRules = ["generic-api-key"]
+paths = ['''source/toolkit/internal/usageingest/helpers_test\.go''']
