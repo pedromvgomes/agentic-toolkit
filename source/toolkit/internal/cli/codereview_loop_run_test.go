@@ -472,6 +472,27 @@ func TestLoopRunRefusesAPullRequestOnAnotherBranch(t *testing.T) {
 	}
 }
 
+// A closed pull request is no change still under review, so the run is refused
+// before a panel runs or a ledger is written, even when its head was reviewed.
+func TestLoopRunRefusesAClosedPullRequest(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	engine := &cannedEngine{review: reviewFor(true)}
+	doer := postingDoer(baseSHA, headSHA, reviewedBy(headSHA, true))
+	doer.rest["/repos/acme/widgets/pulls/7"] = fmt.Sprintf(
+		`{"number": 7, "state": "closed", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
+		baseSHA, headSHA)
+	seam := clientSeam{dir: registration(t), doer: doer}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	wantRefused(t, "a closed pull request", err, stderr, "pull request #7 is closed: --pr names an open pull request")
+	if len(engine.calls) != 0 {
+		t.Errorf("a closed pull request ran a panel: %+v", engine.calls)
+	}
+	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
+		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	}
+}
+
 // A local commit not yet pushed is not on the pull request, so a review of the
 // pull request would read the older head and the pass could reach clean with
 // that commit unreviewed: the run is refused before a panel runs or a ledger

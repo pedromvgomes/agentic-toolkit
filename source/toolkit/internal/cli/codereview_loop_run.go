@@ -212,8 +212,8 @@ func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 	return target, flags
 }
 
-// pullRequestOnBranch refuses a pull request whose head branch is not branch,
-// or whose head commit is not head, the commit the pass begins or continues
+// pullRequestOnBranch refuses a pull request that is not open, whose head
+// branch is not branch, or whose head commit is not head, the commit the pass begins or continues
 // at. The ledger is kept per branch, so a review of another branch's pull
 // request recorded here would be accounted against commits it never read; and
 // with local commits not yet pushed, the review would read the pull request's
@@ -226,6 +226,9 @@ func pullRequestOnBranch(ctx context.Context, env *Env, number int, branch, head
 	t, err := readPullRequest(ctx, root, number, seam)
 	if err != nil {
 		return err
+	}
+	if t.pr.State != "open" {
+		return ledgerdoc.Refuse("pull request #%d is %s: --pr names an open pull request", number, t.pr.State)
 	}
 	if t.pr.HeadRef != branch {
 		return ledgerdoc.Refuse("pull request #%d is on %s, not %s: check out its head branch, which the ledger is kept for",
