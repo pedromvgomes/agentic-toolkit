@@ -401,10 +401,11 @@ with the luna family (ADR 0043). Name a codex model by its full id — the codex
 CLI refuses a bare family name such as `sol` on a ChatGPT account.
 
 Each panel falls back to its twin on the other provider when its own provider
-blocks or is missing. Every risk signal (`auth`, `crypto`, `concurrency`,
-`sensitive-data`, `fix-revert`, `migrations`, `ci-cd`, `iac`, `bugfix-lines`)
-and a change referenced from 20 or more files raises to the `secured` panel of
-the context; size alone raises nothing.
+blocks or is missing. A change carrying one of the signals `auth`, `crypto`,
+`concurrency`, `sensitive-data` or `ci-cd` raises to the `secured` panel of the
+context; size alone raises nothing. The other signals (`fix-revert`,
+`migrations`, `iac`, `bugfix-lines`) and the `referencing_files` count are
+available to a custom manifest's rules.
 
 A custom manifest may still name a judge, a validator, an attacker and a
 quorum. Four things in a panel decide how its findings are weighed and whether

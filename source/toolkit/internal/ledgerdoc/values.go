@@ -1,4 +1,9 @@
-package triagecheck
+// Package ledgerdoc is the untyped JSON layer the review loop's ledger and the
+// triage checker's documents are read and written through: decoding with
+// numbers kept as their literals, the kinds a field may be required to hold,
+// the readers of a decoded value, and the quoting every message uses. It also
+// carries the one way a command of either refuses and prints.
+package ledgerdoc
 
 import (
 	"bytes"
@@ -15,56 +20,56 @@ import (
 	"unicode/utf8"
 )
 
-// obj is a JSON object as the checker reads and writes it. The ledger and every
-// document a step hands the checker stay generic JSON values, so a key the
-// checker does not read survives a load and a save unchanged.
-type obj = map[string]any
+// Obj is a JSON object as the review loop reads and writes it. The ledger and
+// every document a step hands the triage checker stay generic JSON values, so a
+// key no command reads survives a load and a save unchanged.
+type Obj = map[string]any
 
-// The names a JSON value's type is given in the checker's messages, and the
+// The names a JSON value's type is given in the review loop's messages, and the
 // kinds a field may be required to hold.
 const (
-	kindNone  = "NoneType"
-	kindBool  = "bool"
-	kindStr   = "str"
-	kindInt   = "int"
-	kindFloat = "float"
-	kindList  = "list"
-	kindDict  = "dict"
+	KindNone  = "NoneType"
+	KindBool  = "bool"
+	KindStr   = "str"
+	KindInt   = "int"
+	KindFloat = "float"
+	KindList  = "list"
+	KindDict  = "dict"
 )
 
-// kindOf names the type of a decoded JSON value. A number is an int when its
+// KindOf names the type of a decoded JSON value. A number is an int when its
 // literal has no fraction or exponent, and a float otherwise; a boolean is
 // never an int.
-func kindOf(v any) string {
+func KindOf(v any) string {
 	switch x := v.(type) {
 	case nil:
-		return kindNone
+		return KindNone
 	case bool:
-		return kindBool
+		return KindBool
 	case string:
-		return kindStr
+		return KindStr
 	case json.Number:
 		if strings.ContainsAny(string(x), ".eE") {
-			return kindFloat
+			return KindFloat
 		}
-		return kindInt
+		return KindInt
 	case int, int64:
-		return kindInt
+		return KindInt
 	case float64:
-		return kindFloat
+		return KindFloat
 	case []any, []string:
-		return kindList
+		return KindList
 	case map[string]any:
-		return kindDict
+		return KindDict
 	default:
 		return fmt.Sprintf("%T", v)
 	}
 }
 
-// parseJSON decodes data as one JSON value, numbers kept as their literals. A
+// ParseJSON decodes data as one JSON value, numbers kept as their literals. A
 // document that is not UTF-8, or that holds anything after its value, is
 // refused.
-func parseJSON(data []byte) (any, error) {
+func ParseJSON(data []byte) (any, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("not UTF-8 text")
 	}
@@ -84,10 +89,10 @@ func parseJSON(data []byte) (any, error) {
 	return v, nil
 }
 
-// dumps renders v as indented JSON with sorted keys and every character
+// Dumps renders v as indented JSON with sorted keys and every character
 // outside ASCII escaped, so the ledger and each command's output read the same
 // whatever the terminal's encoding.
-func dumps(v any) ([]byte, error) {
+func Dumps(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -112,9 +117,9 @@ func dumps(v any) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// truthy reports whether v counts as set: not null, false, zero, an empty
+// Truthy reports whether v counts as set: not null, false, zero, an empty
 // string, an empty list or an empty object.
-func truthy(v any) bool {
+func Truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
 		return false
@@ -142,9 +147,9 @@ func truthy(v any) bool {
 	}
 }
 
-// asInt reads an integer the ledger holds. One too large for an int64 is
+// AsInt reads an integer the ledger holds. One too large for an int64 is
 // clamped, which no pass number or cap reaches.
-func asInt(v any) int64 {
+func AsInt(v any) int64 {
 	switch x := v.(type) {
 	case int:
 		return int64(x)
@@ -163,28 +168,28 @@ func asInt(v any) int64 {
 	return 0
 }
 
-// asString is v when it is a string, and "" otherwise.
-func asString(v any) string {
+// AsString is v when it is a string, and "" otherwise.
+func AsString(v any) string {
 	s, _ := v.(string)
 	return s
 }
 
-// asList is v when it is a list, and nil otherwise.
-func asList(v any) []any {
+// AsList is v when it is a list, and nil otherwise.
+func AsList(v any) []any {
 	switch x := v.(type) {
 	case []any:
 		return x
 	case []string:
-		return strsToAny(x)
+		return StrsToAny(x)
 	}
 	return nil
 }
 
-// asStrings is the strings v holds when it is a list; anything else in it is
+// AsStrings is the strings v holds when it is a list; anything else in it is
 // left out.
-func asStrings(v any) []string {
+func AsStrings(v any) []string {
 	var out []string
-	for _, item := range asList(v) {
+	for _, item := range AsList(v) {
 		if s, ok := item.(string); ok {
 			out = append(out, s)
 		}
@@ -192,8 +197,8 @@ func asStrings(v any) []string {
 	return out
 }
 
-// strsToAny is items as a JSON list, never null.
-func strsToAny(items []string) []any {
+// StrsToAny is items as a JSON list, never null.
+func StrsToAny(items []string) []any {
 	out := make([]any, 0, len(items))
 	for _, s := range items {
 		out = append(out, s)
@@ -201,16 +206,16 @@ func strsToAny(items []string) []any {
 	return out
 }
 
-// listOrEmpty is v when it is a list, and an empty list when it is unset.
-func listOrEmpty(v any) []any {
-	if l := asList(v); l != nil {
+// ListOrEmpty is v when it is a list, and an empty list when it is unset.
+func ListOrEmpty(v any) []any {
+	if l := AsList(v); l != nil {
 		return append([]any{}, l...)
 	}
 	return []any{}
 }
 
-// sortedKeys is the keys of set, sorted.
-func sortedKeys(set map[string]bool) []string {
+// SortedKeys is the keys of set, sorted.
+func SortedKeys(set map[string]bool) []string {
 	out := make([]string, 0, len(set))
 	for k := range set {
 		out = append(out, k)
@@ -219,16 +224,16 @@ func sortedKeys(set map[string]bool) []string {
 	return out
 }
 
-// prefix is s's first n characters, or s when it is shorter.
-func prefix(s string, n int) string {
+// Prefix is s's first n characters, or s when it is shorter.
+func Prefix(s string, n int) string {
 	r := []rune(s)
 	return string(r[:min(n, len(r))])
 }
 
-// repr renders a value as the checker's messages quote it: a string in
+// Repr renders a value as the review loop's messages quote it: a string in
 // quotes, null as None, booleans as True and False, lists and objects with
 // their items quoted the same way.
-func repr(v any) string {
+func Repr(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "None"
@@ -238,7 +243,7 @@ func repr(v any) string {
 		}
 		return "False"
 	case string:
-		return quote(x)
+		return Quote(x)
 	case json.Number:
 		return string(x)
 	case int:
@@ -250,11 +255,11 @@ func repr(v any) string {
 	case []any:
 		parts := make([]string, len(x))
 		for i, item := range x {
-			parts[i] = repr(item)
+			parts[i] = Repr(item)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	case []string:
-		return repr(strsToAny(x))
+		return Repr(StrsToAny(x))
 	case map[string]any:
 		keys := make([]string, 0, len(x))
 		for k := range x {
@@ -263,26 +268,26 @@ func repr(v any) string {
 		sort.Strings(keys)
 		parts := make([]string, len(keys))
 		for i, k := range keys {
-			parts[i] = quote(k) + ": " + repr(x[k])
+			parts[i] = Quote(k) + ": " + Repr(x[k])
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
 	return fmt.Sprint(v)
 }
 
-// str renders a value as a message interpolates it: a string as itself,
-// anything else as repr does.
-func str(v any) string {
+// Str renders a value as a message interpolates it: a string as itself,
+// anything else as Repr does.
+func Str(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return repr(v)
+	return Repr(v)
 }
 
-// quote puts s in single quotes, or in double quotes when it holds a single
+// Quote puts s in single quotes, or in double quotes when it holds a single
 // quote and no double one, escaping the backslash, the quote and every
 // character that does not print.
-func quote(s string) string {
+func Quote(s string) string {
 	q := byte('\'')
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
 		q = '"'
@@ -316,14 +321,4 @@ func quote(s string) string {
 	}
 	b.WriteByte(q)
 	return b.String()
-}
-
-// splitLines splits text at each line break, a carriage return included.
-func splitLines(text string) []string {
-	if text == "" {
-		return nil
-	}
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }

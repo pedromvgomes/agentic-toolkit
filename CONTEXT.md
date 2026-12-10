@@ -238,6 +238,18 @@ carries `agtk:deferred` and the finding's **Severity** label (`agtk:severity-red
 `-green`), and is off the **Backlog** unless it also carries `agtk:backlog-item`.
 _Avoid_: postponement, won't-fix, waiver
 
+**Acceptance**:
+A RED or AMBER **Finding** its owner has decided to live with, of either **Origin**, an introduced
+RED included; never a GREEN remark or a prompt-injection finding, which is left for a person.
+It covers the pass it was recorded in, so a later pass that reports the same finding needs the
+owner's acceptance again. The owner records it by running `agtk code-review accept`, which is not
+pre-approved and writes an acceptance record into the phase's ledger; it is never the **Fixer**'s
+own decision, and the checker refuses an acceptance with no such record. It names the risk that
+remains and an open issue tracking the fix, or none. It is not a **Triage** decision, a
+**Dismissal**, a **Deferral** or a **False positive**: its thread gets no false-positive marking,
+so one at or above the **Approval floor** keeps blocking **Approval**.
+_Avoid_: waiver, won't-fix, sign-off
+
 **Hit**:
 One read of a **Note** through `agtk memory show`. The numerator that says whether the
 **Memory store**'s cost is being repaid. Recorded in a log local to one checkout until a fold moves
@@ -319,7 +331,8 @@ _Avoid_: run, invocation, job
 **Panel**:
 A named set of **Reviewer**s, with how many instances of each to run and whether findings are
 validated. One panel runs per review. Which one is a **Context**'s default, possibly raised by
-an **Escalation**.
+an **Escalation**. Its **Reviewer**s fill one of two scopes: `full-diff`, which every review runs,
+and `critical-focused`, which runs only when the **Critical surface** is touched.
 
 The built-in **Review manifest**'s panels are one `unified` **Reviewer** per **Provider**
 (`default`, `default-codex`), and the same with a `security` reviewer beside it (`secured`,
@@ -430,6 +443,30 @@ branch cannot exclude itself. A repo's own reason is reported ahead of a mechani
 because only it points at a line somebody can edit.
 _Avoid_: ignore, skip, filter, exemption
 
+**Critical surface**:
+The files of a repo whose defects cost the most, declared in the **Review manifest** under
+`critical:` and, in a context that posts, read from the base ref, so a branch cannot declare its own
+files non-critical.
+A change touches it when a changed file belongs to it. It is the union of its sources, each of
+which returns the critical files in a change with a reason per file, shown by `explain`. A
+source that cannot answer leaves a file unclassified, never non-critical.
+_Avoid_: hot path, hotspot, core files
+
+**Critical-focused reviewer**:
+A **Reviewer** a **Panel** lists in its `critical-focused` scope. It is shown only the diff of the
+changed files in the **Critical surface**, told those files are a chunk of a larger change, and
+may still read the whole tree. Its runs join the panel's only when the panel lists such a
+reviewer, the **Critical surface** is non-empty and a critical file changed, and the critical
+files are fewer than the reviewable changed files; in any other review the panel is what it
+would be without the scope, and none of those cases is a gap. When its runs are on the plan and
+do not answer, after the **Fallback panel**, the review is partial like any other unanswered
+run. Its **Finding**s go through the panel's **Judge**, **Validator** and fold together with the
+`full-diff` reviewers', and agreement between runs is counted across both. The same **Reviewer**
+may fill both scopes; the scope decides what it is shown. A **Panel**'s cost for ordering — an
+**Escalation**'s "highest" and a **Fallback panel**'s floor — counts the `full-diff` scope only,
+because the other is conditional.
+_Avoid_: second panel, hotspot reviewer, role (a **Runner**'s role is reviewer, judge or validator)
+
 **Finding**:
 One issue a **Reviewer** reports: a file, a line range, a severity, an **Origin**, a **Failure
 scenario** and a body. A finding without a failure scenario is not accepted. The unit **Judge**ment is applied to
@@ -506,7 +543,8 @@ finding it cannot settle with evidence is escalated, and an escalation is settle
 person: a small local fix is applied, otherwise a fresh run tries to reproduce the **Failure
 scenario**, and a finding it cannot reproduce is dismissed. The one exception is a
 `security:prompt-injection` finding, which is never dismissed or fixed but left for a person, and
-a phase is not clean while one stands.
+a phase is not clean while one stands. **Acceptance** by the owner is an outcome a person
+settles, never the **Fixer**: the Fixer records a finding as accepted only once the owner has.
 _Avoid_: judgement, verdict, validation
 
 **Dismissal**:
@@ -540,7 +578,10 @@ _Avoid_: report, verdict, comment
 How much a **Finding** matters: `RED | AMBER | GREEN`. RED and AMBER are both defects and
 differ in the strength of the claim rather than in what they oblige: each must be fixed, or
 marked a **False positive**, before **Approval**. GREEN is a remark, and obliges only that its
-**Comment thread** be resolved.
+**Comment thread** be resolved. Unattended, the **Fixer** still fixes a GREEN remark whose fix
+is small and changes no behaviour, but only while a later pass remains to review that commit;
+with a person present, the person's approval of the plan that names the fix stands in for that
+pass.
 
 AMBER is the default **Approval floor**, so "at or above the floor" reads as "a defect rather
 than a remark". A repo that wants only RED to oblige a fix sets the floor to RED.
@@ -574,7 +615,8 @@ one itself — see **Relay**'s own note on the trust that requires and the condi
 
 Never reachable from a review run. No model decides it, no tool grant contains it, and the
 **Judge** cannot reach it: a run that could approve the code it just reviewed is the hazard
-GitHub blocks `GITHUB_TOKEN` approvals to prevent. The person types the command.
+GitHub blocks `GITHUB_TOKEN` approvals to prevent. A person types the command, or the **Factory**'s
+**Finishing step** runs it through the same check and no other path.
 _Avoid_: sign-off, gate, merge
 
 **False positive**:
@@ -587,8 +629,10 @@ A reply rather than resolution, because the two are different claims. Resolving 
 conversation is finished; it does not say the defect was never there, and a **Severity** at or
 above the floor is a defect until somebody writes down that it is not.
 
-An agent acting for somebody with write access may write the marking; only a person resolves
-the thread. Resolution is where the person stands between an author's claim and **Approval**.
+An agent acting for somebody with write access may write the marking. A thread is resolved by its
+author: the App resolves the threads of its own **Finding**s, and only on evidence the author of
+the change cannot supply; a thread a person wrote is resolved by that person. Resolution is where
+an author's claim stops short of **Approval**.
 
 Write access rather than anyone who can comment, because the author of a change is the party a
 review does not trust. A **Finding** its own author could dismiss is one an injected
@@ -769,6 +813,11 @@ prompt bodies they use. Read by `agtk code-review` and by nothing else. A roster
 carried would be a second one, and the two would disagree the first time either changed. Its
 path sits in the **Toolkit namespace**'s directory and is fixed there rather than set by the
 **Entry manifest**, for the reason every path in that directory is.
+
+Its top-level nodes are each the repo's or the built-in manifest's, never a mix: a node a repo
+declares is used whole, a node it omits is absent, and a node it sets to `inherit` is the
+built-in manifest's, whole, with the built-in's leniency toward a rule that cannot be evaluated. A repo that adopts the built-in roster and adds only its own **Critical
+surface** therefore says `inherit` for every other node.
 _Avoid_: panels.json, roster file, review config
 
 **Review note**:
@@ -811,6 +860,13 @@ One pull request's worth of a plan, carried by its own **Backlog item**. A plan 
 slices names them in landing order, and each slice's item has the item of the slice before it as
 its **Predecessor**. A plan of a single slice has one item and no predecessor.
 _Avoid_: phase, stage, milestone, chunk
+
+**Wave**:
+The **Backlog item**s of one **Feature** that may be implemented in parallel: each item's
+**Predecessor**s are done or sit in an earlier wave, and no two items of the wave declare the same
+file. `agtk backlog plan` prints a Feature's waves in the order they run; a wave is done when its
+pull requests have merged.
+_Avoid_: stage, phase, tier, batch
 
 **Task**:
 A unit of work inside a **Backlog item**, and the unit one **Implementer** is given: a
@@ -871,6 +927,12 @@ behaviour is, how it is told to be done, and a **Mockup** of every screen it tou
 never in a state — and it closes when its last item closes.
 _Avoid_: epic, request issue, parent issue
 
+**Queued Feature**:
+A **Feature** that carries `agtk:feature-queued`, applied by a person with write access, which
+vouches for the bodies of its items as they stood at that moment. Not a state: a Feature still
+has none. No code path of agtk applies the label, as none applies `agtk:queued`.
+_Avoid_: approved feature, released feature
+
 **Initiative**:
 The issue a request is planned under, with the `agtk:initiative` kind label. Its **Feature**s are
 its sub-issues, and a request that plans one Feature still has one. Its body holds the request,
@@ -911,6 +973,57 @@ key has one holder. Code-capable work in a **Workflow Execution** is done with a
 that Workflow Execution alone, never with the Factory App's. Distinct from the review **App
 registration**, and never the **Relay**.
 _Avoid_: bot, factory token
+
+### Merge
+
+**Merge gate**:
+The decision whether a pull request may be merged without a person: every **Hard stop** holds, and
+the **Risk level** does not exceed the repo's **Merge ceiling**. It prints each reason, writes
+nothing, and is not an **Approval**: it grants nothing on GitHub and counts toward no required
+review.
+_Avoid_: auto-merge check, merge bot
+
+**Hard stop**:
+A condition of the **Merge gate** that fails the verdict whatever the **Risk level** — a failing
+check, a pending lydite referral, no **Approval** on the head, an unresolved **Comment thread**, a
+release the merge would trigger.
+_Avoid_: blocker, precondition
+
+**Risk level**:
+`low`, `medium` or `high`: how dangerous a pull request's change is, the higher of its **Risk
+floor** and its **Risk assessment**'s rating. A level that cannot be determined is `high`.
+_Avoid_: score, risk severity, priority
+
+**Risk floor**:
+The lowest **Risk level** a deterministic rule over the change's facts allows — a sensitive path
+touched, a change to the **Merge manifest**, a **Finding** at or above the **Severity** floor. A
+**Risk assessment** may raise the level above its floor and never lowers it.
+_Avoid_: minimum risk, baseline
+
+**Risk assessment**:
+A model's reading of a pull request at one head commit, posted on it by the App as a comment that
+carries a rating and its reasons. Missing, malformed, or made for another head, it reads as `high`.
+_Avoid_: risk review, risk score
+
+**Finishing step**:
+The **Factory**'s process that takes an open pull request to its merge, apart from the session
+that wrote the change: a fresh whole-change **Review** of the head, resolution of the App's
+**Comment thread**s, **Approval**, a **Risk assessment**, the **Merge gate**, then the merge. It runs
+as script **Step**s and holds the Relay dispatch credential that the implementing session does not.
+When the **Risk level** exceeds the **Merge ceiling** it stops and the item is left for a person.
+_Avoid_: merger, closer, post-processing
+
+**Merge ceiling**:
+The highest **Risk level** at which the **Factory** may merge a pull request without a person,
+set per repo in its **Merge manifest**.
+_Avoid_: risk threshold, risk tolerance
+
+**Merge manifest**:
+A repo's merge policy, `.agentic-toolkit/merge/manifest.yaml`: its **Merge ceiling**, **Risk
+floor** rules, the paths whose change triggers a release, the hold label, the review App's slug
+and the **Risk assessment**'s runner and prompt. Read from the pull request's base ref and never
+its head, and absent in a repo that has not opted in to merging without a person.
+_Avoid_: merge config, merge policy file
 
 ### Workflows
 
@@ -1126,6 +1239,12 @@ has no name because per-stack partitioning is not built.
 is never a "review thread" for the same reason, even though that is GitHub's own field name —
 the wire type in `source/toolkit/internal/githubapp` keeps GitHub's spelling because it is what GitHub
 answers with, and nothing else does.
+
+**"Gate"** — **Approval** and **Predecessor** list it as a word to avoid, and the **Merge gate**
+keeps it. The two senses differ in what they do: an approval is a control no model may reach, and
+a **Predecessor** is a fact about ordering, while the **Merge gate** is a decision the **Factory**
+takes from facts and a graded **Risk assessment**, granting nothing on GitHub. Resolution: say
+**Merge gate** in full, and never "gate" for an approval or a predecessor.
 
 **"Judge" vs "Curator"** — both are single model runs holding final authority over what
 survives, and neither performs the act its judgment authorises. Deliberately parallel; they

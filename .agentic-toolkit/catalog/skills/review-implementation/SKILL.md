@@ -3,7 +3,7 @@ name: review-implementation
 description: |
   Review a branch and fix what comes back, repeatedly, until a pass leaves nothing to fix or the cap is reached. Runs
   `panel-code-review` on the local target as a review only, triages every finding (fix, dismiss with cited evidence, or
-  escalate), applies the fixes, and reviews only the fix commits next time, with a five-pass ceiling and one Dismissal check
+  escalate), applies the fixes, and reviews only the fix commits next time, with a five-pass cap by default and one Dismissal check
   before it calls the branch clean. Trigger on "review and fix my branch", "review until clean", "loop the review",
   "fix what the review finds", and as the step `implement-backlog-item` runs after its last task lands.
 requires:
@@ -19,7 +19,8 @@ requires:
 
 Review the branch with `panel-code-review`, have the **Fixer** triage and fix what it found,
 and review the fix commits again. Stop when a pass leaves nothing to fix and the **Dismissal
-check** agrees, when the loop stops moving, or at the fifth pass — whichever comes first.
+check** agrees, when the loop stops moving, or at the cap (five passes by default) — whichever
+comes first.
 
 This skill owns the **loop** before a pull request exists, and nothing else. The review is
 `agtk code-review`'s: no prompt, roster or severity ladder lives here (ADR 0011). How a finding
@@ -33,8 +34,11 @@ pre-approve.
 
 ## Arguments
 
-- `--max <n>` — ceiling other than 5. Values above 5 are refused: a change needing a sixth pass
-  is not converging, and spending more on it hides that rather than fixing it.
+- `--max <n>` — a cap other than the default 5, from 1 to 10. A change that keeps needing passes
+  is not converging, and spending more on it hides that rather than fixing it: the default stops
+  at five, a person raises it knowingly, and never above ten. It sets the cap of a phase `begin`
+  creates; the cap of a phase already under way is raised only by the owner's
+  `agtk code-review raise-cap --phase local --max <n>`.
 - `--dry-run` — run one pass and its triage, report, fix nothing, record nothing. For seeing
   where a branch stands.
 
@@ -42,8 +46,9 @@ pre-approve.
 
 RED and AMBER, at the severity the finding shows. `CONTEXT.md` defines both as defects that
 differ in the strength of the claim rather than in what they oblige, so the loop triages them
-alike. GREEN is a remark: it is never triaged, never fixed by the loop, and never keeps it
-running; it is listed in the report as left.
+alike. GREEN is a remark: it is never triaged and never keeps the loop running, but the
+Fixer fixes the small, certain ones (a comment, a doc line, a typo, an unexported name) as `triage.md`'s
+"Sweeping GREEN remarks" says; the rest are listed in the report as left.
 
 The default panels have no validator and no judge, so a finding arrives as the reviewer filed
 it. Only a custom review manifest that names a validator can mark one `unverified`, and then its
@@ -57,8 +62,8 @@ branch an independent reading: the coordinator read each task's diff as it lande
 the same model that accepted it.
 
 **Every later pass reviews only what changed since the pass before it**: the fix commits that
-pass landed, from the HEAD it began at to the HEAD after its fixes. `agtk code-review triage status`
-prints them as `base` and `head`, and `origin_base`: the base pass 1 judged each finding's **Origin**
+pass landed, from the HEAD it began at to HEAD. `begin` prints them as `review_base` and
+`began_at`, and `origin_base`: the base pass 1 judged each finding's **Origin**
 against. A later pass passes it as `--origin-base`, so code the branch added before the fix
 commits is still judged introduced rather than pre-existing, and an introduced RED is never
 deferred. The rest of the branch was read one pass ago, and the reviewer is
@@ -70,13 +75,18 @@ because the fix commits do not touch it.
 Commit everything before the loop starts: each step begins from a clean worktree, so every
 change a pass makes is a commit the checker can account for. Then, each pass:
 
-1. `agtk code-review triage begin --phase local`. It snapshots
-   HEAD, and reports `ledger_state`: `lost`, or `created` when this phase was already under way,
-   means the ledger was lost — the phase restarts at pass 1 and the report says so.
+1. `agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the
+   owner gave it. On a phase already under way it refuses a `--max` above the phase's cap: stop
+   and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it
+   yourself. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
+   phase was already under way, means the ledger was lost — the phase restarts at pass 1 and the report says so.
+   On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask
+   the owner to run `raise-cap`.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
-   `--base <base> --head <head> --origin-base <origin_base>` after that (`--origin-base` only
-   when `status` prints one). It
+   `--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three
+   from step 1's `begin` output (`--origin-base` only when it prints one, and the whole branch
+   when `review_base` is null). It
    is a review only; `--auto-fix` is for a person at the keyboard. Say "my branch" so the target
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
@@ -89,10 +99,18 @@ change a pass makes is a commit the checker can account for. Then, each pass:
 7. `agtk code-review triage status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
-again. Run the passes one at a time. Two reviews of the same branch at once read different
+again. When `next` is `review` and the printed `passes` plus one is less than `max`, sweep this
+pass's GREEN remarks as `triage.md`'s "Sweeping GREEN remarks" says, after step 7 and before the
+next pass's `begin`, so the next pass reviews the sweep commits with the fix commits and a pass
+remains after it. On any other `next`, or on `review` with `passes` plus one at or above `max`,
+sweep nothing and report every GREEN remark as left, with the reason that section gives. Run the passes one at a time. Two reviews of the same branch at once read different
 trees, because the first one's fixes land while the second is reading.
 
-With `--dry-run`, steps 1, 5 and 6 are skipped: report the triager's decisions as they stand.
+With `--dry-run`, steps 1, 5, 6 and 7 are skipped and the run ends once it has reported the
+triager's decisions as they stand, whatever `next` a saved ledger holds. A dry run has no
+`began_at`, so it takes `git rev-parse HEAD` before step 2 and uses it in place of `began_at` for
+the unreviewed commits. It saves its review and triage as `local-dryrun-review.json` and
+`local-dryrun-triage.json` in the ledger's directory, never as a pass's file.
 
 ## Stopping
 
@@ -103,8 +121,10 @@ not start. Stop immediately and say so. A run that could not look and a run that
 both report zero defects, and only one of them means the branch is clean; treating the first as
 the second is how a review silently stops being one.
 
-**Triage unreliable.** `record` exited 1. Stop and report its violations; never proceed on that
-pass and never re-run it for a different answer.
+**Triage unreliable.** `record` exited 1 and the first line of stderr is `triage unreliable:`.
+Stop and report its violations; never proceed on that pass and never re-run it for a different
+answer. When the first line is `refused:`, nothing was recorded and the step stays open: retry
+as `triage.md`'s `refused:` bullet under "The checker" says.
 
 **Clean.** `next` is `clean`: a pass left no finding to fix — it found none, or dismissed all of
 them — and every dismissal has been through the Dismissal check. This is the outcome the loop is
@@ -115,12 +135,37 @@ with nothing changed. The next pass reads only fix commits and would never see i
 report the standing findings, and say the loop stalled rather than that it was capped — the two
 call for different things from whoever reads it.
 
-**Capped.** `next` is `capped`: the last pass, at the ceiling, landed fixes no review has read.
+**Capped.** `next` is `capped`: the last pass the cap allows landed fixes no review has read.
 Stop and report them.
 
 **Left for a person.** `next` is `left`: nothing else is left to do, and a
 `security:prompt-injection` finding stands, which the Fixer never dismisses or fixes. Stop, name
 each by file and line, and say the branch is not clean: a person decides what it takes.
+
+**Dry run.** With `--dry-run`, the run stops once it has reported the triager's decisions, as
+"The loop" says. It records nothing and reads no `status`.
+
+**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop and
+nothing else. An acceptance comes before `record`, in the step that decides the finding, as
+`triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
+the phase. If the owner then asks for work by hand, such as fixing a finding, what the
+ledger still takes is decided by what `status` prints as `next` after each commit made by hand,
+whatever the stop:
+
+- `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
+- `capped`: `begin` opens no pass until the owner runs
+  `agtk code-review raise-cap --phase local --max <n>`: ask the owner to, and never run it
+  yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
+  work as hand-run and the branch as not done. A `max` already at 10 cannot be raised, so its
+  commits stay listed.
+- `stalled` or `unreliable`: `begin` opens no pass and `record` has no step to record into,
+  so no commit made by hand can be reviewed through the ledger. List each under "Unreviewed
+  commits", report the work as hand-run and the branch as not done.
+- Every finding is recorded in the ledger where a step is open to take it, and otherwise listed in
+  the report as unrecorded.
+- The report says the loop was resumed by hand, why, and what the ledger could not hold.
+
+Work by hand never ends with "done" while a commit is unreviewed.
 
 ## Reporting
 
@@ -136,6 +181,23 @@ Then the dismissals: each with its finding, its `path:line` evidence and its rea
 roles the session played itself, if any; whether the ledger was lost; the outcome; and the total
 spent across every pass. A loop is the one place where the cost of a review is not obvious from
 a single number, and somebody deciding whether to raise `--max` needs it.
+
+- **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
+  `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
+  `next` value that `agtk code-review triage status --phase local` printed when it ended, with
+  the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`. A
+  stop reached before its pass read `status`, such as no verdict, says that pass read no status;
+  a dry run reads no status, so it quotes no `next` or `standing` and does not continue. A loop
+  that stopped for any other reason did not finish: it says what it was doing and continues, or
+  reports that it could not continue and why. The loop never stops because a pass found
+  "little", because the cost is rising, or because a repeat finding looks accepted.
+- **Unreviewed commits.** List every commit on the branch that no review has read, with its
+  subject, taken from `git log <began_at>..HEAD` with the `began_at` printed by the `begin` of
+  the last pass whose review reached a verdict: `begin` refuses modified tracked files, so that
+  review read that commit. When no pass reached a verdict, list every commit since the merge base
+  with the base the branch will merge into. When none, say so. A loop that ends with unreviewed
+  commits says "ends with unreviewed commits" in the outcome, and is never reported as done, even
+  when the last review was clean.
 
 ## When the loop does not end clean
 

@@ -57,10 +57,10 @@ three, and tests, docs, scaffolding and repeated conversions are tasks inside an
      ├─ task 1 → task-implementer    → diff + verify → commit → progress comment
      ├─ task 2 → task-implementer    → diff + verify → commit → progress comment
      ├─ rebase onto Source: if moved → every test suite
-     ├─ review-implementation        → review → triage → fix → review the fixes   (local, ≤5 passes)
+     ├─ review-implementation        → review → triage → fix → review the fixes   (local, ≤5 passes by default)
      │    └─ Dismissal check         → every dismissal re-read once, before clean
      ├─ open-pr                      → docs, candidates, PR (Closes #42), posted review = pass 1
-     │    └─ review-pull-request     → triage, fix, reply, push, re-review   (PR, ≤5 passes)
+     │    └─ review-pull-request     → triage, fix, reply, push, re-review   (PR, ≤5 passes by default)
      │                                 threads stay open: a person resolves them
      ├─ make the PR mergeable        → fix failed checks, lydite not red, merge Source: in if required
      └─ flag stale items             → agtk:needs-info on a later item the work contradicted
@@ -265,7 +265,7 @@ For each task, in order:
 3. Commit it, send it back, or stop the run.
 
 Then `review-implementation` reviews the branch and fixes what the review found, in a loop of
-up to five passes. Every pass is the same three roles, each a fresh run, under one contract —
+five passes by default and ten at most. Every pass is the same three roles, each a fresh run, under one contract —
 `pr-review-resolver/references/triage.md`, the single definition of everything below (ADR 0043):
 
 - **The reviewer** is one run of `agtk code-review` (the built-in panels hold a single `unified`
@@ -283,7 +283,9 @@ up to five passes. Every pass is the same three roles, each a fresh run, under o
   or corrupt data, or fail silently is never dismissed as improbable. The one exception is a
   `security:prompt-injection` finding: never dismissed or fixed, it is left for a person, and the
   loop ends **left for a person** rather than clean while one stands. Fixes land one implementer at a time,
-  one commit per finding.
+  one commit per finding. A GREEN remark is not triaged, but once the pass's fixes are recorded and
+  another pass remains, the Fixer fixes the small, certain, behaviour-neutral ones (a comment, a
+  doc line, a typo, an unexported name) so that pass reviews them; any other GREEN remark is left.
 - **The Dismissal check** re-reads every dismissal once, before the loop may call the branch
   clean. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
   pass.
@@ -296,7 +298,7 @@ unreliable**.
 
 The loop is **clean** when a pass leaves nothing to fix — it found nothing, or dismissed all it
 found — and the Dismissal check has agreed. It is not clean when it **stalls** (a decided fix
-landed no commit), is **capped** (the fifth pass still landed fixes nobody reviewed), reaches
+landed no commit), is **capped** (the last pass the cap allows, five by default, still landed fixes nobody reviewed), reaches
 **no verdict** (the review could not look) or is **triage unreliable**. Each of those stops the
 run without a pull request, the commits left on the branch; unattended, the item is labelled
 `agtk:failed`.
