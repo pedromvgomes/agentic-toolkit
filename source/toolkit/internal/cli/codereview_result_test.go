@@ -237,3 +237,22 @@ func TestAWithheldRunIsNotRelayed(t *testing.T) {
 		t.Errorf("a withheld run was relayed: %+v, %v", res, net.relayCalls())
 	}
 }
+
+// A ref that begins with a dash is refused before git runs, so it is never
+// read as an option.
+func TestCommitOfRefusesARefThatBeginsWithADash(t *testing.T) {
+	work := initRepo(t)
+	if sha, err := commitOf(work, "--abbrev-ref"); err == nil {
+		t.Errorf("a ref beginning with a dash resolved to %q", sha)
+	}
+}
+
+// A ref naming a commit resolves to that commit's full SHA.
+func TestCommitOfResolvesARefToItsCommit(t *testing.T) {
+	work := initRepo(t)
+	want := localChange(t, work)
+	sha, err := commitOf(work, "HEAD")
+	if err != nil || sha != want {
+		t.Errorf("HEAD resolved to %q: %v, want %q", sha, err, want)
+	}
+}

@@ -62,8 +62,12 @@ func (r *reviewRunResult) absorb(review *reviewrun.Review) {
 	r.CostUSD = review.CostUSD
 }
 
-// commitOf resolves ref to the commit it names in root.
+// commitOf resolves ref to the commit it names in root. A ref that begins
+// with a dash is refused: git would read it as an option.
 func commitOf(root, ref string) (string, error) {
+	if strings.HasPrefix(ref, "-") {
+		return "", fmt.Errorf("resolve %s to a commit: a ref cannot begin with a dash", ref)
+	}
 	cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	cmd.Dir = root
 	out, err := cmd.Output()

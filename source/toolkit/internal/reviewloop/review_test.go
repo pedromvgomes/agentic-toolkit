@@ -288,3 +288,14 @@ func TestALedgerWhoseReviewIsMalformedIsLost(t *testing.T) {
 	wantFields(t, "status", r.status(), map[string]any{"ledger_state": "lost",
 		"lost_reason": "unreadable: the open step review 'available' is str"})
 }
+
+// A ledger that loads reports nothing lost.
+func TestLoadReportsNothingLostForALedgerThatLoads(t *testing.T) {
+	r := newRepo(t)
+	r.openReview(func(string, string) error { return nil })
+	r.recordPass(nil, "")
+	ledger, lost, err := Load(r.dir, "local")
+	if err != nil || ledger == nil || lost != "" {
+		t.Errorf("Load = %v, %q, %v; want a ledger and nothing lost", ledger, lost, err)
+	}
+}

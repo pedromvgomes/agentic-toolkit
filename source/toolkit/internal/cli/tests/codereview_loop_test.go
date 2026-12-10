@@ -171,3 +171,13 @@ func TestCodeReviewLoopRaiseReopensACappedPhase(t *testing.T) {
 		t.Errorf("a raised phase is not due a review: %v\n%s%s", err, stdout, stderr)
 	}
 }
+
+// --pr 1 names the first pull request, so the flag check lets it through: any
+// failure the run then meets is not a complaint about the number.
+func TestCodeReviewLoopRunAcceptsPullRequestNumberOne(t *testing.T) {
+	work := gitProject(t, nil)
+	_, stderr, err := runCLI(t, work, "code-review", "loop", "run", "--pr", "1")
+	if strings.Contains(fmt.Sprint(err)+stderr, "name an open pull request by its number") {
+		t.Errorf("--pr 1 was refused as a bad number: %v\n%s", err, stderr)
+	}
+}
