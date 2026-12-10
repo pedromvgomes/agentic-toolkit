@@ -172,12 +172,13 @@ func TestCodeReviewLoopRaiseReopensACappedPhase(t *testing.T) {
 	}
 }
 
-// --pr 1 names the first pull request, so the flag check lets it through: any
-// failure the run then meets is not a complaint about the number.
+// --pr 1 names the first pull request, so the flag check lets it through and
+// the run goes on to resolve the pull request: the repository has no origin
+// remote, and the run says so.
 func TestCodeReviewLoopRunAcceptsPullRequestNumberOne(t *testing.T) {
 	work := gitProject(t, nil)
 	_, stderr, err := runCLI(t, work, "code-review", "loop", "run", "--pr", "1")
-	if strings.Contains(fmt.Sprint(err)+stderr, "name an open pull request by its number") {
-		t.Errorf("--pr 1 was refused as a bad number: %v\n%s", err, stderr)
+	if err == nil || !strings.Contains(err.Error(), "read the origin remote") {
+		t.Errorf("--pr 1 did not reach the pull request lookup: %v\n%s", err, stderr)
 	}
 }
