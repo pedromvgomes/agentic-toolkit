@@ -1,4 +1,4 @@
-package triagecheck
+package reviewloop
 
 import (
 	"strings"

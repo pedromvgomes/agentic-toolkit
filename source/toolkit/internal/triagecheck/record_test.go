@@ -1,11 +1,14 @@
 package triagecheck
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
 
 // with is e with the fields of set replaced; a nil value removes the field.
@@ -378,7 +381,7 @@ func TestAPromptInjectionFindingIsOnlyLeftForAPerson(t *testing.T) {
 		r.mustBegin("pass")
 		wantFailure(t, "a prompt-injection finding settled otherwise", r.recordPass([]any{injected("security:prompt-injection", "AMBER")}, []any{e}),
 			unreliable(fmt.Sprintf("fp-inj: a prompt-injection finding is left for a person (escalate/person/left), not %s/%s/%s",
-				str(e["decision"]), str(e["escalation"]), str(e["outcome"]))))
+				ledgerdoc.Str(e["decision"]), ledgerdoc.Str(e["escalation"]), ledgerdoc.Str(e["outcome"]))))
 	}
 
 	r := newRepo(t)
@@ -425,14 +428,81 @@ func TestADismissalALaterFixReplacedIsSuperseded(t *testing.T) {
 		t.Errorf("a phase with no deferral lists deferrals: %v", st["deferred"])
 	}
 
-	// A ledger that holds a replaced dismissal not yet marked is judged as
-	// the checker would have marked it.
+	// Status reads each dismissal's check as the ledger stores it and writes
+	// nothing: a replaced dismissal no recorded step marked counts as awaiting
+	// the check, and the check marks it when it is recorded.
 	ledger = r.ledger()
 	entry(t, ledger, 1, "fp-1")["dismissal_check"] = nil
-	if err := save(r.ledgerFile(), ledger); err != nil {
+	r.store(ledger)
+	before, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
 		t.Fatal(err)
 	}
-	wantFields(t, "the phase", r.status(), map[string]any{"next": "check", "dismissals_unchecked": 3.0})
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "check", "dismissals_unchecked": 4.0})
+	if after, err := os.ReadFile(r.ledgerFile()); err != nil || string(after) != string(before) {
+		t.Errorf("status rewrote the ledger: %v\n%s\nwant:\n%s", err, after, before)
+	}
+}
+
+// store writes ledger over the stored one.
+func (r *repo) store(ledger map[string]any) {
+	r.t.Helper()
+	body, err := json.MarshalIndent(ledger, "", "  ")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(r.ledgerFile(), body, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// Every step that records stores the superseded marking of a dismissal a
+// later fix replaced, so a command that only reads the ledger finds it marked
+// and never has to mark it.
+func TestEveryRecordedStepStoresTheDismissalsALaterFixSuperseded(t *testing.T) {
+	t.Run("a pass", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		sha := r.commit("a.go", 1)
+		r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-9", "RED")}, []any{dismissal("fp-1"), fixedBy("fp-9", sha)})
+		r.mustBegin("pass")
+		sha2 := r.commit("a.go", 2)
+		r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha2)})
+		wantFields(t, "the stored dismissal", entry(t, r.ledger(), 1, "fp-1"), map[string]any{"dismissal_check": "superseded"})
+		before, err := os.ReadFile(r.ledgerFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := r.status()
+		wantFields(t, "the phase", st, map[string]any{"next": "review", "dismissals_unchecked": 0.0})
+		wantFields(t, "the listed dismissal", entry(t, st, 1, "fp-1"), map[string]any{"dismissal_check": "superseded"})
+		if after, err := os.ReadFile(r.ledgerFile()); err != nil || string(after) != string(before) {
+			t.Errorf("status rewrote the ledger: %v\n%s\nwant:\n%s", err, after, before)
+		}
+	})
+	t.Run("the check", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		sha := r.commit("a.go", 1)
+		r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED"), finding("fp-9", "RED")},
+			[]any{dismissal("fp-1"), dismissal("fp-2"), fixedBy("fp-9", sha)})
+		r.mustBegin("pass")
+		sha2 := r.commit("a.go", 2)
+		r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha2)})
+		r.mustBegin("pass")
+		r.mustRecordPass([]any{}, []any{})
+		r.mustBegin("check")
+		// A ledger whose replaced dismissal is not marked: the check marks it
+		// when it records, and judges only the dismissal that stands.
+		ledger := r.ledger()
+		entry(t, ledger, 1, "fp-1")["dismissal_check"] = nil
+		r.store(ledger)
+		mustHold(t, r.recordCheck([]any{obj{"fingerprint": "fp-2", "verdict": "agree"}}, []any{}))
+		stored := r.ledger()
+		wantFields(t, "the replaced dismissal", entry(t, stored, 1, "fp-1"), map[string]any{"dismissal_check": "superseded"})
+		wantFields(t, "the standing dismissal", entry(t, stored, 1, "fp-2"), map[string]any{"dismissal_check": "agree"})
+		wantFields(t, "the phase", r.status(), map[string]any{"next": "clean", "dismissals_unchecked": 0.0})
+	})
 }
 
 // The Dismissal check judges each standing dismissal once, and an overturn is
