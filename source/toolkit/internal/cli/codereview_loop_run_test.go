@@ -543,6 +543,7 @@ func TestPullRequestOnBranchFetchesNothingIntoTheRepository(t *testing.T) {
 type headMovesAfterFirstRead struct {
 	*graphQLDoer
 	baseSHA, moved string
+	state          string
 	reads          int
 	posts          []string
 }
@@ -554,9 +555,13 @@ func (d *headMovesAfterFirstRead) Do(req *http.Request) (*http.Response, error) 
 	if req.URL.Path == "/repos/acme/widgets/pulls/7" {
 		d.reads++
 		if d.reads == 2 {
+			state := d.state
+			if state == "" {
+				state = "open"
+			}
 			d.rest[req.URL.Path] = fmt.Sprintf(
-				`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
-				d.baseSHA, d.moved)
+				`{"number": 7, "state": %q, "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
+				state, d.baseSHA, d.moved)
 		}
 	}
 	return d.graphQLDoer.Do(req)
@@ -587,6 +592,34 @@ func TestLoopRunReviewsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolved
 	}
 	if reviewed := openReview(t, work, "pr"); reviewed != nil {
 		t.Errorf("a review of a moved head was recorded: %v", reviewed)
+	}
+	open, _ := storedLedger(t, work, "pr")["open"].(map[string]any)
+	if open["step"] != "pass" || open["head"] != headSHA {
+		t.Errorf("the pass did not stay open at %s: %v", headSHA, open)
+	}
+}
+
+// A pull request closed before the review resolves it, its head unchanged, is
+// refused: no panel runs, nothing is posted, and the pass stays open.
+func TestLoopRunReviewsNothingWhenThePullRequestWasClosedBeforeTheReviewResolvedIt(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	engine := &cannedEngine{review: reviewFor(true)}
+	doer := &headMovesAfterFirstRead{graphQLDoer: postingDoer(baseSHA, headSHA, reviewsOf()), baseSHA: baseSHA, moved: headSHA, state: "closed"}
+	seam := clientSeam{dir: registration(t), doer: doer}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	wantRefused(t, "a pull request closed during the review", err, stderr, "pull request #7 is closed")
+	if doer.reads < 2 {
+		t.Fatalf("the pull request was read %d times, want once before the pass and once by the review", doer.reads)
+	}
+	if len(engine.calls) != 0 {
+		t.Errorf("a closed pull request ran a panel: %+v", engine.calls)
+	}
+	if len(doer.posts) != 0 {
+		t.Errorf("a closed pull request was written to: %v", doer.posts)
+	}
+	if reviewed := openReview(t, work, "pr"); reviewed != nil {
+		t.Errorf("a review of a closed pull request was recorded: %v", reviewed)
 	}
 	open, _ := storedLedger(t, work, "pr")["open"].(map[string]any)
 	if open["step"] != "pass" || open["head"] != headSHA {

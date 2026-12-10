@@ -879,7 +879,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 		return res, err
 	}
 	res.HeadSHA, res.HeadRef = t.pr.HeadSHA, t.pr.HeadRef
-	if err := atExpectedHead(target, t.pr.HeadSHA, t.pr.HeadRef); err != nil {
+	if err := atExpectedHead(target, t.pr.HeadSHA, t.pr.HeadRef, t.pr.State); err != nil {
 		return res, err
 	}
 
@@ -925,11 +925,15 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 }
 
 // atExpectedHead refuses a pull request the review resolved at a head commit
-// or head branch other than the ones target expects. Without it, a push that
-// lands between the caller's own read of the pull request and the review's
-// would spend a panel on, and post a review of, a commit the caller never
-// meant to review.
-func atExpectedHead(target reviewTarget, headSHA, headRef string) error {
+// or head branch other than the ones target expects, or that is no longer
+// open. Without it, a push or a close that lands between the caller's own read
+// of the pull request and the review's would spend a panel on, and post a
+// review of, a pull request the caller never meant to review.
+func atExpectedHead(target reviewTarget, headSHA, headRef, state string) error {
+	if target.prHead != "" && state != "open" {
+		return ledgerdoc.Refuse("pull request #%d is %s, and the pass began while it was open; "+
+			"nothing was reviewed, posted or recorded and the pass stays open", target.pr, state)
+	}
 	if target.prBranch != "" && headRef != target.prBranch {
 		return ledgerdoc.Refuse("pull request #%d moved to %s before the review resolved it, and the pass began on %s; "+
 			"nothing was reviewed, posted or recorded and the pass stays open", target.pr, headRef, target.prBranch)
