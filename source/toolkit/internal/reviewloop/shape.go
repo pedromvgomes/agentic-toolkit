@@ -1,0 +1,294 @@
+package reviewloop
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+)
+
+// checkShape fails unless ledger has every key, of the type, that the commands
+// read. A ledger that parses as JSON with the right version and the wrong
+// shape is as unreadable as one that does not parse: reading it would stop
+// the command partway instead of setting it aside.
+func checkShape(doc any) error {
+	ledger, ok := doc.(obj)
+	if !ok {
+		return fmt.Errorf("the ledger is a %s, not an object", ledgerdoc.KindOf(doc))
+	}
+	if v := ledger["version"]; ledgerdoc.KindOf(v) != ledgerdoc.KindInt || ledgerdoc.AsInt(v) != Version {
+		return fmt.Errorf("version %s", ledgerdoc.Repr(v))
+	}
+	for _, f := range []struct {
+		key      string
+		kinds    []string
+		optional bool
+	}{
+		{"phase", []string{ledgerdoc.KindStr}, false},
+		{"branch", []string{ledgerdoc.KindStr}, false},
+		{"max", []string{ledgerdoc.KindInt}, false},
+		{"unreliable", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, false},
+		{"origin_base", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, true},
+	} {
+		if _, err := ledgerdoc.Require(ledger, f.key, f.kinds, "the ledger", f.optional); err != nil {
+			return err
+		}
+	}
+	if err := checkRaisedShape(ledger); err != nil {
+		return err
+	}
+	opened, err := ledgerdoc.Require(ledger, "open", []string{ledgerdoc.KindDict, ledgerdoc.KindNone}, "the ledger", false)
+	if err != nil {
+		return err
+	}
+	if open, ok := opened.(obj); ok {
+		if err := checkOpenShape(open); err != nil {
+			return err
+		}
+	}
+	steps, err := ledgerdoc.Require(ledger, "steps", []string{ledgerdoc.KindList}, "the ledger", false)
+	if err != nil {
+		return err
+	}
+	for n, raw := range steps.([]any) {
+		if err := checkStepShape(n, raw); err != nil {
+			return err
+		}
+	}
+	entries, err := ledgerdoc.Require(ledger, "entries", []string{ledgerdoc.KindList}, "the ledger", false)
+	if err != nil {
+		return err
+	}
+	for n, raw := range entries.([]any) {
+		if err := checkEntryShape(n, raw); err != nil {
+			return err
+		}
+	}
+	// A ledger written before any owner accepted a finding has no acceptances,
+	// and reads as one with none.
+	accepted, err := ledgerdoc.Require(ledger, "acceptances", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(accepted) {
+		if err := checkAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
+	// A ledger in which no pass claimed an acceptance the owner had not
+	// recorded has no refused_acceptances, and reads as one with none.
+	refused, err := ledgerdoc.Require(ledger, "refused_acceptances", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(refused) {
+		if err := checkRefusedAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRefusedAcceptanceShape fails unless refused acceptance n has every key
+// the commands read.
+func checkRefusedAcceptanceShape(n int, raw any) error {
+	where := fmt.Sprintf("refused acceptance %d", n)
+	refused, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	for _, key := range []string{"fingerprint", "head", "time"} {
+		if _, err := ledgerdoc.Require(refused, key, []string{ledgerdoc.KindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	_, err := ledgerdoc.Require(refused, "pass", []string{ledgerdoc.KindInt}, where, false)
+	return err
+}
+
+// checkAcceptanceShape fails unless the owner's acceptance n has every key
+// the commands read.
+func checkAcceptanceShape(n int, raw any) error {
+	where := fmt.Sprintf("acceptance %d", n)
+	accepted, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	for _, key := range []string{"fingerprint", "head", "time"} {
+		if _, err := ledgerdoc.Require(accepted, key, []string{ledgerdoc.KindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	// An acceptance recorded while no step was open names none.
+	if _, err := ledgerdoc.Require(accepted, "step", []string{ledgerdoc.KindStr}, where, true); err != nil {
+		return err
+	}
+	_, err := ledgerdoc.Require(accepted, "pass", []string{ledgerdoc.KindInt}, where, true)
+	return err
+}
+
+// checkRaisedShape fails unless every raise the ledger records has its from,
+// to and at, each raise starts at the cap the one before it reached, lifts it,
+// and the last reaches the ledger's max. The first raise starts within 1..Cap,
+// the caps begin accepts, and no raise reaches past RaiseCeiling; a ledger
+// that records no raise has a max within 1..Cap. A ledger that records no
+// raise has no raised key. Nothing authenticates the file, so these bounds are
+// all the code can hold a hand-edited ledger to.
+func checkRaisedShape(ledger obj) error {
+	raised, err := ledgerdoc.Require(ledger, "raised", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	if raised == nil || len(raised.([]any)) == 0 {
+		if max := ledgerdoc.AsInt(ledger["max"]); max < 1 || max > Cap {
+			return fmt.Errorf("the ledger 'max' is %d, outside 1..%d with no raise recorded", max, Cap)
+		}
+		return nil
+	}
+	var reached int64
+	for n, raw := range raised.([]any) {
+		where := fmt.Sprintf("raise %d", n)
+		raise, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+		}
+		for _, f := range []struct{ key, kind string }{{"from", ledgerdoc.KindInt}, {"to", ledgerdoc.KindInt}, {"at", ledgerdoc.KindStr}} {
+			if _, err := ledgerdoc.Require(raise, f.key, []string{f.kind}, where, false); err != nil {
+				return err
+			}
+		}
+		from, to := ledgerdoc.AsInt(raise["from"]), ledgerdoc.AsInt(raise["to"])
+		if to <= from {
+			return fmt.Errorf("%s lowers the cap from %d to %d", where, from, to)
+		}
+		if n > 0 && from != reached {
+			return fmt.Errorf("%s starts from %d, not the %d the raise before it reached", where, from, reached)
+		}
+		if n == 0 && (from < 1 || from > Cap) {
+			return fmt.Errorf("%s starts from %d, outside 1..%d", where, from, Cap)
+		}
+		if to > RaiseCeiling {
+			return fmt.Errorf("%s reaches %d, above %d", where, to, RaiseCeiling)
+		}
+		reached = to
+	}
+	if reached != ledgerdoc.AsInt(ledger["max"]) {
+		return fmt.Errorf("the ledger 'max' is %d, not the %d its last raise reached", ledgerdoc.AsInt(ledger["max"]), reached)
+	}
+	return nil
+}
+
+// checkOpenShape fails unless the open step has every key the commands read.
+func checkOpenShape(open obj) error {
+	step, err := ledgerdoc.Require(open, "step", []string{ledgerdoc.KindStr}, "the open step", false)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(Steps, step.(string)) {
+		return fmt.Errorf("the open step is a %s", ledgerdoc.Repr(step))
+	}
+	if _, err := ledgerdoc.Require(open, "pass", []string{ledgerdoc.KindInt}, "the open step", false); err != nil {
+		return err
+	}
+	if _, err := ledgerdoc.Require(open, "head", []string{ledgerdoc.KindStr}, "the open step", false); err != nil {
+		return err
+	}
+	if _, err := ledgerdoc.Require(open, "review_base", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, "the open step", true); err != nil {
+		return err
+	}
+	if _, present := open["untracked"]; present {
+		if err := ledgerdoc.RequireStrings(open, "untracked", "the open step"); err != nil {
+			return err
+		}
+	}
+	return checkReviewedShape(open, "the open step")
+}
+
+// checkReviewedShape fails unless the review a step holds, when it holds one,
+// has every key `loop run` writes, each of its type. A step that ran no review
+// through `loop run` has no reviewed key.
+func checkReviewedShape(step obj, where string) error {
+	raw, err := ledgerdoc.Require(step, "reviewed", []string{ledgerdoc.KindDict}, where, true)
+	if err != nil || raw == nil {
+		return err
+	}
+	reviewed := raw.(obj)
+	where += " review"
+	if _, present := reviewed["fingerprints"]; present {
+		if err := ledgerdoc.RequireStrings(reviewed, "fingerprints", where); err != nil {
+			return err
+		}
+	}
+	for _, f := range []struct {
+		key   string
+		kinds []string
+	}{
+		{"head", []string{ledgerdoc.KindStr}},
+		{"at", []string{ledgerdoc.KindStr}},
+		{"available", []string{ledgerdoc.KindBool}},
+		{"already_reviewed", []string{ledgerdoc.KindBool}},
+		{"cost_usd", []string{ledgerdoc.KindInt, ledgerdoc.KindFloat}},
+		{"scope", []string{ledgerdoc.KindStr}},
+	} {
+		if _, err := ledgerdoc.Require(reviewed, f.key, f.kinds, where, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkStepShape fails unless recorded step n has every key the commands
+// read.
+func checkStepShape(n int, raw any) error {
+	where := fmt.Sprintf("step %d", n)
+	step, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	name, err := ledgerdoc.Require(step, "step", []string{ledgerdoc.KindStr}, where, false)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(Steps, name.(string)) {
+		return fmt.Errorf("%s is a %s", where, ledgerdoc.Repr(name))
+	}
+	for _, f := range []struct {
+		key  string
+		kind string
+	}{{"pass", ledgerdoc.KindInt}, {"head_before", ledgerdoc.KindStr}, {"head_after", ledgerdoc.KindStr}} {
+		if _, err := ledgerdoc.Require(step, f.key, []string{f.kind}, where, false); err != nil {
+			return err
+		}
+	}
+	for _, key := range []string{"commits", "unfixed"} {
+		if err := ledgerdoc.RequireStrings(step, key, where); err != nil {
+			return err
+		}
+	}
+	return checkReviewedShape(step, where)
+}
+
+// checkEntryShape fails unless ledger entry n has every key the commands
+// read.
+func checkEntryShape(n int, raw any) error {
+	where := fmt.Sprintf("entry %d", n)
+	entry, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	for _, f := range []struct {
+		key      string
+		kinds    []string
+		optional bool
+	}{
+		{"fingerprint", []string{ledgerdoc.KindStr}, false},
+		{"outcome", []string{ledgerdoc.KindStr}, false},
+		{"dismissal_check", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, false},
+		{"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, true},
+	} {
+		if _, err := ledgerdoc.Require(entry, f.key, f.kinds, where, f.optional); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // An acceptance made while a pass is being recorded lands in the same ledger:
-// each writer holds the ledger's lock from load to save, so neither rewrites
+// each writer holds the ledger's lock, through reviewloop, from load to save, so neither rewrites
 // the ledger over the other's write. An acceptance that takes the lock after
 // the record closed the step is refused and writes nothing.
 func TestAnAcceptanceRacingARecordLosesNeither(t *testing.T) {
@@ -20,7 +22,7 @@ func TestAnAcceptanceRacingARecordLosesNeither(t *testing.T) {
 	report := r.doc("report.json", obj{"entries": []any{}})
 	for i := range 20 {
 		phase := fmt.Sprintf("race-%d", i)
-		if res := r.begin(BeginOptions{Phase: phase, Step: "pass"}); res.code != 0 {
+		if res := r.begin(reviewloop.BeginOptions{Phase: phase, Step: "pass"}); res.code != 0 {
 			t.Fatalf("begin %s exited %d:\n%s", phase, res.code, res.stderr)
 		}
 		var wg sync.WaitGroup
@@ -52,24 +54,6 @@ func TestAnAcceptanceRacingARecordLosesNeither(t *testing.T) {
 		if got, _ := ledger["acceptances"].([]any); len(got) != want {
 			t.Errorf("%s: the ledger holds %d acceptances, want %d", phase, len(got), want)
 		}
-	}
-}
-
-// The ledger's lock is a file beside the ledger, under the git directory, so
-// it never shows in the worktree.
-func TestTheLedgersLockLivesBesideTheLedger(t *testing.T) {
-	r := newRepo(t)
-	r.mustBegin("pass")
-	unlock, err := lockLedger(r.ledgerFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(r.ledgerFile() + ".lock"); err != nil {
-		t.Errorf("no lock beside the ledger while it is held: %v", err)
-	}
-	unlock()
-	if status := r.git("status", "--porcelain", "--ignored"); status != "" {
-		t.Errorf("the worktree holds files the commands wrote:\n%s", status)
 	}
 }
 

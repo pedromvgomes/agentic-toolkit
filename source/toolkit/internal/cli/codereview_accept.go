@@ -3,6 +3,7 @@ package cli
 import (
 	"go.vipengele.org/cli/spec"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/triagecheck"
 )
 
@@ -23,7 +24,7 @@ const (
 		"Accepting a finding already accepted in the open step changes nothing. A\n" +
 		"phase with no ledger is refused, and so is one with no pass open: only a\n" +
 		"pass reads an acceptance, so run it while the pass that decides the\n" +
-		"finding is open, after `agtk code-review triage begin`.\n" +
+		"finding is open, after `agtk code-review loop begin`.\n" +
 		"\n" +
 		"The command is not pre-approved, so it raises a permission prompt. The prompt\n" +
 		"shows only the phase and the fingerprint: compare the fingerprint with the\n" +
@@ -36,11 +37,11 @@ const (
 )
 
 func newCodeReviewAcceptSpec() *spec.Command {
-	phase := triagePhaseFlag()
+	phase := reviewPhaseFlag()
 	fingerprint := spec.StringFlag("fingerprint", codeReviewAcceptFingerprintUsage)
-	cmd := triageSubcommand("accept", codeReviewAcceptSummary, []spec.Flag{phase, fingerprint},
-		func(inv *spec.Invocation) (triageCall, error) {
-			p, err := triageChoice(inv, phase, triagecheck.Phases, "")
+	return ledgerSubcommand("accept", codeReviewAcceptSummary, codeReviewAcceptLong, []spec.Flag{phase, fingerprint},
+		func(inv *spec.Invocation) (ledgerCall, error) {
+			p, err := flagChoice(inv, phase, reviewloop.Phases, "")
 			if err != nil {
 				return nil, err
 			}
@@ -48,8 +49,6 @@ func newCodeReviewAcceptSpec() *spec.Command {
 				return nil, &flagUsageError{msg: "--fingerprint is required"}
 			}
 			a := triagecheck.AcceptOptions{Phase: p, Fingerprint: fingerprint.Get(inv)}
-			return func(o triagecheck.Options) (int, error) { return triagecheck.Accept(o, a) }, nil
+			return func(o reviewloop.Options) (int, error) { return triagecheck.Accept(o, a) }, nil
 		})
-	cmd.Description = codeReviewAcceptLong
-	return cmd
 }

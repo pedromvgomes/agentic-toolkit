@@ -118,39 +118,55 @@ func newCodeReviewRunSpec() *spec.Command {
 }
 
 func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags runFlags) error {
+	_, err := reviewChange(ctx, env, target, flags, clientSeam{}, reviewrun.Run)
+	return err
+}
+
+// reviewChange is codeReviewRun with what the run established returned beside
+// its error, and with the engine that runs the panel handed in.
+func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runFlags,
+	seam clientSeam, engine reviewEngine,
+) (reviewRunResult, error) {
+	var res reviewRunResult
 	if namedPullRequest(target) {
 		// A pull request's origin base is its merge base, the base of the
 		// whole change whichever range a re-review narrows to, so there is
 		// nothing for the flag to choose.
 		if flags.originBaseNamed {
-			return &flagUsageError{msg: "--origin-base names the base of a local change; a --pr review judges origin against the pull request's merge base"}
+			return res, &flagUsageError{msg: "--origin-base names the base of a local change; a --pr review judges origin against the pull request's merge base"}
 		}
-		return codeReviewPR(ctx, env, target, flags, clientSeam{})
+		return reviewPullRequest(ctx, env, target, flags, seam, engine)
 	}
 	// --no-post withholds the post a --pr review would make. Without --pr
 	// there is none, and a flag that is silently ignored reads as a flag that
 	// was honoured — which on this one means believing a review was withheld.
 	if flags.noPost {
-		return errors.New("--no-post withholds the review a --pr run would post; without --pr there is nothing to withhold")
+		return res, errors.New("--no-post withholds the review a --pr run would post; without --pr there is nothing to withhold")
 	}
 	// --force overrides the check that a head already carries a review, and
 	// only a pull request carries one. Silently ignoring it would read as a
 	// flag that was honoured.
 	if flags.force {
-		return errors.New("--force reviews a pull request head that already carries a review; without --pr there is no posted review to override")
+		return res, errors.New("--force reviews a pull request head that already carries a review; without --pr there is no posted review to override")
 	}
 	// --full widens a pull request re-review back to the whole change. A
 	// local review always reads the range it was given.
 	if flags.full {
-		return errors.New("--full makes a --pr re-review read the whole change; without --pr the range is the one you name")
+		return res, errors.New("--full makes a --pr re-review read the whole change; without --pr the range is the one you name")
 	}
 	root, base, mergeBase, err := resolveTarget(env, target)
 	if err != nil {
-		return err
+		return res, err
 	}
 	originBase, err := resolveOriginBase(root, flags.originBase, target.head, mergeBase)
 	if err != nil {
-		return err
+		return res, err
+	}
+	// A working-tree review ends at no commit, so only a named head resolves.
+	if target.head != "" {
+		if res.HeadSHA, err = commitOf(root, target.head); err != nil {
+			return res, err
+		}
 	}
 
 	opts := reviewrun.Options{
@@ -169,25 +185,26 @@ func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags run
 		opts.Preview = true
 		plan, _, _, reviewRoot, err := reviewrun.Prepare(opts)
 		if err != nil {
-			return err
+			return res, err
 		}
 		defer func() { _ = reviewRoot.Close() }()
 		if flags.json {
-			return writeJSON(env, planRunJSON(plan))
+			return res, writeJSON(env, planRunJSON(plan))
 		}
 		reviewrun.RenderPlan(env.Stdout, plan)
-		return nil
+		return res, nil
 	}
 
 	scrubDispatchSecrets()
-	result, err := reviewrun.Run(ctx, opts)
+	result, err := engine(ctx, opts)
 	if err != nil {
-		return err
+		return res, err
 	}
+	res.absorb(result)
 
 	if flags.json {
 		if err := writeJSON(env, reviewJSON(result)); err != nil {
-			return err
+			return res, err
 		}
 	} else {
 		reviewrun.Render(env.Stdout, result)
@@ -197,9 +214,9 @@ func codeReviewRun(ctx context.Context, env *Env, target reviewTarget, flags run
 	// do: what a review found is the review's content, and a severity floor
 	// that blocks is a property of approval rather than of running a panel.
 	if !result.Available {
-		return fmt.Errorf("the review could not reach a verdict: %s", result.Reason)
+		return res, fmt.Errorf("the review could not reach a verdict: %s", result.Reason)
 	}
-	return nil
+	return res, nil
 }
 
 // resolveOriginBase turns --origin-base into the commit a finding's origin is

@@ -1,0 +1,135 @@
+// Package reviewgit is how the review loop and the triage checker read git:
+// the git executable on PATH, run in the repository under review. A git call
+// that fails is an *Error, which refuses the command that made it.
+package reviewgit
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os/exec"
+	"sort"
+	"strings"
+)
+
+// Repo is the repository git runs in.
+type Repo struct {
+	// Dir is the repository's directory; empty is the process's own.
+	Dir string
+}
+
+// Error is a git call that failed, naming the call and git's own complaint.
+type Error struct{ msg string }
+
+func (e *Error) Error() string { return e.msg }
+
+// Refuses marks Error as a refusal of the command whose git call failed.
+func (*Error) Refuses() {}
+
+func failed(format string, args ...any) error {
+	return &Error{msg: fmt.Sprintf(format, args...)}
+}
+
+// Git runs git in the repository and returns its output, trimmed. A git that
+// fails is an *Error naming the call and git's own complaint.
+func (r Repo) Git(args ...string) (string, error) {
+	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
+	cmd.Dir = r.Dir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return "", failed("git %s: %v", strings.Join(args, " "), err)
+		}
+		return "", failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String())) // [lydite:exclude_from_mutation][callers read the output only when err is nil]
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+// GitQuiet runs git and returns its output, trimmed, whether or not it
+// succeeded.
+func (r Repo) GitQuiet(args ...string) string {
+	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
+	cmd.Dir = r.Dir
+	out, _ := cmd.Output()
+	return strings.TrimSpace(string(out))
+}
+
+// Head is the commit HEAD names.
+func (r Repo) Head() (string, error) {
+	return r.Git("rev-parse", "HEAD")
+}
+
+// Worktree returns the tracked changes, as status lines, and the untracked
+// files, sorted.
+func (r Repo) Worktree() ([]string, []string, error) {
+	out, err := r.Git("status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return nil, nil, err
+	}
+	changed, untracked := []string{}, []string{}
+	for _, line := range SplitLines(out) {
+		if strings.HasPrefix(line, "??") {
+			untracked = append(untracked, line[min(3, len(line)):])
+		} else {
+			changed = append(changed, line)
+		}
+	}
+	sort.Strings(untracked)
+	return changed, untracked, nil
+}
+
+// IsAncestor reports whether commit a is in the history of commit b.
+func (r Repo) IsAncestor(a, b string) bool {
+	cmd := exec.Command("git", "merge-base", "--is-ancestor", a, b) // #nosec G204 -- a and b are commits read from git or the ledger, passed as arguments to a fixed subcommand
+	cmd.Dir = r.Dir
+	return cmd.Run() == nil
+}
+
+// CommitsBetween is the commits after before up to after, oldest first.
+func (r Repo) CommitsBetween(before, after string) ([]string, error) {
+	out, err := r.Git("rev-list", "--reverse", before+".."+after)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
+}
+
+// Touched is the set of files commit changes.
+func (r Repo) Touched(commit string) (map[string]bool, error) {
+	out, err := r.Git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", commit)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, line := range SplitLines(out) {
+		files[line] = true
+	}
+	return files, nil
+}
+
+// ResolveCommit is the full sha of the commit ref names, or "" when it names
+// none.
+func (r Repo) ResolveCommit(ref string) string {
+	return r.GitQuiet("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+}
+
+// FileAtHead is what path holds at HEAD, and false when HEAD has no such
+// file.
+func (r Repo) FileAtHead(path string) ([]byte, bool) {
+	cmd := exec.Command("git", "show", "HEAD:"+path) // #nosec G204 -- the HEAD: prefix makes the cited path an object name, so it cannot be read as an option
+	cmd.Dir = r.Dir
+	out, err := cmd.Output()
+	return out, err == nil
+}
+
+// SplitLines splits text at each line break, a carriage return included.
+func SplitLines(text string) []string {
+	if text == "" {
+		return nil
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}

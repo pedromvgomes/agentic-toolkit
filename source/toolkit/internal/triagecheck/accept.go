@@ -1,6 +1,11 @@
 package triagecheck
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
+)
 
 // AcceptOptions name the finding an owner accepts.
 type AcceptOptions struct {
@@ -30,6 +35,8 @@ type AcceptOptions struct {
 // review. So is a phase with no pass open, whether no step is open or a check
 // is: only a pass reads an acceptance, and only while its step is open, so a
 // record made then would cover no step that reads it.
+//
+// The ledger's lock is held from the read to the save.
 func Accept(o Options, a AcceptOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.accept(a))
@@ -38,18 +45,9 @@ func Accept(o Options, a AcceptOptions) (int, error) {
 func (c *checker) accept(a AcceptOptions) error {
 	fp := a.Fingerprint
 	if fp == "" || strings.TrimSpace(fp) != fp {
-		return refuse("the fingerprint %s is not one a finding carries", repr(fp))
+		return ledgerdoc.Refuse("the fingerprint %s is not one a finding carries", ledgerdoc.Repr(fp))
 	}
-	path, _, err := c.ledgerPath(a.Phase)
-	if err != nil {
-		return err
-	}
-	unlock, err := lockLedger(path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	ledger, lost, err := c.load(path)
+	ledger, lost, err := reviewloop.Load(c.Dir, a.Phase)
 	if err != nil {
 		return err
 	}
@@ -57,53 +55,37 @@ func (c *checker) accept(a AcceptOptions) error {
 		if lost == "" {
 			lost = "absent"
 		}
-		return refuse("no ledger to record the acceptance in (%s): the phase has no findings under review", lost)
+		return ledgerdoc.Refuse("no ledger to record the acceptance in (%s): the phase has no findings under review", lost)
 	}
-	open, _ := ledger["open"].(obj)
-	if len(open) == 0 {
-		return refuse("no step is open to record the acceptance in: the owner accepts a finding " +
-			"while the pass that decides it is open; run `agtk code-review triage begin` first")
+	defer ledger.Release()
+	open, ok := ledger.Open()
+	if !ok {
+		return ledgerdoc.Refuse("no step is open to record the acceptance in: the owner accepts a finding " +
+			"while the pass that decides it is open; run `agtk code-review loop begin` first")
 	}
-	if open["step"] != "pass" {
-		return refuse("the open step is a %s, and only a pass reads an acceptance: "+
-			"record it while the pass that decides the finding is open", str(open["step"]))
+	if open.Step != "pass" {
+		return ledgerdoc.Refuse("the open step is a %s, and only a pass reads an acceptance: "+
+			"record it while the pass that decides the finding is open", open.Step)
 	}
-	if recorded, ok := ownerAcceptances(ledger)[fp]; ok && coversOpenStep(recorded, open) {
-		return c.printSummary(ledger, path, obj{"acceptance_state": "already recorded", "acceptance": recorded})
+	if recorded, ok := ledger.Acceptances()[fp]; ok && recorded.Covers(open) {
+		return c.printSummary(ledger, obj{"acceptance_state": "already recorded", "acceptance": recorded.Doc()})
 	}
-	head, err := c.head()
+	head, err := c.git.Head()
 	if err != nil {
 		return err
 	}
-	recorded := obj{"fingerprint": fp, "head": head, "time": now(), "step": open["step"], "pass": asInt(open["pass"])}
-	ledger["acceptances"] = append(asList(ledger["acceptances"]), recorded)
-	if err := save(path, ledger); err != nil {
+	recorded := ledger.AddAcceptance(fp, head, open)
+	if err := ledger.Save(); err != nil {
 		return err
 	}
-	return c.printSummary(ledger, path, obj{"acceptance_state": "recorded", "acceptance": recorded})
+	return c.printSummary(ledger, obj{"acceptance_state": "recorded", "acceptance": recorded.Doc()})
 }
 
-// ownerAcceptances is the owner's acceptances the ledger holds, by
-// fingerprint: the latest recorded for each.
-func ownerAcceptances(ledger obj) map[string]obj {
-	out := map[string]obj{}
-	for _, raw := range asList(ledger["acceptances"]) {
-		a := raw.(obj)
-		out[asString(a["fingerprint"])] = a
+// printSummary prints the ledger's summary with extra's fields added.
+func (c *checker) printSummary(ledger *reviewloop.Ledger, extra obj) error {
+	out, err := ledger.Summary(extra)
+	if err != nil {
+		return err
 	}
-	return out
-}
-
-// coversOpenStep reports whether acceptance a was recorded while the open
-// step was open: it names the open step and its pass. One that names no step
-// was recorded while none was open, and covers none. With no step open there
-// is nothing to cover, and every acceptance stands.
-func coversOpenStep(a, open obj) bool {
-	if len(open) == 0 {
-		return true
-	}
-	if _, ok := a["pass"]; !ok {
-		return false
-	}
-	return asString(a["step"]) == asString(open["step"]) && asInt(a["pass"]) == asInt(open["pass"])
+	return ledgerdoc.Print(c.Stdout, out)
 }

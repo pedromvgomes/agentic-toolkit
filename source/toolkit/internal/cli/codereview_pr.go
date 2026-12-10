@@ -15,6 +15,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
@@ -364,29 +365,79 @@ func readAsApp(ctx context.Context, root string, number int, slug gitremote.Slug
 
 // readPullRequest resolves a pull request for a command that posts nothing.
 //
+// It reads through the credential readUnanchored settles on, and brings the
+// pull request's commits into the local repository.
+func readPullRequest(ctx context.Context, root string, number int, seam clientSeam) (*pullRequestTarget, error) {
+	r, err := readUnanchored(ctx, root, number, seam)
+	if err != nil {
+		return nil, err
+	}
+	t, err := anchorPullRequest(root, number, r.slug, r.pr)
+	if err != nil {
+		return nil, err
+	}
+	t.reader, t.client = r.reader, r.client
+	return t, nil
+}
+
+// readPullRequestState reads a pull request as readPullRequest does, through
+// the same credential and with the same refusals, and brings nothing into the
+// local repository. It is for a check that needs only what GitHub says of the
+// pull request — its state, head branch and head commit — and would otherwise
+// pay for a fetch and a whole diff it never reads.
+func readPullRequestState(ctx context.Context, root string, number int, seam clientSeam) (githubapp.PullRequest, error) {
+	r, err := readUnanchored(ctx, root, number, seam)
+	if err != nil {
+		return githubapp.PullRequest{}, err
+	}
+	return r.pr, nil
+}
+
+// unanchoredRead is a pull request as GitHub reports it, and what it was read
+// through.
+type unanchoredRead struct {
+	slug   gitremote.Slug
+	pr     githubapp.PullRequest
+	reader pullRequestReader
+	// client is the App's, and is nil when the pull request was read with a
+	// token.
+	client *githubapp.Client
+}
+
+// readUnanchored reads a pull request for a command that posts nothing, and
+// touches nothing in the local repository.
+//
 // It reads as the App when this machine is registered, and otherwise with a
 // token from GH_TOKEN, GITHUB_TOKEN or gh's login. Only a machine holding no
 // registration at all falls back: one holding a broken or half-written
 // registration is refused with what fixes it, because reading under another
 // identity would hide the breakage until the first command that posts.
-func readPullRequest(ctx context.Context, root string, number int, seam clientSeam) (*pullRequestTarget, error) {
+func readUnanchored(ctx context.Context, root string, number int, seam clientSeam) (unanchoredRead, error) {
 	slug, err := gitremote.RemoteSlug(root, gitremote.DefaultRemote)
 	if err != nil {
-		return nil, err
+		return unanchoredRead{}, err
 	}
 	client, err := seam.client(slug)
 	if err == nil {
-		return readAsApp(ctx, root, number, slug, client)
+		pr, err := client.ReadPullRequest(ctx, number)
+		if err != nil {
+			return unanchoredRead{}, err
+		}
+		return unanchoredRead{slug: slug, pr: pr, reader: client, client: client}, nil
 	}
 	if !githubapp.Unregistered(err) {
-		return nil, err
+		return unanchoredRead{}, err
 	}
 	token, source, lookupErr := seam.token()
 	if token == "" {
-		return nil, fmt.Errorf("%w, or set GH_TOKEN or GITHUB_TOKEN to a token that can read %s, or run `gh auth login`%s",
+		return unanchoredRead{}, fmt.Errorf("%w, or set GH_TOKEN or GITHUB_TOKEN to a token that can read %s, or run `gh auth login`%s",
 			err, slug, ghLookupNote(lookupErr))
 	}
-	return readWithToken(ctx, root, number, slug, token, source, seam)
+	reader, pr, err := readPullRequestWithToken(ctx, number, slug, token, source, seam)
+	if err != nil {
+		return unanchoredRead{}, err
+	}
+	return unanchoredRead{slug: slug, pr: pr, reader: reader}, nil
 }
 
 // readWithToken reads a pull request with a token, which the target then
@@ -395,18 +446,9 @@ func readPullRequest(ctx context.Context, root string, number int, seam clientSe
 func readWithToken(ctx context.Context, root string, number int, slug gitremote.Slug, token, source string,
 	seam clientSeam,
 ) (*pullRequestTarget, error) {
-	reader, err := githubapp.NewReadClient(token, slug.String(), seam.options()...)
+	reader, pr, err := readPullRequestWithToken(ctx, number, slug, token, source, seam)
 	if err != nil {
 		return nil, err
-	}
-	pr, err := reader.ReadPullRequest(ctx, number)
-	if err != nil {
-		// GitHub answers a token that cannot see a repository as though the
-		// repository were not there, so a missing pull request and a token
-		// without access read alike. Naming the token is what lets somebody
-		// tell them apart.
-		return nil, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
-			slug, number, source, err)
 	}
 	t, err := anchorPullRequest(root, number, slug, pr)
 	if err != nil {
@@ -414,6 +456,28 @@ func readWithToken(ctx context.Context, root string, number int, slug gitremote.
 	}
 	t.reader = reader
 	return t, nil
+}
+
+// readPullRequestWithToken reads a pull request with a token and returns the
+// read-only client it read through. source is where the token came from, for
+// an error to name.
+func readPullRequestWithToken(ctx context.Context, number int, slug gitremote.Slug, token, source string,
+	seam clientSeam,
+) (*githubapp.ReadClient, githubapp.PullRequest, error) {
+	reader, err := githubapp.NewReadClient(token, slug.String(), seam.options()...)
+	if err != nil {
+		return nil, githubapp.PullRequest{}, err
+	}
+	pr, err := reader.ReadPullRequest(ctx, number)
+	if err != nil {
+		// GitHub answers a token that cannot see a repository as though the
+		// repository were not there, so a missing pull request and a token
+		// without access read alike. Naming the token is what lets somebody
+		// tell them apart.
+		return nil, githubapp.PullRequest{}, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
+			slug, number, source, err)
+	}
+	return reader, pr, nil
 }
 
 // relayNouns names what each relay action hands over, for a line of output.
@@ -777,15 +841,25 @@ func commentRange(c githubapp.ReviewComment) string {
 // to be retryable without re-running it, and the review is complete in memory
 // before anything is sent.
 func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runFlags, seam clientSeam) error {
+	_, err := reviewPullRequest(ctx, env, target, flags, seam, reviewrun.Run)
+	return err
+}
+
+// reviewPullRequest is codeReviewPR with what the run established returned
+// beside its error, and with the engine that runs the panel handed in.
+func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags runFlags,
+	seam clientSeam, engine reviewEngine,
+) (reviewRunResult, error) {
+	var res reviewRunResult
 	if err := checkPullRequestFlags(target, target.contextNamed); err != nil {
-		return err
+		return res, err
 	}
 	if flags.dryRun && flags.noPost {
-		return errors.New("--dry-run spends nothing and --no-post runs the panel and withholds only the post; pass one")
+		return res, errors.New("--dry-run spends nothing and --no-post runs the panel and withholds only the post; pass one")
 	}
 	root, err := review.RepoRoot(env.WorkDir)
 	if err != nil {
-		return fmt.Errorf("locate the repository: %w", err)
+		return res, fmt.Errorf("locate the repository: %w", err)
 	}
 	// A run that posts resolves as the App, and so refuses here on a machine
 	// that holds no registration, before any panel is spent on a review it
@@ -802,7 +876,11 @@ func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runF
 		t, err = readPullRequest(ctx, root, target.pr, seam)
 	}
 	if err != nil {
-		return err
+		return res, err
+	}
+	res.HeadSHA, res.HeadRef = t.pr.HeadSHA, t.pr.HeadRef
+	if err := atExpectedHead(target, t.pr.HeadSHA, t.pr.HeadRef, t.pr.State); err != nil {
+		return res, err
 	}
 
 	// Read before a reviewer is started. A head that already carries a review
@@ -812,34 +890,67 @@ func codeReviewPR(ctx context.Context, env *Env, target reviewTarget, flags runF
 	// to rediscover, so it suppresses nothing.
 	reviews, reviewsErr := t.reader.ReadSubmittedReviews(ctx, t.pr.Number)
 	if !flags.dryRun && !flags.force && reviewsErr == nil && carriesAVerdictFor(reviews, t.pr.HeadSHA) {
-		return reportUnchangedHead(env, t, flags.json)
+		res.AlreadyReviewed = true
+		return res, reportUnchangedHead(env, t, flags.json)
 	}
 	t.scope = chooseScope(root, t, reviews, reviewsErr, flags.full)
+	res.Scope = t.scope.describe()
 	opts := t.options(root, target, flags, priorThreads(ctx, t, reviewsErr))
 
 	if flags.dryRun {
 		opts.Preview = true
 		plan, _, _, reviewRoot, err := reviewrun.Prepare(opts)
 		if err != nil {
-			return err
+			return res, err
 		}
 		defer func() { _ = reviewRoot.Close() }()
 		if flags.json {
-			return writeJSON(env, pullRequestPlanJSON(t, plan, opts.Threads))
+			return res, writeJSON(env, pullRequestPlanJSON(t, plan, opts.Threads))
 		}
 		fmt.Fprintf(env.Stdout, "scope:    %s\n", t.scope.describe())
 		reviewrun.RenderPlan(env.Stdout, plan)
 		renderEnvelope(env.Stdout, t, opts.Threads)
-		return nil
+		return res, nil
 	}
 
 	scrubDispatchSecrets()
-	result, err := reviewrun.Run(ctx, opts)
+	result, err := engine(ctx, opts)
 	if err != nil {
-		return err
+		return res, err
 	}
+	res.absorb(result)
+	res.Relayed = relaysReview(t, result, flags)
 	payload, place := reviewpost.Build(result, t.pr, t.added)
-	return deliverReview(ctx, env, t, result, payload, place, route, flags)
+	res.keepThreaded(place)
+	return res, deliverReview(ctx, env, t, result, payload, place, route, flags)
+}
+
+// atExpectedHead refuses a pull request the review resolved at a head commit
+// or head branch other than the ones target expects, or that is no longer
+// open. Without it, a push or a close that lands between the caller's own read
+// of the pull request and the review's would spend a panel on, and post a
+// review of, a pull request the caller never meant to review.
+func atExpectedHead(target reviewTarget, headSHA, headRef, state string) error {
+	if target.prHead != "" && state != "open" {
+		return ledgerdoc.Refuse("pull request #%d is %s, and the pass began while it was open; "+
+			"nothing was reviewed, posted or recorded and the pass stays open", target.pr, state)
+	}
+	if target.prBranch != "" && headRef != target.prBranch {
+		return ledgerdoc.Refuse("pull request #%d moved to %s before the review resolved it, and the pass began on %s; "+
+			"nothing was reviewed, posted or recorded and the pass stays open", target.pr, headRef, target.prBranch)
+	}
+	if target.prHead != "" && headSHA != target.prHead {
+		return ledgerdoc.Refuse("pull request #%d's head moved to %s before the review resolved it, and the pass began at %s; "+
+			"nothing was reviewed, posted or recorded and the pass stays open",
+			target.pr, ledgerdoc.Prefix(headSHA, 12), ledgerdoc.Prefix(target.prHead, 12))
+	}
+	return nil
+}
+
+// relaysReview reports whether deliverReview hands result to a relay: it is
+// neither withheld nor blocked, and nothing this machine holds can post it.
+func relaysReview(t *pullRequestTarget, result *reviewrun.Review, flags runFlags) bool {
+	return !flags.noPost && !result.Blocked && t.client == nil
 }
 
 // scrubDispatchSecrets removes every environment variable this process reads
@@ -887,7 +998,7 @@ func deliverReview(ctx context.Context, env *Env, t *pullRequestTarget, result *
 		}
 		return unavailableError(result)
 	}
-	if t.client == nil {
+	if relaysReview(t, result, flags) {
 		return relayReview(ctx, env, t, result, payload, place, route)
 	}
 

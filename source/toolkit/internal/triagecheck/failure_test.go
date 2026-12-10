@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // attempt runs f and returns what it printed alongside the error it returned.
@@ -64,7 +67,7 @@ func TestEveryWriterRefusesADetachedHead(t *testing.T) {
 	r := newRepo(t)
 	r.git("checkout", "--quiet", "--detach")
 	const detached = "refused: HEAD is detached: the ledger is keyed by branch\n"
-	wantFailure(t, "begin on a detached HEAD", r.begin(BeginOptions{}), detached)
+	wantFailure(t, "begin on a detached HEAD", r.begin(reviewloop.BeginOptions{}), detached)
 	wantFailure(t, "accept on a detached HEAD", r.run(acceptIn("local", "fp-1")), detached)
 	if _, err := os.Stat(filepath.Join(r.dir, ".git", "agtk-review-ledger")); !os.IsNotExist(err) {
 		t.Errorf("a refused command wrote under the git directory: %v", err)
@@ -79,7 +82,9 @@ func TestAWriterThatCannotOpenTheLockFails(t *testing.T) {
 		run  func(r *repo) func(Options) (int, error)
 	}{
 		{"begin", func(r *repo) func(Options) (int, error) {
-			return func(o Options) (int, error) { return Begin(o, BeginOptions{Phase: "local", Step: "pass", Max: Cap}) }
+			return func(o Options) (int, error) {
+				return reviewloop.Begin(o, reviewloop.BeginOptions{Phase: "local", Step: "pass", Max: reviewloop.Cap})
+			}
 		}},
 		{"record", func(r *repo) func(Options) (int, error) {
 			return func(o Options) (int, error) { return Record(o, r.unrecordedClaim()) }
@@ -110,13 +115,13 @@ func TestAnAcceptanceAtAnUnresolvableHeadIsRefused(t *testing.T) {
 	r.mustBegin("pass")
 	r.unbornHead()
 	wantGitRefusal(t, "accept at an unborn HEAD", r.run(acceptIn("local", "fp-1")))
-	if got := asList(r.ledger()["acceptances"]); len(got) != 0 {
+	if got := ledgerdoc.AsList(r.ledger()["acceptances"]); len(got) != 0 {
 		t.Errorf("an acceptance at an unborn HEAD was recorded: %v", got)
 	}
 }
 
 // A ledger holding a recorded step is checked against the branch's history
-// before anything reads it, so begin, accept and raise-cap are refused while
+// before anything reads it, so begin, accept and raise are refused while
 // git cannot resolve HEAD, and the ledger is left as it was rather than set aside.
 func TestALedgerWithStepsIsNotReadAtAnUnresolvableHead(t *testing.T) {
 	r := newRepo(t)
@@ -127,23 +132,11 @@ func TestALedgerWithStepsIsNotReadAtAnUnresolvableHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.unbornHead()
-	wantGitRefusal(t, "begin at an unborn HEAD", r.begin(BeginOptions{}))
+	wantGitRefusal(t, "begin at an unborn HEAD", r.begin(reviewloop.BeginOptions{}))
 	wantGitRefusal(t, "accept at an unborn HEAD", r.run(acceptIn("local", "fp-1")))
-	wantGitRefusal(t, "raise-cap at an unborn HEAD", r.raiseCap(Cap))
+	wantGitRefusal(t, "raise at an unborn HEAD", r.raise(reviewloop.Cap))
 	if after, err := os.ReadFile(r.ledgerFile()); err != nil || !bytes.Equal(after, before) {
 		t.Errorf("the ledger changed (%v):\n%s\nwant:\n%s", err, after, before)
-	}
-}
-
-// A raise reports the phase's state, which reads git, so a raise whose HEAD
-// git cannot resolve is refused and leaves the stored cap as it was.
-func TestARaiseAtAnUnresolvableHeadKeepsTheStoredCap(t *testing.T) {
-	r := newRepo(t)
-	r.mustBegin("pass")
-	r.unbornHead()
-	wantGitRefusal(t, "raise-cap at an unborn HEAD", r.raiseCap(Cap))
-	if got := r.ledger()["max"]; got != float64(DefaultMax) {
-		t.Errorf("a refused raise changed the stored cap to %v, want %d", got, DefaultMax)
 	}
 }
 
@@ -155,7 +148,7 @@ func TestARefusedAcceptanceIsNotNotedAtAnUnresolvableHead(t *testing.T) {
 	r.unbornHead()
 	wantGitRefusal(t, "record at an unborn HEAD", r.record(r.unrecordedClaim()))
 	ledger := r.ledger()
-	if got := asList(ledger["refused_acceptances"]); len(got) != 0 {
+	if got := ledgerdoc.AsList(ledger["refused_acceptances"]); len(got) != 0 {
 		t.Errorf("a claim was noted at an unborn HEAD: %v", got)
 	}
 	if ledger["open"] == nil {
@@ -173,7 +166,7 @@ func TestAnAcceptanceThatCannotBeSavedFails(t *testing.T) {
 	if err == nil || res.stdout != "" {
 		t.Fatalf("an unsaved acceptance exited %d, %v:\n%s", res.code, err, res.stdout)
 	}
-	if got := asList(r.ledger()["acceptances"]); len(got) != 0 {
+	if got := ledgerdoc.AsList(r.ledger()["acceptances"]); len(got) != 0 {
 		t.Errorf("an unsaved acceptance is in the ledger: %v", got)
 	}
 }
@@ -188,65 +181,8 @@ func TestARefusedAcceptanceThatCannotBeNotedFails(t *testing.T) {
 	if err == nil || res.stderr != "" {
 		t.Fatalf("an unsaved note exited %d, %v:\n%s", res.code, err, res.stderr)
 	}
-	if got := asList(r.ledger()["refused_acceptances"]); len(got) != 0 {
+	if got := ledgerdoc.AsList(r.ledger()["refused_acceptances"]); len(got) != 0 {
 		t.Errorf("an unsaved note is in the ledger: %v", got)
-	}
-}
-
-// A lost ledger that cannot be set aside fails begin, which neither reads it
-// nor writes a new ledger over it, with or without a --max.
-func TestALostLedgerThatCannotBeSetAsideFailsBegin(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		b    BeginOptions
-	}{
-		{"no --max", BeginOptions{Max: DefaultMax}},
-		{"the ceiling --max", BeginOptions{Max: Cap, MaxGiven: true}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newRepo(t)
-			r.mustBegin("pass")
-			if err := os.WriteFile(r.ledgerFile(), []byte("not json"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			r.readOnlyLedgerDir()
-			b := c.b
-			b.Phase, b.Step = "local", "pass"
-			res, err := r.attempt(func(o Options) (int, error) { return Begin(o, b) })
-			if err == nil || res.stdout != "" {
-				t.Fatalf("begin over a lost ledger it could not set aside exited %d, %v:\n%s", res.code, err, res.stdout)
-			}
-			if got, err := os.ReadFile(r.ledgerFile()); err != nil || string(got) != "not json" {
-				t.Errorf("the lost ledger was not left in place: %q, %v", got, err)
-			}
-			if left, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(left) != 0 {
-				t.Errorf("the lost ledger was set aside: %v", left)
-			}
-		})
-	}
-}
-
-// With no step open there is no step for an acceptance to miss, so every
-// acceptance stands, one recorded in no step included. With a step open, one
-// recorded in no step covers nothing.
-func TestAnAcceptanceStandsWhileNoStepIsOpen(t *testing.T) {
-	inPass := obj{"fingerprint": "fp-1", "step": "pass", "pass": int64(1)}
-	inNoStep := obj{"fingerprint": "fp-1"}
-	open := obj{"step": "pass", "pass": int64(1)}
-	for _, c := range []struct {
-		name    string
-		a, open obj
-		want    bool
-	}{
-		{"one of a pass, no step open", inPass, nil, true},
-		{"one of no step, no step open", inNoStep, obj{}, true},
-		{"one of the open pass", inPass, open, true},
-		{"one of no step, a pass open", inNoStep, open, false},
-		{"one of another pass", inPass, obj{"step": "pass", "pass": int64(2)}, false},
-	} {
-		if got := coversOpenStep(c.a, c.open); got != c.want {
-			t.Errorf("%s: coversOpenStep = %v, want %v", c.name, got, c.want)
-		}
 	}
 }
 
@@ -278,14 +214,14 @@ func TestAPhaseWithFixesIsNotReadAtAnUnresolvableHead(t *testing.T) {
 		steps[len(steps)-1].(map[string]any)["head_after"] = ""
 	})
 	r.unbornHead()
-	wantGitRefusal(t, "status at an unborn HEAD", r.run(func(o Options) (int, error) { return Status(o, "local") }))
+	wantGitRefusal(t, "status at an unborn HEAD", r.run(func(o Options) (int, error) { return reviewloop.Status(o, "local") }))
 }
 
 // A capped phase lists the commits since its last pass began, so a last pass
 // whose start git cannot find refuses status rather than listing none.
 func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
 	r := newRepo(t)
-	if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+	if res := r.begin(reviewloop.BeginOptions{Max: 1}); res.code != 0 {
 		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
 	}
 	fix := r.commit("a.go", 1)
@@ -295,21 +231,45 @@ func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
 		steps := ledger["steps"].([]any)
 		steps[len(steps)-1].(map[string]any)["head_before"] = unknown
 	})
-	res := r.run(func(o Options) (int, error) { return Status(o, "local") })
+	res := r.run(func(o Options) (int, error) { return reviewloop.Status(o, "local") })
 	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-list --reverse "+unknown+".."+fix+": ") || res.stdout != "" {
 		t.Errorf("status of a capped phase whose last pass began at an unknown commit exited %d:\n%s%s", res.code, res.stdout, res.stderr)
 	}
 }
 
-// path creates the ledger's directory, so a git directory holding a file
-// where that directory goes fails path, which prints no ledger path.
-func TestPathThatCannotCreateTheLedgerDirectoryFails(t *testing.T) {
+// A report that does not hold together and claims no unrecorded acceptance
+// notes nothing, so refusing it writes nothing to the ledger.
+func TestARefusedReportClaimingNoAcceptanceWritesNothing(t *testing.T) {
 	r := newRepo(t)
-	if err := os.WriteFile(filepath.Join(r.dir, ".git", "agtk-review-ledger"), []byte("a file"), 0o600); err != nil {
+	r.mustBegin("pass")
+	before, err := os.Stat(r.ledgerFile())
+	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := r.attempt(func(o Options) (int, error) { return Path(o, "local") })
-	if err == nil || res.code != 0 || res.stdout != "" {
-		t.Errorf("path under a file exited %d, %v:\n%s", res.code, err, res.stdout)
+	bytesBefore, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.attempt(func(o Options) (int, error) {
+		return Record(o, RecordOptions{Phase: "local",
+			Findings: r.doc("review.json", obj{"findings": []any{finding("fp-1", "RED")}}),
+			Report:   r.doc("report.json", obj{"entries": []any{}})})
+	})
+	if err != nil {
+		t.Fatalf("refusing a report that notes nothing failed: %v", err)
+	}
+	after, err := os.Stat(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytesAfter, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) || !bytes.Equal(bytesBefore, bytesAfter) {
+		t.Error("refusing a report that notes nothing rewrote the ledger")
+	}
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: the report does not hold together") {
+		t.Errorf("the report was not refused (exit %d):\n%s", res.code, res.stderr)
 	}
 }

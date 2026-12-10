@@ -132,7 +132,7 @@ func TestBashRuleAllowsMatchesWildcardGrantsAndNothingNarrower(t *testing.T) {
 	const acceptLocal = "agtk code-review accept --phase local --fingerprint 0123456789ab"
 	const approve = "agtk code-review approve --pr 7"
 	const initialize = "agtk code-review initialize --app-id 1 --key-file k.pem"
-	const raiseCap = "agtk code-review raise-cap --phase pr --max 10"
+	const loopRaise = "agtk code-review loop raise --phase pr --max 10"
 
 	for _, tc := range []struct {
 		rule, command string
@@ -153,11 +153,11 @@ func TestBashRuleAllowsMatchesWildcardGrantsAndNothingNarrower(t *testing.T) {
 		{"Bash(agtk code-review triage *)", acceptLocal, false},
 		{"Bash(agtk code-review triage *)", approve, false},
 		{"Bash(agtk code-review triage *)", initialize, false},
-		{"Bash(agtk code-review raise-cap:*)", raiseCap, true},
-		{"Bash(agtk code-review raise-cap --phase pr*)", raiseCap, true},
-		{"Bash(agtk code-review triage *)", raiseCap, false},
-		{"Bash(agtk code-review triage begin *)", raiseCap, false},
-		{"Bash(agtk code-review raise-cap --phase local*)", raiseCap, false},
+		{"Bash(agtk code-review loop raise:*)", loopRaise, true},
+		{"Bash(agtk code-review loop raise --phase pr*)", loopRaise, true},
+		{"Bash(agtk code-review triage *)", loopRaise, false},
+		{"Bash(agtk code-review triage begin *)", loopRaise, false},
+		{"Bash(agtk code-review loop raise --phase local*)", loopRaise, false},
 	} {
 		if got := bashRuleAllows(tc.rule, tc.command); got != tc.want {
 			t.Errorf("bashRuleAllows(%q, %q) = %v, want %v", tc.rule, tc.command, got, tc.want)
@@ -175,8 +175,8 @@ func TestTheDefaultStackDoesNotPreApproveApprovingOrRegistering(t *testing.T) {
 		"agtk code-review accept --phase pr --fingerprint 0123456789ab",
 		"agtk code-review accept --phase local --fingerprint 0123456789ab",
 		"agtk code-review approve --pr 7",
-		"agtk code-review raise-cap --phase pr --max 10",
-		"agtk code-review raise-cap --phase local --max 10",
+		"agtk code-review loop raise --phase pr --max 10",
+		"agtk code-review loop raise --phase local --max 10",
 		"agtk code-review register --app-id 1 --key-file k.pem",
 		"agtk code-review initialize --app-id 1 --key-file k.pem",
 	} {

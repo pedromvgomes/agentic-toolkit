@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
 
 // with is e with the fields of set replaced; a nil value removes the field.
@@ -380,7 +382,7 @@ func TestAPromptInjectionFindingIsOnlyLeftForAPerson(t *testing.T) {
 		r.mustBegin("pass")
 		wantFailure(t, "a prompt-injection finding settled otherwise", r.recordPass([]any{injected("security:prompt-injection", "AMBER")}, []any{e}),
 			unreliable(fmt.Sprintf("fp-inj: a prompt-injection finding is left for a person (escalate/person/left), not %s/%s/%s",
-				str(e["decision"]), str(e["escalation"]), str(e["outcome"]))))
+				ledgerdoc.Str(e["decision"]), ledgerdoc.Str(e["escalation"]), ledgerdoc.Str(e["outcome"]))))
 	}
 
 	r := newRepo(t)
@@ -427,14 +429,81 @@ func TestADismissalALaterFixReplacedIsSuperseded(t *testing.T) {
 		t.Errorf("a phase with no deferral lists deferrals: %v", st["deferred"])
 	}
 
-	// A ledger that holds a replaced dismissal not yet marked is judged as
-	// the checker would have marked it.
+	// Status reads each dismissal's check as the ledger stores it and writes
+	// nothing: a replaced dismissal no recorded step marked counts as awaiting
+	// the check, and the check marks it when it is recorded.
 	ledger = r.ledger()
 	entry(t, ledger, 1, "fp-1")["dismissal_check"] = nil
-	if err := save(r.ledgerFile(), ledger); err != nil {
+	r.store(ledger)
+	before, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
 		t.Fatal(err)
 	}
-	wantFields(t, "the phase", r.status(), map[string]any{"next": "check", "dismissals_unchecked": 3.0})
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "check", "dismissals_unchecked": 4.0})
+	if after, err := os.ReadFile(r.ledgerFile()); err != nil || string(after) != string(before) {
+		t.Errorf("status rewrote the ledger: %v\n%s\nwant:\n%s", err, after, before)
+	}
+}
+
+// store writes ledger over the stored one.
+func (r *repo) store(ledger map[string]any) {
+	r.t.Helper()
+	body, err := json.MarshalIndent(ledger, "", "  ")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(r.ledgerFile(), body, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// Every step that records stores the superseded marking of a dismissal a
+// later fix replaced, so a command that only reads the ledger finds it marked
+// and never has to mark it.
+func TestEveryRecordedStepStoresTheDismissalsALaterFixSuperseded(t *testing.T) {
+	t.Run("a pass", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		sha := r.commit("a.go", 1)
+		r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-9", "RED")}, []any{dismissal("fp-1"), fixedBy("fp-9", sha)})
+		r.mustBegin("pass")
+		sha2 := r.commit("a.go", 2)
+		r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha2)})
+		wantFields(t, "the stored dismissal", entry(t, r.ledger(), 1, "fp-1"), map[string]any{"dismissal_check": "superseded"})
+		before, err := os.ReadFile(r.ledgerFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := r.status()
+		wantFields(t, "the phase", st, map[string]any{"next": "review", "dismissals_unchecked": 0.0})
+		wantFields(t, "the listed dismissal", entry(t, st, 1, "fp-1"), map[string]any{"dismissal_check": "superseded"})
+		if after, err := os.ReadFile(r.ledgerFile()); err != nil || string(after) != string(before) {
+			t.Errorf("status rewrote the ledger: %v\n%s\nwant:\n%s", err, after, before)
+		}
+	})
+	t.Run("the check", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		sha := r.commit("a.go", 1)
+		r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED"), finding("fp-9", "RED")},
+			[]any{dismissal("fp-1"), dismissal("fp-2"), fixedBy("fp-9", sha)})
+		r.mustBegin("pass")
+		sha2 := r.commit("a.go", 2)
+		r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha2)})
+		r.mustBegin("pass")
+		r.mustRecordPass([]any{}, []any{})
+		r.mustBegin("check")
+		// A ledger whose replaced dismissal is not marked: the check marks it
+		// when it records, and judges only the dismissal that stands.
+		ledger := r.ledger()
+		entry(t, ledger, 1, "fp-1")["dismissal_check"] = nil
+		r.store(ledger)
+		mustHold(t, r.recordCheck([]any{obj{"fingerprint": "fp-2", "verdict": "agree"}}, []any{}))
+		stored := r.ledger()
+		wantFields(t, "the replaced dismissal", entry(t, stored, 1, "fp-1"), map[string]any{"dismissal_check": "superseded"})
+		wantFields(t, "the standing dismissal", entry(t, stored, 1, "fp-2"), map[string]any{"dismissal_check": "agree"})
+		wantFields(t, "the phase", r.status(), map[string]any{"next": "clean", "dismissals_unchecked": 0.0})
+	})
 }
 
 // The Dismissal check judges each standing dismissal once, and an overturn is
@@ -926,10 +995,10 @@ func TestAnAcceptanceTheOwnerNeverRecordedIsRefusedAndNoted(t *testing.T) {
 			if got, ok := ledger["entries"].([]any); !ok || len(got) != 0 {
 				t.Errorf("a refused pass recorded entries: %v", ledger["entries"])
 			}
-			if got := len(asList(ledger["acceptances"])); got != len(accepted) {
+			if got := len(ledgerdoc.AsList(ledger["acceptances"])); got != len(accepted) {
 				t.Errorf("a refused claim wrote an acceptance: %v", ledger["acceptances"])
 			}
-			refused := asList(ledger["refused_acceptances"])
+			refused := ledgerdoc.AsList(ledger["refused_acceptances"])
 			if len(refused) != 1 {
 				t.Fatalf("a refused claim left %d refused_acceptances, want 1: %v", len(refused), refused)
 			}
@@ -939,7 +1008,7 @@ func TestAnAcceptanceTheOwnerNeverRecordedIsRefusedAndNoted(t *testing.T) {
 				"refused_acceptances": []any{map[string]any{"fingerprint": "fp-1", "head": r.head(), "time": claim["time"], "pass": 1.0}}})
 
 			wantFailure(t, "a retry at the same head", r.recordPass(findings, entries), res.stderr)
-			if got := len(asList(r.ledger()["refused_acceptances"])); got != 1 {
+			if got := len(ledgerdoc.AsList(r.ledger()["refused_acceptances"])); got != 1 {
 				t.Errorf("a retry at the same head left %d refused_acceptances, want 1", got)
 			}
 
@@ -968,7 +1037,7 @@ func TestAnUnrecordedAcceptanceIsNotedWhenTheStepIsUnreliable(t *testing.T) {
 	if ledger["unreliable"] == nil {
 		t.Errorf("the ledger is not unreliable: %v", ledger)
 	}
-	refused := asList(ledger["refused_acceptances"])
+	refused := ledgerdoc.AsList(ledger["refused_acceptances"])
 	if len(refused) != 1 {
 		t.Fatalf("an unreliable step left %d refused_acceptances, want 1: %v", len(refused), refused)
 	}
@@ -1002,19 +1071,19 @@ func TestStatusMarksWhichOwnerAcceptancesCoverTheOpenStep(t *testing.T) {
 	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
 		[]any{acceptance("fp-1", "none"), fixedBy("fp-2", sha)})
 
-	owners := asList(r.status()["owner_acceptances"])
+	owners := ledgerdoc.AsList(r.status()["owner_acceptances"])
 	if len(owners) != 1 || owners[0].(map[string]any)["covers_open_step"] != false {
 		t.Errorf("with no step open, an acceptance covered one: %v", owners)
 	}
 
 	r.mustBegin("pass")
-	owners = asList(r.status()["owner_acceptances"])
+	owners = ledgerdoc.AsList(r.status()["owner_acceptances"])
 	if len(owners) != 1 || owners[0].(map[string]any)["covers_open_step"] != false {
 		t.Errorf("a pass-1 acceptance covered pass 2: %v", owners)
 	}
 
 	r.accept("fp-1")
-	owners = asList(r.status()["owner_acceptances"])
+	owners = ledgerdoc.AsList(r.status()["owner_acceptances"])
 	if len(owners) != 2 {
 		t.Fatalf("status listed %d owner_acceptances, want 2: %v", len(owners), owners)
 	}
@@ -1058,7 +1127,7 @@ func TestAnAcceptanceAfterAStalledStepLeavesThePhaseStalled(t *testing.T) {
 
 	res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: "fp-1"}) })
 	wantFailure(t, "an acceptance in a stalled phase", res, refusedWithNoStepOpen)
-	if got := asList(r.ledger()["acceptances"]); len(got) != 0 {
+	if got := ledgerdoc.AsList(r.ledger()["acceptances"]); len(got) != 0 {
 		t.Errorf("an acceptance in a stalled phase wrote one: %v", got)
 	}
 	wantFields(t, "the phase after the acceptance", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
@@ -1077,8 +1146,8 @@ func TestAcceptRefusesWhatNoFindingCarries(t *testing.T) {
 	r.mustBegin("pass")
 	for _, fp := range []string{"", " fp-1"} {
 		res := r.run(func(o Options) (int, error) { return Accept(o, AcceptOptions{Phase: "local", Fingerprint: fp}) })
-		wantFailure(t, "an acceptance of "+repr(fp), res,
-			"refused: the fingerprint "+repr(fp)+" is not one a finding carries\n")
+		wantFailure(t, "an acceptance of "+ledgerdoc.Repr(fp), res,
+			"refused: the fingerprint "+ledgerdoc.Repr(fp)+" is not one a finding carries\n")
 	}
 	if _, ok := r.ledger()["acceptances"]; ok {
 		t.Errorf("a refused acceptance wrote one: %v", r.ledger()["acceptances"])
@@ -1137,14 +1206,14 @@ func TestAnAcceptanceFromAnEarlierPassDoesNotCoverALaterOne(t *testing.T) {
 		refusedAcceptanceReport("fp-1: accepted, but the owner's acceptance of it was recorded in another step; "+
 			"only the owner records one (triage.md, Acceptance by the owner); "+
 			"ask the owner, and record this step again once they have"))
-	if got := len(asList(r.ledger()["acceptances"])); got != 1 {
+	if got := len(ledgerdoc.AsList(r.ledger()["acceptances"])); got != 1 {
 		t.Errorf("a refused claim wrote an acceptance: %v", r.ledger()["acceptances"])
 	}
 
 	if out := r.accept("fp-1"); out["acceptance_state"] != "recorded" {
 		t.Errorf("accepting in the later step was %v, not recorded", out["acceptance_state"])
 	}
-	owners := asList(r.ledger()["acceptances"])
+	owners := ledgerdoc.AsList(r.ledger()["acceptances"])
 	if len(owners) != 2 {
 		t.Fatalf("accepting in the later step left %d acceptances, want 2: %v", len(owners), owners)
 	}
@@ -1152,7 +1221,7 @@ func TestAnAcceptanceFromAnEarlierPassDoesNotCoverALaterOne(t *testing.T) {
 	r.mustRecordPass(findings, entries)
 	wantFields(t, "the later accepted entry", entry(t, r.ledger(), 2, "fp-1"), map[string]any{
 		"acceptance": map[string]any{"head": r.head(), "time": latest["time"]}})
-	if got := asList(r.status()["owner_acceptances"]); len(got) != 2 {
+	if got := ledgerdoc.AsList(r.status()["owner_acceptances"]); len(got) != 2 {
 		t.Errorf("status listed %d owner_acceptances, want 2: %v", len(got), got)
 	}
 }
@@ -1184,7 +1253,7 @@ func TestAnAcceptanceRecordedInTheSecondTheNextPassBeganDoesNotCoverIt(t *testin
 	if out := r.accept("fp-1"); out["acceptance_state"] != "recorded" {
 		t.Errorf("accepting in the later step was %v, not recorded", out["acceptance_state"])
 	}
-	owners := asList(r.ledger()["acceptances"])
+	owners := ledgerdoc.AsList(r.ledger()["acceptances"])
 	if len(owners) != 2 {
 		t.Fatalf("accepting in the later step left %d acceptances, want 2: %v", len(owners), owners)
 	}
@@ -1230,7 +1299,7 @@ func TestAcceptingTwiceInOneStepRecordsOnce(t *testing.T) {
 
 // refusedWithNoStepOpen is what accept prints when no step is open.
 const refusedWithNoStepOpen = "refused: no step is open to record the acceptance in: the owner accepts a finding " +
-	"while the pass that decides it is open; run `agtk code-review triage begin` first\n"
+	"while the pass that decides it is open; run `agtk code-review loop begin` first\n"
 
 // An acceptance covers the step open when it was recorded, and a step is
 // recorded only while open: with no step open, accept is refused whether or

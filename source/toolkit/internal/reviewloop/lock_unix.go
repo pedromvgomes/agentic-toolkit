@@ -1,6 +1,6 @@
 //go:build unix
 
-package triagecheck
+package reviewloop
 
 import (
 	"errors"
@@ -10,8 +10,26 @@ import (
 	"syscall"
 )
 
-// flock is the system call lockLedger takes the lock with.
+// flock is the system call lockLedger takes the ledger's lock with.
 var flock = syscall.Flock
+
+// tryLock takes an exclusive flock on f without waiting, and reports false
+// when another descriptor holds it.
+func tryLock(f *os.File) (bool, error) {
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) // #nosec G115 -- a file descriptor fits an int
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, syscall.EINTR):
+			continue
+		case errors.Is(err, syscall.EWOULDBLOCK):
+			return false, nil
+		default:
+			return false, fmt.Errorf("lock %s: %w", f.Name(), err)
+		}
+	}
+}
 
 // lockLedger takes the exclusive lock on the ledger at path, a flock on
 // path.lock beside it, blocking until no other command holds it, and returns
