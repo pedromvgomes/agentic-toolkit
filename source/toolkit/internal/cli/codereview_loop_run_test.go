@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -598,13 +600,14 @@ func TestLoopRunRecordsTheHeadTheReviewResolvedWhenAPushLandsWhileThePanelRuns(t
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
 	doer := postingDoer(baseSHA, headSHA, reviewsOf())
+	posts := &capturingDoer{next: doer}
 	engine := func(context.Context, reviewrun.Options) (*reviewrun.Review, error) {
 		doer.rest["/repos/acme/widgets/pulls/7"] = fmt.Sprintf(
 			`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
 			baseSHA, moved)
 		return reviewFor(true), nil
 	}
-	seam := clientSeam{dir: registration(t), doer: doer}
+	seam := clientSeam{dir: registration(t), doer: posts}
 
 	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine)
 	if err != nil {
@@ -613,6 +616,61 @@ func TestLoopRunRecordsTheHeadTheReviewResolvedWhenAPushLandsWhileThePanelRuns(t
 	reviewed := openReview(t, work, "pr")
 	if reviewed["head"] != headSHA {
 		t.Errorf("the pass holds the review %v, want the head %s the review resolved", reviewed, headSHA)
+	}
+	if len(posts.bodies) != 1 {
+		t.Fatalf("%d reviews were posted, want 1: %q", len(posts.bodies), posts.bodies)
+	}
+	var posted struct {
+		CommitID string `json:"commit_id"`
+	}
+	if err := json.Unmarshal([]byte(posts.bodies[0]), &posted); err != nil {
+		t.Fatalf("the posted review is not JSON: %v\n%s", err, posts.bodies[0])
+	}
+	if posted.CommitID != reviewed["head"] {
+		t.Errorf("the review was posted against %s, want the recorded head %v", posted.CommitID, reviewed["head"])
+	}
+}
+
+// capturingDoer records the body of each review posted to pull request 7 and
+// delegates every request to next.
+type capturingDoer struct {
+	next   githubapp.Doer
+	bodies []string
+}
+
+func (d *capturingDoer) Do(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodPost && req.URL.Path == "/repos/acme/widgets/pulls/7/reviews" {
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		d.bodies = append(d.bodies, string(raw))
+		req.Body = io.NopCloser(bytes.NewReader(raw))
+	}
+	return d.next.Do(req)
+}
+
+// A relay that refuses the post, as it does when the pull request's head moved
+// after the review resolved it, leaves the pass open with no review recorded.
+func TestLoopRunLeavesThePassOpenWhenTheRelayRefusesThePost(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	net := &relayNet{conclusion: "failure", next: prDoer(baseSHA, headSHA, reviewsOf(), noThreads)}
+	engine := &cannedEngine{review: reviewFor(true)}
+	seam := clientSeam{dir: unregistered(t), doer: net, getenv: environment(relayed())}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	if err == nil {
+		t.Fatalf("a refused relay post succeeded:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "no verdict; the pass stays open") {
+		t.Errorf("the pass was not reported open: %s", stderr)
+	}
+	if reviewed := openReview(t, work, "pr"); reviewed != nil {
+		t.Errorf("a review the relay refused was recorded: %v", reviewed)
+	}
+	open, _ := storedLedger(t, work, "pr")["open"].(map[string]any)
+	if open["step"] != "pass" {
+		t.Errorf("the pass did not stay open: %v", open)
 	}
 }
 

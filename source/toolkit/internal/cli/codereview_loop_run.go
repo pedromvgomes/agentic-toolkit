@@ -34,7 +34,10 @@ const (
 		"time the review resolves it is refused before a panel runs: nothing is\n" +
 		"posted or recorded and the pass stays open. A push made after that is\n" +
 		"reviewed by the next pass, whose push-first check refuses until the\n" +
-		"branch has it.\n" +
+		"branch has it. When the review is posted through a relay, a push that\n" +
+		"lands before the relay posts makes the relay refuse the post: nothing\n" +
+		"is recorded, the pass stays open, and a rerun after the push reviews\n" +
+		"it again.\n" +
 		"\n" +
 		"A review that reaches a verdict, or finds the pull request's head already\n" +
 		"carrying one, is recorded in the open pass: the head it read, whether it\n" +
@@ -176,7 +179,10 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		// head past the commit the pass began at; recording it would account
 		// the pass for a head its commits never reached. A push that lands
 		// after it resolved is not seen here: the next pass's push-first check
-		// refuses until the branch carries it.
+		// refuses until the branch carries it. A review posted through a relay
+		// is the exception: the relay refuses a post whose commit is no longer
+		// the head, so the run returns an error above, records nothing and
+		// leaves the pass open for a rerun to review the pushed head.
 		fmt.Fprintf(env.Stderr, "refused: pull request #%d's head moved to %s before the review resolved it, and the pass began at %s; "+
 			"nothing was recorded and the pass stays open\n", a.pr, ledgerdoc.Prefix(res.HeadSHA, 12), ledgerdoc.Prefix(p.Head, 12))
 		return spec.Coded(1, spec.Reported(errLedgerStatus))
