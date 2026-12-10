@@ -396,3 +396,38 @@ func wantResult(t *testing.T, path string, res usage.Result) {
 		t.Errorf("rows %+v held %v, want the whole parse's %+v held %v", res.Rows, res.Held, whole.Rows, whole.Held)
 	}
 }
+
+func TestNextDoesNotCarryAStoppedMessageOfTheTornFinalLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	complete := assistantLine("msg_a", true, true)
+	torn := strings.TrimSuffix(assistantLine("msg_b", true, false), "\n")
+	writeTranscript(t, path, complete+torn)
+	res := parseFrom(t, path, usage.Resume{})
+	if res.Next.Offset != int64(len(complete)) {
+		t.Errorf("Next.Offset = %d, want %d, the end of the last whole line", res.Next.Offset, len(complete))
+	}
+	if len(res.Next.StoppedIDs) != 0 {
+		t.Errorf("StoppedIDs = %v, want none: msg_b starts at Next and is read again", res.Next.StoppedIDs)
+	}
+}
+
+func TestAResumeAtByteZeroCarriesNoStoppedIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	writeTranscript(t, path, assistantLine("msg_a", true, true))
+	res := parseFrom(t, path, usage.Resume{StoppedIDs: []string{"msg_carried"}})
+	if res.From != 0 {
+		t.Errorf("From = %d, want 0", res.From)
+	}
+	if len(res.Next.StoppedIDs) != 0 {
+		t.Errorf("StoppedIDs = %v, want none: a parse from byte zero starts with no stopped ids", res.Next.StoppedIDs)
+	}
+}
+
+func TestNextHasNoDigestWhenNothingWasRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	writeTranscript(t, path, strings.TrimSuffix(assistantLine("msg_a", true, true), "\n"))
+	res := parseFrom(t, path, usage.Resume{})
+	if res.Next.Offset != 0 || res.Next.Digest != "" {
+		t.Errorf("Next = %+v, want the zero Resume for a file with no whole line", res.Next)
+	}
+}

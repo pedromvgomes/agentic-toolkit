@@ -531,7 +531,7 @@ func (p *pusher) stage(ctx context.Context) (st staging, res pushResult, ok bool
 			st.cut = true
 			break
 		}
-		if i >= budgeted && picked == pushMaxSessions {
+		if picked == pushMaxSessions {
 			p.warn("staged the %d most recent changed sessions that could be read; the rest are staged by a later run", pushMaxSessions)
 			st.cut = true
 			break
