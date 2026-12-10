@@ -335,3 +335,46 @@ func TestALostLedgerThatCannotBeSetAsideFailsBegin(t *testing.T) {
 		})
 	}
 }
+
+// A raise started while another command holds the ledger from its read waits
+// for that command's save, then reads the ledger with the change in it, so the
+// saved ledger holds both the change and the raised cap.
+func TestARaiseWaitsForTheHolderOfTheLedgerAndKeepsItsChange(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	ledger := r.mustLoad()
+	raised := make(chan error, 1)
+	go func() {
+		code, err := Raise(Options{Dir: r.dir}, RaiseOptions{Phase: "local", Max: DefaultMax + 1})
+		if err == nil && code != 0 {
+			err = fmt.Errorf("the raise exited %d", code)
+		}
+		raised <- err
+	}()
+	select {
+	case err := <-raised:
+		ledger.Release()
+		t.Fatalf("the raise ran while another command held the ledger: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	ledger.doc["held"] = "change"
+	if err := ledger.Save(); err != nil {
+		t.Fatal(err)
+	}
+	ledger.Release()
+	select {
+	case err := <-raised:
+		if err != nil {
+			t.Fatalf("the raise failed once the ledger was released: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the raise did not go on once the ledger was released")
+	}
+	stored := r.ledgerOf("local")
+	if stored["held"] != "change" {
+		t.Errorf("the holder's change was overwritten by the raise: %v", stored["held"])
+	}
+	if stored["max"] != float64(DefaultMax+1) {
+		t.Errorf("the raise was lost: max is %v", stored["max"])
+	}
+}
