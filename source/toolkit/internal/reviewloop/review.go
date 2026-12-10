@@ -48,18 +48,19 @@ type Reviewed struct {
 //
 // ready, when it is not nil, runs once the phase is known to take a review and
 // before the ledger is written; an error from it refuses the pass with the
-// ledger as it was. It is handed the branch the ledger is kept for.
+// ledger as it was. It is handed the branch the ledger is kept for and the
+// commit the pass begins or continues at, which is HEAD.
 //
 // A refusal names what the phase does instead, writes `refused:` and its reason
 // to stderr and returns 1; any other error is returned.
-func OpenReview(o Options, phase string, ready func(branch string) error) (Pass, int, error) {
+func OpenReview(o Options, phase string, ready func(branch, head string) error) (Pass, int, error) {
 	lp := newLoop(o)
 	p, err := lp.openReview(phase, ready)
 	code, err := lp.finish(err)
 	return p, code, err
 }
 
-func (lp *loop) openReview(phase string, ready func(string) error) (Pass, error) {
+func (lp *loop) openReview(phase string, ready func(branch, head string) error) (Pass, error) {
 	ledger, _, err := lp.beginLedger(BeginOptions{Phase: phase, Step: "pass", Max: Cap})
 	if err != nil {
 		return Pass{}, err
@@ -86,14 +87,14 @@ func (lp *loop) openReview(phase string, ready func(string) error) (Pass, error)
 			return Pass{}, err
 		}
 		if ready != nil {
-			if err := ready(branch); err != nil {
+			if err := ready(branch, head); err != nil {
 				return Pass{}, err
 			}
 		}
 		return ledger.openPass(false), nil
 	case "review":
 		if ready != nil {
-			if err := ready(branch); err != nil {
+			if err := ready(branch, head); err != nil {
 				return Pass{}, err
 			}
 		}

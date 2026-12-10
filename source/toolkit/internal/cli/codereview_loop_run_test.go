@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +37,16 @@ func loopRepo(t *testing.T, branch string) (work, baseSHA, headSHA string) {
 	t.Helper()
 	work, baseSHA, headSHA = prRepo(t)
 	loopGit(t, work, "checkout", "--quiet", "-b", branch)
+	return work, baseSHA, headSHA
+}
+
+// prLoopRepo is prRepo's checkout on branch at pull request 7's head, as a
+// branch whose every commit is pushed is.
+func prLoopRepo(t *testing.T, branch string) (work, baseSHA, headSHA string) {
+	t.Helper()
+	work, baseSHA, headSHA = prRepo(t)
+	loopGit(t, work, "fetch", "--quiet", "origin", "refs/pull/7/head")
+	loopGit(t, work, "checkout", "--quiet", "-b", branch, headSHA)
 	return work, baseSHA, headSHA
 }
 
@@ -314,7 +326,7 @@ func TestLoopRunKeepsARaiseMadeWhileTheReviewRan(t *testing.T) {
 // the scope it read and what it cost. With --json, stdout is the review's JSON
 // and nothing else.
 func TestLoopRunReviewsAPullRequestAndRecordsTheHeadItReviewed(t *testing.T) {
-	work, baseSHA, headSHA := loopRepo(t, "feature/x")
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: costing(reviewFor(true), 1.5)}
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
 
@@ -337,7 +349,7 @@ func TestLoopRunReviewsAPullRequestAndRecordsTheHeadItReviewed(t *testing.T) {
 // A pull request head that already carries a completed review runs no panel,
 // and its pass records that review as the one the pass holds.
 func TestLoopRunRecordsAPullRequestHeadThatAlreadyCarriesAReview(t *testing.T) {
-	work, baseSHA, headSHA := loopRepo(t, "feature/x")
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: reviewFor(true)}
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewedBy(headSHA, true))}
 
@@ -371,6 +383,74 @@ func TestLoopRunRefusesAPullRequestOnAnotherBranch(t *testing.T) {
 	}
 	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
 		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	}
+}
+
+// A local commit not yet pushed is not on the pull request, so a review of the
+// pull request would read the older head and the pass could reach clean with
+// that commit unreviewed: the run is refused before a panel runs or a ledger
+// is written.
+func TestLoopRunRefusesAPullRequestWhoseHeadIsBehindTheBranch(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	unpushed := localChange(t, work)
+	engine := &cannedEngine{review: reviewFor(true)}
+	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewedBy(headSHA, true))}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	wantRefused(t, "a pull request behind the branch", err, stderr,
+		"push first: pull request #7's head is "+headSHA[:12]+", the branch is at "+unpushed[:12])
+	if len(engine.calls) != 0 {
+		t.Errorf("a pull request behind the branch ran a panel: %+v", engine.calls)
+	}
+	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
+		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	}
+}
+
+// headMovesAfterFirstRead answers pull request 7 with its head at first and
+// with moved on every later read, as GitHub does once a push lands between
+// them.
+type headMovesAfterFirstRead struct {
+	*graphQLDoer
+	baseSHA, moved string
+	reads          int
+}
+
+func (d *headMovesAfterFirstRead) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == "/repos/acme/widgets/pulls/7" {
+		d.reads++
+		if d.reads == 2 {
+			d.rest[req.URL.Path] = fmt.Sprintf(
+				`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
+				d.baseSHA, d.moved)
+		}
+	}
+	return d.graphQLDoer.Do(req)
+}
+
+// A push that lands while the review runs moves the pull request's head past
+// the commit the pass began at: the review of it is not recorded, and the pass
+// stays open holding no review.
+func TestLoopRunRecordsNothingWhenThePullRequestHeadMovesDuringTheReview(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
+	loopGit(t, work, "push", "--quiet", "origin", moved+":refs/pull/7/head")
+	engine := &cannedEngine{review: reviewFor(true)}
+	doer := &headMovesAfterFirstRead{graphQLDoer: postingDoer(baseSHA, headSHA, reviewsOf()), baseSHA: baseSHA, moved: moved}
+	seam := clientSeam{dir: registration(t), doer: doer}
+
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
+	wantRefused(t, "a pull request whose head moved during the review", err, stderr,
+		"pull request #7's head moved to "+moved[:12]+" while the review ran, and the pass began at "+headSHA[:12])
+	if doer.reads < 2 {
+		t.Fatalf("the pull request was read %d times, want once before the pass and once by the review", doer.reads)
+	}
+	if reviewed := openReview(t, work, "pr"); reviewed != nil {
+		t.Errorf("a review of a moved head was recorded: %v", reviewed)
+	}
+	open, _ := storedLedger(t, work, "pr")["open"].(map[string]any)
+	if open["step"] != "pass" || open["head"] != headSHA {
+		t.Errorf("the pass did not stay open at %s: %v", headSHA, open)
 	}
 }
 
