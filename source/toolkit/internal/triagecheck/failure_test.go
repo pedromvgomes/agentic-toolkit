@@ -135,6 +135,18 @@ func TestALedgerWithStepsIsNotReadAtAnUnresolvableHead(t *testing.T) {
 	}
 }
 
+// A raise reports the phase's state, which reads git, so a raise whose HEAD
+// git cannot resolve is refused and leaves the stored cap as it was.
+func TestARaiseAtAnUnresolvableHeadKeepsTheStoredCap(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.unbornHead()
+	wantGitRefusal(t, "raise-cap at an unborn HEAD", r.raiseCap(Cap))
+	if got := r.ledger()["max"]; got != float64(DefaultMax) {
+		t.Errorf("a refused raise changed the stored cap to %v, want %d", got, DefaultMax)
+	}
+}
+
 // Noting a claimed acceptance names the HEAD it was claimed at, so a record
 // whose HEAD git cannot resolve is refused and notes nothing.
 func TestARefusedAcceptanceIsNotNotedAtAnUnresolvableHead(t *testing.T) {
@@ -191,7 +203,7 @@ func TestALostLedgerThatCannotBeSetAsideFailsBegin(t *testing.T) {
 	}
 	r.readOnlyLedgerDir()
 	res, err := r.attempt(func(o Options) (int, error) {
-		return Begin(o, BeginOptions{Phase: "local", Step: "pass", Max: DefaultMax})
+		return Begin(o, BeginOptions{Phase: "local", Step: "pass", Max: Cap})
 	})
 	if err == nil || res.stdout != "" {
 		t.Fatalf("begin over a lost ledger it could not set aside exited %d, %v:\n%s", res.code, err, res.stdout)

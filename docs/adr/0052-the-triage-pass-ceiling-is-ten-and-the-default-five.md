@@ -55,5 +55,9 @@ close, and a change that needs more is one to stop and look at.
 - An existing ledger keeps the cap stored in it until the owner runs `raise-cap`.
 - A loop given a `--max` above an existing phase's cap stops at `begin`'s refusal or at `capped`
   and waits for the owner, rather than raising the cap itself.
-- A lost ledger's cap is not trusted, and a history rewrite is enough to lose one, so `begin`
-  replacing it refuses a `--max` above the default five; the owner runs `raise-cap` once `begin` has run.
+- The cap holds against `begin` on a readable ledger, and against nothing else. A session that
+  can delete or rewrite the ledger file, rewrite history until the ledger reads as lost, or
+  switch branch name starts a phase with any cap up to ten: the same trust limit ADR 0051 states
+  for an acceptance.
+- A loop whose ledger is lost begins the phase again without `--max`, at the default five, and
+  tells the owner the phase restarted.

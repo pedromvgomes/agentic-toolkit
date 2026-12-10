@@ -1653,16 +1653,16 @@ func TestTheUnattendedResolverRepliesToAnAcceptedFinding(t *testing.T) {
 	}
 }
 
-// `begin` refuses a `--max` above an existing phase's cap, and one above the default when it
-// replaces a lost ledger, so a resolver that hands it the invocation's `--max` on every pass
-// stops a phase that still has passes left.
+// `begin` refuses a `--max` above an existing phase's cap, so a resolver that hands it the
+// invocation's `--max` on every pass stops a phase that still has passes left. A lost ledger's
+// cap is not the owner's, so the phase restarts at the default and the owner is told.
 func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
 	apply := renderDefaultStack(t)
 	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`, and on `lost` only a `--max` of 5 or less",
-		"and one above the default 5 when it replaces a lost ledger, whose cap only the owner raises",
+		"passing `--max` only when `status` printed `ledger_state` `absent`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review raise-cap`",
+		"On `lost`, `begin` without `--max`, and the report tells the owner the phase restarted at the default cap.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s does not say %q", rel, want)
@@ -1684,7 +1684,8 @@ func TestTheLocalLoopPassesMaxToBegin(t *testing.T) {
 
 // Raising a phase's cap is the owner's decision, and the triage group runs without a prompt,
 // so a loop that reaches its cap reports it and asks the owner to run `raise-cap` rather than
-// raising the cap through `begin --max` or running `raise-cap` itself.
+// raising the cap through `begin --max` or running `raise-cap` itself. A `raise-cap` refused
+// for want of a ledger means the ledger was lost, and the loop restarts at the default cap.
 func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, wants := range map[string][]string{
@@ -1696,6 +1697,7 @@ func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 		},
 		".claude/skills/review-implementation/SKILL.md": {
 			"stop and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it yourself",
+			"If the owner's `raise-cap` refuses for want of a ledger, the ledger was lost: run `begin` without `--max` and tell the owner the phase restarted at the default cap.",
 		},
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"Raising an existing phase's cap is the owner's decision, made with `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group",

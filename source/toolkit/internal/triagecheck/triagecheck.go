@@ -944,11 +944,10 @@ func (c *checker) begin(b BeginOptions) error {
 }
 
 // beginLedger is the phase's ledger at path and the ledger_state begin
-// reports. A missing ledger is created with b.Max as its cap. A lost ledger is
-// set aside and replaced with b.Max as its cap, which is at most DefaultMax:
-// the cap it held is not trusted. A resumed ledger keeps its stored cap: a
-// b.Max given above it is refused, and one equal to or below it changes
-// nothing. The caller holds the ledger's lock.
+// reports. A lost ledger is set aside, and a missing one is created with b.Max
+// as its cap. A resumed ledger keeps its stored cap: a b.Max given above it is
+// refused, and one equal to or below it changes nothing. The caller holds the
+// ledger's lock.
 func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, error) {
 	ledger, lost, err := c.load(path)
 	if err != nil {
@@ -964,9 +963,6 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 		if err := keepsStoredCap(b, ledger); err != nil {
 			return nil, nil, err
 		}
-	}
-	if err := keepsDefaultCap(b, lost); err != nil {
-		return nil, nil, err
 	}
 	var extra obj
 	switch {
@@ -989,21 +985,14 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 
 // keepsStoredCap refuses a --max given above ledger's stored cap. begin runs
 // unprompted, and raising a cap is the owner's decision, so the refusal names
-// no command that raises it.
+// no command that raises it. The refusal holds only against begin on a
+// readable ledger: a session that deletes or rewrites the ledger file,
+// rewrites history until the ledger reads as lost, or switches branch name
+// begins a phase with any cap up to Cap, the trust limit ADR 0051 states for
+// an acceptance.
 func keepsStoredCap(b BeginOptions, ledger obj) error {
 	if stored := asInt(ledger["max"]); b.MaxGiven && int64(b.Max) > stored {
 		return refuse("the phase's cap is %d; raising it is the owner's decision", stored)
-	}
-	return nil
-}
-
-// keepsDefaultCap refuses a --max above DefaultMax when begin replaces a lost
-// ledger. A history rewrite is enough to lose a ledger, so a cap carried over
-// from the replacement's --max would let a session reset its own pass budget
-// past the default; the owner raises it with raise-cap once begin has run.
-func keepsDefaultCap(b BeginOptions, lost string) error {
-	if lost != "" && b.Max > DefaultMax {
-		return refuse("the phase's ledger is lost and its cap is %d; raising it is the owner's decision", DefaultMax)
 	}
 	return nil
 }

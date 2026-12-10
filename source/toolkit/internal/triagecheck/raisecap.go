@@ -46,9 +46,15 @@ func (c *checker) raiseCap(r RaiseCapOptions) error {
 	if int64(r.Max) <= stored {
 		return c.printSummary(ledger, path, obj{"cap_state": "unchanged"})
 	}
+	// The summary reads git, so it is built before the save: a git failure
+	// refuses the raise before anything is written.
 	ledger["max"] = r.Max
+	out, err := c.summary(ledger, path, obj{"cap_state": "raised", "max_raised_from": stored})
+	if err != nil {
+		return err
+	}
 	if err := save(path, ledger); err != nil {
 		return err
 	}
-	return c.printSummary(ledger, path, obj{"cap_state": "raised", "max_raised_from": stored})
+	return c.print(out)
 }
