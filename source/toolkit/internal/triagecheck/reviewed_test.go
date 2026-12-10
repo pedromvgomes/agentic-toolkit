@@ -114,3 +114,18 @@ func TestRecordTakesAPullRequestPassAgainstTheThreadedFindingsItsReviewReported(
 		Report:   r.doc("report.json", obj{"entries": []any{fixedBy("fp-1", sha)}})})
 	mustHold(t, res)
 }
+
+// The fingerprints a findings document leaves out are named in sorted order,
+// whatever order the ledger holds the review's list in.
+func TestRecordNamesTheFindingsItLeavesOutInSortedOrder(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{"fp-a", "fp-b", "fp-c", "fp-d"})
+	r.editLedger(func(ledger map[string]any) {
+		open, _ := ledger["open"].(map[string]any)
+		reviewed, _ := open["reviewed"].(map[string]any)
+		reviewed["fingerprints"] = []any{"fp-c", "fp-a", "fp-d", "fp-b"}
+	})
+	sha := r.commit("a.go", 1)
+	wantFailure(t, "a smaller findings document", r.recordPass([]any{finding("fp-b", "RED")}, []any{fixedBy("fp-b", sha)}),
+		unreliable("the findings document leaves out findings the pass's review reported: fp-a, fp-c, fp-d"))
+}

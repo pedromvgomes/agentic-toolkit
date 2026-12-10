@@ -236,3 +236,22 @@ func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
 		t.Errorf("status of a capped phase whose last pass began at an unknown commit exited %d:\n%s%s", res.code, res.stdout, res.stderr)
 	}
 }
+
+// A report that does not hold together and claims no unrecorded acceptance
+// notes nothing, so refusing it writes nothing to the ledger.
+func TestARefusedReportClaimingNoAcceptanceWritesNothing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.readOnlyLedgerDir()
+	res, err := r.attempt(func(o Options) (int, error) {
+		return Record(o, RecordOptions{Phase: "local",
+			Findings: r.doc("review.json", obj{"findings": []any{finding("fp-1", "RED")}}),
+			Report:   r.doc("report.json", obj{"entries": []any{}})})
+	})
+	if err != nil {
+		t.Fatalf("refusing a report that notes nothing failed to save: %v", err)
+	}
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: the report does not hold together") {
+		t.Errorf("the report was not refused (exit %d):\n%s", res.code, res.stderr)
+	}
+}
