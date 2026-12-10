@@ -434,6 +434,10 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 			case classMisconfigured:
 				return s.fail(KindMisconfigured, status, "%s answered HTTP %d: the endpoint is wrong", s.url, status)
 			case classTooLarge, classRefused:
+				if err != nil {
+					fail = s.fail(KindFailed, status, "HTTP %d: %s", status, err)
+					break
+				}
 				if len(rows) == 0 {
 					return s.fail(KindMisconfigured, status, "%s refused a batch of no rows with HTTP %d", s.url, status)
 				}

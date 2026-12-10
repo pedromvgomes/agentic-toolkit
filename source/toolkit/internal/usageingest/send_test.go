@@ -326,6 +326,25 @@ func TestAnAuthOrMisconfiguredStatusStopsAsSuchWhenItsBodyCannotBeRead(t *testin
 	}
 }
 
+func TestARefusalWhoseBodyCannotBeReadIsRetriedNotRejected(t *testing.T) {
+	for _, status := range []int{400, 413, 422} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			doer := &unreadableBodyDoer{status: status}
+			s, _ := newTestSender(t, doer, false)
+			res, err := s.Send(context.Background(), testRows(1))
+			if e := sendError(t, err, KindFailed); e.Status != status {
+				t.Errorf("status %d, want %d", e.Status, status)
+			}
+			if doer.requests != DefaultAttempts {
+				t.Errorf("%d requests, want %d", doer.requests, DefaultAttempts)
+			}
+			if len(res.Rejected) != 0 {
+				t.Errorf("rejected %+v, want none", res.Rejected)
+			}
+		})
+	}
+}
+
 func TestA2xxWhoseBodyCannotBeReadIsAnInvalidAnswer(t *testing.T) {
 	doer := &unreadableBodyDoer{status: 200}
 	s, _ := newTestSender(t, doer, false)
