@@ -1981,3 +1981,38 @@ func TestHandMadeCommitsAreReviewedOrReportedByWhatStatusPrints(t *testing.T) {
 		}
 	}
 }
+
+func TestAThreadIsIdentifiedByItsRootCommentNotItsFingerprint(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"A thread is identified by `root`, its root comment's id, never by its fingerprint alone",
+		"whose latest comment is not this account's and whose `root` no review file of a pass the ledger records lists",
+		"that thread is triaged on its own evidence even when the fingerprint was decided before",
+		"`roots`, the list of its threads' root ids",
+		"ignores `roots`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+	if strings.Contains(text, "whose fingerprint the ledger has no entry for") {
+		t.Errorf("%s matches a thread by its fingerprint", rel)
+	}
+}
+
+func TestThreadsSharingAFingerprintAreOneEntryJudgedOnEveryScenario(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/pr-review-resolver/references/triage.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	for _, want := range []string{
+		"one entry per fingerprint among the open agtk finding threads",
+		"`severity` as the highest of its threads' and `origin` `introduced` when any of them is",
+		"A dismissal stands only when its evidence stops every thread's scenario, and a deferral only when its evidence of scope, and of why waiting is acceptable, holds for every thread's scenario",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
