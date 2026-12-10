@@ -438,6 +438,53 @@ func TestBeginWithAnInvalidMaxLeavesALostLedgerInPlace(t *testing.T) {
 		map[string]any{"ledger_state": "lost", "lost_reason": "unreadable: unexpected EOF"})
 }
 
+// A history rewrite is enough to lose a ledger, and the cap it held is not
+// trusted, so begin replacing it sets at most the default: a --max above that
+// is refused and moves nothing, while a missing ledger takes any cap up to the
+// ceiling.
+func TestBeginReplacesALostLedgerWithNoMoreThanTheDefaultCap(t *testing.T) {
+	r := newRepo(t)
+	r.commit("a.go", 1)
+	if res := r.begin(BeginOptions{Max: 3, MaxGiven: true}); res.code != 0 {
+		t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+	}
+	r.mustRecordPass([]any{}, []any{})
+	r.git("reset", "--quiet", "--hard", "HEAD~1")
+	r.commit("a.go", 2)
+	before, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, max := range []int{DefaultMax + 1, Cap} {
+		wantFailure(t, fmt.Sprintf("a begin with --max %d on a lost ledger", max),
+			r.begin(BeginOptions{Max: max, MaxGiven: true}),
+			"refused: the phase's ledger is lost and its cap is 5; raising it is the owner's decision\n")
+	}
+	if after, err := os.ReadFile(r.ledgerFile()); err != nil || string(after) != string(before) {
+		t.Errorf("a refused begin changed the lost ledger: %q, %v", after, err)
+	}
+	if lost, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(lost) != 0 {
+		t.Errorf("a refused begin set the lost ledger aside: %v", lost)
+	}
+	wantFields(t, "a begin with the default cap on a lost ledger",
+		r.begin(BeginOptions{Max: DefaultMax, MaxGiven: true}).out(t),
+		map[string]any{"ledger_state": "lost", "max": float64(DefaultMax), "pass_number": 1.0})
+	if lost, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(lost) != 1 {
+		t.Errorf("the lost ledger was not set aside: %v", lost)
+	}
+	if got := r.ledger()["max"]; got != float64(DefaultMax) {
+		t.Errorf("the replacement ledger's cap is %v, want %d", got, DefaultMax)
+	}
+
+	r = newRepo(t)
+	wantFields(t, "a begin with the ceiling on a missing ledger",
+		r.begin(BeginOptions{Max: Cap, MaxGiven: true}).out(t),
+		map[string]any{"ledger_state": "created", "max": float64(Cap)})
+	if got := r.ledger()["max"]; got != float64(Cap) {
+		t.Errorf("the new ledger's cap is %v, want %d", got, Cap)
+	}
+}
+
 // path creates the ledger's directory, so a file saved beside the ledger by a
 // shell redirect has somewhere to go before any step has begun.
 func TestPathCreatesTheLedgerDirectory(t *testing.T) {

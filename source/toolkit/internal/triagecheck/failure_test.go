@@ -191,7 +191,7 @@ func TestALostLedgerThatCannotBeSetAsideFailsBegin(t *testing.T) {
 	}
 	r.readOnlyLedgerDir()
 	res, err := r.attempt(func(o Options) (int, error) {
-		return Begin(o, BeginOptions{Phase: "local", Step: "pass", Max: Cap})
+		return Begin(o, BeginOptions{Phase: "local", Step: "pass", Max: DefaultMax})
 	})
 	if err == nil || res.stdout != "" {
 		t.Fatalf("begin over a lost ledger it could not set aside exited %d, %v:\n%s", res.code, err, res.stdout)

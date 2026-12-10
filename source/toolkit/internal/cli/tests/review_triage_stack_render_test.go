@@ -1653,14 +1653,20 @@ func TestTheUnattendedResolverRepliesToAnAcceptedFinding(t *testing.T) {
 	}
 }
 
-// `begin` refuses a `--max` above an existing phase's cap, so a resolver that hands it the
-// invocation's `--max` on every pass stops a phase that still has passes left.
+// `begin` refuses a `--max` above an existing phase's cap, and one above the default when it
+// replaces a lost ledger, so a resolver that hands it the invocation's `--max` on every pass
+// stops a phase that still has passes left.
 func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
 	apply := renderDefaultStack(t)
 	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
-	if want := "passing `--max` only when `status` printed `ledger_state` `absent` or `lost`"; !strings.Contains(text, want) {
-		t.Errorf("%s does not say %q", rel, want)
+	for _, want := range []string{
+		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`, and on `lost` only a `--max` of 5 or less",
+		"and one above the default 5 when it replaces a lost ledger, whose cap only the owner raises",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
 	}
 }
 
