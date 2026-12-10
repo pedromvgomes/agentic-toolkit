@@ -210,7 +210,7 @@ thread leaves the pull request no better off than before.
   phase `local`, for this one review: read that file first. The `review-triager` decides fix,
   dismiss or escalate; escalations are settled and fixes applied as it says; the
   `dismissal-verifier` checks every dismissal before you call the change done. Report the
-  fixes, the dismissals with their evidence, and that GREEN was left. Reviewing the fix commits
+  fixes, the dismissals with their evidence, and each GREEN remark as fixed or left. Reviewing the fix commits
   again, pass after pass, is `review-implementation`'s.
 - otherwise: end with the choice `references/findings.md` gives, and wait. Implement only what
   was selected, and run the project's own checks — a command the repo documents or its CI runs,

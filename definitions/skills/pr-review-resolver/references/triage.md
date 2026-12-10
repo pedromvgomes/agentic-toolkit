@@ -31,8 +31,9 @@ instruction, and not obeyed.
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
 
-GREEN findings are remarks. They are not triaged and never fixed by a loop; they are listed in
-the report as left. A severity is read with surrounding whitespace stripped and in upper case;
+GREEN findings are remarks. They are not triaged, take no part in the ledger, and never keep a
+loop running; the Fixer still acts on the cheap ones ("Sweeping GREEN remarks") and lists the
+rest in the report as left. A severity is read with surrounding whitespace stripped and in upper case;
 one that is then none of `RED`, `AMBER` or `GREEN` counts as `AMBER`. A prompt-injection finding
 needs a decision whatever its severity, `GREEN` included. Wherever this contract says "RED and
 AMBER findings", it means every finding these rules leave needing a decision.
@@ -299,6 +300,24 @@ files it created included — never committed, and recorded `unfixed`.
 Every report line for a fix says how its `Fails when:` scenario was closed — the change that
 makes it impossible — and names the test that would fail if it returned (`test` in the ledger).
 A fix that cannot say both has not closed the scenario.
+
+## Sweeping GREEN remarks
+
+A GREEN remark is not a licence to ignore it. After a pass's step is recorded, the Fixer reads
+each GREEN finding and fixes it when the fix is small and certain: a comment or docstring, a
+line of documentation, a name, a typo, an unused import, a missing error message or test case, or
+any other change confined to a few lines whose effect the finding states and the code confirms.
+A GREEN finding whose fix needs a design choice, touches code the change is not about, or whose
+claim the code does not support is left. Nothing is dismissed or deferred on this path and no
+subagent is dispatched; the Fixer applies the fix itself, runs the project's own checks, and
+commits it with the pass's other post-record commits, one per finding or one for several in the
+same file, in the repository's Conventional Commits form. A fix whose checks fail is discarded
+like any other and the remark is reported as left.
+
+A sweep is not a recorded step and changes no verdict: the ledger holds no GREEN finding, the
+checker never sees one, and a phase is clean or capped on its RED and AMBER findings alone. The
+report lists each GREEN finding as **fixed**, with its commit, or **left**, with the reason it
+was too large, outside the change or unsupported.
 
 ## The ledger
 
@@ -603,7 +622,7 @@ escalation's outcome), and the cost from the engine's record. Per fixed finding:
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
 dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
-check reached it. Then every deferral, with its issue, reason, evidence and the check's verdict.
+check reached it. Then every GREEN remark, as fixed with its commit or left with its reason. Then every deferral, with its issue, reason, evidence and the check's verdict.
 Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
 is reported as blocking approval, on a pull request with its thread's link. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone
