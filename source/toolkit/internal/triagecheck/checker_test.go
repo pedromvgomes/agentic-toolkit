@@ -278,8 +278,18 @@ func fixedBy(fp, sha string) obj {
 // refusedReport is what record prints for a report that does not hold
 // together.
 func refusedReport(errs ...string) string {
-	out := "refused: the report does not hold together; nothing was recorded and the step is still open.\n" +
-		"Correct the report and run record again:\n"
+	return refusedWith("refused: the report does not hold together; the step was not recorded and is still open.\n", errs)
+}
+
+// refusedAcceptanceReport is what record prints for a report that does not
+// hold together and claims an acceptance the owner never recorded.
+func refusedAcceptanceReport(errs ...string) string {
+	return refusedWith("refused: the report does not hold together; the step was not recorded and is still open. "+
+		"Each acceptance the owner never recorded is noted under refused_acceptances.\n", errs)
+}
+
+func refusedWith(head string, errs []string) string {
+	out := head + "Correct the report and run record again:\n"
 	for _, e := range errs {
 		out += "  - " + e + "\n"
 	}
@@ -580,5 +590,35 @@ func TestAFailingGitCallRefusesTheCommand(t *testing.T) {
 	res := r.begin(BeginOptions{})
 	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-parse HEAD: fatal: ") || res.stdout != "" {
 		t.Errorf("begin on an unborn branch exited %d:\n%s%s", res.code, res.stdout, res.stderr)
+	}
+}
+
+// A save writes through a file of its own making: a link planted at the name
+// beside the ledger is not followed, so what it points at is left alone.
+func TestSaveDoesNotWriteThroughASymlinkBesideTheLedger(t *testing.T) {
+	dir := t.TempDir()
+	ledger := filepath.Join(dir, "ledgers", "local.json")
+	if err := os.MkdirAll(filepath.Dir(ledger), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "victim.txt")
+	if err := os.WriteFile(target, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, ledger+".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(ledger, obj{"version": float64(Version)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "untouched" {
+		t.Errorf("the file the link points at was written: %q", got)
+	}
+	if got, err := os.ReadFile(ledger); err != nil || !strings.Contains(string(got), "version") {
+		t.Errorf("the ledger was not written: %q, %v", got, err)
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(ledger), ".local.json.*.tmp"))
+	if len(left) != 0 {
+		t.Errorf("temporary files remain: %v", left)
 	}
 }

@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -79,5 +81,83 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 		"--findings", "missing.json", "--report", "missing.json")
 	if code := exitCodeOf(t, err); code != 1 || !strings.Contains(stderr, "refused: missing.json") {
 		t.Errorf("a record from missing documents exited %d:\n%s", code, stderr)
+	}
+}
+
+// The owner's acceptance of a finding is a person's decision, so the triage
+// group, which runs unprompted, cannot write one: a record whose report
+// accepts a finding leaves the ledger without an acceptance and is refused,
+// the step still open. `code-review accept` writes it, and the same report
+// then records and reaches clean.
+func TestTheOwnersAcceptanceIsWrittenOnlyByTheAcceptCommand(t *testing.T) {
+	docs := t.TempDir()
+	review := filepath.Join(docs, "review.json")
+	report := filepath.Join(docs, "report.json")
+	writeFile(t, review, `{"findings": [{"fingerprint": "fp-1", "severity": "RED", "path": "README.md", "start_line": 1}]}`)
+	writeFile(t, report, `{"entries": [{"fingerprint": "fp-1", "decision": "accept", "outcome": "accepted", `+
+		`"accepted_by": "ship it", "reason": "the owner ships it", "risk": "it fails", "tracked": "none", `+
+		`"acceptances": [{"fingerprint": "fp-1", "head": "x", "time": "t"}]}]}`)
+	record := []string{"code-review", "triage", "record", "--phase", "local", "--findings", review, "--report", report}
+
+	acceptances := func(t *testing.T, work string) []any {
+		t.Helper()
+		path, _, err := runCLI(t, work, "code-review", "triage", "path", "--phase", "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(strings.TrimSpace(path)) // #nosec G304 -- the ledger of the test's own repository
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ledger map[string]any
+		if err := json.Unmarshal(data, &ledger); err != nil {
+			t.Fatal(err)
+		}
+		list, _ := ledger["acceptances"].([]any)
+		return list
+	}
+
+	work := gitProject(t, nil)
+	if _, stderr, err := runCLI(t, work, "code-review", "triage", "begin", "--phase", "local"); err != nil {
+		t.Fatalf("begin failed: %v\n%s", err, stderr)
+	}
+	_, stderr, err := runCLI(t, work, record...)
+	if code := exitCodeOf(t, err); code != 1 || !strings.Contains(stderr, "refused: the report does not hold together") ||
+		!strings.Contains(stderr, "fp-1: accepted, but the ledger holds no acceptance of it by the owner") {
+		t.Errorf("a record accepting a finding the owner never accepted exited %d:\n%s", code, stderr)
+	}
+	if got := acceptances(t, work); len(got) != 0 {
+		t.Errorf("triage record wrote an acceptance: %v", got)
+	}
+
+	if _, stderr, err := runCLI(t, work, "code-review", "accept", "--phase", "local", "--fingerprint", "fp-1"); err != nil {
+		t.Fatalf("code-review accept failed: %v\n%s", err, stderr)
+	}
+	if got := acceptances(t, work); len(got) != 1 || got[0].(map[string]any)["fingerprint"] != "fp-1" {
+		t.Errorf("code-review accept wrote %v, want one acceptance of fp-1", got)
+	}
+	stdout, stderr, err := runCLI(t, work, record...)
+	if err != nil || !strings.Contains(stdout, `"next": "clean"`) {
+		t.Errorf("a record of an acceptance the owner recorded failed: %v\n%s%s", err, stdout, stderr)
+	}
+	if got := acceptances(t, work); len(got) != 1 {
+		t.Errorf("triage record changed the acceptances: %v", got)
+	}
+}
+
+// accept reads its flags before it runs the checker: a phase or fingerprint
+// left out, or a phase the checker does not know, is a usage error.
+func TestCodeReviewAcceptReadsItsFlagsAsUsage(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, args := range [][]string{
+		{},
+		{"--phase", "local"},
+		{"--fingerprint", "fp-1"},
+		{"--phase", "neither", "--fingerprint", "fp-1"},
+	} {
+		_, stderr, err := runCLI(t, work, append([]string{"code-review", "accept"}, args...)...)
+		if code := exitCodeOf(t, err); code != usageErrorExit {
+			t.Errorf("code-review accept %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
+		}
 	}
 }
