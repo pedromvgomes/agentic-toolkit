@@ -75,8 +75,11 @@ the worktree. Each run:
    owner's `agtk code-review accept`.
 4. `agtk code-review triage status --phase pr`. On `check`, run "The Dismissal check" now: an
    overturned dismissal is fixed and committed like any other fix.
-5. Only then sweep the GREEN remarks as "Sweeping GREEN remarks" says and handle the other
-   threads (Phase 2 above), so their commits stay outside every recorded step, and push.
+5. Only then sweep the GREEN remarks as "Sweeping GREEN remarks" says, and only when `status`,
+   read again after any Dismissal check, answered `review`: the next pass reviews the sweep
+   commits with the fix commits. On any other answer, sweep nothing and leave every GREEN remark
+   with that section's reason. Then handle the other threads (Phase 2 above), so their commits
+   stay outside every recorded step, and push.
 
 Replies, posted after the push, in the shapes `references/responding.md` gives:
 
@@ -94,8 +97,9 @@ Replies, posted after the push, in the shapes `references/responding.md` gives:
   the triager's reason and no marker, unless its thread already carries one: its thread stays
   waiting for a person;
 - a GREEN agtk finding the sweep fixed — the fix reply, naming the commit, with no marker;
-- a GREEN agtk finding the sweep left — a reply saying it is a remark left, with the reason and
-  no marker.
+- a GREEN agtk finding the sweep left, or left because no sweep ran — a reply saying it is a
+  remark left, with the reason (**no pass left to review it** or **would reopen a clean phase**
+  when no sweep ran) and no marker.
 
 A finding the engine could not attach to a line has no thread, is in no pass's review, and
 blocks no approval: it is about code the change does not touch. The review's summary lists it,

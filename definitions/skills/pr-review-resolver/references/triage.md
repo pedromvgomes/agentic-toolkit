@@ -303,21 +303,35 @@ A fix that cannot say both has not closed the scenario.
 
 ## Sweeping GREEN remarks
 
-A GREEN remark is not a licence to ignore it. After a pass's step is recorded, the Fixer reads
-each GREEN finding and fixes it when the fix is small and certain: a comment or docstring, a
-line of documentation, a name, a typo, an unused import, a missing error message or test case, or
-any other change confined to a few lines whose effect the finding states and the code confirms.
-A GREEN finding whose fix needs a design choice, touches code the change is not about, or whose
-claim the code does not support is left. Nothing is dismissed or deferred on this path and no
-subagent is dispatched; the Fixer applies the fix itself, runs the project's own checks, and
-commits it with the pass's other post-record commits, one per finding or one for several in the
-same file, in the repository's Conventional Commits form. A fix whose checks fail is discarded
-like any other and the remark is reported as left.
+A GREEN remark is not a licence to ignore it, but a sweep commit is a commit like any other: it
+moves HEAD, and only a later pass can review it. So the sweep runs after `record`, and only when
+`status` then answers `review`: the pass landed RED or AMBER fix commits and passes remain. On
+`check` it waits for the Dismissal check and reads `status` again. It never runs before
+`record`, because every commit in a step's range must be named by a `fixed` entry and a GREEN
+remark has none.
 
-A sweep is not a recorded step and changes no verdict: the ledger holds no GREEN finding, the
-checker never sees one, and a phase is clean or capped on its RED and AMBER findings alone. The
-report lists each GREEN finding as **fixed**, with its commit, or **left**, with the reason it
-was too large, outside the change or unsupported.
+When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small and certain:
+a comment or docstring, a line of documentation, a name, a typo, an unused import, a missing
+error message or test case, or any other change confined to a few lines whose effect the finding
+states and the code confirms. A GREEN finding whose fix needs a design choice, touches code the
+change is not about, or whose claim the code does not support is left. Nothing is dismissed or
+deferred on this path and no subagent is dispatched; the Fixer applies the fix itself, runs the
+project's own checks, and commits it before the next pass's `begin`, one commit per finding or
+one for several in the same file, in the repository's Conventional Commits form. A fix whose
+checks fail is discarded like any other and the remark is reported as left.
+
+The next pass reviews `base`..HEAD, so it reads the sweep commits as it reads the fix commits,
+and a finding it raises on one is triaged like any other. The ledger holds no GREEN finding.
+
+The Fixer never sweeps when `status` answers `clean`, `left`, `capped`, `stalled`, `check` or
+`unreliable`, or when the pass just recorded was the last the cap allows. A sweep commit then
+either moves HEAD past a clean head, which reopens the phase and spends a pass, or lands where no
+pass reviews it, which ends the phase `capped` with the commit unreviewed. Every GREEN remark is
+then left, with the reason **would reopen a clean phase** on `clean` and `left`, and **no pass
+left to review it** otherwise.
+
+The report lists each GREEN finding as **fixed**, with its commit, or **left**, with the reason
+it was too large, outside the change or unsupported, or one of the two above.
 
 ## The ledger
 

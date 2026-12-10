@@ -99,7 +99,10 @@ change a pass makes is a commit the checker can account for. Then, each pass:
 7. `agtk code-review triage status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
-again. Run the passes one at a time. Two reviews of the same branch at once read different
+again. When `next` is `review`, sweep this pass's GREEN remarks as `triage.md`'s "Sweeping GREEN
+remarks" says, after step 7 and before the next pass's `begin`, so the next pass reviews the
+sweep commits with the fix commits. On any other `next`, sweep nothing and report every GREEN
+remark as left, with the reason that section gives. Run the passes one at a time. Two reviews of the same branch at once read different
 trees, because the first one's fixes land while the second is reading.
 
 With `--dry-run`, steps 1, 5, 6 and 7 are skipped and the run ends once it has reported the
