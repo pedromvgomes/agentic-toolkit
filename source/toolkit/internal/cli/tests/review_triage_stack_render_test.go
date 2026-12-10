@@ -1653,19 +1653,19 @@ func TestTheUnattendedResolverRepliesToAnAcceptedFinding(t *testing.T) {
 	}
 }
 
-// A raise `begin` refuses, an out-of-range --max among them, is reported with the
-// refusal, so the owner sees what to correct rather than a bare cap.
-func TestARefusedRaiseReportsBeginsRefusal(t *testing.T) {
+// `begin` refuses a `--max` above an existing phase's cap, so a resolver that hands it the
+// invocation's `--max` on every pass stops a phase that still has passes left.
+func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
 	apply := renderDefaultStack(t)
 	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
-	if want := "when it refuses, report capped with the refusal `begin` printed"; !strings.Contains(text, want) {
+	if want := "passing `--max` only when `status` printed `ledger_state` `absent` or `lost`"; !strings.Contains(text, want) {
 		t.Errorf("%s does not say %q", rel, want)
 	}
 }
 
-// `begin` is the only call that sets or raises a phase's cap, so a `--max` the local loop
-// never hands it leaves the cap at five whatever the owner asked for.
+// `begin` sets a new phase's cap, so a `--max` the local loop never hands it leaves the cap
+// at five whatever the owner asked for.
 func TestTheLocalLoopPassesMaxToBegin(t *testing.T) {
 	apply := renderDefaultStack(t)
 	rel := ".claude/skills/review-implementation/SKILL.md"
@@ -1676,18 +1676,23 @@ func TestTheLocalLoopPassesMaxToBegin(t *testing.T) {
 	}
 }
 
-// A capped pull-request phase is raised only by `begin --phase pr --max <n>`. A resolver
-// that stops on `capped` before `begin`, or a loop that never invokes it on `capped`,
-// leaves a higher `--max` unable to reopen the phase.
-func TestThePullRequestLoopRaisesACappedLedgersCap(t *testing.T) {
+// Raising a phase's cap is the owner's decision, and the triage group runs without a prompt,
+// so a loop that reaches its cap reports it and asks the owner to run `raise-cap` rather than
+// raising the cap through `begin --max` or running `raise-cap` itself.
+func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/unattended.md": {
-			"On `capped`, when `--max <n>` was passed and `n` is greater than the `max` `status` printed, go to step 2's `begin --phase pr --max <n>` instead of stopping:",
+			"On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`",
 		},
 		".claude/skills/review-pull-request/SKILL.md": {
-			"`next` is `capped` and `--max` is greater than the `max` `status` printed",
-			"**Capped** applies once that raise has been attempted",
+			"the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`; the loop never raises the cap itself",
+		},
+		".claude/skills/review-implementation/SKILL.md": {
+			"stop and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it yourself",
+		},
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"Raising an existing phase's cap is the owner's decision, made with `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group",
 		},
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
@@ -1696,11 +1701,22 @@ func TestThePullRequestLoopRaisesACappedLedgersCap(t *testing.T) {
 				t.Errorf("%s does not say %q", rel, want)
 			}
 		}
+		for _, unwanted := range []string{
+			"go to step 2's `begin --phase pr --max <n>` instead of stopping",
+			"only the resolver's `begin` raises the cap",
+			"**Capped** applies once that raise has been attempted",
+			"or raises the cap of one already open",
+		} {
+			if strings.Contains(text, unwanted) {
+				t.Errorf("%s raises the cap from inside the loop: %q", rel, unwanted)
+			}
+		}
 	}
 }
 
-// A `begin --max` that reopens a capped local phase leaves `status` reading `open`, which
-// prints no `base` or `head`; only `begin` prints the range the reopened pass reviews.
+// The local loop's first call in a pass is `begin`, after which `status` reads `open` and
+// prints no `base` or `head`; only `begin` prints the range a later pass reviews, the pass
+// after a `raise-cap` among them.
 func TestTheLocalLoopTakesALaterPassRangeFromBegin(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, wants := range map[string][]string{

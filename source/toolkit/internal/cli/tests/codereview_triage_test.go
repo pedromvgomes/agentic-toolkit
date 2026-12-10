@@ -85,45 +85,78 @@ func TestCodeReviewTriageReadsItsFlagsAsUsage(t *testing.T) {
 }
 
 // begin without --max creates a phase with the default cap and leaves a
-// stored cap alone; with --max it raises the stored cap, never lowering it.
-func TestCodeReviewTriageBeginRaisesTheCapOnlyWhenMaxIsGiven(t *testing.T) {
+// stored cap alone. With --max it refuses a cap above the stored one, and
+// `code-review raise-cap` raises it, never lowering it.
+func TestCodeReviewRaiseCapRaisesWhatBeginRefusesToRaise(t *testing.T) {
 	work := gitProject(t, nil)
-	begin := func(args ...string) map[string]any {
+	run := func(args ...string) map[string]any {
 		t.Helper()
-		stdout, stderr, err := runCLI(t, work, append([]string{"code-review", "triage", "begin", "--phase", "local"}, args...)...)
+		stdout, stderr, err := runCLI(t, work, args...)
 		if err != nil {
-			t.Fatalf("begin %v failed: %v\n%s", args, err, stderr)
+			t.Fatalf("%v failed: %v\n%s", args, err, stderr)
 		}
 		var out map[string]any
 		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
-			t.Fatalf("begin %v printed no JSON: %v\n%s", args, err, stdout)
+			t.Fatalf("%v printed no JSON: %v\n%s", args, err, stdout)
 		}
 		return out
 	}
-	for _, step := range []struct {
-		args       []string
-		max        float64
-		raisedFrom any
-	}{
-		{nil, 5, nil},
-		{[]string{"--max", "3"}, 5, nil},
-		{[]string{"--max", "10"}, 10, 5.0},
-		{nil, 10, nil},
-	} {
-		out := begin(step.args...)
-		if out["max"] != step.max || out["max_raised_from"] != step.raisedFrom {
-			t.Errorf("begin %v: max %v raised from %v, want %v raised from %v",
-				step.args, out["max"], out["max_raised_from"], step.max, step.raisedFrom)
-		}
+	begin := []string{"code-review", "triage", "begin", "--phase", "local"}
+	if out := run(begin...); out["max"] != 5.0 {
+		t.Errorf("begin without --max created a cap of %v, want 5", out["max"])
 	}
-	if res := runBinaryIn(t, work, "", "code-review", "triage", "begin", "--phase", "local", "--max", "11"); res.Code != 1 ||
+	if out := run(append(begin, "--max", "3")...); out["max"] != 5.0 {
+		t.Errorf("begin --max 3 left a cap of %v, want 5", out["max"])
+	}
+	if res := runBinaryIn(t, work, "", append(begin, "--max", "10")...); res.Code != 1 ||
+		!strings.Contains(res.Stderr, "refused: the phase's cap is 5; raising it is the owner's decision") {
+		t.Errorf("begin raising the cap exited %d:\n%s", res.Code, res.Stderr)
+	}
+
+	raise := []string{"code-review", "raise-cap", "--phase", "local", "--max"}
+	out := run(append(raise, "10")...)
+	if out["max"] != 10.0 || out["max_raised_from"] != 5.0 || out["cap_state"] != "raised" {
+		t.Errorf("raise-cap --max 10: max %v raised from %v (%v), want 10 raised from 5",
+			out["max"], out["max_raised_from"], out["cap_state"])
+	}
+	out = run(append(raise, "4")...)
+	if out["max"] != 10.0 || out["cap_state"] != "unchanged" {
+		t.Errorf("raise-cap --max 4: max %v (%v), want 10 unchanged", out["max"], out["cap_state"])
+	}
+	if out := run(begin...); out["max"] != 10.0 {
+		t.Errorf("begin after the raise read a cap of %v, want 10", out["max"])
+	}
+	if res := runBinaryIn(t, work, "", append(raise, "11")...); res.Code != 1 ||
 		!strings.Contains(res.Stderr, "refused: --max must be between 1 and 10") {
-		t.Errorf("a --max past the ceiling exited %d:\n%s", res.Code, res.Stderr)
+		t.Errorf("a raise past the ceiling exited %d:\n%s", res.Code, res.Stderr)
+	}
+	if res := runBinaryIn(t, work, "", "code-review", "raise-cap", "--phase", "pr", "--max", "6"); res.Code != 1 ||
+		!strings.Contains(res.Stderr, "refused: no ledger to raise the cap of (absent)") {
+		t.Errorf("a raise of a phase with no ledger exited %d:\n%s", res.Code, res.Stderr)
+	}
+}
+
+// raise-cap reads its flags before it runs the checker: a phase or cap left
+// out, or a phase the checker does not know, is a usage error.
+func TestCodeReviewRaiseCapReadsItsFlagsAsUsage(t *testing.T) {
+	work := gitProject(t, nil)
+	for _, args := range [][]string{
+		{},
+		{"--phase", "local"},
+		{"--max", "6"},
+		{"--phase", "neither", "--max", "6"},
+		{"--phase", "local", "--max", "six"},
+	} {
+		_, stderr, err := runCLI(t, work, append([]string{"code-review", "raise-cap"}, args...)...)
+		if code := exitCodeOf(t, err); code != usageErrorExit {
+			t.Errorf("code-review raise-cap %v exited %d, want %d: %v\n%s", args, code, usageErrorExit, err, stderr)
+		}
 	}
 }
 
 // A phase created below the default cap keeps it when a later begin omits
-// --max: the flag's default is not a --max the owner gave, so it raises nothing.
+// --max: the flag's default is not a --max the owner gave, so begin neither
+// refuses it nor changes the cap.
 func TestCodeReviewTriageBeginWithoutMaxKeepsACapBelowTheDefault(t *testing.T) {
 	work := gitProject(t, nil)
 	for _, step := range []struct {
@@ -144,9 +177,6 @@ func TestCodeReviewTriageBeginWithoutMaxKeepsACapBelowTheDefault(t *testing.T) {
 		}
 		if out["ledger_state"] != step.want || out["max"] != 3.0 {
 			t.Errorf("begin %v: ledger %v with max %v, want %s with max 3", step.args, out["ledger_state"], out["max"], step.want)
-		}
-		if raised, ok := out["max_raised_from"]; ok {
-			t.Errorf("begin %v raised the cap from %v", step.args, raised)
 		}
 	}
 }

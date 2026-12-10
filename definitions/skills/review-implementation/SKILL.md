@@ -36,7 +36,9 @@ pre-approve.
 
 - `--max <n>` — a cap other than the default 5, from 1 to 10. A change that keeps needing passes
   is not converging, and spending more on it hides that rather than fixing it: the default stops
-  at five, a person raises it knowingly, and never above ten.
+  at five, a person raises it knowingly, and never above ten. It sets the cap of a phase `begin`
+  creates; the cap of a phase already under way is raised only by the owner's
+  `agtk code-review raise-cap --phase local --max <n>`.
 - `--dry-run` — run one pass and its triage, report, fix nothing, record nothing. For seeing
   where a branch stands.
 
@@ -73,7 +75,9 @@ Commit everything before the loop starts: each step begins from a clean worktree
 change a pass makes is a commit the checker can account for. Then, each pass:
 
 1. `agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the
-   owner gave it. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
+   owner gave it. On a phase already under way it refuses a `--max` above the phase's cap: stop
+   and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it
+   yourself. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
    phase was already under way, means the ledger was lost — the phase restarts at pass 1 and the report says so.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,

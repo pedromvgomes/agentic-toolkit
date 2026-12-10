@@ -29,7 +29,7 @@ const (
 
 	codeReviewTriagePhaseUsage    = "the review phase: local (before the pull request) or pr (after it); required"
 	codeReviewTriageStepUsage     = "the step to open: pass, or check for the Dismissal check (default pass)"
-	codeReviewTriageMaxUsage      = "the most passes the phase may take, 1 to 10; given to a phase that has a ledger, raises its cap and never lowers it (default 5)"
+	codeReviewTriageMaxUsage      = "the most passes the phase may take, 1 to 10; sets a new phase's cap, and a phase that has a ledger refuses one above its stored cap (default 5)"
 	codeReviewTriageResumeUsage   = "resume the open step HEAD has moved past"
 	codeReviewTriageFindingsUsage = "the pass's review document, holding its findings"
 	codeReviewTriageVerdictsUsage = "the Dismissal check's verdicts"

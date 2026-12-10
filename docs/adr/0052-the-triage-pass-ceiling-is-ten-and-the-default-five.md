@@ -18,14 +18,22 @@ even when a higher one is allowed.
 a ledger with a cap of five when `--max` is not given; `--max` sets it anywhere from 1 to 10, and
 a value outside that range is refused.
 
-**`--max` given to `begin` on a phase that already has a ledger raises its cap, never lowers
-it.** A raise is reported in `begin`'s output as `max_raised_from`. `begin` without `--max`
-leaves the stored cap as it is, so a loop resumed with its defaults never changes a cap a person
-set. The phase's next step is read from the stored cap, so a phase that ended `capped` reads
-`review` once its cap is raised past the passes it has taken.
+**A phase that already has a ledger keeps its cap until the owner raises it with
+`agtk code-review raise-cap --phase <phase> --max N`.** The command raises the stored cap to N,
+never lowers it, and reports the raise as `max_raised_from`; a value equal to or below the stored
+cap changes nothing and says so. The phase's next step is read from the stored cap, so a phase
+that ended `capped` reads `review` once its cap is raised past the passes it has taken. `begin`
+refuses a `--max` above an existing phase's cap, asking for the owner without naming a command
+the session could run, and accepts one equal to or below it without changing anything.
 
-**The raise is a person's decision.** The loops pass `--max` through from their own arguments and
-never raise it to get past a cap they reached.
+**The raise is a person's decision, so it is a command outside the pre-approved triage group.**
+`Bash(agtk code-review triage *)` runs without a prompt, and the Fixer that runs it reads
+untrusted thread and finding text, so a raise reachable inside that group is one a session can
+take unseen (ADR 0051). `raise-cap` is a `code-review` subcommand, like `accept`, and no default
+allow rule matches it, so running it raises a permission prompt. The loops pass `--max` through
+from their own arguments only to create a phase, and on `capped` report it and ask the owner to
+run `raise-cap`. Like an acceptance, the stored cap is trust-based: a session that can write the
+ledger file can change it without the command.
 
 ## Considered options
 
@@ -34,12 +42,16 @@ passes, and a change that is not converging would spend twice as much before say
 anyone having asked for it. Rejected: the default stays five, and the extra passes are spent only
 when someone chooses to spend them.
 
+**Let `begin --max` raise an existing phase's cap.** One call would both raise the cap and open
+the next pass. Rejected: `begin` is inside the pre-approved triage group, so the Fixer, steered by
+the text it triages, could raise its own cap without a prompt.
+
 **Leave `--max` unbounded.** A person raising the cap could then let a loop that never converges
 run without end, each pass a full review and triage. Rejected: ten is room for a change that is
 close, and a change that needs more is one to stop and look at.
 
 ## Consequences
 
-- An existing ledger keeps the cap stored in it until `begin --max N` raises it.
-- A raise and a lowered `--max` look alike on the command line; only the raise changes the ledger,
-  and `max_raised_from` is how a reader tells them apart.
+- An existing ledger keeps the cap stored in it until the owner runs `raise-cap`.
+- A loop given a `--max` above an existing phase's cap stops at `begin`'s refusal or at `capped`
+  and waits for the owner, rather than raising the cap itself.

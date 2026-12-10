@@ -879,7 +879,8 @@ type BeginOptions struct {
 	// takes it as its cap.
 	Max int
 	// MaxGiven says Max was given explicitly. Only then does a resumed
-	// ledger read Max, raising its cap to it and never lowering it.
+	// ledger read Max, refusing one above its stored cap. RaiseCap raises
+	// a stored cap.
 	MaxGiven bool
 	// Resume keeps an open step HEAD has moved past.
 	Resume bool
@@ -944,9 +945,9 @@ func (c *checker) begin(b BeginOptions) error {
 
 // beginLedger is the phase's ledger at path and the ledger_state begin
 // reports. A lost ledger is set aside, and a missing one is created with b.Max
-// as its cap. A resumed ledger's cap is raised to b.Max when b.MaxGiven and
-// b.Max is the greater, and is never lowered. The caller holds the ledger's
-// lock.
+// as its cap. A resumed ledger keeps its stored cap: a b.Max given above it is
+// refused, and one equal to or below it changes nothing. The caller holds the
+// ledger's lock.
 func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, error) {
 	ledger, lost, err := c.load(path)
 	if err != nil {
@@ -957,6 +958,11 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 	// ledger loads as nil.
 	if (ledger == nil || b.MaxGiven) && (b.Max < 1 || b.Max > Cap) {
 		return nil, nil, refuse("--max must be between 1 and %d", Cap)
+	}
+	if ledger != nil {
+		if err := keepsStoredCap(b, ledger); err != nil {
+			return nil, nil, err
+		}
 	}
 	var extra obj
 	switch {
@@ -973,13 +979,18 @@ func (c *checker) beginLedger(b BeginOptions, path, branch string) (obj, obj, er
 	if ledger == nil {
 		ledger = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": b.Max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
-	} else if stored := asInt(ledger["max"]); b.MaxGiven && int64(b.Max) > stored {
-		// The raise is saved with the step begin opens or resumes, so a begin
-		// that is refused leaves the stored cap as it was.
-		ledger["max"] = b.Max
-		extra["max_raised_from"] = stored
 	}
 	return ledger, extra, nil
+}
+
+// keepsStoredCap refuses a --max given above ledger's stored cap. begin runs
+// unprompted, and raising a cap is the owner's decision, so the refusal names
+// no command that raises it.
+func keepsStoredCap(b BeginOptions, ledger obj) error {
+	if stored := asInt(ledger["max"]); b.MaxGiven && int64(b.Max) > stored {
+		return refuse("the phase's cap is %d; raising it is the owner's decision", stored)
+	}
+	return nil
 }
 
 // resumeStep resumes the open step when b begins that step and HEAD is where

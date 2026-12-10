@@ -502,9 +502,11 @@ resumes it too.
 - **Left for a person** is the one stop no Fixer can reach past: the phase did everything it
   could, and it is not clean while a prompt-injection finding stands. It is checked last, so a
   phase with anything else to do does that first.
-- **Capped**: **5 passes per phase** by default. `--max` sets the cap from 1 to 10; given to
-  `begin` on a phase that already has a ledger, it raises that phase's cap and never lowers it, so
-  a capped phase reads `review` again once a person raises it. Capped with a finding standing or
+- **Capped**: **5 passes per phase** by default. `begin --max` sets the cap of a new phase from 1
+  to 10. Raising an existing phase's cap is the owner's decision, made with
+  `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group:
+  `begin` refuses a `--max` above the stored cap, and a capped phase reads `review` again once the
+  owner raises it. Capped with a finding standing or
   a fix unreviewed is **not clean**.
 - Stalled, capped and unreliable are failures to converge: the change is not ready.
 
