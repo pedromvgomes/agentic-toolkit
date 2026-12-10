@@ -289,6 +289,36 @@ func TestOpenReviewContinuesAReviewlessPassAtAHEADThatMovedOnFromItsStart(t *tes
 	}
 }
 
+// A pass `begin` opened may have been reviewed without `loop run` and had fixes
+// committed on top, so a review is refused rather than restarting the pass at
+// HEAD, and the pass keeps its start.
+func TestOpenReviewRefusesABeginOpenedPassWithCommitsOnTop(t *testing.T) {
+	r := newRepo(t)
+	r.writeFile("notes.txt", "scratch\n")
+	r.mustBegin("pass")
+	start := r.head()
+	r.commit("a.go", 1)
+	before, err := os.ReadFile(r.ledgerFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := r.openReview(nil)
+	wantFailure(t, "a review of a begin-opened pass with commits on top", res, "refused: the open pass began at "+start[:12]+
+		", was opened by `begin`, and HEAD has moved since: its start is kept so the commits since count as its fixes. "+
+		"Continue it with `agtk code-review loop begin --step pass --resume` and record it with `agtk code-review triage record`\n")
+	open, _ := r.ledger()["open"].(map[string]any)
+	if open["head"] != start {
+		t.Errorf("the refused review moved the pass's head to %v, want %s", open["head"], start)
+	}
+	got, _ := open["untracked"].([]any)
+	if len(got) != 1 || got[0] != "notes.txt" {
+		t.Errorf("the refused review changed the pass's untracked files to %v", open["untracked"])
+	}
+	if after, _ := os.ReadFile(r.ledgerFile()); string(after) != string(before) {
+		t.Errorf("a refused review changed the ledger:\n%s", after)
+	}
+}
+
 // The untracked files a pass records are those present when it continues at the
 // moved HEAD, so a file added before the pass restarted is not left out of its
 // untracked list.
