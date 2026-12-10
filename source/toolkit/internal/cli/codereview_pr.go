@@ -15,6 +15,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
@@ -878,6 +879,9 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 		return res, err
 	}
 	res.HeadSHA, res.HeadRef = t.pr.HeadSHA, t.pr.HeadRef
+	if err := atExpectedHead(target, t.pr.HeadSHA, t.pr.HeadRef); err != nil {
+		return res, err
+	}
 
 	// Read before a reviewer is started. A head that already carries a review
 	// that reached a verdict costs one query to recognise and a whole panel to
@@ -918,6 +922,24 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	res.Relayed = relaysReview(t, result, flags)
 	payload, place := reviewpost.Build(result, t.pr, t.added)
 	return res, deliverReview(ctx, env, t, result, payload, place, route, flags)
+}
+
+// atExpectedHead refuses a pull request the review resolved at a head commit
+// or head branch other than the ones target expects. Without it, a push that
+// lands between the caller's own read of the pull request and the review's
+// would spend a panel on, and post a review of, a commit the caller never
+// meant to review.
+func atExpectedHead(target reviewTarget, headSHA, headRef string) error {
+	if target.prBranch != "" && headRef != target.prBranch {
+		return ledgerdoc.Refuse("pull request #%d moved to %s before the review resolved it, and the pass began on %s; "+
+			"nothing was reviewed, posted or recorded and the pass stays open", target.pr, headRef, target.prBranch)
+	}
+	if target.prHead != "" && headSHA != target.prHead {
+		return ledgerdoc.Refuse("pull request #%d's head moved to %s before the review resolved it, and the pass began at %s; "+
+			"nothing was reviewed, posted or recorded and the pass stays open",
+			target.pr, ledgerdoc.Prefix(headSHA, 12), ledgerdoc.Prefix(target.prHead, 12))
+	}
+	return nil
 }
 
 // relaysReview reports whether deliverReview hands result to a relay: it is

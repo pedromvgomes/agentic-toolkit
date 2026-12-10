@@ -74,6 +74,13 @@ type reviewTarget struct {
 	// contextNamed is set when the command line named --context, so only an
 	// explicit contradiction of a pull request's context is refused.
 	contextNamed bool
+	// prHead and prBranch, when set, are the head commit and head branch the
+	// pull request must still be at when the review resolves it. A review that
+	// finds it elsewhere is refused before a panel runs or anything is posted,
+	// so a push landing after a caller checked the pull request cannot spend a
+	// panel on, and post a review of, a commit the caller never meant to review.
+	// Empty, the review takes whatever head it resolves.
+	prHead, prBranch string
 }
 
 const (

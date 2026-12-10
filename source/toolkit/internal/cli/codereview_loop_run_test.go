@@ -534,14 +534,18 @@ func TestPullRequestOnBranchFetchesNothingIntoTheRepository(t *testing.T) {
 
 // headMovesAfterFirstRead answers pull request 7 with its head at first and
 // with moved on every later read, as GitHub does once a push lands between
-// them.
+// them. posts records every request that would write to the pull request.
 type headMovesAfterFirstRead struct {
 	*graphQLDoer
 	baseSHA, moved string
 	reads          int
+	posts          []string
 }
 
 func (d *headMovesAfterFirstRead) Do(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet && strings.HasPrefix(req.URL.Path, "/repos/acme/widgets/") {
+		d.posts = append(d.posts, req.Method+" "+req.URL.Path)
+	}
 	if req.URL.Path == "/repos/acme/widgets/pulls/7" {
 		d.reads++
 		if d.reads == 2 {
@@ -554,9 +558,9 @@ func (d *headMovesAfterFirstRead) Do(req *http.Request) (*http.Response, error) 
 }
 
 // A push that lands before the review resolves its pull request moves the head
-// past the commit the pass began at: the review of it is not recorded, and the
+// past the commit the pass began at: no panel runs, nothing is posted, and the
 // pass stays open holding no review.
-func TestLoopRunRecordsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolvedIt(t *testing.T) {
+func TestLoopRunReviewsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolvedIt(t *testing.T) {
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
 	loopGit(t, work, "push", "--quiet", "origin", moved+":refs/pull/7/head")
@@ -569,6 +573,12 @@ func TestLoopRunRecordsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolved
 		"pull request #7's head moved to "+moved[:12]+" before the review resolved it, and the pass began at "+headSHA[:12])
 	if doer.reads < 2 {
 		t.Fatalf("the pull request was read %d times, want once before the pass and once by the review", doer.reads)
+	}
+	if len(engine.calls) != 0 {
+		t.Errorf("a pull request whose head moved ran a panel: %+v", engine.calls)
+	}
+	if len(doer.posts) != 0 {
+		t.Errorf("a pull request whose head moved was written to: %v", doer.posts)
 	}
 	if reviewed := openReview(t, work, "pr"); reviewed != nil {
 		t.Errorf("a review of a moved head was recorded: %v", reviewed)

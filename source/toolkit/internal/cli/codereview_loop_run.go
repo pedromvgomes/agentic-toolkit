@@ -31,9 +31,10 @@ const (
 		"checked out, which the ledger is kept for, and its head is HEAD: a local\n" +
 		"commit not yet pushed is pushed before the pass reviews. The pass records\n" +
 		"the commit the review resolved and read. A head that has moved by the\n" +
-		"time the review resolves it records nothing and leaves the pass open; a\n" +
-		"push made after that is reviewed by the next pass, whose push-first\n" +
-		"check refuses until the branch has it.\n" +
+		"time the review resolves it is refused before a panel runs: nothing is\n" +
+		"posted or recorded and the pass stays open. A push made after that is\n" +
+		"reviewed by the next pass, whose push-first check refuses until the\n" +
+		"branch has it.\n" +
 		"\n" +
 		"A review that reaches a verdict, or finds the pull request's head already\n" +
 		"carrying one, is recorded in the open pass: the head it read, whether it\n" +
@@ -151,6 +152,11 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		flags.originBase, flags.originBaseNamed = origin, true
 	}
 	res, runErr := reviewChange(ctx, env, target, flags, seam, engine)
+	if runErr != nil {
+		if code, err := ledgerdoc.Finish(env.Stderr, runErr); err == nil && code != 0 {
+			return spec.Coded(code, spec.Reported(errLedgerStatus))
+		}
+	}
 	if runErr != nil || (!res.Available && !res.AlreadyReviewed) {
 		fmt.Fprintf(env.Stderr, "agtk: loop run: pass %d of %d, no verdict; the pass stays open\n", p.Number, p.Max)
 		if runErr == nil {
@@ -203,6 +209,7 @@ func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 	flags := runFlags{timeout: reviewrun.DefaultTimeout, maxParallel: reviewrun.DefaultParallel, json: a.json}
 	if a.pr != 0 {
 		target.pr, target.prNamed = a.pr, true
+		target.prHead, target.prBranch = p.Head, p.Branch
 		return target, flags
 	}
 	// The head is always the commit the pass began at, so an untracked file
