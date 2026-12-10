@@ -113,6 +113,21 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 	}
 
 	target, flags := loopRunTarget(a, p)
+	if phase == "local" && p.ReviewBase != "" && !flags.originBaseNamed {
+		// The ledger holds no origin base, so the narrowed range's merge base
+		// would stand in for it and code the branch added in earlier passes
+		// would be judged preexisting. The whole branch's base anchors origin
+		// at the merge base of the default branch and the head instead.
+		root, err := review.RepoRoot(env.WorkDir)
+		if err != nil {
+			return fmt.Errorf("locate the repository: %w", err)
+		}
+		whole, err := review.DetectBase(root)
+		if err != nil {
+			return fmt.Errorf("the ledger holds no origin base and the branch's own base is not found: %w", err)
+		}
+		flags.originBase, flags.originBaseNamed = whole, true
+	}
 	res, runErr := reviewChange(ctx, env, target, flags, seam, engine)
 	if runErr != nil || (!res.Available && !res.AlreadyReviewed) {
 		fmt.Fprintf(env.Stderr, "agtk: loop run: pass %d of %d, no verdict; the pass stays open\n", p.Number, p.Max)
@@ -156,7 +171,8 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 // phase, and on the local phase the range the ledger gives it — the whole
 // branch on the first pass, and from the pass's review base to the commit it
 // began at on a later one, judged against the origin base the first pass
-// recorded.
+// recorded. A ledger that holds none leaves the origin base unnamed here, and
+// loopRun names the whole branch's base.
 func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 	target := reviewTarget{context: string(review.ContextWorktree), panel: a.panel}
 	flags := runFlags{timeout: reviewrun.DefaultTimeout, maxParallel: reviewrun.DefaultParallel, json: a.json}

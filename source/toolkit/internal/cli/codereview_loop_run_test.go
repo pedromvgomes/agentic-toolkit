@@ -247,6 +247,34 @@ func TestLoopRunGivesALaterLocalPassItsRangeFromTheLedger(t *testing.T) {
 	}
 }
 
+// A ledger without an origin base must not let the narrowed range stand in for
+// it: code added in earlier passes would be judged preexisting.
+func TestLoopRunAnchorsALaterPassAtTheWholeBranchWhenTheLedgerHoldsNoOriginBase(t *testing.T) {
+	work, baseSHA, _ := loopRepo(t, "feature/x")
+	first := localChange(t, work)
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+		t.Fatalf("the first review failed: %v\n%s", err, stderr)
+	}
+	writeTestFile(t, work, "c.go", "package a\n\nfunc four() {}\n")
+	loopGit(t, work, "add", "-A")
+	loopGit(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--quiet", "-m", "fix")
+	fix := loopGit(t, work, "rev-parse", "HEAD")
+	recordLocalPass(t, work, []string{fix}, "")
+
+	engine := &cannedEngine{review: reviewFor(true)}
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run); err != nil {
+		t.Fatalf("the second review failed: %v\n%s", err, stderr)
+	}
+	if len(engine.calls) != 1 {
+		t.Fatalf("the engine ran %d times, want 1", len(engine.calls))
+	}
+	got := engine.calls[0]
+	if got.Base != first || got.OriginBase != baseSHA {
+		t.Errorf("the second pass reviewed base %s against origin %s, want base %s against the whole branch's base %s",
+			got.Base, got.OriginBase, first, baseSHA)
+	}
+}
+
 // writeTestFile writes body to name in dir.
 func writeTestFile(t *testing.T, dir, name, body string) {
 	t.Helper()
