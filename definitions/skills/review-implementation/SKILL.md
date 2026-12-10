@@ -146,8 +146,12 @@ nothing else. An acceptance comes before `record`, in the step that decides the 
 the phase. If the owner then asks for work by hand, such as fixing a finding, what the ledger
 still takes depends on the stop:
 
-- After `capped` or `left for a person`, a commit made by hand is reviewed by a pass of its own,
-  delta only, where `begin` opens one: when `status` prints `next` as `review`.
+- After `left for a person`, a commit made by hand is reviewed by a pass of its own, delta only,
+  where `begin` opens one: when `status` prints `next` as `review`.
+- After `capped`, `begin` opens no pass until the owner runs
+  `agtk code-review raise-cap --phase local --max <n>`: ask the owner to, and never run it
+  yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
+  work as hand-run and the branch as not done.
 - After `stalled` or `triage unreliable`, `begin` opens no pass and `record` has no step to
   record into, so no commit made by hand can be reviewed through the ledger. List each under
   "Unreviewed commits", report the work as hand-run and the branch as not done.

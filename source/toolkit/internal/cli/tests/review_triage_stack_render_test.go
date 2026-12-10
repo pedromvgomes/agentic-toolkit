@@ -1635,12 +1635,46 @@ func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *test
 			t.Errorf("%s has no paragraph for a stop that is not clean", rel)
 			continue
 		}
-		after, _, _ = strings.Cut(after, "the same rules still hold")
+		after, _, ok = strings.Cut(after, "Work by hand never ends with")
+		if !ok {
+			t.Errorf("%s does not end its paragraph for a stop that is not clean with the rule on work by hand", rel)
+			continue
+		}
 		if strings.Contains(after, "accepting one") || strings.Contains(after, "accepting a finding") {
 			t.Errorf("%s lists accepting a finding as work after a stop that is not clean: %q", rel, after)
 		}
 		if !strings.Contains(after, "does not reopen the phase") {
 			t.Errorf("%s does not say an acceptance after a stall leaves the phase stalled", rel)
+		}
+	}
+}
+
+// A capped phase opens no pass however many commits land, so a commit made by
+// hand after `capped` waits on the owner's raise-cap. A skill that groups
+// `capped` with the stops where `begin` still opens a pass sends the agent
+// into a refusal with no instruction and no ask of the owner.
+func TestALoopStoppedCappedSendsHandMadeCommitsToTheOwnersRaiseCap(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, phase := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "local",
+		".claude/skills/review-pull-request/SKILL.md":   "pr",
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		_, after, ok := strings.Cut(text, "**After a stop that is not clean.**")
+		if !ok {
+			t.Errorf("%s has no paragraph for a stop that is not clean", rel)
+			continue
+		}
+		after, _, _ = strings.Cut(after, "Work by hand never ends with")
+		want := "After `capped`, `begin` opens no pass until the owner runs `agtk code-review raise-cap --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself."
+		if !strings.Contains(after, want) {
+			t.Errorf("%s does not send a commit made by hand after `capped` to the owner's raise-cap: %q", rel, after)
+		}
+		if !strings.Contains(after, "Until then, list each commit made by hand under \"Unreviewed commits\"") {
+			t.Errorf("%s does not list a commit made by hand after `capped` as unreviewed", rel)
+		}
+		if strings.Contains(after, "After `capped` or") || strings.Contains(after, "any other stop") {
+			t.Errorf("%s groups `capped` with the stops where `begin` still opens a pass", rel)
 		}
 	}
 }
