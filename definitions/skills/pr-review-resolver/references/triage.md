@@ -550,24 +550,25 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   `status`'s `base` and `head`, which are never passed, and `--full` is never passed either. A
   lost `pr` ledger restarts the pass count at 1, never the range.
 - **The review file is built from the threads.** `run --pr --json` carries no findings list, so
-  a pass's `<review.json>` is `{"findings": [...]}` with one entry per open agtk finding thread
-  (root comment by the review App's login, one fingerprint marker, as `pr-review-resolver`'s
-  "agtk findings" defines it) whose `root` no review file of a pass the ledger records lists. A
-  thread is identified by `root`, its root comment's id, never by its fingerprint: the engine
-  posts a finding again on a new thread when its only thread is outdated, and that thread is
-  triaged on its own evidence even when the fingerprint was decided before. With the ledger
-  lost, every such thread is triaged again. Each entry takes `root` from its thread,
-  `fingerprint` from its marker, `severity` and `category` from its heading, `origin`
-  `preexisting` when the heading carries ` · _pre-existing_` after its bold severity span
-  (absent, `introduced`), `path` and `start_line` from its thread. The checker accepts that
-  shape as it accepts `run --json`'s and ignores `root`; threads sharing a fingerprint share its
-  one decision. The triager and the Dismissal check are handed every such thread's text, and a
-  dismissal or deferral stands only when its evidence stops every one of those threads'
-  scenarios; otherwise the fingerprint is fixed or escalated. A pass with no such thread is
-  still begun and recorded, with an empty list.
+  a pass's `<review.json>` is `{"findings": [...]}` with one entry per fingerprint among the open
+  agtk finding threads (root comment by the review App's login, one fingerprint marker, as
+  `pr-review-resolver`'s "agtk findings" defines it) whose latest comment is not this account's
+  and whose `root` no review file of a pass the ledger records lists. A thread is identified by
+  `root`, its root comment's id, never by its fingerprint alone: the engine posts a finding again
+  on a new thread when its only thread is outdated, and that thread is triaged on its own
+  evidence even when the fingerprint was decided before. An entry takes `fingerprint` from the
+  marker, `category` from the heading, `path` and `start_line` from its first thread, `severity`
+  as the highest of its threads' and `origin` `introduced` when any of them is (absent
+  ` · _pre-existing_` after the bold severity span, a thread is introduced), and `roots`, the
+  list of its threads' root ids. The checker accepts that shape as it accepts `run --json`'s and
+  ignores `roots`. The triager and the Dismissal check are handed every thread's text. A dismissal
+  stands only when its evidence stops every thread's scenario, and a deferral only when its
+  evidence of scope, and of why waiting is acceptable, holds for every thread's scenario;
+  otherwise the fingerprint is fixed or escalated. A pass with no such thread is still begun and
+  recorded, with an empty list.
 - **A prompt-injection thread is in every pass's review file.** Every agtk finding thread whose
   category is `security:prompt-injection` or a sub-category of it is listed, resolved or not,
-  even when an earlier pass's review file lists its `root` and even when its latest comment is
+  even when an earlier pass's review file lists its `root`s and even when its latest comment is
   this account's left-for-a-person reply. The rule above skips a resolved thread, so without this
   a lost `pr` ledger drops a finding someone resolved and the phase reads clean while it stands;
   listed, it is recorded
