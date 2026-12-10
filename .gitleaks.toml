@@ -22,8 +22,8 @@ paths = [
 ]
 
 [[allowlists]]
-description = "an invalid example whose point is a value that only looks like a token"
-targetRules = ["github-pat"]
+description = "an invalid example whose point is a value that only looks like a token, so two rules read it as one"
+targetRules = ["github-pat", "generic-api-key"]
 paths = ['''^contracts/usage-ingest/v1/examples/invalid/token-response-not-a-token\.json$''']
 
 [[allowlists]]
