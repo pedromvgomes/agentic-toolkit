@@ -514,6 +514,24 @@ func TestLoopRunRefusesAPullRequestWhoseHeadIsBehindTheBranch(t *testing.T) {
 	}
 }
 
+// The check made before a pass opens reads only what GitHub says of the pull
+// request: the review that follows fetches and anchors it, so fetching the pull
+// ref and reading the whole diff here would pay for both twice.
+func TestPullRequestOnBranchFetchesNothingIntoTheRepository(t *testing.T) {
+	work, baseSHA, headSHA := loopRepo(t, "feature/x")
+	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
+	env := &Env{Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, WorkDir: work}
+
+	if err := pullRequestOnBranch(context.Background(), env, 7, "feature/x", headSHA, seam); err != nil {
+		t.Fatalf("an open pull request at the branch's head was refused: %v", err)
+	}
+	cmd := exec.Command("git", "cat-file", "-e", headSHA+"^{commit}")
+	cmd.Dir = work
+	if err := cmd.Run(); err == nil {
+		t.Errorf("the check fetched the pull request's head %s into the repository", headSHA)
+	}
+}
+
 // headMovesAfterFirstRead answers pull request 7 with its head at first and
 // with moved on every later read, as GitHub does once a push lands between
 // them.

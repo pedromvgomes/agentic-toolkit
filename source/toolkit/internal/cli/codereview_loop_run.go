@@ -224,25 +224,27 @@ func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 // request recorded here would be accounted against commits it never read; and
 // with local commits not yet pushed, the review would read the pull request's
 // older head and the pass could reach clean with those commits unreviewed.
+// It reads only what GitHub says of the pull request: the review that follows
+// fetches and anchors it.
 func pullRequestOnBranch(ctx context.Context, env *Env, number int, branch, head string, seam clientSeam) error {
 	root, err := review.RepoRoot(env.WorkDir)
 	if err != nil {
 		return fmt.Errorf("locate the repository: %w", err)
 	}
-	t, err := readPullRequest(ctx, root, number, seam)
+	pr, err := readPullRequestState(ctx, root, number, seam)
 	if err != nil {
 		return err
 	}
-	if t.pr.State != "open" {
-		return ledgerdoc.Refuse("pull request #%d is %s: --pr names an open pull request", number, t.pr.State)
+	if pr.State != "open" {
+		return ledgerdoc.Refuse("pull request #%d is %s: --pr names an open pull request", number, pr.State)
 	}
-	if t.pr.HeadRef != branch {
+	if pr.HeadRef != branch {
 		return ledgerdoc.Refuse("pull request #%d is on %s, not %s: check out its head branch, which the ledger is kept for",
-			number, t.pr.HeadRef, branch)
+			number, pr.HeadRef, branch)
 	}
-	if t.pr.HeadSHA != head {
+	if pr.HeadSHA != head {
 		return ledgerdoc.Refuse("push first: pull request #%d's head is %s, the branch is at %s",
-			number, ledgerdoc.Prefix(t.pr.HeadSHA, 12), ledgerdoc.Prefix(head, 12))
+			number, ledgerdoc.Prefix(pr.HeadSHA, 12), ledgerdoc.Prefix(head, 12))
 	}
 	return nil
 }

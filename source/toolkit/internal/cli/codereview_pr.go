@@ -364,29 +364,79 @@ func readAsApp(ctx context.Context, root string, number int, slug gitremote.Slug
 
 // readPullRequest resolves a pull request for a command that posts nothing.
 //
+// It reads through the credential readUnanchored settles on, and brings the
+// pull request's commits into the local repository.
+func readPullRequest(ctx context.Context, root string, number int, seam clientSeam) (*pullRequestTarget, error) {
+	r, err := readUnanchored(ctx, root, number, seam)
+	if err != nil {
+		return nil, err
+	}
+	t, err := anchorPullRequest(root, number, r.slug, r.pr)
+	if err != nil {
+		return nil, err
+	}
+	t.reader, t.client = r.reader, r.client
+	return t, nil
+}
+
+// readPullRequestState reads a pull request as readPullRequest does, through
+// the same credential and with the same refusals, and brings nothing into the
+// local repository. It is for a check that needs only what GitHub says of the
+// pull request — its state, head branch and head commit — and would otherwise
+// pay for a fetch and a whole diff it never reads.
+func readPullRequestState(ctx context.Context, root string, number int, seam clientSeam) (githubapp.PullRequest, error) {
+	r, err := readUnanchored(ctx, root, number, seam)
+	if err != nil {
+		return githubapp.PullRequest{}, err
+	}
+	return r.pr, nil
+}
+
+// unanchoredRead is a pull request as GitHub reports it, and what it was read
+// through.
+type unanchoredRead struct {
+	slug   gitremote.Slug
+	pr     githubapp.PullRequest
+	reader pullRequestReader
+	// client is the App's, and is nil when the pull request was read with a
+	// token.
+	client *githubapp.Client
+}
+
+// readUnanchored reads a pull request for a command that posts nothing, and
+// touches nothing in the local repository.
+//
 // It reads as the App when this machine is registered, and otherwise with a
 // token from GH_TOKEN, GITHUB_TOKEN or gh's login. Only a machine holding no
 // registration at all falls back: one holding a broken or half-written
 // registration is refused with what fixes it, because reading under another
 // identity would hide the breakage until the first command that posts.
-func readPullRequest(ctx context.Context, root string, number int, seam clientSeam) (*pullRequestTarget, error) {
+func readUnanchored(ctx context.Context, root string, number int, seam clientSeam) (unanchoredRead, error) {
 	slug, err := gitremote.RemoteSlug(root, gitremote.DefaultRemote)
 	if err != nil {
-		return nil, err
+		return unanchoredRead{}, err
 	}
 	client, err := seam.client(slug)
 	if err == nil {
-		return readAsApp(ctx, root, number, slug, client)
+		pr, err := client.ReadPullRequest(ctx, number)
+		if err != nil {
+			return unanchoredRead{}, err
+		}
+		return unanchoredRead{slug: slug, pr: pr, reader: client, client: client}, nil
 	}
 	if !githubapp.Unregistered(err) {
-		return nil, err
+		return unanchoredRead{}, err
 	}
 	token, source, lookupErr := seam.token()
 	if token == "" {
-		return nil, fmt.Errorf("%w, or set GH_TOKEN or GITHUB_TOKEN to a token that can read %s, or run `gh auth login`%s",
+		return unanchoredRead{}, fmt.Errorf("%w, or set GH_TOKEN or GITHUB_TOKEN to a token that can read %s, or run `gh auth login`%s",
 			err, slug, ghLookupNote(lookupErr))
 	}
-	return readWithToken(ctx, root, number, slug, token, source, seam)
+	reader, pr, err := readPullRequestWithToken(ctx, number, slug, token, source, seam)
+	if err != nil {
+		return unanchoredRead{}, err
+	}
+	return unanchoredRead{slug: slug, pr: pr, reader: reader}, nil
 }
 
 // readWithToken reads a pull request with a token, which the target then
@@ -395,18 +445,9 @@ func readPullRequest(ctx context.Context, root string, number int, seam clientSe
 func readWithToken(ctx context.Context, root string, number int, slug gitremote.Slug, token, source string,
 	seam clientSeam,
 ) (*pullRequestTarget, error) {
-	reader, err := githubapp.NewReadClient(token, slug.String(), seam.options()...)
+	reader, pr, err := readPullRequestWithToken(ctx, number, slug, token, source, seam)
 	if err != nil {
 		return nil, err
-	}
-	pr, err := reader.ReadPullRequest(ctx, number)
-	if err != nil {
-		// GitHub answers a token that cannot see a repository as though the
-		// repository were not there, so a missing pull request and a token
-		// without access read alike. Naming the token is what lets somebody
-		// tell them apart.
-		return nil, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
-			slug, number, source, err)
 	}
 	t, err := anchorPullRequest(root, number, slug, pr)
 	if err != nil {
@@ -414,6 +455,28 @@ func readWithToken(ctx context.Context, root string, number int, slug gitremote.
 	}
 	t.reader = reader
 	return t, nil
+}
+
+// readPullRequestWithToken reads a pull request with a token and returns the
+// read-only client it read through. source is where the token came from, for
+// an error to name.
+func readPullRequestWithToken(ctx context.Context, number int, slug gitremote.Slug, token, source string,
+	seam clientSeam,
+) (*githubapp.ReadClient, githubapp.PullRequest, error) {
+	reader, err := githubapp.NewReadClient(token, slug.String(), seam.options()...)
+	if err != nil {
+		return nil, githubapp.PullRequest{}, err
+	}
+	pr, err := reader.ReadPullRequest(ctx, number)
+	if err != nil {
+		// GitHub answers a token that cannot see a repository as though the
+		// repository were not there, so a missing pull request and a token
+		// without access read alike. Naming the token is what lets somebody
+		// tell them apart.
+		return nil, githubapp.PullRequest{}, fmt.Errorf("read %s#%d with the token in %s, which GitHub answers as though nothing is there when it cannot see the repository: %w",
+			slug, number, source, err)
+	}
+	return reader, pr, nil
 }
 
 // relayNouns names what each relay action hands over, for a line of output.
