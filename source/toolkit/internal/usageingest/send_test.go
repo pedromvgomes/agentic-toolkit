@@ -1,6 +1,7 @@
 package usageingest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -425,6 +426,25 @@ func TestTheBackoffIsJitteredBetweenHalfAndAllOfTheStep(t *testing.T) {
 				t.Errorf("rand %v attempt %d: backoff %v outside [%v, %v)", r, attempt, got, step/2, step)
 			}
 		}
+	}
+}
+
+func TestTheDefaultJitterIsUniformInZeroToOneAndZeroWhenRandomnessFails(t *testing.T) {
+	if got := randomFloat(bytes.NewReader(bytes.Repeat([]byte{0xff}, 8))); got < 0.999 || got >= 1 {
+		t.Errorf("all-ones bytes gave %v, want just under 1", got)
+	}
+	if got := randomFloat(bytes.NewReader(make([]byte, 8))); got != 0 {
+		t.Errorf("zero bytes gave %v, want 0", got)
+	}
+	if got := randomFloat(bytes.NewReader([]byte{1, 2, 3})); got != 0 {
+		t.Errorf("a short read gave %v, want 0", got)
+	}
+	s, err := NewSender(testToken(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.rand(); got < 0 || got >= 1 {
+		t.Errorf("default rand = %v, want [0, 1)", got)
 	}
 }
 

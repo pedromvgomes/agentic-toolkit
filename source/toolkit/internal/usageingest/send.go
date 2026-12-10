@@ -3,11 +3,12 @@ package usageingest
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -160,8 +161,8 @@ type Options struct {
 	// Sleep waits d, returning early with ctx's error when ctx is done. Nil
 	// sleeps for real.
 	Sleep func(ctx context.Context, d time.Duration) error
-	// Rand returns a number in [0, 1) the backoff is jittered by. Nil is
-	// math/rand/v2's Float64.
+	// Rand returns a number in [0, 1) the backoff is jittered by. Nil draws
+	// from crypto/rand, and is 0 (no jitter) when that cannot be read.
 	Rand func() float64
 	// Now is the time an HTTP-date Retry-After is measured from. Nil is
 	// time.Now.
@@ -208,7 +209,7 @@ func NewSender(token usagetoken.Token, opts Options) (*Sender, error) {
 		s.sleep = sleep
 	}
 	if s.rand == nil {
-		s.rand = rand.Float64
+		s.rand = func() float64 { return randomFloat(rand.Reader) }
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -544,6 +545,17 @@ func (s *Sender) post(ctx context.Context, payload []byte) (int, http.Header, []
 func (s *Sender) backoff(attempt int) time.Duration {
 	d := baseBackoff << (attempt - 1)
 	return d/2 + time.Duration(s.rand()*float64(d/2))
+}
+
+// randomFloat returns a uniform number in [0, 1) drawn from r, or 0 when r
+// cannot supply 8 bytes: a backoff without jitter is still a backoff, and the
+// send is not failed for want of randomness.
+func randomFloat(r io.Reader) float64 {
+	var b [8]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0
+	}
+	return float64(binary.BigEndian.Uint64(b[:])>>11) / (1 << 53)
 }
 
 // fail builds an *Error whose text has the token removed.
