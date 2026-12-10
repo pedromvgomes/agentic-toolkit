@@ -19,6 +19,22 @@
 // origin is introduced, so an introduced RED is never deferred. The Dismissal
 // check judges a deferral as it judges a dismissal.
 //
+// A RED or AMBER finding the owner has decided to live with, of either origin,
+// is accepted. A GREEN remark is not triaged and a prompt-injection finding is
+// only ever left for a person, so neither is accepted. An acceptance covers the
+// pass it was recorded in; a later pass that reports the same fingerprint needs
+// the owner's acceptance again. The owner records the acceptance with `agtk code-review accept`,
+// which is not pre-approved and so prompts; a pass's accept decision for a
+// fingerprint the ledger holds no such acceptance of is refused, recording
+// nothing, and the step can be recorded again once the owner has accepted it.
+// The record raises the bar and leaves an audit trail, but it is trust-based:
+// anything that can write the ledger file can add one. The entry
+// gives the decision (reason), the failure scenario that remains (risk), and
+// an open issue of the repository under review that carries the fix, or none
+// (tracked). The owner's words it quotes (accepted_by) are the triager's text
+// and establish nothing. An accepted finding never stalls the phase, and the
+// Dismissal check does not judge it.
+//
 // The first pass's review document names the origin base every finding's
 // origin was judged against (origin_base). The ledger keeps it, and status
 // prints it, so a later pass that reviews only fix commits judges origin
@@ -29,9 +45,14 @@
 // which dismissals stand and nothing that only reads it has to work that out.
 //
 // A report whose fields do not agree with each other (a decision the outcome
-// cannot follow, a missing decision) is refused and nothing is recorded: the
-// step stays open and the report is corrected and recorded again. A step that
-// contradicts git or the contract marks the ledger unreliable.
+// cannot follow, a missing decision) is refused and the step is not recorded:
+// it stays open and the report is corrected and recorded again. An accept
+// decision the owner never recorded is noted under refused_acceptances as the
+// step is refused. A step that contradicts git or the contract marks the
+// ledger unreliable.
+//
+// Record and Accept write the ledger through reviewloop, holding its lock from
+// the read to the last save.
 //
 // Git and GitHub are read through the git and gh executables on PATH, run in
 // the repository the ledger belongs to.
@@ -60,12 +81,12 @@ type Options = reviewloop.Options
 type obj = ledgerdoc.Obj
 
 var (
-	decisions   = []string{"fix", "dismiss", "escalate", "defer"}
+	decisions   = []string{"fix", "dismiss", "escalate", "defer", "accept"}
 	escalations = []string{"local-fix", "reproduced", "no-repro", "person"}
-	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred"}
+	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred", "accepted"}
 	// A deferred finding is real and is not fixed in this change: an open
 	// issue records it. A finding of these severities is deferred only when its
-	// origin is preexisting: a RED the change introduced is always fixed in it.
+	// origin is preexisting: a RED the change introduced is never deferred.
 	deferrableOnlyIfPreexisting = []string{"RED"}
 	// Whether a finding's defect was already reachable at the change's base. A
 	// finding that carries no origin is introduced: uncertainty never lets a
@@ -83,6 +104,9 @@ var (
 
 const (
 	deferredLabel = "agtk:deferred"
+	// trackedByNone is what an accepted finding's tracked names when no issue
+	// carries its fix.
+	trackedByNone = "none"
 	// A finding filed under this category, or under a sub-category of it such
 	// as security:prompt-injection:suppression, says the change carries text
 	// written to steer a reviewer. Only a person decides what to do about it:
@@ -99,8 +123,8 @@ type checker struct {
 	git reviewgit.Repo
 	// formErrors are the errors that are a mistake in how a report was
 	// written, not a contradiction of git or of the contract. A step whose
-	// errors are all of this kind is refused and nothing is recorded, so the
-	// report can be corrected and recorded again.
+	// errors are all of this kind is refused and not recorded, so the report
+	// can be corrected and recorded again.
 	formErrors map[string]bool
 	// warnings are what a recorded step noticed without refusing it.
 	warnings []string
@@ -108,6 +132,19 @@ type checker struct {
 	// run makes.
 	repo, repoErr string
 	repoRead      bool
+	// issues is each issue a run has read through gh, by lower-cased
+	// repository and number.
+	issues map[string]issueRead
+	// acceptances is the owner's latest acceptance the ledger holds of each
+	// fingerprint, read when a pass is recorded.
+	acceptances map[string]reviewloop.Acceptance
+	// open is the step a pass is recorded into; an acceptance recorded before
+	// it started does not hold for it.
+	open reviewloop.OpenStep
+	// unrecordedAcceptances is each fingerprint a pass claimed accepted that
+	// the ledger holds no owner's acceptance of recorded while the step was
+	// open, in the order it was judged.
+	unrecordedAcceptances []string
 }
 
 func newChecker(o Options) *checker {
@@ -220,9 +257,12 @@ type RecordOptions struct {
 }
 
 // Record checks the open step's report against git and records it in the
-// ledger. A report that does not hold together is refused with nothing
+// ledger. A report that does not hold together is refused and the step is not
 // recorded (exit 1, `refused:`); a step that contradicts git or the contract
-// marks the ledger unreliable (exit 1, `triage unreliable:`).
+// marks the ledger unreliable (exit 1, `triage unreliable:`). An acceptance a
+// report claims that the owner never recorded is noted under
+// refused_acceptances whether the step is refused or makes the ledger
+// unreliable. The ledger's lock is held from the read to the last save.
 func Record(o Options, r RecordOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.record(r))
@@ -239,6 +279,7 @@ func (c *checker) record(r RecordOptions) error {
 		}
 		return ledgerdoc.Refuse("no ledger to record into (%s)", lost)
 	}
+	defer ledger.Release()
 	open, ok := ledger.Open()
 	if !ok {
 		return ledgerdoc.Refuse("no step is open: run begin first")
@@ -262,8 +303,21 @@ func (c *checker) record(r RecordOptions) error {
 	if err != nil {
 		return err
 	}
+	noted, err := c.noteRefusedAcceptances(ledger, open)
+	if err != nil {
+		return err
+	}
 	if c.allForm(errs) {
-		fmt.Fprintln(c.Stderr, "refused: the report does not hold together; nothing was recorded and the step is still open.")
+		if noted {
+			if err := ledger.Save(); err != nil {
+				return err
+			}
+		}
+		fmt.Fprint(c.Stderr, "refused: the report does not hold together; the step was not recorded and is still open.")
+		if len(c.unrecordedAcceptances) > 0 {
+			fmt.Fprint(c.Stderr, " Each acceptance the owner never recorded is noted under refused_acceptances.")
+		}
+		fmt.Fprintln(c.Stderr)
 		fmt.Fprintln(c.Stderr, "Correct the report and run record again:")
 		for _, e := range errs {
 			fmt.Fprintln(c.Stderr, "  - "+e)
@@ -297,4 +351,19 @@ func (c *checker) record(r RecordOptions) error {
 		return err
 	}
 	return ledgerdoc.Print(c.Stdout, out)
+}
+
+// noteRefusedAcceptances notes in the ledger, under refused_acceptances, each
+// fingerprint the step claimed accepted with no owner's acceptance in the
+// ledger, at the current HEAD, and reports whether it noted any. The note
+// leaves the open step as it is: the step is still unrecorded.
+func (c *checker) noteRefusedAcceptances(ledger *reviewloop.Ledger, open reviewloop.OpenStep) (bool, error) {
+	if len(c.unrecordedAcceptances) == 0 {
+		return false, nil
+	}
+	head, err := c.git.Head()
+	if err != nil {
+		return false, err
+	}
+	return ledger.NoteRefusedAcceptances(c.unrecordedAcceptances, head, open.Pass), nil
 }

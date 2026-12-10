@@ -46,9 +46,12 @@ type Reviewed struct {
 // one, which happens only when the phase is review. A phase with no ledger is
 // review, and its ledger is created with the default cap.
 //
+// The ledger's lock is held from the read to the save, and released before
+// OpenReview returns: the review that follows runs without it.
+//
 // ready, when it is not nil, runs once the phase is known to take a review and
-// before the ledger is written; an error from it refuses the pass with the
-// ledger as it was. It is handed the branch the ledger is kept for and the
+// before the ledger is written, under the ledger's lock; an error from it
+// refuses the pass with the ledger as it was. It is handed the branch the ledger is kept for and the
 // commit the pass begins or continues at, which is HEAD.
 //
 // A refusal names what the phase does instead, writes `refused:` and its reason
@@ -61,10 +64,11 @@ func OpenReview(o Options, phase string, ready func(branch, head string) error) 
 }
 
 func (lp *loop) openReview(phase string, ready func(branch, head string) error) (Pass, error) {
-	ledger, _, err := lp.beginLedger(BeginOptions{Phase: phase, Step: "pass", Max: Cap})
+	ledger, _, err := lp.beginLedger(BeginOptions{Phase: phase, Step: "pass", Max: DefaultMax})
 	if err != nil {
 		return Pass{}, err
 	}
+	defer ledger.Release()
 	changed, untracked, err := lp.git.Worktree()
 	if err != nil {
 		return Pass{}, err
@@ -182,9 +186,10 @@ func (l *Ledger) openPass(opened bool) Pass {
 }
 
 // RecordReview records r in p, the pass the review ran in. The ledger is read
-// again here rather than kept from OpenReview, so a change written to it while
-// the review ran, such as a raise of its cap, is kept: only the review is
-// added. A pass that is no longer open, or already holds a review, is refused
+// again here, under its lock, rather than kept from OpenReview, so a change
+// written to it while the review ran, such as a raise of its cap, is kept:
+// only the review is added, and a write that waits on the lock meanwhile reads
+// the ledger with the review in it. A pass that is no longer open, or already holds a review, is refused
 // and nothing is recorded.
 func RecordReview(o Options, phase string, p Pass, r Reviewed) (int, error) {
 	lp := newLoop(o)
@@ -202,6 +207,7 @@ func (lp *loop) recordReview(phase string, p Pass, r Reviewed) error {
 		}
 		return ledgerdoc.Refuse("no ledger to record the review into (%s); nothing was recorded", lost)
 	}
+	defer ledger.Release()
 	return ledger.setReviewed(p, r)
 }
 

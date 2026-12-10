@@ -128,7 +128,7 @@ func (r *repo) begin(b BeginOptions) result {
 		b.Step = "pass"
 	}
 	if b.Max == 0 {
-		b.Max = Cap
+		b.Max = DefaultMax
 	}
 	return r.run(func(o Options) (int, error) { return Begin(o, b) })
 }
@@ -197,4 +197,20 @@ func wantFields(t *testing.T, what string, got map[string]any, want map[string]a
 func (r *repo) raise(max int) result {
 	r.t.Helper()
 	return r.run(func(o Options) (int, error) { return Raise(o, RaiseOptions{Phase: "local", Max: max}) })
+}
+
+// accept records the owner's acceptance of fp in the open step at HEAD, as
+// the triage checker's accept does, and fails the test unless it was saved.
+func (r *repo) accept(fp string) {
+	r.t.Helper()
+	ledger, lost, err := Load(r.dir, "local")
+	if err != nil || ledger == nil {
+		r.t.Fatalf("the ledger did not load: %v %q", err, lost)
+	}
+	defer ledger.Release()
+	open, _ := ledger.Open()
+	ledger.AddAcceptance(fp, r.head(), open)
+	if err := ledger.Save(); err != nil {
+		r.t.Fatal(err)
+	}
 }

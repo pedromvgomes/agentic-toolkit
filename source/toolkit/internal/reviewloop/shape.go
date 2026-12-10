@@ -64,16 +64,76 @@ func checkShape(doc any) error {
 			return err
 		}
 	}
+	// A ledger written before any owner accepted a finding has no acceptances,
+	// and reads as one with none.
+	accepted, err := ledgerdoc.Require(ledger, "acceptances", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(accepted) {
+		if err := checkAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
+	// A ledger in which no pass claimed an acceptance the owner had not
+	// recorded has no refused_acceptances, and reads as one with none.
+	refused, err := ledgerdoc.Require(ledger, "refused_acceptances", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(refused) {
+		if err := checkRefusedAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// checkRefusedAcceptanceShape fails unless refused acceptance n has every key
+// the commands read.
+func checkRefusedAcceptanceShape(n int, raw any) error {
+	where := fmt.Sprintf("refused acceptance %d", n)
+	refused, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	for _, key := range []string{"fingerprint", "head", "time"} {
+		if _, err := ledgerdoc.Require(refused, key, []string{ledgerdoc.KindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	_, err := ledgerdoc.Require(refused, "pass", []string{ledgerdoc.KindInt}, where, false)
+	return err
+}
+
+// checkAcceptanceShape fails unless the owner's acceptance n has every key
+// the commands read.
+func checkAcceptanceShape(n int, raw any) error {
+	where := fmt.Sprintf("acceptance %d", n)
+	accepted, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	for _, key := range []string{"fingerprint", "head", "time"} {
+		if _, err := ledgerdoc.Require(accepted, key, []string{ledgerdoc.KindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	// An acceptance recorded while no step was open names none.
+	if _, err := ledgerdoc.Require(accepted, "step", []string{ledgerdoc.KindStr}, where, true); err != nil {
+		return err
+	}
+	_, err := ledgerdoc.Require(accepted, "pass", []string{ledgerdoc.KindInt}, where, true)
+	return err
 }
 
 // checkRaisedShape fails unless every raise the ledger records has its from,
 // to and at, each raise starts at the cap the one before it reached, lifts it,
-// and the last reaches the ledger's max. The first raise starts within 1..Cap
-// and no raise reaches past RaiseCeiling; a ledger that records no raise has
-// a max within 1..Cap. A ledger that records no raise has no raised key.
-// Nothing authenticates the file, so these bounds are all the code can hold a
-// hand-edited ledger to.
+// and the last reaches the ledger's max. The first raise starts within 1..Cap,
+// the caps begin accepts, and no raise reaches past RaiseCeiling; a ledger
+// that records no raise has a max within 1..Cap. A ledger that records no
+// raise has no raised key. Nothing authenticates the file, so these bounds are
+// all the code can hold a hand-edited ledger to.
 func checkRaisedShape(ledger obj) error {
 	raised, err := ledgerdoc.Require(ledger, "raised", []string{ledgerdoc.KindList}, "the ledger", true)
 	if err != nil {

@@ -31,9 +31,9 @@ const (
 
 	codeReviewLoopPhaseUsage    = "the review phase: local (before the pull request) or pr (after it); required"
 	codeReviewLoopStepUsage     = "the step to open: pass, or check for the Dismissal check (default pass)"
-	codeReviewLoopMaxUsage      = "the most passes the phase may take (default 5)"
+	codeReviewLoopMaxUsage      = "the most passes the phase may take, 1 to 10; sets a new phase's cap, and a phase that has a ledger refuses one above its stored cap (default 5)"
 	codeReviewLoopResumeUsage   = "resume the open step HEAD has moved past"
-	codeReviewLoopRaiseMaxUsage = "the phase's new cap: above its current one, and at most 50; required"
+	codeReviewLoopRaiseMaxUsage = "the phase's new cap: above its current one, and at most 10; required"
 
 	// codeReviewLoopRaiseNoTerminal is raise's refusal when stdin or stdout is
 	// not a terminal.
@@ -126,7 +126,7 @@ func newCodeReviewLoopPathSpec() *spec.Command {
 func newCodeReviewLoopBeginSpec() *spec.Command {
 	phase := reviewPhaseFlag()
 	step := spec.StringFlag("step", codeReviewLoopStepUsage, spec.Complete(spec.CompleteChoices(reviewloop.Steps...)))
-	max := spec.IntFlag("max", codeReviewLoopMaxUsage, spec.Default(reviewloop.Cap))
+	max := spec.IntFlag("max", codeReviewLoopMaxUsage, spec.Default(reviewloop.DefaultMax))
 	resume := spec.BoolFlag("resume", codeReviewLoopResumeUsage)
 	return ledgerSubcommand("begin", codeReviewLoopBeginSummary, codeReviewLoopLong, []spec.Flag{phase, step, max, resume},
 		func(inv *spec.Invocation) (ledgerCall, error) {
@@ -138,7 +138,7 @@ func newCodeReviewLoopBeginSpec() *spec.Command {
 			if err != nil {
 				return nil, err
 			}
-			b := reviewloop.BeginOptions{Phase: p, Step: s, Max: max.Get(inv), Resume: resume.Get(inv)}
+			b := reviewloop.BeginOptions{Phase: p, Step: s, Max: max.Get(inv), MaxGiven: max.IsSet(inv), Resume: resume.Get(inv)}
 			return func(o reviewloop.Options) (int, error) { return reviewloop.Begin(o, b) }, nil
 		})
 }

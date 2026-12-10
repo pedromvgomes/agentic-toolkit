@@ -30,6 +30,11 @@ func awaitingCheck(ledger obj) int {
 // state is what the phase does next: review, check, clean, left, stalled,
 // capped, unreliable or open.
 //
+// A step stalls the phase only by the findings it left unfixed. An accepted
+// finding is not unfixed, and the Dismissal check does not judge it, so a pass
+// whose findings were all fixed, dismissed, deferred or accepted leaves the
+// phase to review its fixes, or clean.
+//
 // Left is clean but for findings left for a person: the phase has nothing
 // more to do, and it is not clean while one of them stands.
 //
@@ -60,10 +65,21 @@ func (l *Ledger) state() (obj, error) {
 		return obj{"next": "stalled", "standing": last["unfixed"]}, nil
 	}
 	if ledgerdoc.Truthy(last["commits"]) {
-		if passes(ledger) >= max {
-			return obj{"next": "capped", "unreviewed": last["commits"]}, nil
+		// The range ends at HEAD, not at the step's head_after: a commit made
+		// since, while the phase sat capped or between steps, is otherwise
+		// outside every pass's range, and the next pass opens at HEAD.
+		current, err := l.git.Head()
+		if err != nil {
+			return nil, err
 		}
-		return obj{"next": "review", "base": last["head_before"], "head": last["head_after"]}, nil
+		if passes(ledger) >= max {
+			unreviewed, err := l.git.CommitsBetween(ledgerdoc.AsString(last["head_before"]), current)
+			if err != nil {
+				return nil, err
+			}
+			return obj{"next": "capped", "unreviewed": ledgerdoc.StrsToAny(unreviewed)}, nil
+		}
+		return obj{"next": "review", "base": last["head_before"], "head": current}, nil
 	}
 	if awaitingCheck(ledger) > 0 {
 		return obj{"next": "check"}, nil
@@ -132,6 +148,7 @@ func (l *Ledger) Summary(extra obj) (obj, error) {
 	if len(deferred) > 0 {
 		out["deferred"] = deferred
 	}
+	acceptanceSummary(ledger, out)
 	for k, v := range extra {
 		out[k] = v
 	}

@@ -103,10 +103,10 @@ func TestRaiseRefusesACapNotAboveTheCurrentOneOrAboveTheCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, max := range []int{0, 1} {
+	for _, max := range []int{-1, 0, 1} {
 		wantFailure(t, "a raise to the cap or below", r.raise(max), "refused: --max must be above the current cap of 1\n")
 	}
-	wantFailure(t, "a raise past the ceiling", r.raise(reviewloop.RaiseCeiling+1), "refused: --max must be at most 50\n")
+	wantFailure(t, "a raise past the ceiling", r.raise(reviewloop.RaiseCeiling+1), "refused: --max must be at most 10\n")
 	after, err := os.ReadFile(r.ledgerFile())
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestRaiseRefusesACapNotAboveTheCurrentOneOrAboveTheCeiling(t *testing.T) {
 func TestRaiseKeepsAnOpenStepOpen(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
-	wantFields(t, "raise", r.mustRaise(reviewloop.Cap+1), map[string]any{"next": "open", "step": "pass", "max": float64(reviewloop.Cap + 1)})
+	wantFields(t, "raise", r.mustRaise(reviewloop.DefaultMax+1), map[string]any{"next": "open", "step": "pass", "max": float64(reviewloop.DefaultMax + 1)})
 	r.mustRecordPass([]any{}, []any{})
-	wantFields(t, "status", r.status(), map[string]any{"next": "clean", "max": float64(reviewloop.Cap + 1)})
+	wantFields(t, "status", r.status(), map[string]any{"next": "clean", "max": float64(reviewloop.DefaultMax + 1)})
 }

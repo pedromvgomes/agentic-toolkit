@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"go.vipengele.org/cli/spec"
 
@@ -15,7 +16,8 @@ const (
 	codeReviewTriageLong    = "Runs the checker of the triage contract (pr-review-resolver's\n" +
 		"references/triage.md): it checks each triage step against git and records\n" +
 		"it in the phase's review ledger, which `code-review loop` owns. It reads git\n" +
-		"and, for a deferral's issue, GitHub through gh.\n" +
+		"and, for a deferral's issue and an accepted finding's tracked issue, GitHub\n" +
+		"through gh.\n" +
 		"\n" +
 		"Exit status: 0 the step holds or the command succeeded, 1 the step is\n" +
 		"unreliable or the command was refused, 2 a usage error."
@@ -41,17 +43,22 @@ func newCodeReviewTriageSpec() *spec.Command {
 	}
 }
 
-// deprecatedTriageAlias is loop's command under triage. Skills parse its
-// stdout and act on its exit status, so both stay those of the loop command;
-// the one line it adds goes to stderr.
+// deprecatedTriageAlias is loop's command under triage.
 func deprecatedTriageAlias(loop *spec.Command) *spec.Command {
-	alias := *loop
-	alias.Summary = "deprecated: use loop " + loop.Name
-	alias.Description = alias.Summary + ".\n\n" + loop.Description
-	run := loop.Run
+	return deprecatedAlias(loop.Name, "code-review triage "+loop.Name, "code-review loop "+loop.Name, loop)
+}
+
+// deprecatedAlias is cmd under name, reached as the command path old, which
+// names its replacement new. Skills parse its stdout and act on its exit
+// status, so both stay those of cmd; the one line it adds goes to stderr.
+func deprecatedAlias(name, old, new string, cmd *spec.Command) *spec.Command {
+	alias := *cmd
+	alias.Name = name
+	alias.Summary = "deprecated: use " + strings.TrimPrefix(new, "code-review ")
+	alias.Description = alias.Summary + ".\n\n" + cmd.Description
+	run := cmd.Run
 	alias.Run = func(ctx context.Context, inv *spec.Invocation) error {
-		if _, err := fmt.Fprintf(inv.Env.Stderr, "agtk: %q is deprecated; use %q\n",
-			"code-review triage "+loop.Name, "code-review loop "+loop.Name); err != nil {
+		if _, err := fmt.Fprintf(inv.Env.Stderr, "agtk: %q is deprecated; use %q\n", old, new); err != nil {
 			return err
 		}
 		return run(ctx, inv)

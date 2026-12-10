@@ -46,6 +46,7 @@ func (r *repo) recordPass(commits []string, originBase string) {
 	if err != nil || ledger == nil {
 		r.t.Fatalf("the ledger did not load: %v %q", err, lost)
 	}
+	defer ledger.Release()
 	ledger.AppendPass(Step{HeadAfter: r.head(), Commits: commits}, nil, originBase)
 	ledger.ClearOpen()
 	if err := ledger.Save(); err != nil {
@@ -63,7 +64,7 @@ func TestOpenReviewOpensTheFirstPassOfAPhaseWithNoLedger(t *testing.T) {
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("the first review's pass did not open (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
 	}
-	want := Pass{Branch: "feat", Number: 1, Max: Cap, Head: r.head(), Opened: true}
+	want := Pass{Branch: "feat", Number: 1, Max: DefaultMax, Head: r.head(), Opened: true}
 	if p != want {
 		t.Errorf("the first pass is %+v, want %+v", p, want)
 	}
@@ -73,7 +74,7 @@ func TestOpenReviewOpensTheFirstPassOfAPhaseWithNoLedger(t *testing.T) {
 	if readyAt != r.head() {
 		t.Errorf("ready was handed head %q, want HEAD %s", readyAt, r.head())
 	}
-	wantFields(t, "status", r.status(), map[string]any{"next": "open", "step": "pass", "max": float64(Cap), "passes": 0.0})
+	wantFields(t, "status", r.status(), map[string]any{"next": "open", "step": "pass", "max": float64(DefaultMax), "passes": 0.0})
 }
 
 // A pass opened for a review that reached no verdict holds no review, so the
@@ -135,14 +136,14 @@ func TestRecordReviewKeepsTheReviewInItsPass(t *testing.T) {
 func TestRecordReviewKeepsARaiseMadeWhileTheReviewRan(t *testing.T) {
 	r := newRepo(t)
 	p := r.mustOpenReview()
-	if res := r.raise(Cap + 2); res.code != 0 {
+	if res := r.raise(DefaultMax + 2); res.code != 0 {
 		t.Fatalf("the raise exited %d:\n%s", res.code, res.stderr)
 	}
 	if res := r.recordReview(p, Reviewed{Head: p.Head, AlreadyReviewed: true}); res.code != 0 {
 		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
 	}
 	ledger := r.ledger()
-	if ledger["max"] != float64(Cap+2) {
+	if ledger["max"] != float64(DefaultMax+2) {
 		t.Errorf("recording the review lost the raise: max is %v", ledger["max"])
 	}
 	if reviewed, ok := ledger["open"].(map[string]any)["reviewed"].(map[string]any); !ok || reviewed["already_reviewed"] != true {
@@ -190,7 +191,7 @@ func TestOpenReviewGivesALaterPassItsRangeAndOriginBase(t *testing.T) {
 	fix := r.commit("a.go", 1)
 	r.recordPass([]string{fix}, origin)
 	p := r.mustOpenReview()
-	want := Pass{Branch: "feat", Number: 2, Max: Cap, Head: fix, ReviewBase: first.Head, OriginBase: origin, Opened: true}
+	want := Pass{Branch: "feat", Number: 2, Max: DefaultMax, Head: fix, ReviewBase: first.Head, OriginBase: origin, Opened: true}
 	if p != want {
 		t.Errorf("the second pass is %+v, want %+v", p, want)
 	}
@@ -220,7 +221,9 @@ func TestOpenReviewRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 		ledger.AppendPass(Step{HeadAfter: r.head()},
 			[]obj{{"fingerprint": "fp-1", "outcome": "dismissed", "dismissal_check": nil}}, "")
 		ledger.ClearOpen()
-		if err := ledger.Save(); err != nil {
+		err = ledger.Save()
+		ledger.Release()
+		if err != nil {
 			t.Fatal(err)
 		}
 		_, res := r.openReview(nil)
@@ -268,7 +271,7 @@ func TestOpenReviewContinuesAReviewlessPassAtAHEADThatMovedOnFromItsStart(t *tes
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("the pass was not continued at the moved HEAD (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
 	}
-	want := Pass{Branch: "feat", Number: 2, Max: Cap, Head: moved, ReviewBase: first.Head, OriginBase: origin}
+	want := Pass{Branch: "feat", Number: 2, Max: DefaultMax, Head: moved, ReviewBase: first.Head, OriginBase: origin}
 	if p != want {
 		t.Errorf("the continued pass is %+v, want %+v", p, want)
 	}
@@ -371,4 +374,5 @@ func TestLoadReportsNothingLostForALedgerThatLoads(t *testing.T) {
 	if err != nil || ledger == nil || lost != "" {
 		t.Errorf("Load = %v, %q, %v; want a ledger and nothing lost", ledger, lost, err)
 	}
+	ledger.Release()
 }

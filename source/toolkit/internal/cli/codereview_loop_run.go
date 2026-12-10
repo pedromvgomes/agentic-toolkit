@@ -99,8 +99,9 @@ var errNoVerdict = errors.New("the review reached no verdict")
 // and records what the review established in the pass. The phase's review lock
 // is held from before the pass is opened until the review is recorded, so a
 // second run on the same branch and phase is refused before it spends a panel.
-// The ledger itself is not held across the review: RecordReview reads it
-// again, so a write made to it while the review ran is kept.
+// The ledger itself is not held across the review: OpenReview and RecordReview
+// each hold its lock only from their read to their save, and RecordReview reads
+// it again, so a write made to it while the review ran is kept.
 func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engine reviewEngine) error {
 	phase := "local"
 	if a.pr != 0 {

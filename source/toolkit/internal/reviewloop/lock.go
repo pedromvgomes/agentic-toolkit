@@ -16,9 +16,12 @@ type ReviewLock struct {
 	f *os.File
 }
 
-// LockReview takes the phase's review lock: a flock on <phase>.lock beside the
-// phase's ledger, which the kernel releases when the process dies, so a run
-// that crashes never leaves a stale lock behind. A lock another run holds is
+// LockReview takes the phase's review lock: a flock on <phase>.review.lock
+// beside the phase's ledger, which the kernel releases when the process dies,
+// so a run that crashes never leaves a stale lock behind. It is not the
+// ledger's lock, <phase>.json.lock, which every write of the ledger holds only
+// from its load to its save: the review lock is held across a whole panel, and
+// OpenReview and RecordReview each take the ledger's lock inside it. A lock another run holds is
 // refused at once, writing `refused:` and its reason to stderr and returning
 // 1; any other error is returned. On a platform without flock the lock is
 // taken and excludes nothing.
@@ -37,7 +40,7 @@ func (lp *loop) lockReview(phase string) (*ReviewLock, error) {
 	if err := os.MkdirAll(filepath.Dir(ledger), 0o750); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(filepath.Dir(ledger), phase+".lock")
+	path := filepath.Join(filepath.Dir(ledger), phase+".review.lock")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- the lock beside the ledger at the path this package derives from the git common directory
 	if err != nil {
 		return nil, err

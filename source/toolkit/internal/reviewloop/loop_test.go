@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -94,7 +95,7 @@ func TestBeginRefusesWhatItCannotOpen(t *testing.T) {
 	r := newRepo(t)
 	for _, max := range []int{-1, Cap + 1} {
 		wantFailure(t, fmt.Sprintf("a cap of %d", max), r.begin(BeginOptions{Max: max}),
-			"refused: --max must be between 1 and 5\n")
+			"refused: --max must be between 1 and 10\n")
 	}
 	wantFailure(t, "a check before any pass", r.begin(BeginOptions{Step: "check"}),
 		"refused: the phase is review; the check begins only when it is check\n")
@@ -109,7 +110,7 @@ func TestBeginRefusesWhatItCannotOpen(t *testing.T) {
 }
 
 // The cap is read when the ledger is created, at either end of its range.
-func TestBeginTakesACapFromOneToFive(t *testing.T) {
+func TestBeginTakesACapFromOneToTen(t *testing.T) {
 	for _, max := range []int{1, Cap} {
 		r := newRepo(t)
 		res := r.begin(BeginOptions{Max: max})
@@ -175,5 +176,212 @@ func TestAFailingGitCallRefusesTheCommand(t *testing.T) {
 	res := r.begin(BeginOptions{})
 	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-parse HEAD: fatal: ") || res.stdout != "" {
 		t.Errorf("begin on an unborn branch exited %d:\n%s%s", res.code, res.stdout, res.stderr)
+	}
+}
+
+// A refused cap leaves a lost ledger where it is, so the retry still reports
+// the phase's ledger lost rather than created.
+func TestBeginWithAnInvalidMaxLeavesALostLedgerInPlace(t *testing.T) {
+	r := newRepo(t)
+	r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+	wantFailure(t, "a cap above the ceiling on a lost ledger", r.begin(BeginOptions{Max: Cap + 1, MaxGiven: true}),
+		"refused: --max must be between 1 and 10\n")
+	if lost, _ := filepath.Glob(r.ledgerFile() + ".lost-*"); len(lost) != 0 {
+		t.Errorf("a refused begin set the lost ledger aside: %v", lost)
+	}
+	wantFields(t, "begin with a valid cap", r.mustBegin("pass"),
+		map[string]any{"ledger_state": "lost", "lost_reason": "unreadable: unexpected EOF"})
+}
+
+// A lost ledger's stored cap cannot be read, so begin replaces it with a
+// ledger capped at the default whatever --max it is given. A --max above the
+// default is reported as clamped rather than refused, so the recovery takes one
+// begin, and a person raises the new ledger's cap with Raise.
+func TestBeginReplacesALostLedgerAtTheDefaultCap(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		b       BeginOptions
+		clamped any
+		want    int
+	}{
+		{"no --max", BeginOptions{Max: DefaultMax}, nil, DefaultMax},
+		{"a --max not given", BeginOptions{Max: Cap}, nil, DefaultMax},
+		{"the default --max", BeginOptions{Max: DefaultMax, MaxGiven: true}, nil, DefaultMax},
+		{"a --max below the default", BeginOptions{Max: 1, MaxGiven: true}, nil, 1},
+		{"a --max one below the default", BeginOptions{Max: DefaultMax - 1, MaxGiven: true}, nil, DefaultMax - 1},
+		{"a --max one above the default", BeginOptions{Max: DefaultMax + 1, MaxGiven: true}, float64(DefaultMax + 1), DefaultMax},
+		{"the ceiling --max", BeginOptions{Max: Cap, MaxGiven: true}, float64(Cap), DefaultMax},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+			res := r.begin(c.b)
+			if res.code != 0 || res.stderr != "" {
+				t.Fatalf("begin over a lost ledger exited %d:\n%s", res.code, res.stderr)
+			}
+			out := res.out(t)
+			wantFields(t, "begin", out, map[string]any{"ledger_state": "lost",
+				"lost_reason": "unreadable: unexpected EOF", "max": float64(c.want)})
+			if got, ok := out["max_clamped_from"]; ok != (c.clamped != nil) || got != c.clamped {
+				t.Errorf("begin reported max_clamped_from %#v (present %v), want %#v", got, ok, c.clamped)
+			}
+			if got := r.ledger()["max"]; got != float64(c.want) {
+				t.Errorf("the replacement ledger's cap is %v, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+// A person raises the cap of a ledger that replaced a lost one as of any
+// other ledger.
+func TestTheOwnerRaisesTheCapOfALedgerThatReplacedALostOne(t *testing.T) {
+	r := newRepo(t)
+	r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+	if res := r.begin(BeginOptions{Max: Cap, MaxGiven: true}); res.code != 0 {
+		t.Fatalf("begin over a lost ledger exited %d:\n%s", res.code, res.stderr)
+	}
+	if res := r.raise(Cap); res.code != 0 || res.stderr != "" {
+		t.Fatalf("raise exited %d:\n%s", res.code, res.stderr)
+	}
+	if got := r.ledger()["max"]; got != float64(Cap) {
+		t.Errorf("the raised cap is %v, want %d", got, Cap)
+	}
+}
+
+// A phase with no ledger at all takes the --max begin is given, up to the
+// ceiling, and reports nothing clamped.
+func TestBeginCreatesAMissingLedgerWithTheGivenCap(t *testing.T) {
+	r := newRepo(t)
+	out := r.begin(BeginOptions{Max: Cap, MaxGiven: true}).out(t)
+	wantFields(t, "begin", out, map[string]any{"ledger_state": "created", "max": float64(Cap)})
+	if got, ok := out["max_clamped_from"]; ok {
+		t.Errorf("begin on a missing ledger reported max_clamped_from %v", got)
+	}
+	if got := r.ledger()["max"]; got != float64(Cap) {
+		t.Errorf("the created ledger's cap is %v, want %d", got, Cap)
+	}
+}
+
+// path creates the ledger's directory, so a file saved beside the ledger by a
+// shell redirect has somewhere to go before any step has begun.
+func TestPathCreatesTheLedgerDirectory(t *testing.T) {
+	r := newRepo(t)
+	res := r.run(func(o Options) (int, error) { return Path(o, "local") })
+	if res.code != 0 || res.stderr != "" {
+		t.Fatalf("path exited %d:\n%s", res.code, res.stderr)
+	}
+	dir := filepath.Dir(strings.TrimSpace(res.stdout))
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Errorf("path did not create the ledger's directory %s: %v", dir, err)
+	}
+	if _, err := os.Stat(r.ledgerFile()); !os.IsNotExist(err) {
+		t.Errorf("path created the ledger itself: %v", err)
+	}
+}
+
+// The directory path creates holds no ledger, so status still reads the phase
+// as one with no ledger yet.
+func TestStatusReadsAnAbsentLedgerAsAbsentAfterPath(t *testing.T) {
+	r := newRepo(t)
+	r.run(func(o Options) (int, error) { return Path(o, "local") })
+	wantFields(t, "status after path", r.status(), map[string]any{"ledger_state": "absent",
+		"lost_reason": nil, "next": "review", "passes": 0.0})
+}
+
+// A save writes through a file of its own making: a link planted at the name
+// beside the ledger is not followed, so what it points at is left alone.
+func TestSaveDoesNotWriteThroughASymlinkBesideTheLedger(t *testing.T) {
+	dir := t.TempDir()
+	ledger := filepath.Join(dir, "ledgers", "local.json")
+	if err := os.MkdirAll(filepath.Dir(ledger), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "victim.txt")
+	if err := os.WriteFile(target, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, ledger+".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(ledger, obj{"version": float64(Version)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "untouched" {
+		t.Errorf("the file the link points at was written: %q", got)
+	}
+	if got, err := os.ReadFile(ledger); err != nil || !strings.Contains(string(got), "version") {
+		t.Errorf("the ledger was not written: %q, %v", got, err)
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(ledger), ".local.json.*.tmp"))
+	if len(left) != 0 {
+		t.Errorf("temporary files remain: %v", left)
+	}
+}
+
+// fakeFile records the calls writeAndClose makes and fails the ones it is
+// told to.
+type fakeFile struct {
+	writeErr, syncErr, closeErr error
+	calls                       []string
+}
+
+func (f *fakeFile) Write(p []byte) (int, error) {
+	f.calls = append(f.calls, "write")
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return len(p), nil
+}
+
+func (f *fakeFile) Sync() error {
+	f.calls = append(f.calls, "sync")
+	return f.syncErr
+}
+
+func (f *fakeFile) Close() error {
+	f.calls = append(f.calls, "close")
+	return f.closeErr
+}
+
+// A ledger's temporary file is written, synced and closed; the first failure
+// is the one reported, nothing is synced after a failed write, and the file
+// is closed whatever fails.
+func TestWriteAndCloseReportsTheFirstFailure(t *testing.T) {
+	writeErr, syncErr, closeErr := errors.New("disk full"), errors.New("sync failed"), errors.New("close failed")
+	for _, c := range []struct {
+		name  string
+		file  *fakeFile
+		err   error
+		calls []string
+	}{
+		{"nothing failing", &fakeFile{}, nil, []string{"write", "sync", "close"}},
+		{"a failed write", &fakeFile{writeErr: writeErr, closeErr: closeErr}, writeErr, []string{"write", "close"}},
+		{"a failed sync", &fakeFile{syncErr: syncErr, closeErr: closeErr}, syncErr, []string{"write", "sync", "close"}},
+		{"a failed close", &fakeFile{closeErr: closeErr}, closeErr, []string{"write", "sync", "close"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := writeAndClose(c.file, []byte("{}\n")); !errors.Is(err, c.err) || (c.err == nil && err != nil) {
+				t.Errorf("writeAndClose returned %v, want %v", err, c.err)
+			}
+			if !reflect.DeepEqual(c.file.calls, c.calls) {
+				t.Errorf("writeAndClose called %v, want %v", c.file.calls, c.calls)
+			}
+		})
+	}
+}
+
+// A save that cannot rename its temporary file over the ledger reports the
+// failure and removes the temporary file.
+func TestASaveThatCannotRenameLeavesNoTemporaryFile(t *testing.T) {
+	ledger := filepath.Join(t.TempDir(), "ledgers", "local.json")
+	if err := os.MkdirAll(filepath.Join(ledger, "occupied"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(ledger, obj{"version": float64(Version)}); err == nil {
+		t.Error("a save over a directory reported success")
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(ledger), ".local.json.*.tmp"))
+	if len(left) != 0 {
+		t.Errorf("temporary files remain: %v", left)
 	}
 }

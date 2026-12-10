@@ -92,6 +92,7 @@ func recordLocalPass(t *testing.T, work string, commits []string, originBase str
 	if err != nil || ledger == nil {
 		t.Fatalf("the ledger did not load: %v %q", err, lost)
 	}
+	defer ledger.Release()
 	ledger.AppendPass(reviewloop.Step{HeadAfter: loopGit(t, work, "rev-parse", "HEAD"), Commits: commits}, nil, originBase)
 	ledger.ClearOpen()
 	if err := ledger.Save(); err != nil {
@@ -142,8 +143,8 @@ func TestLoopRunOpensTheFirstLocalPassAndRecordsItsReview(t *testing.T) {
 	if reviewed["head"] != head || reviewed["available"] != true || reviewed["already_reviewed"] != false || reviewed["cost_usd"] != 0.25 {
 		t.Errorf("the pass holds the review %v, want head %s, a verdict and its cost", reviewed, head)
 	}
-	if max := storedLedger(t, work, "local")["max"]; max != float64(reviewloop.Cap) {
-		t.Errorf("the ledger was created with a cap of %v, want %d", max, reviewloop.Cap)
+	if max := storedLedger(t, work, "local")["max"]; max != float64(reviewloop.DefaultMax) {
+		t.Errorf("the ledger was created with a cap of %v, want %d", max, reviewloop.DefaultMax)
 	}
 }
 
@@ -355,7 +356,9 @@ func TestLoopRunRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 		ledger.AppendPass(reviewloop.Step{HeadAfter: loopGit(t, work, "rev-parse", "HEAD")},
 			[]map[string]any{{"fingerprint": "fp-1", "outcome": "dismissed", "dismissal_check": nil}}, "")
 		ledger.ClearOpen()
-		if err := ledger.Save(); err != nil {
+		err = ledger.Save()
+		ledger.Release()
+		if err != nil {
 			t.Fatal(err)
 		}
 		engine := &cannedEngine{review: reviewFor(true)}

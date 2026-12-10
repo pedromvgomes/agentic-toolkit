@@ -1,6 +1,7 @@
 package reviewloop
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -15,10 +16,17 @@ import (
 // Ledger is a phase's ledger, read from where it is kept. Its document is
 // reached only through its methods, so a step recorded into it changes only
 // what those methods change.
+//
+// A Ledger that can be saved holds the ledger's lock, taken before it was read
+// and dropped by Release: every write of the ledger is made by the command that
+// read it, under one lock from that read to its last save.
 type Ledger struct {
 	path string
 	git  reviewgit.Repo
 	doc  obj
+	// unlock releases the ledger's lock; it is nil for a ledger read without
+	// it, which is never saved.
+	unlock func()
 }
 
 // OpenStep is the step a ledger holds open.
@@ -47,33 +55,68 @@ type Step struct {
 	Warnings []string
 }
 
-// Load reads the phase's ledger in the repository at dir. A ledger that is
-// lost is not returned, and lost says why; lost is empty when there is no
-// ledger.
+// Load takes the ledger's lock and reads the phase's ledger in the repository
+// at dir. The caller holds the lock until it calls Release, which it does once
+// its last Save is made, and it takes the lock nowhere else meanwhile: a second
+// lock of the same ledger waits on the first. A ledger that is lost is not
+// returned, and lost says why; lost is empty when there is no ledger. Either
+// way, and on an error, the lock is already released.
 func Load(dir, phase string) (*Ledger, string, error) {
 	git := reviewgit.Repo{Dir: dir}
 	path, _, err := ledgerPath(git, phase)
 	if err != nil {
 		return nil, "", err
 	}
+	unlock, err := lockLedger(path)
+	if err != nil {
+		return nil, "", err
+	}
 	doc, lost, err := load(git, path)
 	if err != nil || doc == nil {
+		unlock()
 		return nil, lost, err
 	}
-	return &Ledger{path: path, git: git, doc: doc}, "", nil
+	return &Ledger{path: path, git: git, doc: doc, unlock: unlock}, "", nil
 }
 
-// Save writes the ledger back where it was read from.
-func (l *Ledger) Save() error { return save(l.path, l.doc) }
+// Release drops the ledger's lock. Releasing a ledger read without it, or
+// releasing one twice, does nothing.
+func (l *Ledger) Release() {
+	if l == nil || l.unlock == nil {
+		return
+	}
+	l.unlock()
+	l.unlock = nil
+}
+
+// errUnlocked is a save of a ledger whose lock is not held.
+var errUnlocked = errors.New("the ledger is saved only under its lock")
+
+// Save writes the ledger back where it was read from. A ledger whose lock is
+// not held is not written: a write made without it can land between another
+// writer's read and save and be lost.
+func (l *Ledger) Save() error {
+	if l.unlock == nil {
+		return errUnlocked
+	}
+	return save(l.path, l.doc)
+}
 
 // Open is the step the ledger holds open, and false when none is.
 func (l *Ledger) Open() (OpenStep, bool) {
-	open, _ := l.doc["open"].(obj)
+	open := openStepOf(l.doc)
+	return open, open.Step != ""
+}
+
+// openStepOf is the step ledger holds open, and the zero OpenStep when none
+// is.
+func openStepOf(ledger obj) OpenStep {
+	open, _ := ledger["open"].(obj)
 	if len(open) == 0 {
-		return OpenStep{}, false
+		return OpenStep{}
 	}
 	return OpenStep{Step: ledgerdoc.AsString(open["step"]), Pass: ledgerdoc.AsInt(open["pass"]),
-		Head: ledgerdoc.AsString(open["head"]), Untracked: ledgerdoc.AsStrings(open["untracked"])}, true
+		Head: ledgerdoc.AsString(open["head"]), Untracked: ledgerdoc.AsStrings(open["untracked"])}
 }
 
 // Entries is a copy of every entry the ledger holds, in the order they were
@@ -218,6 +261,9 @@ func load(git reviewgit.Repo, path string) (obj, string, error) {
 	return ledger, "", nil
 }
 
+// save writes ledger to path whole, through a temporary file renamed over it,
+// so a reader never sees a torn ledger. The caller holds the ledger's lock:
+// without it, a write made between another writer's load and save is lost.
 func save(path string, ledger obj) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
@@ -226,11 +272,44 @@ func save(path string, ledger obj) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(body, '\n'), 0o600); err != nil {
+	// A fresh, exclusively created file never follows a link planted at a
+	// predictable name beside the ledger.
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := f.Name()
+	err = writeAndClose(f, append(body, '\n'))
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		// The write's or the rename's error is the one reported: a temporary
+		// file that also cannot be removed adds nothing the caller can act on.
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// syncFile is the part of *os.File that writeAndClose uses.
+type syncFile interface {
+	Write(p []byte) (int, error)
+	Sync() error
+	Close() error
+}
+
+// writeAndClose writes body to f and syncs it, and closes f whatever fails.
+// It returns the first error of the three, so a failed write is never
+// reported as a ledger saved.
+func writeAndClose(f syncFile, body []byte) error {
+	_, err := f.Write(body)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // setAside moves a lost ledger to path.lost-<time>, beside where it was.

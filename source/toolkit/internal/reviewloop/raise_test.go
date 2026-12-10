@@ -45,13 +45,13 @@ func TestALedgerWhoseRaisesDoNotHoldIsUnreadable(t *testing.T) {
 		{"raise 0 has no 'at'", func(l obj) { delete(l["raised"].([]any)[0].(obj), "at") }},
 		{"raise 0 lowers the cap from 5 to 5", func(l obj) { l["raised"].([]any)[0].(obj)["to"] = 5 }},
 		{"raise 1 starts from 6, not the 7 the raise before it reached", func(l obj) { l["raised"].([]any)[1].(obj)["from"] = 6 }},
-		{"raise 0 starts from 9, outside 1..5", func(l obj) {
-			l["raised"] = []any{obj{"from": 9, "to": 12, "at": "t"}}
-			l["max"] = 12
+		{"raise 0 starts from 0, outside 1..10", func(l obj) {
+			l["raised"] = []any{obj{"from": 0, "to": 3, "at": "t"}}
+			l["max"] = 3
 		}},
-		{"raise 1 reaches 51, above 50", func(l obj) {
-			l["max"] = 51
-			l["raised"].([]any)[1].(obj)["to"] = 51
+		{"raise 1 reaches 11, above 10", func(l obj) {
+			l["max"] = 11
+			l["raised"].([]any)[1].(obj)["to"] = 11
 		}},
 		{"the ledger 'max' is 12, not the 9 its last raise reached", func(l obj) { l["max"] = 12 }},
 	} {
@@ -69,12 +69,18 @@ func TestALedgerWhoseRaisesDoNotHoldIsUnreadable(t *testing.T) {
 }
 
 // A ledger that records no raise holds a max the loop could have begun with:
-// one above the cap, or below one, is a hand edit and the ledger is unreadable.
+// one above the ceiling of --max, or below one, is a hand edit and the ledger
+// is unreadable. One at the ceiling, which begin accepts, loads.
 func TestALedgerWithNoRaiseAndAMaxOutsideTheCapIsUnreadable(t *testing.T) {
-	for _, max := range []int{0, 6} {
+	ceiling := validLedger()
+	ceiling["max"] = Cap
+	if err := checkShape(ceiling); err != nil {
+		t.Errorf("a ledger with no raise and a max at the ceiling was refused: %v", err)
+	}
+	for _, max := range []int{0, Cap + 1} {
 		l := validLedger()
 		l["max"] = max
-		want := fmt.Sprintf("the ledger 'max' is %d, outside 1..5 with no raise recorded", max)
+		want := fmt.Sprintf("the ledger 'max' is %d, outside 1..10 with no raise recorded", max)
 		if err := checkShape(l); err == nil || err.Error() != want {
 			t.Errorf("max %d: checkShape = %v, want %q", max, err, want)
 		}
