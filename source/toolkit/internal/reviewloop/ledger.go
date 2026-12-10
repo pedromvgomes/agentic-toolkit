@@ -38,6 +38,12 @@ type OpenStep struct {
 	Head string
 	// Untracked is the untracked files the worktree held when the step began.
 	Untracked []string
+	// Reviewed is the fingerprints of the findings the step's `loop run`
+	// review reported that a pass must decide, and ReviewedFingerprints says
+	// whether the step holds such a list: a step opened by begin, and one whose
+	// review ran no panel, holds none.
+	Reviewed             []string
+	ReviewedFingerprints bool
 }
 
 // Step is what a step established when it is recorded.
@@ -115,8 +121,14 @@ func openStepOf(ledger obj) OpenStep {
 	if len(open) == 0 {
 		return OpenStep{}
 	}
-	return OpenStep{Step: ledgerdoc.AsString(open["step"]), Pass: ledgerdoc.AsInt(open["pass"]),
+	step := OpenStep{Step: ledgerdoc.AsString(open["step"]), Pass: ledgerdoc.AsInt(open["pass"]),
 		Head: ledgerdoc.AsString(open["head"]), Untracked: ledgerdoc.AsStrings(open["untracked"])}
+	if reviewed, ok := open["reviewed"].(obj); ok {
+		if _, present := reviewed["fingerprints"]; present {
+			step.Reviewed, step.ReviewedFingerprints = ledgerdoc.AsStrings(reviewed["fingerprints"]), true
+		}
+	}
+	return step
 }
 
 // Entries is a copy of every entry the ledger holds, in the order they were

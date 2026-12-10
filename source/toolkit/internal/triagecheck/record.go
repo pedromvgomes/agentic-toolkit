@@ -136,6 +136,12 @@ func needsDecision(f obj) bool {
 	return isInjected(f) || severityOf(f) != "GREEN"
 }
 
+// NeedsDecision reports whether a pass must decide a finding of the given
+// severity and category.
+func NeedsDecision(severity, category string) bool {
+	return needsDecision(obj{"severity": severity, "category": category})
+}
+
 func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what string) {
 	list, ok := evidence.([]any)
 	if !ok || len(list) == 0 {
@@ -561,6 +567,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return errs, nil
 	}
 	want, seen := c.matchDecisions(findings, entries, &errs)
+	c.checkReviewed(open, want, &errs)
 	var fixes []fix
 	for _, fp := range seen.order {
 		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], &errs); f != nil {
@@ -592,6 +599,27 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		Unfixed: unfixed, Warnings: c.warnings}, entriesOut, originBase)
 	supersede(ledger)
 	return nil, nil
+}
+
+// checkReviewed fails the pass when the review `loop run` recorded in it
+// reported a finding the findings document leaves out: a pass recorded
+// against fewer findings than its review posted would be accounted triaged
+// with the rest undecided. A document may carry more, such as threads a
+// pull request already held.
+func (c *checker) checkReviewed(open reviewloop.OpenStep, want orderedFindings, errs *[]string) {
+	if !open.ReviewedFingerprints {
+		return
+	}
+	var missing []string
+	for _, fp := range open.Reviewed {
+		if _, ok := want.byFP[fp]; !ok {
+			missing = append(missing, fp)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		*errs = append(*errs, "the findings document leaves out findings the pass's review reported: "+strings.Join(missing, ", "))
+	}
 }
 
 // matchDecisions pairs a pass's decisions with the findings that need one:

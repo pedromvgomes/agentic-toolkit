@@ -1,6 +1,8 @@
 package reviewloop
 
 import (
+	"slices"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
 
@@ -39,6 +41,11 @@ type Reviewed struct {
 	// Scope is how much of a pull request the review read, and is empty on a
 	// local review.
 	Scope string
+	// Fingerprints is the fingerprints of the findings the review reported
+	// that a pass must decide. Nil records none: a review that ran no panel
+	// reported no findings of its own, and a pass holding none is judged
+	// against whatever findings document it records with.
+	Fingerprints []string
 }
 
 // OpenReview is the pass a review runs in: the open pass when one holds no
@@ -245,7 +252,11 @@ func (l *Ledger) setReviewed(p Pass, r Reviewed) error {
 	if open["reviewed"] != nil {
 		return ledgerdoc.Refuse("this pass already holds its review; triage it and record it with `agtk code-review triage record`")
 	}
-	open["reviewed"] = obj{"head": r.Head, "at": now(), "available": r.Available,
+	reviewed := obj{"head": r.Head, "at": now(), "available": r.Available,
 		"already_reviewed": r.AlreadyReviewed, "cost_usd": r.CostUSD, "scope": r.Scope}
+	if r.Fingerprints != nil {
+		reviewed["fingerprints"] = ledgerdoc.StrsToAny(slices.Sorted(slices.Values(r.Fingerprints)))
+	}
+	open["reviewed"] = reviewed
 	return l.Save()
 }

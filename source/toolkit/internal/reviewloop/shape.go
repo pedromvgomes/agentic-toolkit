@@ -214,6 +214,11 @@ func checkReviewedShape(step obj, where string) error {
 	}
 	reviewed := raw.(obj)
 	where += " review"
+	if _, present := reviewed["fingerprints"]; present {
+		if err := ledgerdoc.RequireStrings(reviewed, "fingerprints", where); err != nil {
+			return err
+		}
+	}
 	for _, f := range []struct {
 		key   string
 		kinds []string

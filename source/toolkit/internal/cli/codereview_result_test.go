@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -85,8 +86,8 @@ func TestALocalRunReportsTheCommitItReviewedAndWhatItSpent(t *testing.T) {
 	if len(engine.calls) != 1 || engine.calls[0].Head != "HEAD" {
 		t.Fatalf("the engine was handed %+v, want one run ending at HEAD", engine.calls)
 	}
-	want := reviewRunResult{HeadSHA: head, Available: true, CostUSD: 0.25}
-	if res != want {
+	want := reviewRunResult{HeadSHA: head, Available: true, CostUSD: 0.25, Fingerprints: []string{}}
+	if !reflect.DeepEqual(res, want) {
 		t.Errorf("the local run established %+v, want %+v", res, want)
 	}
 	if !strings.Contains(out, "panel:") {
@@ -126,8 +127,8 @@ func TestAPullRequestRunThatPostsReportsTheHeadItReviewed(t *testing.T) {
 		t.Errorf("the scope %q is not the one the run printed:\n%s", res.Scope, out)
 	}
 	res.Scope = ""
-	want := reviewRunResult{HeadSHA: headSHA, HeadRef: "feature/x", Available: true, CostUSD: 1.5}
-	if res != want {
+	want := reviewRunResult{HeadSHA: headSHA, HeadRef: "feature/x", Available: true, CostUSD: 1.5, Fingerprints: []string{}}
+	if !reflect.DeepEqual(res, want) {
 		t.Errorf("the posting run established %+v, want %+v", res, want)
 	}
 }
@@ -151,7 +152,7 @@ func TestAPullRequestRunOnAnAlreadyReviewedHeadSaysSoAndSpendsNothing(t *testing
 		t.Errorf("the no-op did not say so:\n%s", out)
 	}
 	want := reviewRunResult{HeadSHA: headSHA, HeadRef: "feature/x", AlreadyReviewed: true}
-	if res != want {
+	if !reflect.DeepEqual(res, want) {
 		t.Errorf("the no-op established %+v, want %+v", res, want)
 	}
 }

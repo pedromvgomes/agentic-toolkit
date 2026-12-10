@@ -189,7 +189,7 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 	}
 	code, err = reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
 		Head: res.HeadSHA, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
-		CostUSD: res.CostUSD, Scope: res.Scope,
+		CostUSD: res.CostUSD, Scope: res.Scope, Fingerprints: res.Fingerprints,
 	})
 	if err != nil {
 		return err

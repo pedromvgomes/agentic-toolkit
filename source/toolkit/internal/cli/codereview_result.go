@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
+	"github.com/pedromvgomes/agentic-toolkit/internal/triagecheck"
 )
 
 // reviewEngine runs a review's panel over the options it is handed.
@@ -54,12 +55,24 @@ type reviewRunResult struct {
 	// than posted from here. The returned error says whether the relay's run
 	// succeeded.
 	Relayed bool
+	// Fingerprints is the fingerprints of the findings this run's panel
+	// reported that a pass must decide. It is nil when no panel reached a
+	// verdict, and empty, not nil, when one did and reported none.
+	Fingerprints []string
 }
 
 // absorb records what a finished panel reached and spent.
 func (r *reviewRunResult) absorb(review *reviewrun.Review) {
 	r.Available = review.Available
 	r.CostUSD = review.CostUSD
+	if review.Available {
+		r.Fingerprints = []string{}
+		for _, f := range review.Findings {
+			if triagecheck.NeedsDecision(string(f.Severity), f.Category) {
+				r.Fingerprints = append(r.Fingerprints, f.Fingerprint())
+			}
+		}
+	}
 }
 
 // commitOf resolves ref to the commit it names in root. A ref that begins

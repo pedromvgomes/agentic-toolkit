@@ -1,6 +1,7 @@
 package reviewloop
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -441,4 +442,38 @@ func TestLoadReportsNothingLostForALedgerThatLoads(t *testing.T) {
 		t.Errorf("Load = %v, %q, %v; want a ledger and nothing lost", ledger, lost, err)
 	}
 	ledger.Release()
+}
+
+// A review that reported findings records their fingerprints, sorted, in its
+// pass, and status shows them; a review that ran no panel records none.
+func TestRecordReviewKeepsTheFingerprintsItReported(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	if res := r.recordReview(p, Reviewed{Head: p.Head, Available: true, Fingerprints: []string{"fp-b", "fp-a"}}); res.code != 0 || res.stderr != "" {
+		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+	reviewed, _ := r.ledger()["open"].(map[string]any)["reviewed"].(map[string]any)
+	if got, want := fmt.Sprint(reviewed["fingerprints"]), "[fp-a fp-b]"; got != want {
+		t.Errorf("the pass holds fingerprints %s, want %s", got, want)
+	}
+	ledger, lost, err := Load(r.dir, "local")
+	if err != nil || ledger == nil {
+		t.Fatalf("the ledger did not load: %v %q", err, lost)
+	}
+	defer ledger.Release()
+	if open, _ := ledger.Open(); !open.ReviewedFingerprints || fmt.Sprint(open.Reviewed) != "[fp-a fp-b]" {
+		t.Errorf("the open step reads fingerprints %v (held %v), want [fp-a fp-b]", open.Reviewed, open.ReviewedFingerprints)
+	}
+}
+
+func TestRecordReviewWithNoFingerprintsRecordsNoneForTheStep(t *testing.T) {
+	r := newRepo(t)
+	p := r.mustOpenReview()
+	if res := r.recordReview(p, Reviewed{Head: p.Head, AlreadyReviewed: true}); res.code != 0 {
+		t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+	reviewed, _ := r.ledger()["open"].(map[string]any)["reviewed"].(map[string]any)
+	if _, ok := reviewed["fingerprints"]; ok {
+		t.Errorf("a review that ran no panel records fingerprints: %v", reviewed)
+	}
 }

@@ -739,3 +739,21 @@ func TestPlainRunNeitherReadsNorWritesALedger(t *testing.T) {
 		t.Errorf("a plain run created a ledger: %v", err)
 	}
 }
+
+// The review's fingerprints reach the pass: every finding a pass must decide,
+// and no GREEN one.
+func TestLoopRunRecordsTheFingerprintsOfTheFindingsItsReviewReported(t *testing.T) {
+	work, _, _ := loopRepo(t, "feature/x")
+	localChange(t, work)
+	red := reviewrun.Finding{Path: "a.go", Category: "correctness", Evidence: "x := 1", Severity: review.SeverityRed}
+	green := reviewrun.Finding{Path: "b.go", Category: "style", Evidence: "y := 2", Severity: review.SeverityGreen}
+	engine := &cannedEngine{review: reviewFor(true, green, red)}
+
+	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, engine.run); err != nil {
+		t.Fatalf("the review failed: %v\n%s", err, stderr)
+	}
+	got, _ := openReview(t, work, "local")["fingerprints"].([]any)
+	if len(got) != 1 || got[0] != red.Fingerprint() {
+		t.Errorf("the pass holds fingerprints %v, want only the RED finding's %s", got, red.Fingerprint())
+	}
+}

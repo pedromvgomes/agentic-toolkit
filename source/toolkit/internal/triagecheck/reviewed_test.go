@@ -47,3 +47,51 @@ func TestRecordTakesAPassThatHoldsNoReview(t *testing.T) {
 		t.Errorf("a pass that ran no review through loop run records one: %v", steps[0])
 	}
 }
+
+// reviewedPass opens a pass for a review and records the review with the
+// fingerprints it reported.
+func (r *repo) reviewedPass(fingerprints []string) {
+	r.t.Helper()
+	var p reviewloop.Pass
+	if res := r.run(func(o Options) (int, error) {
+		var code int
+		var err error
+		p, code, err = reviewloop.OpenReview(o, "local", nil)
+		return code, err
+	}); res.code != 0 {
+		r.t.Fatalf("the review's pass did not open (exit %d):\n%s", res.code, res.stderr)
+	}
+	if res := r.run(func(o Options) (int, error) {
+		return reviewloop.RecordReview(o, "local", p, reviewloop.Reviewed{Head: p.Head, Available: true, Fingerprints: fingerprints})
+	}); res.code != 0 {
+		r.t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
+	}
+}
+
+// A pass whose review reported findings cannot be recorded against a findings
+// document that leaves one out, and the omission is a violation, not a form
+// error: the pass would read as triaged with a finding undecided.
+func TestRecordRefusesAPassAgainstFewerFindingsThanItsReviewReported(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{"fp-1", "fp-2"})
+	sha := r.commit("a.go", 1)
+	wantFailure(t, "a smaller findings document", r.recordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha)}),
+		unreliable("the findings document leaves out findings the pass's review reported: fp-2"))
+}
+
+// A findings document that holds every finding the review reported records,
+// and so does one that holds more; a GREEN finding is no decision to make, so
+// the review's list never names one.
+func TestRecordTakesAPassAgainstEveryFindingItsReviewReported(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{"fp-1"})
+	sha := r.commit("a.go", 1)
+	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "AMBER"), finding("fp-3", "GREEN")},
+		[]any{fixedBy("fp-1", sha), dismissal("fp-2")})
+}
+
+func TestRecordTakesAnEmptyFindingsDocumentWhenItsReviewReportedNone(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{})
+	r.mustRecordPass([]any{}, []any{})
+}
