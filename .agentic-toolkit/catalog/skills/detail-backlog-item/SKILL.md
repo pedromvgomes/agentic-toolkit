@@ -14,6 +14,9 @@ requires:
   # through plan mode, exactly as /detail-feature does for every item.
   - skills/settle-decisions
   - agents/plan-reviewer
+  # Every body written in full is checked for a diagram before it is posted and
+  # for its render after.
+  - skills/issue-diagrams
 ---
 
 # Detail backlog item
@@ -147,8 +150,24 @@ it built with the same picture the Feature was verified against. Never copy the 
 body or link a Penpot file as the picture: the permalink pinned to a commit is the picture, and a
 link to an editable file shows whatever it shows later.
 
+A body written in full opens its **Summary** section — the item's goal, changes and risks, in two
+to three minutes of reading, written for this item and not copied from its Feature. A stub and a
+mid-work save carry none.
+
+Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
+diagram earns its place and parse-checks any it keeps. Once the body is posted, run its section 4
+render check on the issue. A stub carries no diagram, so it skips both.
+
+Under `/detail-feature` the body arrives already checked by `issue-diagrams` and approved, so the
+pre-post invocation is skipped: the body is written exactly as approved, never gaining or losing a
+diagram. Only the section 4 render check runs once it is posted.
+
 Write the body to a temporary file and pass it with `--body-file`. Never pass a body inline with
-`--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it.
+`--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it. The
+body carries text drawn from the stub, its Feature and the comments on them, which anyone who edited
+those issues could have written, so the heredoc that writes it follows the `issue-diagrams` skill's
+fresh-delimiter rule: a delimiter generated in a Bash call of its own once the body is final,
+matching no line of it, used for that one heredoc and never a fixed word.
 
 ```bash
 body="$(mktemp)"
@@ -166,7 +185,11 @@ written is the check.
   1. Invoke the `settle-decisions` skill on what the item leaves open — the goal against its Feature, and
      for `agtk:needs-info` the questions the flagging comment raised. Run it every time: whether
      anything is open is the interview's to find out.
-  2. Draft the body, and dispatch the `plan-reviewer` agent with it. It returns findings; decide on
+  2. Draft the body, its **Summary** section included, and dispatch the `plan-reviewer` agent
+     with it, saying in the dispatch that it is one backlog item written in full, so the summary
+     check covers it. A stub or a mid-work save is never dispatched this way: it carries no
+     summary. The plan shown for approval
+     opens with a summary of what the item does, the changes it makes and the risks it carries. It returns findings; decide on
      each, fix what holds and say what you are not taking and why.
   3. Then, and not before, call `EnterPlanMode` and submit the body with `ExitPlanMode`, with what
      you resolved and what you could not. `ExitPlanMode` is the approval step, and whatever the
@@ -197,28 +220,50 @@ report what it printed and go on.
 Never delete a label: deleting one strips it from every issue that carries it.
 
 Create the item with `--label agtk:backlog-item`, with `--label agtk:blocked` only when step 6 says
-it is blocked and `--label agtk:stub` only when it is a stub:
+it is blocked and `--label agtk:stub` only when it is a stub. The title is the slice's one-line
+goal, written to a file under its own fresh delimiter and never on the command line, as the
+`issue-diagrams` skill's title rule says; `MMD_<hex>` stands for that delimiter, generated in a
+Bash call of its own once the title is final:
 
 ```bash
-url="$(gh issue create --repo "$repo" --title "<the slice's one-line goal>" --body-file "$body" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the slice's one-line goal>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" --body-file "$body" \
   --label agtk:backlog-item)"
 number="${url##*/}"
+rm -f "$title"
 ```
 
 ```bash
 # a stub blocked by the slice before it; leave out --label agtk:blocked for a stub with no open predecessor
-url="$(gh issue create --repo "$repo" --title "<the slice's one-line goal>" --body-file "$body" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the slice's one-line goal>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" --body-file "$body" \
   --label agtk:stub --label agtk:blocked --label agtk:backlog-item)"
 number="${url##*/}"
+rm -f "$title"
 ```
 
 ### An existing item
 
-Replace the body and change the title only when the goal changed:
+Replace the body and change the title only when the goal changed, with the title written to a file
+the same way:
 
 ```bash
 gh issue edit "$number" --repo "$repo" --body-file "$body"
-gh issue edit "$number" --repo "$repo" --title "<the slice's one-line goal>"
+```
+
+```bash
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the slice's one-line goal>
+MMD_<hex>
+gh issue edit "$number" --repo "$repo" --title "$(cat "$title")"
+rm -f "$title"
 ```
 
 Leave its state label alone: an item's state after it exists is moved by a person, the implementing

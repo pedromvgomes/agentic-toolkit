@@ -9,6 +9,9 @@ description: |
 extensions:
   claude:
     argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"
+requires:
+  # The Feature's body is checked for a diagram before it is posted and for its render after.
+  - skills/issue-diagrams
 ---
 
 # Write feature
@@ -72,6 +75,11 @@ the picture a person verified is the picture the body keeps showing. The directo
 `<feature number>-<slug>/` so no two Features collide; the Feature has to exist first (step 4,
 created without screens) so that its number is known.
 
+The commit subject carries the Feature's title, so it reaches git through a file and never the
+command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
+title is final and matching no line of it, as the `issue-diagrams` skill's title rule says, and the
+block below then runs as one Bash call.
+
 ```bash
 tmp="$(mktemp -d)"
 if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
@@ -85,7 +93,12 @@ else
 fi
 mkdir -p "$tmp/$dir" && cp "$scratch"/*.png "$scratch"/*.svg "$tmp/$dir/" 2>/dev/null
 git -C "$tmp" add "$dir"
-git -C "$tmp" commit -m "docs(mockups): <feature title>"
+msg="$(mktemp)"
+cat > "$msg" <<'MMD_<hex>'
+docs(mockups): <feature title>
+MMD_<hex>
+git -C "$tmp" commit -F "$msg"
+rm -f "$msg"
 git -C "$tmp" push origin HEAD:refs/heads/mockups
 sha="$(git -C "$tmp" rev-parse HEAD)"
 git worktree remove --force "$tmp"
@@ -118,15 +131,34 @@ It creates every canonical label that is missing and corrects one that differs; 
 label and edits no issue, and when the labels already match it costs one read. On a non-zero exit,
 report what it printed and go on.
 
+The body opens with its **Summary** section: the Feature's goal, changes and risks, in two to
+three minutes of reading, written for the Feature and not copied from the Initiative. Before the
+body is posted or edited, invoke the `issue-diagrams` skill on it, which decides whether a diagram
+earns its place and parse-checks any it keeps. Once it is posted, run that skill's section 4 render
+check on the issue.
+
 Write the body from the template to a file and pass it with `--body-file`; a body passed inline
-with `--body` is rewritten by the shell before `gh` sees it.
+with `--body` is rewritten by the shell before `gh` sees it. The body carries text drawn from the
+Initiative and its request, which anyone who edited those issues could have written, so the heredoc
+that writes it follows the `issue-diagrams` skill's fresh-delimiter rule: a delimiter generated in a
+Bash call of its own once the body is final, matching no line of it, used for that one heredoc and
+never a fixed word. The same holds each time the body is written back.
+
+The title is what the product does after this Feature, written to a file under its own fresh
+delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
+`MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the title is final:
 
 ```bash
 body="$(mktemp)"
 # write the body into "$body", following the template; screens carry no images yet on a first pass
-url="$(gh issue create --repo "$repo" --title "<what the product does after this Feature>" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<what the product does after this Feature>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" \
   --body-file "$body" --label agtk:feature)"
 feature="${url##*/}"
+rm -f "$title"
 ```
 
 Once the mockups are published, put each permalink and the Penpot link into the body and write it
@@ -138,7 +170,22 @@ rm -f "$body"
 ```
 
 An existing Feature is edited with the same command, and its title changed only when its goal
-changed. The Feature carries no state label.
+changed. The title goes through a file under a fresh `MMD_<hex>` delimiter, generated in a Bash
+call of its own once the title is final and matching no line of it, and the block below runs as
+one Bash call, because shell variables do not survive between calls:
+
+```bash
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+feature=<the Feature's number>
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<what the product does after this Feature>
+MMD_<hex>
+gh issue edit "$feature" --repo "$repo" --title "$(cat "$title")"
+rm -f "$title"
+```
+
+The Feature carries no state label.
 
 ## 5 — Link it, and create its stubs
 

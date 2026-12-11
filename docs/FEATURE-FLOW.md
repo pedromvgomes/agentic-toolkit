@@ -18,9 +18,16 @@ them.
 Each level is a sub-issue of the one above it. An Initiative is always created, also when a
 request plans a single Feature. Detail is written where the knowledge is: a Feature's behaviour is
 known when the request is planned, but an item's files and tasks are known only against the code
-as it stands when the item is about to be built, so items start as **Stub**s. An item is the
-largest cut that is still one pull request a reviewer can hold in a sitting: a Feature has one to
-three, and tests, docs, scaffolding and repeated conversions are tasks inside an item, not items.
+as it stands when the item is about to be built, so items start as **Stub**s. An item is one pull
+request, and a Feature is one item unless its plan states why it needs more, with a reason for each
+extra pull request. Tests, docs, scaffolding and repeated conversions are tasks inside an item, not
+items, and a request that extends one existing capability is one Feature.
+
+Every body written in full, at each of the three levels, opens with a summary of its own level —
+goal, changes and risks, in two to three minutes of reading — and passes through the
+`issue-diagrams` skill, which decides whether a diagram earns its place, parse-checks it before the
+body is posted and checks its render on GitHub after. The plan each planning command submits
+through `ExitPlanMode` opens with a summary of what it covers too.
 
 ```
   ── session 1 ────────────────────────────────────────────────
@@ -159,8 +166,9 @@ rather than leaving them in a worktree nobody will commit from.
 
 ### Putting the plan on the backlog
 
-- **The Initiative** — the issue the argument named, or one the command creates. Its body is the
-  request, the decisions that span Features and the order they land in.
+- **The Initiative** — the issue the argument named, or one the command creates. Its body opens
+  with a summary of the Initiative alone, then the request, the decisions that span Features and
+  the order they land in, and goes through `issue-diagrams` like every other body.
 - **Each Feature** is written through `write-feature`, which owns a Feature's body: behaviour, who
   it is for, acceptance criteria, what is out of scope. It names no files and no tasks.
 - **Each Feature's items** are stubs, created through `detail-backlog-item`: a goal and the
@@ -374,8 +382,11 @@ leaves the item `agtk:in-review`.
 
 ## Several pull requests
 
-A Feature too big for one PR names its items in landing order, and each is one backlog item,
-blocked by the item before it:
+A Feature is one pull request unless its plan states why it needs more. The plan approved through
+`ExitPlanMode` states how many Features it has and how many pull requests, and gives the reason for
+every pull request past a Feature's first: behaviour that stands by itself, a risk a reviewer wants
+to look at or revert apart, or more than one sitting's review. Such a Feature names its items in
+landing order, and each is one backlog item, blocked by the item before it:
 
 ```
 item 1  →  owner/repo#42   in full    no predecessor

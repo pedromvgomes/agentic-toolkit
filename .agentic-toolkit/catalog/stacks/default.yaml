@@ -33,6 +33,9 @@ skills:
   # are listed as skills rather than hidden behind the command that chains them.
   - write-feature
   - detail-backlog-item
+  # Whether an Initiative, Feature or item earns a diagram, and the parse and
+  # render checks one passes before it stays in the issue.
+  - issue-diagrams
   - implement-backlog-item
   - review-implementation
   - review-pull-request

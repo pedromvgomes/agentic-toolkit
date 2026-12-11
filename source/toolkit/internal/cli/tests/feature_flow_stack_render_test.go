@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -172,10 +173,41 @@ func TestOpenPRTitlesThePullRequestConventionally(t *testing.T) {
 	if !strings.Contains(skill, "conventional-commit subject") {
 		t.Errorf("open-pr does not constrain the title:\n%s", skill)
 	}
+	// A title on the command line expands $(...), backticks and $VAR in a
+	// call that holds GH_TOKEN, so it reaches gh through a file.
+	if !strings.Contains(skill, "--title \"$(cat \"$title\")\"") {
+		t.Errorf("open-pr does not pass the title from a file:\n%s", skill)
+	}
+	flat := strings.Join(strings.Fields(skill), " ")
+	if !strings.Contains(flat, `cat > "$title" <<'MMD_<hex>'`) {
+		t.Errorf("open-pr does not write the title through a quoted, fresh heredoc delimiter:\n%s", skill)
+	}
+	assertTitleHeredocsQuoted(t, "open-pr", flat)
 	if _, err := os.Stat(filepath.Join(apply, "CLAUDE.md")); err != nil {
 		t.Errorf("open-pr runs under the repo's git rules, which never rendered: %v", err)
 	}
 }
+
+// assertTitleHeredocsQuoted fails when any heredoc in flat that writes a
+// $variable file has an unquoted delimiter. An unquoted delimiter — <<EOF,
+// << EOF, or the double-quoted <<"EOF" form this check also refuses — leaves
+// the text open to $(...), backtick and $VAR expansion in the call that holds
+// GH_TOKEN, so only a single-quoted delimiter passes. flat is the text with its
+// whitespace collapsed to single spaces.
+func assertTitleHeredocsQuoted(t *testing.T, name, flat string) {
+	t.Helper()
+	for _, m := range variableHeredocOpener.FindAllStringIndex(flat, -1) {
+		rest := flat[m[1]:]
+		if !strings.HasPrefix(rest, "'") {
+			end := min(len(rest), 20)
+			t.Errorf("%s writes a $variable file through an unquoted heredoc: %q", name, flat[m[0]:m[1]]+rest[:end])
+		}
+	}
+}
+
+// variableHeredocOpener matches the start of a heredoc written into a file named
+// by a shell variable, up to where its delimiter begins.
+var variableHeredocOpener = regexp.MustCompile(`cat > "\$[A-Za-z_][A-Za-z0-9_]*" <<`)
 
 // A review run cannot reach approval, and the skill that opens a pull request
 // is the last place that boundary should be soft.
@@ -1040,6 +1072,28 @@ func TestNoBacklogSkillQueuesAnItem(t *testing.T) {
 	if !strings.Contains(feature, "`agtk:stub` and `agtk:blocked`") {
 		t.Error("write-feature writes an item that is not marked a stub and blocked")
 	}
+}
+
+// The mockups commit's subject carries the Feature's title, which issue text
+// anyone could have written supplies, and it is committed in the same call
+// that pushes with a token. It reaches git through a file, never quoted on a
+// command line where `$(...)` would run.
+func TestWriteFeatureCommitsTheMockupsSubjectFromAFile(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	flat := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/write-feature/SKILL.md")), " ")
+	if !strings.Contains(flat, `git -C "$tmp" commit -F "$msg"`) {
+		t.Error("write-feature does not commit the mockups with a subject read from a file")
+	}
+	if strings.Contains(flat, `commit -m "docs(mockups):`) {
+		t.Error("write-feature writes the Feature's title into a commit subject on the command line, where the shell expands it")
+	}
+	for _, opener := range []string{`cat > "$msg" <<'MMD_<hex>'`, `cat > "$title" <<'MMD_<hex>'`} {
+		if !strings.Contains(flat, opener) {
+			t.Errorf("write-feature does not write through a quoted, fresh heredoc delimiter: %s", opener)
+		}
+	}
+	assertTitleHeredocsQuoted(t, "write-feature", flat)
 }
 
 // The pull request closes the item, and on a Feature's last slice the
