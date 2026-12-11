@@ -48,7 +48,9 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   `go.vipengele.org/config` and `go.vipengele.org/update` libraries
 - `source/toolkit/internal/` — CLI implementation (private packages): `resolver`, `lockfile`,
   `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `review`/`reviewrun`/`reviewpost`/
-  `reviewapprove` (code-review flow), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
+  `reviewapprove` (code-review flow; a review reads the review notes of the stacks the base manifest
+  names, remote stack content from the source cache through a provider that never fetches and
+  refuses symlinks, ADR 0050), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
   list|verify|labels|state|closes`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
   `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
   `agtk:*` state label; `closes` prints an item's `Closes` lines; decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
@@ -79,7 +81,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   versioned JSON Schemas, the token format (`v1/token.md`) and valid/invalid example bodies that
   both sides test against; `usageingest/contract_test.go` is the Collector's test
 - `.agentic-toolkit/catalog/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
-  `instructions/`, `mcp/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid
+  `instructions/`, `mcp/`, `review-notes/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid
   categories the schema defines and this repo currently ships none of; a workflow definition
   is validated through the hatua SDK and rendered by no adapter (ADR 0031). See
   [`docs/SCHEMA.md`](docs/SCHEMA.md) for the shape each category's files must take.
@@ -87,7 +89,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   workflow-agnostic skills, the plan-approval instruction and a session-start hook that runs
   `agtk cloud init` (one line and nothing else unless one of `AGTK_GH_USER`,
   `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), extending `memory.yaml` and
-  `no-attribution.yaml`), `memory.yaml` (the store, its commands and the memory-first
+  `no-attribution.yaml`, and listing the `git`, `comments` and `footers` review notes), `memory.yaml` (the store, its commands and the memory-first
   instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
   commit, PR and session-link attribution; Claude-only, adoptable on its own), `maintenance.yaml`
   (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
