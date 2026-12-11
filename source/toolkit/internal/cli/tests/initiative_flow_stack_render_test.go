@@ -347,7 +347,8 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 }
 
 // The Initiative's own body opens with a summary written for it alone, and is
-// checked for a diagram before it is created and for its render once it is.
+// checked for a diagram before it is posted, or edited onto the issue the
+// argument named, and for its render once it is.
 func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 

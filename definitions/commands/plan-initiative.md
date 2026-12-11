@@ -249,7 +249,7 @@ initiative="${url##*/}"
 rm -f "$body"
 ```
 
-Once the Initiative is created, run the `issue-diagrams` skill's section 4 render check on the Initiative.
+Once the Initiative's body is posted, or edited on the issue the argument named, run the `issue-diagrams` skill's section 4 render check on the Initiative.
 
 The Initiative carries no state label and is never queued: it is never an item itself.
 
