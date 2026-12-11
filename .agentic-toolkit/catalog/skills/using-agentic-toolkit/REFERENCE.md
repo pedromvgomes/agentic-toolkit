@@ -93,6 +93,18 @@ URL entries must contain `.git/` as the boundary between the repo URL and the in
 the in-repo path points at the *file* for a file-shaped category and at the *bundle directory*
 for a skill or an agent. `@ref` is optional; see the gotcha on empty refs below.
 
+A repo that publishes a catalog also has a short form, `owner/repo.git#<name>[@ref]`, which expands
+to `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>` with the category directory taken
+from the list the entry sits in (`stacks/` under `extends:`/`stacks:`, `skills/` under `skills:`,
+and so on). It shares the long form's pin. `#` needs a repo URL ending in `.git` and a name after
+it; `repo.git` alone, `repo.git@v1`, `host/owner/repo#x` and the space form `repo.git #x` (a YAML
+comment) are refused:
+
+```yaml
+stacks:
+  - github.com/pedromvgomes/agentic-toolkit.git#default.yaml@main
+```
+
 To take a whole published stack instead, name it directly under `stacks:` — entries there are
 applied in order and later ones win.
 
@@ -137,7 +149,7 @@ Three constraints, all of them consequences of a stack being its own type:
   where bare names resolve, defaulting to `.agentic-toolkit/catalog`. The entry manifest's `root:`
   names the convention-scan root and defaults to `.agentic-toolkit/definitions`.)
 - Bare names are valid only in a stack's per-category lists — never in `extends:` or `stacks:`,
-  where every entry is a URL or a `./path`.
+  where every entry is a URL (long or `repo.git#name` form) or a `./path`.
 - A bare name resolves inside the stack file's *own* source, so a bare name in a stack you
   fetched from another repo means a definition in that repo, not in yours.
 
