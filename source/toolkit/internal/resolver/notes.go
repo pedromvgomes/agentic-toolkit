@@ -116,7 +116,7 @@ func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Catego
 	metAt := map[string]int{}
 	superseded := func(i int) bool {
 		for name := range names {
-			if at, ok := metAt[name]; !ok || at < i {
+			if at, ok := metAt[name]; !ok || at < i { // [lydite:exclude_from_mutation][conditional-boundary "<" -> "<=": superseded runs only for an untried entry i, and at indexes a tried one, so at never equals i and the two operators agree]
 				return false
 			}
 		}
@@ -135,7 +135,7 @@ func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Catego
 			tried[i] = true
 			found[i] = s.resolveListed(e, cat, i, root, ctx)
 			if found[i] != nil && names[found[i].Name] {
-				if at, ok := metAt[found[i].Name]; !ok || i > at {
+				if at, ok := metAt[found[i].Name]; !ok || i > at { // [lydite:exclude_from_mutation][conditional-boundary ">" -> ">=": entry i was untried until this iteration and at indexes an entry tried earlier, so i never equals at and the two operators agree]
 					metAt[found[i].Name] = i
 				}
 			}
@@ -156,7 +156,7 @@ func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Catego
 func (s *traversalState) reportUnreadInclude(e stack.EntryRef, cat definitions.Category, index int, names map[string]bool, metAt map[string]int, ctx stackCtx) {
 	var below []string
 	for name := range names {
-		if at, ok := metAt[name]; ok && at < index {
+		if at, ok := metAt[name]; ok && at < index { // [lydite:exclude_from_mutation][conditional-boundary "<" -> "<=": reportUnreadInclude is called only for an untried entry, and at indexes a tried one, so at never equals index and the two operators agree]
 			below = append(below, name)
 		}
 	}
