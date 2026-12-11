@@ -399,7 +399,10 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 // it yields before anything is planned or written. Only an Initiative body with
 // a `## Request` section is cut down to that section; any other body, an
 // Initiative's with no such heading included, is carried whole into the
-// Initiative's fenced `## Request` section.
+// Initiative's fenced `## Request` section. That section is read back without
+// the fences section 6 writes, before the user confirms it, and written back
+// in the same shape, so re-running on an Initiative neither nests fences nor
+// grows its body.
 func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -446,6 +449,24 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 	}
 	if !(settle < edit && sync < edit) {
 		t.Error("plan-initiative edits the named issue before planning and syncing the labels")
+	}
+	for _, want := range []string{
+		"A `## Request` section of any other shape is taken whole as the request.",
+		"Each block holds its unfenced contents in a single fence longer than any run of backticks inside them",
+		"re-running on the Initiative yields the same request and original text, and the body does not grow.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("plan-initiative lacks %q", want)
+		}
+	}
+	single := strings.Index(flat, "A section that is exactly one fenced block yields the block's contents, without its fence, as the request.")
+	restated := strings.Index(flat, "yields the restated words, without any fence, as the request and the last block's contents, without its fence, as the original text.")
+	shown := strings.Index(flat, "The request shown is the unwrapped one, never a fence an earlier run wrote around it.")
+	if single < 0 || restated < 0 || shown < 0 {
+		t.Fatalf("plan-initiative does not unwrap the fences it wrote around an Initiative's `## Request` section:\n%s", flat)
+	}
+	if !(view < single && single < confirm && restated < confirm && single < ask && restated < ask && shown < settle) {
+		t.Error("plan-initiative has the user confirm the request, or plans it, before unwrapping the `## Request` section's fences")
 	}
 }
 
