@@ -294,8 +294,8 @@ with the request's one-line goal.
 Its body opens with its own `## Summary`: the Initiative's goal, the changes it makes and the risks
 it carries, in two to three minutes of reading. It is written for the Initiative alone and is not a
 copy of any Feature's summary, which `write-feature` writes for that Feature. Then the request in
-the user's words under its own `## Request` heading, the decisions that span Features, and the
-Features in landing order with why.
+the user's words under its own `## Request` heading, the decisions that span Features under
+`## Decisions`, and the Features in landing order with why under `## Features`.
 
 Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
 diagram earns its place — the order the Features land in is the shape it looks for — and
@@ -320,7 +320,9 @@ fenced block of its own: the original text section 0 read back when it read one,
 section 0 showed, so the issue's original text is never lost. Each block holds its unfenced
 contents in a single fence longer than any run of backticks inside them, never a fence around one
 an earlier run wrote, which is the shape section 0 reads back: re-running on the Initiative yields
-the same request and original text, and the body does not grow.
+the same request and original text, and the body does not grow. Everything after the `## Request`
+section, a diagram `issue-diagrams` keeps included, sits under a level-2 heading, so the section
+that section 0 reads back ends where the request does.
 
 When the argument named an issue, write the body over that issue's and give it the
 `agtk:initiative` label; `initiative` stays the named issue's number:

@@ -430,6 +430,21 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 			t.Errorf("plan-initiative lacks %q", want)
 		}
 	}
+	const endsWithRequest = "sits under a level-2 heading, so the section that section 0 reads back ends where the request does."
+	for _, want := range []string{
+		"the decisions that span Features under `## Decisions`",
+		"the Features in landing order with why under `## Features`",
+		endsWithRequest,
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("plan-initiative lacks %q", want)
+		}
+	}
+	holds := strings.Index(flat, "The `## Request` section holds the request the user confirmed in section 0")
+	ends := strings.Index(flat, endsWithRequest)
+	if holds < 0 || ends < holds {
+		t.Error("plan-initiative does not say, after the passage on the `## Request` section, that everything after it sits under a level-2 heading")
+	}
 	host := strings.Index(flat, "An issue URL is accepted only when its host is `github.com`.")
 	view := strings.Index(flat, `gh issue view "$initiative" --repo "$repo" --json labels,body`)
 	stop := strings.Index(flat, "If it carries any `agtk:*` label other than `agtk:initiative`, **stop** without editing it")
