@@ -123,8 +123,10 @@ try {
 ```
 
 **Each diagram.** Write the block's contents, without the fences, to a file in `$dir` and run it
-with an empty environment, because the parse executes third-party code and no GitHub token or `gh`
-credential the session holds may reach it:
+with an empty environment, because the parse executes third-party code. That withholds credentials
+held in environment variables (`GH_TOKEN`, `GITHUB_TOKEN` and similar); files the user can read,
+including `gh`'s stored login, stay readable to the process. The pin (the embedded hash plus `npm ci`
+integrity) is what keeps hostile code out, and the empty environment is defence in depth:
 
 ```bash
 env -i PATH="$PATH" node "$dir/check.mjs" "$dir/diagram.mmd"

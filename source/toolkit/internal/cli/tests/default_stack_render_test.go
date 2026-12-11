@@ -50,8 +50,10 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 // parse check has to arrive whole in that one file: the exact pins, the hash
 // every transitive package is held to, the script, and the rule that a diagram
 // nobody could check is dropped rather than posted. A check that floated any
-// version would run whatever npm served that day, in a session holding GitHub
-// credentials, which is why the parse also runs under an emptied environment.
+// version would run whatever npm served that day, so the pin is what keeps
+// hostile code out. The parse also runs under an emptied environment, which
+// withholds credentials held in environment variables but not files the user
+// can read.
 func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	apply := renderDefaultStack(t)
 
@@ -69,6 +71,8 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 		"`$dir/pinned` exists in it, reuse it",
 		`rm -rf "$dir"`,
 		`env -i PATH="$PATH" node "$dir/check.mjs"`,
+		"credentials held in environment variables (`GH_TOKEN`, `GITHUB_TOKEN` and similar); files the user can read, including `gh`'s stored login, stay readable to the process",
+		"the empty environment is defence in depth",
 		`import { JSDOM } from "jsdom";`,
 		"await mermaid.parse(",
 		"error at line ${line}",
