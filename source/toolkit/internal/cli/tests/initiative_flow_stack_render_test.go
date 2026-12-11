@@ -368,13 +368,16 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 		}
 	}
 
-	// detail-backlog-item writes the approved body without checking it again, so
-	// a diagram a finding or a revision adds or changes is parse-checked before
-	// the plan is submitted.
+	// detail-backlog-item writes the approved body without checking it again, and
+	// the parse check cannot run in plan mode. A diagram a finding adds or changes
+	// is parse-checked before the plan is submitted; one a revision of a rejected
+	// or annotated plan adds or changes is named in the resubmitted plan and
+	// parse-checked once it is approved, before any item is written.
 	detail := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/detail-feature.md")), " ")
 	for _, want := range []string{
-		"goes through the `issue-diagrams` parse check again before `ExitPlanMode` is called",
-		"parse-check again every diagram the revision adds or changes",
+		"a finding you act on adds or changes goes through the `issue-diagrams` parse check again, outside plan mode, before `ExitPlanMode` is called",
+		"The resubmitted plan names each item whose diagrams the revision adds or changes",
+		"before section 7 writes any item, the diagrams the plan named go through the `issue-diagrams` parse check outside plan mode",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail-feature lacks %q", want)

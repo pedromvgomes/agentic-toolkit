@@ -164,10 +164,10 @@ the rule in section 1, checked by something that did not write the plan.
 Decide on each finding. Fix what holds; say what you are not taking and why. A finding you
 disagree with is a fine outcome — a finding you quietly dropped is not.
 
-Every item body whose diagrams were added or changed after section 4, whether by acting on a
-finding or by a revision after a rejected or annotated plan, goes through the `issue-diagrams`
-parse check again before `ExitPlanMode` is called. A diagram that fails is fixed or dropped before
-submission, because `detail-backlog-item` writes the approved body without checking it again.
+Every item body whose diagrams a finding you act on adds or changes goes through the
+`issue-diagrams` parse check again, outside plan mode, before `ExitPlanMode` is called. A diagram
+that fails is fixed or dropped before submission, because `detail-backlog-item` writes the
+approved body without checking it again.
 
 Then, and not before, call `EnterPlanMode`, and submit **one** final plan with `ExitPlanMode`: the
 decisions explicit and every item's body as it would be written. Not the draft, not the findings,
@@ -183,11 +183,15 @@ as Plannotator, say — runs there and nowhere else. **Never print the plan in t
 ask for approval instead.** An approval given in chat skips every one of those hooks, and the user
 cannot tell from the answer that their review tool never saw the plan.
 
-When the plan comes back rejected or annotated, revise it, and parse-check again every diagram the
-revision adds or changes. A change that settles a new decision
-goes through `settle-decisions`; a change to an item's tasks, files or order goes back to `plan-reviewer`.
-Then submit it again with `ExitPlanMode`. Nothing in section 7 runs until `ExitPlanMode` is
-approved.
+A plan that comes back rejected or annotated leaves the session in plan mode, where the
+`issue-diagrams` parse check cannot run: it writes files and runs node. Revise the plan there. A
+change that settles a new decision goes through `settle-decisions`; a change to an item's tasks,
+files or order goes back to `plan-reviewer`. The resubmitted plan names each item whose diagrams
+the revision adds or changes. Then submit it again with `ExitPlanMode`. Nothing in section 7 runs
+until `ExitPlanMode` is approved. Once it is, and before section 7 writes any item, the diagrams
+the plan named go through the `issue-diagrams` parse check outside plan mode. A diagram that fails
+is fixed or dropped, and the user is told which item changed, as section 7 does for the render
+check.
 
 ## 7 — Put it on the backlog
 
