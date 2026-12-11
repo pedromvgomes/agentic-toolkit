@@ -82,8 +82,10 @@ The one exception is the domain documents the `settle-decisions` skill keeps cur
 `CONTEXT-MAP.md` and the ADRs under `docs/adr/`. The allowlist lets you read and edit those and no
 other file, because a glossary and its decisions are what the interview is checked against.
 
-`Bash` is here for `git` and `gh`, not for reading source. `cat`, `sed -n`, `head` and `rg` over
-the project's files are the thing this section forbids, whichever tool reaches them.
+`Bash` is here for `git` and `gh`, and for the files the `issue-diagrams` skill writes and the `npm`
+and `node` calls it runs in its own temporary directory, not for reading source. `cat`, `sed -n`,
+`head` and `rg` over the project's files are the thing this section forbids, whichever tool
+reaches them.
 
 ## 2 — Read the Feature and its items
 

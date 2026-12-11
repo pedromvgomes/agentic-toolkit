@@ -58,15 +58,23 @@ later command — shell variables do not survive between calls:
 dir="$(mktemp -d)" && echo "$dir"
 ```
 
-Write this to `$dir/package.json`:
+Every file in `$dir` is written through Bash, with a heredoc whose `cat >` line names that literal
+path. The commands that invoke this skill grant no `Write` tool outside their domain documents, so
+a `Write` call to `$dir` is refused. The delimiter is quoted (`<<'EOF'`), so the shell expands
+nothing before the closing `EOF` and the file arrives byte for byte.
 
-```json
+Write `$dir/package.json`:
+
+```bash
+cat > "$dir/package.json" <<'EOF'
 {"private":true,"type":"module","dependencies":{"jsdom":"31.2.0","mermaid":"12.4.1"}}
+EOF
 ```
 
-And this to `$dir/pin.mjs`. It reads only the lockfile and imports nothing outside node itself:
+And `$dir/pin.mjs`. It reads only the lockfile and imports nothing outside node itself:
 
-```js
+```bash
+cat > "$dir/pin.mjs" <<'EOF'
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
@@ -79,6 +87,7 @@ for (const [path, pkg] of Object.entries(lock.packages)) {
 const got = createHash("sha256").update([...lines].sort().join("")).digest("hex");
 console.log(got === want ? "pinned" : `mismatch ${got}`);
 process.exit(got === want ? 0 : 1);
+EOF
 ```
 
 Then resolve, check the pin, install and mark the directory, as one chain so that `npm ci` cannot
@@ -96,10 +105,11 @@ Resolving downloads no package code. The hash covers every package's version and
 other failure in the chain, means the check cannot run and the directory is not reused: drop the
 diagram, then delete the directory with `rm -rf "$dir"`.
 
-Then write this script to `$dir/check.mjs`. It stays in `$dir` so `node` resolves both packages
-from `$dir/node_modules`:
+Then write `$dir/check.mjs`. It stays in `$dir` so `node` resolves both packages from
+`$dir/node_modules`:
 
-```js
+```bash
+cat > "$dir/check.mjs" <<'EOF'
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
@@ -120,13 +130,24 @@ try {
   console.log(`error at line ${line}\n${message}`);
   process.exit(1);
 }
+EOF
 ```
 
-**Each diagram.** Write the block's contents, without the fences, to a file in `$dir` and run it
-with an empty environment, because the parse executes third-party code. That withholds credentials
-held in environment variables (`GH_TOKEN`, `GITHUB_TOKEN` and similar); files the user can read,
-including `gh`'s stored login, stay readable to the process. The pin (the embedded hash plus `npm ci`
-integrity) is what keeps hostile code out, and the empty environment is defence in depth:
+**Each diagram.** Write the block's contents, without the fences, to `$dir/diagram.mmd` the same
+way, the diagram's lines standing where the placeholder is:
+
+```bash
+cat > "$dir/diagram.mmd" <<'EOF'
+<the diagram, without its fences>
+EOF
+```
+
+A diagram line that reads `EOF` on its own would end the file early; pick another delimiter for
+that diagram. Then run the check with an empty environment, because the parse executes third-party
+code. That withholds credentials held in environment variables (`GH_TOKEN`, `GITHUB_TOKEN` and
+similar); files the user can read, including `gh`'s stored login, stay readable to the process. The
+pin (the embedded hash plus `npm ci` integrity) is what keeps hostile code out, and the empty
+environment is defence in depth:
 
 ```bash
 env -i PATH="$PATH" node "$dir/check.mjs" "$dir/diagram.mmd"
