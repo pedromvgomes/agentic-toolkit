@@ -382,6 +382,33 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 	}
 }
 
+// An issue the argument names is written in its own repository, and only after
+// it is read: one that is already a Feature or a Backlog item is left alone,
+// since writing over it destroys its body and leaves it with two kind labels.
+func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	flat := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/plan-initiative.md")), " ")
+	for _, want := range []string{
+		"the `owner/repo` of an `owner/repo#N` argument, the `<owner>/<repo>` of an issue URL",
+		"Only a bare `#N`, or no issue at all, falls back to this checkout's repository.",
+		"its existing body is kept",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("plan-initiative lacks %q", want)
+		}
+	}
+	view := strings.Index(flat, `gh issue view "$initiative" --repo "$repo" --json labels,body`)
+	stop := strings.Index(flat, "If it already carries `agtk:feature` or `agtk:backlog-item`, **stop** without editing it")
+	edit := strings.Index(flat, `gh issue edit "$initiative" --repo "$repo" --body-file`)
+	if view < 0 || stop < 0 || edit < 0 {
+		t.Fatalf("plan-initiative does not read the named issue and refuse a Feature or Backlog item before editing it:\n%s", flat)
+	}
+	if !(view < stop && stop < edit) {
+		t.Error("plan-initiative edits the named issue before reading it and refusing one that already has a kind label")
+	}
+}
+
 // Slicing is coarse: a Feature is one pull request unless the plan gives a
 // reason for each extra one, an extension of one capability is one Feature,
 // and the plan shown for approval states how many Features and pull requests

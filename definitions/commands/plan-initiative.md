@@ -199,8 +199,17 @@ issue below is written through `gh`. When no authenticated `gh` is reachable, st
 The repository is the one the argument's issue belongs to, otherwise this checkout's:
 
 ```bash
+# The argument is owner/repo#N, or an issue URL https://github.com/<owner>/<repo>/issues/N:
+repo="<owner>/<repo>"
+# The argument is a bare #N, or names no issue:
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 ```
+
+Run only the line that matches the argument. When the argument names its repository, `repo` comes
+from the argument: the `owner/repo` of an `owner/repo#N` argument, the `<owner>/<repo>` of an issue
+URL. Only a bare `#N`, or no issue at all, falls back to this checkout's repository. The label sync
+and every `--repo "$repo"` below then target the named issue's repository; with this checkout's
+repository instead, they write to a same-numbered issue somewhere else.
 
 Make sure the canonical labels exist on it before any issue is written. Run this as a Bash call of
 its own, exactly as written, with nothing piped into or after it:
@@ -235,11 +244,23 @@ parse-checks any it keeps.
 Write the body to a temporary file and pass it with `--body-file`; a body passed inline with
 `--body` is rewritten by the shell before `gh` sees it.
 
-When the argument named an issue, write the body over that issue's and give it the
-`agtk:initiative` label; `initiative` stays the named issue's number:
+When the argument named an issue, read it before anything is written to it:
 
 ```bash
 initiative="<the named issue's number>"
+gh issue view "$initiative" --repo "$repo" --json labels,body
+```
+
+If it already carries `agtk:feature` or `agtk:backlog-item`, **stop** without editing it and tell
+the user why: it is already a Feature or a Backlog item, an issue carries exactly one kind label
+(ADR 0032), and writing an Initiative's body over it would destroy what it holds and leave it with
+two. Otherwise its existing body is kept: it becomes the request-in-the-user's-words section of the
+Initiative's body.
+
+Then write the body over that issue's and give it the `agtk:initiative` label; `initiative` stays
+the named issue's number:
+
+```bash
 body="$(mktemp)"
 # write the Initiative's body into "$body"
 gh issue edit "$initiative" --repo "$repo" --body-file "$body" --add-label agtk:initiative
