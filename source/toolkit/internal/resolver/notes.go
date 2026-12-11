@@ -85,32 +85,42 @@ func (s *traversalState) loadStackNotes(st *stack.Stack, root string, ctx stackC
 // one name still replaces an earlier one, as in loadStack.
 //
 // A definition's name is its file's `name:` when it sets one, so where an entry
-// points only suggests the name. Entries are tried in widening passes, stopping
-// once every name is met: those whose path names one of names, then the rest
-// that are local, then the rest that are URLs. A URL entry whose path names
-// no include is provided only when the other entries leave an include unmet.
+// points only suggests the name. Entries are tried in widening passes: those
+// whose path names one of names, then the rest that are local, then the rest
+// that are URLs. An entry is tried unless every name is already met by an entry
+// listed after it, since an earlier entry cannot replace a later one; a URL
+// entry is therefore provided only when it could still change which entry an
+// include resolves to.
 func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Category, names map[string]bool, root string, ctx stackCtx) []*walkedDef {
 	entries := st.EntriesFor(cat)
 	found := make([]*walkedDef, len(entries))
 	tried := make([]bool, len(entries))
-	met := map[string]bool{}
+	// metAt holds, per name, the highest index of an entry that resolved to it.
+	metAt := map[string]int{}
+	superseded := func(i int) bool {
+		for name := range names {
+			if at, ok := metAt[name]; !ok || at < i {
+				return false
+			}
+		}
+		return true
+	}
 	passes := []func(stack.EntryRef) bool{
 		func(e stack.EntryRef) bool { return names[entryStem(e)] },
 		func(e stack.EntryRef) bool { return e.Kind != stack.RefURL },
 		func(stack.EntryRef) bool { return true },
 	}
 	for _, pass := range passes {
-		if len(met) == len(names) {
-			break
-		}
 		for i, e := range entries {
-			if tried[i] || !pass(e) {
+			if tried[i] || !pass(e) || superseded(i) {
 				continue
 			}
 			tried[i] = true
 			found[i] = s.resolveListed(e, cat, i, root, ctx)
 			if found[i] != nil && names[found[i].Name] {
-				met[found[i].Name] = true
+				if at, ok := metAt[found[i].Name]; !ok || i > at {
+					metAt[found[i].Name] = i
+				}
 			}
 		}
 	}

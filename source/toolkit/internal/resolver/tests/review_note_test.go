@@ -358,7 +358,7 @@ func TestResolvingReviewNotesReadsNoSourceOnlyARenderNeeds(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills":       {"github.com/acme/skills.git/skills/tidy@main"},
 			"hooks":        {"github.com/acme/hooks.git/hooks/fmt.yaml@main"},
-			"instructions": {"git", "github.com/acme/prose.git/instructions/style.md@main"},
+			"instructions": {"github.com/acme/prose.git/instructions/style.md@main", "git"},
 			"review-notes": {"git"},
 		}),
 		".agentic-toolkit/catalog/instructions/git.md":        "---\ndescription: Git.\n---\nLocal git rule.\n",
@@ -418,6 +418,36 @@ func TestResolvingReviewNotesFindsAnIncludeByTheNameItsFileDeclares(t *testing.T
 	}
 	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.Includes[0].Body != "House style.\n" {
 		t.Errorf("includes = %+v, want the rule named style", n.Includes)
+	}
+}
+
+// A later entry of one name replaces an earlier one, so a note's include is the
+// body a render ships even when the earlier entry's path names the include.
+func TestResolvingReviewNotesLetsALaterEntryOfTheSameNameWin(t *testing.T) {
+	files := withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"./a/git.md", "./b/house.md"},
+			"review-notes": {"git"},
+		}),
+		"a/git.md":   "---\ndescription: A.\n---\nFirst body.\n",
+		"b/house.md": "---\nname: git\ndescription: B.\n---\nSecond body.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	})
+	plan, err := resolveNotes(t, files, newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "git")
+	if len(n.Includes) != 1 || n.Includes[0].Body != "Second body.\n" {
+		t.Fatalf("includes = %+v, want the later entry's body", n.Includes)
+	}
+	full, err := resolveEntry(t, files, newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, fn := noteIn(t, full, "git")
+	if len(fn.Includes) != 1 || fn.Includes[0].Body != n.Includes[0].Body {
+		t.Errorf("render includes = %+v, want the same body as the review's", fn.Includes)
 	}
 }
 
