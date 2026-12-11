@@ -81,7 +81,9 @@ Run only the line that matches the argument. When the argument names its reposit
 from the argument: the `owner/repo` of an `owner/repo#N` argument, the `<owner>/<repo>` of an issue
 URL. Only a bare `#N`, or no issue at all, falls back to this checkout's repository. The label sync
 and every `--repo "$repo"` in section 6 then target the named issue's repository; with this
-checkout's repository instead, they write to a same-numbered issue somewhere else.
+checkout's repository instead, they write to a same-numbered issue somewhere else. Shell
+variables do not survive between Bash calls, so `repo` and `initiative` are substituted as literals
+in every later command.
 
 When the argument names an issue (`#N`, `owner/repo#N`, or its URL), read it now, before any
 planning and before any label is written:
