@@ -215,9 +215,18 @@ func TestPlanningKeepsTheDocumentsItChangedInAPullRequest(t *testing.T) {
 		"never `git add -A`",
 		"gh pr create --base \"$default\"",
 		"Never merge it.",
+		"git commit -F \"$title\"",
+		"--title \"$(cat \"$title\")\"",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("settle-decisions lacks %q", want)
+		}
+	}
+	// A title on the command line expands $(...), backticks and $VAR in a
+	// call that holds GH_TOKEN.
+	for _, unwanted := range []string{"git commit -m \"docs(", "--title \"docs("} {
+		if strings.Contains(flat, unwanted) {
+			t.Errorf("settle-decisions writes the title on a command line: %q", unwanted)
 		}
 	}
 }

@@ -113,15 +113,24 @@ git status --porcelain -- '*CONTEXT.md' '*CONTEXT-MAP.md' '*docs/adr/*'
   `docs(adr): …` when it adds a decision). Its body says which decisions the documents record and
   names the plan's issue by `owner/repo#N`, without a closing keyword. Write the body to a file and
   pass it with `--body-file`. When the branch already has an open pull request, pushing updates it;
-  do not open a second one.
+  do not open a second one. The title is never written on a command line, in double or single
+  quotes: `$(...)`, backticks and `$VAR` expand inside double quotes, and a `'` in the title ends
+  single ones. Write it once, as the commit subject, to `title="$(mktemp)"` through a Bash heredoc
+  whose quoted delimiter is fresh and random — generated in a Bash call of its own once the title
+  is final, matching no line of it, never a fixed word — and reuse that file for both the commit
+  and the pull request.
 
 ```bash
 default="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+title="$(mktemp)"
+cat > "$title" <<'<delimiter>'
+docs(<scope>): <what the decisions settle>
+<delimiter>
 git add -- <each changed document>
-git commit -m "docs(<scope>): <what the decisions settle>"
+git commit -F "$title"
 git push -u origin HEAD
 gh pr list --head "$(git rev-parse --abbrev-ref HEAD)" --state open --json url --jq '.[].url'
-gh pr create --base "$default" --title "docs(<scope>): <what the decisions settle>" --body-file "$body"
+gh pr create --base "$default" --title "$(cat "$title")" --body-file "$body"
 ```
 
 Give the user its URL. Never merge it. When the plan is abandoned instead of approved, open
