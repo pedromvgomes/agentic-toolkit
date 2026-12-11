@@ -399,10 +399,15 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 // it yields before anything is planned or written. Only an Initiative body with
 // a `## Request` section is cut down to that section; any other body, an
 // Initiative's with no such heading included, is carried whole into the
-// Initiative's fenced `## Request` section. That section is read back without
-// the fences section 6 writes, before the user confirms it, and written back
-// in the same shape, so re-running on an Initiative neither nests fences nor
-// grows its body.
+// Initiative's fenced `## Request` section. That section ends at the next `## `
+// line outside a fenced block, so a heading quoted inside its fence never cuts
+// it short. Only the shapes section 6 writes are unwrapped: one fenced block is
+// the request, two are the request and the issue's original text, and anything
+// else, prose beside a block included, is the request whole. The original text
+// is shown to the user before they confirm and before anything is planned, and
+// is carried into the body without being planned from. The section is read back
+// before the user confirms it and written back in the same shape, so re-running
+// on an Initiative neither nests fences nor grows its body.
 func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -440,7 +445,7 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 		t.Error("plan-initiative plans or syncs labels before reading the named issue and refusing one it cannot write")
 	}
 	confirm := strings.Index(flat, "show the request to the user in a fenced block")
-	ask := strings.Index(flat, "have the user confirm it as the request to plan through `AskUserQuestion`")
+	ask := strings.Index(flat, "have the user confirm the request, not the original text, as the request to plan through `AskUserQuestion`")
 	if confirm < 0 || ask < 0 {
 		t.Fatalf("plan-initiative does not have the user confirm the named issue's request in a fenced block:\n%s", flat)
 	}
@@ -459,14 +464,29 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 			t.Errorf("plan-initiative lacks %q", want)
 		}
 	}
-	single := strings.Index(flat, "A section that is exactly one fenced block yields the block's contents, without its fence, as the request.")
-	restated := strings.Index(flat, "yields the restated words, without any fence, as the request and the last block's contents, without its fence, as the original text.")
-	shown := strings.Index(flat, "The request shown is the unwrapped one, never a fence an earlier run wrote around it.")
-	if single < 0 || restated < 0 || shown < 0 {
-		t.Fatalf("plan-initiative does not unwrap the fences it wrote around an Initiative's `## Request` section:\n%s", flat)
+	if strings.Contains(flat, "bare or in a fenced block of their own") {
+		t.Error("plan-initiative reads prose beside a fenced block as a request and its original text")
 	}
-	if !(view < single && single < confirm && restated < confirm && single < ask && restated < ask && shown < settle) {
+	end := strings.Index(flat, "The section runs from its heading to the next line beginning `## ` that is outside any fenced block, or to the end of the body; a `## ` line inside a fenced block never ends it.")
+	single := strings.Index(flat, "A section that is exactly one fenced block yields the block's contents, without its fence, as the request.")
+	double := strings.Index(flat, "A section that is exactly two fenced blocks yields the first block's contents, without its fence, as the request and the second block's contents, without its fence, as the original text. Exactly means nothing but blank lines lies outside the blocks.")
+	shown := strings.Index(flat, "The request shown is the unwrapped one, never a fence an earlier run wrote around it.")
+	if end < 0 || single < 0 || double < 0 || shown < 0 {
+		t.Fatalf("plan-initiative does not bound and unwrap the fences it wrote around an Initiative's `## Request` section:\n%s", flat)
+	}
+	if !(view < end && end < single && end < confirm && end < ask) {
+		t.Error("plan-initiative reads the `## Request` section, or has the user confirm it, before saying where the section ends")
+	}
+	if !(view < single && single < confirm && double < confirm && single < ask && double < ask && shown < settle) {
 		t.Error("plan-initiative has the user confirm the request, or plans it, before unwrapping the `## Request` section's fences")
+	}
+	original := strings.Index(flat, "When section 0 read original text back, show it to the user too, before they are asked to confirm, in a fenced block of its own labelled as the issue's original text, its fence longer than any run of backticks inside it, and say that it is carried into the body unchanged and is not planned from.")
+	unplanned := strings.Index(flat, "The original text is neither confirmed as the request nor planned from; it is carried unchanged to section 6.")
+	if original < 0 || unplanned < 0 {
+		t.Fatalf("plan-initiative does not show the user the original text it reads back from the `## Request` section:\n%s", flat)
+	}
+	if !(double < original && original < ask && original < settle && original < sync) {
+		t.Error("plan-initiative asks the user to confirm the request, or plans it, before showing the original text it read back")
 	}
 }
 
