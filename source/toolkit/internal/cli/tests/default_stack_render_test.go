@@ -32,6 +32,7 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 		{".claude/commands/memory-seed.md", "memory-explorer"},
 		{"CLAUDE.md", "Instructions are rendered, not edited"},
 		{".claude/skills/wrap-session/SKILL.md", "wrap-session-reviewer"},
+		{".claude/skills/issue-diagrams/SKILL.md", "render unconfirmed"},
 		{".claude/settings.json", "agtk memory candidates"},
 	} {
 		body, err := os.ReadFile(filepath.Join(apply, tc.path))
@@ -41,6 +42,36 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 		}
 		if !strings.Contains(string(body), tc.want) {
 			t.Errorf("%s arrived without %q", tc.path, tc.want)
+		}
+	}
+}
+
+// A planning command reads only the SKILL.md of a skill it invokes, so the
+// parse check has to arrive whole in that one file: the exact pins, the
+// script, and the rule that a diagram nobody could check is dropped rather
+// than posted. A check that floated its versions would parse against whatever
+// npm served that day.
+func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/skills/issue-diagrams/SKILL.md"))
+	if err != nil {
+		t.Fatalf("issue-diagrams did not reach the consumer: %v", err)
+	}
+	skill := strings.Join(strings.Fields(string(body)), " ")
+	for _, want := range []string{
+		"```mermaid",
+		"mermaid@12.4.1 jsdom@31.2.0",
+		`import { JSDOM } from "jsdom";`,
+		"await mermaid.parse(",
+		"error at line ${line}",
+		"Never post a diagram unchecked.",
+		"is no proof that GitHub renders it",
+		"render unconfirmed",
+		"fixed or dropped, never left broken",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("issue-diagrams lacks %q", want)
 		}
 	}
 }
