@@ -163,7 +163,11 @@ pre-post invocation is skipped: the body is written exactly as approved, never g
 diagram. Only the section 4 render check runs once it is posted.
 
 Write the body to a temporary file and pass it with `--body-file`. Never pass a body inline with
-`--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it.
+`--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it. The
+body carries text drawn from the stub, its Feature and the comments on them, which anyone who edited
+those issues could have written, so the heredoc that writes it follows the `issue-diagrams` skill's
+fresh-delimiter rule: a delimiter generated in a Bash call of its own once the body is final,
+matching no line of it, used for that one heredoc and never a fixed word.
 
 ```bash
 body="$(mktemp)"

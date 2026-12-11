@@ -283,6 +283,7 @@ func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing
 			"**Summary** section",
 			"invoke the `issue-diagrams` skill",
 			"section 4 render check",
+			"the heredoc that writes it follows the `issue-diagrams` skill's fresh-delimiter rule",
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s lacks %q", skillName, want)

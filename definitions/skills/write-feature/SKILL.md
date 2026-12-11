@@ -128,7 +128,11 @@ earns its place and parse-checks any it keeps. Once it is posted, run that skill
 check on the issue.
 
 Write the body from the template to a file and pass it with `--body-file`; a body passed inline
-with `--body` is rewritten by the shell before `gh` sees it.
+with `--body` is rewritten by the shell before `gh` sees it. The body carries text drawn from the
+Initiative and its request, which anyone who edited those issues could have written, so the heredoc
+that writes it follows the `issue-diagrams` skill's fresh-delimiter rule: a delimiter generated in a
+Bash call of its own once the body is final, matching no line of it, used for that one heredoc and
+never a fixed word. The same holds each time the body is written back.
 
 ```bash
 body="$(mktemp)"
