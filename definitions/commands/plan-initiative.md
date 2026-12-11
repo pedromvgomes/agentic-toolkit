@@ -104,11 +104,13 @@ approved, because nothing else will.
 
 ## 3 — Draft
 
-The plan says what is being asked for, split into Features, and in what order they land.
+The plan says what is being asked for, split into Features, and in what order they land. The
+draft opens with the `## Summary` section 5 describes, so the summary the reviewer checks is the
+one the user reads.
 
 - **The Initiative:** a summary of the Initiative, the request in the user's words, the decisions
   that span Features, and the order the Features land in and why.
-- **Each Feature:** one behaviour of the product. Its behaviour, who it is for, its acceptance
+- **Each Feature:** one behaviour of the product. Its summary, its behaviour, who it is for, its acceptance
   criteria, what is out of scope, and the screens it touches, each with what it must show. No
   files, no tasks, no code: that is the next level's.
 - **Each Feature's items,** as goals only, in landing order. An item is one pull request, and a
@@ -148,7 +150,10 @@ is an extra pull request, with its reason.
 
 ## 4 — Have it reviewed
 
-Dispatch the `plan-reviewer` agent with the draft.
+Dispatch the `plan-reviewer` agent with the draft, and say in the dispatch that it is a full
+Initiative plan: the Initiative and each of its Features are written in full, so the summary check
+covers the plan's `## Summary`, the Initiative and every Feature. The items are stubs, which carry
+no summary, so the check does not cover them.
 
 It returns findings, not a rewritten plan. Among other things it checks whether the plan's
 evidence looks like it came from reading the code here rather than from delegation — which is

@@ -136,10 +136,11 @@ one item with more tasks, and the plan says so. An item is split only along a li
 would draw — a contract change, a migration, a step a person must take, or more than one sitting's
 review — never because it has many tasks.
 
-Each item's body opens with its own summary, written as `detail-backlog-item` describes. Before a
-body goes into the plan, invoke the `issue-diagrams` skill on it: it decides whether a diagram
-earns its place and parse-checks any it keeps, so the body the user approves already carries
-diagrams that parse.
+The draft opens with the `## Summary` section 6 describes, so the summary the reviewer checks is
+the one the user reads. Each item's body opens with its own summary, written as
+`detail-backlog-item` describes. Before a body goes into the plan, invoke the `issue-diagrams`
+skill on it: it decides whether a diagram earns its place and parse-checks any it keeps, so the
+body the user approves already carries diagrams that parse.
 
 Where an item builds a screen, its **Screens** section names the permalink the Feature's body
 holds for that mockup.
@@ -148,7 +149,9 @@ Every item's `Source:` is the branch the repository merges into, never another i
 
 ## 5 — Have it reviewed
 
-Dispatch the `plan-reviewer` agent with the draft.
+Dispatch the `plan-reviewer` agent with the draft, and say in the dispatch that every item's body
+in it is a backlog item written in full, so the summary check covers the plan's `## Summary` and
+each item's own.
 
 It returns findings, not a rewritten plan. Among other things it checks whether the plan's
 evidence looks like it came from reading the code here rather than from delegation — which is

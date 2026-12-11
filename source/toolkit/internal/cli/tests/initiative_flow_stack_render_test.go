@@ -439,3 +439,38 @@ func TestPlanReviewerReportsUnexplainedSplitsAndMissingSummaries(t *testing.T) {
 		}
 	}
 }
+
+// The plan reviewer checks a summary only when its dispatch says the body is
+// written in full, so every dispatcher says so in the sentence that dispatches
+// it, and the two commands draft the plan's summary before it is reviewed.
+// plan-initiative's items are stubs, which the dispatch keeps out of the check.
+func TestEveryPlanReviewerDispatchSaysTheBodyIsWrittenInFull(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for ref, dispatch := range map[string]string{
+		".claude/commands/plan-initiative.md":         "Dispatch the `plan-reviewer` agent",
+		".claude/commands/detail-feature.md":          "Dispatch the `plan-reviewer` agent",
+		".claude/skills/detail-backlog-item/SKILL.md": "dispatch the `plan-reviewer` agent",
+	} {
+		flat := strings.Join(strings.Fields(readRendered(t, apply, ref)), " ")
+		at := strings.Index(flat, dispatch)
+		if at < 0 {
+			t.Fatalf("%s never dispatches the plan reviewer", ref)
+		}
+		sentence, _, _ := strings.Cut(flat[at:], ". ")
+		if !strings.Contains(sentence, "written in full") {
+			t.Errorf("%s dispatches the plan reviewer without saying the body is written in full: %q", ref, sentence)
+		}
+		if strings.Contains(ref, "commands/") {
+			draft := strings.Index(flat, "The draft opens with the `## Summary`")
+			if draft < 0 || draft > at {
+				t.Errorf("%s sends its draft to review before requiring it to open with a `## Summary`", ref)
+			}
+		}
+	}
+
+	initiative := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/plan-initiative.md")), " ")
+	if !strings.Contains(initiative, "The items are stubs, which carry no summary, so the check does not cover them.") {
+		t.Error("plan-initiative's dispatch does not keep its stub items out of the summary check")
+	}
+}

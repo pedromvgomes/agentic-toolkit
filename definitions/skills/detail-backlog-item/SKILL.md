@@ -177,7 +177,10 @@ written is the check.
   1. Invoke the `settle-decisions` skill on what the item leaves open — the goal against its Feature, and
      for `agtk:needs-info` the questions the flagging comment raised. Run it every time: whether
      anything is open is the interview's to find out.
-  2. Draft the body, and dispatch the `plan-reviewer` agent with it. The plan shown for approval
+  2. Draft the body, its **Summary** section included, and dispatch the `plan-reviewer` agent
+     with it, saying in the dispatch that it is one backlog item written in full, so the summary
+     check covers it. A stub or a mid-work save is never dispatched this way: it carries no
+     summary. The plan shown for approval
      opens with a summary of what the item does, the changes it makes and the risks it carries. It returns findings; decide on
      each, fix what holds and say what you are not taking and why.
   3. Then, and not before, call `EnterPlanMode` and submit the body with `ExitPlanMode`, with what
