@@ -269,3 +269,47 @@ func TestEveryPlanIsReviewedBeforeItIsSubmitted(t *testing.T) {
 		t.Error("pr-review-resolver submits its plan unreviewed or outside ExitPlanMode")
 	}
 }
+
+// An issue body written in full opens with a summary for its own level, is
+// checked for a diagram before it is posted and for its render after, and the
+// skill that does both is listed as a requirement so it renders alongside.
+func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for _, skillName := range []string{"write-feature", "detail-backlog-item"} {
+		skill := readRendered(t, apply, ".claude/skills/"+skillName+"/SKILL.md")
+		flat := strings.Join(strings.Fields(skill), " ")
+		for _, want := range []string{
+			"**Summary** section",
+			"invoke the `issue-diagrams` skill",
+			"section 4 render check",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s lacks %q", skillName, want)
+			}
+		}
+
+		// The renderer keeps only the keys a platform reads, so the requires:
+		// entry is read from the definition the resolver reads it from.
+		source, err := os.ReadFile(filepath.Join(repoRoot(t), "definitions", "skills", skillName, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frontmatter, _, _ := strings.Cut(strings.TrimPrefix(string(source), "---\n"), "\n---\n")
+		if !strings.Contains(frontmatter, "requires:") || !strings.Contains(frontmatter, "\n  - skills/issue-diagrams") {
+			t.Errorf("%s does not list skills/issue-diagrams under requires:", skillName)
+		}
+	}
+
+	for _, ref := range []string{
+		".claude/skills/write-feature/references/feature-template.md",
+		".claude/skills/detail-backlog-item/references/backlog-item-template.md",
+	} {
+		if !strings.Contains(readRendered(t, apply, ref), "## Summary\n") {
+			t.Errorf("%s has no Summary section", ref)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(apply, ".claude/skills/issue-diagrams/SKILL.md")); err != nil {
+		t.Errorf("issue-diagrams never rendered: %v", err)
+	}
+}

@@ -9,6 +9,9 @@ description: |
 extensions:
   claude:
     argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"
+requires:
+  # The Feature's body is checked for a diagram before it is posted and for its render after.
+  - skills/issue-diagrams
 ---
 
 # Write feature
@@ -117,6 +120,12 @@ agtk backlog labels sync --repo "$repo"
 It creates every canonical label that is missing and corrects one that differs; it deletes no
 label and edits no issue, and when the labels already match it costs one read. On a non-zero exit,
 report what it printed and go on.
+
+The body opens with its **Summary** section: the Feature's goal, changes and risks, in two to
+three minutes of reading, written for the Feature and not copied from the Initiative. Before the
+body is posted or edited, invoke the `issue-diagrams` skill on it, which decides whether a diagram
+earns its place and parse-checks any it keeps. Once it is posted, run that skill's section 4 render
+check on the issue.
 
 Write the body from the template to a file and pass it with `--body-file`; a body passed inline
 with `--body` is rewritten by the shell before `gh` sees it.

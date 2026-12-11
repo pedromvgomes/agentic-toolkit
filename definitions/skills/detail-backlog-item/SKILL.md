@@ -14,6 +14,9 @@ requires:
   # through plan mode, exactly as /detail-feature does for every item.
   - skills/settle-decisions
   - agents/plan-reviewer
+  # Every body written in full is checked for a diagram before it is posted and
+  # for its render after.
+  - skills/issue-diagrams
 ---
 
 # Detail backlog item
@@ -147,6 +150,14 @@ it built with the same picture the Feature was verified against. Never copy the 
 body or link a Penpot file as the picture: the permalink pinned to a commit is the picture, and a
 link to an editable file shows whatever it shows later.
 
+A body written in full opens its **Summary** section — the item's goal, changes and risks, in two
+to three minutes of reading, written for this item and not copied from its Feature. A stub and a
+mid-work save carry none.
+
+Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
+diagram earns its place and parse-checks any it keeps. Once the body is posted, run its section 4
+render check on the issue. A stub carries no diagram, so it skips both.
+
 Write the body to a temporary file and pass it with `--body-file`. Never pass a body inline with
 `--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it.
 
@@ -166,7 +177,8 @@ written is the check.
   1. Invoke the `settle-decisions` skill on what the item leaves open — the goal against its Feature, and
      for `agtk:needs-info` the questions the flagging comment raised. Run it every time: whether
      anything is open is the interview's to find out.
-  2. Draft the body, and dispatch the `plan-reviewer` agent with it. It returns findings; decide on
+  2. Draft the body, and dispatch the `plan-reviewer` agent with it. The plan shown for approval
+     opens with a summary of what the item does, the changes it makes and the risks it carries. It returns findings; decide on
      each, fix what holds and say what you are not taking and why.
   3. Then, and not before, call `EnterPlanMode` and submit the body with `ExitPlanMode`, with what
      you resolved and what you could not. `ExitPlanMode` is the approval step, and whatever the
