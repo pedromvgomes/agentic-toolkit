@@ -167,7 +167,9 @@ disagree with is a fine outcome — a finding you quietly dropped is not.
 Every item body whose diagrams a finding you act on adds or changes goes through the
 `issue-diagrams` parse check again, outside plan mode, before `ExitPlanMode` is called. A diagram
 that fails is fixed or dropped before submission, because `detail-backlog-item` writes the
-approved body without checking it again.
+approved body without checking it again. A finding returned while a rejected plan is being revised
+counts as part of that revision: the diagrams it changes are named in the resubmitted plan and
+checked after approval.
 
 Then, and not before, call `EnterPlanMode`, and submit **one** final plan with `ExitPlanMode`: the
 decisions explicit and every item's body as it would be written. Not the draft, not the findings,
