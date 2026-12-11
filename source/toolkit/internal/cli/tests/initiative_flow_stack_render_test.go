@@ -217,11 +217,13 @@ func TestPlanningKeepsTheDocumentsItChangedInAPullRequest(t *testing.T) {
 		"Never merge it.",
 		"git commit -F \"$title\"",
 		"--title \"$(cat \"$title\")\"",
+		"cat > \"$title\" <<'<delimiter>'",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("settle-decisions lacks %q", want)
 		}
 	}
+	assertTitleHeredocsQuoted(t, "settle-decisions", flat)
 	// A title on the command line expands $(...), backticks and $VAR in a
 	// call that holds GH_TOKEN.
 	for _, unwanted := range []string{"git commit -m \"docs(", "--title \"docs("} {
@@ -363,6 +365,19 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 		frontmatter, _, _ := strings.Cut(strings.TrimPrefix(string(source), "---\n"), "\n---\n")
 		if !strings.Contains(frontmatter, "requires:") || !strings.Contains(frontmatter, "\n  - skills/issue-diagrams") {
 			t.Errorf("%s does not list skills/issue-diagrams under requires:", name)
+		}
+	}
+
+	// detail-backlog-item writes the approved body without checking it again, so
+	// a diagram a finding or a revision adds or changes is parse-checked before
+	// the plan is submitted.
+	detail := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/detail-feature.md")), " ")
+	for _, want := range []string{
+		"goes through the `issue-diagrams` parse check again before `ExitPlanMode` is called",
+		"parse-check again every diagram the revision adds or changes",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail-feature lacks %q", want)
 		}
 	}
 }
