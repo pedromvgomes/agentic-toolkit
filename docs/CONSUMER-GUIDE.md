@@ -162,8 +162,10 @@ manifest's `stacks:`, are strings the parser disambiguates by shape:
   lockfile pin. Example, in a stack's `skills:` list:
   `github.com/owner/repo.git#foo@main`, which means the `skills/foo` line
   above; in `extends:` or `stacks:`, `github.com/owner/repo.git#default.yaml@main`
-  reads `stacks/default.yaml`. `#` is accepted only after a repo URL ending
-  in `.git`.
+  reads `stacks/default.yaml`. `#` is read as the catalog mark only in an
+  entry that is neither a local path nor a long form with `.git/` before
+  the `#`; those two take a `#` as part of the path. Anywhere else `#` is
+  accepted only after a repo URL ending in `.git`.
 - **Local path** — starts with `./` or `/`. Resolved relative to the
   directory holding the file itself. Example: in a stack at
   `repo/.agentic-toolkit/catalog/stacks/team.yaml`, `./shared/foo` →

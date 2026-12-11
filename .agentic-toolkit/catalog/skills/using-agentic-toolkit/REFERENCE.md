@@ -96,9 +96,10 @@ for a skill or an agent. `@ref` is optional; see the gotcha on empty refs below.
 A repo that publishes a catalog also has a short form, `owner/repo.git#<name>[@ref]`, which expands
 to `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>` with the category directory taken
 from the list the entry sits in (`stacks/` under `extends:`/`stacks:`, `skills/` under `skills:`,
-and so on). It shares the long form's pin. `#` needs a repo URL ending in `.git` and a name after
-it; `repo.git` alone, `repo.git@v1`, `host/owner/repo#x` and the space form `repo.git #x` (a YAML
-comment) are refused:
+and so on). It shares the long form's pin. `#` is the catalog mark only in an entry that is neither
+a local path nor a long form with `.git/` before the `#`; those two take a `#` as part of the path.
+Anywhere else `#` needs a repo URL ending in `.git` and a name after it; `repo.git` alone,
+`repo.git@v1`, `host/owner/repo#x` and the space form `repo.git #x` (a YAML comment) are refused:
 
 ```yaml
 stacks:

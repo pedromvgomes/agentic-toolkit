@@ -158,12 +158,13 @@ func (e *ExtendsRef) UnmarshalYAML(unmarshal func(interface{}) error) error {
 // ParseEntryRef parses one per-category entry string into an EntryRef.
 // Disambiguation, in order:
 //
+//   - starts with `./` or `/` → Path ref, taken as written, `#` included
+//   - contains `.git/` before any `#` → URL ref (with optional `@<ref>`),
+//     taken as written, `#` included
 //   - contains `#` before its `@<ref>` → catalog reference
 //     `<repo>.git#<name>[@<ref>]`, a URL ref into
 //     `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>`; a `#` in
 //     any other shape is refused
-//   - starts with `./` or `/` → Path ref
-//   - contains `.git/` → URL ref (with optional `@<ref>`)
 //   - ends at `.git` → refused: it names a repository and nothing in it
 //   - starts with a known provider host (github.com/, bitbucket.org/,
 //     codeberg.org/) followed by at least owner/repo → URL ref, with the
@@ -259,10 +260,18 @@ func ParseExtendsRef(raw string) (ExtendsRef, error) {
 // The `@<ref>` is split off first, so it is always the last part of an
 // entry: in `repo.git@v1#name` the ref is `v1#name` and what is left names
 // the repository alone, which is refused.
+//
+// `#` is the catalog mark only in an entry that is neither a local path nor
+// a long form with `.git/` before its first `#`: a directory or file name
+// may contain `#`, and those two forms take it as part of the path. Every
+// other entry with a `#` goes to expandCatalogRef, which refuses what is not
+// a catalog reference; `github.com/owner/repo#x` is refused there rather
+// than reaching the provider shorthand, which would read it as a repository
+// named `repo#x`.
 func parseRemoteRef(raw, dir string, nested bool) (url, ref string, remote bool, err error) {
 	base, ref := splitAtRef(raw)
 
-	if strings.Contains(base, catalogMark) {
+	if isCatalogRef(raw, base) {
 		url, err := expandCatalogRef(raw, base, dir, nested)
 		if err != nil {
 			return "", "", false, err
@@ -295,6 +304,17 @@ func parseRemoteRef(raw, dir string, nested bool) (url, ref string, remote bool,
 	return "", "", false, nil
 }
 
+// isCatalogRef reports whether `#` in raw, whose `@<ref>` leaves base, is
+// the catalog mark: base contains `#`, raw is not a local path, and no
+// `.git/` comes before the first `#`.
+func isCatalogRef(raw, base string) bool {
+	if strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "/") {
+		return false
+	}
+	repo, _, found := strings.Cut(base, catalogMark)
+	return found && !strings.Contains(repo, gitBoundary)
+}
+
 // expandCatalogRef expands the `<repo>.git#<name>` half of a catalog
 // reference, its `@<ref>` already split off, into
 // `<repo>.git/.agentic-toolkit/catalog/<dir>/<name>`. The expansion is
@@ -307,14 +327,12 @@ func expandCatalogRef(raw, base, dir string, nested bool) (string, error) {
 	stem := strings.TrimSuffix(repo, gitSuffix)
 	switch {
 	case !strings.HasSuffix(repo, gitSuffix):
-		if strings.Contains(repo, "/") && !strings.HasPrefix(repo, "./") && !strings.HasPrefix(repo, "/") && !strings.Contains(repo, gitBoundary) {
+		if strings.Contains(repo, "/") {
 			return "", fmt.Errorf("%q puts %q after something other than a repository URL ending in %q; a catalog entry is written %s. Did you mean %q?", raw, catalogMark, gitSuffix, catalogRefForm, repo+gitSuffix+catalogMark+name)
 		}
 		return "", fmt.Errorf("%q puts %q after something other than a repository URL ending in %q; a catalog entry is written %s", raw, catalogMark, gitSuffix, catalogRefForm)
-	case stem == "" || strings.HasSuffix(stem, "/") || strings.HasPrefix(repo, "./") || strings.HasPrefix(repo, "/"):
+	case stem == "" || strings.HasSuffix(stem, "/"):
 		return "", fmt.Errorf("%q has no repository URL before %q; a catalog entry is written %s", raw, gitSuffix+catalogMark, catalogRefForm)
-	case strings.Contains(repo, gitBoundary):
-		return "", fmt.Errorf("%q has a path inside the repository before %q; a catalog entry is written %s, and a path in a repository <repo>.git/<path>[@<ref>]", raw, catalogMark, catalogRefForm)
 	case strings.HasSuffix(stem, gitSuffix):
 		return "", fmt.Errorf("%q names a repository ending in %q; a catalog entry is written %s, with a single %q", raw, gitSuffix+gitSuffix, catalogRefForm, gitSuffix)
 	}

@@ -490,10 +490,8 @@ func TestParseBytes_MalformedCatalogReferencesAreRefusedNamingTheForm(t *testing
 		"hash and nothing after":       "github.com/owner/repo.git#",
 		"hash and only a ref":          "github.com/owner/repo.git#@v1",
 		"two hashes":                   "github.com/owner/repo.git#a#b",
-		"hash after an in-repo path":   "github.com/owner/repo.git/skills/a#b",
 		"hash after a doubled .git":    "github.com/owner/repo.git.git#x",
 		"hash with no repository":      ".git#x",
-		"hash on a local path":         "./vendor/repo#x",
 		"hash on a bare name":          "foo#bar",
 		"nested name outside commands": "github.com/owner/repo.git#a/b",
 		"climbing name":                "github.com/owner/repo.git#..",
@@ -519,6 +517,57 @@ func TestParseBytes_MalformedCatalogReferencesAreRefusedNamingTheForm(t *testing
 				}
 			})
 		}
+	}
+}
+
+// A local path and a long form with `.git/` before its `#` take the `#` as
+// part of the path, since a directory or file name may contain one; only an
+// entry that is neither reads `#` as the catalog mark.
+func TestParse_HashInALocalPathOrLongFormIsPartOfThePath(t *testing.T) {
+	const local = "./vendor/repo#x"
+	const long = "github.com/owner/repo.git/skills/a#b@v1"
+	const longURL = "github.com/owner/repo.git/skills/a#b"
+
+	entry, err := stack.ParseEntryRef(local, definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("entry %q: %v", local, err)
+	}
+	if entry.Kind != stack.RefPath || entry.Path != "vendor/repo#x" {
+		t.Errorf("entry %q parsed to %+v", local, entry)
+	}
+	ext, err := stack.ParseExtendsRef(local)
+	if err != nil {
+		t.Fatalf("extends %q: %v", local, err)
+	}
+	if ext.Kind != stack.RefPath || ext.Path != "vendor/repo#x" {
+		t.Errorf("extends %q parsed to %+v", local, ext)
+	}
+
+	entry, err = stack.ParseEntryRef(long, definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("entry %q: %v", long, err)
+	}
+	if entry.Kind != stack.RefURL || entry.URL != longURL || entry.Ref != "v1" {
+		t.Errorf("entry %q parsed to %+v", long, entry)
+	}
+	ext, err = stack.ParseExtendsRef(long)
+	if err != nil {
+		t.Fatalf("extends %q: %v", long, err)
+	}
+	if ext.Kind != stack.RefURL || ext.URL != longURL || ext.Ref != "v1" {
+		t.Errorf("extends %q parsed to %+v", long, ext)
+	}
+}
+
+// A `#` after a provider repository without `.git` is refused rather than
+// read through the provider shorthand as a repository whose name has a `#`.
+func TestParse_HashAfterAProviderRepositoryWithoutGitIsRefused(t *testing.T) {
+	const raw = "github.com/owner/repo#x"
+	if got, err := stack.ParseEntryRef(raw, definitions.CategorySkill); err == nil {
+		t.Errorf("entry %q should be refused, got %+v", raw, got)
+	}
+	if got, err := stack.ParseExtendsRef(raw); err == nil {
+		t.Errorf("extends %q should be refused, got %+v", raw, got)
 	}
 }
 
