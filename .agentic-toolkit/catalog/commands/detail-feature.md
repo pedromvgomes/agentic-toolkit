@@ -192,7 +192,7 @@ files or order goes back to `plan-reviewer`. The resubmitted plan names each ite
 the revision adds or changes. Then submit it again with `ExitPlanMode`. Nothing in section 7 runs
 until `ExitPlanMode` is approved. Once it is, and before section 7 writes any item, the diagrams
 the plan named go through the `issue-diagrams` parse check outside plan mode. When one fails, fix
-or drop it, then call `EnterPlanMode` and submit the whole plan again with `ExitPlanMode`, its
+or drop it, parse-check the result outside plan mode, then call `EnterPlanMode` and submit the whole plan again with `ExitPlanMode`, its
 `## Summary` and every item's body included, naming the items that changed and what changed in
 them, as for any other revision: section 7 writes only a body the user approved, so it runs once
 an approval comes back whose named diagrams all parse.
