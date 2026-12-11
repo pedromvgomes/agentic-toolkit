@@ -35,7 +35,14 @@ func newRepo(t *testing.T) *repo {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	r := &repo{t: t, dir: t.TempDir()}
+	// git reports a checkout's directory with symlinks resolved, and the
+	// tests compare paths it prints to r.dir, so r.dir is resolved too (macOS
+	// keeps its temporary directory behind a symlink).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &repo{t: t, dir: dir}
 	bin := t.TempDir()
 	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
 		t.Fatal(err)

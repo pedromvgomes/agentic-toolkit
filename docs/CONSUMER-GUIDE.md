@@ -78,7 +78,7 @@ bump:                          # optional, default shown
 | `description` | no | One-line summary, read only if this file is itself imported as a stack. |
 | `root` | no | Convention root under which your own content is scanned by category directory. Default: `.agentic-toolkit/definitions`. |
 | `context` | no | Path to one file of free-form repo description, surfaced to tooling that needs to describe the consumer. Default: `.agentic-toolkit/repo.md`; an absent default is fine, an explicit path that does not exist is an error. |
-| `stacks` | no | Shared stacks to compose into this entry manifest. Each entry is a URL (with `.git/` boundary) or a local `./path`. Bare names not allowed. |
+| `stacks` | no | Shared stacks to compose into this entry manifest. Each entry is a URL (with `.git/` boundary or the `repo.git#name` catalog form) or a local `./path`. Bare names not allowed. |
 | `platforms` | no | Rendering targets. Defaults to `[claude]`. See **Rendering targets** below. |
 | `memory` | no | Where the repo-resident memory store lives and which agent curates it. See **Memory store** below. |
 | `bump` | no | Dependency-bump settings. See **Bump cooldown** below. |
@@ -141,7 +141,7 @@ workflows: [...]
 |-------|----------|---------|
 | `description` | no | One-line summary shown by tooling when this stack is imported. |
 | `root` | no | Convention root for bare-name lookups, relative to the stack file's repo root. Default: `.agentic-toolkit/catalog`. |
-| `extends` | no | Other stacks to layer under this one. Each entry is a URL (with `.git/` boundary) or a local `./path`. Bare names not allowed. |
+| `extends` | no | Other stacks to layer under this one. Each entry is a URL (with `.git/` boundary or the `repo.git#name` catalog form) or a local `./path`. Bare names not allowed. |
 | `skills` / `agents` / `rules` / `instructions` / `commands` / `hooks` / `mcp` / `settings` / `workflows` | no | Per-category definition lists. Each entry is a URL, a local path, or a bare name. |
 
 ## Per-entry resolution
@@ -153,6 +153,19 @@ manifest's `stacks:`, are strings the parser disambiguates by shape:
   and in-repo path. Optional `@<ref>` selects a git ref. The resolver
   fetches the repo and locates the bundle/file at the in-repo path.
   Example: `github.com/owner/repo.git/.agentic-toolkit/catalog/skills/foo@main`.
+- **Catalog reference** — `owner/repo.git#<name>[@<ref>]`, a short form of
+  the URL above for a repository that publishes a catalog. `#` expands to
+  `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>`, where the
+  category directory comes from the list the entry sits in. The expansion
+  is fixed; it is never read from the remote manifest. `@<ref>` stays
+  last, and the short and long forms share one stack identifier and one
+  lockfile pin. Example, in a stack's `skills:` list:
+  `github.com/owner/repo.git#foo@main`, which means the `skills/foo` line
+  above; in `extends:` or `stacks:`, `github.com/owner/repo.git#default.yaml@main`
+  reads `stacks/default.yaml`. `#` is read as the catalog mark only in an
+  entry that is neither a local path nor a long form with `.git/` before
+  the `#`; those two take a `#` as part of the path. Anywhere else `#` is
+  accepted only after a repo URL ending in `.git`.
 - **Local path** — starts with `./` or `/`. Resolved relative to the
   directory holding the file itself. Example: in a stack at
   `repo/.agentic-toolkit/catalog/stacks/team.yaml`, `./shared/foo` →
@@ -160,6 +173,12 @@ manifest's `stacks:`, are strings the parser disambiguates by shape:
 - **Bare name** — anything else. Only valid in a stack's per-category
   lists, resolved under `<root>/<plural>/<name>...` in the stack file's
   source FS. The default `root` is `.agentic-toolkit/catalog`; override per stack file.
+  A bare name — and the name half of a `requires:` entry — cannot contain
+  `#` or end in `.git`: those shapes are read as repository references, so
+  `c#-helper`, `lang/c#.md` and `foo.git` are refused rather than looked up
+  under the root. A stack's list reaches a definition with such a name by
+  a `./path`; a `requires:` entry has no path form, so the definition has
+  to be renamed.
 
 Bare names are not permitted in `extends:` or in `stacks:` — every entry
 there must be either a URL or a `./path`. An entry manifest has no
@@ -1027,7 +1046,10 @@ Limits of the stack:
   `.agentic-toolkit/lock.yaml`.
 - **Forgetting `.git/`.** External URL entries **must** include `.git/`
   as the boundary between the repo URL and the in-repo path. Without
-  it, the resolver can't locate the bundle/file.
+  it, the resolver can't locate the bundle/file. The catalog form
+  `repo.git#name` is the one exception, and it needs a name after the
+  `#`: `repo.git` alone, `repo.git@v1`, `host/owner/repo#name` and the
+  YAML space form `repo.git #name` (a comment to YAML) are all refused.
 - **Bare name in `extends:`/`stacks:`.** Bare names only resolve to
   definitions inside a stack's per-category lists, not to stacks
   themselves. Stack imports must use a URL or `./path`.
