@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -22,7 +23,8 @@ import (
 // lives in it, never over a remote skill or hook a stack lists for a render.
 // A remote include that replaces an earlier entry of its name is seen only when
 // its path is named for the include, since its `name:` is known only by reading
-// it.
+// it. A remote entry that could replace a met include and is left unread is
+// reported as a DiagUnreadInclude diagnostic.
 //
 // The repo's own root is read only to refuse the review notes it holds, as
 // Resolve refuses them, and `requires:` is not followed: a note's include is
@@ -100,10 +102,12 @@ func (s *traversalState) loadStackNotes(st *stack.Stack, root string, ctx stackC
 //
 // A source is therefore provided only when an entry in it is named for an
 // include, or when an include is otherwise unresolved. A URL entry listed after
-// the one that met a name, whose path stem differs from that name but whose
-// `name:` declares it, is not read: a remote entry's name is known only by
-// reading it, and reading every such entry would make a review fail over
-// sources no include lives in.
+// the one that met a name, and not named for it, is not read: a remote entry's
+// name is known only by reading it, and reading every such entry would make a
+// review fail over sources no include lives in. Its `name:` could still declare
+// that name and replace the met entry in a render, so each such entry is
+// reported as a DiagUnreadInclude diagnostic. An entry listed before every
+// name's last match cannot replace any, and is not reported.
 func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Category, names map[string]bool, root string, ctx stackCtx) []*walkedDef {
 	entries := st.EntriesFor(cat)
 	found := make([]*walkedDef, len(entries))
@@ -137,7 +141,41 @@ func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Catego
 			}
 		}
 	}
+	for i, e := range entries {
+		if tried[i] || e.Kind != stack.RefURL || superseded(i) {
+			continue
+		}
+		s.reportUnreadInclude(e, cat, i, names, metAt, ctx)
+	}
 	return found
+}
+
+// reportUnreadInclude records that the index-th entry of cat, a URL entry left
+// unread, is listed after the entry that met each of the names metAt places
+// below index, and so could replace it.
+func (s *traversalState) reportUnreadInclude(e stack.EntryRef, cat definitions.Category, index int, names map[string]bool, metAt map[string]int, ctx stackCtx) {
+	var below []string
+	for name := range names {
+		if at, ok := metAt[name]; ok && at < index {
+			below = append(below, name)
+		}
+	}
+	if len(below) == 0 {
+		return
+	}
+	sort.Strings(below)
+	refs := make([]string, len(below))
+	for j, name := range below {
+		refs[j] = cat.CategoryDir() + "/" + name
+	}
+	s.diags = append(s.diags, Diagnostic{
+		Kind: DiagUnreadInclude,
+		Message: fmt.Sprintf("stack %q %s[%d] (%q) was not read for its review notes: a `name:` in it declaring %s would replace the rule the review holds",
+			displayID(ctx.Identifier), cat.CategoryDir(), index, e.Raw, strings.Join(refs, " or ")),
+		Category:  cat,
+		Name:      below[0],
+		StackName: ctx.Identifier,
+	})
 }
 
 // resolveListed resolves the index-th entry of cat a stack lists, recording a

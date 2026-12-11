@@ -174,6 +174,12 @@ const (
 	// definition the consumer does not own, and failing their sync over
 	// somebody else's metadata is worse than rendering without it.
 	DiagUnresolvedRequirement
+	// DiagUnreadInclude: resolving a stack's review notes left a URL entry
+	// unread, listed after the entry that met one of the notes' includes and
+	// not named for it. A `name:` in that entry declaring the include would
+	// replace, in a render, the rule the review holds; only reading it could
+	// tell, and the review reads no source no include is named in.
+	DiagUnreadInclude
 )
 
 func (k DiagnosticKind) String() string {
@@ -186,6 +192,8 @@ func (k DiagnosticKind) String() string {
 		return "pulled_requirement"
 	case DiagUnresolvedRequirement:
 		return "unresolved_requirement"
+	case DiagUnreadInclude:
+		return "unread_include"
 	}
 	return "unknown"
 }
@@ -199,7 +207,8 @@ type Diagnostic struct {
 
 	// Category and Name are populated for DiagOverride, and for both
 	// requirement diagnostics, where they identify the definition that
-	// declared the requirement rather than the requirement itself.
+	// declared the requirement rather than the requirement itself. For
+	// DiagUnreadInclude they name the include the unread entry could replace.
 	Category definitions.Category
 	Name     string
 

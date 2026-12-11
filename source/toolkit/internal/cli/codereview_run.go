@@ -175,10 +175,11 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		}
 	}
 
-	stackNotes, err := stackNotesAtBase(root, originBase)
+	stackNotes, warnings, err := stackNotesAndWarningsAtBase(root, originBase)
 	if err != nil {
 		return res, err
 	}
+	printStackNoteWarnings(env, warnings)
 
 	opts := reviewrun.Options{
 		Dir:         root,

@@ -470,6 +470,80 @@ func TestResolvingReviewNotesReadsNoURLEntryListedAfterAnIncludeIsMet(t *testing
 	}
 }
 
+// unreadIncludes returns the plan's DiagUnreadInclude diagnostics.
+func unreadIncludes(plan *resolver.Plan) []resolver.Diagnostic {
+	var out []resolver.Diagnostic
+	for _, d := range plan.Diagnostics {
+		if d.Kind == resolver.DiagUnreadInclude {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// A URL entry listed after the entry that meets an include, and not named for
+// it, could still declare the include through its `name:`. It is left unread,
+// and reported once, naming the entry and the include it could replace.
+func TestAnUnreadURLEntryThatCouldReplaceAMetIncludeIsReported(t *testing.T) {
+	const remote = "github.com/acme/prose.git/instructions/house.md@main"
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git", remote},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nLocal git rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.Includes[0].Body != "Local git rule.\n" {
+		t.Errorf("includes = %+v, want the stack's local instruction", n.Includes)
+	}
+	diags := unreadIncludes(plan)
+	if len(diags) != 1 {
+		t.Fatalf("unread_include diagnostics = %+v, want one", diags)
+	}
+	d := diags[0]
+	if d.Kind.String() != "unread_include" || d.Category != definitions.CategoryInstruction || d.Name != "git" {
+		t.Errorf("diagnostic = %+v, want instructions/git", d)
+	}
+	for _, want := range []string{"instructions[1]", remote, "not read", "instructions/git"} {
+		if !strings.Contains(d.Message, want) {
+			t.Errorf("message %q does not name %q", d.Message, want)
+		}
+	}
+}
+
+// A URL entry listed before the entry that meets every include cannot replace
+// it, and one named for the include is read; neither is reported.
+func TestAURLEntryThatCannotReplaceAMetIncludeIsNotReported(t *testing.T) {
+	provider := newFakeProvider().register("github.com/acme/prose.git", "main", makeMapFS(map[string]string{
+		"instructions/git.md": "---\ndescription: Git.\n---\nRemote git rule.\n",
+	}))
+	for name, list := range map[string][]string{
+		"listed before": {"github.com/acme/unpinned.git/instructions/house.md@main", "git"},
+		"named for it":  {"git", "github.com/acme/prose.git/instructions/git.md@main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+				"stack.yaml": stackBody(nil, map[string][]string{
+					"instructions": list,
+					"review-notes": {"git"},
+				}),
+				".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nLocal git rule.\n",
+				".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+			}), provider)
+			if err != nil {
+				t.Fatalf("resolve: %v", err)
+			}
+			if diags := unreadIncludes(plan); len(diags) != 0 {
+				t.Errorf("unread_include diagnostics = %+v, want none", diags)
+			}
+		})
+	}
+}
+
 // A URL entry named for an include replaces a local entry of that name listed
 // before it, as it does in a render.
 func TestResolvingReviewNotesLetsALaterURLEntryNamedForTheIncludeWin(t *testing.T) {

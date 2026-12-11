@@ -432,6 +432,43 @@ func TestAReviewNoteAmongTheReposOwnDefinitionsFailsTheReview(t *testing.T) {
 	}
 }
 
+// A remote entry left unread that could replace the include a note holds is a
+// warning on stderr, and the review still proceeds: the entry is neither pinned
+// nor cached, so reading it would have failed the run.
+func TestAnUnreadEntryThatCouldReplaceANotesIncludeIsAWarning(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks:\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n")
+	repo.write(".agentic-toolkit/catalog/stacks/team.yaml",
+		"instructions:\n  - git\n  - https://github.com/acme/prose.git/instructions/house.md@main\nreview-notes:\n  - git\n")
+	repo.write(stackNoteFile, stackNoteBody)
+	repo.write(stackInstrFile, stackInstrBody)
+	base := repo.commit("base")
+	repo.write("a.go", "package a\n")
+	repo.commit("change")
+
+	notes, warnings, err := stackNotesAndWarningsAtBase(repo.dir, base)
+	if err != nil {
+		t.Fatalf("stackNotesAndWarningsAtBase: %v", err)
+	}
+	if len(notes) != 1 || len(notes[0].Includes) != 1 || notes[0].Includes[0].Body != "INCLUDED INSTRUCTION\n" {
+		t.Errorf("notes = %+v, want the local instruction included", notes)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "instructions[1]") {
+		t.Fatalf("warnings = %q, want the unread entry named", warnings)
+	}
+
+	var stderr bytes.Buffer
+	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr, WorkDir: repo.dir}
+	target := reviewTarget{base: base, head: "HEAD", context: "worktree"}
+	if _, err := reviewChange(context.Background(), env, target, runFlags{dryRun: true}, clientSeam{}, failingEngine); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if want := "warning: " + warnings[0] + "\n"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
+	}
+}
+
 // The Stack notes a local review resolves are what the panel is handed.
 func TestALocalReviewHandsThePanelTheBasesStackNotes(t *testing.T) {
 	isolatedCache(t)

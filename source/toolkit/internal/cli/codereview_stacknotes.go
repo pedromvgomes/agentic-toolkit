@@ -40,40 +40,65 @@ import (
 // A base with no Entry manifest composes no Stack, so it has no Stack notes and
 // its tree is not listed.
 func stackNotesAtBase(repo, base string) ([]reviewrun.StackNote, error) {
+	notes, _, err := stackNotesAndWarningsAtBase(repo, base)
+	return notes, err
+}
+
+// stackNotesAndWarningsAtBase is stackNotesAtBase with the warnings of the
+// resolution beside the notes: one per remote entry left unread that could
+// replace an include a note holds (resolver.DiagUnreadInclude), which a review
+// prints before it runs. Every other diagnostic of the resolution concerns a
+// render, not the notes, and is not returned.
+func stackNotesAndWarningsAtBase(repo, base string) ([]reviewrun.StackNote, []string, error) {
 	present, err := entryManifestAt(repo, base)
 	if err != nil || !present {
-		return nil, err
+		return nil, nil, err
 	}
 
 	baseFS, err := reviewrun.NewBaseFS(repo, base)
 	if err != nil {
-		return nil, fmt.Errorf("read the origin base for the stacks %s names: %w", ConfigFileName, err)
+		return nil, nil, fmt.Errorf("read the origin base for the stacks %s names: %w", ConfigFileName, err)
 	}
 
 	// A manifest the view withholds — a symlink at the base, say — fails the
 	// review rather than reading as no manifest: entryManifestAt found one.
 	raw, err := fs.ReadFile(baseFS, ConfigFileName)
 	if err != nil {
-		return nil, fmt.Errorf("read %s at the origin base: %w", ConfigFileName, err)
+		return nil, nil, fmt.Errorf("read %s at the origin base: %w", ConfigFileName, err)
 	}
 	manifest, err := stack.ParseEntryManifestBytes(ConfigFileName, raw)
 	if err != nil {
-		return nil, fmt.Errorf("the origin base's entry manifest: %w", err)
+		return nil, nil, fmt.Errorf("the origin base's entry manifest: %w", err)
 	}
 
 	lock, err := machineLockfile(repo)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cache, err := sourcestore.DefaultCache()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	plan, err := resolver.ResolveReviewNotes(manifest, baseFS, sourcestore.NewCacheOnlyProvider(cache, lock))
 	if err != nil {
-		return nil, fmt.Errorf("resolve the stacks %s names at the origin base, for their review notes: %w", ConfigFileName, err)
+		return nil, nil, fmt.Errorf("resolve the stacks %s names at the origin base, for their review notes: %w", ConfigFileName, err)
 	}
-	return planNotes(plan), nil
+	var warnings []string
+	for _, d := range plan.Diagnostics {
+		if d.Kind == resolver.DiagUnreadInclude {
+			warnings = append(warnings, d.Message)
+		}
+	}
+	return planNotes(plan), warnings, nil
+}
+
+// printStackNoteWarnings writes each warning stackNotesAndWarningsAtBase
+// returned to stderr, so a review that may hold a change to an include a render
+// would replace says so before it runs.
+func printStackNoteWarnings(env *Env, warnings []string) {
+	for _, w := range warnings {
+		fmt.Fprintf(env.Stderr, "warning: %s\n", w)
+	}
 }
 
 // planNotes takes the Review notes out of a resolved plan.
