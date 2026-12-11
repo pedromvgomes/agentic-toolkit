@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -676,5 +677,56 @@ func TestASymlinkedYamlUnderTheRootStacksDirectoryIsSkippedUnread(t *testing.T) 
 	assertSkipped(t, s, []string{"stacks/link.yaml"}, "not a regular file")
 	if strings.Contains(s.SkippedNote(), "topsecretkey") {
 		t.Errorf("note %q leaks the target's keys", s.SkippedNote())
+	}
+}
+
+func TestASymlinkedRootStacksDirectoryBesideTheNamespaceStacksDirIsSkippedUnwalked(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".agentic-toolkit/catalog/stacks/new.yaml", "skills:\n  - foo\n")
+	write("elsewhere/a.yaml", "topsecretkey: 1\n")
+	if err := os.Symlink(filepath.Join(dir, "elsewhere"), filepath.Join(dir, "stacks")); err != nil {
+		t.Fatal(err)
+	}
+	s := scan(t, os.DirFS(dir), ".agentic-toolkit/catalog")
+	assertSkipped(t, s, []string{"stacks"}, "not a regular directory")
+	body, err := json.Marshal(s.Skipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(s.SkippedNote(), "topsecretkey") || strings.Contains(string(body), "topsecretkey") {
+		t.Errorf("note %q and body %s leak the target's keys", s.SkippedNote(), body)
+	}
+}
+
+func TestASymlinkedStackFileInAnUnshadowedRootStacksDirectoryIsScanned(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "stacks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "real.yaml"), []byte("root: definitions\nskills:\n  - github.com/o/x.git/skills/foo@v1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real.yaml"), filepath.Join(dir, "stacks", "default.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "definitions", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := scan(t, os.DirFS(dir), "definitions")
+	if want := []string{"git:github.com/o/x.git@v1.0.0"}; !slices.Equal(pinIDs(s.Pins), want) {
+		t.Errorf("pins = %v, want %v", pinIDs(s.Pins), want)
+	}
+	if len(s.Skipped) != 0 {
+		t.Errorf("skipped = %v, want none", s.Skipped)
 	}
 }

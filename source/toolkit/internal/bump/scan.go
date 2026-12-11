@@ -230,6 +230,15 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 	}
 	namespaced := statErr == nil || !errors.Is(statErr, fs.ErrNotExist)
 	out := stacksDir{dir: stack.StacksDir, candidates: map[string]bool{}}
+	// WalkDir follows a symlink at its root, so a shadowed `stacks` that links
+	// elsewhere would have the target's files read and their contents quoted in
+	// the skipped note.
+	if namespaced {
+		if li, err := fs.Lstat(fsys, rootStacksDir); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+			out.skipped = append(out.skipped, SkippedFile{Path: rootStacksDir, Reason: "not a regular directory"})
+			return out, nil
+		}
+	}
 	err := fs.WalkDir(fsys, rootStacksDir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			if p == rootStacksDir && errors.Is(err, fs.ErrNotExist) {
@@ -243,7 +252,10 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 		if e.IsDir() || !isStackFile(p) {
 			return nil
 		}
-		if !e.Type().IsRegular() {
+		// Only the shadowed directory is diagnostic: a file there is never
+		// scanned, so reading through a link would only quote its target. The
+		// directory a scan reads follows links as the resolver does.
+		if namespaced && !e.Type().IsRegular() {
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "not a regular file"})
 			return nil
 		}
