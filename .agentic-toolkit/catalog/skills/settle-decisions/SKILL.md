@@ -131,6 +131,7 @@ git commit -F "$title"
 git push -u origin HEAD
 gh pr list --head "$(git rev-parse --abbrev-ref HEAD)" --state open --json url --jq '.[].url'
 gh pr create --base "$default" --title "$(cat "$title")" --body-file "$body"
+rm -f "$title"
 ```
 
 Give the user its URL. Never merge it. When the plan is abandoned instead of approved, open

@@ -173,6 +173,20 @@ The title is never written on a command line, in double or single quotes: `$(...
 in a Bash call of its own once the title is final, matching no line of it, never a fixed word —
 and pass it as `gh pr create --base <base> --title "$(cat "$title")" --body-file <body>`.
 
+Shell variables do not survive between Bash calls, so once the delimiter's own Bash call has
+printed `MMD_<hex>` (generated per the issue-diagrams skill's fresh-delimiter rule, absent from
+the title), the block below runs as one Bash call. Written in separate calls, `$title` is empty
+and `gh` receives an empty title.
+
+```bash
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the conventional-commit subject>
+MMD_<hex>
+gh pr create --base <base> --title "$(cat "$title")" --body-file <body>
+rm -f "$title"
+```
+
 The body says what the change does and why, and links whatever it closes. When the caller names
 a backlog item, the body carries `Closes #<item>`; on a Feature's last slice it also carries
 `Closes #<feature>`. The caller says which applies, and this skill does not decide it. The body

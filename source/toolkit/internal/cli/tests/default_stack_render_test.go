@@ -102,6 +102,17 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	if strings.Contains(skill, `cat > "$dir/diagram.mmd" <<'EOF'`) {
 		t.Error("issue-diagrams writes a diagram under the fixed EOF delimiter, which a line of the diagram can end")
 	}
+
+	// An npm config that enables legacy or strict peer-dependency handling
+	// changes what the resolve step locks, so both are set off in the resolve
+	// command, before the pin is checked against it.
+	resolve, _, _ := strings.Cut(skill, `&& node "$dir/pin.mjs"`)
+	_, resolve, _ = strings.Cut(resolve, "--before=")
+	for _, flag := range []string{"--legacy-peer-deps=false", "--strict-peer-deps=false"} {
+		if !strings.Contains(resolve, flag) {
+			t.Errorf("issue-diagrams resolve command lacks %q ahead of the pin check", flag)
+		}
+	}
 }
 
 // Claude Code reads a slash command's tool allowlist from `allowed-tools`.

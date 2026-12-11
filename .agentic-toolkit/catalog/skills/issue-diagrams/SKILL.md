@@ -132,6 +132,7 @@ run after a failure and `pinned` exists only when every step succeeded:
 
 ```bash
 npm install --prefix "$dir" --package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z \
+  --legacy-peer-deps=false --strict-peer-deps=false \
   && node "$dir/pin.mjs" "$dir/package-lock.json" \
   && npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts \
   && touch "$dir/pinned"
@@ -141,6 +142,9 @@ Resolving downloads no package code. The hash covers every package's version and
 `npm ci` refuses a tarball whose integrity differs, so no dependency floats. `mismatch`, or any
 other failure in the chain, means the check cannot run and the directory is not reused: drop the
 diagram, then delete the directory with `rm -rf "$dir"`.
+
+A registry mirror has to serve publish times for `--before` to hold; a mismatch on a mirror that does not
+drops the diagram like any other mismatch.
 
 Then write `$dir/check.mjs`. It stays in `$dir` so `node` resolves both packages from
 `$dir/node_modules`:
