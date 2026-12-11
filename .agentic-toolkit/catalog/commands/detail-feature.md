@@ -29,6 +29,9 @@ requires:
   - agents/memory-explorer
   - skills/settle-decisions
   - skills/detail-backlog-item
+  # Every item's body is checked for a diagram before it is approved and posted, and for its
+  # render after.
+  - skills/issue-diagrams
 ---
 
 Detail the backlog items of the Feature: $ARGUMENTS
@@ -79,8 +82,10 @@ The one exception is the domain documents the `settle-decisions` skill keeps cur
 `CONTEXT-MAP.md` and the ADRs under `docs/adr/`. The allowlist lets you read and edit those and no
 other file, because a glossary and its decisions are what the interview is checked against.
 
-`Bash` is here for `git` and `gh`, not for reading source. `cat`, `sed -n`, `head` and `rg` over
-the project's files are the thing this section forbids, whichever tool reaches them.
+`Bash` is here for `git` and `gh`, and for the files the `issue-diagrams` skill writes and the `npm`
+and `node` calls it runs in its own temporary directory, not for reading source. `cat`, `sed -n`,
+`head` and `rg` over the project's files are the thing this section forbids, whichever tool
+reaches them.
 
 ## 2 — Read the Feature and its items
 
@@ -126,10 +131,18 @@ while the next item is unwritten. A plan that needs a different cut — an item 
 merged, a missing one — says so. Items you add are created through `detail-backlog-item`, in the
 same order and chain as the others; items you drop are reported and never closed.
 
-Prefer fewer, larger items. Two adjacent items that touch the same files and carry no risk apart
-from each other are one item with more tasks, and the plan says so. An item is split only along a
-line a reviewer would draw — a contract change, a migration, a step a person must take, or more
-than one sitting's review — never because it has many tasks.
+Prefer fewer, larger items. A Feature is one pull request unless its plan gave a reason for each
+extra one, so an item split off or added here is one more pull request and the plan states its
+reason. Two adjacent items that touch the same files and carry no risk apart from each other are
+one item with more tasks, and the plan says so. An item is split only along a line a reviewer
+would draw — a contract change, a migration, a step a person must take, or more than one sitting's
+review — never because it has many tasks.
+
+The draft opens with the `## Summary` section 6 describes, so the summary the reviewer checks is
+the one the user reads. Each item's body opens with its own summary, written as
+`detail-backlog-item` describes. Before a body goes into the plan, invoke the `issue-diagrams`
+skill on it: it decides whether a diagram earns its place and parse-checks any it keeps, so the
+body the user approves already carries diagrams that parse.
 
 Where an item builds a screen, its **Screens** section names the permalink the Feature's body
 holds for that mockup.
@@ -138,7 +151,9 @@ Every item's `Source:` is the branch the repository merges into, never another i
 
 ## 5 — Have it reviewed
 
-Dispatch the `plan-reviewer` agent with the draft.
+Dispatch the `plan-reviewer` agent with the draft, and say in the dispatch that every item's body
+in it is a backlog item written in full, so the summary check covers the plan's `## Summary` and
+each item's own.
 
 It returns findings, not a rewritten plan. Among other things it checks whether the plan's
 evidence looks like it came from reading the code here rather than from delegation — which is
@@ -153,6 +168,10 @@ Then, and not before, call `EnterPlanMode`, and submit **one** final plan with `
 decisions explicit and every item's body as it would be written. Not the draft, not the findings,
 and not a diff between them. Everything up to here — the delegation, the interview, the review —
 runs outside plan mode; plan mode is only how the finished plan reaches the approval step.
+
+The plan opens with a `## Summary` of what it covers: what the Feature's items build, the changes
+they make and the risks they carry, in two to three minutes of reading, and how many items, and so
+pull requests, the Feature now has.
 
 `ExitPlanMode` is the approval step: whatever the user has hooked onto it — a plan-review tool such
 as Plannotator, say — runs there and nowhere else. **Never print the plan in the conversation and
@@ -184,6 +203,10 @@ it as it is, and tell the user what the plan now says differently.
 For an item you added, invoke it with no number, as a new item of the Feature, blocked by the item
 before it.
 
+Once an item is posted, its diagrams get the `issue-diagrams` skill's section 4 render check, which
+`detail-backlog-item` runs as it writes the item. A diagram that check makes you fix or drop
+changes the body from the one approved: tell the user which item and what changed.
+
 A second run of this command on the same Feature must not duplicate its items. Read the Feature's
 sub-issues first:
 
@@ -205,7 +228,8 @@ they are lost with it.
 ### Say what happens next
 
 List every item by `owner/repo#N`, in landing order, with which were detailed and which were left
-alone and why, and the documents pull request when there is one.
+alone and why, and the documents pull request when there is one. Name every item whose diagrams
+are render unconfirmed.
 
 Then tell the user how the work starts — and that only a person starts it. Each item starts once a
 person with write access has read its body and added `agtk:queued`; queuing is what vouches for

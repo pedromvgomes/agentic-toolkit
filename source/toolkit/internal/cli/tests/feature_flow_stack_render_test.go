@@ -172,6 +172,11 @@ func TestOpenPRTitlesThePullRequestConventionally(t *testing.T) {
 	if !strings.Contains(skill, "conventional-commit subject") {
 		t.Errorf("open-pr does not constrain the title:\n%s", skill)
 	}
+	// A title on the command line expands $(...), backticks and $VAR in a
+	// call that holds GH_TOKEN, so it reaches gh through a file.
+	if !strings.Contains(skill, "--title \"$(cat \"$title\")\"") {
+		t.Errorf("open-pr does not pass the title from a file:\n%s", skill)
+	}
 	if _, err := os.Stat(filepath.Join(apply, "CLAUDE.md")); err != nil {
 		t.Errorf("open-pr runs under the repo's git rules, which never rendered: %v", err)
 	}

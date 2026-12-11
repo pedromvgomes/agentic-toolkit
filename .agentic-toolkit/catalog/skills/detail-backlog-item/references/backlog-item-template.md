@@ -15,6 +15,16 @@ Predecessors and the Feature are not written here. They are GitHub's own links o
 blocked-by for each predecessor, sub-issue of the Feature — and a copy in the body would be a
 second record that nothing keeps in step with the first.
 
+## Summary
+
+The goal, the changes and the risks of this item alone, short enough to read in two to three
+minutes. Written for this item's level: what this slice builds and what could go wrong in it, not
+a restatement of the Feature's summary or of the tasks below. When a diagram earns its place
+(`issue-diagrams` decides), it goes here.
+
+A stub carries no summary: it is a goal and a `Source:` line only. A mid-work save carries none
+either: it is a place-keeping record, and its **State** section says where the work stands.
+
 ## Goal
 
 The concrete outcome. What is true when this is done that is not true now.

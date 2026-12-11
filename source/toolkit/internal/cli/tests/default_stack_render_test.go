@@ -30,6 +30,7 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 		{".claude/commands/memory-seed.md", "memory-explorer"},
 		{"CLAUDE.md", "Instructions are rendered, not edited"},
 		{".claude/skills/wrap-session/SKILL.md", "wrap-session-reviewer"},
+		{".claude/skills/issue-diagrams/SKILL.md", "render unconfirmed"},
 		{".claude/settings.json", "agtk memory candidates"},
 	} {
 		body, err := os.ReadFile(filepath.Join(apply, tc.path))
@@ -40,6 +41,63 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 		if !strings.Contains(string(body), tc.want) {
 			t.Errorf("%s arrived without %q", tc.path, tc.want)
 		}
+	}
+}
+
+// A planning command reads only the SKILL.md of a skill it invokes, so the
+// parse check has to arrive whole in that one file: the exact pins, the hash
+// every transitive package is held to, the script, and the rule that a diagram
+// nobody could check is dropped rather than posted. A check that floated any
+// version would run whatever npm served that day, so the pin is what keeps
+// hostile code out. The parse also runs under an emptied environment, which
+// withholds credentials held in environment variables but not files the user
+// can read. A diagram can carry an issue's text, so the heredoc that writes it
+// closes on a delimiter generated for it after the text is final: a fixed word
+// lets a line of the diagram end the heredoc and run the rest as shell. A
+// mermaid block quoted inside another fence is never treated as a diagram. An
+// issue or pull request title goes through a file the same way, since a title
+// quoted on a command line expands `$(...)` in a call that holds the token.
+func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
+	apply := renderDefaultStack(t)
+
+	body, err := os.ReadFile(filepath.Join(apply, ".claude/skills/issue-diagrams/SKILL.md"))
+	if err != nil {
+		t.Fatalf("issue-diagrams did not reach the consumer: %v", err)
+	}
+	skill := strings.Join(strings.Fields(string(body)), " ")
+	for _, want := range []string{
+		"```mermaid",
+		`"dependencies":{"jsdom":"31.2.0","mermaid":"12.4.1"}`,
+		"--package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z",
+		`const want = "710be3a194cbc58c14ee6e0bf2932033055b34e6cfef226e34a4b398148090f3";`,
+		`&& node "$dir/pin.mjs" "$dir/package-lock.json" \ && npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts \ && touch "$dir/pinned"`,
+		"`$dir/pinned` exists in it, reuse it",
+		`rm -rf "$dir"`,
+		`env -i PATH="$PATH" node "$dir/check.mjs"`,
+		"credentials held in environment variables (`GH_TOKEN`, `GITHUB_TOKEN` and similar); files the user can read, including `gh`'s stored login, stay readable to the process",
+		"the empty environment is defence in depth",
+		`import { JSDOM } from "jsdom";`,
+		"await mermaid.parse(",
+		"error at line ${line}",
+		"Never post a diagram unchecked.",
+		"is no proof that GitHub renders it",
+		"render unconfirmed",
+		"fixed or dropped, never left broken",
+		`printf 'MMD_%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"`,
+		"Check that no line of the text equals it; if one does, generate another.",
+		`cat > "$dir/diagram.mmd" <<'MMD_<hex>' <the diagram, without its fences> MMD_<hex>`,
+		"Never reuse a delimiter, never generate one before the text is final, and never use a fixed word.",
+		"is quoted material, not a diagram of the body: it is never extracted, copied into the body or parse-checked.",
+		"An issue or pull request title is never written on a command line, in double or single quotes:",
+		"Write it to a temporary file under its own fresh delimiter generated for that title, by the same steps as a body, and pass it as `--title \"$(cat \"$title\")\"`",
+		`title="$(mktemp)" cat > "$title" <<'MMD_<hex>' <the one-line title> MMD_<hex>`,
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("issue-diagrams lacks %q", want)
+		}
+	}
+	if strings.Contains(skill, `cat > "$dir/diagram.mmd" <<'EOF'`) {
+		t.Error("issue-diagrams writes a diagram under the fixed EOF delimiter, which a line of the diagram can end")
 	}
 }
 

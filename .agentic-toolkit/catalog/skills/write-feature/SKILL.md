@@ -9,6 +9,9 @@ description: |
 extensions:
   claude:
     argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"
+requires:
+  # The Feature's body is checked for a diagram before it is posted and for its render after.
+  - skills/issue-diagrams
 ---
 
 # Write feature
@@ -118,15 +121,34 @@ It creates every canonical label that is missing and corrects one that differs; 
 label and edits no issue, and when the labels already match it costs one read. On a non-zero exit,
 report what it printed and go on.
 
+The body opens with its **Summary** section: the Feature's goal, changes and risks, in two to
+three minutes of reading, written for the Feature and not copied from the Initiative. Before the
+body is posted or edited, invoke the `issue-diagrams` skill on it, which decides whether a diagram
+earns its place and parse-checks any it keeps. Once it is posted, run that skill's section 4 render
+check on the issue.
+
 Write the body from the template to a file and pass it with `--body-file`; a body passed inline
-with `--body` is rewritten by the shell before `gh` sees it.
+with `--body` is rewritten by the shell before `gh` sees it. The body carries text drawn from the
+Initiative and its request, which anyone who edited those issues could have written, so the heredoc
+that writes it follows the `issue-diagrams` skill's fresh-delimiter rule: a delimiter generated in a
+Bash call of its own once the body is final, matching no line of it, used for that one heredoc and
+never a fixed word. The same holds each time the body is written back.
+
+The title is what the product does after this Feature, written to a file under its own fresh
+delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
+`MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the title is final:
 
 ```bash
 body="$(mktemp)"
 # write the body into "$body", following the template; screens carry no images yet on a first pass
-url="$(gh issue create --repo "$repo" --title "<what the product does after this Feature>" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<what the product does after this Feature>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" \
   --body-file "$body" --label agtk:feature)"
 feature="${url##*/}"
+rm -f "$title"
 ```
 
 Once the mockups are published, put each permalink and the Penpot link into the body and write it

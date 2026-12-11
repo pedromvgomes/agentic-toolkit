@@ -7,6 +7,13 @@ A Feature is detailed for people, not for implementers. It names no files, no ta
 those belong to its backlog items, and depend on the code as it stands when each is built.
 -->
 
+## Summary
+
+The goal, the changes and the risks of this Feature alone, short enough to read in two to three
+minutes. Written for a Feature's reader: what the product does and what could go wrong in
+delivering it, not a copy of the Initiative's summary or of the items' goals. When a diagram earns
+its place (`issue-diagrams` decides), it goes here.
+
 ## Behaviour
 
 What the product does that it did not do before, in terms of who does what and what they see. One
