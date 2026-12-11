@@ -220,7 +220,9 @@ type stacksDir struct {
 // one stack-shaped .yaml or .yml file, otherwise stack.StacksDir, which then holds none.
 // Every file under the root `stacks/` is judged once, and each one the scan
 // does not read is returned as skipped whichever directory is chosen: a
-// stack-shaped file is skipped as shadowed when stack.StacksDir wins.
+// stack-shaped file is skipped as shadowed when stack.StacksDir wins. A symlink
+// is never followed, shadowed or not: a linked stack file, or a `stacks`
+// directory that is itself a link, is listed as skipped and not read.
 // Without the fallback, a repository that sets `bump.catalog` to keep its
 // catalog at the root scans no stack at all and reports none of their Pins.
 func scanStacksDir(fsys fs.FS) (stacksDir, error) {
@@ -230,16 +232,11 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 	}
 	namespaced := statErr == nil || !errors.Is(statErr, fs.ErrNotExist)
 	out := stacksDir{dir: stack.StacksDir, candidates: map[string]bool{}}
-	// WalkDir follows a symlink at its root, so a shadowed `stacks` that links
-	// elsewhere would have the target's files read and their contents quoted in
-	// the skipped note.
-	rootLinked := false
+	// WalkDir follows a symlink at its root, so a `stacks` that links elsewhere
+	// would have the target's files read.
 	if li, err := fs.Lstat(fsys, rootStacksDir); err == nil && li.Mode()&fs.ModeSymlink != 0 {
-		if namespaced {
-			out.skipped = append(out.skipped, SkippedFile{Path: rootStacksDir, Reason: "not a regular directory"})
-			return out, nil
-		}
-		rootLinked = true
+		out.skipped = append(out.skipped, SkippedFile{Path: rootStacksDir, Reason: "not a regular directory"})
+		return out, nil
 	}
 	err := fs.WalkDir(fsys, rootStacksDir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -254,31 +251,20 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 		if e.IsDir() || !isStackFile(p) {
 			return nil
 		}
-		// Only the shadowed directory is diagnostic: a file there is never
-		// scanned, so reading through a link would only quote its target. The
-		// directory a scan reads follows links as the resolver does.
-		if namespaced && !e.Type().IsRegular() {
+		// A link is never followed, so what it points at is neither read nor
+		// quoted.
+		if !e.Type().IsRegular() {
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "not a regular file"})
 			return nil
 		}
-		// A file reached through a link is read for its Pins, but what it
-		// links to is not repository content: its reasons quote nothing of it.
-		linked := rootLinked || e.Type()&fs.ModeSymlink != 0
 		raw, err := fs.ReadFile(fsys, p)
 		if err != nil {
-			if linked && !namespaced {
-				out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "unreadable"})
-				return nil
-			}
 			if namespaced {
 				return skipUnreadable(&out, p, err)
 			}
 			return err
 		}
 		ok, reason := hasStackShape(raw)
-		if !ok && linked {
-			reason = "not a stack"
-		}
 		switch {
 		case !ok:
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: reason})

@@ -708,29 +708,6 @@ func TestASymlinkedRootStacksDirectoryBesideTheNamespaceStacksDirIsSkippedUnwalk
 	}
 }
 
-func TestASymlinkedStackFileInAnUnshadowedRootStacksDirectoryIsScanned(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "stacks"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "real.yaml"), []byte("root: definitions\nskills:\n  - github.com/o/x.git/skills/foo@v1.0.0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(dir, "real.yaml"), filepath.Join(dir, "stacks", "default.yaml")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "definitions", "skills"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	s := scan(t, os.DirFS(dir), "definitions")
-	if want := []string{"git:github.com/o/x.git@v1.0.0"}; !slices.Equal(pinIDs(s.Pins), want) {
-		t.Errorf("pins = %v, want %v", pinIDs(s.Pins), want)
-	}
-	if len(s.Skipped) != 0 {
-		t.Errorf("skipped = %v, want none", s.Skipped)
-	}
-}
-
 func writeTree(t *testing.T, dir, rel, body string) {
 	t.Helper()
 	p := filepath.Join(dir, rel)
@@ -753,22 +730,25 @@ func assertNoLeak(t *testing.T, s *bump.Scan, secret string) {
 	}
 }
 
-func TestANonStackSymlinkInAnUnshadowedRootStacksDirectoryIsSkippedWithoutQuotingIt(t *testing.T) {
+func TestASymlinkedStackFileInAnUnshadowedRootStacksDirectoryIsSkippedUnread(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, "elsewhere/hosts.yml", "topsecretkey: 1\n")
+	writeTree(t, dir, "real.yaml", "root: definitions\nskills:\n  - github.com/o/x.git/skills/foo@v1.0.0\ntopsecretkey: 1\n")
 	writeTree(t, dir, "definitions/skills/.keep", "")
 	if err := os.MkdirAll(filepath.Join(dir, "stacks"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(dir, "elsewhere", "hosts.yml"), filepath.Join(dir, "stacks", "x.yaml")); err != nil {
+	if err := os.Symlink(filepath.Join(dir, "real.yaml"), filepath.Join(dir, "stacks", "default.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	s := scan(t, os.DirFS(dir), "definitions")
-	assertSkipped(t, s, []string{"stacks/x.yaml"}, "not a stack")
+	assertSkipped(t, s, []string{"stacks/default.yaml"}, "not a regular file")
+	if len(s.Pins) != 0 || len(s.Stacks) != 0 {
+		t.Errorf("pins = %v, stacks = %v, want none", s.Pins, s.Stacks)
+	}
 	assertNoLeak(t, s, "topsecretkey")
 }
 
-func TestASymlinkedUnshadowedRootStacksDirectoryIsSkippedWithoutQuotingItsFiles(t *testing.T) {
+func TestASymlinkedUnshadowedRootStacksDirectoryIsSkippedUnwalked(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, "elsewhere/a.yaml", "topsecretkey: 1\n")
 	writeTree(t, dir, "definitions/skills/.keep", "")
@@ -776,11 +756,11 @@ func TestASymlinkedUnshadowedRootStacksDirectoryIsSkippedWithoutQuotingItsFiles(
 		t.Fatal(err)
 	}
 	s := scan(t, os.DirFS(dir), "definitions")
-	assertSkipped(t, s, []string{"stacks/a.yaml"}, "not a stack")
+	assertSkipped(t, s, []string{"stacks"}, "not a regular directory")
 	assertNoLeak(t, s, "topsecretkey")
 }
 
-func TestADanglingSymlinkInAnUnshadowedRootStacksDirectoryIsSkippedAsUnreadable(t *testing.T) {
+func TestADanglingSymlinkInAnUnshadowedRootStacksDirectoryIsSkipped(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, "definitions/skills/.keep", "")
 	if err := os.MkdirAll(filepath.Join(dir, "stacks"), 0o755); err != nil {
@@ -790,5 +770,5 @@ func TestADanglingSymlinkInAnUnshadowedRootStacksDirectoryIsSkippedAsUnreadable(
 		t.Fatal(err)
 	}
 	s := scan(t, os.DirFS(dir), "definitions")
-	assertSkipped(t, s, []string{"stacks/x.yaml"}, "unreadable")
+	assertSkipped(t, s, []string{"stacks/x.yaml"}, "not a regular file")
 }
