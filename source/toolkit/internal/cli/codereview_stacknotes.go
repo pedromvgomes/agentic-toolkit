@@ -27,10 +27,13 @@ import (
 // written from the top-level directory because BuildRoot lists the tree
 // relative to the directory it runs in.
 //
-// A remote Stack is read from this machine's lockfile and source cache and
-// nothing else: the provider cannot fetch, so a review makes no network call
-// and resolves no ref live. Any failure fails the review, naming `agtk sync`
-// where the lockfile or the cache is what lacks the Stack. A review that
+// Only the notes, the Stacks carrying them and the instructions and rules the
+// notes include are resolved, so a Definition a Stack lists for a render alone
+// is never read. A remote source one of them lives in is read from this
+// machine's lockfile and source cache and nothing else: the provider cannot
+// fetch, so a review makes no network call and resolves no ref live. Any
+// failure fails the review, naming `agtk sync` where the lockfile or the cache
+// is what lacks the source. A review that
 // dropped a Stack's notes would hold the change to fewer rules without saying
 // so.
 //
@@ -68,7 +71,7 @@ func stackNotesAtBase(repo, base string) ([]reviewrun.StackNote, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := resolver.Resolve(manifest, os.DirFS(root.Code), sourcestore.NewCacheOnlyProvider(cache, lock))
+	plan, err := resolver.ResolveReviewNotes(manifest, os.DirFS(root.Code), sourcestore.NewCacheOnlyProvider(cache, lock))
 	if err != nil {
 		return nil, fmt.Errorf("resolve the stacks %s names at the origin base, for their review notes: %w", ConfigFileName, err)
 	}

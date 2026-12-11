@@ -31,7 +31,7 @@ import (
 // resolver continues with the rest of the work to give a complete
 // failure picture.
 func Resolve(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider) (*Plan, error) {
-	return resolveEntryManifest(entry, projectFS, provider, false)
+	return resolveEntryManifest(entry, projectFS, provider, modeRepo)
 }
 
 // ResolveCatalog resolves every Definition under catalog in fsys, the
@@ -40,13 +40,28 @@ func Resolve(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvide
 // review notes its stacks list, so each one is parsed and its includes are
 // resolved against the Definitions the catalog holds rather than refused.
 func ResolveCatalog(catalog string, fsys fs.FS, provider SourceProvider) (*Plan, error) {
-	return resolveEntryManifest(&stack.EntryManifest{Root: catalog}, fsys, provider, true)
+	return resolveEntryManifest(&stack.EntryManifest{Root: catalog}, fsys, provider, modeCatalog)
 }
 
-// resolveEntryManifest is Resolve, with catalog deciding whether the
-// manifest's root is a catalog, whose review notes are resolved, or the
-// repo's own root, whose review notes are refused.
-func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider, catalog bool) (*Plan, error) {
+// resolveMode is what a resolve of an entry manifest is for, which decides
+// what its stacks and its root contribute.
+type resolveMode int
+
+const (
+	// modeRepo resolves everything a render needs; the manifest's root is the
+	// repo's own, whose review notes are refused.
+	modeRepo resolveMode = iota
+	// modeCatalog is modeRepo with the root a catalog, whose review notes are
+	// resolved.
+	modeCatalog
+	// modeNotes resolves the stacks' review notes and what they include, and
+	// nothing else: see ResolveReviewNotes.
+	modeNotes
+)
+
+// resolveEntryManifest is Resolve, with mode deciding what the walk
+// resolves.
+func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider, mode resolveMode) (*Plan, error) {
 	if entry == nil {
 		return nil, errors.New("resolver: nil entry manifest")
 	}
@@ -58,7 +73,7 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 	}
 
 	st := newTraversalState(provider)
-	st.catalog = catalog
+	st.mode = mode
 
 	// The entry manifest uses the empty string as its identifier and "" for
 	// its source URL/Ref (it lives in the consumer's local FS, not in any
@@ -72,7 +87,9 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 		FS:         projectFS,
 	}
 	st.loadEntry(entry, entryCtx)
-	st.pullInRequirements()
+	if mode != modeNotes {
+		st.pullInRequirements()
+	}
 
 	if len(st.errs) > 0 {
 		return nil, errors.Join(st.errs...)
@@ -171,9 +188,9 @@ type traversalState struct {
 	sources  *sourceTable
 	diags    []Diagnostic
 	errs     []error
-	// catalog is set when the entry manifest's root is a catalog rather than
-	// the repo's own root: see scanEntryRoot.
-	catalog bool
+	// mode is what the walk resolves: see resolveMode. A stack resolved on its
+	// own is modeRepo.
+	mode resolveMode
 }
 
 func newTraversalState(provider SourceProvider) *traversalState {
@@ -245,7 +262,8 @@ type defKey struct {
 
 // loadStack runs depth-first post-order: extends children first, then
 // this stack's own entries, then record the visit. Cycle detection via
-// the inDFS set; already-visited stacks are skipped.
+// the inDFS set; already-visited stacks are skipped. A resolve for review
+// notes takes only the entries loadStackNotes resolves.
 func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 	if s.visited[ctx.Identifier] && ctx.Identifier != "" {
 		return nil
@@ -266,6 +284,11 @@ func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 	}
 
 	root := st.EffectiveRoot()
+	if s.mode == modeNotes {
+		s.loadStackNotes(st, root, ctx)
+		s.order = append(s.order, ctx.Identifier)
+		return nil
+	}
 	listed := map[defKey]definitions.Definition{}
 	var notes []listedNote
 	for _, cat := range definitions.AllCategories {

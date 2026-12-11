@@ -60,12 +60,21 @@ func (s *traversalState) loadEntry(m *stack.EntryManifest, ctx stackCtx) {
 // Definitions.
 func (s *traversalState) scanEntryRoot(m *stack.EntryManifest, ctx stackCtx) {
 	root := joinFromFile(ctx.FilePathInFS, m.EffectiveRoot())
+	if s.mode == modeNotes {
+		// The root contributes no note and nothing a note can include, so a
+		// resolve for notes reads it only to refuse the notes it holds.
+		dir := path.Join(root, definitions.CategoryReviewNote.CategoryDir())
+		if err := refuseOwnNotes(ctx.FS, dir); err != nil {
+			s.errs = append(s.errs, err)
+		}
+		return
+	}
 
 	listed := map[defKey]definitions.Definition{}
 	var notes []*definitions.ReviewNote
 	for _, cat := range definitions.AllCategories {
 		dir := path.Join(root, cat.CategoryDir())
-		if cat == definitions.CategoryReviewNote && !s.catalog {
+		if cat == definitions.CategoryReviewNote && s.mode != modeCatalog {
 			if err := refuseOwnNotes(ctx.FS, dir); err != nil {
 				s.errs = append(s.errs, err)
 			}

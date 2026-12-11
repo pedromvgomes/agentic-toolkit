@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -340,5 +341,117 @@ func TestResolveStackResolvesAReviewNotesIncludes(t *testing.T) {
 	}
 	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.StackPath != "stacks/solo.yaml" {
 		t.Errorf("note = %+v", n)
+	}
+}
+
+// resolveNotes parses the entry manifest in entryFS and resolves its stacks'
+// review notes against provider.
+func resolveNotes(t *testing.T, entryFS fs.FS, provider *fakeProvider) (*resolver.Plan, error) {
+	t.Helper()
+	return resolver.ResolveReviewNotes(parseEntry(t, entryFS, entryManifestPath), entryFS, provider)
+}
+
+// A stack's notes resolve without the sources a render needs and a note does
+// not: the provider holds none of them, so any attempt to read one fails.
+func TestResolvingReviewNotesReadsNoSourceOnlyARenderNeeds(t *testing.T) {
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"skills":       {"github.com/acme/skills.git/skills/tidy@main"},
+			"hooks":        {"github.com/acme/hooks.git/hooks/fmt.yaml@main"},
+			"instructions": {"git", "github.com/acme/prose.git/instructions/style.md@main"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md":        "---\ndescription: Git.\n---\nLocal git rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md":        reviewNoteBody("instructions/git"),
+		".agentic-toolkit/definitions/skills/broken/SKILL.md": "not a skill\n",
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "git")
+	if len(n.Includes) != 1 || n.Includes[0].Body != "Local git rule.\n" {
+		t.Errorf("includes = %+v, want the stack's local instruction", n.Includes)
+	}
+	if len(plan.Definitions) != 1 {
+		t.Errorf("definitions = %+v, want the note alone", plan.Definitions)
+	}
+}
+
+// An include a stack lists by URL is read from its source, and a URL entry the
+// notes do not include stays unread.
+func TestResolvingReviewNotesReadsARemoteInstructionANoteIncludes(t *testing.T) {
+	provider := newFakeProvider().register("github.com/acme/prose.git", "main", makeMapFS(map[string]string{
+		"instructions/git.md": "---\ndescription: Git.\n---\nRemote git rule.\n",
+	}))
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {
+				"github.com/acme/unpinned.git/instructions/style.md@main",
+				"github.com/acme/prose.git/instructions/git.md@main",
+			},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), provider)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "git")
+	if len(n.Includes) != 1 || n.Includes[0].Body != "Remote git rule.\n" {
+		t.Errorf("includes = %+v, want the remote instruction", n.Includes)
+	}
+}
+
+// An include whose file is named for something else is still found by the
+// name it declares.
+func TestResolvingReviewNotesFindsAnIncludeByTheNameItsFileDeclares(t *testing.T) {
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"rules":        {"./prose/house.md"},
+			"review-notes": {"git"},
+		}),
+		"prose/house.md": "---\nname: style\n---\nHouse style.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("rules/style"),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.Includes[0].Body != "House style.\n" {
+		t.Errorf("includes = %+v, want the rule named style", n.Includes)
+	}
+}
+
+func TestResolvingReviewNotesStillReadsARemoteStack(t *testing.T) {
+	_, err := resolveNotes(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+	}), newFakeProvider())
+	if err == nil || !strings.Contains(err.Error(), "github.com/upstream/base.git") {
+		t.Fatalf("err = %v, want the unprovided stack named", err)
+	}
+}
+
+func TestResolvingReviewNotesRefusesANoteUnderTheReposOwnRoot(t *testing.T) {
+	_, err := resolveNotes(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/review-notes/git.md": reviewNoteBody(),
+	}), newFakeProvider())
+	if err == nil || !strings.Contains(err.Error(), review.NotesDir+"/") {
+		t.Fatalf("err = %v, want the note refused", err)
+	}
+}
+
+func TestResolvingReviewNotesRefusesAnIncludeTheStackDoesNotList(t *testing.T) {
+	_, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"github.com/acme/prose.git/instructions/other.md@main"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": validInstructionBody("Git"),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider().register("github.com/acme/prose.git", "main", makeMapFS(map[string]string{
+		"instructions/other.md": validInstructionBody("Other"),
+	})))
+	if err == nil || !strings.Contains(err.Error(), `include "instructions/git"`) {
+		t.Fatalf("err = %v, want the include refused", err)
 	}
 }

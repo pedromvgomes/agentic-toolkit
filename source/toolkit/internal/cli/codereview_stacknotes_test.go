@@ -294,6 +294,57 @@ func TestLocalOnlyStacksNeedNoLockfile(t *testing.T) {
 	}
 }
 
+// A local Stack's notes need no source its render alone needs: a skill it
+// lists by URL is neither pinned nor cached, and the review still reads the
+// notes.
+func TestALocalStackListingAnUnpinnedRemoteSkillStillYieldsItsNotes(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks:\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n")
+	repo.write(".agentic-toolkit/catalog/stacks/team.yaml",
+		"skills:\n  - https://github.com/acme/skills.git/skills/tidy@main\n"+gitNoteStackDef)
+	repo.write(stackNoteFile, stackNoteBody)
+	repo.write(stackInstrFile, stackInstrBody)
+	base := repo.commit("base")
+
+	notes, err := stackNotesAtBase(repo.dir, base)
+	if err != nil {
+		t.Fatalf("stackNotesAtBase: %v", err)
+	}
+	if len(notes) != 1 || len(notes[0].Includes) != 1 || notes[0].Includes[0].Body != "INCLUDED INSTRUCTION\n" {
+		t.Errorf("notes = %+v", notes)
+	}
+}
+
+// An instruction a note includes is read from the source its Stack lists it
+// by, through the lockfile and the cache.
+func TestANoteIncludingARemoteInstructionReadsItFromTheCache(t *testing.T) {
+	url, sha, bare := publishedStack(t)
+	cache := isolatedCache(t)
+	if err := sourcestore.NewFrozenProvider(cache, pinLock(url, sha)).Hydrate(); err != nil {
+		t.Fatalf("hydrate: %v", err)
+	}
+	if err := os.Rename(bare, bare+".gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks:\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n")
+	repo.write(".agentic-toolkit/catalog/stacks/team.yaml",
+		"instructions:\n  - "+url+"/"+stackInstrFile+"@main\nreview-notes:\n  - git\n")
+	repo.write(stackNoteFile, stackNoteBody)
+	base := repo.commit("base")
+	writeMachineLock(t, repo.dir, url, sha)
+
+	notes, err := stackNotesAtBase(repo.dir, base)
+	if err != nil {
+		t.Fatalf("stackNotesAtBase: %v", err)
+	}
+	if len(notes) != 1 || len(notes[0].Includes) != 1 || notes[0].Includes[0].Body != "INCLUDED INSTRUCTION\n" {
+		t.Errorf("notes = %+v, want the remote instruction included", notes)
+	}
+}
+
 // Two Stacks carrying a note of one name: the later-listed one's is the note.
 func TestTheLaterListedStackWinsANoteNameCollision(t *testing.T) {
 	isolatedCache(t)
