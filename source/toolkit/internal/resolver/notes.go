@@ -20,6 +20,9 @@ import (
 // and the source only such an entry needs, is never provided. A review
 // therefore fails over a source only when a note, its stack or an include
 // lives in it, never over a remote skill or hook a stack lists for a render.
+// A remote include that replaces an earlier entry of its name is seen only when
+// its path is named for the include, since its `name:` is known only by reading
+// it.
 //
 // The repo's own root is read only to refuse the review notes it holds, as
 // Resolve refuses them, and `requires:` is not followed: a note's include is
@@ -85,12 +88,22 @@ func (s *traversalState) loadStackNotes(st *stack.Stack, root string, ctx stackC
 // one name still replaces an earlier one, as in loadStack.
 //
 // A definition's name is its file's `name:` when it sets one, so where an entry
-// points only suggests the name. Entries are tried in widening passes: those
-// whose path names one of names, then the rest that are local, then the rest
-// that are URLs. An entry is tried unless every name is already met by an entry
-// listed after it, since an earlier entry cannot replace a later one; a URL
-// entry is therefore provided only when it could still change which entry an
-// include resolves to.
+// points only suggests the name. Entries are tried in three passes, and an
+// entry is skipped in each once every name is met by an entry listed after it,
+// since an earlier entry cannot replace a later one:
+//
+//   - every entry whose path stem is one of names, local or URL, wherever it
+//     sits;
+//   - every other local entry, so a local file declaring one of names through
+//     its `name:` is seen;
+//   - every other URL entry, but only while some name is still unmet.
+//
+// A source is therefore provided only when an entry in it is named for an
+// include, or when an include is otherwise unresolved. A URL entry listed after
+// the one that met a name, whose path stem differs from that name but whose
+// `name:` declares it, is not read: a remote entry's name is known only by
+// reading it, and reading every such entry would make a review fail over
+// sources no include lives in.
 func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Category, names map[string]bool, root string, ctx stackCtx) []*walkedDef {
 	entries := st.EntriesFor(cat)
 	found := make([]*walkedDef, len(entries))
@@ -108,7 +121,7 @@ func (s *traversalState) resolveIncluded(st *stack.Stack, cat definitions.Catego
 	passes := []func(stack.EntryRef) bool{
 		func(e stack.EntryRef) bool { return names[entryStem(e)] },
 		func(e stack.EntryRef) bool { return e.Kind != stack.RefURL },
-		func(stack.EntryRef) bool { return true },
+		func(stack.EntryRef) bool { return len(metAt) < len(names) },
 	}
 	for _, pass := range passes {
 		for i, e := range entries {

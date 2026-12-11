@@ -451,6 +451,56 @@ func TestResolvingReviewNotesLetsALaterEntryOfTheSameNameWin(t *testing.T) {
 	}
 }
 
+// A URL entry listed after the entry that meets an include, and not named for
+// it, is never read: the provider holds nothing, so reading it would fail.
+func TestResolvingReviewNotesReadsNoURLEntryListedAfterAnIncludeIsMet(t *testing.T) {
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git", "github.com/acme/prose.git/instructions/style.md@main"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nLocal git rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.Includes[0].Body != "Local git rule.\n" {
+		t.Errorf("includes = %+v, want the stack's local instruction", n.Includes)
+	}
+}
+
+// A URL entry named for an include replaces a local entry of that name listed
+// before it, as it does in a render.
+func TestResolvingReviewNotesLetsALaterURLEntryNamedForTheIncludeWin(t *testing.T) {
+	provider := newFakeProvider().register("github.com/acme/prose.git", "main", makeMapFS(map[string]string{
+		"instructions/git.md": "---\ndescription: Git.\n---\nRemote git rule.\n",
+	}))
+	files := withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git", "github.com/acme/prose.git/instructions/git.md@main"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nLocal git rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	})
+	plan, err := resolveNotes(t, files, provider)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "git")
+	if len(n.Includes) != 1 || n.Includes[0].Body != "Remote git rule.\n" {
+		t.Fatalf("includes = %+v, want the remote instruction", n.Includes)
+	}
+	full, err := resolveEntry(t, files, provider)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, fn := noteIn(t, full, "git"); len(fn.Includes) != 1 || fn.Includes[0].Body != n.Includes[0].Body {
+		t.Errorf("render includes = %+v, want the same body as the review's", fn.Includes)
+	}
+}
+
 func TestResolvingReviewNotesStillReadsARemoteStack(t *testing.T) {
 	_, err := resolveNotes(t, makeMapFS(map[string]string{
 		entryManifestPath: entryBody([]string{composedStackRef}, ""),
