@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 
@@ -21,11 +20,12 @@ import (
 // change in the repository whose top-level directory is repo.
 //
 // Everything is read from base, never from the branch: the manifest and every
-// local Stack it reaches are read from a copy of base's tree written by
-// reviewrun.BuildRoot, so a branch that edits the manifest or a local Stack
-// changes neither which Stacks apply nor what their notes say. The copy is
-// written from the top-level directory because BuildRoot lists the tree
-// relative to the directory it runs in.
+// local Stack it reaches are read through reviewrun.NewBaseFS, a view of base's
+// tree that reads each blob from git as it is opened, so a branch that edits
+// the manifest or a local Stack changes neither which Stacks apply nor what
+// their notes say. Nothing is written to disk, so a dry run stays a preview:
+// the view holds what a review root of base would hold and reads only the
+// files the resolution opens.
 //
 // Only the notes, the Stacks carrying them and the instructions and rules the
 // notes include are resolved, so a Definition a Stack lists for a render alone
@@ -38,23 +38,21 @@ import (
 // so.
 //
 // A base with no Entry manifest composes no Stack, so it has no Stack notes and
-// nothing is written.
+// its tree is not listed.
 func stackNotesAtBase(repo, base string) ([]reviewrun.StackNote, error) {
 	present, err := entryManifestAt(repo, base)
 	if err != nil || !present {
 		return nil, err
 	}
 
-	root, err := reviewrun.BuildRoot(repo, base)
+	baseFS, err := reviewrun.NewBaseFS(repo, base)
 	if err != nil {
-		return nil, fmt.Errorf("write the origin base to read the stacks %s names: %w", ConfigFileName, err)
+		return nil, fmt.Errorf("read the origin base for the stacks %s names: %w", ConfigFileName, err)
 	}
-	// Removed on every path, a dry run's included: the copy is a whole tree
-	// written into the system temporary directory, and only the notes read
-	// from it outlive this call.
-	defer func() { _ = root.Close() }()
 
-	raw, err := os.ReadFile(filepath.Join(root.Code, filepath.FromSlash(ConfigFileName))) // #nosec G304 -- a fixed path under the review root this call wrote
+	// A manifest the view withholds — a symlink at the base, say — fails the
+	// review rather than reading as no manifest: entryManifestAt found one.
+	raw, err := fs.ReadFile(baseFS, ConfigFileName)
 	if err != nil {
 		return nil, fmt.Errorf("read %s at the origin base: %w", ConfigFileName, err)
 	}
@@ -71,7 +69,7 @@ func stackNotesAtBase(repo, base string) ([]reviewrun.StackNote, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := resolver.ResolveReviewNotes(manifest, os.DirFS(root.Code), sourcestore.NewCacheOnlyProvider(cache, lock))
+	plan, err := resolver.ResolveReviewNotes(manifest, baseFS, sourcestore.NewCacheOnlyProvider(cache, lock))
 	if err != nil {
 		return nil, fmt.Errorf("resolve the stacks %s names at the origin base, for their review notes: %w", ConfigFileName, err)
 	}

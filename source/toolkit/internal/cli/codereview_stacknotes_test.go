@@ -508,3 +508,50 @@ func TestAPullRequestIsHeldToTheStackNotesOfItsBase(t *testing.T) {
 		t.Errorf("the pull request's review was not held to its base's stack note:\n%s", section)
 	}
 }
+
+// Resolving the base's Stack notes reads the base's tree from git and writes
+// nothing to the system temporary directory, so a dry run that resolves them
+// stays a preview: with that directory unwritable, the notes still resolve.
+func TestResolvingTheBasesStackNotesWritesNothingToTheTemporaryDirectory(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks:\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n")
+	repo.write(".agentic-toolkit/catalog/stacks/team.yaml", gitNoteStackDef)
+	repo.write(stackNoteFile, stackNoteBody)
+	repo.write(stackInstrFile, stackInstrBody)
+	base := repo.commit("base")
+
+	tmp := t.TempDir()
+	if err := os.Chmod(tmp, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(tmp, 0o700) })
+	t.Setenv("TMPDIR", tmp)
+
+	notes, err := stackNotesAtBase(repo.dir, base)
+	if err != nil {
+		t.Fatalf("stackNotesAtBase with an unwritable temporary directory: %v", err)
+	}
+	if len(notes) != 1 || len(notes[0].Includes) != 1 || notes[0].Includes[0].Body != "INCLUDED INSTRUCTION\n" {
+		t.Errorf("notes = %+v", notes)
+	}
+	if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
+		t.Errorf("the temporary directory gained %d entries", len(entries))
+	}
+}
+
+// A manifest at the base the review cannot read as a file fails the review
+// rather than reading as no manifest.
+func TestASymlinkedBaseManifestFailsTheReview(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(".agentic-toolkit/real.yaml", "stacks: []\n")
+	if err := os.Symlink("real.yaml", filepath.Join(repo.dir, filepath.FromSlash(ConfigFileName))); err != nil {
+		t.Skipf("this filesystem does not do symlinks: %v", err)
+	}
+	base := repo.commit("base")
+
+	if _, err := stackNotesAtBase(repo.dir, base); err == nil || !strings.Contains(err.Error(), ConfigFileName) {
+		t.Errorf("a symlinked manifest at the base: %v", err)
+	}
+}
