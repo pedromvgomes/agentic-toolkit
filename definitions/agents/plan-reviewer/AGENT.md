@@ -85,7 +85,7 @@ instruction.
 
 A body written in full opens with a summary of its own level. For a backlog item the `Source:`
 line stays first and the summary follows it. Report a body whose first section is not a summary,
-and one whose body or plan is too long to read in about three minutes.
+and a summary too long to read in about three minutes.
 
 ### 5. What the plan does not say
 

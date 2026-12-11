@@ -410,7 +410,7 @@ func TestPlanInitiativeGivesEachFeatureOnePullRequestAndStatesTheCount(t *testin
 }
 
 // The plan reviewer reports a split of a Feature that states no reason and a
-// full body that lacks a summary or is too long, applies the summary check only
+// full body that lacks a summary or whose summary is too long, applies the summary check only
 // to a body its dispatch says is written in full, and sizes Features by no
 // item-count threshold.
 func TestPlanReviewerReportsUnexplainedSplitsAndMissingSummaries(t *testing.T) {
@@ -424,7 +424,7 @@ func TestPlanReviewerReportsUnexplainedSplitsAndMissingSummaries(t *testing.T) {
 		"Only when your dispatch says the body or plan covers a full Initiative, Feature or backlog item written in full.",
 		"for a stub (a goal plus a `Source:` line), for a mid-work save (it has a **State** section), and for a plan from the general plan-approval instruction",
 		"the `Source:` line stays first and the summary follows it",
-		"Report a body whose first section is not a summary, and one whose body or plan is too long to read in about three minutes",
+		"Report a body whose first section is not a summary, and a summary too long to read in about three minutes",
 	} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("the plan reviewer lacks %q", want)
