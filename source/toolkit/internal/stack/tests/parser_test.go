@@ -520,6 +520,34 @@ func TestParseBytes_MalformedCatalogReferencesAreRefusedNamingTheForm(t *testing
 	}
 }
 
+// A bare name that contains `#` or ends in `.git` has the shape of a
+// repository reference, so it is refused naming the catalog form rather than
+// looked up under the stack's root.
+func TestParseEntryRef_BareNameWithHashOrGitSuffixIsRefused(t *testing.T) {
+	cases := []struct {
+		raw string
+		cat definitions.Category
+	}{
+		{"c#-helper", definitions.CategorySkill},
+		{"foo.git", definitions.CategorySkill},
+		{"c#-helper", definitions.CategoryCommand},
+		{"foo.git", definitions.CategoryCommand},
+		{"lang/c#.md", definitions.CategoryCommand},
+		{"lang/foo.git", definitions.CategoryCommand},
+	}
+	for _, c := range cases {
+		t.Run(string(c.cat)+"/"+c.raw, func(t *testing.T) {
+			got, err := stack.ParseEntryRef(c.raw, c.cat)
+			if err == nil {
+				t.Fatalf("%q should be refused, got %+v", c.raw, got)
+			}
+			if !strings.Contains(err.Error(), "<repo>.git#<name>") {
+				t.Errorf("error does not name the # form: %v", err)
+			}
+		})
+	}
+}
+
 // A local path and a long form with `.git/` before its `#` take the `#` as
 // part of the path, since a directory or file name may contain one; only an
 // entry that is neither reads `#` as the catalog mark.

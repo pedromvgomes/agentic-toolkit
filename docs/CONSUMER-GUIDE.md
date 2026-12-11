@@ -173,6 +173,12 @@ manifest's `stacks:`, are strings the parser disambiguates by shape:
 - **Bare name** — anything else. Only valid in a stack's per-category
   lists, resolved under `<root>/<plural>/<name>...` in the stack file's
   source FS. The default `root` is `.agentic-toolkit/catalog`; override per stack file.
+  A bare name — and the name half of a `requires:` entry — cannot contain
+  `#` or end in `.git`: those shapes are read as repository references, so
+  `c#-helper`, `lang/c#.md` and `foo.git` are refused rather than looked up
+  under the root. A stack's list reaches a definition with such a name by
+  a `./path`; a `requires:` entry has no path form, so the definition has
+  to be renamed.
 
 Bare names are not permitted in `extends:` or in `stacks:` — every entry
 there must be either a URL or a `./path`. An entry manifest has no

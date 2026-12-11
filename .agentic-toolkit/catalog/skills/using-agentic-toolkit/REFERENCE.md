@@ -153,6 +153,9 @@ Three constraints, all of them consequences of a stack being its own type:
   where every entry is a URL (long or `repo.git#name` form) or a `./path`.
 - A bare name resolves inside the stack file's *own* source, so a bare name in a stack you
   fetched from another repo means a definition in that repo, not in yours.
+- A bare name, and the name half of a `requires:` entry, cannot contain `#` or end in `.git`:
+  those shapes are read as repository references, so `c#-helper`, `lang/c#.md` and `foo.git` are
+  refused. List such a definition by `./path`, or rename it if something `requires:` it.
 
 ## 3a. Set the bump cooldown
 
