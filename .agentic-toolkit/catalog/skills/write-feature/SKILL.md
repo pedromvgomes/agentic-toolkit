@@ -170,7 +170,9 @@ rm -f "$body"
 ```
 
 An existing Feature is edited with the same command, and its title changed only when its goal
-changed. The Feature carries no state label.
+changed, through the same file and never the command line:
+`gh issue edit "$feature" --repo "$repo" --title "$(cat "$title")"`. The Feature carries no state
+label.
 
 ## 5 — Link it, and create its stubs
 
