@@ -367,6 +367,19 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 			t.Errorf("%s does not list skills/issue-diagrams under requires:", name)
 		}
 	}
+
+	// detail-backlog-item writes the approved body without checking it again, so
+	// a diagram a finding or a revision adds or changes is parse-checked before
+	// the plan is submitted.
+	detail := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/detail-feature.md")), " ")
+	for _, want := range []string{
+		"goes through the `issue-diagrams` parse check again before `ExitPlanMode` is called",
+		"parse-check again every diagram the revision adds or changes",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail-feature lacks %q", want)
+		}
+	}
 }
 
 // The Initiative's own body opens with a summary written for it alone, and is
