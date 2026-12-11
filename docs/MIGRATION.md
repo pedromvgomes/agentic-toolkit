@@ -217,16 +217,8 @@ one from memory.
 The entry manifest is `.agentic-toolkit/manifest.yaml` and its lockfile
 `.agentic-toolkit/lock.yaml`, inside the **Toolkit namespace** beside the
 configuration of agtk's other parts (see [ADR
-0047](adr/0047-the-toolkit-namespace-is-one-directory.md)). A working tree
-that holds `.agentic-toolkit.yaml` or `.agentic-toolkit.lock.yaml` at its
-root is refused, with the commands that move it:
-
-```
-agtk: found agtk's configuration at the repository root
-  file:    /path/to/repo/.agentic-toolkit.yaml
-  reason:  legacy_layout
-  detail:  agtk reads the entry manifest from .agentic-toolkit/manifest.yaml and its lockfile from .agentic-toolkit/lock.yaml, not from the repository root; from /path/to/repo, run `mkdir -p .agentic-toolkit && git mv .agentic-toolkit.yaml .agentic-toolkit/manifest.yaml && git mv .agentic-toolkit.lock.yaml .agentic-toolkit/lock.yaml`
-```
+0047](adr/0047-the-toolkit-namespace-is-one-directory.md)). agtk does not read `.agentic-toolkit.yaml` or `.agentic-toolkit.lock.yaml` at
+the repository root.
 
 From the repository root:
 
@@ -238,9 +230,9 @@ git mv .agentic-toolkit.lock.yaml .agentic-toolkit/lock.yaml
 
 Use `mv` instead of `git mv` for a file git does not track, such as a
 gitignored lockfile, and move its ignore rule with it
-(`/.agentic-toolkit.lock.yaml` becomes `/.agentic-toolkit/lock.yaml`). A
-tree holding both layouts is refused too; merge anything the root-level file
-has that the namespace's lacks, then `git rm` the root-level one. The
+(`/.agentic-toolkit.lock.yaml` becomes `/.agentic-toolkit/lock.yaml`). If
+both exist, merge anything the root-level file has that the namespace's lacks,
+then `git rm` the root-level one. The
 `.gitignore` block for rendered output names the manifest in its comment
 only, so it needs no change to keep working.
 
@@ -252,13 +244,9 @@ memory store under `.memory/` stay where they are. A stack file reached
 through `stacks:` still resolves its own refs from its own location.
 
 A manifest named with `--config` outside any `.agentic-toolkit/` directory
-is not affected by the move and is never refused, whatever it is called. Its
+is not affected by the move, whatever it is called. Its
 paths resolve from its own directory, and its lockfile is named after it:
 `ci.yaml` locks to `ci.lock.yaml` beside it.
-
-The session hooks that run `agtk memory stats` and `agtk memory candidates`
-print the move as a one-line warning and report nothing until it is done,
-rather than failing the session.
 
 ### Version skew
 
@@ -293,24 +281,20 @@ default moves. `bump.catalog` stays opt-in. A `context:` left unset is fine
 when `.agentic-toolkit/repo.md` is absent; an explicit `context:` naming a
 file that does not exist is an error.
 
-### What agtk refuses
+### What agtk reads
 
-Run on its default invocation (no `--config`, no `--source`), every command
-that reads the manifest refuses a tree that still holds the old layout, and
-the refusal prints the moves. It names `agentic/` and `.memory/` whenever the
-manifest does not set `root:` or `memory.root`. It names a root `definitions/`
-or `stacks/` only when the directory has a catalog's shape (a category
-directory holding a definition's entry point, such as `skills/<name>/SKILL.md`
-or `hooks/<name>.yaml`, or a stack file) and the manifest sets no
-`bump.catalog`. A tree holding both layouts of one directory is refused with
-`merge by hand <old>/ into <new>/`: agtk cannot tell which copy of a file is
-the one to keep.
+The old locations are no longer read. `agentic/` and `.memory/` are read only
+when the manifest sets `root:` or `memory.root` to them, a root `definitions/`
+only through `bump.catalog` or a stack's own `root:`, and a root `stacks/` is
+not read as the catalog's stacks. Left in place, they read as an empty
+definitions directory and an empty memory store, and a bare name resolves to
+nothing.
 
-A stack whose `root:` is left at its default, with no `.agentic-toolkit/catalog/`
-beside it but a `definitions/` that exists, fails naming the layout change.
-That covers a stack fetched from a remote pin that predates the move: bump
-the pin to a release at or after v0.30.0, or set `root: ./definitions` in a
-stack you own.
+A stack fetched from a remote repository moves with that repository's catalog:
+write the stack file's new path in the reference
+(`.../stacks/<name>.yaml@ref` becomes
+`.../.agentic-toolkit/catalog/stacks/<name>.yaml@ref`), at a ref published in
+the new layout.
 
 ### The commands
 
@@ -340,8 +324,88 @@ and nobody committed: `git mv .memory …` refuses, or moves only the tracked
 part. Use `mv .memory .agentic-toolkit/memory` there.
 
 If the working tree already holds both (a new `.agentic-toolkit/memory/` made
-by a newer agtk and an old `.memory/` with candidates in it), the refusal says
-`merge by hand`. Copy what the old directory has that the new one lacks, with
+by a newer agtk and an old `.memory/` with candidates in it), copy what the
+old directory has that the new one lacks, with `mv` for an untracked file and
+`git mv` for a tracked one, and remove the emptied old directory.
+
+### Version skew
+
+Make the move and update agtk together. An agtk older than the namespace
+looks for `.agentic-toolkit.yaml`, finds none in a moved repo, and behaves
+as it does in a repo with no entry manifest: commands that need one fail,
+and the memory commands fall back to the default store location. An older
+`agtk cloud init --render` skips a moved checkout without a word, since it
+finds no manifest at the path it knows; the checkout is simply left
+unrendered until the agtk it runs is updated.
+
+## Moving the content into the Toolkit namespace
+
+The repo's own definitions, the memory store and a published catalog live
+inside `.agentic-toolkit/` too, at paths every repo shares (see [ADR
+0049](adr/0049-a-repo-keeps-its-agentic-content-in-one-namespace.md)):
+
+| Before | After |
+|---|---|
+| `agentic/` (the entry manifest's `root:`) | `.agentic-toolkit/definitions/` |
+| `.memory/` (`.agents/memory/` in older stores) | `.agentic-toolkit/memory/` |
+| `definitions/` (a published catalog) | `.agentic-toolkit/catalog/` |
+| `stacks/` (shareable stacks) | `.agentic-toolkit/catalog/stacks/` |
+| `definitions/SCHEMA.md`, `definitions/CONFIG-SCHEMA.md` | `docs/SCHEMA.md`, `docs/CONFIG-SCHEMA.md` |
+| the `context:` file, wherever it was | `.agentic-toolkit/repo.md` by default |
+
+A stack's `root:` defaults to `.agentic-toolkit/catalog`, so a stack with no
+`root:` resolves its bare names there. A stack that sets `root:` keeps
+resolving them where it says, and so does an entry manifest that sets
+`root:`, `memory.root`, `context:` or `bump.catalog`: only a path left at its
+default moves. `bump.catalog` stays opt-in. A `context:` left unset is fine
+when `.agentic-toolkit/repo.md` is absent; an explicit `context:` naming a
+file that does not exist is an error.
+
+### What agtk reads
+
+The old locations are no longer read. `agentic/` and `.memory/` are read only
+when the manifest sets `root:` or `memory.root` to them, a root `definitions/`
+only through `bump.catalog` or a stack's own `root:`, and a root `stacks/` is
+not read as the catalog's stacks. Left in place, they read as an empty
+definitions directory and an empty memory store, and a bare name resolves to
+nothing.
+
+A stack fetched from a remote repository moves with that repository's catalog:
+write the stack file's new path in the reference
+(`.../stacks/<name>.yaml@ref` becomes
+`.../.agentic-toolkit/catalog/stacks/<name>.yaml@ref`), at a ref published in
+the new layout.
+
+### The commands
+
+From the repository root, for each directory that exists:
+
+```bash
+mkdir -p .agentic-toolkit
+git mv agentic .agentic-toolkit/definitions
+git mv .memory .agentic-toolkit/memory
+git mv definitions .agentic-toolkit/catalog
+mkdir -p docs
+git mv .agentic-toolkit/catalog/SCHEMA.md docs/SCHEMA.md
+git mv .agentic-toolkit/catalog/CONFIG-SCHEMA.md docs/CONFIG-SCHEMA.md
+git mv stacks .agentic-toolkit/catalog/stacks
+```
+
+The last three apply only to a repo that publishes a catalog; the schema docs
+are generated, so `make generate` in this repo rewrites them where they now
+belong. Move the catalog before the stacks, which land inside it. Then update
+every path of your own that named the old ones: an `extends:` or `stacks:`
+entry such as `./stacks/default.yaml`, a link in a document, a `paths:` glob
+in a review note, a `.gitignore` rule or a CI step.
+
+A path git does not track needs a plain `mv` rather than `git mv`. That is
+the case for a memory store whose `candidates/` hold notes the curator staged
+and nobody committed: `git mv .memory …` refuses, or moves only the tracked
+part. Use `mv .memory .agentic-toolkit/memory` there.
+
+If the working tree already holds both (a new `.agentic-toolkit/memory/` made
+by a newer agtk and an old `.memory/` with candidates in it), merge by hand.
+Copy what the old directory has that the new one lacks, with
 `mv` for an untracked file and `git mv` for a tracked one, and remove the
 emptied old directory.
 

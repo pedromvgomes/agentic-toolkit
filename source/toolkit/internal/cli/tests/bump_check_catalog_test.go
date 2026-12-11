@@ -276,11 +276,14 @@ func TestBumpCheckCatalogListsAShadowedRootStacksFileInTheJSONBody(t *testing.T)
 	base := fooRemote(t)
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
 		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
-		"stacks/pub.yaml":                          "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+		"stacks/pub.yaml":                          "skills:\n  - " + skillRef(base.repo, "v9.9.9") + "\n",
 	})
 
 	res := runBumpCheck(t, dir, "--json")
 	var body struct {
+		Pins []struct {
+			Ref string `json:"ref"`
+		} `json:"pins"`
 		Skipped []struct {
 			Path   string `json:"path"`
 			Reason string `json:"reason"`
@@ -289,9 +292,12 @@ func TestBumpCheckCatalogListsAShadowedRootStacksFileInTheJSONBody(t *testing.T)
 	if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
 		t.Fatalf("exit %d, stdout is not one JSON object: %v\n%s", res.code, err, res.stdout)
 	}
-	if len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/pub.yaml" ||
+	if res.code != 0 || len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/pub.yaml" ||
 		!strings.Contains(body.Skipped[0].Reason, "shadowed by .agentic-toolkit/catalog/stacks") {
 		t.Errorf("exit %d, skipped = %+v, want stacks/pub.yaml shadowed\n%s", res.code, body.Skipped, res.stdout)
+	}
+	if len(body.Pins) != 1 || body.Pins[0].Ref != "v1.0.0" {
+		t.Errorf("pins = %+v, want only the namespace stack's Pin at v1.0.0\n%s", body.Pins, res.stdout)
 	}
 }
 

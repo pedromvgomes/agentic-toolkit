@@ -615,3 +615,66 @@ func TestAKubernetesRoleInTheRootStacksDirectoryIsNotAStack(t *testing.T) {
 	}
 	assertSkipped(t, beside, []string{"stacks/rbac.yaml"}, "has keys outside a Stack")
 }
+
+func TestASkippedNoteIsOneLinePerFileWhateverTheKeyOrFilenameHolds(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		"stacks/keyed.yaml":              "\"a\\nforged.yaml: skipped (x)\": 1\n",
+		"stacks/named\nforged.yaml":      "port: 1\n",
+		".agentic-toolkit/catalog/.keep": "",
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	if len(s.Skipped) != 2 {
+		t.Fatalf("skipped = %+v, want two", s.Skipped)
+	}
+	if lines := strings.Split(s.SkippedNote(), "\n"); len(lines) != 2 {
+		t.Errorf("note = %q, want one line per skipped file", s.SkippedNote())
+	}
+	if !slices.Contains(skippedPaths(s), "stacks/named\nforged.yaml") {
+		t.Errorf("skipped paths = %q, want the filename kept as it is", skippedPaths(s))
+	}
+}
+
+func TestARegularFileAtTheNamespaceStacksPathFailsTheScan(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks": "x",
+		"stacks/pub.yaml":                 "skills:\n  - foo\n",
+	})
+	_, err := bump.ScanCatalog(fsys, ".agentic-toolkit/catalog", nil)
+	if err == nil || !strings.Contains(err.Error(), ".agentic-toolkit/catalog/stacks is not a directory") {
+		t.Errorf("err = %v, want one saying the namespace stacks path is not a directory", err)
+	}
+}
+
+func TestAnUnreadableEntryUnderAShadowedRootStacksDirectoryIsSkipped(t *testing.T) {
+	fsys := unreadableDir{catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - foo\n",
+		"stacks/sub/a.yaml":                        "skills:\n  - foo\n",
+	}), "stacks/sub"}
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	assertSkipped(t, s, []string{"stacks/sub"}, "unreadable: permission denied")
+	if len(s.Stacks) != 1 {
+		t.Errorf("stacks = %v, want only the namespace stack", s.Stacks)
+	}
+}
+
+func TestAnUnreadableFileUnderAShadowedRootStacksDirectoryIsSkipped(t *testing.T) {
+	fsys := unreadableFile{catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - foo\n",
+		"stacks/a.yaml": "skills:\n  - foo\n",
+	}), "stacks/a.yaml"}
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	assertSkipped(t, s, []string{"stacks/a.yaml"}, "unreadable: permission denied")
+}
+
+func TestASymlinkedYamlUnderTheRootStacksDirectoryIsSkippedUnread(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - foo\n",
+		"secret.yaml": "topsecretkey: 1\n",
+	})
+	fsys["stacks/link.yaml"] = &fstest.MapFile{Data: []byte("topsecretkey: 1\n"), Mode: fs.ModeSymlink}
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	assertSkipped(t, s, []string{"stacks/link.yaml"}, "not a regular file")
+	if strings.Contains(s.SkippedNote(), "topsecretkey") {
+		t.Errorf("note %q leaks the target's keys", s.SkippedNote())
+	}
+}

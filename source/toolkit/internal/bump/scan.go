@@ -191,12 +191,16 @@ type SkippedFile struct {
 	Reason string
 }
 
+// noteEscaper keeps a file name or a YAML key holding a line break from
+// forging a line of the note.
+var noteEscaper = strings.NewReplacer("\n", `\n`, "\r", `\r`, "\t", `\t`)
+
 // SkippedNote names each file under the root `stacks/` the scan did not read, one line each, or is "" when there is none. Without it a stack
 // whose shape the scan misjudges drops out of the report with no trace.
 func (s *Scan) SkippedNote() string {
 	lines := make([]string, 0, len(s.Skipped))
 	for _, f := range s.Skipped {
-		lines = append(lines, fmt.Sprintf("%s: skipped (%s)", f.Path, f.Reason))
+		lines = append(lines, fmt.Sprintf("%s: skipped (%s)", noteEscaper.Replace(f.Path), noteEscaper.Replace(f.Reason)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -220,7 +224,10 @@ type stacksDir struct {
 // Without the fallback, a repository that sets `bump.catalog` to keep its
 // catalog at the root scans no stack at all and reports none of their Pins.
 func scanStacksDir(fsys fs.FS) (stacksDir, error) {
-	_, statErr := fs.Stat(fsys, stack.StacksDir)
+	info, statErr := fs.Stat(fsys, stack.StacksDir)
+	if statErr == nil && !info.IsDir() {
+		return stacksDir{}, fmt.Errorf("%s is not a directory", stack.StacksDir)
+	}
 	namespaced := statErr == nil || !errors.Is(statErr, fs.ErrNotExist)
 	out := stacksDir{dir: stack.StacksDir, candidates: map[string]bool{}}
 	err := fs.WalkDir(fsys, rootStacksDir, func(p string, e fs.DirEntry, err error) error {
@@ -228,13 +235,23 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 			if p == rootStacksDir && errors.Is(err, fs.ErrNotExist) {
 				return fs.SkipAll
 			}
+			if namespaced && p != rootStacksDir {
+				return skipUnreadable(&out, p, e, err)
+			}
 			return err
 		}
 		if e.IsDir() || !isStackFile(p) {
 			return nil
 		}
+		if !e.Type().IsRegular() {
+			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "not a regular file"})
+			return nil
+		}
 		raw, err := fs.ReadFile(fsys, p)
 		if err != nil {
+			if namespaced {
+				return skipUnreadable(&out, p, e, err)
+			}
 			return err
 		}
 		ok, reason := hasStackShape(raw)
@@ -255,6 +272,19 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 		out.dir = rootStacksDir
 	}
 	return out, nil
+}
+
+// skipUnreadable records p, which the shadowed root `stacks/` holds and the
+// scan could not read, as skipped: the directory that wins is not the one
+// that failed, so the failure does not stop the scan. A directory is not
+// descended into.
+func skipUnreadable(out *stacksDir, p string, e fs.DirEntry, err error) error {
+	msg, _, _ := strings.Cut(err.Error(), "\n")
+	out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "unreadable: " + msg})
+	if e != nil && e.IsDir() {
+		return fs.SkipDir
+	}
+	return nil
 }
 
 func isStackFile(p string) bool {
