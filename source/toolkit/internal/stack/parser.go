@@ -158,22 +158,38 @@ func (e *ExtendsRef) UnmarshalYAML(unmarshal func(interface{}) error) error {
 // ParseEntryRef parses one per-category entry string into an EntryRef.
 // Disambiguation, in order:
 //
+//   - contains `#` before its `@<ref>` → catalog reference
+//     `<repo>.git#<name>[@<ref>]`, a URL ref into
+//     `<repo>.git/.agentic-toolkit/catalog/<category dir>/<name>`; a `#` in
+//     any other shape is refused
 //   - starts with `./` or `/` → Path ref
 //   - contains `.git/` → URL ref (with optional `@<ref>`)
+//   - ends at `.git` → refused: it names a repository and nothing in it
 //   - starts with a known provider host (github.com/, bitbucket.org/,
 //     codeberg.org/) followed by at least owner/repo → URL ref, with the
 //     `.git/` boundary inferred. Lets users write the natural form they
 //     copy out of a browser.
 //   - otherwise → Bare name
 //
-// `cat` is consulted only to decide whether '/' inside a bare name is
-// permitted (commands accept nested namespacing; everything else is a
-// single segment).
+// `cat` gives the catalog directory a `#` reference expands into, and
+// decides whether '/' inside a bare or catalog name is permitted (commands
+// accept nested namespacing; everything else is a single segment).
 func ParseEntryRef(raw string, cat definitions.Category) (EntryRef, error) {
 	if raw == "" {
 		return EntryRef{}, fmt.Errorf("entry is empty")
 	}
 	out := EntryRef{Raw: raw}
+
+	url, ref, remote, err := parseRemoteRef(raw, cat.CategoryDir(), cat == definitions.CategoryCommand)
+	if err != nil {
+		return EntryRef{}, err
+	}
+	if remote {
+		out.Kind = RefURL
+		out.URL = url
+		out.Ref = ref
+		return out, nil
+	}
 
 	if strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "/") {
 		out.Kind = RefPath
@@ -181,25 +197,6 @@ func ParseEntryRef(raw string, cat definitions.Category) (EntryRef, error) {
 		if out.Path == "" || out.Path == "." {
 			return EntryRef{}, fmt.Errorf("path entry %q resolves to empty", raw)
 		}
-		return out, nil
-	}
-
-	if strings.Contains(raw, gitBoundary) {
-		url, ref := splitAtRef(raw)
-		if url == "" {
-			return EntryRef{}, fmt.Errorf("URL entry %q has empty url", raw)
-		}
-		out.Kind = RefURL
-		out.URL = url
-		out.Ref = ref
-		return out, nil
-	}
-
-	if normalised, ok := inferProviderURL(raw); ok {
-		url, ref := splitAtRef(normalised)
-		out.Kind = RefURL
-		out.URL = url
-		out.Ref = ref
 		return out, nil
 	}
 
@@ -211,10 +208,13 @@ func ParseEntryRef(raw string, cat definitions.Category) (EntryRef, error) {
 	return out, nil
 }
 
-// ParseExtendsRef parses one entry from a stack's `extends:` list. Only
-// URL and Path forms are valid — bare names are rejected, since the
-// convention root is for definition lookups, not stack imports.
+// ParseExtendsRef parses one entry from a stack's `extends:` list or an
+// entry manifest's `stacks:` list. Only URL and Path forms are valid — bare
+// names are rejected, since the convention root is for definition lookups,
+// not stack imports.
 //
+// A catalog reference `<repo>.git#<name>[@<ref>]` expands into the catalog's
+// stacks directory, `<repo>.git/.agentic-toolkit/catalog/stacks/<name>`.
 // Provider auto-split applies the same way as ParseEntryRef: an entry
 // like `github.com/owner/repo/.agentic-toolkit/catalog/stacks/foo.yaml` is accepted and the
 // `.git/` boundary is inferred.
@@ -223,6 +223,17 @@ func ParseExtendsRef(raw string) (ExtendsRef, error) {
 		return ExtendsRef{}, fmt.Errorf("extends entry is empty")
 	}
 	out := ExtendsRef{Raw: raw}
+
+	url, ref, remote, err := parseRemoteRef(raw, catalogStacksDir, false)
+	if err != nil {
+		return ExtendsRef{}, err
+	}
+	if remote {
+		out.Kind = RefURL
+		out.URL = url
+		out.Ref = ref
+		return out, nil
+	}
 
 	if strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "/") {
 		out.Kind = RefPath
@@ -233,30 +244,111 @@ func ParseExtendsRef(raw string) (ExtendsRef, error) {
 		return out, nil
 	}
 
-	if strings.Contains(raw, gitBoundary) {
-		url, ref := splitAtRef(raw)
-		if url == "" {
-			return ExtendsRef{}, fmt.Errorf("URL extends entry %q has empty url", raw)
+	if hint := providerURLHint(raw); hint != "" {
+		return ExtendsRef{}, fmt.Errorf("extends entry %q looks like a URL but is missing the %q boundary. Did you mean %q? Bare names are not permitted in extends", raw, gitBoundary, hint)
+	}
+	return ExtendsRef{}, fmt.Errorf("extends entry %q must be a URL (containing %q), a catalog reference (%s) or a local path (./ or /); bare names are not permitted in extends", raw, gitBoundary, catalogRefForm)
+}
+
+// parseRemoteRef reads raw as a reference into a remote repository and
+// returns the URL, with any catalog reference expanded, and the `@<ref>`.
+// remote is false when raw is a local path or a bare name, for the caller to
+// read as one. dir is the catalog directory a `#` reference expands into and
+// nested whether a name there may contain '/'.
+//
+// The `@<ref>` is split off first, so it is always the last part of an
+// entry: in `repo.git@v1#name` the ref is `v1#name` and what is left names
+// the repository alone, which is refused.
+func parseRemoteRef(raw, dir string, nested bool) (url, ref string, remote bool, err error) {
+	base, ref := splitAtRef(raw)
+
+	if strings.Contains(base, catalogMark) {
+		url, err := expandCatalogRef(raw, base, dir, nested)
+		if err != nil {
+			return "", "", false, err
 		}
-		out.Kind = RefURL
-		out.URL = url
-		out.Ref = ref
-		return out, nil
+		return url, ref, true, nil
+	}
+
+	if strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "/") {
+		return "", "", false, nil
+	}
+
+	if strings.Contains(raw, gitBoundary) {
+		if base == "" {
+			return "", "", false, fmt.Errorf("URL entry %q has empty url", raw)
+		}
+		if i := strings.Index(base, gitBoundary); i >= 0 && strings.HasSuffix(base[:i], gitSuffix) {
+			return "", "", false, fmt.Errorf("URL entry %q names a repository ending in %q; the repository URL ends at a single %q", raw, gitSuffix+gitSuffix, gitSuffix)
+		}
+		return base, ref, true, nil
+	}
+
+	if strings.HasSuffix(base, gitSuffix) {
+		return "", "", false, fmt.Errorf("%q names a repository and nothing in it; name an entry of its catalog as %s, or a path in it as <repo>.git/<path>[@<ref>]", raw, catalogRefForm)
 	}
 
 	if normalised, ok := inferProviderURL(raw); ok {
 		url, ref := splitAtRef(normalised)
-		out.Kind = RefURL
-		out.URL = url
-		out.Ref = ref
-		return out, nil
+		return url, ref, true, nil
+	}
+	return "", "", false, nil
+}
+
+// expandCatalogRef expands the `<repo>.git#<name>` half of a catalog
+// reference, its `@<ref>` already split off, into
+// `<repo>.git/.agentic-toolkit/catalog/<dir>/<name>`. The expansion is
+// fixed and never read from the remote repository's manifest, so the short
+// and the long form are one URL, one stack identifier and one pin, and
+// interpreting a reference costs no fetch. A repository that keeps its
+// catalog elsewhere is referenced by the long form.
+func expandCatalogRef(raw, base, dir string, nested bool) (string, error) {
+	repo, name, _ := strings.Cut(base, catalogMark)
+	stem := strings.TrimSuffix(repo, gitSuffix)
+	switch {
+	case !strings.HasSuffix(repo, gitSuffix):
+		if strings.Contains(repo, "/") && !strings.HasPrefix(repo, "./") && !strings.HasPrefix(repo, "/") && !strings.Contains(repo, gitBoundary) {
+			return "", fmt.Errorf("%q puts %q after something other than a repository URL ending in %q; a catalog entry is written %s. Did you mean %q?", raw, catalogMark, gitSuffix, catalogRefForm, repo+gitSuffix+catalogMark+name)
+		}
+		return "", fmt.Errorf("%q puts %q after something other than a repository URL ending in %q; a catalog entry is written %s", raw, catalogMark, gitSuffix, catalogRefForm)
+	case stem == "" || strings.HasSuffix(stem, "/") || strings.HasPrefix(repo, "./") || strings.HasPrefix(repo, "/"):
+		return "", fmt.Errorf("%q has no repository URL before %q; a catalog entry is written %s", raw, gitSuffix+catalogMark, catalogRefForm)
+	case strings.Contains(repo, gitBoundary):
+		return "", fmt.Errorf("%q has a path inside the repository before %q; a catalog entry is written %s, and a path in a repository <repo>.git/<path>[@<ref>]", raw, catalogMark, catalogRefForm)
+	case strings.HasSuffix(stem, gitSuffix):
+		return "", fmt.Errorf("%q names a repository ending in %q; a catalog entry is written %s, with a single %q", raw, gitSuffix+gitSuffix, catalogRefForm, gitSuffix)
 	}
 
-	if hint := providerURLHint(raw); hint != "" {
-		return ExtendsRef{}, fmt.Errorf("extends entry %q looks like a URL but is missing the %q boundary. Did you mean %q? Bare names are not permitted in extends", raw, gitBoundary, hint)
+	if name == "" {
+		return "", fmt.Errorf("%q names no catalog entry after %q; a catalog entry is written %s", raw, catalogMark, catalogRefForm)
 	}
-	return ExtendsRef{}, fmt.Errorf("extends entry %q must be a URL (containing %q) or a local path (./ or /); bare names are not permitted in extends", raw, gitBoundary)
+	if strings.Contains(name, catalogMark) {
+		return "", fmt.Errorf("%q has more than one %q; a catalog entry is written %s", raw, catalogMark, catalogRefForm)
+	}
+	if !nested && strings.Contains(name, "/") {
+		return "", fmt.Errorf("%q: catalog name %q cannot contain '/'; only commands support nested names like 'group/cmd'", raw, name)
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("%q: catalog name %q contains invalid segment %q", raw, name, seg)
+		}
+	}
+	return repo + "/" + definitions.DefinitionsDir + "/" + dir + "/" + name, nil
 }
+
+// catalogMark separates a repository URL from the name of an entry in that
+// repository's catalog.
+const catalogMark = "#"
+
+// catalogRefForm is how a refusal spells the catalog reference.
+const catalogRefForm = "<repo>.git#<name>[@<ref>]"
+
+// catalogStacksDir is the directory of a catalog that holds its stacks, and
+// the one a `#` reference in `extends:` or `stacks:` expands into.
+const catalogStacksDir = "stacks"
+
+// gitSuffix ends a repository URL that names its `.git` explicitly.
+const gitSuffix = ".git"
 
 // gitBoundary is the explicit separator between a git repository URL and
 // an in-repo path. Mirrors source/toolkit/internal/sourcestore/url.go.
@@ -321,7 +413,9 @@ var knownProviderHosts = []string{
 // inferProviderURL returns a normalised URL — with an explicit `.git/`
 // boundary inserted after owner/repo — when raw starts with a known
 // provider host followed by at least owner/repo. The optional `@<ref>`
-// suffix is preserved. Returns ("", false) for inputs that don't match.
+// suffix is preserved. Returns ("", false) for inputs that don't match,
+// and for a repo segment already ending in `.git`, which appending the
+// boundary would turn into `.git.git`.
 func inferProviderURL(raw string) (string, bool) {
 	base, ref := splitAtRef(raw)
 	for _, host := range knownProviderHosts {
@@ -335,7 +429,7 @@ func inferProviderURL(raw string) (string, bool) {
 			return "", false
 		}
 		repo, sub, _ := strings.Cut(afterOwner, "/")
-		if repo == "" {
+		if repo == "" || strings.HasSuffix(repo, gitSuffix) {
 			return "", false
 		}
 		out := host + "/" + owner + "/" + repo + ".git"
