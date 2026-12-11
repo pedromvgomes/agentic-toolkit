@@ -217,11 +217,13 @@ func TestPlanningKeepsTheDocumentsItChangedInAPullRequest(t *testing.T) {
 		"Never merge it.",
 		"git commit -F \"$title\"",
 		"--title \"$(cat \"$title\")\"",
+		"cat > \"$title\" <<'<delimiter>'",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("settle-decisions lacks %q", want)
 		}
 	}
+	assertTitleHeredocsQuoted(t, "settle-decisions", flat)
 	// A title on the command line expands $(...), backticks and $VAR in a
 	// call that holds GH_TOKEN.
 	for _, unwanted := range []string{"git commit -m \"docs(", "--title \"docs("} {
@@ -363,6 +365,27 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 		frontmatter, _, _ := strings.Cut(strings.TrimPrefix(string(source), "---\n"), "\n---\n")
 		if !strings.Contains(frontmatter, "requires:") || !strings.Contains(frontmatter, "\n  - skills/issue-diagrams") {
 			t.Errorf("%s does not list skills/issue-diagrams under requires:", name)
+		}
+	}
+
+	// detail-backlog-item writes the approved body without checking it again, and
+	// the parse check cannot run in plan mode. A diagram a finding adds or changes
+	// is parse-checked before the plan is submitted; one a revision of a rejected
+	// or annotated plan adds or changes is named in the resubmitted plan and
+	// parse-checked once it is approved, before any item is written. A diagram
+	// failing that check sends the whole plan back through ExitPlanMode, with the
+	// changed items named, before any item is written, so the body written is the
+	// body the user approved.
+	detail := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/detail-feature.md")), " ")
+	for _, want := range []string{
+		"a finding you act on adds or changes goes through the `issue-diagrams` parse check again, outside plan mode, before `ExitPlanMode` is called",
+		"The resubmitted plan names each item whose diagrams the revision adds or changes",
+		"before section 7 writes any item, the diagrams the plan named go through the `issue-diagrams` parse check outside plan mode",
+		"then call `EnterPlanMode` and submit the whole plan again with `ExitPlanMode`, its `## Summary` and every item's body included",
+		"section 7 writes only a body the user approved",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail-feature lacks %q", want)
 		}
 	}
 }
