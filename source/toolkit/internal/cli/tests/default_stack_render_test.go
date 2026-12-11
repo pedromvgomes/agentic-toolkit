@@ -47,10 +47,11 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 }
 
 // A planning command reads only the SKILL.md of a skill it invokes, so the
-// parse check has to arrive whole in that one file: the exact pins, the
-// script, and the rule that a diagram nobody could check is dropped rather
-// than posted. A check that floated its versions would parse against whatever
-// npm served that day.
+// parse check has to arrive whole in that one file: the exact pins, the hash
+// every transitive package is held to, the script, and the rule that a diagram
+// nobody could check is dropped rather than posted. A check that floated any
+// version would run whatever npm served that day, in a session holding GitHub
+// credentials, which is why the parse also runs under an emptied environment.
 func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	apply := renderDefaultStack(t)
 
@@ -61,7 +62,11 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	skill := strings.Join(strings.Fields(string(body)), " ")
 	for _, want := range []string{
 		"```mermaid",
-		"mermaid@12.4.1 jsdom@31.2.0",
+		`"dependencies":{"jsdom":"31.2.0","mermaid":"12.4.1"}`,
+		"--package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z",
+		`const want = "710be3a194cbc58c14ee6e0bf2932033055b34e6cfef226e34a4b398148090f3";`,
+		`npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts`,
+		`env -i PATH="$PATH" node "$dir/check.mjs"`,
 		`import { JSDOM } from "jsdom";`,
 		"await mermaid.parse(",
 		"error at line ${line}",

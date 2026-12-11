@@ -45,8 +45,9 @@ and a reader cannot see what it was drawn from.
 ## 3 — Parse-check before posting
 
 Every diagram is parsed before the body carrying it is posted or edited. The check is a syntax-only
-parse with `mermaid` in `jsdom`, installed at exact versions into one temporary directory a session
-creates once and reuses for every diagram it checks.
+parse with `mermaid` in `jsdom`, installed into one temporary directory a session creates once and
+reuses for every diagram it checks. Every package in it, the dependencies of those two included, is
+pinned: a resolution cut off at a fixed date must hash to the value below before anything installs.
 
 **Once per session.** When this session already has the directory, with `node_modules/mermaid` in
 it, reuse it. Otherwise create it, remember the path it prints and use that literal path in every
@@ -54,8 +55,42 @@ later command — shell variables do not survive between calls:
 
 ```bash
 dir="$(mktemp -d)" && echo "$dir"
-npm install --prefix "$dir" --no-save --no-audit --no-fund --ignore-scripts mermaid@12.4.1 jsdom@31.2.0
 ```
+
+Write this to `$dir/package.json`:
+
+```json
+{"private":true,"type":"module","dependencies":{"jsdom":"31.2.0","mermaid":"12.4.1"}}
+```
+
+And this to `$dir/pin.mjs`. It reads only the lockfile and imports nothing outside node itself:
+
+```js
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+const want = "710be3a194cbc58c14ee6e0bf2932033055b34e6cfef226e34a4b398148090f3";
+const lock = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const lines = new Set();
+for (const [path, pkg] of Object.entries(lock.packages)) {
+  if (path) lines.add(`${path.replace(/^.*node_modules\//, "")}@${pkg.version} ${pkg.integrity}\n`);
+}
+const got = createHash("sha256").update([...lines].sort().join("")).digest("hex");
+console.log(got === want ? "pinned" : `mismatch ${got}`);
+process.exit(got === want ? 0 : 1);
+```
+
+Then resolve, check the pin, and install only when it prints `pinned`:
+
+```bash
+npm install --prefix "$dir" --package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z
+node "$dir/pin.mjs" "$dir/package-lock.json"
+npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts
+```
+
+Resolving downloads no package code. The hash covers every package's version and integrity, and
+`npm ci` refuses a tarball whose integrity differs, so no dependency floats. `mismatch` means the
+registry no longer resolves to the pinned set: the check cannot run.
 
 Then write this script to `$dir/check.mjs`. It stays in `$dir` so `node` resolves both packages
 from `$dir/node_modules`:
@@ -69,33 +104,39 @@ globalThis.window = window;
 globalThis.document = window.document;
 const { default: mermaid } = await import("mermaid");
 
+const text = readFileSync(process.argv[2], "utf8");
 try {
-  await mermaid.parse(readFileSync(process.argv[2], "utf8"));
+  await mermaid.parse(text);
   console.log("ok");
 } catch (err) {
   const message = String(err?.message ?? err);
-  const line = /on line (\d+)/.exec(message)?.[1] ?? (err?.hash ? err.hash.line + 1 : "?");
+  const last = text.trimEnd().split("\n").length;
+  const first = err?.hash?.loc?.first_line;
+  const line = first ? Math.min(first, last) : "?";
   console.log(`error at line ${line}\n${message}`);
   process.exit(1);
 }
 ```
 
-**Each diagram.** Write the block's contents, without the fences, to a file in `$dir` and run:
+**Each diagram.** Write the block's contents, without the fences, to a file in `$dir` and run it
+with an empty environment, because the parse executes third-party code and no GitHub token or `gh`
+credential the session holds may reach it:
 
 ```bash
-node "$dir/check.mjs" "$dir/diagram.mmd"
+env -i PATH="$PATH" node "$dir/check.mjs" "$dir/diagram.mmd"
 ```
 
 - `ok`, exit 0 — the diagram parses; it may be posted.
 - `error at line N`, exit 1, then mermaid's message — fix the diagram and run it again. `N` counts
-  from the diagram's first line, and the mistake is on it or just before it (an unclosed bracket is
-  reported where the parser gave up). `line ?` means mermaid named no line, as when the first line
-  names no diagram type it knows.
+  from the diagram's first line, and the mistake is on it or the line before it; an unclosed
+  bracket is reported on the line that opened it. The line number inside mermaid's own
+  message counts differently and can exceed the diagram's length; go by `N`. `line ?` means mermaid
+  named no line, as when the first line names no diagram type it knows.
 
 **When the check cannot run** — `node` or `npm` missing, the install failing for want of a network,
-`node` too old for `jsdom` 31.2.0 (it needs `^22.22.2`, `^24.15.0` or `>=26`), or the script failing
-any other way than the two outcomes above — drop the diagram from the body and tell the user which
-diagram was dropped and why. Never post a diagram unchecked.
+`pin.mjs` printing `mismatch`, `node` too old for `jsdom` 31.2.0 (it needs `^22.22.2`, `^24.15.0` or
+`>=26`), or the script failing any other way than the two outcomes above — drop the diagram from the
+body and tell the user which diagram was dropped and why. Never post a diagram unchecked.
 
 This parse is no proof that GitHub renders it. GitHub renders with its own `mermaid` version, which
 is not 12.4.1, and the parse lays nothing out; a diagram can pass here and still fail there. Section
