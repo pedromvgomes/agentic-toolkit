@@ -312,7 +312,7 @@ func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing
 
 		// The renderer keeps only the keys a platform reads, so the requires:
 		// entry is read from the definition the resolver reads it from.
-		source, err := os.ReadFile(filepath.Join(repoRoot(t), "definitions", "skills", skillName, "SKILL.md"))
+		source, err := os.ReadFile(filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog", "skills", skillName, "SKILL.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -356,7 +356,7 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 
 		// The renderer keeps only the keys a platform reads, so the requires:
 		// entry is read from the definition the resolver reads it from.
-		source, err := os.ReadFile(filepath.Join(repoRoot(t), "definitions", "commands", name+".md"))
+		source, err := os.ReadFile(filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog", "commands", name+".md"))
 		if err != nil {
 			t.Fatal(err)
 		}
