@@ -55,7 +55,7 @@ func withDrift(t *testing.T, work, cache, url, sha string) {
 func withWorkflow(t *testing.T, work, _, _, _ string) {
 	t.Helper()
 	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
-	writeFile(t, filepath.Join(work, "agentic", "workflows", "release.yaml"), workflowBody("release", "Release"))
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "definitions", "workflows", "release.yaml"), workflowBody("release", "Release"))
 	writeFile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), emptyLockfile)
 }
 

@@ -36,9 +36,9 @@ func TestMemoryCandidatesPrintsTheLineTheSessionEndHookMatches(t *testing.T) {
 		t.Errorf("an empty backlog exited %d and printed %q", res.Code, res.Stdout)
 	}
 
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-a.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-a.md"),
 		"---\nabout: a finding\nsaw:\n  - x.go\n---\n\nevidence\n")
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-b.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-b.md"),
 		"---\nabout: another\nsaw:\n  - y.go\n---\n\nevidence\n")
 	res := runBinaryIn(t, work, "", "memory", "candidates")
 	if res.Code != 0 {

@@ -36,7 +36,7 @@ func curateProject(t *testing.T, stdout string, staged bool) string {
 		t.Fatalf("memory index: %v", err)
 	}
 	if staged {
-		writeFile(t, filepath.Join(work, ".memory/candidates", curateCandidateID+".md"),
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates", curateCandidateID+".md"),
 			"---\nabout: lock resolution pins SHAs\nsaw:\n  - internal/resolver/graph.go\n---\n\nSee internal/resolver/graph.go.\n")
 	}
 
@@ -94,7 +94,7 @@ func TestMemoryCurateJSONListsTheCandidatesItCleared(t *testing.T) {
 	if !slices.Equal(got.Cleared, []string{curateCandidateID}) {
 		t.Errorf("cleared = %v, want the one candidate the report resolved\n%s", got.Cleared, stdout)
 	}
-	if _, err := os.Stat(filepath.Join(work, ".memory/candidates", curateCandidateID+".md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(work, ".agentic-toolkit/memory/candidates", curateCandidateID+".md")); !os.IsNotExist(err) {
 		t.Errorf("the resolved candidate is still in candidates/ (stat error: %v)", err)
 	}
 }
@@ -160,8 +160,8 @@ func curateCompactionJSON(t *testing.T, work string) (curateCompaction, string) 
 func TestMemoryCurateReportsTheShardsItCompacted(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		work := curateProject(t, curateReport(), false)
-		writeFile(t, filepath.Join(work, ".memory/hits/1.json"), curateShard(1))
-		writeFile(t, filepath.Join(work, ".memory/hits/2.json"), curateShard(2))
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/1.json"), curateShard(1))
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/2.json"), curateShard(2))
 
 		stdout, _, err := runCLI(t, work, "memory", "curate")
 		if err != nil {
@@ -173,14 +173,14 @@ func TestMemoryCurateReportsTheShardsItCompacted(t *testing.T) {
 		if strings.Contains(stdout, "unreadable shard") {
 			t.Errorf("the report names an unreadable shard where there is none:\n%s", stdout)
 		}
-		if _, err := os.Stat(filepath.Join(work, ".memory/hits.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(work, ".agentic-toolkit/memory/hits.json")); err != nil {
 			t.Errorf("hits.json not written: %v", err)
 		}
 	})
 	t.Run("json", func(t *testing.T) {
 		work := curateProject(t, curateReport(), false)
-		writeFile(t, filepath.Join(work, ".memory/hits/1.json"), curateShard(1))
-		writeFile(t, filepath.Join(work, ".memory/hits/2.json"), curateShard(2))
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/1.json"), curateShard(1))
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/2.json"), curateShard(2))
 
 		got, stdout := curateCompactionJSON(t, work)
 		if got.CompactedShards != 2 {
@@ -195,11 +195,11 @@ func TestMemoryCurateReportsTheShardsItCompacted(t *testing.T) {
 // A shard that cannot be read is left in place and named, in the text report
 // and under `unreadableShards`, while the readable ones are still compacted.
 func TestMemoryCurateNamesAnUnreadableShardItLeftInPlace(t *testing.T) {
-	bad := filepath.Join(".memory", "hits", "bad.json")
+	bad := filepath.Join(".agentic-toolkit/memory", "hits", "bad.json")
 	t.Run("text", func(t *testing.T) {
 		work := curateProject(t, curateReport(), false)
 		writeFile(t, filepath.Join(work, bad), "{")
-		writeFile(t, filepath.Join(work, ".memory/hits/good.json"), curateShard(1))
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/good.json"), curateShard(1))
 
 		stdout, _, err := runCLI(t, work, "memory", "curate")
 		if err != nil {
@@ -219,7 +219,7 @@ func TestMemoryCurateNamesAnUnreadableShardItLeftInPlace(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		work := curateProject(t, curateReport(), false)
 		writeFile(t, filepath.Join(work, bad), "{")
-		writeFile(t, filepath.Join(work, ".memory/hits/good.json"), curateShard(1))
+		writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/good.json"), curateShard(1))
 
 		got, stdout := curateCompactionJSON(t, work)
 		if got.CompactedShards != 1 {

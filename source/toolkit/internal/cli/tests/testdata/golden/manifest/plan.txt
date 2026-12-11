@@ -4,7 +4,7 @@ sources:
   - [stack] <url>@main (<sha>)
 definitions:
   skills:
-    - foo (stack:<url>/stacks/default.yaml@main, source:<url>)
+    - foo (stack:<url>/.agentic-toolkit/catalog/stacks/default.yaml@main, source:<url>)
 --- files
 .agentic-toolkit/lock.yaml
 .agentic-toolkit/manifest.yaml

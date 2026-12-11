@@ -37,9 +37,9 @@ func renderSetup(t *testing.T) string {
 func newCheckout(t *testing.T, root, name string) string {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	writeFile(t, filepath.Join(dir, cloudinit.ManifestFileName), "stacks:\n  - ./stacks/s.yaml\n")
-	writeFile(t, filepath.Join(dir, "stacks", "s.yaml"), "commands:\n  - hello\n")
-	writeFile(t, filepath.Join(dir, "definitions", "commands", "hello.md"), "---\ndescription: Say hello\n---\n\nSay hello.\n")
+	writeFile(t, filepath.Join(dir, cloudinit.ManifestFileName), "stacks:\n  - ./.agentic-toolkit/catalog/stacks/s.yaml\n")
+	writeFile(t, filepath.Join(dir, ".agentic-toolkit", "catalog", "stacks", "s.yaml"), "commands:\n  - hello\n")
+	writeFile(t, filepath.Join(dir, ".agentic-toolkit", "catalog", "commands", "hello.md"), "---\ndescription: Say hello\n---\n\nSay hello.\n")
 	gitIn(t, dir, "init", "-q")
 	agtkIn(t, dir, "lock")
 	return dir
@@ -166,57 +166,6 @@ func TestTheCheckoutFileNamesAreTheOnesTheCLIReads(t *testing.T) {
 	}
 	if cloudinit.LockFileName != cli.LockFileName {
 		t.Errorf("LockFileName = %q, want the CLI's %q", cloudinit.LockFileName, cli.LockFileName)
-	}
-	if cloudinit.LegacyManifestFileName != cli.LegacyConfigFileName {
-		t.Errorf("LegacyManifestFileName = %q, want the CLI's %q", cloudinit.LegacyManifestFileName, cli.LegacyConfigFileName)
-	}
-	if cloudinit.LegacyLockFileName != cli.LegacyLockFileName {
-		t.Errorf("LegacyLockFileName = %q, want the CLI's %q", cloudinit.LegacyLockFileName, cli.LegacyLockFileName)
-	}
-}
-
-// HEAD is history the move cannot rewrite, so a lockfile committed under the
-// root-level name still makes the checkout one whose pins were committed.
-func TestALockfileCommittedAtHEADUnderTheRootLevelNameCounts(t *testing.T) {
-	renderSetup(t)
-	root := t.TempDir()
-	dir := newCommittedCheckout(t, root, "repo")
-	gitIn(t, dir, "mv", cloudinit.LockFileName, cloudinit.LegacyLockFileName)
-	commitAll(t, dir)
-	if err := os.Rename(filepath.Join(dir, cloudinit.LegacyLockFileName), filepath.Join(dir, cloudinit.LockFileName)); err != nil {
-		t.Fatal(err)
-	}
-
-	stdout, stderr, err := runRender(t, cloudinit.Options{RenderRoot: root})
-	if err != nil {
-		t.Fatalf("Run: %v; stderr=%q", err, stderr)
-	}
-	if !strings.Contains(stdout, "rendered "+dir) || !rendered(dir) {
-		t.Errorf("the checkout was not rendered:\n%s", stdout)
-	}
-}
-
-// A checkout still on the root-level layout is attempted rather than skipped,
-// so render's refusal, naming the move, reaches the report.
-func TestACheckoutOnTheRootLevelLayoutReportsRendersRefusal(t *testing.T) {
-	renderSetup(t)
-	root := t.TempDir()
-	dir := newCommittedCheckout(t, root, "repo")
-	gitIn(t, dir, "mv", cloudinit.ManifestFileName, cloudinit.LegacyManifestFileName)
-	gitIn(t, dir, "mv", cloudinit.LockFileName, cloudinit.LegacyLockFileName)
-	commitAll(t, dir)
-
-	_, _, err := runRender(t, cloudinit.Options{RenderRoot: root})
-	if err == nil {
-		t.Fatal("Run succeeded over a checkout on the root-level layout")
-	}
-	for _, want := range []string{dir + ": agtk render:", "legacy_layout", "git mv .agentic-toolkit.yaml .agentic-toolkit/manifest.yaml"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("report lacks %q:\n%v", want, err)
-		}
-	}
-	if rendered(dir) {
-		t.Error("the checkout was rendered")
 	}
 }
 

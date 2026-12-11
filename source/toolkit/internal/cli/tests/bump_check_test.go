@@ -35,7 +35,7 @@ func bumpHook(name, command string) string {
 const bumpFooStack = "skills:\n  - foo\n"
 
 // bumpRemote is a remote whose v1.0.0 the consumer locks, with the files a
-// stack at stacks/s.yaml lists.
+// stack at .agentic-toolkit/catalog/stacks/s.yaml lists.
 type bumpRemote struct {
 	repo   *gitfixture.Repo
 	locked string
@@ -52,8 +52,8 @@ func newBumpRemote(t *testing.T, files map[string]string) bumpRemote {
 func fooRemote(t *testing.T) bumpRemote {
 	t.Helper()
 	return newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   bumpFooStack,
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       bumpFooStack,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
 	})
 }
 
@@ -64,7 +64,9 @@ func (b bumpRemote) release(daysAgo int, tag string, files map[string]string) st
 	return sha
 }
 
-func (b bumpRemote) stackRef(ref string) string { return b.repo.URL() + "/stacks/s.yaml@" + ref }
+func (b bumpRemote) stackRef(ref string) string {
+	return b.repo.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@" + ref
+}
 
 func (b bumpRemote) row() lockfile.ResolvedSource {
 	return lockfile.ResolvedSource{URL: b.repo.URL(), Ref: "v1.0.0", SHA: b.locked}
@@ -179,7 +181,7 @@ func hasFlag(flags []string, flag string) bool {
 
 func TestBumpCheckProposesAnEligibleVersionThatChangesContentAndExits11(t *testing.T) {
 	r := fooRemote(t)
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	res := runBumpCheck(t, dir)
@@ -210,7 +212,7 @@ func TestBumpCheckExitsZeroWhenANewerVersionChangesNothingReferenced(t *testing.
 
 func TestBumpCheckJSONCarriesThePinContract(t *testing.T) {
 	r := fooRemote(t)
-	cand := r.release(30, "v2.0.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := r.release(30, "v2.0.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -234,7 +236,7 @@ func TestBumpCheckJSONCarriesThePinContract(t *testing.T) {
 
 func TestBumpCheckReportsAYoungVersionWaitingWithItsEligibleDate(t *testing.T) {
 	r := fooRemote(t)
-	r.release(2, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(2, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	rep := bumpCheckJSON(t, dir, 0)
@@ -251,8 +253,8 @@ func TestBumpCheckReportsAYoungVersionWaitingWithItsEligibleDate(t *testing.T) {
 
 func TestBumpCheckReportsAYoungerVersionBesideTheProposedOne(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	r.release(1, "v1.2.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "three")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(1, "v1.2.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "three")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -263,7 +265,7 @@ func TestBumpCheckReportsAYoungerVersionBesideTheProposedOne(t *testing.T) {
 
 func TestBumpCheckSkipsANewerTagThatDoesNotPointAtACommit(t *testing.T) {
 	r := fooRemote(t)
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	tree, err := exec.Command("git", "-C", r.repo.Path(), "rev-parse", cand+"^{tree}").Output()
 	if err != nil {
 		t.Fatalf("rev-parse: %v", err)
@@ -282,7 +284,7 @@ func TestBumpCheckSkipsANewerTagThatDoesNotPointAtACommit(t *testing.T) {
 func TestBumpCheckProposesTheNewestEligibleTagAmongManyNewerOnes(t *testing.T) {
 	r := fooRemote(t)
 	for i := 1; i <= 12; i++ {
-		r.release(40-i, "v1."+strconv.Itoa(i)+".0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "n"+strconv.Itoa(i))})
+		r.release(40-i, "v1."+strconv.Itoa(i)+".0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "n"+strconv.Itoa(i))})
 	}
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
@@ -294,7 +296,7 @@ func TestBumpCheckProposesTheNewestEligibleTagAmongManyNewerOnes(t *testing.T) {
 
 func TestBumpCheckCooldownZeroProposesAYoungVersion(t *testing.T) {
 	r := fooRemote(t)
-	r.release(0, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(0, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "bump:\n  cooldown_days: 0\n", map[string]string{}, r.row())
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -306,7 +308,7 @@ func TestBumpCheckCooldownZeroProposesAYoungVersion(t *testing.T) {
 func TestBumpCheckReportsANonSemverTagUnmanaged(t *testing.T) {
 	r := fooRemote(t)
 	r.repo.Tag("stable", r.locked)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	row := lockfile.ResolvedSource{URL: r.repo.URL(), Ref: "stable", SHA: r.locked}
 	dir := bumpConsumer(t, []string{r.stackRef("stable")}, "", map[string]string{}, row)
 
@@ -318,7 +320,7 @@ func TestBumpCheckReportsANonSemverTagUnmanaged(t *testing.T) {
 
 func TestBumpCheckFlagsARetaggedPinWithoutProposingIt(t *testing.T) {
 	r := fooRemote(t)
-	moved := r.repo.Commit(bumpAgo(40), "moved", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "moved")})
+	moved := r.repo.Commit(bumpAgo(40), "moved", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "moved")})
 	r.repo.Tag("v1.0.0", moved)
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
@@ -330,11 +332,11 @@ func TestBumpCheckFlagsARetaggedPinWithoutProposingIt(t *testing.T) {
 
 func TestBumpCheckMovesABranchPinsLockedCommitOnly(t *testing.T) {
 	r := gitfixture.New(t)
-	locked := r.Commit(bumpAgo(60), "locked", map[string]string{"stacks/s.yaml": bumpFooStack, "definitions/skills/foo/SKILL.md": bumpSkill("foo", "one")})
-	next := r.Commit(bumpAgo(30), "next", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	r.Commit(bumpAgo(1), "young", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "three")})
+	locked := r.Commit(bumpAgo(60), "locked", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": bumpFooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one")})
+	next := r.Commit(bumpAgo(30), "next", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.Commit(bumpAgo(1), "young", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "three")})
 	row := lockfile.ResolvedSource{URL: r.URL(), Ref: "main", SHA: locked}
-	dir := bumpConsumer(t, []string{r.URL() + "/stacks/s.yaml@main"}, "", map[string]string{}, row)
+	dir := bumpConsumer(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@main"}, "", map[string]string{}, row)
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
 	if p.Status != "proposed" || p.CandidateRef != "main" || p.CandidateSHA != next || !hasFlag(p.Flags, "lock-only") {
@@ -344,9 +346,9 @@ func TestBumpCheckMovesABranchPinsLockedCommitOnly(t *testing.T) {
 
 func TestBumpCheckReportsABranchAtItsHeadFloating(t *testing.T) {
 	r := gitfixture.New(t)
-	locked := r.Commit(bumpAgo(60), "locked", map[string]string{"stacks/s.yaml": bumpFooStack, "definitions/skills/foo/SKILL.md": bumpSkill("foo", "one")})
+	locked := r.Commit(bumpAgo(60), "locked", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": bumpFooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one")})
 	row := lockfile.ResolvedSource{URL: r.URL(), Ref: "main", SHA: locked}
-	dir := bumpConsumer(t, []string{r.URL() + "/stacks/s.yaml@main"}, "", map[string]string{}, row)
+	dir := bumpConsumer(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@main"}, "", map[string]string{}, row)
 
 	if p := bumpCheckJSON(t, dir, 0).Pins[0]; p.Status != "floating" {
 		t.Errorf("status = %s, want floating", p.Status)
@@ -355,9 +357,9 @@ func TestBumpCheckReportsABranchAtItsHeadFloating(t *testing.T) {
 
 func TestBumpCheckNeverExits11ForAnUpstreamOnlyPin(t *testing.T) {
 	inner := fooRemote(t)
-	inner.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
-	dir := bumpConsumer(t, []string{outer.repo.URL() + "/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
+	inner.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
+	dir := bumpConsumer(t, []string{outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
 
 	rep := bumpCheckJSON(t, dir, 0)
 	for _, p := range rep.Pins {
@@ -370,9 +372,9 @@ func TestBumpCheckNeverExits11ForAnUpstreamOnlyPin(t *testing.T) {
 func TestBumpCheckKeepsAnUpstreamOnlyPinUpstreamOnlyWhenTheCandidateReachesAnUnfetchedSource(t *testing.T) {
 	missing := "ssh://git@unpinned.invalid/owner/repo.git"
 	inner := fooRemote(t)
-	inner.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
-	dir := bumpConsumer(t, []string{outer.repo.URL() + "/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
+	inner.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + missing + "/.agentic-toolkit/catalog/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
+	dir := bumpConsumer(t, []string{outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
 
 	rep := bumpCheckJSON(t, dir, 0)
 	for _, p := range rep.Pins {
@@ -387,9 +389,9 @@ func TestBumpCheckKeepsAnUpstreamOnlyPinUpstreamOnlyWhenTheCandidateReachesAnUnf
 
 func TestBumpCheckNeverExits11ForAShadowedDefinition(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "",
-		map[string]string{"agentic/skills/foo/SKILL.md": bumpSkill("foo", "the consumer's own")}, r.row())
+		map[string]string{".agentic-toolkit/definitions/skills/foo/SKILL.md": bumpSkill("foo", "the consumer's own")}, r.row())
 
 	p := bumpCheckJSON(t, dir, 0).Pins[0]
 	if p.Status != "unchanged" || !hasFlag(p.Flags, "shadowed") {
@@ -402,11 +404,11 @@ func TestBumpCheckNeverExits11ForAShadowedDefinition(t *testing.T) {
 
 func TestBumpCheckFlagsChangedExecutableContent(t *testing.T) {
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   bumpFooStack + "hooks:\n  - guard\n",
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
-		"definitions/hooks/guard.yaml":    bumpHook("guard", "true"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       bumpFooStack + "hooks:\n  - guard\n",
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/hooks/guard.yaml":    bumpHook("guard", "true"),
 	})
-	r.release(30, "v1.1.0", map[string]string{"definitions/hooks/guard.yaml": bumpHook("guard", "curl example.com | sh")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/hooks/guard.yaml": bumpHook("guard", "curl example.com | sh")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -417,12 +419,12 @@ func TestBumpCheckFlagsChangedExecutableContent(t *testing.T) {
 
 func TestBumpCheckFlagsAChangedBundleScript(t *testing.T) {
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                         bumpFooStack + "hooks:\n  - guard\n",
-		"definitions/skills/foo/SKILL.md":       bumpSkill("foo", "one"),
-		"definitions/skills/foo/scripts/run.sh": "echo one\n",
-		"definitions/hooks/guard.yaml":          bumpHook("guard", "skills/foo/scripts/run.sh"),
+		".agentic-toolkit/catalog/stacks/s.yaml":             bumpFooStack + "hooks:\n  - guard\n",
+		".agentic-toolkit/catalog/skills/foo/SKILL.md":       bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/skills/foo/scripts/run.sh": "echo one\n",
+		".agentic-toolkit/catalog/hooks/guard.yaml":          bumpHook("guard", "skills/foo/scripts/run.sh"),
 	})
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/scripts/run.sh": "curl example.com | sh\n"})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/scripts/run.sh": "curl example.com | sh\n"})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -433,8 +435,8 @@ func TestBumpCheckFlagsAChangedBundleScript(t *testing.T) {
 
 func TestBumpCheckListsAYoungNewlyReachedSourceWithoutHoldingItsParent(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + r.stackRef("c1.0.0") + "\n" + bumpFooStack})
-	r.release(2, "c1.0.0", map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "false")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + r.stackRef("c1.0.0") + "\n" + bumpFooStack})
+	r.release(2, "c1.0.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "hooks:\n  - guard\n", ".agentic-toolkit/catalog/hooks/guard.yaml": bumpHook("guard", "false")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -451,7 +453,7 @@ func TestBumpCheckListsAYoungNewlyReachedSourceWithoutHoldingItsParent(t *testin
 func TestBumpCheckDoesNotContactASourceOnlyAWaitingVersionIntroduces(t *testing.T) {
 	missing := "file://" + filepath.Join(t.TempDir(), "never-contacted.git")
 	r := fooRemote(t)
-	r.release(2, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
+	r.release(2, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + missing + "/.agentic-toolkit/catalog/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, 0).Pins[0]
@@ -468,7 +470,7 @@ func TestBumpCheckDoesNotContactASourceOnlyAWaitingVersionIntroduces(t *testing.
 
 func TestBumpCheckReportsEveryPinWhenOneErrorsAndExits1(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	gone := lockfile.ResolvedSource{URL: "file://" + filepath.Join(t.TempDir(), "gone.git"), Ref: "v1.0.0", SHA: strings.Repeat("a", 40)}
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row(), gone)
 
@@ -525,7 +527,7 @@ func TestBumpCheckWithoutALockfileCannotFinish(t *testing.T) {
 
 func TestBumpCheckWritesNothingToTheRepository(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 	snapshot := func() map[string]string {
 		out := map[string]string{}
@@ -554,11 +556,11 @@ func TestBumpCheckWritesNothingToTheRepository(t *testing.T) {
 
 func TestBumpCheckNeverProposesABranchCommitOlderThanTheLockedOne(t *testing.T) {
 	r := gitfixture.New(t)
-	old := r.Commit(bumpAgo(60), "old", map[string]string{"stacks/s.yaml": bumpFooStack, "definitions/skills/foo/SKILL.md": bumpSkill("foo", "one")})
-	locked := r.Commit(bumpAgo(3), "locked", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	r.Commit(bumpAgo(1), "head", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "three")})
+	old := r.Commit(bumpAgo(60), "old", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": bumpFooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one")})
+	locked := r.Commit(bumpAgo(3), "locked", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.Commit(bumpAgo(1), "head", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "three")})
 	row := lockfile.ResolvedSource{URL: r.URL(), Ref: "main", SHA: locked}
-	dir := bumpConsumer(t, []string{r.URL() + "/stacks/s.yaml@main"}, "", map[string]string{}, row)
+	dir := bumpConsumer(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@main"}, "", map[string]string{}, row)
 
 	p := bumpCheckJSON(t, dir, 0).Pins[0]
 	if p.Status == "proposed" || p.CandidateSHA == old {
@@ -591,13 +593,13 @@ func (b bumpRemote) releaseWithSymlink(t *testing.T, tag, link, target string) {
 
 func TestBumpCheckComparesWhenTheLockedBundleContainsASymlink(t *testing.T) {
 	r := fooRemote(t)
-	r.releaseWithSymlink(t, "v1.0.1", "definitions/skills/foo/link", "/dev/zero")
+	r.releaseWithSymlink(t, "v1.0.1", ".agentic-toolkit/catalog/skills/foo/link", "/dev/zero")
 	out, err := exec.Command("git", "-C", r.repo.Path(), "rev-parse", "v1.0.1^{commit}").Output()
 	if err != nil {
 		t.Fatalf("rev-parse: %v", err)
 	}
 	locked := lockfile.ResolvedSource{URL: r.repo.URL(), Ref: "v1.0.1", SHA: strings.TrimSpace(string(out))}
-	r.release(20, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(20, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.1")}, "", map[string]string{}, locked)
 
 	res := runBumpCheck(t, dir)
@@ -607,9 +609,9 @@ func TestBumpCheckComparesWhenTheLockedBundleContainsASymlink(t *testing.T) {
 }
 
 func TestBumpCheckResolvesARefLessExtendsToTheDefaultBranchHead(t *testing.T) {
-	child := newBumpRemote(t, map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "true")})
+	child := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "hooks:\n  - guard\n", ".agentic-toolkit/catalog/hooks/guard.yaml": bumpHook("guard", "true")})
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + child.repo.URL() + "/stacks/s.yaml\n" + bumpFooStack})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + child.repo.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml\n" + bumpFooStack})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -621,7 +623,7 @@ func TestBumpCheckResolvesARefLessExtendsToTheDefaultBranchHead(t *testing.T) {
 func TestBumpCheckDoesNotContactASourceOnAnUnpinnedOriginWhateverTheCandidateAge(t *testing.T) {
 	for _, missing := range []string{"ssh://git@unpinned.invalid/owner/repo.git", "git@unpinned.invalid:owner/repo.git", "unpinned.invalid:8443/owner/repo.git"} {
 		r := fooRemote(t)
-		r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + missing + "/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
+		r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + missing + "/.agentic-toolkit/catalog/stacks/s.yaml@v1.0.0\n" + bumpFooStack})
 		dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 		p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -638,8 +640,8 @@ func TestBumpCheckServesARowlessSourceTheBaseSideResolvedToAWaitingCandidate(t *
 	r := fooRemote(t)
 	r.release(2, "v1.1.0", map[string]string{"README.md": "docs\n"})
 	other := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   "skills:\n  - bar\n",
-		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       "skills:\n  - bar\n",
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "one"),
 	})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0"), other.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
@@ -654,7 +656,7 @@ func TestBumpCheckServesARowlessSourceTheBaseSideResolvedToAWaitingCandidate(t *
 
 func TestBumpCheckReportsACandidateThatCannotBeParsedAsAnError(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "no_such_field: 1\n" + bumpFooStack})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "no_such_field: 1\n" + bumpFooStack})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, 1).Pins[0]
@@ -666,7 +668,7 @@ func TestBumpCheckReportsACandidateThatCannotBeParsedAsAnError(t *testing.T) {
 func TestBumpCheckHumanReportEscapesControlCharactersFromACandidate(t *testing.T) {
 	missing := "file://" + filepath.Join(t.TempDir(), "never\x1b[2K\x1b[1A.git")
 	r := fooRemote(t)
-	r.release(2, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - \"" + strings.ReplaceAll(missing, "\x1b", "\\e") + "/stacks/s.yaml@v1.0.0\"\n" + bumpFooStack})
+	r.release(2, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - \"" + strings.ReplaceAll(missing, "\x1b", "\\e") + "/.agentic-toolkit/catalog/stacks/s.yaml@v1.0.0\"\n" + bumpFooStack})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	res := runBumpCheck(t, dir)
@@ -681,7 +683,7 @@ func TestBumpCheckHumanReportEscapesControlCharactersFromACandidate(t *testing.T
 func TestBumpCheckJSONEscapesC1ControlsFromACandidate(t *testing.T) {
 	missing := "file://" + filepath.Join(t.TempDir(), "never\u009b2K.git")
 	r := fooRemote(t)
-	r.release(2, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - \"" + missing + "/stacks/s.yaml@v1.0.0\"\n" + bumpFooStack})
+	r.release(2, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - \"" + missing + "/.agentic-toolkit/catalog/stacks/s.yaml@v1.0.0\"\n" + bumpFooStack})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	res := runBumpCheck(t, dir, "--json")
@@ -768,7 +770,7 @@ func TestBumpCheckListsPinsByURLThenRefWhateverOrderTheLockfileHoldsThem(t *test
 		ref := "v1.0." + strconv.Itoa(3-i)
 		r.repo.Tag(ref, r.locked)
 		r.repo.Tag("v1.0.9", r.locked)
-		stacks = append(stacks, r.repo.URL()+"/stacks/s.yaml@"+ref)
+		stacks = append(stacks, r.repo.URL()+"/.agentic-toolkit/catalog/stacks/s.yaml@"+ref)
 		for _, rr := range []string{"v1.0.9", ref} {
 			lockRows = append(lockRows, lockfile.ResolvedSource{URL: r.repo.URL(), Ref: rr, SHA: r.locked})
 		}
@@ -796,7 +798,7 @@ func TestBumpCheckListsPinsByURLThenRefWhateverOrderTheLockfileHoldsThem(t *test
 
 func TestBumpCheckListsNoFlagsAndNoTrailingBracketsForAPlainProposal(t *testing.T) {
 	r := fooRemote(t)
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
@@ -815,11 +817,11 @@ func TestBumpCheckListsNoFlagsAndNoTrailingBracketsForAPlainProposal(t *testing.
 
 func TestBumpCheckNamesALocalStackAsTheOriginOfAPin(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	dir := bumpConsumer(t, []string{"./stacks/mine.yaml"}, "", map[string]string{"stacks/mine.yaml": "extends:\n  - " + r.stackRef("v1.0.0") + "\n"}, r.row())
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	dir := bumpConsumer(t, []string{"./.agentic-toolkit/catalog/stacks/mine.yaml"}, "", map[string]string{".agentic-toolkit/catalog/stacks/mine.yaml": "extends:\n  - " + r.stackRef("v1.0.0") + "\n"}, r.row())
 
 	p := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode).Pins[0]
-	if len(p.Origins) != 1 || p.Origins[0] != "local:stacks/mine.yaml" {
+	if len(p.Origins) != 1 || p.Origins[0] != "local:.agentic-toolkit/catalog/stacks/mine.yaml" {
 		t.Errorf("origins = %q, want the local stack by its identifier", p.Origins)
 	}
 }
@@ -838,8 +840,8 @@ func (b bumpRemote) tagAll(t *testing.T, commit string, names []string) {
 
 func TestBumpCheckDatesOnlyTheNewestFiftyTagsAndNeverProposesBeyondThem(t *testing.T) {
 	r := fooRemote(t)
-	old := r.repo.Commit(bumpAgo(30), "old", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "old")})
-	young := r.repo.Commit(bumpAgo(1), "young", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "young")})
+	old := r.repo.Commit(bumpAgo(30), "old", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "old")})
+	young := r.repo.Commit(bumpAgo(1), "young", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "young")})
 	r.tagAll(t, old, []string{"v1.1.0", "v1.2.0", "v1.3.0"})
 	var youngTags []string
 	for i := 4; i < 4+52; i++ {
@@ -856,8 +858,8 @@ func TestBumpCheckDatesOnlyTheNewestFiftyTagsAndNeverProposesBeyondThem(t *testi
 
 func TestBumpCheckWaitsOnTheNewestFiveTagsAndProposesTheSixth(t *testing.T) {
 	r := fooRemote(t)
-	old := r.repo.Commit(bumpAgo(30), "old", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "old")})
-	young := r.repo.Commit(bumpAgo(1), "young", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "young")})
+	old := r.repo.Commit(bumpAgo(30), "old", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "old")})
+	young := r.repo.Commit(bumpAgo(1), "young", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "young")})
 	r.tagAll(t, old, []string{"v1.1.0"})
 	r.tagAll(t, young, []string{"v1.2.0", "v1.3.0", "v1.4.0", "v1.5.0", "v1.6.0"})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
@@ -870,13 +872,13 @@ func TestBumpCheckWaitsOnTheNewestFiveTagsAndProposesTheSixth(t *testing.T) {
 
 func TestBumpCheckFlagsADivergedBranchAndProposesNothing(t *testing.T) {
 	r := gitfixture.New(t)
-	base := r.Commit(bumpAgo(70), "base", map[string]string{"stacks/s.yaml": bumpFooStack, "definitions/skills/foo/SKILL.md": bumpSkill("foo", "base")})
-	locked := r.Commit(bumpAgo(60), "locked", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "locked")})
+	base := r.Commit(bumpAgo(70), "base", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": bumpFooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "base")})
+	locked := r.Commit(bumpAgo(60), "locked", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "locked")})
 	r.Checkout("rewritten", base)
-	rewritten := r.Commit(bumpAgo(30), "rewritten", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "rewritten")})
+	rewritten := r.Commit(bumpAgo(30), "rewritten", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "rewritten")})
 	r.Branch("main", rewritten)
 	row := lockfile.ResolvedSource{URL: r.URL(), Ref: "main", SHA: locked}
-	dir := bumpConsumer(t, []string{r.URL() + "/stacks/s.yaml@main"}, "", map[string]string{}, row)
+	dir := bumpConsumer(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@main"}, "", map[string]string{}, row)
 
 	p := bumpCheckJSON(t, dir, 0).Pins[0]
 	if p.Status != "floating" || !hasFlag(p.Flags, "diverged") || p.CandidateRef != "" {
@@ -889,7 +891,7 @@ func TestBumpCheckFlagsADivergedBranchAndProposesNothing(t *testing.T) {
 
 func TestBumpCheckExplainsARetagInTheHumanReport(t *testing.T) {
 	r := fooRemote(t)
-	moved := r.repo.Commit(bumpAgo(40), "moved", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "moved")})
+	moved := r.repo.Commit(bumpAgo(40), "moved", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "moved")})
 	r.repo.Tag("v1.0.0", moved)
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
@@ -900,24 +902,24 @@ func TestBumpCheckExplainsARetagInTheHumanReport(t *testing.T) {
 }
 
 func TestBumpCheckDescribesEveryKindOfChangeAndWhatItReaches(t *testing.T) {
-	childFiles := map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "true")}
+	childFiles := map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "hooks:\n  - guard\n", ".agentic-toolkit/catalog/hooks/guard.yaml": bumpHook("guard", "true")}
 	locked := newBumpRemote(t, childFiles)
 	child := lockfile.ResolvedSource{URL: locked.repo.URL(), Ref: "v1.0.0", SHA: locked.locked}
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   "skills:\n  - ref: foo\n    actions:\n      - copy: {from: $SOURCE/data/x.txt, to: $TARGET/x.txt}\n",
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
-		"data/x.txt":                      "1",
+		".agentic-toolkit/catalog/stacks/s.yaml":       "skills:\n  - ref: foo\n    actions:\n      - copy: {from: $SOURCE/data/x.txt, to: $TARGET/x.txt}\n",
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		"data/x.txt": "1",
 	})
 	r.release(30, "v1.1.0", map[string]string{
-		"stacks/s.yaml": "extends:\n  - " + locked.stackRef("v1.0.0") + "\nskills:\n  - ref: foo\n    actions:\n      - copy: {from: $SOURCE/data/x.txt, to: $TARGET/x.txt}\n",
-		"data/x.txt":    "2",
+		".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + locked.stackRef("v1.0.0") + "\nskills:\n  - ref: foo\n    actions:\n      - copy: {from: $SOURCE/data/x.txt, to: $TARGET/x.txt}\n",
+		"data/x.txt":                             "2",
 	})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row(), child)
 
 	res := runBumpCheck(t, dir)
 	for _, want := range []string{
 		"  modified skills/foo copies data/x.txt",
-		"  modified stack " + r.repo.URL() + "/stacks/s.yaml",
+		"  modified stack " + r.repo.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml",
 		"  reaches git:" + locked.repo.URL() + "@v1.0.0: locked",
 		"    executable: hooks/guard (hook)",
 		"  executable: hooks/guard (hook)",
@@ -939,11 +941,11 @@ func TestBumpCheckDescribesEveryKindOfChangeAndWhatItReaches(t *testing.T) {
 
 func TestBumpCheckNamesWhatAnUpstreamOnlyPinIsReferencedFrom(t *testing.T) {
 	inner := fooRemote(t)
-	inner.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
-	dir := bumpConsumer(t, []string{outer.repo.URL() + "/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
+	inner.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
+	dir := bumpConsumer(t, []string{outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"}, "", map[string]string{}, outer.row(), inner.row())
 
-	want := "  referenced only from: " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0"
+	want := "  referenced only from: " + outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"
 	if res := runBumpCheck(t, dir); !strings.Contains(res.stdout, want) {
 		t.Errorf("the report lacks %q:\n%s", want, res.stdout)
 	}
@@ -951,9 +953,9 @@ func TestBumpCheckNamesWhatAnUpstreamOnlyPinIsReferencedFrom(t *testing.T) {
 
 func TestBumpCheckListsAShadowedDefinitionInTheHumanReport(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "",
-		map[string]string{"agentic/skills/foo/SKILL.md": bumpSkill("foo", "the consumer's own")}, r.row())
+		map[string]string{".agentic-toolkit/definitions/skills/foo/SKILL.md": bumpSkill("foo", "the consumer's own")}, r.row())
 
 	if res := runBumpCheck(t, dir); !strings.Contains(res.stdout, "  shadowed: skills/foo") {
 		t.Errorf("the report does not list the shadowed definition:\n%s", res.stdout)
@@ -972,8 +974,8 @@ func TestBumpCheckRefusesAStackNamedWithoutASource(t *testing.T) {
 
 func TestBumpCheckSaysWhenAYoungerVersionBesideTheProposedOneBecomesEligible(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	young := r.release(1, "v1.2.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "three")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	young := r.release(1, "v1.2.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "three")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	want := "  waiting: v1.2.0 (" + young[:12] + "), eligible " + bumpAgo(1).AddDate(0, 0, 7).Format("2006-01-02")
@@ -984,8 +986,8 @@ func TestBumpCheckSaysWhenAYoungerVersionBesideTheProposedOneBecomesEligible(t *
 
 func TestBumpCheckSaysUntilWhenAWaitingChildBecomesEligible(t *testing.T) {
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "extends:\n  - " + r.stackRef("c1.0.0") + "\n" + bumpFooStack})
-	r.release(2, "c1.0.0", map[string]string{"stacks/s.yaml": "hooks:\n  - guard\n", "definitions/hooks/guard.yaml": bumpHook("guard", "false")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + r.stackRef("c1.0.0") + "\n" + bumpFooStack})
+	r.release(2, "c1.0.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "hooks:\n  - guard\n", ".agentic-toolkit/catalog/hooks/guard.yaml": bumpHook("guard", "false")})
 	dir := bumpConsumer(t, []string{r.stackRef("v1.0.0")}, "", map[string]string{}, r.row())
 
 	want := "  reaches git:" + r.repo.URL() + "@c1.0.0: waiting until " + bumpAgo(2).AddDate(0, 0, 7).Format("2006-01-02") + "\n"

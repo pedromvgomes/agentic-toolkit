@@ -65,8 +65,8 @@ func TestARequiredDefinitionIsPulledInWhenNoStackListsIt(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"wrap-session"},
 		}),
-		"definitions/skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
-		"definitions/agents/wrap-session-reviewer/AGENT.md": validAgentBody("Reviews a session"),
+		".agentic-toolkit/catalog/skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
+		".agentic-toolkit/catalog/agents/wrap-session-reviewer/AGENT.md": validAgentBody("Reviews a session"),
 	})
 
 	if !planHas(plan, definitions.CategoryAgent, "wrap-session-reviewer") {
@@ -85,9 +85,9 @@ func TestRequirementsAreFollowedTransitively(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"wrap-session"},
 		}),
-		"definitions/skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
-		"definitions/agents/wrap-session-reviewer/AGENT.md": bodyRequiring("Reviews a session", "skills/agents-md-creator"),
-		"definitions/skills/agents-md-creator/SKILL.md":     validSkillBody("Creates AGENTS.md"),
+		".agentic-toolkit/catalog/skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
+		".agentic-toolkit/catalog/agents/wrap-session-reviewer/AGENT.md": bodyRequiring("Reviews a session", "skills/agents-md-creator"),
+		".agentic-toolkit/catalog/skills/agents-md-creator/SKILL.md":     validSkillBody("Creates AGENTS.md"),
 	})
 
 	for _, want := range []struct {
@@ -112,8 +112,8 @@ func TestAStackThatListsItsRequirementsIsUnchanged(t *testing.T) {
 			"skills": {"wrap-session"},
 			"agents": {"wrap-session-reviewer"},
 		}),
-		"definitions/skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
-		"definitions/agents/wrap-session-reviewer/AGENT.md": validAgentBody("Reviews a session"),
+		".agentic-toolkit/catalog/skills/wrap-session/SKILL.md":          bodyRequiring("Wraps a session", "agents/wrap-session-reviewer"),
+		".agentic-toolkit/catalog/agents/wrap-session-reviewer/AGENT.md": validAgentBody("Reviews a session"),
 	})
 
 	if len(plan.Definitions) != 2 {
@@ -133,7 +133,7 @@ func TestAnUnresolvableRequirementIsReportedAndNotFatal(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"wrap-session"},
 		}),
-		"definitions/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", "agents/does-not-exist"),
+		".agentic-toolkit/catalog/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", "agents/does-not-exist"),
 	})
 
 	if !planHas(plan, definitions.CategorySkill, "wrap-session") {
@@ -156,7 +156,7 @@ func TestAMalformedRequirementIsReported(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"wrap-session"},
 		}),
-		"definitions/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", "wrap-session-reviewer"),
+		".agentic-toolkit/catalog/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", "wrap-session-reviewer"),
 	})
 
 	if got := diagKinds(plan, resolver.DiagUnresolvedRequirement); len(got) != 1 {
@@ -171,9 +171,9 @@ func TestARequirementSharedByTwoDefinitionsIsAnnouncedOnce(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"one", "two"},
 		}),
-		"definitions/skills/one/SKILL.md":    bodyRequiring("One", "agents/shared"),
-		"definitions/skills/two/SKILL.md":    bodyRequiring("Two", "agents/shared"),
-		"definitions/agents/shared/AGENT.md": validAgentBody("Shared"),
+		".agentic-toolkit/catalog/skills/one/SKILL.md":    bodyRequiring("One", "agents/shared"),
+		".agentic-toolkit/catalog/skills/two/SKILL.md":    bodyRequiring("Two", "agents/shared"),
+		".agentic-toolkit/catalog/agents/shared/AGENT.md": validAgentBody("Shared"),
 	})
 
 	if got := diagKinds(plan, resolver.DiagPulledRequirement); len(got) != 1 {
@@ -188,8 +188,8 @@ func TestARequirementCycleSettles(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"a"},
 		}),
-		"definitions/skills/a/SKILL.md": bodyRequiring("A", "skills/b"),
-		"definitions/skills/b/SKILL.md": bodyRequiring("B", "skills/a"),
+		".agentic-toolkit/catalog/skills/a/SKILL.md": bodyRequiring("A", "skills/b"),
+		".agentic-toolkit/catalog/skills/b/SKILL.md": bodyRequiring("B", "skills/a"),
 	})
 
 	for _, name := range []string{"a", "b"} {
@@ -216,7 +216,7 @@ func TestARemoteDefinitionsRequirementResolvesInsideItsOwnSource(t *testing.T) {
 		}),
 		// A same-named skill in the consumer's own tree. Resolving the remote
 		// definition's requirement here would find this one.
-		"definitions/skills/wrap-session/SKILL.md": validSkillBody("The consumer's own skill"),
+		".agentic-toolkit/catalog/skills/wrap-session/SKILL.md": validSkillBody("The consumer's own skill"),
 	})
 	provider := newFakeProvider().register("github.com/o/r.git", "", remote)
 
@@ -258,9 +258,9 @@ func TestARequirementCannotEscapeTheConventionRoot(t *testing.T) {
 				"stack.yaml": stackBody(nil, map[string][]string{
 					"skills": {"wrap-session"},
 				}),
-				"definitions/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", req),
-				"elsewhere/evil/SKILL.md":                  validSkillBody("Should be unreachable"),
-				"definitions/skills/evil/SKILL.md":         validSkillBody("Should be unreachable"),
+				".agentic-toolkit/catalog/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", req),
+				"elsewhere/evil/SKILL.md":                               validSkillBody("Should be unreachable"),
+				".agentic-toolkit/catalog/skills/evil/SKILL.md":         validSkillBody("Should be unreachable"),
 			})
 
 			for _, d := range plan.Definitions {
@@ -282,8 +282,8 @@ func TestASharedUnresolvableRequirementIsReportedOnce(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"one", "two"},
 		}),
-		"definitions/skills/one/SKILL.md": bodyRequiring("One", "agents/missing"),
-		"definitions/skills/two/SKILL.md": bodyRequiring("Two", "agents/missing"),
+		".agentic-toolkit/catalog/skills/one/SKILL.md": bodyRequiring("One", "agents/missing"),
+		".agentic-toolkit/catalog/skills/two/SKILL.md": bodyRequiring("Two", "agents/missing"),
 	})
 
 	if got := diagKinds(plan, resolver.DiagUnresolvedRequirement); len(got) != 1 {
@@ -303,8 +303,8 @@ func TestARequirementOneDefinitionCannotResolveIsStillSatisfiedByAnother(t *test
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"github.com/o/r.git/skills/needs-it", "local-needs-it"},
 		}),
-		"definitions/skills/local-needs-it/SKILL.md": bodyRequiring("Also needs it", "agents/shared"),
-		"definitions/agents/shared/AGENT.md":         validAgentBody("Shared"),
+		".agentic-toolkit/catalog/skills/local-needs-it/SKILL.md": bodyRequiring("Also needs it", "agents/shared"),
+		".agentic-toolkit/catalog/agents/shared/AGENT.md":         validAgentBody("Shared"),
 	})
 	provider := newFakeProvider().register("github.com/o/r.git", "", remote)
 
@@ -337,8 +337,8 @@ func TestAPulledDefinitionIsKeyedByItsOwnName(t *testing.T) {
 			"skills":       {"one"},
 			"instructions": {"renamed"},
 		}),
-		"definitions/skills/one/SKILL.md":     bodyRequiring("One", "instructions/renamed"),
-		"definitions/instructions/renamed.md": "---\nname: actual-name\ndescription: An instruction\n---\n\nbody\n",
+		".agentic-toolkit/catalog/skills/one/SKILL.md":     bodyRequiring("One", "instructions/renamed"),
+		".agentic-toolkit/catalog/instructions/renamed.md": "---\nname: actual-name\ndescription: An instruction\n---\n\nbody\n",
 	})
 
 	count := 0

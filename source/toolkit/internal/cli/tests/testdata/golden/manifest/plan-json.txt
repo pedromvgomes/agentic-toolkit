@@ -14,7 +14,7 @@ exit: 0
     {
       "category": "skill",
       "name": "foo",
-      "stack": "<url>/stacks/default.yaml@main",
+      "stack": "<url>/.agentic-toolkit/catalog/stacks/default.yaml@main",
       "source_url": "<url>",
       "source_ref": "main",
       "entry_path": "SKILL.md"

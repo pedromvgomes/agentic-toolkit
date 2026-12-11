@@ -21,11 +21,10 @@ move each of those defaults into `.agentic-toolkit/`, since a path may not climb
 manifest `--config` names outside any `.agentic-toolkit/` directory roots its paths at its own
 directory, as every manifest did before, and its lockfile is written beside it.
 
-**The old layout is refused, not read.** A command run in a working tree that holds
-`.agentic-toolkit.yaml` or `.agentic-toolkit.lock.yaml` stops with the `git mv` that moves it, and
-one that holds both layouts stops too. A read at a git ref accepts the old names, so the commit that
-makes the move is not taken for an unmanaged repo. This is how the review manifest's and the memory
-store's moves out of `.agents/` were made.
+**The old layout is not read.** `.agentic-toolkit.yaml` and `.agentic-toolkit.lock.yaml` at the
+repository root are ignored, and agtk reports nothing about them: the person moves them by hand, and
+`docs/MIGRATION.md` lists the moves. A read at a git ref accepts the old names, so the commit that
+makes the move is not taken for an unmanaged repo.
 
 ## Considered options
 

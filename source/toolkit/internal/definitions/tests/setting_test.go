@@ -8,7 +8,7 @@ import (
 )
 
 func TestParse_ValidSetting(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/settings/deny-dangerous-shell.yaml")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/settings/deny-dangerous-shell.yaml")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestParse_ValidSetting(t *testing.T) {
 }
 
 func TestParse_SettingEmptyValue(t *testing.T) {
-	_, err := definitions.ParseInCatalog(invalidFS(), "definitions/settings/empty-value.yaml")
+	_, err := definitions.ParseInCatalog(invalidFS(), ".agentic-toolkit/catalog/settings/empty-value.yaml")
 	if err == nil {
 		t.Fatalf("expected error for empty value")
 	}
@@ -47,7 +47,7 @@ func TestParse_SettingEmptyValue(t *testing.T) {
 }
 
 func TestParse_SettingMissingValue(t *testing.T) {
-	_, err := definitions.ParseInCatalog(invalidFS(), "definitions/settings/missing-value.yaml")
+	_, err := definitions.ParseInCatalog(invalidFS(), ".agentic-toolkit/catalog/settings/missing-value.yaml")
 	if err == nil {
 		t.Fatalf("expected error for missing value")
 	}

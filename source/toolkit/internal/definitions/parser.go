@@ -14,21 +14,22 @@ import (
 
 // ParseInCatalog parses one entry-point file at fsPath inside a source
 // filesystem. fsPath is forward-slash, relative to the source root, and
-// must be of the form "definitions/<category>/...". Category and the
+// must be of the form "<DefinitionsDir>/<category>/...". Category and the
 // canonical name are derived from fsPath.
 func ParseInCatalog(fsys fs.FS, fsPath string) (Definition, error) {
 	fsPath = path.Clean(filepath.ToSlash(fsPath))
-	parts := strings.Split(fsPath, "/")
-	if len(parts) < 3 || parts[0] != "definitions" {
+	rel, ok := strings.CutPrefix(fsPath, DefinitionsDir+"/")
+	parts := strings.Split(rel, "/")
+	if !ok || len(parts) < 2 {
 		return nil, newErr(fsPath, ErrUnknownCategory,
-			"expected definitions/<category>/...")
+			"expected %s/<category>/...", DefinitionsDir)
 	}
-	cat := CategoryFromDir(parts[1])
+	cat := CategoryFromDir(parts[0])
 	if cat == "" {
 		return nil, newErr(fsPath, ErrUnknownCategory,
-			"unknown category directory %q", parts[1])
+			"unknown category directory %q", parts[0])
 	}
-	relWithinCat := strings.Join(parts[2:], "/")
+	relWithinCat := strings.Join(parts[1:], "/")
 	raw, err := fs.ReadFile(fsys, fsPath)
 	if err != nil {
 		return nil, &ParseError{Path: fsPath, Kind: ErrIO, Message: err.Error(), Wrapped: err}
@@ -432,7 +433,7 @@ func cleanYAMLMessage(err error) string {
 
 // deriveName computes the canonical name from a category-relative path.
 // Callers must pass a non-empty relWithinCat (the segment of the file path
-// that follows definitions/<category>/).
+// that follows .agentic-toolkit/catalog/<category>/).
 func deriveName(cat Category, path, relWithinCat string) (string, error) {
 	switch cat {
 	case CategorySkill:

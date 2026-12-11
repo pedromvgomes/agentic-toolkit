@@ -21,7 +21,7 @@ func TestFoldedComparisonsListTheirOriginsSorted(t *testing.T) {
 	for i := range 4 {
 		var origins []string
 		for j := range 3 {
-			o := fmt.Sprintf("stacks/s%02d.yaml", i*3+j)
+			o := fmt.Sprintf(".agentic-toolkit/catalog/stacks/s%02d.yaml", i*3+j)
 			origins = append(origins, o)
 			want = append(want, o)
 		}
@@ -65,7 +65,7 @@ func TestCatalogSidesHoldTheirLockRowsSortedAndOncePerUrlAndRef(t *testing.T) {
 		{URL: "github.com/o/z.git", Ref: "v1", SHA: "z"},
 		{URL: "github.com/o/a.git", Ref: "v1", SHA: "a1"},
 	}}
-	cs := newCatalogState([]*scannedRoot{{name: "stacks/a.yaml"}}, lock)
+	cs := newCatalogState([]*scannedRoot{{name: ".agentic-toolkit/catalog/stacks/a.yaml"}}, lock)
 	for i := range 8 {
 		cs.pin(lockfile.ResolvedSource{URL: fmt.Sprintf("github.com/o/p%d.git", i), Ref: "v1", SHA: "p"}, 0)
 	}
@@ -131,7 +131,7 @@ func (p *barrierProber) ListRefs(url string) (sourcestore.RemoteRefs, error) {
 }
 
 func (p *barrierProber) Fetch(string, string, string) (fs.FS, error) {
-	return fstest.MapFS{"definitions/skills/foo/SKILL.md": {Data: []byte("---\nname: foo\ndescription: foo\n---\nbody\n")}}, nil
+	return fstest.MapFS{".agentic-toolkit/catalog/skills/foo/SKILL.md": {Data: []byte("---\nname: foo\ndescription: foo\n---\nbody\n")}}, nil
 }
 
 func TestCatalogJobsProbesTheRemotesOfSeveralPinsAtOnce(t *testing.T) {
@@ -141,12 +141,12 @@ func TestCatalogJobsProbesTheRemotesOfSeveralPinsAtOnce(t *testing.T) {
 	c.live = bump.NewLive(c.liveProber, c.now, c.cooldown)
 	c.hashes = bump.NewHashCache()
 	fsys := fstest.MapFS{
-		"definitions/skills/local/SKILL.md": {Data: []byte("---\nname: local\ndescription: mine\n---\nbody\n")},
-		"stacks/pub.yaml": {Data: []byte("root: definitions\nskills:\n" +
-			"  - github.com/o/one.git/definitions/skills/foo@v1.0.0\n" +
-			"  - github.com/o/two.git/definitions/skills/foo@v1.0.0\n")},
+		".agentic-toolkit/catalog/skills/local/SKILL.md": {Data: []byte("---\nname: local\ndescription: mine\n---\nbody\n")},
+		".agentic-toolkit/catalog/stacks/pub.yaml": {Data: []byte("root: .agentic-toolkit/catalog\nskills:\n" +
+			"  - github.com/o/one.git/.agentic-toolkit/catalog/skills/foo@v1.0.0\n" +
+			"  - github.com/o/two.git/.agentic-toolkit/catalog/skills/foo@v1.0.0\n")},
 	}
-	if _, _, _, err := c.catalogJobs(fsys, "definitions", &lockfile.Lockfile{}); err != nil {
+	if _, _, _, err := c.catalogJobs(fsys, ".agentic-toolkit/catalog", &lockfile.Lockfile{}); err != nil {
 		t.Fatal(err)
 	}
 	if p.peak < 2 {
@@ -173,7 +173,7 @@ func TestFoldedComparisonsListEachChildOnce(t *testing.T) {
 func TestCatalogStateCreditsAnyRootThatReachesALockedRow(t *testing.T) {
 	const url = "github.com/o/r.git"
 	lock := &lockfile.Lockfile{Sources: []lockfile.ResolvedSource{{URL: url, Ref: "v1.0.0", SHA: "aaa"}}}
-	roots := []*scannedRoot{{name: "stacks/a.yaml", reached: []lockfile.ResolvedSource{{URL: url, Ref: "v1.0.0", SHA: "aaa"}, {URL: url, Ref: "v2.0.0", SHA: "bbb"}}}}
+	roots := []*scannedRoot{{name: ".agentic-toolkit/catalog/stacks/a.yaml", reached: []lockfile.ResolvedSource{{URL: url, Ref: "v1.0.0", SHA: "aaa"}, {URL: url, Ref: "v2.0.0", SHA: "bbb"}}}}
 	cs := newCatalogState(roots, lock)
 	cs.collectRootPins()
 	if !cs.lockedRoots[pinID(url, "v1.0.0")][0] {
@@ -192,10 +192,10 @@ func TestCatalogStateSortsAScannedPinIntoALockedRowOrAPin(t *testing.T) {
 	c := newSlowChecker(&slowProber{lists: map[string]int{}})
 	c.live = bump.NewLive(c.liveProber, c.now, c.cooldown)
 	lock := &lockfile.Lockfile{Sources: []lockfile.ResolvedSource{{URL: url, Ref: "v1.0.0", SHA: "aaa"}}}
-	cs := newCatalogState([]*scannedRoot{{name: "stacks/a.yaml"}}, lock)
+	cs := newCatalogState([]*scannedRoot{{name: ".agentic-toolkit/catalog/stacks/a.yaml"}}, lock)
 	cs.collectScannedPins(c.live, []bump.Pin{
-		{URL: url, Ref: "v1.0.0", Origins: []string{"stacks/a.yaml", "stacks/unscanned.yaml"}},
-		{URL: "github.com/o/other.git", Ref: "v1.0.0", Origins: []string{"stacks/a.yaml", "stacks/unscanned.yaml"}},
+		{URL: url, Ref: "v1.0.0", Origins: []string{".agentic-toolkit/catalog/stacks/a.yaml", ".agentic-toolkit/catalog/stacks/unscanned.yaml"}},
+		{URL: "github.com/o/other.git", Ref: "v1.0.0", Origins: []string{".agentic-toolkit/catalog/stacks/a.yaml", ".agentic-toolkit/catalog/stacks/unscanned.yaml"}},
 	})
 	if !cs.lockedRoots[pinID(url, "v1.0.0")][0] {
 		t.Error("a scanned pin that is a locked row does not credit the root")

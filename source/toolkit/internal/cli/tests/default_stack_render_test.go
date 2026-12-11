@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 )
 
 // The default stack is the thing consumers actually get, and every part of it
@@ -234,8 +232,8 @@ func TestPreApprovedPermissionsNameCommandsThatExist(t *testing.T) {
 	// root agtk does not use is a prompt on every delegation, and the render
 	// is the only place the two can be compared.
 	for _, allowed := range []string{
-		"Read(**/" + memory.DefaultRoot + "/INDEX.md)",
-		"Edit(**/" + memory.DefaultRoot + "/candidates/**)",
+		"Read(**/.agentic-toolkit/memory/INDEX.md)",
+		"Edit(**/.agentic-toolkit/memory/candidates/**)",
 	} {
 		if !strings.Contains(string(settings), allowed) {
 			t.Errorf("settings.json pre-approves no %q, so the explorer prompts for the default store:\n%s", allowed, settings)
@@ -249,7 +247,7 @@ func TestPreApprovedPermissionsNameCommandsThatExist(t *testing.T) {
 	}
 }
 
-// renderDefaultStack renders the repo's own definitions/ and stacks/default.yaml
+// renderDefaultStack renders the repo's own catalog and its default stack
 // into a throwaway consumer, and returns that consumer's directory.
 //
 // The stack's one remote entry is dropped: it would put a network fetch on the
@@ -260,24 +258,23 @@ func renderDefaultStack(t *testing.T) string {
 	return renderStack(t, "default")
 }
 
-// renderStack renders the repo's own definitions/ and the named stack into a
+// renderStack renders the repo's own catalog and the named stack into a
 // throwaway consumer, and returns that consumer's directory.
 //
-// The whole stacks/ directory is copied, so a stack reached through `extends:`
+// The whole catalog is copied, stacks included, so a stack reached through `extends:`
 // resolves the same way it does for a consumer.
 func renderStack(t *testing.T, name string) string {
 	t.Helper()
 
 	repo := repoRoot(t)
 	source := t.TempDir()
-	for _, dir := range []string{"definitions", "stacks"} {
-		if err := copyTree(filepath.Join(repo, dir), filepath.Join(source, dir)); err != nil {
-			t.Fatalf("copy %s: %v", dir, err)
-		}
+	catalog := filepath.Join(".agentic-toolkit", "catalog")
+	if err := copyTree(filepath.Join(repo, catalog), filepath.Join(source, catalog)); err != nil {
+		t.Fatalf("copy %s: %v", catalog, err)
 	}
 	// Every stack file is stripped, not only the named one, so a stack that
 	// extends others renders without reaching the network.
-	stackFiles, err := filepath.Glob(filepath.Join(source, "stacks", "*.yaml"))
+	stackFiles, err := filepath.Glob(filepath.Join(source, catalog, "stacks", "*.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +327,7 @@ func dropRemoteEntries(t *testing.T, stack string) {
 // repoRoot walks up from the test's own directory to the repo root, which it
 // recognises by .git — a directory in a clone and a file in a worktree.
 //
-// Callers join both catalog paths (definitions/, stacks/) and source paths
+// Callers join both catalog paths (.agentic-toolkit/catalog/) and source paths
 // (source/toolkit/internal/...) onto what this returns, so it has to be the
 // repo root and not the module root: go.mod lives under source/toolkit, and
 // keying on it resolves source/toolkit/source/toolkit/internal.

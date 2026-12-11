@@ -58,7 +58,7 @@ func TestRender_MultiPlatform_RendersBothLayouts(t *testing.T) {
 	work := t.TempDir()
 	cache := t.TempDir()
 
-	body := "stacks:\n  - " + url + "/stacks/default.yaml@main\n" +
+	body := "stacks:\n  - " + url + "/.agentic-toolkit/catalog/stacks/default.yaml@main\n" +
 		"platforms:\n  - claude\n  - codex\n"
 	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), body)
 	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
@@ -88,7 +88,7 @@ func TestRender_UnknownAdapterPlatform_ErrorsAtRenderTime(t *testing.T) {
 	work := t.TempDir()
 	cache := t.TempDir()
 
-	body := "stacks:\n  - " + url + "/stacks/default.yaml@main\n" +
+	body := "stacks:\n  - " + url + "/.agentic-toolkit/catalog/stacks/default.yaml@main\n" +
 		"platforms:\n  - cursor\n"
 	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), body)
 	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)

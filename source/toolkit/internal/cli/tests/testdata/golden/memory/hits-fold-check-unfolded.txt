@@ -1,12 +1,12 @@
 exit: 1
 --- stdout
-.memory/.hits.jsonl: 2 reads over 1 note not yet folded
+.agentic-toolkit/memory/.hits.jsonl: 2 reads over 1 note not yet folded
 --- files
 .agentic-toolkit/manifest.yaml
-.memory/.gitignore
-.memory/.hits.jsonl
-.memory/INDEX.md
-.memory/candidates/.gitkeep
-.memory/notes/pins-shas.md
+.agentic-toolkit/memory/.gitignore
+.agentic-toolkit/memory/.hits.jsonl
+.agentic-toolkit/memory/INDEX.md
+.agentic-toolkit/memory/candidates/.gitkeep
+.agentic-toolkit/memory/notes/pins-shas.md
 internal/lockfile/types.go
 internal/resolver/graph.go

@@ -2,9 +2,12 @@ package tests
 
 import (
 	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
@@ -61,8 +64,70 @@ func TestParseEntryManifestBytes_DefaultRoot(t *testing.T) {
 	if m.EffectiveRoot() != stack.DefaultLocalRoot {
 		t.Errorf("EffectiveRoot() = %q, want %q", m.EffectiveRoot(), stack.DefaultLocalRoot)
 	}
-	if stack.DefaultLocalRoot != "agentic" {
-		t.Errorf("DefaultLocalRoot = %q, want %q", stack.DefaultLocalRoot, "agentic")
+	if stack.DefaultLocalRoot != ".agentic-toolkit/definitions" {
+		t.Errorf("DefaultLocalRoot = %q, want %q", stack.DefaultLocalRoot, ".agentic-toolkit/definitions")
+	}
+}
+
+// Every default path sits inside the toolkit namespace, so a repo that sets
+// none of them keeps all of its agentic content in .agentic-toolkit/.
+func TestEveryDefaultPathIsInTheToolkitNamespace(t *testing.T) {
+	for _, c := range []struct{ name, got, want string }{
+		{"stack.DefaultLocalRoot", stack.DefaultLocalRoot, ".agentic-toolkit/definitions"},
+		{"stack.DefaultRoot", stack.DefaultRoot, ".agentic-toolkit/catalog"},
+		{"stack.StacksDir", stack.StacksDir, ".agentic-toolkit/catalog/stacks"},
+		{"stack.DefaultContext", stack.DefaultContext, ".agentic-toolkit/repo.md"},
+		{"definitions.DefinitionsDir", definitions.DefinitionsDir, ".agentic-toolkit/catalog"},
+		{"memory.DefaultRoot", memory.DefaultRoot, ".agentic-toolkit/memory"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
+	}
+}
+
+// An unset context: falls back to the default file and says so, which is what
+// lets the resolver skip that file when it is absent and refuse a named one.
+func TestEffectiveContextFallsBackToTheOptionalDefault(t *testing.T) {
+	m, err := stack.ParseEntryManifestBytes("t.yaml", []byte("description: empty\n"))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	file, explicit := m.EffectiveContext()
+	if file != stack.DefaultContext || explicit {
+		t.Errorf("EffectiveContext() = (%q, %v), want (%q, false)", file, explicit, stack.DefaultContext)
+	}
+
+	m, err = stack.ParseEntryManifestBytes("t.yaml", []byte("context: ./docs/house.md\n"))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	file, explicit = m.EffectiveContext()
+	if file != "./docs/house.md" || !explicit {
+		t.Errorf("EffectiveContext() = (%q, %v), want (%q, true)", file, explicit, "./docs/house.md")
+	}
+}
+
+// A struct tag cannot interpolate a constant, so the defaults the generated
+// CONFIG-SCHEMA.md documents are held to the constants here. Without this, a
+// moved default leaves the schema naming a path agtk does not read.
+func TestEntryManifestDocsNameTheRealDefaults(t *testing.T) {
+	typ := reflect.TypeOf(stack.EntryManifest{})
+	for field, want := range map[string]string{
+		"Root":    stack.DefaultLocalRoot,
+		"Context": stack.DefaultContext,
+	} {
+		f, ok := typ.FieldByName(field)
+		if !ok {
+			t.Fatalf("EntryManifest has no %s field", field)
+		}
+		if doc := f.Tag.Get("agtkdoc"); !strings.Contains(doc, `"`+want+`"`) {
+			t.Errorf("%s agtkdoc does not name %q:\n%s", field, want, doc)
+		}
+	}
+	f, _ := reflect.TypeOf(stack.Stack{}).FieldByName("Root")
+	if doc := f.Tag.Get("agtkdoc"); !strings.Contains(doc, `"`+stack.DefaultRoot+`"`) {
+		t.Errorf("Stack.Root agtkdoc does not name %q:\n%s", stack.DefaultRoot, doc)
 	}
 }
 

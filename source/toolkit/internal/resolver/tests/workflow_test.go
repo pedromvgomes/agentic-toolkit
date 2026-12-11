@@ -41,7 +41,7 @@ func TestABareWorkflowEntryResolvesUnderTheStacksRoot(t *testing.T) {
 				"stack.yaml": stackBody(nil, map[string][]string{
 					"workflows": {"triage"},
 				}),
-				"definitions/workflows/triage" + ext: validWorkflowBody("triage", "Triage"),
+				".agentic-toolkit/catalog/workflows/triage" + ext: validWorkflowBody("triage", "Triage"),
 			})
 
 			d := workflowIn(t, plan)
@@ -102,7 +102,7 @@ func TestAWorkflowIsKeyedByItsIDNotItsFilename(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"workflows": {"triage"},
 		}),
-		"definitions/workflows/triage.yaml": validWorkflowBody("issue-triage", "Triage"),
+		".agentic-toolkit/catalog/workflows/triage.yaml": validWorkflowBody("issue-triage", "Triage"),
 	})
 
 	if d := workflowIn(t, plan); d.Name != "issue-triage" {
@@ -121,8 +121,8 @@ func TestALaterStacksWorkflowWinsTheSameID(t *testing.T) {
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"workflows": {"triage"},
 		}),
-		"definitions/workflows/triage.yaml": validWorkflowBody("triage", "Base triage"),
-		"stacks/team-triage.yaml":           validWorkflowBody("triage", "Team triage"),
+		".agentic-toolkit/catalog/workflows/triage.yaml": validWorkflowBody("triage", "Base triage"),
+		"stacks/team-triage.yaml":                        validWorkflowBody("triage", "Team triage"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, newFakeProvider())
@@ -146,8 +146,8 @@ func TestAWorkflowDoesNotCollideWithAnotherCategorysName(t *testing.T) {
 			"skills":    {"triage"},
 			"workflows": {"triage"},
 		}),
-		"definitions/skills/triage/SKILL.md": validSkillBody("Triage skill"),
-		"definitions/workflows/triage.yaml":  validWorkflowBody("triage", "Triage"),
+		".agentic-toolkit/catalog/skills/triage/SKILL.md": validSkillBody("Triage skill"),
+		".agentic-toolkit/catalog/workflows/triage.yaml":  validWorkflowBody("triage", "Triage"),
 	})
 
 	if !planHas(plan, definitions.CategorySkill, "triage") || !planHas(plan, definitions.CategoryWorkflow, "triage") {
@@ -163,11 +163,11 @@ func TestAScannedWorkflowOverridesAComposedStacksWorkflow(t *testing.T) {
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"workflows": {"triage"},
 		}),
-		"definitions/workflows/triage.yaml": validWorkflowBody("triage", "Upstream triage"),
+		".agentic-toolkit/catalog/workflows/triage.yaml": validWorkflowBody("triage", "Upstream triage"),
 	})
 	entryFS := makeMapFS(map[string]string{
-		entryManifestPath:              entryBody([]string{composedStackRef}, ""),
-		"agentic/workflows/triage.yml": validWorkflowBody("triage", "Local triage"),
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+		".agentic-toolkit/definitions/workflows/triage.yml": validWorkflowBody("triage", "Local triage"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, provider)
@@ -190,11 +190,11 @@ func TestAScannedWorkflowOverridesAComposedStacksWorkflow(t *testing.T) {
 // failed definition.
 func TestTheWorkflowScanTakesYAMLFilesDirectlyUnderWorkflows(t *testing.T) {
 	plan, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:                   entryBody(nil, ""),
-		"agentic/workflows/triage.yaml":     validWorkflowBody("triage", "Triage"),
-		"agentic/workflows/release.yml":     validWorkflowBody("release", "Release"),
-		"agentic/workflows/README.md":       "notes about the workflows\n",
-		"agentic/workflows/drafts/old.yaml": validWorkflowBody("old", "Old"),
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/workflows/triage.yaml":     validWorkflowBody("triage", "Triage"),
+		".agentic-toolkit/definitions/workflows/release.yml":     validWorkflowBody("release", "Release"),
+		".agentic-toolkit/definitions/workflows/README.md":       "notes about the workflows\n",
+		".agentic-toolkit/definitions/workflows/drafts/old.yaml": validWorkflowBody("old", "Old"),
 	}), newFakeProvider())
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -208,9 +208,9 @@ func TestTheWorkflowScanTakesYAMLFilesDirectlyUnderWorkflows(t *testing.T) {
 
 func TestTheWorkflowScanRefusesTwoFilesDeclaringOneID(t *testing.T) {
 	_, err := resolveEntry(t, makeMapFS(map[string]string{
-		entryManifestPath:          entryBody(nil, ""),
-		"agentic/workflows/a.yaml": validWorkflowBody("triage", "One"),
-		"agentic/workflows/b.yaml": validWorkflowBody("triage", "Another"),
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/workflows/a.yaml": validWorkflowBody("triage", "One"),
+		".agentic-toolkit/definitions/workflows/b.yaml": validWorkflowBody("triage", "Another"),
 	}), newFakeProvider())
 	if err == nil {
 		t.Fatal("resolve succeeded, want two files declaring one id refused")
@@ -224,8 +224,8 @@ func TestAWorkflowNamedInRequiresIsPulledIn(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"run-triage"},
 		}),
-		"definitions/skills/run-triage/SKILL.md": bodyRequiring("Runs triage", "workflows/triage"),
-		"definitions/workflows/triage.yaml":      validWorkflowBody("triage", "Triage"),
+		".agentic-toolkit/catalog/skills/run-triage/SKILL.md": bodyRequiring("Runs triage", "workflows/triage"),
+		".agentic-toolkit/catalog/workflows/triage.yaml":      validWorkflowBody("triage", "Triage"),
 	})
 
 	if !planHas(plan, definitions.CategoryWorkflow, "triage") {

@@ -267,11 +267,11 @@ func writeFile(t *testing.T, path, content string) {
 
 // writeEntryManifest writes a minimal entry manifest at
 // <workDir>/.agentic-toolkit/manifest.yaml composing the test fixture's
-// `stacks/default.yaml`. sourceURL is the bare-repo URL returned by
+// `.agentic-toolkit/catalog/stacks/default.yaml`. sourceURL is the bare-repo URL returned by
 // fixtureRepoFromDir; ref is typically "main".
 func writeEntryManifest(t *testing.T, workDir, sourceURL, ref string) {
 	t.Helper()
-	body := "stacks:\n  - " + sourceURL + "/stacks/default.yaml@" + ref + "\n"
+	body := "stacks:\n  - " + sourceURL + "/.agentic-toolkit/catalog/stacks/default.yaml@" + ref + "\n"
 	writeFile(t, filepath.Join(workDir, ".agentic-toolkit", "manifest.yaml"), body)
 }
 

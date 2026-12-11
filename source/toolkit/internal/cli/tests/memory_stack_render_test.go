@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 )
 
 // A repo can adopt the memory store without the feature flow, so the memory
@@ -38,8 +36,8 @@ func TestTheMemoryStackRendersOnItsOwn(t *testing.T) {
 		"Bash(agtk memory show *)",
 		"Bash(agtk memory search*)",
 		"Bash(agtk memory candidates*)",
-		"Read(**/" + memory.DefaultRoot + "/INDEX.md)",
-		"Edit(**/" + memory.DefaultRoot + "/candidates/**)",
+		"Read(**/.agentic-toolkit/memory/INDEX.md)",
+		"Edit(**/.agentic-toolkit/memory/candidates/**)",
 	} {
 		if !hasRule(allow, want) {
 			t.Errorf("a memory-only consumer pre-approves no %q, so the explorer prompts:\n%v", want, allow)
@@ -66,8 +64,8 @@ func TestExtendingTheMemoryStackKeepsEveryDefaultGrant(t *testing.T) {
 		"Bash(agtk memory show *)",
 		"Bash(agtk memory search*)",
 		"Bash(agtk memory candidates*)",
-		"Read(**/" + memory.DefaultRoot + "/INDEX.md)",
-		"Edit(**/" + memory.DefaultRoot + "/candidates/**)",
+		"Read(**/.agentic-toolkit/memory/INDEX.md)",
+		"Edit(**/.agentic-toolkit/memory/candidates/**)",
 		// From the default stack's own settings definition.
 		"Bash(agtk code-review panels*)",
 		"Bash(agtk code-review explain*)",

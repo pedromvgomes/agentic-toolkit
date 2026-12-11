@@ -16,7 +16,7 @@ func TestResolve_BareSkillFromStack(t *testing.T) {
 		"stack.yaml": stackBody(nil, map[string][]string{
 			"skills": {"challenge"},
 		}),
-		"definitions/skills/challenge/SKILL.md": validSkillBody("Challenge skill"),
+		".agentic-toolkit/catalog/skills/challenge/SKILL.md": validSkillBody("Challenge skill"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, newFakeProvider())
@@ -153,7 +153,7 @@ func TestResolve_ComposesExternalStack(t *testing.T) {
 		"stacks/default.yaml": stackBody(nil, map[string][]string{
 			"skills": {"upstream"},
 		}),
-		"definitions/skills/upstream/SKILL.md": validSkillBody("Upstream skill"),
+		".agentic-toolkit/catalog/skills/upstream/SKILL.md": validSkillBody("Upstream skill"),
 	})
 	provider := newFakeProvider().register("github.com/foo/bar.git", "main", upstreamFS)
 
@@ -190,7 +190,7 @@ func TestResolve_ComposesLocalStack(t *testing.T) {
 		"stacks/team.yaml": stackBody(nil, map[string][]string{
 			"skills": {"team-skill"},
 		}),
-		"definitions/skills/team-skill/SKILL.md": validSkillBody("Team skill"),
+		".agentic-toolkit/catalog/skills/team-skill/SKILL.md": validSkillBody("Team skill"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, newFakeProvider())
@@ -211,7 +211,7 @@ func TestResolve_ComposedStackBringsItsOwnExtends(t *testing.T) {
 		"stacks/base.yaml": stackBody(nil, map[string][]string{
 			"skills": {"base-skill"},
 		}),
-		"definitions/skills/base-skill/SKILL.md": validSkillBody("Base skill"),
+		".agentic-toolkit/catalog/skills/base-skill/SKILL.md": validSkillBody("Base skill"),
 	})
 
 	plan, err := resolveEntry(t, entryFS, newFakeProvider())

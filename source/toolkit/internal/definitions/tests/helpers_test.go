@@ -6,7 +6,7 @@ import (
 )
 
 // validFS returns an fs.FS rooted at testdata/valid (so paths like
-// "definitions/skills/example/SKILL.md" resolve directly).
+// ".agentic-toolkit/catalog/skills/example/SKILL.md" resolve directly).
 func validFS() fs.FS { return os.DirFS("testdata/valid") }
 
 // invalidFS returns an fs.FS rooted at testdata/invalid.

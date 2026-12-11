@@ -70,7 +70,7 @@ func TestMemoryHitsFoldHelpNamesCheck(t *testing.T) {
 var helpInvocation = regexp.MustCompile(`agtk((?: [a-z][a-z-]*)+) --help`)
 
 // A skill or hook that probes `agtk … --help` for a capability depends on that
-// probe's answer, so each one found under definitions/ and agentic/ is listed
+// probe's answer, so each one found under the catalog and the repo's own definitions is listed
 // in testdata/help-probes.txt, where this file's probe tests above cover it.
 func TestEveryHelpProbeInTheDefinitionsIsListed(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "help-probes.txt"))
@@ -87,7 +87,7 @@ func TestEveryHelpProbeInTheDefinitionsIsListed(t *testing.T) {
 
 	repo := repoRoot(t)
 	found := map[string][]string{}
-	for _, dir := range []string{"definitions", "agentic"} {
+	for _, dir := range []string{".agentic-toolkit/catalog", ".agentic-toolkit/definitions"} {
 		err := filepath.WalkDir(filepath.Join(repo, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -108,7 +108,7 @@ func TestEveryHelpProbeInTheDefinitionsIsListed(t *testing.T) {
 		}
 	}
 	if len(found) == 0 {
-		t.Fatal("no `agtk … --help` probe found under definitions/ or agentic/, so the scan looks at nothing")
+		t.Fatal("no `agtk … --help` probe found under .agentic-toolkit/catalog or .agentic-toolkit/definitions, so the scan looks at nothing")
 	}
 	probes := make([]string, 0, len(found))
 	for probe := range found {

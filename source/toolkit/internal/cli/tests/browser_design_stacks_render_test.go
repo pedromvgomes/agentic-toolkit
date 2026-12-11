@@ -34,7 +34,7 @@ func renderedMCPServers(t *testing.T, apply string) map[string]renderedMCPServer
 // the manifest is asserted: it names the skill at a tag and declares no MCP
 // server, since the CLI the skill drives is installed by the developer.
 func TestThePlaywrightStackNamesItsSkillAndNoServer(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "stacks", "playwright.yaml"))
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog", "stacks", "playwright.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestTheWebDevelopmentStackRendersThePenpotAndChromeDevToolsServers(t *testi
 // drops, so only the manifests naming them are asserted here.
 func TestTheWebDevelopmentStackNamesItsDesignAndDevToolsSkills(t *testing.T) {
 	read := func(name string) string {
-		raw, err := os.ReadFile(filepath.Join(repoRoot(t), "stacks", name))
+		raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog", "stacks", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestThePenpotStackCopiesSharedAndPoliciesIntoEachSkill(t *testing.T) {
 
 	repo := repoRoot(t)
 	work := t.TempDir()
-	raw, err := os.ReadFile(filepath.Join(repo, "stacks", "penpot.yaml"))
+	raw, err := os.ReadFile(filepath.Join(repo, ".agentic-toolkit", "catalog", "stacks", "penpot.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +167,11 @@ func TestThePenpotStackCopiesSharedAndPoliciesIntoEachSkill(t *testing.T) {
 	if !strings.Contains(stackText, url+"/skills/penpot-build-screen@main") {
 		t.Fatalf("stack rewrite failed:\n%s", stackText)
 	}
-	writeFixtureFile(t, filepath.Join(work, "stacks", "penpot.yaml"), stackText)
-	if err := copyTree(filepath.Join(repo, "definitions", "mcp"), filepath.Join(work, "definitions", "mcp")); err != nil {
+	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "catalog", "stacks", "penpot.yaml"), stackText)
+	if err := copyTree(filepath.Join(repo, ".agentic-toolkit", "catalog", "mcp"), filepath.Join(work, ".agentic-toolkit", "catalog", "mcp")); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "platforms:\n  - claude\n  - codex\nstacks:\n  - ./stacks/penpot.yaml\n")
+	writeFixtureFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "platforms:\n  - claude\n  - codex\nstacks:\n  - ./.agentic-toolkit/catalog/stacks/penpot.yaml\n")
 
 	stdout, stderr, err := runCLI(t, work, "sync", "--cache", t.TempDir())
 	if err != nil {
@@ -225,7 +225,7 @@ func TestThePenpotStackCopiesSharedAndPoliciesIntoEachSkill(t *testing.T) {
 }
 
 func TestThePenpotStackNamesItsSkillsAndCredit(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "stacks", "penpot.yaml"))
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog", "stacks", "penpot.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

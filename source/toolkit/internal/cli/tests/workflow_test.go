@@ -30,9 +30,9 @@ func workflowRepo(t *testing.T, files map[string]string) string {
 func TestWorkflowShowPrintsTheSourceByteForByte(t *testing.T) {
 	src := "# a comment that must survive\n" + workflowBody("triage", "Triage")
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml":    "stacks:\n  - ./stacks/team.yaml\n",
-		"stacks/team.yaml":                  "workflows:\n  - triage\n",
-		"definitions/workflows/triage.yaml": src,
+		".agentic-toolkit/manifest.yaml":                 "stacks:\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n",
+		".agentic-toolkit/catalog/stacks/team.yaml":      "workflows:\n  - triage\n",
+		".agentic-toolkit/catalog/workflows/triage.yaml": src,
 	})
 
 	stdout, _, err := runCLI(t, work, "workflow", "show", "triage", "--cache", t.TempDir())
@@ -46,8 +46,8 @@ func TestWorkflowShowPrintsTheSourceByteForByte(t *testing.T) {
 
 func TestWorkflowShowFindsARepoLocalWorkflowUnderTheRoot(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/release.yaml": workflowBody("release", "Release"),
+		".agentic-toolkit/manifest.yaml":                      "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/release.yaml": workflowBody("release", "Release"),
 	})
 
 	stdout, _, err := runCLI(t, work, "workflow", "show", "release", "--cache", t.TempDir())
@@ -61,11 +61,11 @@ func TestWorkflowShowFindsARepoLocalWorkflowUnderTheRoot(t *testing.T) {
 
 func TestWorkflowShowPrintsTheDefinitionALaterStackLayersOverAnEarlierOne(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml":    "stacks:\n  - ./stacks/base.yaml\n  - ./stacks/team.yaml\n",
-		"stacks/base.yaml":                  "workflows:\n  - triage\n",
-		"stacks/team.yaml":                  "workflows:\n  - ./team-triage.yaml\n",
-		"definitions/workflows/triage.yaml": workflowBody("triage", "Base triage"),
-		"stacks/team-triage.yaml":           workflowBody("triage", "Team triage"),
+		".agentic-toolkit/manifest.yaml":                   "stacks:\n  - ./.agentic-toolkit/catalog/stacks/base.yaml\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n",
+		".agentic-toolkit/catalog/stacks/base.yaml":        "workflows:\n  - triage\n",
+		".agentic-toolkit/catalog/stacks/team.yaml":        "workflows:\n  - ./team-triage.yaml\n",
+		".agentic-toolkit/catalog/workflows/triage.yaml":   workflowBody("triage", "Base triage"),
+		".agentic-toolkit/catalog/stacks/team-triage.yaml": workflowBody("triage", "Team triage"),
 	})
 
 	stdout, _, err := runCLI(t, work, "workflow", "show", "triage", "--cache", t.TempDir())
@@ -79,9 +79,9 @@ func TestWorkflowShowPrintsTheDefinitionALaterStackLayersOverAnEarlierOne(t *tes
 
 func TestWorkflowShowRefusesAnUnknownIDAndNamesTheAvailableOnes(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/release.yaml": workflowBody("release", "Release"),
-		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml":                      "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/release.yaml": workflowBody("release", "Release"),
+		".agentic-toolkit/definitions/workflows/triage.yaml":  workflowBody("triage", "Triage"),
 	})
 
 	stdout, _, err := runCLI(t, work, "workflow", "show", "nope", "--cache", t.TempDir())
@@ -101,8 +101,8 @@ func TestWorkflowShowRefusesAnUnknownIDAndNamesTheAvailableOnes(t *testing.T) {
 func TestWorkflowShowJSONCarriesIDNameSourceAndTheConvertedDefinition(t *testing.T) {
 	src := workflowBody("triage", "Triage")
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/triage.yaml":  src,
+		".agentic-toolkit/manifest.yaml":                     "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/triage.yaml": src,
 	})
 
 	stdout, _, err := runCLI(t, work, "workflow", "show", "triage", "--json", "--cache", t.TempDir())
@@ -127,8 +127,8 @@ func TestWorkflowShowJSONCarriesIDNameSourceAndTheConvertedDefinition(t *testing
 
 func TestWorkflowShowWritesNothingToTheRepository(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml":                     "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/triage.yaml": workflowBody("triage", "Triage"),
 	})
 	before := listTree(t, work)
 
@@ -142,14 +142,14 @@ func TestWorkflowShowWritesNothingToTheRepository(t *testing.T) {
 
 func TestRenderWritesNothingForAWorkflow(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml":                     "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/triage.yaml": workflowBody("triage", "Triage"),
 	})
 	if _, _, err := runCLI(t, work, "render", "--cache", t.TempDir()); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	for _, p := range listTree(t, work) {
-		if strings.Contains(p, "triage") && !strings.HasPrefix(p, "agentic/") {
+		if strings.Contains(p, "triage") && !strings.HasPrefix(p, ".agentic-toolkit/definitions/") {
 			t.Errorf("render wrote %s for a workflow", p)
 		}
 	}
@@ -176,8 +176,8 @@ func TestWorkflowSchemaIsADraft2020JSONSchemaThatShowOutputSatisfies(t *testing.
 	}
 
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml":                     "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/triage.yaml": workflowBody("triage", "Triage"),
 	})
 	shown, _, err := runCLI(t, work, "workflow", "show", "triage", "--json", "--cache", t.TempDir())
 	if err != nil {
@@ -263,7 +263,7 @@ func TestWorkflowShowRefusesWithoutAnEntryManifest(t *testing.T) {
 func TestWorkflowShowRefusesWithoutALockfileAndSaysToLock(t *testing.T) {
 	work := t.TempDir()
 	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"), "stacks: []\n")
-	writeFile(t, filepath.Join(work, "agentic/workflows/triage.yaml"), workflowBody("triage", "Triage"))
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/definitions/workflows/triage.yaml"), workflowBody("triage", "Triage"))
 
 	_, _, err := runCLI(t, work, "workflow", "show", "triage", "--cache", t.TempDir())
 	if err == nil {
@@ -276,8 +276,8 @@ func TestWorkflowShowRefusesWithoutALockfileAndSaysToLock(t *testing.T) {
 
 func TestWorkflowShowRefusesWhenNoDefaultCacheCanBeLocated(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml":                     "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/triage.yaml": workflowBody("triage", "Triage"),
 	})
 	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("HOME", "")
@@ -293,9 +293,9 @@ func TestWorkflowShowRefusesWhenNoDefaultCacheCanBeLocated(t *testing.T) {
 
 func TestWorkflowShowReportsAResolveFailure(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks:\n  - ./stacks/team.yaml\n",
-		"stacks/team.yaml":               "workflows:\n  - triage\n",
-		"definitions/workflows/triage.yaml": "id: triage\nname: Triage\nversion: 1\nstatus: draft\n" +
+		".agentic-toolkit/manifest.yaml":            "stacks:\n  - ./.agentic-toolkit/catalog/stacks/team.yaml\n",
+		".agentic-toolkit/catalog/stacks/team.yaml": "workflows:\n  - triage\n",
+		".agentic-toolkit/catalog/workflows/triage.yaml": "id: triage\nname: Triage\nversion: 1\nstatus: draft\n" +
 			"steps:\n  - id: deploy\n    use: component.deploy\n",
 	})
 
@@ -313,8 +313,8 @@ func TestWorkflowShowReportsAResolveFailure(t *testing.T) {
 
 func TestWorkflowShowSaysThePlanHasNoWorkflowsWhenItHasOnlyOtherDefinitions(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml":      "stacks: []\n",
-		"agentic/instructions/conventions.md": "---\nname: conventions\ndescription: House conventions.\n---\nBe kind.\n",
+		".agentic-toolkit/manifest.yaml":                           "stacks: []\n",
+		".agentic-toolkit/definitions/instructions/conventions.md": "---\nname: conventions\ndescription: House conventions.\n---\nBe kind.\n",
 	})
 
 	_, _, err := runCLI(t, work, "workflow", "show", "triage", "--cache", t.TempDir())

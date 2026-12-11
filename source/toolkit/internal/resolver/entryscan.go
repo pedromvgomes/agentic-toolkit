@@ -42,7 +42,7 @@ func (s *traversalState) loadEntry(m *stack.EntryManifest, ctx stackCtx) {
 }
 
 // scanEntryRoot resolves every definition the manifest's convention root
-// holds, plus the instruction its `context:` names, and merges each one in.
+// holds, plus the instruction its context file holds, and merges each one in.
 //
 // Everything found here carries the entry manifest's own identifier: a
 // locally scanned definition is the manifest's contribution, reached by
@@ -64,18 +64,20 @@ func (s *traversalState) scanEntryRoot(m *stack.EntryManifest, ctx stackCtx) {
 		}
 	}
 
-	if m.Context == "" {
-		return
-	}
-	w, err := s.readContext(m.Context, root, ctx)
-	if err != nil {
+	file, explicit := m.EffectiveContext()
+	w, err := s.readContext(file, root, ctx)
+	switch {
+	case err == nil:
+		s.merge(*w)
+	case !explicit && errors.Is(err, fs.ErrNotExist):
+		// The default description is optional: a repo that has written none
+		// renders without one.
+	default:
 		// A missing category directory is an empty one, but a named
 		// `context:` file that is not there is a manifest describing content
 		// this repo does not have.
-		s.errs = append(s.errs, fmt.Errorf("context (%q): %w", m.Context, err))
-		return
+		s.errs = append(s.errs, fmt.Errorf("context (%q): %w", file, err))
 	}
-	s.merge(*w)
 }
 
 // scanCategory parses every definition cat's layout finds in dir.

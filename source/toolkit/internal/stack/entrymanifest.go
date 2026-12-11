@@ -12,9 +12,16 @@ import (
 )
 
 // DefaultLocalRoot is the default value of `root:` when an entry manifest
-// omits it — the convention root for locally-scanned definitions, distinct
-// from Stack's DefaultRoot (the convention root for bare-name lookups).
-const DefaultLocalRoot = "agentic"
+// omits it — the convention root for the definitions only this repo uses,
+// distinct from Stack's DefaultRoot (the catalog the repo publishes, and the
+// convention root for bare-name lookups).
+const DefaultLocalRoot = ".agentic-toolkit/definitions"
+
+// DefaultContext is the file read as the repo's description when an entry
+// manifest omits `context:`. Unlike a `context:` the manifest names, an
+// absent default is not an error: a repo that has written no description
+// renders without one.
+const DefaultContext = ".agentic-toolkit/repo.md"
 
 // EntryManifest is the deserialised entry manifest (.agentic-toolkit/manifest.yaml).
 // Its category fields mean "scan root/<category>/ by convention"; its
@@ -24,8 +31,8 @@ const DefaultLocalRoot = "agentic"
 // local scanning root.
 type EntryManifest struct {
 	Description string `yaml:"description,omitempty" agtkdoc:"One-line summary of this repo's entry manifest."`
-	Root        string `yaml:"root,omitempty"        agtkdoc:"Convention root for locally-scanned definitions, relative to the repo root. Defaults to \"agentic\"."`
-	Context     string `yaml:"context,omitempty"     agtkdoc:"Path to one file of free-form repo description, relative to the repo root, rendered first as an instruction."`
+	Root        string `yaml:"root,omitempty"        agtkdoc:"Convention root for locally-scanned definitions, relative to the repo root. Defaults to \".agentic-toolkit/definitions\"."`
+	Context     string `yaml:"context,omitempty"     agtkdoc:"Path to one file of free-form repo description, relative to the repo root, rendered first as an instruction. Defaults to \".agentic-toolkit/repo.md\", which may be absent; a file named here must exist."`
 
 	Stacks []ExtendsRef `yaml:"stacks,omitempty" agtkdoc:"Shared stacks to compose into this entry manifest. Applied in declared order; later entries override earlier ones. Each entry is an external URL (with .git/ boundary) or a local path (./...)."`
 
@@ -92,6 +99,16 @@ func (m *EntryManifest) EffectiveRoot() string {
 		return DefaultLocalRoot
 	}
 	return m.Root
+}
+
+// EffectiveContext returns the context file to read and whether the manifest
+// names it. explicit is false when Context is unset and the path is
+// DefaultContext, which the caller skips rather than refuses when absent.
+func (m *EntryManifest) EffectiveContext() (file string, explicit bool) {
+	if m.Context == "" {
+		return DefaultContext, false
+	}
+	return m.Context, true
 }
 
 // EffectivePlatforms returns Platforms if set, else a single-element slice
