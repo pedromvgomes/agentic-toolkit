@@ -730,3 +730,65 @@ func TestASymlinkedStackFileInAnUnshadowedRootStacksDirectoryIsScanned(t *testin
 		t.Errorf("skipped = %v, want none", s.Skipped)
 	}
 }
+
+func writeTree(t *testing.T, dir, rel, body string) {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertNoLeak(t *testing.T, s *bump.Scan, secret string) {
+	t.Helper()
+	body, err := json.Marshal(s.Skipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(s.SkippedNote(), secret) || strings.Contains(string(body), secret) {
+		t.Errorf("note %q and body %s leak the target's keys", s.SkippedNote(), body)
+	}
+}
+
+func TestANonStackSymlinkInAnUnshadowedRootStacksDirectoryIsSkippedWithoutQuotingIt(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, "elsewhere/hosts.yml", "topsecretkey: 1\n")
+	writeTree(t, dir, "definitions/skills/.keep", "")
+	if err := os.MkdirAll(filepath.Join(dir, "stacks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "elsewhere", "hosts.yml"), filepath.Join(dir, "stacks", "x.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	s := scan(t, os.DirFS(dir), "definitions")
+	assertSkipped(t, s, []string{"stacks/x.yaml"}, "not a stack")
+	assertNoLeak(t, s, "topsecretkey")
+}
+
+func TestASymlinkedUnshadowedRootStacksDirectoryIsSkippedWithoutQuotingItsFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, "elsewhere/a.yaml", "topsecretkey: 1\n")
+	writeTree(t, dir, "definitions/skills/.keep", "")
+	if err := os.Symlink(filepath.Join(dir, "elsewhere"), filepath.Join(dir, "stacks")); err != nil {
+		t.Fatal(err)
+	}
+	s := scan(t, os.DirFS(dir), "definitions")
+	assertSkipped(t, s, []string{"stacks/a.yaml"}, "not a stack")
+	assertNoLeak(t, s, "topsecretkey")
+}
+
+func TestADanglingSymlinkInAnUnshadowedRootStacksDirectoryIsSkippedAsUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, "definitions/skills/.keep", "")
+	if err := os.MkdirAll(filepath.Join(dir, "stacks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing.yaml"), filepath.Join(dir, "stacks", "x.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	s := scan(t, os.DirFS(dir), "definitions")
+	assertSkipped(t, s, []string{"stacks/x.yaml"}, "unreadable")
+}

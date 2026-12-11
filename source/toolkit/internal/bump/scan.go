@@ -233,11 +233,13 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 	// WalkDir follows a symlink at its root, so a shadowed `stacks` that links
 	// elsewhere would have the target's files read and their contents quoted in
 	// the skipped note.
-	if namespaced {
-		if li, err := fs.Lstat(fsys, rootStacksDir); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+	rootLinked := false
+	if li, err := fs.Lstat(fsys, rootStacksDir); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+		if namespaced {
 			out.skipped = append(out.skipped, SkippedFile{Path: rootStacksDir, Reason: "not a regular directory"})
 			return out, nil
 		}
+		rootLinked = true
 	}
 	err := fs.WalkDir(fsys, rootStacksDir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -245,7 +247,7 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 				return fs.SkipAll
 			}
 			if namespaced && p != rootStacksDir {
-				return skipUnreadable(&out, p, e, err)
+				return skipUnreadable(&out, p, err)
 			}
 			return err
 		}
@@ -259,14 +261,24 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "not a regular file"})
 			return nil
 		}
+		// A file reached through a link is read for its Pins, but what it
+		// links to is not repository content: its reasons quote nothing of it.
+		linked := rootLinked || e.Type()&fs.ModeSymlink != 0
 		raw, err := fs.ReadFile(fsys, p)
 		if err != nil {
+			if linked && !namespaced {
+				out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "unreadable"})
+				return nil
+			}
 			if namespaced {
-				return skipUnreadable(&out, p, e, err)
+				return skipUnreadable(&out, p, err)
 			}
 			return err
 		}
 		ok, reason := hasStackShape(raw)
+		if !ok && linked {
+			reason = "not a stack"
+		}
 		switch {
 		case !ok:
 			out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: reason})
@@ -288,14 +300,10 @@ func scanStacksDir(fsys fs.FS) (stacksDir, error) {
 
 // skipUnreadable records p, which the shadowed root `stacks/` holds and the
 // scan could not read, as skipped: the directory that wins is not the one
-// that failed, so the failure does not stop the scan. A directory is not
-// descended into.
-func skipUnreadable(out *stacksDir, p string, e fs.DirEntry, err error) error {
+// that failed, so the failure does not stop the scan.
+func skipUnreadable(out *stacksDir, p string, err error) error {
 	msg, _, _ := strings.Cut(err.Error(), "\n")
 	out.skipped = append(out.skipped, SkippedFile{Path: p, Reason: "unreadable: " + msg})
-	if e != nil && e.IsDir() {
-		return fs.SkipDir
-	}
 	return nil
 }
 
