@@ -362,13 +362,20 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 		}
 	}
 	diagrams := strings.Index(flat, "invoke the `issue-diagrams` skill")
+	edit := strings.Index(flat, `gh issue edit "$initiative" --repo "$repo" --body-file`)
 	create := strings.Index(flat, "gh issue create")
 	render := strings.Index(flat, "section 4 render check on the Initiative")
-	if diagrams < 0 || create < 0 || render < 0 {
-		t.Fatalf("plan-initiative does not check the Initiative's diagrams around creating it:\n%s", flat)
+	if diagrams < 0 || edit < 0 || create < 0 || render < 0 {
+		t.Fatalf("plan-initiative does not check the Initiative's diagrams around writing its body:\n%s", flat)
+	}
+	if diagrams > edit {
+		t.Error("plan-initiative writes the named issue's body before checking its diagrams")
 	}
 	if diagrams > create {
 		t.Error("plan-initiative creates the Initiative before checking its diagrams")
+	}
+	if render < edit {
+		t.Error("plan-initiative checks the Initiative's render before the named issue's body is written")
 	}
 	if render < create {
 		t.Error("plan-initiative checks the Initiative's render before it is created")

@@ -220,13 +220,8 @@ issue that carries it, and the state an item is in belongs to a person or the Fa
 ### The Initiative
 
 If the argument named an issue (`#N`, `owner/repo#N`, or its URL), that issue is the Initiative and
-gets the `agtk:initiative` label; its body is written from the plan as below.
-
-```bash
-gh issue edit "$initiative" --repo "$repo" --add-label agtk:initiative
-```
-
-Otherwise create one. Its title is the request's one-line goal.
+`initiative` is its number. Otherwise the Initiative is created below, titled with the request's
+one-line goal.
 
 Its body opens with its own `## Summary`: the Initiative's goal, the changes it makes and the risks
 it carries, in two to three minutes of reading. It is written for the Initiative alone and is not a
@@ -238,7 +233,21 @@ diagram earns its place — the order the Features land in is the shape it looks
 parse-checks any it keeps.
 
 Write the body to a temporary file and pass it with `--body-file`; a body passed inline with
-`--body` is rewritten by the shell before `gh` sees it:
+`--body` is rewritten by the shell before `gh` sees it.
+
+When the argument named an issue, write the body over that issue's and give it the
+`agtk:initiative` label; `initiative` stays the named issue's number:
+
+```bash
+initiative="<the named issue's number>"
+body="$(mktemp)"
+# write the Initiative's body into "$body"
+gh issue edit "$initiative" --repo "$repo" --body-file "$body" --add-label agtk:initiative
+rm -f "$body"
+```
+
+Only when the argument named no issue, create the Initiative; `initiative` is the number at the end
+of the URL `gh issue create` prints:
 
 ```bash
 body="$(mktemp)"
@@ -248,6 +257,9 @@ url="$(gh issue create --repo "$repo" --title "<the request's one-line goal>" --
 initiative="${url##*/}"
 rm -f "$body"
 ```
+
+Never run both: creating an issue when the argument named one leaves the named issue without the
+plan and points `initiative` at a duplicate.
 
 Once the Initiative's body is posted, or edited on the issue the argument named, run the `issue-diagrams` skill's section 4 render check on the Initiative.
 
