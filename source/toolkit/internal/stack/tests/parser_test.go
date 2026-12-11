@@ -444,3 +444,430 @@ func TestAnEntryManifestHasNoReviewNotesList(t *testing.T) {
 		t.Error("an entry manifest listing review notes was accepted")
 	}
 }
+
+// A `#` reference expands into the catalog directory of the list it sits in,
+// so each category's list reaches its own directory and `extends:` reaches
+// the catalog's stacks.
+func TestParseBytes_CatalogReferenceExpandsIntoTheListsDirectory(t *testing.T) {
+	cases := []struct {
+		list string
+		name string
+	}{
+		{"skills", "some-skill"},
+		{"agents", "reviewer"},
+		{"rules", "style.md"},
+		{"instructions", "plan-approval.md"},
+		{"commands", "git/commit.md"},
+		{"hooks", "guard.yaml"},
+		{"mcp", "context7.yaml"},
+		{"settings", "model.yaml"},
+		{"workflows", "triage.yaml"},
+		{"extends", "default.yaml"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.list, func(t *testing.T) {
+			body := tc.list + ":\n  - github.com/owner/repo.git#" + tc.name + "@v1.2\n"
+			s, err := stack.ParseBytes("t.yaml", []byte(body))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			dir := tc.list
+			var kind stack.RefKind
+			var url, ref string
+			if tc.list == "extends" {
+				dir = "stacks"
+				kind, url, ref = s.Extends[0].Kind, s.Extends[0].URL, s.Extends[0].Ref
+			} else {
+				got := s.EntriesFor(definitions.CategoryFromDir(tc.list))
+				if len(got) != 1 {
+					t.Fatalf("%s = %+v", tc.list, got)
+				}
+				kind, url, ref = got[0].Kind, got[0].URL, got[0].Ref
+			}
+			want := "github.com/owner/repo.git/" + definitions.DefinitionsDir + "/" + dir + "/" + tc.name
+			if kind != stack.RefURL || url != want || ref != "v1.2" {
+				t.Errorf("= (%v, %q, %q), want (RefURL, %q, %q)", kind, url, ref, want, "v1.2")
+			}
+		})
+	}
+}
+
+// The entry manifest's `stacks:` is a stack list, so its `#` reaches the
+// catalog's stacks directory.
+func TestParseEntryManifest_CatalogReferenceInStacksReachesTheCatalogsStacks(t *testing.T) {
+	m, err := stack.ParseEntryManifestBytes("manifest.yaml", []byte("stacks:\n  - github.com/owner/repo.git#default.yaml@main\n"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got := m.Stacks[0]
+	want := "github.com/owner/repo.git/" + definitions.DefinitionsDir + "/stacks/default.yaml"
+	if got.Kind != stack.RefURL || got.URL != want || got.Ref != "main" {
+		t.Errorf("stacks[0] = %+v, want URL %q at ref main", got, want)
+	}
+}
+
+// The short and the long form parse to the same URL and ref, which is what
+// makes them one stack identifier and one pin.
+func TestParseExtendsRef_ShortAndLongFormAreOneReference(t *testing.T) {
+	short, err := stack.ParseExtendsRef("github.com/owner/repo.git#default.yaml@main")
+	if err != nil {
+		t.Fatalf("short form: %v", err)
+	}
+	long, err := stack.ParseExtendsRef("github.com/owner/repo.git/.agentic-toolkit/catalog/stacks/default.yaml@main")
+	if err != nil {
+		t.Fatalf("long form: %v", err)
+	}
+	if short.URL != long.URL || short.Ref != long.Ref || short.Kind != long.Kind {
+		t.Errorf("short = %+v, long = %+v", short, long)
+	}
+}
+
+// `@ref` is split off before `#` is read, so it is the last part of an
+// entry: a ref that contains `#` stays the ref, and an `@ref` written before
+// the `#` leaves a repository with nothing in it.
+func TestParseEntryRef_RefStaysLast(t *testing.T) {
+	got, err := stack.ParseEntryRef("github.com/owner/repo.git#foo@feature#1", definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.URL != "github.com/owner/repo.git/.agentic-toolkit/catalog/skills/foo" || got.Ref != "feature#1" {
+		t.Errorf("= %+v", got)
+	}
+
+	_, err = stack.ParseEntryRef("github.com/owner/repo.git@v1#foo", definitions.CategorySkill)
+	if err == nil || !strings.Contains(err.Error(), ".git#<name>") {
+		t.Errorf("a ref before the # should be refused naming the # form, got %v", err)
+	}
+}
+
+// Every refusal names the `#` spelling, so the person who wrote a repository
+// and nothing in it, or a `#` without `.git`, sees the form that works.
+func TestParseBytes_MalformedCatalogReferencesAreRefusedNamingTheForm(t *testing.T) {
+	cases := map[string]string{
+		"repository alone":             "github.com/owner/repo.git",
+		"repository alone at a ref":    "github.com/owner/repo.git@v1",
+		"hash without .git":            "github.com/owner/repo#x",
+		"hash without .git, any host":  "git.example.com/owner/repo#x",
+		"hash and nothing after":       "github.com/owner/repo.git#",
+		"hash and only a ref":          "github.com/owner/repo.git#@v1",
+		"two hashes":                   "github.com/owner/repo.git#a#b",
+		"hash after a doubled .git":    "github.com/owner/repo.git.git#x",
+		"hash with no repository":      ".git#x",
+		"hash on a bare name":          "foo#bar",
+		"nested name outside commands": "github.com/owner/repo.git#a/b",
+		"climbing name":                "github.com/owner/repo.git#..",
+	}
+	for _, list := range []string{"skills", "extends"} {
+		for name, entry := range cases {
+			t.Run(list+"/"+name, func(t *testing.T) {
+				_, err := stack.ParseBytes("t.yaml", []byte(list+":\n  - \""+entry+"\"\n"))
+				if err == nil {
+					t.Fatalf("expected %q to be refused", entry)
+				}
+				if list == "skills" && !stack.IsKind(err, stack.ErrInvalidEntry) {
+					t.Errorf("error kind != invalid_entry: %v", err)
+				}
+				if list == "extends" && !stack.IsKind(err, stack.ErrInvalidExtends) {
+					t.Errorf("error kind != invalid_extends: %v", err)
+				}
+				if name == "nested name outside commands" || name == "climbing name" {
+					return
+				}
+				if !strings.Contains(err.Error(), "<repo>.git#<name>") {
+					t.Errorf("error does not name the # form: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// A bare name that contains `#` or ends in `.git` has the shape of a
+// repository reference, so it is refused naming the catalog form rather than
+// looked up under the stack's root.
+func TestParseEntryRef_BareNameWithHashOrGitSuffixIsRefused(t *testing.T) {
+	cases := []struct {
+		raw string
+		cat definitions.Category
+	}{
+		{"c#-helper", definitions.CategorySkill},
+		{"foo.git", definitions.CategorySkill},
+		{"c#-helper", definitions.CategoryCommand},
+		{"foo.git", definitions.CategoryCommand},
+		{"lang/c#.md", definitions.CategoryCommand},
+		{"lang/foo.git", definitions.CategoryCommand},
+	}
+	for _, c := range cases {
+		t.Run(string(c.cat)+"/"+c.raw, func(t *testing.T) {
+			got, err := stack.ParseEntryRef(c.raw, c.cat)
+			if err == nil {
+				t.Fatalf("%q should be refused, got %+v", c.raw, got)
+			}
+			if !strings.Contains(err.Error(), "<repo>.git#<name>") {
+				t.Errorf("error does not name the # form: %v", err)
+			}
+		})
+	}
+}
+
+// A local path and a long form with `.git/` before its `#` take the `#` as
+// part of the path, since a directory or file name may contain one; only an
+// entry that is neither reads `#` as the catalog mark.
+func TestParse_HashInALocalPathOrLongFormIsPartOfThePath(t *testing.T) {
+	const local = "./vendor/repo#x"
+	const long = "github.com/owner/repo.git/skills/a#b@v1"
+	const longURL = "github.com/owner/repo.git/skills/a#b"
+
+	entry, err := stack.ParseEntryRef(local, definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("entry %q: %v", local, err)
+	}
+	if entry.Kind != stack.RefPath || entry.Path != "vendor/repo#x" {
+		t.Errorf("entry %q parsed to %+v", local, entry)
+	}
+	ext, err := stack.ParseExtendsRef(local)
+	if err != nil {
+		t.Fatalf("extends %q: %v", local, err)
+	}
+	if ext.Kind != stack.RefPath || ext.Path != "vendor/repo#x" {
+		t.Errorf("extends %q parsed to %+v", local, ext)
+	}
+
+	entry, err = stack.ParseEntryRef(long, definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("entry %q: %v", long, err)
+	}
+	if entry.Kind != stack.RefURL || entry.URL != longURL || entry.Ref != "v1" {
+		t.Errorf("entry %q parsed to %+v", long, entry)
+	}
+	ext, err = stack.ParseExtendsRef(long)
+	if err != nil {
+		t.Fatalf("extends %q: %v", long, err)
+	}
+	if ext.Kind != stack.RefURL || ext.URL != longURL || ext.Ref != "v1" {
+		t.Errorf("extends %q parsed to %+v", long, ext)
+	}
+}
+
+// A `#` after a provider repository without `.git` is refused rather than
+// read through the provider shorthand as a repository whose name has a `#`.
+func TestParse_HashAfterAProviderRepositoryWithoutGitIsRefused(t *testing.T) {
+	const raw = "github.com/owner/repo#x"
+	if got, err := stack.ParseEntryRef(raw, definitions.CategorySkill); err == nil {
+		t.Errorf("entry %q should be refused, got %+v", raw, got)
+	}
+	if got, err := stack.ParseExtendsRef(raw); err == nil {
+		t.Errorf("extends %q should be refused, got %+v", raw, got)
+	}
+}
+
+// YAML reads ` #` as the start of a comment, so `repo.git #x` reaches the
+// parser as `repo.git` and is refused rather than read as the repository.
+func TestParseBytes_SpacedCatalogReferenceIsRefused(t *testing.T) {
+	for _, body := range []string{
+		"skills:\n  - github.com/owner/repo.git #foo\n",
+		"extends:\n  - github.com/owner/repo.git #default.yaml\n",
+	} {
+		_, err := stack.ParseBytes("t.yaml", []byte(body))
+		if err == nil {
+			t.Fatalf("expected %q to be refused", body)
+		}
+		if !strings.Contains(err.Error(), "<repo>.git#<name>") {
+			t.Errorf("error does not name the # form: %v", err)
+		}
+	}
+	_, err := stack.ParseEntryManifestBytes("manifest.yaml", []byte("stacks:\n  - github.com/owner/repo.git #default.yaml\n"))
+	if err == nil || !strings.Contains(err.Error(), "<repo>.git#<name>") {
+		t.Errorf("entry manifest stacks: expected a refusal naming the # form, got %v", err)
+	}
+}
+
+// No input produces a repository URL ending in `.git.git`: the provider
+// shorthand does not append `.git` to a repo segment that already has it.
+func TestParseEntryRef_NoInputProducesDoubleGit(t *testing.T) {
+	for _, raw := range []string{
+		"github.com/owner/repo.git",
+		"github.com/owner/repo.git@v1",
+		"bitbucket.org/team/proj.git",
+		"github.com/owner/repo.git.git/skills/x",
+		"github.com/owner/repo.git.git#x",
+	} {
+		got, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+		if err == nil && strings.Contains(got.URL, ".git.git") {
+			t.Errorf("%q parsed to %q", raw, got.URL)
+		}
+		if err == nil {
+			t.Errorf("%q should be refused, got %+v", raw, got)
+		}
+		ext, err := stack.ParseExtendsRef(raw)
+		if err == nil {
+			t.Errorf("extends %q should be refused, got %+v", raw, ext)
+		}
+	}
+}
+
+// Every refusal returns the zero reference beside its error, so a caller that
+// drops the error holds nothing that names a source to resolve.
+func TestParse_RefusedEntriesReturnTheZeroReference(t *testing.T) {
+	cases := []struct {
+		raw string
+		cat definitions.Category
+	}{
+		{"github.com/owner/repo.git", definitions.CategorySkill},
+		{"github.com/owner/repo.git@v1", definitions.CategorySkill},
+		{"github.com/owner/repo#x", definitions.CategorySkill},
+		{"owner/repo#x", definitions.CategorySkill},
+		{"foo#bar", definitions.CategorySkill},
+		{".git#x", definitions.CategorySkill},
+		{"github.com/.git#x", definitions.CategorySkill},
+		{"github.com/owner/repo.git#", definitions.CategorySkill},
+		{"github.com/owner/repo.git#@v1", definitions.CategorySkill},
+		{"github.com/owner/repo.git#a#b", definitions.CategorySkill},
+		{"github.com/owner/repo.git.git#x", definitions.CategorySkill},
+		{"github.com/owner/repo.git#a/b", definitions.CategorySkill},
+		{"github.com/owner/repo.git#..", definitions.CategorySkill},
+		{"github.com/owner/repo.git#a//b", definitions.CategoryCommand},
+		{"github.com/owner/repo.git#a/..", definitions.CategoryCommand},
+		{"github.com/owner/repo.git.git/skills/x", definitions.CategorySkill},
+		{"@v1.git/skills/x", definitions.CategorySkill},
+		{"./", definitions.CategorySkill},
+	}
+	for _, c := range cases {
+		t.Run(string(c.cat)+"/"+c.raw, func(t *testing.T) {
+			entry, err := stack.ParseEntryRef(c.raw, c.cat)
+			if err == nil {
+				t.Errorf("entry %q should be refused, got %+v", c.raw, entry)
+			}
+			if !reflect.DeepEqual(entry, stack.EntryRef{}) {
+				t.Errorf("entry %q refused with %+v, want the zero EntryRef", c.raw, entry)
+			}
+			ext, err := stack.ParseExtendsRef(c.raw)
+			if err == nil {
+				t.Errorf("extends %q should be refused, got %+v", c.raw, ext)
+			}
+			if !reflect.DeepEqual(ext, stack.ExtendsRef{}) {
+				t.Errorf("extends %q refused with %+v, want the zero ExtendsRef", c.raw, ext)
+			}
+		})
+	}
+}
+
+// A path entry that cleans to the current directory names nothing, so it is
+// refused rather than read as the directory the stack sits in.
+func TestParse_PathThatCleansToNothingIsRefused(t *testing.T) {
+	for _, raw := range []string{"./", "./.", "./a/.."} {
+		entry, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+		if err == nil || !strings.Contains(err.Error(), "resolves to empty") {
+			t.Errorf("entry %q: want a refusal saying it resolves to empty, got %+v, %v", raw, entry, err)
+		}
+		ext, err := stack.ParseExtendsRef(raw)
+		if err == nil || !strings.Contains(err.Error(), "resolves to empty") {
+			t.Errorf("extends %q: want a refusal saying it resolves to empty, got %+v, %v", raw, ext, err)
+		}
+	}
+}
+
+// A long-form entry with nothing before its `@<ref>` has no repository URL,
+// even though `.git/` appears in what follows the `@`.
+func TestParse_URLWithNothingBeforeItsRefIsRefused(t *testing.T) {
+	const raw = "@v1.git/skills/x"
+	entry, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+	if err == nil || !strings.Contains(err.Error(), "empty url") {
+		t.Errorf("entry %q: want a refusal naming the empty url, got %+v, %v", raw, entry, err)
+	}
+	ext, err := stack.ParseExtendsRef(raw)
+	if err == nil || !strings.Contains(err.Error(), "empty url") {
+		t.Errorf("extends %q: want a refusal naming the empty url, got %+v, %v", raw, ext, err)
+	}
+}
+
+// An extends entry shaped like a URL on a host whose boundary cannot be
+// inferred is refused with the corrected form; one that is not URL-shaped is
+// refused as a bare name, with no suggestion.
+func TestParseExtendsRef_OnlyAURLShapedEntryGetsACorrectedForm(t *testing.T) {
+	_, err := stack.ParseExtendsRef("gitlab.com/group/repo/stacks/x.yaml")
+	if err == nil {
+		t.Fatal("a URL-shaped extends entry without .git/ should be refused")
+	}
+	if msg := err.Error(); !strings.Contains(msg, "looks like a URL") || !strings.Contains(msg, `"gitlab.com/group/repo.git/stacks/x.yaml"`) {
+		t.Errorf("refusal should suggest the .git/ form: %v", err)
+	}
+
+	_, err = stack.ParseExtendsRef("default.yaml")
+	if err == nil {
+		t.Fatal("a bare name in extends should be refused")
+	}
+	if msg := err.Error(); strings.Contains(msg, "looks like a URL") || !strings.Contains(msg, "<repo>.git#<name>") {
+		t.Errorf("refusal of a bare name should name the accepted forms without a URL suggestion: %v", err)
+	}
+}
+
+// A bare name and a local path are read as exactly that, with no URL or ref.
+func TestParseEntryRef_BareNameAndLocalPathCarryNoURL(t *testing.T) {
+	bare, err := stack.ParseEntryRef("foo", definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("bare name: %v", err)
+	}
+	if want := (stack.EntryRef{Raw: "foo", Kind: stack.RefBare, Name: "foo"}); !reflect.DeepEqual(bare, want) {
+		t.Errorf("bare name = %+v, want %+v", bare, want)
+	}
+	local, err := stack.ParseEntryRef("./skills/foo", definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("local path: %v", err)
+	}
+	if want := (stack.EntryRef{Raw: "./skills/foo", Kind: stack.RefPath, Path: "skills/foo"}); !reflect.DeepEqual(local, want) {
+		t.Errorf("local path = %+v, want %+v", local, want)
+	}
+}
+
+// A local path is a path even when it contains `.git/`, ends in `.git` or is
+// shaped like a provider URL: it is never read as a repository reference.
+func TestParse_LocalPathContainingGitShapesStaysAPath(t *testing.T) {
+	for _, raw := range []string{"./vendor/x.git/y", "/abs/x.git/y", "./vendor/x.git"} {
+		entry, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+		if err != nil {
+			t.Fatalf("ParseEntryRef(%q): %v", raw, err)
+		}
+		if entry.Kind != stack.RefPath || entry.URL != "" {
+			t.Errorf("ParseEntryRef(%q) = %+v, want a local path", raw, entry)
+		}
+		ext, err := stack.ParseExtendsRef(raw)
+		if err != nil {
+			t.Fatalf("ParseExtendsRef(%q): %v", raw, err)
+		}
+		if ext.Kind != stack.RefPath || ext.URL != "" {
+			t.Errorf("ParseExtendsRef(%q) = %+v, want a local path", raw, ext)
+		}
+	}
+}
+
+// A repository URL that itself ends in `.git.git` is refused with a message
+// that names the doubled suffix, not as some other shape.
+func TestParse_DoubledGitSuffixInALongFormURLIsNamed(t *testing.T) {
+	const raw = "github.com/owner/repo.git.git/skills/x"
+	_, entryErr := stack.ParseEntryRef(raw, definitions.CategorySkill)
+	_, extErr := stack.ParseExtendsRef(raw)
+	for name, err := range map[string]error{"ParseEntryRef": entryErr, "ParseExtendsRef": extErr} {
+		if err == nil {
+			t.Fatalf("%s(%q) should be refused", name, raw)
+		}
+		if !strings.Contains(err.Error(), "names a repository ending in") {
+			t.Errorf("%s refusal should name the doubled .git suffix: %v", name, err)
+		}
+	}
+}
+
+// The corrected form is offered only when the text before `#` is a path that
+// can be completed to a repository URL, and not for a bare word.
+func TestParse_HashRefusalSuggestsTheCatalogFormOnlyForAPath(t *testing.T) {
+	_, err := stack.ParseEntryRef("github.com/owner/repo#x", definitions.CategorySkill)
+	if err == nil || !strings.Contains(err.Error(), `Did you mean "github.com/owner/repo.git#x"?`) {
+		t.Errorf("a host/owner/repo# entry should suggest the .git# form: %v", err)
+	}
+	_, err = stack.ParseEntryRef("foo#bar", definitions.CategorySkill)
+	if err == nil {
+		t.Fatal("a bare name with # should be refused")
+	}
+	if strings.Contains(err.Error(), "Did you mean") {
+		t.Errorf("a bare word has nothing to complete: %v", err)
+	}
+}

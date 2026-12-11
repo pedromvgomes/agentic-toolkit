@@ -164,6 +164,37 @@ func TestAMalformedRequirementIsReported(t *testing.T) {
 	}
 }
 
+// A requirement's name is parsed as a stack entry's is, so one that contains
+// `#` or ends in `.git` has the shape of a repository reference and is
+// refused, even when a definition of that name sits under the root.
+func TestARequirementNamedLikeARepositoryReferenceIsRefused(t *testing.T) {
+	for _, c := range []struct{ req, path string }{
+		{"skills/c#-helper", ".agentic-toolkit/catalog/skills/c#-helper/SKILL.md"},
+		{"skills/foo.git", ".agentic-toolkit/catalog/skills/foo.git/SKILL.md"},
+		{"commands/lang/c#.md", ".agentic-toolkit/catalog/commands/lang/c#.md"},
+	} {
+		t.Run(c.req, func(t *testing.T) {
+			plan := resolvePlan(t, map[string]string{
+				"stack.yaml": stackBody(nil, map[string][]string{
+					"skills": {"wrap-session"},
+				}),
+				".agentic-toolkit/catalog/skills/wrap-session/SKILL.md": bodyRequiring("Wraps a session", c.req),
+				c.path: validSkillBody("Should be unreachable"),
+			})
+
+			for _, d := range plan.Definitions {
+				if strings.Contains(d.Definition.GetCommon().Description, "unreachable") {
+					t.Fatalf("a requirement named like a repository reference was pulled in: %+v", d)
+				}
+			}
+			got := diagKinds(plan, resolver.DiagUnresolvedRequirement)
+			if len(got) != 1 || !strings.Contains(got[0], "<repo>.git#<name>") {
+				t.Errorf("diagnostics = %v, want one refusing the reference naming the # form", got)
+			}
+		})
+	}
+}
+
 // Two definitions needing the same third one is ordinary. Announcing it twice
 // would make the diagnostics read as though something were wrong.
 func TestARequirementSharedByTwoDefinitionsIsAnnouncedOnce(t *testing.T) {
