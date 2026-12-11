@@ -314,13 +314,12 @@ block. To change what is inside the region, change an instruction definition. Un
 platform `AGENTS.md` is `agtk`'s file outright, regenerated from `instructions:` plus an index of
 `rules:` on every render.
 
-**The old layout is refused, not read.** A repo's content defaults to `.agentic-toolkit/definitions/`
+**Only the namespace is read.** A repo's content defaults to `.agentic-toolkit/definitions/`
 (its own definitions), `.agentic-toolkit/memory/` (the memory store) and `.agentic-toolkit/catalog/`
-(what it publishes, with stacks in `catalog/stacks/`). Run on its default invocation, a command
-finds `agentic/`, `.memory/`, or a root `definitions/` or `stacks/` that has a catalog's shape,
-and refuses with the exact `git mv` (plain `mv` for an untracked path; `merge by hand` when both
-layouts hold the directory). Setting `root:`, `memory.root` or `bump.catalog` in the entry
-manifest keeps a directory where it is. A stack with no `root:`, no `.agentic-toolkit/catalog/`
+(what it publishes, with stacks in `catalog/stacks/`). `agentic/`, `.memory/`, a root
+`definitions/` or `stacks/`, and a manifest or lockfile at the repository root are not read, and
+agtk does not report them. Setting `root:`, `memory.root` or `bump.catalog` in the entry
+manifest names a different location for that directory. A stack with no `root:`, no `.agentic-toolkit/catalog/`
 beside it and a `definitions/` that exists, such as one fetched from a pin that predates the move,
 fails naming the layout change. Update agtk before bumping such a pin: an older agtk reads an empty
 memory store on the moved layout. `docs/MIGRATION.md` has the commands.

@@ -67,25 +67,6 @@ func memorySpecRun(manifest *ManifestFlags, body func(ctx context.Context, env *
 	}
 }
 
-// memoryHookRun is memorySpecRun for the subcommands a session hook runs
-// (`stats` at session start, `candidates` at session end). In a working tree
-// that holds agtk's configuration or content outside the Toolkit namespace
-// (ErrLegacyLayout) it writes the one-line refusal to stderr as a warning and
-// exits 0, reading and writing no store: a
-// hook that fails reads as broken tooling, and one that carried on would
-// report the store at a location the repo may not have chosen.
-func memoryHookRun(manifest *ManifestFlags, body func(ctx context.Context, env *Env, inv *spec.Invocation) error) func(context.Context, *spec.Invocation) error {
-	run := memorySpecRun(manifest, body)
-	return func(ctx context.Context, inv *spec.Invocation) error {
-		err := run(ctx, inv)
-		if stack.IsKind(err, stack.ErrLegacyLayout) {
-			fmt.Fprintf(inv.Env.Stderr, "warning: %v\n", err)
-			return nil
-		}
-		return err
-	}
-}
-
 // reportedMemoryErr marks the memory sentinels as already reported: each is
 // returned after the command printed its own account, and only flips the exit
 // code to 1.
@@ -177,12 +158,6 @@ func memoryStore(env *Env) (*memory.Store, error) {
 		return nil, err
 	}
 	store := memory.New(memoryProjectRoot(env), root)
-	// Every memory command comes through here, so a store left at the old
-	// default is reported by whichever one the repo runs first rather than
-	// by the one that happens to scaffold over it.
-	if err := store.CheckLegacyRoot(); err != nil {
-		return nil, err
-	}
 	return store, nil
 }
 
@@ -811,7 +786,7 @@ func newMemoryStatsSpec(manifest *ManifestFlags) *spec.Command {
 		Description: memoryStatsLong,
 		Flags:       []spec.Flag{jsonOut},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: memoryHookRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
 			return runMemoryStats(env, jsonOut.Get(inv))
 		}),
 	}
@@ -1077,7 +1052,7 @@ func newMemoryCandidatesSpec(manifest *ManifestFlags) *spec.Command {
 		Description: memoryCandidatesLong,
 		Flags:       []spec.Flag{jsonOut},
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
-		Run: memoryHookRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
+		Run: memorySpecRun(manifest, func(_ context.Context, env *Env, inv *spec.Invocation) error {
 			return runMemoryCandidates(env, jsonOut.Get(inv))
 		}),
 	}

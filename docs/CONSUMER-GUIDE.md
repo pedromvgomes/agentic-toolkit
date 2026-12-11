@@ -36,9 +36,8 @@ paths in every repo, and each path can be overridden in the entry manifest:
 Every path the entry manifest names is relative to the repo root, the
 directory holding `.agentic-toolkit/`, not to `.agentic-toolkit/` itself. See
 **Toolkit namespace** in [`CONTEXT.md`](../CONTEXT.md) for which a given
-file is. A repo that still has the older layout (`agentic/`, `.memory/`, a
-root `definitions/` or `stacks/`) is refused with the commands that move it;
-see [MIGRATION.md](MIGRATION.md).
+file is. The older locations (`agentic/`, `.memory/`, a root `definitions/`
+or `stacks/`) are not read; see [MIGRATION.md](MIGRATION.md).
 
 The entry manifest composes one or more shared **stacks** (`stacks:`) and
 finds the rest of your own content by convention: anything you drop under
@@ -820,10 +819,9 @@ registered on GitHub only as a signing key, and rotate it. See
 
 By default every command reads `./.agentic-toolkit/manifest.yaml`, writes
 the lockfile to `./.agentic-toolkit/lock.yaml`, resolves every path the
-manifest names from the current directory, and renders into it. A working
-tree that still holds the entry manifest or lockfile at its root, outside
-`.agentic-toolkit/`, is refused with the command that moves it; see
-[MIGRATION.md](MIGRATION.md). Two flags
+manifest names from the current directory, and renders into it. An entry
+manifest or lockfile at the repository root, outside `.agentic-toolkit/`, is not
+read; see [MIGRATION.md](MIGRATION.md). Two flags
 decouple *where the stack lives* from *where output lands* (they are
 mutually exclusive). They are accepted after the subcommand, and only on
 the commands that resolve a manifest (`init`, `lock`, `fetch`, `plan`,

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"go.vipengele.org/cli/spec"
@@ -87,25 +86,10 @@ func (m *ManifestFlags) Resolve(inv *spec.Invocation) (ManifestPaths, error) {
 
 // Env builds the Env a command body runs against: the invocation's streams and
 // working directory with the manifest flags it was given resolved onto it.
-// Without --config or --source it refuses a working tree holding agtk's
-// configuration or content outside the Toolkit namespace (refuseLegacyLayout),
-// so every command that reads the manifest names the move instead of acting
-// as though the repo had none.
 func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 	p, err := m.Resolve(inv)
 	if err != nil {
 		return nil, err
-	}
-	if p.ConfigPath == "" && p.SourceDir == "" {
-		workDir := inv.Env.WorkDir
-		if workDir == "" {
-			if workDir, err = os.Getwd(); err != nil {
-				return nil, fmt.Errorf("locate the working directory: %w", err)
-			}
-		}
-		if err := refuseLegacyLayout(workDir); err != nil {
-			return nil, err
-		}
 	}
 	return &Env{
 		Stdin:      inv.Env.Stdin,
