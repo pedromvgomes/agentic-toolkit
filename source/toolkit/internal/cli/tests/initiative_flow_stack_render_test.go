@@ -369,6 +369,9 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 	if diagrams > create {
 		t.Error("plan-initiative creates the Initiative before checking its diagrams")
 	}
+	if render < create {
+		t.Error("plan-initiative checks the Initiative's render before it is created")
+	}
 }
 
 // Slicing is coarse: a Feature is one pull request unless the plan gives a

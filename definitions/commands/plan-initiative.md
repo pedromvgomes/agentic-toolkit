@@ -230,8 +230,7 @@ the user's words, the decisions that span Features, and the Features in landing 
 
 Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
 diagram earns its place — the order the Features land in is the shape it looks for — and
-parse-checks any it keeps. Once the body is posted, run that skill's section 4 render check on the
-Initiative.
+parse-checks any it keeps.
 
 Write the body to a temporary file and pass it with `--body-file`; a body passed inline with
 `--body` is rewritten by the shell before `gh` sees it:
@@ -244,6 +243,8 @@ url="$(gh issue create --repo "$repo" --title "<the request's one-line goal>" --
 initiative="${url##*/}"
 rm -f "$body"
 ```
+
+Once the Initiative is created, run the `issue-diagrams` skill's section 4 render check on the Initiative.
 
 The Initiative carries no state label and is never queued: it is never an item itself.
 
