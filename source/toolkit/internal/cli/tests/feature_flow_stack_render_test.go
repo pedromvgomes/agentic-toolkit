@@ -1047,6 +1047,22 @@ func TestNoBacklogSkillQueuesAnItem(t *testing.T) {
 	}
 }
 
+// The mockups commit's subject carries the Feature's title, which issue text
+// anyone could have written supplies, and it is committed in the same call
+// that pushes with a token. It reaches git through a file, never quoted on a
+// command line where `$(...)` would run.
+func TestWriteFeatureCommitsTheMockupsSubjectFromAFile(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	flat := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/write-feature/SKILL.md")), " ")
+	if !strings.Contains(flat, `git -C "$tmp" commit -F "$msg"`) {
+		t.Error("write-feature does not commit the mockups with a subject read from a file")
+	}
+	if strings.Contains(flat, `commit -m "docs(mockups):`) {
+		t.Error("write-feature writes the Feature's title into a commit subject on the command line, where the shell expands it")
+	}
+}
+
 // The pull request closes the item, and on a Feature's last slice the
 // Feature too, so merging is all a person has to do. The caller decides which
 // lines apply; open-pr carries what it is told.

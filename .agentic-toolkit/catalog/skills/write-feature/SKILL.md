@@ -75,6 +75,11 @@ the picture a person verified is the picture the body keeps showing. The directo
 `<feature number>-<slug>/` so no two Features collide; the Feature has to exist first (step 4,
 created without screens) so that its number is known.
 
+The commit subject carries the Feature's title, so it reaches git through a file and never the
+command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
+title is final and matching no line of it, as the `issue-diagrams` skill's title rule says, and the
+block below then runs as one Bash call.
+
 ```bash
 tmp="$(mktemp -d)"
 if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
@@ -88,7 +93,12 @@ else
 fi
 mkdir -p "$tmp/$dir" && cp "$scratch"/*.png "$scratch"/*.svg "$tmp/$dir/" 2>/dev/null
 git -C "$tmp" add "$dir"
-git -C "$tmp" commit -m "docs(mockups): <feature title>"
+msg="$(mktemp)"
+cat > "$msg" <<'MMD_<hex>'
+docs(mockups): <feature title>
+MMD_<hex>
+git -C "$tmp" commit -F "$msg"
+rm -f "$msg"
 git -C "$tmp" push origin HEAD:refs/heads/mockups
 sha="$(git -C "$tmp" rev-parse HEAD)"
 git worktree remove --force "$tmp"
