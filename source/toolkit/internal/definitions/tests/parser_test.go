@@ -11,7 +11,7 @@ import (
 // ===== valid fixtures =====
 
 func TestParse_ValidSkill(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/skills/example/SKILL.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/skills/example/SKILL.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestParse_ValidSkill(t *testing.T) {
 }
 
 func TestParse_ValidRuleScoped(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/rules/scoped.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/rules/scoped.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestParse_ValidRuleScoped(t *testing.T) {
 }
 
 func TestParse_ValidRuleAlways(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/rules/always.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/rules/always.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestParse_ValidRuleAlways(t *testing.T) {
 // description is empty. Other markdown categories (skills, agents,
 // instructions, commands) still require frontmatter.
 func TestParse_RuleBareMarkdown(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/rules/bare.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/rules/bare.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestParse_RuleBareMarkdown(t *testing.T) {
 // Rules also accept frontmatter that omits the description. Other
 // metadata (paths/always) still parses.
 func TestParse_RuleFrontmatterWithoutDescription(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/rules/empty-description.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/rules/empty-description.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestParse_RuleFrontmatterWithoutDescription(t *testing.T) {
 }
 
 func TestParse_ValidInstruction(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/instructions/notes.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/instructions/notes.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestParse_ValidInstruction(t *testing.T) {
 }
 
 func TestParse_ValidAgent(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/agents/reviewer/AGENT.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/agents/reviewer/AGENT.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestParse_ValidAgent(t *testing.T) {
 }
 
 func TestParse_ValidCommandFlat(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/commands/lint.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/commands/lint.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestParse_ValidCommandFlat(t *testing.T) {
 }
 
 func TestParse_ValidCommandNested(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/commands/git/commit.md")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/commands/git/commit.md")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestParse_ValidCommandNested(t *testing.T) {
 }
 
 func TestParse_ValidHookCommand(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/hooks/log-tools.yaml")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/hooks/log-tools.yaml")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestParse_ValidHookCommand(t *testing.T) {
 }
 
 func TestParse_ValidHookPrompt(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/hooks/triage-prompt.yaml")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/hooks/triage-prompt.yaml")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestParse_ValidHookPrompt(t *testing.T) {
 }
 
 func TestParse_ValidMCPStdio(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/mcp/filesystem.yaml")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/mcp/filesystem.yaml")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestParse_ValidMCPStdio(t *testing.T) {
 }
 
 func TestParse_ValidMCPHTTP(t *testing.T) {
-	def, err := definitions.ParseInCatalog(validFS(), "definitions/mcp/remote-api.yaml")
+	def, err := definitions.ParseInCatalog(validFS(), ".agentic-toolkit/catalog/mcp/remote-api.yaml")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -246,20 +246,20 @@ func TestParse_InvalidCases(t *testing.T) {
 		path string
 		want definitions.ErrorKind
 	}{
-		{"no-frontmatter", "definitions/skills/no-frontmatter/SKILL.md", definitions.ErrFrontmatterMissing},
-		{"unclosed-frontmatter", "definitions/skills/unclosed-frontmatter/SKILL.md", definitions.ErrFrontmatterUnclosed},
-		{"unknown-field", "definitions/skills/unknown-field/SKILL.md", definitions.ErrUnknownField},
-		{"missing-description", "definitions/skills/missing-description/SKILL.md", definitions.ErrMissingRequired},
-		{"name-mismatch", "definitions/rules/name-mismatch.md", definitions.ErrInvalidName},
-		{"unknown-platform", "definitions/rules/unknown-platform.md", definitions.ErrUnknownPlatform},
-		{"extension-without-platform", "definitions/agents/extension-without-platform/AGENT.md", definitions.ErrPlatformExtension},
-		{"unknown-color", "definitions/agents/unknown-color/AGENT.md", definitions.ErrUnknownColor},
-		{"transport-conflict", "definitions/mcp/transport-conflict.yaml", definitions.ErrTransportConflict},
-		{"unknown-transport", "definitions/mcp/unknown-transport.yaml", definitions.ErrUnknownTransport},
-		{"handler-shape", "definitions/hooks/handler-shape.yaml", definitions.ErrHandlerShape},
-		{"unknown-handler", "definitions/hooks/unknown-handler.yaml", definitions.ErrUnknownHandler},
-		{"skill-bad-shape", "definitions/skills/badshape.md", definitions.ErrInvalidName},
-		{"rule-nested", "definitions/rules/sub/nested.md", definitions.ErrInvalidName},
+		{"no-frontmatter", ".agentic-toolkit/catalog/skills/no-frontmatter/SKILL.md", definitions.ErrFrontmatterMissing},
+		{"unclosed-frontmatter", ".agentic-toolkit/catalog/skills/unclosed-frontmatter/SKILL.md", definitions.ErrFrontmatterUnclosed},
+		{"unknown-field", ".agentic-toolkit/catalog/skills/unknown-field/SKILL.md", definitions.ErrUnknownField},
+		{"missing-description", ".agentic-toolkit/catalog/skills/missing-description/SKILL.md", definitions.ErrMissingRequired},
+		{"name-mismatch", ".agentic-toolkit/catalog/rules/name-mismatch.md", definitions.ErrInvalidName},
+		{"unknown-platform", ".agentic-toolkit/catalog/rules/unknown-platform.md", definitions.ErrUnknownPlatform},
+		{"extension-without-platform", ".agentic-toolkit/catalog/agents/extension-without-platform/AGENT.md", definitions.ErrPlatformExtension},
+		{"unknown-color", ".agentic-toolkit/catalog/agents/unknown-color/AGENT.md", definitions.ErrUnknownColor},
+		{"transport-conflict", ".agentic-toolkit/catalog/mcp/transport-conflict.yaml", definitions.ErrTransportConflict},
+		{"unknown-transport", ".agentic-toolkit/catalog/mcp/unknown-transport.yaml", definitions.ErrUnknownTransport},
+		{"handler-shape", ".agentic-toolkit/catalog/hooks/handler-shape.yaml", definitions.ErrHandlerShape},
+		{"unknown-handler", ".agentic-toolkit/catalog/hooks/unknown-handler.yaml", definitions.ErrUnknownHandler},
+		{"skill-bad-shape", ".agentic-toolkit/catalog/skills/badshape.md", definitions.ErrInvalidName},
+		{"rule-nested", ".agentic-toolkit/catalog/rules/sub/nested.md", definitions.ErrInvalidName},
 	}
 	fsys := invalidFS()
 	for _, tc := range cases {
@@ -290,9 +290,9 @@ func TestParseInCatalog_RejectsNonCatalogPaths(t *testing.T) {
 
 func TestParseInCatalog_RejectsUnknownCategory(t *testing.T) {
 	fsys := fstest.MapFS{
-		"definitions/widgets/foo.md": &fstest.MapFile{Data: []byte("---\n---\n")},
+		".agentic-toolkit/catalog/widgets/foo.md": &fstest.MapFile{Data: []byte("---\n---\n")},
 	}
-	if _, err := definitions.ParseInCatalog(fsys, "definitions/widgets/foo.md"); err == nil {
+	if _, err := definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/widgets/foo.md"); err == nil {
 		t.Fatalf("expected error for unknown category dir")
 	} else if !definitions.IsKind(err, definitions.ErrUnknownCategory) {
 		t.Errorf("got %v, want ErrUnknownCategory", err)

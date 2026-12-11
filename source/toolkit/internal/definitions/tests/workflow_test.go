@@ -30,7 +30,7 @@ func TestWorkflowIsACategoryUnderTheWorkflowsDirectory(t *testing.T) {
 }
 
 func TestAWorkflowIsNamedByItsIDAndDescribedByItsTitle(t *testing.T) {
-	const path = "definitions/workflows/triage-issue.yaml"
+	const path = ".agentic-toolkit/catalog/workflows/triage-issue.yaml"
 	def, err := definitions.ParseInCatalog(validFS(), path)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -51,7 +51,7 @@ func TestAWorkflowIsNamedByItsIDAndDescribedByItsTitle(t *testing.T) {
 }
 
 func TestAWorkflowKeepsItsSourceByteForByte(t *testing.T) {
-	const path = "definitions/workflows/triage-issue.yaml"
+	const path = ".agentic-toolkit/catalog/workflows/triage-issue.yaml"
 	raw, err := fs.ReadFile(validFS(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestAWorkflowKeepsItsSourceByteForByte(t *testing.T) {
 
 func TestAWorkflowAcceptsHatuaFieldsTheToolkitDoesNotModel(t *testing.T) {
 	fsys := fstest.MapFS{
-		"definitions/workflows/full.yaml": &fstest.MapFile{Data: []byte("" +
+		".agentic-toolkit/catalog/workflows/full.yaml": &fstest.MapFile{Data: []byte("" +
 			"id: full\n" +
 			"name: Full\n" +
 			"version: 3\n" +
@@ -83,16 +83,16 @@ func TestAWorkflowAcceptsHatuaFieldsTheToolkitDoesNotModel(t *testing.T) {
 			"steps: []\n",
 		)},
 	}
-	if _, err := definitions.ParseInCatalog(fsys, "definitions/workflows/full.yaml"); err != nil {
+	if _, err := definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/workflows/full.yaml"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestAWorkflowWithoutATitleIsRefusedByHatua(t *testing.T) {
 	fsys := fstest.MapFS{
-		"definitions/workflows/untitled.yaml": &fstest.MapFile{Data: []byte("id: untitled\nversion: 1\nstatus: draft\nsteps: []\n")},
+		".agentic-toolkit/catalog/workflows/untitled.yaml": &fstest.MapFile{Data: []byte("id: untitled\nversion: 1\nstatus: draft\nsteps: []\n")},
 	}
-	_, err := definitions.ParseInCatalog(fsys, "definitions/workflows/untitled.yaml")
+	_, err := definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/workflows/untitled.yaml")
 	if !definitions.IsKind(err, definitions.ErrWorkflowInvalid) {
 		t.Fatalf("got %v, want ErrWorkflowInvalid", err)
 	}
@@ -114,10 +114,10 @@ func TestInvalidWorkflowsAreRejected(t *testing.T) {
 		path string
 		want definitions.ErrorKind
 	}{
-		{"id-differs-from-filename", "definitions/workflows/id-mismatch.yaml", definitions.ErrInvalidName},
-		{"id-missing", "definitions/workflows/missing-id.yaml", definitions.ErrMissingRequired},
-		{"nested-path", "definitions/workflows/nested/inner.yaml", definitions.ErrInvalidName},
-		{"malformed-yaml", "definitions/workflows/bad-yaml.yaml", definitions.ErrYAMLSyntax},
+		{"id-differs-from-filename", ".agentic-toolkit/catalog/workflows/id-mismatch.yaml", definitions.ErrInvalidName},
+		{"id-missing", ".agentic-toolkit/catalog/workflows/missing-id.yaml", definitions.ErrMissingRequired},
+		{"nested-path", ".agentic-toolkit/catalog/workflows/nested/inner.yaml", definitions.ErrInvalidName},
+		{"malformed-yaml", ".agentic-toolkit/catalog/workflows/bad-yaml.yaml", definitions.ErrYAMLSyntax},
 	}
 	fsys := invalidFS()
 	for _, tc := range cases {
@@ -135,9 +135,9 @@ func TestInvalidWorkflowsAreRejected(t *testing.T) {
 
 func TestAnEmptyWorkflowFileIsMissingItsID(t *testing.T) {
 	fsys := fstest.MapFS{
-		"definitions/workflows/empty.yaml": &fstest.MapFile{Data: []byte("\n")},
+		".agentic-toolkit/catalog/workflows/empty.yaml": &fstest.MapFile{Data: []byte("\n")},
 	}
-	_, err := definitions.ParseInCatalog(fsys, "definitions/workflows/empty.yaml")
+	_, err := definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/workflows/empty.yaml")
 	if !definitions.IsKind(err, definitions.ErrMissingRequired) {
 		t.Errorf("got %v, want ErrMissingRequired", err)
 	}
@@ -149,9 +149,9 @@ func TestAnEmptyWorkflowFileIsMissingItsID(t *testing.T) {
 // missing id.
 func TestAWhitespaceOnlyWorkflowFileIsMissingItsID(t *testing.T) {
 	fsys := fstest.MapFS{
-		"definitions/workflows/blank.yaml": &fstest.MapFile{Data: []byte("\u00a0\n")},
+		".agentic-toolkit/catalog/workflows/blank.yaml": &fstest.MapFile{Data: []byte("\u00a0\n")},
 	}
-	_, err := definitions.ParseInCatalog(fsys, "definitions/workflows/blank.yaml")
+	_, err := definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/workflows/blank.yaml")
 	if !definitions.IsKind(err, definitions.ErrMissingRequired) {
 		t.Errorf("got %v, want ErrMissingRequired", err)
 	}
@@ -202,10 +202,10 @@ func TestParseBundle_RejectsWorkflows(t *testing.T) {
 
 func TestWalkCatalogFindsOnlyFlatYAMLFilesUnderWorkflows(t *testing.T) {
 	fsys := fstest.MapFS{
-		"definitions/workflows/a.yaml":        &fstest.MapFile{Data: []byte("id: a\n")},
-		"definitions/workflows/b.yml":         &fstest.MapFile{Data: []byte("id: b\n")},
-		"definitions/workflows/README.md":     &fstest.MapFile{Data: []byte("# notes\n")},
-		"definitions/workflows/nested/c.yaml": &fstest.MapFile{Data: []byte("id: c\n")},
+		".agentic-toolkit/catalog/workflows/a.yaml":        &fstest.MapFile{Data: []byte("id: a\n")},
+		".agentic-toolkit/catalog/workflows/b.yml":         &fstest.MapFile{Data: []byte("id: b\n")},
+		".agentic-toolkit/catalog/workflows/README.md":     &fstest.MapFile{Data: []byte("# notes\n")},
+		".agentic-toolkit/catalog/workflows/nested/c.yaml": &fstest.MapFile{Data: []byte("id: c\n")},
 	}
 	entries, err := definitions.WalkCatalog(fsys)
 	if err != nil {

@@ -138,7 +138,7 @@ func describeUsageRoot(root string, accounts usage.AccountMap, lookup usage.Look
 		return d
 	}
 	if own, ok := usage.OwnRoot(lookup); ok && own == root {
-		if env := (usage.ResolveIdentity("", lookup)); env.AccountUUID != nil || env.OrganizationUUID != nil || env.UserEmail != nil {
+		if env := (usage.ResolveIdentity(context.Background(), "", lookup)); env.AccountUUID != nil || env.OrganizationUUID != nil || env.UserEmail != nil {
 			d.Source = accountFromEnvironment
 			return d
 		}

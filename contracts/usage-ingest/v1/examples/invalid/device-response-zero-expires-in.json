@@ -1,0 +1,7 @@
+{
+  "device_code": "abc",
+  "user_code": "WDJB-MJHT",
+  "verification_uri": "https://usage.example.com/login/device",
+  "expires_in": 0,
+  "interval": 5
+}

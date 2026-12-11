@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // prompt is the curator's instructions, and their single home. It ships with
@@ -471,7 +473,8 @@ func confine(p agentic.Provider, tools []string, dryRun bool) (bound, error) {
 	return bound{mode: sandboxReadOnly}, nil
 }
 
-// disallowedDelegationTools closes delegation on a provider that can deny
+// disallowedDelegationTools (with the usage state directory, which holds the
+// ingest token file, added by disallow) closes delegation on a provider that can deny
 // tools outright. AllowedTools alone cannot reach this: a subagent tool needs
 // no permission of its own to be spawned, so a curator run with no roster and
 // no instruction to delegate is bounded only by whether the child ever gets
@@ -498,7 +501,11 @@ func disallow(p agentic.Provider, dryRun bool) ([]string, error) {
 		}
 		return nil, nil
 	}
-	return disallowedDelegationTools, nil
+	files, err := usagetoken.DenyTools()
+	if err != nil {
+		return nil, err
+	}
+	return append(slices.Clone(disallowedDelegationTools), files...), nil
 }
 
 // permissionMode is empty, which passes no mode and leaves the CLI's own
@@ -532,6 +539,7 @@ const permissionMode = ""
 // nothing the curator can do repairs it and a run that passed over it in
 // silence would read as a backlog handled.
 func Run(ctx context.Context, opts Options) (Result, error) {
+	usagetoken.Withhold()
 	provider, err := newProvider(opts.Provider)
 	if err != nil {
 		return Result{}, err

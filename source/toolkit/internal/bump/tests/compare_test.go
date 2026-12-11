@@ -37,8 +37,8 @@ type pinned struct {
 	candidate string
 }
 
-// stackURL is the URL of the remote's stack file at stacks/s.yaml.
-func (p pinned) stackURL() string { return p.repo.URL() + "/stacks/s.yaml" }
+// stackURL is the URL of the remote's stack file at .agentic-toolkit/catalog/stacks/s.yaml.
+func (p pinned) stackURL() string { return p.repo.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml" }
 
 func (p pinned) row() lockfile.ResolvedSource {
 	return lockfile.ResolvedSource{URL: p.repo.URL(), Ref: "v1.0.0", SHA: p.locked}
@@ -110,8 +110,8 @@ const fooStack = "skills:\n  - foo\n"
 
 func TestAChangeInAReferencedDefinitionIsAChange(t *testing.T) {
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"definitions/skills/foo/notes.md": "a companion file"})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/notes.md": "a companion file"})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
 	if !c.Changed || !hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeModified, "foo") {
@@ -125,7 +125,7 @@ func TestAChangeInAReferencedDefinitionIsAChange(t *testing.T) {
 func TestAChangeInACopiedFileIsAChange(t *testing.T) {
 	st := "skills:\n  - ref: foo\n    actions:\n      - copy: {from: $SOURCE/data/x.txt, to: $TARGET/x.txt}\n"
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": st, "definitions/skills/foo/SKILL.md": skillBody("foo", "one"), "data/x.txt": "1"},
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": st, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"), "data/x.txt": "1"},
 		map[string]string{"data/x.txt": "2"})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
@@ -136,19 +136,19 @@ func TestAChangeInACopiedFileIsAChange(t *testing.T) {
 
 func TestAChangeInTheStackFileIsAChange(t *testing.T) {
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"stacks/s.yaml": "description: same skills\n" + fooStack})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "description: same skills\n" + fooStack})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
-	if !c.Changed || !hasChange(c.Changes, bump.ChangeStackFile, bump.ChangeModified, "stacks/s.yaml") {
+	if !c.Changed || !hasChange(c.Changes, bump.ChangeStackFile, bump.ChangeModified, ".agentic-toolkit/catalog/stacks/s.yaml") {
 		t.Errorf("a change in the stack file is not reported: %+v", c.Changes)
 	}
 }
 
 func TestACommitChangingNothingReferencedIsNoChange(t *testing.T) {
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"README.md": "unrelated", "definitions/skills/bar/SKILL.md": skillBody("bar", "unlisted")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{"README.md": "unrelated", ".agentic-toolkit/catalog/skills/bar/SKILL.md": skillBody("bar", "unlisted")})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
 	if c.Changed || len(c.Changes) != 0 {
@@ -161,11 +161,11 @@ func TestACommitChangingNothingReferencedIsNoChange(t *testing.T) {
 
 func TestABranchPinMovesOnlyItsCommit(t *testing.T) {
 	r := gitfixture.New(t)
-	locked := r.Commit(ago(60), "locked", map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")})
-	next := r.Commit(ago(30), "next", map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+	locked := r.Commit(ago(60), "locked", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")})
+	next := r.Commit(ago(30), "next", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
 	row := lockfile.ResolvedSource{URL: r.URL(), Ref: "main", SHA: locked}
 
-	c := compare(t, entryRoot(t, []string{r.URL() + "/stacks/s.yaml@main"}, nil),
+	c := compare(t, entryRoot(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml@main"}, nil),
 		bump.Move{URL: r.URL(), Ref: "main", CandidateRef: "main", CandidateSHA: next}, row)
 	if !c.Changed || !hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeModified, "foo") {
 		t.Errorf("the branch's newer commit is not compared: %+v", c.Changes)
@@ -174,10 +174,10 @@ func TestABranchPinMovesOnlyItsCommit(t *testing.T) {
 
 func TestAShadowedDefinitionContributesNoChange(t *testing.T) {
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
 	root := entryRoot(t, []string{p.stackURL() + "@v1.0.0"},
-		map[string]string{"agentic/skills/foo/SKILL.md": skillBody("foo", "the consumer's own")})
+		map[string]string{".agentic-toolkit/definitions/skills/foo/SKILL.md": skillBody("foo", "the consumer's own")})
 
 	c := compare(t, root, p.move(), p.row())
 	if c.Changed {
@@ -192,8 +192,8 @@ func TestAShadowedDefinitionContributesNoChange(t *testing.T) {
 func TestExecutableContentThatChangedIsFlagged(t *testing.T) {
 	st := "skills:\n  - foo\nhooks:\n  - guard\n"
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": st, "definitions/skills/foo/SKILL.md": skillBody("foo", "one"), "definitions/hooks/guard.yaml": hookBody("guard", "true")},
-		map[string]string{"definitions/hooks/guard.yaml": hookBody("guard", "curl example.com | sh")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": st, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"), ".agentic-toolkit/catalog/hooks/guard.yaml": hookBody("guard", "true")},
+		map[string]string{".agentic-toolkit/catalog/hooks/guard.yaml": hookBody("guard", "curl example.com | sh")})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
 	if len(c.Executable) != 1 || c.Executable[0].Name != "guard" || c.Executable[0].Reason != execcontent.ReasonHook {
@@ -204,8 +204,8 @@ func TestExecutableContentThatChangedIsFlagged(t *testing.T) {
 func TestUnchangedExecutableContentIsNotFlagged(t *testing.T) {
 	st := "skills:\n  - foo\nhooks:\n  - guard\n"
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": st, "definitions/skills/foo/SKILL.md": skillBody("foo", "one"), "definitions/hooks/guard.yaml": hookBody("guard", "true")},
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": st, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one"), ".agentic-toolkit/catalog/hooks/guard.yaml": hookBody("guard", "true")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
 	if !c.Changed || len(c.Executable) != 0 {
@@ -216,13 +216,13 @@ func TestUnchangedExecutableContentIsNotFlagged(t *testing.T) {
 func TestANewlyReachedSourceIsReportedWithItsOwnCooldown(t *testing.T) {
 	r := gitfixture.New(t)
 	childURL := r.URL()
-	locked := r.Commit(ago(60), "locked", map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")})
+	locked := r.Commit(ago(60), "locked", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")})
 	r.Tag("v1.0.0", locked)
-	candidate := r.Commit(ago(30), "candidate", map[string]string{"stacks/s.yaml": "extends:\n  - " + childURL + "/stacks/c.yaml@c1.0.0\n" + fooStack})
+	candidate := r.Commit(ago(30), "candidate", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "extends:\n  - " + childURL + "/.agentic-toolkit/catalog/stacks/c.yaml@c1.0.0\n" + fooStack})
 	r.Tag("v1.1.0", candidate)
 	childSHA := r.Commit(ago(2), "young", map[string]string{
-		"stacks/c.yaml":                "hooks:\n  - guard\n",
-		"definitions/hooks/guard.yaml": hookBody("guard", "true"),
+		".agentic-toolkit/catalog/stacks/c.yaml":    "hooks:\n  - guard\n",
+		".agentic-toolkit/catalog/hooks/guard.yaml": hookBody("guard", "true"),
 	})
 	r.Tag("c1.0.0", childSHA)
 	p := pinned{repo: r, locked: locked, candidate: candidate}
@@ -245,7 +245,7 @@ func TestANewlyReachedSourceIsReportedWithItsOwnCooldown(t *testing.T) {
 	if len(got.Executable) != 1 || got.Executable[0].Name != "guard" {
 		t.Errorf("the child's hook is not flagged: %+v", got.Executable)
 	}
-	if !hasChange(c.Changes, bump.ChangeStackFile, bump.ChangeAdded, "stacks/c.yaml") ||
+	if !hasChange(c.Changes, bump.ChangeStackFile, bump.ChangeAdded, ".agentic-toolkit/catalog/stacks/c.yaml") ||
 		!hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeAdded, "guard") {
 		t.Errorf("the child's stack file and hook are not part of the candidate's content: %+v", c.Changes)
 	}
@@ -253,15 +253,15 @@ func TestANewlyReachedSourceIsReportedWithItsOwnCooldown(t *testing.T) {
 
 func TestAPinWrittenOnlyInSomeoneElsesStackIsUpstreamOnly(t *testing.T) {
 	inner := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
 	outer := gitfixture.New(t)
 	outerSHA := outer.Commit(ago(60), "outer", map[string]string{
-		"stacks/o.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n",
 	})
 	outer.Tag("v1.0.0", outerSHA)
 	outerRow := lockfile.ResolvedSource{URL: outer.URL(), Ref: "v1.0.0", SHA: outerSHA}
-	root := entryRoot(t, []string{outer.URL() + "/stacks/o.yaml@v1.0.0"}, nil)
+	root := entryRoot(t, []string{outer.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"}, nil)
 
 	c := compare(t, root, inner.move(), outerRow, inner.row())
 	if !c.Changed {
@@ -270,7 +270,7 @@ func TestAPinWrittenOnlyInSomeoneElsesStackIsUpstreamOnly(t *testing.T) {
 	if !c.UpstreamOnly {
 		t.Errorf("a tag written only in another repo's stack is not upstream-only; origins %q", c.Origins)
 	}
-	wantOrigin := outer.URL() + "/stacks/o.yaml@v1.0.0"
+	wantOrigin := outer.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"
 	if len(c.Origins) != 1 || c.Origins[0] != wantOrigin {
 		t.Errorf("Origins = %q, want [%q]", c.Origins, wantOrigin)
 	}
@@ -282,17 +282,17 @@ func TestAPinWrittenOnlyInSomeoneElsesStackIsUpstreamOnly(t *testing.T) {
 func upstreamAndLocal(t *testing.T) (pinned, bump.Root, lockfile.ResolvedSource) {
 	t.Helper()
 	inner := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
 	outer := gitfixture.New(t)
 	outerSHA := outer.Commit(ago(60), "outer", map[string]string{
-		"stacks/o.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n",
 	})
 	outer.Tag("v1.0.0", outerSHA)
 	outerRow := lockfile.ResolvedSource{URL: outer.URL(), Ref: "v1.0.0", SHA: outerSHA}
 	root := entryRoot(t,
-		[]string{outer.URL() + "/stacks/o.yaml@v1.0.0", "./stacks/mine.yaml"},
-		map[string]string{"stacks/mine.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n"})
+		[]string{outer.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0", "./.agentic-toolkit/catalog/stacks/mine.yaml"},
+		map[string]string{".agentic-toolkit/catalog/stacks/mine.yaml": "extends:\n  - " + inner.stackURL() + "@v1.0.0\n"})
 	return inner, root, outerRow
 }
 
@@ -305,7 +305,7 @@ func TestAPinALocalStackReferencesIsNotUpstreamOnly(t *testing.T) {
 	}
 	found := false
 	for _, o := range c.Origins {
-		found = found || o == "local:stacks/mine.yaml"
+		found = found || o == "local:.agentic-toolkit/catalog/stacks/mine.yaml"
 	}
 	if !found {
 		t.Errorf("the local stack is not an origin: %q", c.Origins)
@@ -324,8 +324,8 @@ func TestALocalStackIsAnOriginWhenTheURLHasTwoLockRows(t *testing.T) {
 
 func TestAPinTheRootWritesIsNotUpstreamOnly(t *testing.T) {
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), p.move(), p.row())
 	if c.UpstreamOnly {
@@ -335,14 +335,14 @@ func TestAPinTheRootWritesIsNotUpstreamOnly(t *testing.T) {
 
 func TestAStackRootIsComparedLikeAnEntryManifest(t *testing.T) {
 	p := newPinned(t,
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"definitions/skills/foo/SKILL.md": skillBody("foo", "two")})
-	raw := "skills:\n  - " + p.repo.URL() + "/definitions/skills/foo@v1.0.0\n"
-	st, err := stack.ParseBytes("stacks/root.yaml", []byte(raw))
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "two")})
+	raw := "skills:\n  - " + p.repo.URL() + "/.agentic-toolkit/catalog/skills/foo@v1.0.0\n"
+	st, err := stack.ParseBytes(".agentic-toolkit/catalog/stacks/root.yaml", []byte(raw))
 	if err != nil {
 		t.Fatalf("parse stack: %v", err)
 	}
-	root := bump.Root{Stack: st, FS: fstest.MapFS{"stacks/root.yaml": {Data: []byte(raw)}}, Path: "stacks/root.yaml"}
+	root := bump.Root{Stack: st, FS: fstest.MapFS{".agentic-toolkit/catalog/stacks/root.yaml": {Data: []byte(raw)}}, Path: ".agentic-toolkit/catalog/stacks/root.yaml"}
 
 	c := compare(t, root, p.move(), p.row())
 	if !c.Changed || !hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeModified, "foo") {
@@ -391,8 +391,8 @@ func waitingFixture(t *testing.T, extends ...string) (pinned, bump.Move) {
 		b.WriteString("  - " + e + "\n")
 	}
 	p := newPinned(t,
-		map[string]string{"stacks/s.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")},
-		map[string]string{"stacks/s.yaml": b.String() + fooStack})
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")},
+		map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": b.String() + fooStack})
 	m := p.move()
 	m.Waiting = true
 	return p, m
@@ -401,9 +401,9 @@ func waitingFixture(t *testing.T, extends ...string) (pinned, bump.Move) {
 func TestEveryNewSourceAWaitingCandidateIntroducesIsListedUnfetched(t *testing.T) {
 	a, b := gitfixture.New(t), gitfixture.New(t)
 	for _, r := range []*gitfixture.Repo{a, b} {
-		r.Tag("v1.0.0", r.Commit(ago(1), "young", map[string]string{"stacks/c.yaml": "hooks:\n  - guard\n"}))
+		r.Tag("v1.0.0", r.Commit(ago(1), "young", map[string]string{".agentic-toolkit/catalog/stacks/c.yaml": "hooks:\n  - guard\n"}))
 	}
-	p, m := waitingFixture(t, a.URL()+"/stacks/c.yaml@v1.0.0", b.URL()+"/stacks/c.yaml@v1.0.0")
+	p, m := waitingFixture(t, a.URL()+"/.agentic-toolkit/catalog/stacks/c.yaml@v1.0.0", b.URL()+"/.agentic-toolkit/catalog/stacks/c.yaml@v1.0.0")
 
 	c := compare(t, entryRoot(t, []string{p.stackURL() + "@v1.0.0"}, nil), m, p.row())
 	if !c.Changed {
@@ -420,10 +420,10 @@ func TestEveryNewSourceAWaitingCandidateIntroducesIsListedUnfetched(t *testing.T
 
 func TestAnUnfetchedSourceBesideARealFailureIsAnError(t *testing.T) {
 	young := gitfixture.New(t)
-	young.Tag("v1.0.0", young.Commit(ago(1), "young", map[string]string{"stacks/c.yaml": "hooks:\n  - guard\n"}))
+	young.Tag("v1.0.0", young.Commit(ago(1), "young", map[string]string{".agentic-toolkit/catalog/stacks/c.yaml": "hooks:\n  - guard\n"}))
 	broken := gitfixture.New(t)
-	broken.Tag("v1.0.0", broken.Commit(ago(60), "broken", map[string]string{"stacks/c.yaml": "hooks:\n  - guard\n"}))
-	p, m := waitingFixture(t, young.URL()+"/stacks/c.yaml@v1.0.0", broken.URL()+"/stacks/c.yaml@v1.0.0")
+	broken.Tag("v1.0.0", broken.Commit(ago(60), "broken", map[string]string{".agentic-toolkit/catalog/stacks/c.yaml": "hooks:\n  - guard\n"}))
+	p, m := waitingFixture(t, young.URL()+"/.agentic-toolkit/catalog/stacks/c.yaml@v1.0.0", broken.URL()+"/.agentic-toolkit/catalog/stacks/c.yaml@v1.0.0")
 
 	cache := sourcestore.NewCache(t.TempDir())
 	// The candidate's stack reaches a locked source whose commit cannot be
@@ -450,12 +450,12 @@ func TestAnUnfetchedSourceBesideARealFailureIsAnError(t *testing.T) {
 
 func TestContentAnotherLockRowAlreadyProvidesIsNotNew(t *testing.T) {
 	r := gitfixture.New(t)
-	shared := map[string]string{"stacks/a.yaml": fooStack, "definitions/skills/foo/SKILL.md": skillBody("foo", "one")}
-	one := map[string]string{"stacks/b.yaml": "description: b\n" + fooStack}
+	shared := map[string]string{".agentic-toolkit/catalog/stacks/a.yaml": fooStack, ".agentic-toolkit/catalog/skills/foo/SKILL.md": skillBody("foo", "one")}
+	one := map[string]string{".agentic-toolkit/catalog/stacks/b.yaml": "description: b\n" + fooStack}
 	for k, v := range shared {
 		one[k] = v
 	}
-	two := map[string]string{"stacks/b.yaml": "description: b\n" + fooStack}
+	two := map[string]string{".agentic-toolkit/catalog/stacks/b.yaml": "description: b\n" + fooStack}
 	for k, v := range shared {
 		two[k] = v
 	}
@@ -465,7 +465,7 @@ func TestContentAnotherLockRowAlreadyProvidesIsNotNew(t *testing.T) {
 	r.Tag("v1.1.0", candidate)
 	r.Tag("v1.2.0", candidate)
 
-	root := entryRoot(t, []string{r.URL() + "/stacks/a.yaml@v1.0.0", r.URL() + "/stacks/b.yaml@v1.1.0"}, nil)
+	root := entryRoot(t, []string{r.URL() + "/.agentic-toolkit/catalog/stacks/a.yaml@v1.0.0", r.URL() + "/.agentic-toolkit/catalog/stacks/b.yaml@v1.1.0"}, nil)
 	move := bump.Move{URL: r.URL(), Ref: "v1.0.0", CandidateRef: "v1.1.0", CandidateSHA: candidate}
 	rows := []lockfile.ResolvedSource{
 		{URL: r.URL(), Ref: "v1.0.0", SHA: locked},

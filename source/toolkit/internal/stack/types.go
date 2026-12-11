@@ -1,12 +1,13 @@
 // Package stack models a stack manifest — the shareable unit published at
-// stacks/<name>.yaml in any repo — and EntryManifest, the distinct type a
-// consumer's own .agentic-toolkit/manifest.yaml parses into (see entrymanifest.go
-// and ADR 0016).
+// .agentic-toolkit/catalog/stacks/<name>.yaml in any repo — and
+// EntryManifest, the distinct type a consumer's own
+// .agentic-toolkit/manifest.yaml parses into (see entrymanifest.go and
+// ADR 0016).
 //
 // A stack is a single YAML file with these fields:
 //
 //	description: optional, used by tooling when this stack is imported
-//	root:        optional, default "definitions"; convention root for bare-name lookups
+//	root:        optional, default ".agentic-toolkit/catalog"; convention root for bare-name lookups
 //	extends:     other stacks to layer under this one (URL or ./path)
 //	skills:      []EntryRef
 //	agents:      []EntryRef
@@ -39,9 +40,10 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 )
 
-// DefaultRoot is the default value of `root:` when a stack file omits it.
-// Used by the resolver to compute bare-name lookup paths.
-const DefaultRoot = "definitions"
+// DefaultRoot is the default value of `root:` when a stack file omits it:
+// the repo's catalog, so a stack's bare names resolve among what the repo
+// publishes. Used by the resolver to compute bare-name lookup paths.
+const DefaultRoot = definitions.DefinitionsDir
 
 // Stack is the deserialised stack manifest. It carries one EntryRef slice
 // per definition category. The order in which entries appear in each
@@ -49,7 +51,7 @@ const DefaultRoot = "definitions"
 // (category, name) collisions.
 type Stack struct {
 	Description string       `yaml:"description,omitempty" agtkdoc:"One-line summary used by tooling when this stack is imported by another stack."`
-	Root        string       `yaml:"root,omitempty"        agtkdoc:"Convention root for bare-name lookups, relative to the stack file's repo root. Defaults to \"definitions\"."`
+	Root        string       `yaml:"root,omitempty"        agtkdoc:"Convention root for bare-name lookups, relative to the stack file's repo root. Defaults to \".agentic-toolkit/catalog\"."`
 	Extends     []ExtendsRef `yaml:"extends,omitempty"     agtkdoc:"Other stacks to layer under this one. Applied in declared order; later entries override earlier ones. Each entry is an external URL (with .git/ boundary) or a local path (./...)."`
 
 	Skills       []EntryRef `yaml:"skills,omitempty"`
@@ -70,7 +72,7 @@ type MemoryConfig struct {
 	// A struct tag cannot interpolate a constant, so the default is spelled
 	// out here as well as in memory.DefaultRoot, and the two are held
 	// together by a test rather than by the compiler.
-	Root string `yaml:"root,omitempty" agtkdoc:"Store location, relative to the repo root (the directory holding .agentic-toolkit/). Defaults to \".memory\"."`
+	Root string `yaml:"root,omitempty" agtkdoc:"Store location, relative to the repo root (the directory holding .agentic-toolkit/). Defaults to \".agentic-toolkit/memory\"."`
 	// Agent names the coding-agent CLI that curation drives. It is a
 	// provider, not a definition of category `agent` and not the agent
 	// running the session — see CONTEXT.md, which flags the collision.
@@ -202,6 +204,6 @@ type ExtendsRef struct {
 func (e ExtendsRef) IsExternal() bool { return e.Kind == RefURL }
 
 // StacksDir is the canonical (forward-slash) location of shareable stack
-// files inside a repo. Used by tooling when scanning a source for the
-// stacks it publishes.
-const StacksDir = "stacks"
+// files inside a repo, under the catalog. Used by tooling when scanning a
+// source for the stacks it publishes.
+const StacksDir = DefaultRoot + "/stacks"

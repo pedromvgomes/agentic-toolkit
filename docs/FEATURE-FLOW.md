@@ -77,7 +77,7 @@ through `ExitPlanMode` opens with a summary of what it covers too.
 
 | Where | Model | Set by |
 |---|---|---|
-| Session default | sonnet | `settings/feature-flow-model`, in `stacks/default.yaml` |
+| Session default | sonnet | `settings/feature-flow-model`, in the `default.yaml` stack |
 | `/plan-initiative`, `/detail-feature` | opus | each command's own `model:` frontmatter |
 | `plan-reviewer` | fable | the agent definition |
 | A `routine` task | sonnet | `task-implementer`'s definition |
@@ -401,11 +401,11 @@ Feature too, and the last Feature's last item closes the Initiative.
 
 ## Where it ships, and the model it sets
 
-The flow is in `stacks/default.yaml`. Extending that stack is all that is needed:
+The flow is in the `default.yaml` stack. Extending that stack is all that is needed:
 
 ```yaml
 extends:
-  - github.com/pedromvgomes/agentic-toolkit.git/stacks/default.yaml@main
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@main
 ```
 
 **That stack sets the session's default model to sonnet.** It is what makes the split hold

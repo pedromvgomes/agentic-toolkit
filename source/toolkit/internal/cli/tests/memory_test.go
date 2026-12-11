@@ -65,16 +65,16 @@ func TestMemoryIndexScaffoldsStore(t *testing.T) {
 	}
 
 	for _, rel := range []string{
-		".memory/INDEX.md",
-		".memory/notes",
-		".memory/candidates/.gitkeep",
-		".memory/.gitignore",
+		".agentic-toolkit/memory/INDEX.md",
+		".agentic-toolkit/memory/notes",
+		".agentic-toolkit/memory/candidates/.gitkeep",
+		".agentic-toolkit/memory/.gitignore",
 	} {
 		if _, err := os.Stat(filepath.Join(work, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
 		}
 	}
-	ignore := readFile(t, filepath.Join(work, ".memory/.gitignore"))
+	ignore := readFile(t, filepath.Join(work, ".agentic-toolkit/memory/.gitignore"))
 	if !strings.Contains(ignore, ".hits.jsonl") {
 		t.Errorf(".gitignore does not cover the hits log: %q", ignore)
 	}
@@ -91,16 +91,15 @@ func TestMemoryRootOverride(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(work, "docs/memory/INDEX.md")); err != nil {
 		t.Errorf("store not created at the configured root: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(work, ".agents")); err == nil {
+	if _, err := os.Stat(filepath.Join(work, ".agentic-toolkit", "memory")); err == nil {
 		t.Error("store also created at the default root")
 	}
 }
 
 // TestMemoryStoreLivesNextToConfig: with --config pointing into a worktree's
-// .agentic-toolkit/, the store lands at that worktree's root, the project
-// root the manifest names paths from, rather than in the working directory
-// — otherwise notes written on a branch would not travel with it — or inside
-// the namespace beside the manifest.
+// .agentic-toolkit/, the store lands under that worktree's namespace, below
+// the project root the manifest names paths from, rather than in the working
+// directory — otherwise notes written on a branch would not travel with it.
 func TestMemoryStoreLivesNextToConfig(t *testing.T) {
 	bare := t.TempDir()
 	worktree := memoryProject(t, "stacks: []\n")
@@ -109,13 +108,10 @@ func TestMemoryStoreLivesNextToConfig(t *testing.T) {
 		t.Fatalf("memory index: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(worktree, ".memory/INDEX.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(worktree, ".agentic-toolkit/memory/INDEX.md")); err != nil {
 		t.Errorf("store not created at the worktree's root: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(worktree, ".agentic-toolkit", ".memory")); err == nil {
-		t.Error("store created beside the manifest, inside the namespace")
-	}
-	if _, err := os.Stat(filepath.Join(bare, ".agents")); err == nil {
+	if _, err := os.Stat(filepath.Join(bare, ".agentic-toolkit")); err == nil {
 		t.Error("store created in the working directory instead of the worktree")
 	}
 }
@@ -125,7 +121,7 @@ func TestMemoryStoreLivesNextToConfig(t *testing.T) {
 // then a source edit makes `audit` fail without touching any file.
 func TestMemoryLifecycle(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	notePath := filepath.Join(work, ".memory/notes/pins-shas.md")
+	notePath := filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md")
 	writeFile(t, notePath, memoryNote)
 
 	stdout, _, err := runCLI(t, work, "memory", "lint")
@@ -171,7 +167,7 @@ func TestMemoryLifecycle(t *testing.T) {
 // rate, and --no-hit opts out.
 func TestMemoryShowRecordsHit(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -206,7 +202,7 @@ func TestMemoryShowRecordsHit(t *testing.T) {
 
 func TestMemoryShowRecordsAHitWithoutWarning(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -224,7 +220,7 @@ func TestMemoryShowRecordsAHitWithoutWarning(t *testing.T) {
 // read as a drift.
 func TestMemoryShowListsDriftsAfterABlankLine(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -255,7 +251,7 @@ func TestMemoryShowUnknownNote(t *testing.T) {
 // TestMemoryAuditJSON exposes the drift detail an agent re-verifies from.
 func TestMemoryAuditJSON(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -315,8 +311,8 @@ func TestMemorySourceModeUsesConsumerConfig(t *testing.T) {
 // repeat.
 func TestMemoryWarnsOnUnreadableNote(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/broken.md"), "not a note\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/broken.md"), "not a note\n")
 
 	stdout, stderr, err := runCLI(t, work, "memory", "index")
 	if err == nil {
@@ -339,11 +335,11 @@ func TestMemoryWarnsOnUnreadableNote(t *testing.T) {
 // and names it once, in full, not also as a per-note warning during loading.
 func TestMemoryAuditFailsOnUnreadableNote(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
-	writeFile(t, filepath.Join(work, ".memory/notes/broken.md"), "not a note\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/broken.md"), "not a note\n")
 
 	stdout, stderr, err := runCLI(t, work, "memory", "audit")
 	if err == nil {
@@ -365,8 +361,8 @@ func TestMemoryAuditFailsOnUnreadableNote(t *testing.T) {
 // note's frontmatter being bad, so it warns and keeps its zero exit.
 func TestMemoryStatsToleratesUnreadableNote(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/broken.md"), "not a note\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/broken.md"), "not a note\n")
 
 	_, stderr, err := runCLI(t, work, "memory", "stats")
 	if err != nil {
@@ -392,7 +388,7 @@ func TestMemoryLintCleanWithoutStore(t *testing.T) {
 // fails the run and names the file and the error rather than passing over it.
 func TestMemoryLintReportsAnUnreadableCandidate(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -402,7 +398,7 @@ func TestMemoryLintReportsAnUnreadableCandidate(t *testing.T) {
 	if stdout, _, err := runCLI(t, work, "memory", "lint"); err != nil {
 		t.Fatalf("memory lint on a clean store: %v (%s)", err, stdout)
 	}
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-colon.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-colon.md"),
 		"---\nabout: the flag is set: it is ignored\n---\n\nevidence\n")
 
 	stdout, _, err := runCLI(t, work, "memory", "lint")
@@ -438,8 +434,8 @@ func TestMemoryLintReportsAnUnreadableCandidate(t *testing.T) {
 // the run continues, so the rest of the store still gets brought up to date.
 func TestMemoryAnchorContinuesPastFailure(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/deep.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/deep.md"),
 		strings.NewReplacer(
 			"name: pins-shas", "name: deep",
 			"  - path: internal/lockfile/*.go", "  - path: internal/**/*.go",
@@ -454,15 +450,15 @@ func TestMemoryAnchorContinuesPastFailure(t *testing.T) {
 	}
 
 	// The healthy note, sorted after the failing one, was still stamped.
-	if got := readFile(t, filepath.Join(work, ".memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
+	if got := readFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
 		t.Error("a failing note prevented the rest of the store from being stamped")
 	}
 }
 
 func TestMemoryAnchorJSONFailsWhenANoteCannotBeStamped(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/deep.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/deep.md"),
 		strings.NewReplacer(
 			"name: pins-shas", "name: deep",
 			"  - path: internal/lockfile/*.go", "  - path: internal/**/*.go",
@@ -482,7 +478,7 @@ func TestMemoryAnchorJSONFailsWhenANoteCannotBeStamped(t *testing.T) {
 // An unrelated `stacks:` problem must not turn the memory hook red.
 func TestMemoryToleratesBrokenManifest(t *testing.T) {
 	work := memoryProject(t, "stacks:\n  - \"!!! not a ref !!!\"\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("anchor with a broken manifest: %v", err)
@@ -504,7 +500,7 @@ func TestMemoryToleratesBrokenManifest(t *testing.T) {
 // `was`/`now` stay blob-shaped for consumers.
 func TestMemoryAuditReportsUnevaluableAnchor(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/deep.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/deep.md"),
 		strings.NewReplacer(
 			"name: pins-shas", "name: deep",
 			"  - path: internal/lockfile/*.go", "  - path: internal/**/*.go",
@@ -575,13 +571,13 @@ func TestMemoryLintCatchesMisconfiguredRoot(t *testing.T) {
 // not leave the hits log exposed to `git add -A`.
 func TestMemoryShowScaffoldsGitignore(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 
 	if _, _, err := runCLI(t, work, "memory", "show", "pins-shas"); err != nil {
 		t.Fatalf("memory show: %v", err)
 	}
 
-	ignore := readFile(t, filepath.Join(work, ".memory/.gitignore"))
+	ignore := readFile(t, filepath.Join(work, ".agentic-toolkit/memory/.gitignore"))
 	if !strings.Contains(ignore, ".hits.jsonl") {
 		t.Errorf(".gitignore = %q, want it to cover the hits log", ignore)
 	}
@@ -611,7 +607,7 @@ func TestMemoryKeepsConfiguredRootWhenManifestIsBroken(t *testing.T) {
 // stdout must not read as success — a hook log often shows only stdout.
 func TestMemoryAnchorReportsNothingStampedOnStdout(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/deep.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/deep.md"),
 		strings.NewReplacer(
 			"name: pins-shas", "name: deep",
 			"  - path: internal/lockfile/*.go", "  - path: internal/**/*.go",
@@ -666,7 +662,7 @@ func TestMemoryAnchorOnEmptyStore(t *testing.T) {
 // it is asserted field by field rather than just parsed.
 func TestMemoryShowJSON(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -707,8 +703,8 @@ func TestMemoryShowJSON(t *testing.T) {
 func searchProject(t *testing.T) string {
 	t.Helper()
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/never-read.md"), secondMemoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/never-read.md"), secondMemoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -971,7 +967,7 @@ func TestMemorySearchRefusesAPathOutsideTheProject(t *testing.T) {
 // and leaves every file under the store as it found it.
 func TestMemorySearchWritesNothing(t *testing.T) {
 	work := searchProject(t)
-	before := snapshotTree(t, filepath.Join(work, ".memory"))
+	before := snapshotTree(t, filepath.Join(work, ".agentic-toolkit/memory"))
 
 	if _, _, err := runCLI(t, work, "memory", "search", "--files", "internal/resolver/graph.go", "lock"); err != nil {
 		t.Fatalf("memory search: %v", err)
@@ -980,10 +976,10 @@ func TestMemorySearchWritesNothing(t *testing.T) {
 		t.Fatalf("memory search --json: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(work, ".memory/.hits.jsonl")); err == nil {
+	if _, err := os.Stat(filepath.Join(work, ".agentic-toolkit/memory/.hits.jsonl")); err == nil {
 		t.Error("search recorded a hit")
 	}
-	after := snapshotTree(t, filepath.Join(work, ".memory"))
+	after := snapshotTree(t, filepath.Join(work, ".agentic-toolkit/memory"))
 	if len(after) != len(before) {
 		t.Errorf("store has %d files after a search, %d before", len(after), len(before))
 	}
@@ -1019,7 +1015,7 @@ func snapshotTree(t *testing.T, root string) map[string]string {
 // stderr and the search carries on over the rest.
 func TestMemorySearchWarnsOnUnreadableNote(t *testing.T) {
 	work := searchProject(t)
-	writeFile(t, filepath.Join(work, ".memory/notes/broken.md"), "not a note\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/broken.md"), "not a note\n")
 
 	stdout, stderr, err := runCLI(t, work, "memory", "search", "--files", "internal/lockfile/types.go")
 	if err != nil {
@@ -1055,17 +1051,17 @@ func TestMemorySearchIsListedAndTheGuardStillHolds(t *testing.T) {
 // silently stamping nothing.
 func TestMemoryAnchorSelectsNamedNotes(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/other.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/other.md"),
 		strings.Replace(memoryNote, "name: pins-shas", "name: other", 1))
 
 	if _, _, err := runCLI(t, work, "memory", "anchor", "pins-shas"); err != nil {
 		t.Fatalf("memory anchor pins-shas: %v", err)
 	}
-	if got := readFile(t, filepath.Join(work, ".memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
+	if got := readFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
 		t.Error("the named note was not stamped")
 	}
-	if got := readFile(t, filepath.Join(work, ".memory/notes/other.md")); strings.Contains(got, "blob:") {
+	if got := readFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/other.md")); strings.Contains(got, "blob:") {
 		t.Error("an unnamed note was stamped too")
 	}
 
@@ -1080,14 +1076,14 @@ func TestMemoryAnchorSelectsNamedNotes(t *testing.T) {
 // as an unknown note.
 func TestMemoryAnchorResolvesNamesIndependently(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
-	writeFile(t, filepath.Join(work, ".memory/notes/broken.md"), "not a note\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/broken.md"), "not a note\n")
 
 	_, _, err := runCLI(t, work, "memory", "anchor", "pins-shas", "broken")
 	if err == nil {
 		t.Fatal("expected a non-zero exit when a named note cannot be resolved")
 	}
-	if got := readFile(t, filepath.Join(work, ".memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
+	if got := readFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md")); !strings.Contains(got, "blob:") {
 		t.Error("a name that failed to resolve prevented the other named note from being stamped")
 	}
 	if !strings.Contains(err.Error(), "broken") || !strings.Contains(err.Error(), "does not parse") {
@@ -1102,7 +1098,7 @@ func TestMemoryAnchorResolvesNamesIndependently(t *testing.T) {
 // line that only appears once something has been read.
 func TestMemoryStatsText(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -1141,8 +1137,8 @@ func TestMemoryStatsReportsStoreRoots(t *testing.T) {
 		t.Fatalf("memory stats: %v", err)
 	}
 	roots := decodeRoots(t, stdout)
-	if roots.Root != ".memory" || roots.ProjectRoot != "." {
-		t.Errorf("default roots = %+v, want .memory and .", roots)
+	if roots.Root != ".agentic-toolkit/memory" || roots.ProjectRoot != "." {
+		t.Errorf("default roots = %+v, want .agentic-toolkit/memory and .", roots)
 	}
 
 	// A configured root moves the store but not what anchors are relative to.
@@ -1208,7 +1204,7 @@ func decodeRoots(t *testing.T, stdout string) struct {
 // in a hook log, and each drift kind renders differently.
 func TestMemoryAuditTextNamesEveryDrift(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -1242,7 +1238,7 @@ func TestMemoryAuditTextNamesEveryDrift(t *testing.T) {
 // all. That is the silent loss this command exists to surface.
 func TestMemoryCandidatesReportsAnUnreadableOne(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-bad.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-bad.md"),
 		"---\nabout: broken\nbogus: x\n---\n\nbody\n")
 
 	stdout, _, err := runCLI(t, work, "memory", "candidates")
@@ -1263,9 +1259,9 @@ func TestMemoryCandidatesReportsAnUnreadableOne(t *testing.T) {
 // running the command they both point at would clear neither.
 func TestMemoryCandidatesCountAgreesWithStats(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-good.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-good.md"),
 		"---\nabout: a finding\nsaw:\n  - x.go\n---\n\nevidence\n")
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-bad.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-bad.md"),
 		"---\nabout: broken\nbogus: x\n---\n\nbody\n")
 
 	stdout, _, err := runCLI(t, work, "memory", "candidates")
@@ -1290,7 +1286,7 @@ func TestMemoryCandidatesCountAgreesWithStats(t *testing.T) {
 // could not read" will report the backlog as cleared.
 func TestMemoryCandidatesJSONSeparatesEmptyFromUnreadable(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/candidates/20260905-bad.md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/20260905-bad.md"),
 		"---\nabout: broken\nbogus: x\n---\n\nbody\n")
 
 	stdout, _, err := runCLI(t, work, "memory", "candidates", "--json")
@@ -1473,7 +1469,7 @@ func TestMemoryAnchorRefusesToStampTheWholeStoreByAccident(t *testing.T) {
 // the form the curator uses after checking one.
 func TestMemoryAnchorStampsWhatItIsGiven(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 
 	if _, stderr, err := runCLI(t, work, "memory", "anchor", "pins-shas"); err != nil {
 		t.Fatalf("anchor by name: %v\n%s", err, stderr)
@@ -1489,7 +1485,7 @@ func TestMemoryAnchorStampsWhatItIsGiven(t *testing.T) {
 func TestMemoryAnchorRefusesTwoDifferentInstructions(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
 
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all", "pins-shas"); err == nil {
 		t.Fatal("anchor accepted --all alongside a named note")
@@ -1502,7 +1498,7 @@ func TestMemoryAnchorRefusesTwoDifferentInstructions(t *testing.T) {
 // is not visible anywhere else. Both numbers have to come out of one command.
 func TestMemoryStatsReportsBothSidesOfTheLedger(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -1537,7 +1533,7 @@ func TestMemoryStatsReportsBothSidesOfTheLedger(t *testing.T) {
 	// Once reads reach the note count, every cold note could have been warm,
 	// so silence about one is a fact about that note rather than about the
 	// sample, and the caveat has to get out of the way while the list stays.
-	writeFile(t, filepath.Join(work, ".memory/notes/never-read.md"), secondMemoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/never-read.md"), secondMemoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -1581,7 +1577,7 @@ func TestMemoryStatsReportsBothSidesOfTheLedger(t *testing.T) {
 // a silent success.
 func TestMemoryIndexJSONReportsWhatItWrote(t *testing.T) {
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 
 	stdout, _, err := runCLI(t, work, "memory", "index", "--json")
 	if err != nil {
@@ -1612,7 +1608,7 @@ func (failingStdout) Write([]byte) (int, error) { return 0, errors.New("write fa
 func hitsProject(t *testing.T) string {
 	t.Helper()
 	work := memoryProject(t, "stacks: []\n")
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	if _, _, err := runCLI(t, work, "memory", "anchor", "--all"); err != nil {
 		t.Fatalf("memory anchor: %v", err)
 	}
@@ -1679,22 +1675,22 @@ func TestMemoryHitsFoldSharesTheLog(t *testing.T) {
 	if !strings.Contains(stdout, "2 reads over 1 note not yet folded") {
 		t.Errorf("--check did not report what waits to be folded: %q", stdout)
 	}
-	if _, err := os.Stat(filepath.Join(work, ".memory/hits")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(work, ".agentic-toolkit/memory/hits")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("--check wrote the shard directory (%v)", err)
 	}
 
 	res := foldJSON(t, work)
-	if res.Version != 1 || res.Check || res.Hits != 2 || res.Notes != 1 || res.Log != ".memory/.hits.jsonl" {
-		t.Errorf("fold = %+v, want 2 reads over 1 note from .memory/.hits.jsonl", res)
+	if res.Version != 1 || res.Check || res.Hits != 2 || res.Notes != 1 || res.Log != ".agentic-toolkit/memory/.hits.jsonl" {
+		t.Errorf("fold = %+v, want 2 reads over 1 note from .agentic-toolkit/memory/.hits.jsonl", res)
 	}
-	name := regexp.MustCompile(`^\.memory/hits/\d{4}-\d{2}-\d{2}-no-branch-[0-9a-f]{8}\.json$`)
+	name := regexp.MustCompile(`^\.agentic-toolkit/memory/hits/\d{4}-\d{2}-\d{2}-no-branch-[0-9a-f]{8}\.json$`)
 	if !name.MatchString(res.Shard) {
-		t.Errorf("shard = %q, want .memory/hits/<date>-no-branch-<suffix>.json outside a repository", res.Shard)
+		t.Errorf("shard = %q, want .agentic-toolkit/memory/hits/<date>-no-branch-<suffix>.json outside a repository", res.Shard)
 	}
 	if _, err := os.Stat(filepath.Join(work, res.Shard)); err != nil {
 		t.Errorf("shard not written: %v", err)
 	}
-	if raw, err := os.ReadFile(filepath.Join(work, ".memory/.hits.jsonl")); err != nil || len(raw) != 0 {
+	if raw, err := os.ReadFile(filepath.Join(work, ".agentic-toolkit/memory/.hits.jsonl")); err != nil || len(raw) != 0 {
 		t.Errorf("log after fold = %q (%v), want it empty", raw, err)
 	}
 
@@ -1750,12 +1746,12 @@ func TestMemoryHitsFoldSharesTheLog(t *testing.T) {
 // the notes, stale and candidates lines.
 func TestMemoryStatsKeepsTheLinesTheSessionHookParses(t *testing.T) {
 	work := hitsProject(t)
-	writeFile(t, filepath.Join(work, ".memory/candidates/staged.md"), "---\nname: staged\n---\n\nbody\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates/staged.md"), "---\nname: staged\n---\n\nbody\n")
 	if _, _, err := runCLI(t, work, "memory", "show", "pins-shas"); err != nil {
 		t.Fatalf("memory show: %v", err)
 	}
 	_ = foldJSON(t, work)
-	writeFile(t, filepath.Join(work, ".memory/hits.json"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits.json"),
 		`{"version": 1, "notes": {"pins-shas": {"count": 1, "first": "2026-01-01T00:00:00Z", "last": "2026-01-01T00:00:00Z"}}}`)
 
 	stdout, _, err := runCLI(t, work, "memory", "stats")
@@ -1786,7 +1782,7 @@ func TestMemoryStatsKeepsTheLinesTheSessionHookParses(t *testing.T) {
 // no reads still means the count is not this checkout's alone.
 func TestMemoryStatsWithACommittedRecordButNoHits(t *testing.T) {
 	work := hitsProject(t)
-	writeFile(t, filepath.Join(work, ".memory/hits.json"), `{"version": 1, "notes": {}}`)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits.json"), `{"version": 1, "notes": {}}`)
 
 	stdout, _, err := runCLI(t, work, "memory", "stats")
 	if err != nil {
@@ -1808,7 +1804,7 @@ func TestMemoryHitsFoldCheckWithNothingToFold(t *testing.T) {
 	if code, stdout, stderr := exitCodeWithStderr(t, work, "memory", "hits", "fold", "--check"); code != 0 || stderr != "" {
 		t.Errorf("--check with no log exited %d with stdout %q, stderr %q, want 0 and empty stderr", code, stdout, stderr)
 	}
-	writeFile(t, filepath.Join(work, ".memory/.hits.jsonl"), "")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/.hits.jsonl"), "")
 	if code, stdout, stderr := exitCodeWithStderr(t, work, "memory", "hits", "fold", "--check"); code != 0 || stderr != "" {
 		t.Errorf("--check with an empty log exited %d with stdout %q, stderr %q, want 0 and empty stderr", code, stdout, stderr)
 	}
@@ -1823,7 +1819,7 @@ func TestMemoryHitsFoldCheckWithNothingToFold(t *testing.T) {
 	if res := foldJSON(t, work); res.Shard != "" || res.Hits != 0 {
 		t.Errorf("fold --json with an empty log = %+v, want no shard", res)
 	}
-	if _, err := os.Stat(filepath.Join(work, ".memory/hits")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(work, ".agentic-toolkit/memory/hits")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("fold with an empty log created the shard directory (%v)", err)
 	}
 }
@@ -1899,7 +1895,7 @@ func TestMemoryHitsIsAProbeableGroup(t *testing.T) {
 // stderr and skipped, and stats still exits 0.
 func TestMemoryStatsWarnsOnAnUnreadableShard(t *testing.T) {
 	work := hitsProject(t)
-	writeFile(t, filepath.Join(work, ".memory/hits/2026-01-01-main-bad.json"), "{")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/2026-01-01-main-bad.json"), "{")
 
 	stdout, stderr, err := runCLI(t, work, "memory", "stats")
 	if err != nil {
@@ -1930,7 +1926,7 @@ func TestMemoryHitsFoldTextNamesTheShardAndTheLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory hits fold: %v", err)
 	}
-	line := regexp.MustCompile(`^folded 2 reads over 1 note into \.memory/hits/(\d{4}-\d{2}-\d{2})-no-branch-[0-9a-f]{8}\.json; \.memory/\.hits\.jsonl emptied\n$`)
+	line := regexp.MustCompile(`^folded 2 reads over 1 note into \.agentic-toolkit/memory/hits/(\d{4}-\d{2}-\d{2})-no-branch-[0-9a-f]{8}\.json; \.agentic-toolkit/memory/\.hits\.jsonl emptied\n$`)
 	m := line.FindStringSubmatch(stdout)
 	if m == nil {
 		t.Fatalf("fold printed %q, want the reads, the shard and the emptied log", stdout)
@@ -1969,7 +1965,7 @@ func TestMemoryHitsHelpDescribesEachCommand(t *testing.T) {
 // checkout's without a shard present.
 func TestMemoryStatsJSONReportsTheCompactedFile(t *testing.T) {
 	work := hitsProject(t)
-	writeFile(t, filepath.Join(work, ".memory/hits.json"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits.json"),
 		`{"version": 1, "notes": {"pins-shas": {"count": 2, "first": "2026-01-01T00:00:00Z", "last": "2026-01-02T00:00:00Z"}}}`)
 
 	stdout, _, err := runCLI(t, work, "memory", "stats", "--json")
@@ -1995,9 +1991,9 @@ func TestMemoryStatsJSONReportsTheCompactedFile(t *testing.T) {
 // records that do read are still counted, and the stderr warning is kept.
 func TestMemoryStatsJSONListsAnUnreadableHitRecord(t *testing.T) {
 	work := hitsProject(t)
-	writeFile(t, filepath.Join(work, ".memory/hits.json"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits.json"),
 		`{"version": 1, "notes": {"pins-shas": {"count": 2, "first": "2026-01-01T00:00:00Z", "last": "2026-01-02T00:00:00Z"}}}`)
-	writeFile(t, filepath.Join(work, ".memory/hits/2026-01-01-main-bad.json"), "{")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits/2026-01-01-main-bad.json"), "{")
 
 	stdout, stderr, err := runCLI(t, work, "memory", "stats", "--json")
 	if err != nil {
@@ -2027,7 +2023,7 @@ func TestMemoryStatsJSONListsAnUnreadableHitRecord(t *testing.T) {
 // so a consumer does not have to tell a missing field from an empty one.
 func TestMemoryStatsJSONUnreadableHitsIsAnEmptyArrayWhenAllRead(t *testing.T) {
 	work := hitsProject(t)
-	writeFile(t, filepath.Join(work, ".memory/hits.json"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/hits.json"),
 		`{"version": 1, "notes": {"pins-shas": {"count": 2, "first": "2026-01-01T00:00:00Z", "last": "2026-01-02T00:00:00Z"}}}`)
 
 	stdout, stderr, err := runCLI(t, work, "memory", "stats", "--json")

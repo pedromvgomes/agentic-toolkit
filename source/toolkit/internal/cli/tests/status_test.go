@@ -117,11 +117,11 @@ func TestStatus_SourceStack_ConfigVsLockfileDrift(t *testing.T) {
 	}{
 		{
 			name: "extends",
-			body: "description: Extends an external stack.\nextends:\n  - " + url + "/stacks/default.yaml@main\n",
+			body: "description: Extends an external stack.\nextends:\n  - " + url + "/.agentic-toolkit/catalog/stacks/default.yaml@main\n",
 		},
 		{
 			name: "category entry",
-			body: "description: Names an external skill.\nskills:\n  - " + url + "/definitions/skills/foo@main\n",
+			body: "description: Names an external skill.\nskills:\n  - " + url + "/.agentic-toolkit/catalog/skills/foo@main\n",
 		},
 	}
 
@@ -131,7 +131,7 @@ func TestStatus_SourceStack_ConfigVsLockfileDrift(t *testing.T) {
 			if err := copyTree("testdata/primary", source); err != nil {
 				t.Fatalf("copy source tree: %v", err)
 			}
-			writeFile(t, filepath.Join(source, "stacks", "drifted.yaml"), tc.body)
+			writeFile(t, filepath.Join(source, ".agentic-toolkit", "catalog", "stacks", "drifted.yaml"), tc.body)
 
 			work := t.TempDir()
 			cache := t.TempDir()

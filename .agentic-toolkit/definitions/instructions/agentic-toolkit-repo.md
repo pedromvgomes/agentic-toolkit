@@ -1,0 +1,140 @@
+---
+description: What this repository is, how to build and test it, and the boundaries an agent works inside. Scoped to agentic-toolkit itself — no consumer stack should list it.
+---
+
+# agentic-toolkit
+
+A toolkit that distributes agent definitions (skills, agents, rules, hooks, MCP servers,
+settings) from source repos into consumer repos, and drives a repo-resident memory store and a
+multi-model code-review flow. Two things in one repo: a catalog of definitions under
+`.agentic-toolkit/catalog/` plus shareable stacks in `.agentic-toolkit/catalog/stacks/` bundling them, and the `agtk` CLI that consumer repos run
+to render a chosen stack into their platform's native layout (`.claude/`, `CLAUDE.md`,
+`.agents/`, `AGENTS.md`, `.codex/`).
+
+Full documentation: [README.md](README.md), [docs/CONSUMER-GUIDE.md](docs/CONSUMER-GUIDE.md).
+
+For the project's domain vocabulary — **Definition**, **Stack**, **Note**, **Reviewer**,
+**Panel**, **Task**, **Platform**, **Adapter**, and more — read [CONTEXT.md](CONTEXT.md)
+before writing about any of those concepts. Terms there are precise and words listed under
+`_Avoid_` are deliberately banned; using a wrong synonym (e.g. "preset" for **Stack**, "gate" for
+**Predecessor**) reads as a misunderstanding, not a style choice.
+
+## Commands
+
+- **Build**: `make build` (writes `./bin/agtk`, stamped with `git describe`)
+- **Install**: `make install`
+- **Test**: `make test` (`go -C source/toolkit test ./...`)
+- **Single test / package**: `go -C source/toolkit test ./internal/cli/tests -run TestName`
+- **Format**: `make fmt` (`gofmt -s -w .`)
+- **Regenerate the schema docs**: `make generate` — `docs/SCHEMA.md` and
+  `docs/CONFIG-SCHEMA.md` are generated from the structs and committed
+- **Vet**: `make vet`
+- **Full check** (fmt + vet + test + gofmt cleanliness): `make check`
+
+Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo root, so a bare
+`go test ./...` from the root finds no module — use the Makefile, or `go -C source/toolkit`.
+
+## Project structure
+
+- `source/toolkit/` — the Go tooling, all of it, and `go.mod`/`go.sum`: the module root. The
+  module path stays `github.com/pedromvgomes/agentic-toolkit`, so imports read
+  `…/agentic-toolkit/internal/…` and do not repeat the directory. The toolchain therefore
+  cannot fetch this module — `go install` is not an install path, and release tags stay plain
+  semver rather than carrying a `source/toolkit/` prefix.
+- `source/toolkit/cmd/agtk/` — CLI entrypoint
+- `source/toolkit/internal/cli/` — every command is a `go.vipengele.org/cli` library command, not cobra.
+  A usage error exits 2 (only `guard footers` opts in to a different code on purpose); `pr wait`
+  reports action needed with exit 8. `agtk config`, `update` and `version` run on the
+  `go.vipengele.org/config` and `go.vipengele.org/update` libraries
+- `source/toolkit/internal/` — CLI implementation (private packages): `resolver`, `lockfile`,
+  `stack`, `definitions`, `sourceref`/`sourcestore` (fetch/cache), `review`/`reviewrun`/`reviewpost`/
+  `reviewapprove` (code-review flow), `curator`, `memory`, `githubapp`, `backlog` (`agtk backlog
+  list|verify|labels|state|closes`: reads, except `labels sync`, which writes the repository's `agtk:*` labels, and
+  `labels sync --full` also deletes retired labels (ADR-0034), and `state`, which moves an item's
+  `agtk:*` state label; `closes` prints an item's `Closes` lines; decides under ADR-0028 whether an issue may be acted on, with a token only), `prwait` (`agtk pr wait`: polls a pull request's checks, statuses and
+  threads until one verdict, with an exit code per verdict; judges a failure or waiting thread
+  only once no check is still running unless `--fail-fast`; reads with a token only, writes
+  nothing; ADR-0029), `reviewloop` (behind `agtk code-review loop begin|status|path|raise|run`, and the deprecated `triage begin|status|path` aliases: the review loop's ledger per branch and phase, its pass cap (five by default, ten at most, ADR 0052) and the next-step state machine; every ledger writer holds a flock on `<phase>.json.lock` from read to save, apart from `loop run`'s `<phase>.review.lock` held across a panel; `loop run` gates a review on the ledger and records the reviewed head; `loop raise` lifts a capped phase's cap and refuses unless stdin and stdout are terminals), `triagecheck` (the triage contract's checker behind `agtk code-review triage`: the checks a triage step must pass before it is recorded in the ledger, and the owner acceptance `agtk code-review accept` records in it (trust-based, ADR 0051); shells out to git and gh), `reviewgit` (reads git for the loop and the checker) and `ledgerdoc` (the untyped JSON layer both read and write their documents through), `relay` (dispatches a registered repository's own GitHub Actions workflow to
+  post or approve on behalf of a machine holding no App registration; never imports `githubapp`),
+  `cloudinit` (`agtk cloud init`: git identity and the user's own SSH signing key from `AGTK_*`
+  environment variables), `usage` (parses Claude Code session and subagent transcripts into
+  token-count rows deterministically, with no model call, and stamps each row with the Project,
+  repo, Claude account and host of the session's cwd), `usagestate` (the Collector's per-machine
+  Ledger and Outbox under the XDG state directory, behind a flock lock, plus the scan and flush
+  stamps and the rejected-row logs; unix only), `usagetoken` (the ingest token: format, file and
+  `AGTK_USAGE_TOKEN`; `Withhold` and `DenyTools` keep it out of spawned model runs), `usageingest`
+  (`agtk usage push`'s sender: wire format, retries, acknowledgement and classification of
+  responses under the contract in `contracts/usage-ingest/`), `gitremote`
+  (stdlib-only strict `owner/repo` parser for a checkout's remote URL, shared by `review` and
+  `cli`), `config` (the user's `config.yaml`: `auto_update.*`), `selfupdate` (`agtk update`, with the embedded minisign key), `bump` (`agtk bump check`: read-only; resolves each locked remote Pin live, compares
+  referenced content at the candidate version, applies semver/branch/prefix/cooldown policy, and
+  exits 0, 1 or 11; scans the stacks under the catalog's `stacks/`, falling back to a root `stacks/` and reporting, rather than failing on, files there that are not stacks; only the files named in `live_resolution_surface_test.go` may import it or
+  name the live provider and prober), `adapters` (per-platform render targets, over the shared
+  `adapters/fsops`)
+- `.agentic-toolkit/` — the repo's Toolkit namespace (see CONTEXT.md): the entry manifest and lockfile,
+  `code-review/` (review manifest and notes), `definitions/` (what only this repo uses),
+  `catalog/` (what it publishes, below), `memory/` (the memory store) and `repo.md` (absent here;
+  this file is the repo's description)
+- `contracts/usage-ingest/` — the usage ingest contract between the Collector and the Worker:
+  versioned JSON Schemas, the token format (`v1/token.md`) and valid/invalid example bodies that
+  both sides test against; `usageingest/contract_test.go` is the Collector's test
+- `.agentic-toolkit/catalog/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
+  `instructions/`, `mcp/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid
+  categories the schema defines and this repo currently ships none of; a workflow definition
+  is validated through the hatua SDK and rendered by no adapter (ADR 0031). See
+  [`docs/SCHEMA.md`](docs/SCHEMA.md) for the shape each category's files must take.
+- `.agentic-toolkit/catalog/stacks/` — shareable manifests consumer repos `extends:`: `default.yaml` (the feature flow,
+  workflow-agnostic skills, the plan-approval instruction and a session-start hook that runs
+  `agtk cloud init` (one line and nothing else unless one of `AGTK_GH_USER`,
+  `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), extending `memory.yaml` and
+  `no-attribution.yaml`), `memory.yaml` (the store, its commands and the memory-first
+  instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
+  commit, PR and session-link attribution; Claude-only, adoptable on its own), `maintenance.yaml`
+  (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
+  per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
+  `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
+- `docs/adr/` — architecture decision records; consult before changing something an ADR already
+  settled
+- `docs/FEATURE-FLOW.md` — the feature flow (`/plan-initiative` puts an approved plan on the
+  GitHub-issue backlog as an Initiative, its Features written in full and their items as stubs;
+  `/detail-feature` details a Feature's items; `implement-backlog-item` implements an item
+  verified by `agtk backlog verify` → review → open PR)
+- `docs/releases/` — one `vX.Y.Z.md` per release. Merging a new one to `main` is the release:
+  `.github/workflows/auto-release.yml` dispatches `release.yml`, which tags and publishes.
+  Nobody pushes a tag (ADR 0030, 0035); the repo-local `release` skill under `.agentic-toolkit/definitions/skills/` carries the procedure
+- `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
+  `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
+
+## Definitions catalog
+
+Adding or changing a definition means editing a file under `.agentic-toolkit/catalog/<category>/...` and, if
+it should ship by default, wiring it into `.agentic-toolkit/catalog/stacks/default.yaml` (or another stack). Read
+[`docs/SCHEMA.md`](docs/SCHEMA.md) first — each category has a fixed shape, and
+`source/toolkit/internal/definitions` validates against it at render time. A definition no
+stack lists is never opened and never reported: adding the file is not adding the definition.
+
+## Boundaries
+
+### Always do
+- Run `make check` before considering a change to Go code done
+- Look up unfamiliar domain terms in [CONTEXT.md](CONTEXT.md) rather than guessing a synonym
+- Check `docs/adr/` before revisiting a decision that already has one
+- Keep a skill's `SKILL.md` under the size budget in `source/toolkit/internal/cli/tests/skill_size_budget_test.go`;
+  text only a conditional branch needs goes in the skill's `references/`, read where it applies
+- Add a stack-render test under `source/toolkit/internal/cli/tests/` when a stack's rendered output changes
+- Update `docs/CONSUMER-GUIDE.md` and `.agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md`
+  together when changing entry-manifest/stack semantics — the two describe the same
+  entry-manifest-vs-Stack model from different angles (the guide is the fuller reference,
+  `REFERENCE.md` is scoped to what an agent inside a consumer repo needs), and updating one
+  without the other lets it silently go wrong
+
+### Ask first
+- Renumbering or superseding an existing ADR
+- Changing what a released stack (`.agentic-toolkit/catalog/stacks/*.yaml`) bundles by default for existing consumers
+
+### Never do
+- Duplicate CONTEXT.md's glossary definitions elsewhere — link to it instead
+- Commit secrets, API keys, or GitHub App credentials
+- Hand-edit `AGENTS.md`, `CLAUDE.md`'s managed region, or anything under `.claude/`, `.agents/`
+  and `.codex/` — every one of them is rendered from this catalog, and an edit there is
+  overwritten by the next `agtk render`

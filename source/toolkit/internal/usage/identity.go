@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 
@@ -66,9 +67,9 @@ type LookupEnv func(key string) (string, bool)
 // ResolveIdentity resolves the identity of a session that ran in cwd, reading
 // the environment only through lookup, which must be non-nil.
 //
-// Repo is the origin remote's owner/name as gitremote.RemoteSlug reads it,
-// and nil when cwd is empty, is not a git checkout, has no origin, or has an
-// origin RemoteSlug refuses. RemoteSlug accepts only a two-segment
+// Repo is the origin remote's owner/name as gitremote.RemoteSlugContext reads
+// it under ctx, and nil when cwd is empty, is not a git checkout, has no
+// origin, has an origin RemoteSlug refuses, or ctx ends before git answers. RemoteSlug accepts only a two-segment
 // owner/repository address, so a GitLab subgroup, a nested GitHub Enterprise
 // organisation, a local path and Claude Code's cloud proxy form
 // http://local_proxy@127.0.0.1:PORT/git/owner/repo all give a nil Repo.
@@ -81,9 +82,9 @@ type LookupEnv func(key string) (string, bool)
 // Host is HostCloud when RemoteEnv is non-empty and HostLocal otherwise. The
 // Claude account fields are the values of AccountUUIDEnv,
 // OrganizationUUIDEnv and UserEmailEnv, each nil when unset or empty.
-func ResolveIdentity(cwd string, lookup LookupEnv) Identity {
+func ResolveIdentity(ctx context.Context, cwd string, lookup LookupEnv) Identity {
 	id := Identity{
-		Repo:             repoOf(cwd),
+		Repo:             repoOf(ctx, cwd),
 		AccountUUID:      envValue(lookup, AccountUUIDEnv),
 		OrganizationUUID: envValue(lookup, OrganizationUUIDEnv),
 		UserEmail:        envValue(lookup, UserEmailEnv),
@@ -99,11 +100,11 @@ func ResolveIdentity(cwd string, lookup LookupEnv) Identity {
 // repoOf reads the origin remote of the checkout at cwd. An empty cwd is not
 // looked up: git would run in this process's own directory and report a
 // repository the session never ran in.
-func repoOf(cwd string) *string {
+func repoOf(ctx context.Context, cwd string) *string {
 	if cwd == "" {
 		return nil
 	}
-	slug, err := gitremote.RemoteSlug(cwd, gitremote.DefaultRemote)
+	slug, err := gitremote.RemoteSlugContext(ctx, cwd, gitremote.DefaultRemote)
 	if err != nil {
 		return nil
 	}

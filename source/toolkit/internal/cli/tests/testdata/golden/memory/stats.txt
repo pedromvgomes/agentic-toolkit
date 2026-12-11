@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-root:        .memory
+root:        .agentic-toolkit/memory
 notes:       1
   invariant: 1
   verified:  1
@@ -14,9 +14,9 @@ cold:        1 of 1 notes never read
              pins-shas
 --- files
 .agentic-toolkit/manifest.yaml
-.memory/.gitignore
-.memory/INDEX.md
-.memory/candidates/.gitkeep
-.memory/notes/pins-shas.md
+.agentic-toolkit/memory/.gitignore
+.agentic-toolkit/memory/INDEX.md
+.agentic-toolkit/memory/candidates/.gitkeep
+.agentic-toolkit/memory/notes/pins-shas.md
 internal/lockfile/types.go
 internal/resolver/graph.go

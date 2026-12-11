@@ -11,12 +11,12 @@ import (
 // TestResolveStack_NoEntryManifest_NoConventionScan pins what a stack-only
 // resolve contains: the named stack's entries and nothing else. Convention
 // scanning belongs to an entry manifest, so a tree that happens to hold an
-// `agentic/` root contributes nothing here.
+// `.agentic-toolkit/definitions/` root contributes nothing here.
 func TestResolveStack_NoEntryManifest_NoConventionScan(t *testing.T) {
 	fsys := makeMapFS(map[string]string{
-		"stacks/default.yaml":              stackBody(nil, map[string][]string{"skills": {"tidy"}}),
-		"definitions/skills/tidy/SKILL.md": validSkillBody("Tidy skill"),
-		"agentic/instructions/repo.md":     validInstructionBody("Repo-scoped instruction"),
+		"stacks/default.yaml":                               stackBody(nil, map[string][]string{"skills": {"tidy"}}),
+		".agentic-toolkit/catalog/skills/tidy/SKILL.md":     validSkillBody("Tidy skill"),
+		".agentic-toolkit/definitions/instructions/repo.md": validInstructionBody("Repo-scoped instruction"),
 	})
 
 	st, err := stack.ParseInFS(fsys, "stacks/default.yaml")

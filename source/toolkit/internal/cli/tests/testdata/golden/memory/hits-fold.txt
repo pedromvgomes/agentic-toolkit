@@ -1,13 +1,13 @@
 exit: 0
 --- stdout
-folded 2 reads over 1 note into .memory/hits/<shard>.json; .memory/.hits.jsonl emptied
+folded 2 reads over 1 note into .agentic-toolkit/memory/hits/<shard>.json; .agentic-toolkit/memory/.hits.jsonl emptied
 --- files
 .agentic-toolkit/manifest.yaml
-.memory/.gitignore
-.memory/.hits.jsonl
-.memory/INDEX.md
-.memory/candidates/.gitkeep
-.memory/hits/<shard>.json
-.memory/notes/pins-shas.md
+.agentic-toolkit/memory/.gitignore
+.agentic-toolkit/memory/.hits.jsonl
+.agentic-toolkit/memory/INDEX.md
+.agentic-toolkit/memory/candidates/.gitkeep
+.agentic-toolkit/memory/hits/<shard>.json
+.agentic-toolkit/memory/notes/pins-shas.md
 internal/lockfile/types.go
 internal/resolver/graph.go

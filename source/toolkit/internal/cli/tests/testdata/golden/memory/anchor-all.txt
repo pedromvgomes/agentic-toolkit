@@ -6,6 +6,6 @@ anchored 1 note:
     internal/lockfile/*.go                       -> 1 match
 --- files
 .agentic-toolkit/manifest.yaml
-.memory/notes/pins-shas.md
+.agentic-toolkit/memory/notes/pins-shas.md
 internal/lockfile/types.go
 internal/resolver/graph.go

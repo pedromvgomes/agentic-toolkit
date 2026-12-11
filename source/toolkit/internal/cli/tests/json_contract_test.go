@@ -42,8 +42,8 @@ func TestMemoryStatsJSONShape(t *testing.T) {
 	if got["version"] != float64(1) {
 		t.Errorf("version = %v, want 1", got["version"])
 	}
-	if got["root"] != ".memory" {
-		t.Errorf("root = %v, want the default store .memory", got["root"])
+	if got["root"] != ".agentic-toolkit/memory" {
+		t.Errorf("root = %v, want the default store .agentic-toolkit/memory", got["root"])
 	}
 	if got["notes"] != float64(0) {
 		t.Errorf("notes = %v, want 0 for a store with none", got["notes"])
@@ -109,8 +109,8 @@ func TestBacklogLabelsRetiredJSONShape(t *testing.T) {
 // the keys that schema requires are the keys the output has.
 func TestWorkflowShowJSONKeepsItsSchemaMarker(t *testing.T) {
 	work := workflowRepo(t, map[string]string{
-		".agentic-toolkit/manifest.yaml": "stacks: []\n",
-		"agentic/workflows/triage.yaml":  workflowBody("triage", "Triage"),
+		".agentic-toolkit/manifest.yaml":                     "stacks: []\n",
+		".agentic-toolkit/definitions/workflows/triage.yaml": workflowBody("triage", "Triage"),
 	})
 	got := decodeObject(t, runBinaryIn(t, work, "", "workflow", "show", "triage", "--json"))
 	requireKeys(t, "workflow show --json", got, "version", "id", "name", "source", "definition")

@@ -91,8 +91,8 @@ func TestMemoryGrantsFallBackToTheDefaultRoot(t *testing.T) {
 	allow := renderWithMemoryRoot(t, "")
 
 	for _, want := range []string{
-		"Read(**/" + memory.DefaultRoot + "/INDEX.md)",
-		"Edit(**/" + memory.DefaultRoot + "/candidates/**)",
+		"Read(**/.agentic-toolkit/memory/INDEX.md)",
+		"Edit(**/.agentic-toolkit/memory/candidates/**)",
 	} {
 		if !hasGrant(allow, want) {
 			t.Errorf("settings.json pre-approves no %q:\n%v", want, allow)

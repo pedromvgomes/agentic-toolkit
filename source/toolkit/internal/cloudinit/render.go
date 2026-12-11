@@ -39,16 +39,6 @@ const (
 	LockFileName     = ".agentic-toolkit/lock.yaml"
 )
 
-// The root-level paths the Toolkit namespace replaces. A checkout holding
-// the manifest at LegacyManifestFileName is still rendered, so that `agtk
-// render` reports the move it needs instead of the checkout being skipped
-// without a word; and a lockfile committed at LegacyLockFileName counts,
-// since a ref is history the move cannot rewrite.
-const (
-	LegacyManifestFileName = ".agentic-toolkit.yaml"
-	LegacyLockFileName     = ".agentic-toolkit.lock.yaml"
-)
-
 // renderWaitDelay bounds how long a render killed at its timeout may keep
 // its output pipes open through a child of its own, such as a git clone.
 const renderWaitDelay = 5 * time.Second
@@ -124,26 +114,16 @@ func checkouts(ctx context.Context, root string) ([]string, error) {
 // to.
 // A directory nested inside another work tree is skipped too, since HEAD's
 // lockfile there is the enclosing checkout's and not its own.
-//
-// The manifest and the committed lockfile are each accepted at either their
-// Toolkit namespace path or their legacy root path. A checkout still on the
-// legacy layout is rendered so that render's refusal, which names the move,
-// is reported among the failures.
 func renderable(ctx context.Context, dir string) bool {
-	if !regularFile(filepath.Join(dir, filepath.FromSlash(ManifestFileName))) &&
-		!regularFile(filepath.Join(dir, LegacyManifestFileName)) {
+	if !regularFile(filepath.Join(dir, filepath.FromSlash(ManifestFileName))) {
 		return false
 	}
 	prefix, err := git(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil || strings.TrimSpace(prefix) != "" {
 		return false
 	}
-	for _, lock := range []string{LockFileName, LegacyLockFileName} {
-		if _, err := git(ctx, dir, "cat-file", "-e", "HEAD:"+lock); err == nil {
-			return true
-		}
-	}
-	return false
+	_, err = git(ctx, dir, "cat-file", "-e", "HEAD:"+LockFileName)
+	return err == nil
 }
 
 // regularFile reports whether p is a regular file.

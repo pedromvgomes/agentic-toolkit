@@ -128,8 +128,8 @@ func TestALocalSkillStaysStrict(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			entryFS := withEntryManifest(map[string]string{
-				"stack.yaml":                        stackBody(nil, map[string][]string{"skills": {"local"}}),
-				"definitions/skills/local/SKILL.md": body,
+				"stack.yaml": stackBody(nil, map[string][]string{"skills": {"local"}}),
+				".agentic-toolkit/catalog/skills/local/SKILL.md": body,
 			})
 			if _, err := resolveEntry(t, entryFS, newFakeProvider()); err == nil {
 				t.Fatal("expected a strict parse error")

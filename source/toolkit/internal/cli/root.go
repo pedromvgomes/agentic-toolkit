@@ -46,10 +46,10 @@ type Env struct {
 	ConfigPath string
 
 	// SourceDir, when set, is the absolute path to a toolkit source tree
-	// (containing stacks/ and definitions/), from --source. Mutually
+	// (containing .agentic-toolkit/catalog/), from --source. Mutually
 	// exclusive with ConfigPath. agtk applies from it as if run there: the
 	// entry manifest is <SourceDir>/.agentic-toolkit/manifest.yaml by default, or the
-	// named stack at <SourceDir>/stacks/<StackName>.yaml when StackName is
+	// named stack at <SourceDir>/.agentic-toolkit/catalog/stacks/<StackName>.yaml when StackName is
 	// set. Output and the lockfile land in WorkDir, leaving the source tree
 	// untouched.
 	SourceDir string
@@ -78,15 +78,6 @@ const ConfigFileName = NamespaceDir + "/manifest.yaml"
 
 // LockFileName is the lockfile's path relative to the project root.
 const LockFileName = NamespaceDir + "/lock.yaml"
-
-// LegacyConfigFileName and LegacyLockFileName are the root-level paths the
-// Toolkit namespace replaces for the entry manifest and its lockfile. A
-// working tree holding either is refused with the command that moves it
-// (see legacylayout.go); neither is ever read.
-const (
-	LegacyConfigFileName = ".agentic-toolkit.yaml"
-	LegacyLockFileName   = ".agentic-toolkit.lock.yaml"
-)
 
 // stdinIsTerminal returns env.StdinIsTerminal's answer when it is set, and
 // otherwise true only when env.Stdin is the process's real stdin AND that
@@ -118,8 +109,7 @@ func Execute() int {
 
 // renderParseError renders a stack manifest that does not parse as labelled
 // rows — the file with its line and column, the reason, and the detail — so
-// the path is printed once and a multi-line detail stays readable. A
-// legacy-layout refusal gets its own heading, since no parse took place.
+// the path is printed once and a multi-line detail stays readable.
 func renderParseError(pe *stack.ParseError) string {
 	loc := pe.Path
 	if pe.Line > 0 {
@@ -129,10 +119,6 @@ func renderParseError(pe *stack.ParseError) string {
 		}
 	}
 	header := "failed to parse stack manifest"
-	if pe.Kind == stack.ErrLegacyLayout {
-		// Nothing was parsed: the file is refused for where it is.
-		header = "found agtk's configuration at the repository root"
-	}
 	var b strings.Builder
 	b.WriteString(header + "\n")
 	fmt.Fprintf(&b, "file:    %s\n", loc)

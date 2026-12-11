@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
@@ -73,7 +74,7 @@ func TestTheProjectIsTheVariableTrimmedWhenItHoldsAnything(t *testing.T) {
 		{"whitespace", map[string]string{"AGTK_PROJECT": " \t\n"}, slug, slug},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			id := usage.ResolveIdentity(dir, env(tc.vars))
+			id := usage.ResolveIdentity(context.Background(), dir, env(tc.vars))
 			wantPtr(t, "Project", id.Project, ptr(tc.want))
 			wantPtr(t, "Repo", id.Repo, ptr(tc.repoW))
 		})
@@ -81,7 +82,7 @@ func TestTheProjectIsTheVariableTrimmedWhenItHoldsAnything(t *testing.T) {
 }
 
 func TestTheVariableNamesTheProjectWithoutARepoOrADirectory(t *testing.T) {
-	id := usage.ResolveIdentity("", env(map[string]string{"AGTK_PROJECT": "billing"}))
+	id := usage.ResolveIdentity(context.Background(), "", env(map[string]string{"AGTK_PROJECT": "billing"}))
 	wantPtr(t, "Project", id.Project, ptr("billing"))
 	wantPtr(t, "Repo", id.Repo, nil)
 }
@@ -93,7 +94,7 @@ func TestTheRepoIsTheOriginRemotesOwnerAndName(t *testing.T) {
 		"https://github.com/" + slug,
 	} {
 		dir := checkout(t, "work", url)
-		id := usage.ResolveIdentity(dir, env(nil))
+		id := usage.ResolveIdentity(context.Background(), dir, env(nil))
 		wantPtr(t, url+" Repo", id.Repo, ptr(slug))
 		wantPtr(t, url+" Project", id.Project, ptr(slug))
 	}
@@ -104,7 +105,7 @@ func TestTheRepoIsTheOriginRemotesOwnerAndName(t *testing.T) {
 func TestARemoteOtherThanOriginIsNotTheRepo(t *testing.T) {
 	dir := checkout(t, "work", "")
 	run(t, dir, "remote", "add", "upstream", "https://github.com/"+slug)
-	id := usage.ResolveIdentity(dir, env(nil))
+	id := usage.ResolveIdentity(context.Background(), dir, env(nil))
 	wantPtr(t, "Repo", id.Repo, nil)
 	wantPtr(t, "Project", id.Project, ptr("work"))
 }
@@ -118,7 +119,7 @@ func TestARefusedRemoteFallsBackToTheDirectoryName(t *testing.T) {
 		"http://local_proxy@127.0.0.1:41234/git/pedromvgomes/agentic-toolkit",
 	} {
 		dir := checkout(t, "my-checkout", url)
-		id := usage.ResolveIdentity(dir, env(nil))
+		id := usage.ResolveIdentity(context.Background(), dir, env(nil))
 		wantPtr(t, url+" Repo", id.Repo, nil)
 		wantPtr(t, url+" Project", id.Project, ptr("my-checkout"))
 	}
@@ -126,14 +127,14 @@ func TestARefusedRemoteFallsBackToTheDirectoryName(t *testing.T) {
 
 func TestACheckoutWithoutOriginFallsBackToTheDirectoryName(t *testing.T) {
 	dir := checkout(t, "no-origin", "")
-	id := usage.ResolveIdentity(dir, env(nil))
+	id := usage.ResolveIdentity(context.Background(), dir, env(nil))
 	wantPtr(t, "Repo", id.Repo, nil)
 	wantPtr(t, "Project", id.Project, ptr("no-origin"))
 }
 
 func TestADirectoryThatIsNotACheckoutFallsBackToItsName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "plain")
-	id := usage.ResolveIdentity(dir, env(nil))
+	id := usage.ResolveIdentity(context.Background(), dir, env(nil))
 	wantPtr(t, "Repo", id.Repo, nil)
 	wantPtr(t, "Project", id.Project, ptr("plain"))
 }
@@ -141,13 +142,13 @@ func TestADirectoryThatIsNotACheckoutFallsBackToItsName(t *testing.T) {
 // An empty cwd is not resolved against the process's own directory, which is
 // itself a checkout with an origin while these tests run.
 func TestAnEmptyCwdHasNoRepoAndNoProject(t *testing.T) {
-	id := usage.ResolveIdentity("", env(nil))
+	id := usage.ResolveIdentity(context.Background(), "", env(nil))
 	wantPtr(t, "Repo", id.Repo, nil)
 	wantPtr(t, "Project", id.Project, nil)
 }
 
 func TestTheRootDirectoryNamesNoProject(t *testing.T) {
-	id := usage.ResolveIdentity(string(filepath.Separator), env(nil))
+	id := usage.ResolveIdentity(context.Background(), string(filepath.Separator), env(nil))
 	wantPtr(t, "Repo", id.Repo, nil)
 	wantPtr(t, "Project", id.Project, nil)
 }
@@ -162,7 +163,7 @@ func TestTheHostIsCloudOnlyWhenTheRemoteVariableHoldsAValue(t *testing.T) {
 		{"empty", map[string]string{"CLAUDE_CODE_REMOTE": ""}, usage.HostLocal},
 		{"unset", map[string]string{}, usage.HostLocal},
 	} {
-		if got := usage.ResolveIdentity("", env(tc.vars)).Host; got != tc.want {
+		if got := usage.ResolveIdentity(context.Background(), "", env(tc.vars)).Host; got != tc.want {
 			t.Errorf("%s: Host = %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -177,7 +178,7 @@ func TestEachAccountValueComesFromItsOwnVariable(t *testing.T) {
 		"CLAUDE_CODE_ORGANIZATION_UUID": "org-1",
 		"CLAUDE_CODE_USER_EMAIL":        "someone@example.com",
 	}
-	id := usage.ResolveIdentity("", env(all))
+	id := usage.ResolveIdentity(context.Background(), "", env(all))
 	wantPtr(t, "AccountUUID", id.AccountUUID, ptr("acct-1"))
 	wantPtr(t, "OrganizationUUID", id.OrganizationUUID, ptr("org-1"))
 	wantPtr(t, "UserEmail", id.UserEmail, ptr("someone@example.com"))
@@ -193,7 +194,7 @@ func TestEachAccountValueComesFromItsOwnVariable(t *testing.T) {
 			} else {
 				vars[key] = ""
 			}
-			id := usage.ResolveIdentity("", env(vars))
+			id := usage.ResolveIdentity(context.Background(), "", env(vars))
 			want := func(k string) *string {
 				if k == key {
 					return nil
@@ -208,7 +209,7 @@ func TestEachAccountValueComesFromItsOwnVariable(t *testing.T) {
 }
 
 func TestAnAbsentValueSerialisesAsNull(t *testing.T) {
-	b, err := json.Marshal(usage.ResolveIdentity("", env(nil)))
+	b, err := json.Marshal(usage.ResolveIdentity(context.Background(), "", env(nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,4 +349,15 @@ func TestResolveAccountGivesTheRunningSessionTheEnvironmentWhenItsRootIsNeitherO
 	if got.UserEmail == nil || *got.UserEmail != email {
 		t.Errorf("account = %+v, want the environment's email", got)
 	}
+}
+
+// git is not waited on once the caller's context has ended: the Repo is nil
+// and the Project falls back to the directory name.
+func TestAnEndedContextResolvesNoRepo(t *testing.T) {
+	dir := checkout(t, "work", "https://github.com/"+slug)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	id := usage.ResolveIdentity(ctx, dir, env(nil))
+	wantPtr(t, "Repo", id.Repo, nil)
+	wantPtr(t, "Project", id.Project, ptr("work"))
 }

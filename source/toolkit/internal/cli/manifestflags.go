@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"go.vipengele.org/cli/spec"
@@ -41,10 +40,10 @@ func NewManifestFlags() *ManifestFlags {
 			"path to the entry manifest (default: ./"+ConfigFileName+"). Inside a "+NamespaceDir+"/ directory, paths resolve from that directory's parent and the lockfile is "+LockFileName+" there; anywhere else, paths resolve from the file's own directory and the lockfile is <name>.lock.yaml beside it. Render output still goes to the working directory.",
 			spec.Inherited(), spec.Complete(spec.CompleteFiles())),
 		source: spec.StringFlag("source",
-			"path to a toolkit source tree (with stacks/ and definitions/) to apply from, as if agtk were run there. Output and lockfile go to the working directory. Mutually exclusive with --config.",
+			"path to a toolkit source tree (with .agentic-toolkit/catalog/) to apply from, as if agtk were run there. Output and lockfile go to the working directory. Mutually exclusive with --config.",
 			spec.Inherited(), spec.Complete(spec.CompleteDirs())),
 		stack: spec.StringFlag("stack",
-			"optional named stack to apply from --source (resolves to <source>/stacks/<stack>.yaml instead of the source's "+ConfigFileName+").",
+			"optional named stack to apply from --source (resolves to <source>/.agentic-toolkit/catalog/stacks/<stack>.yaml instead of the source's "+ConfigFileName+").",
 			spec.Inherited()),
 	}
 }
@@ -87,25 +86,10 @@ func (m *ManifestFlags) Resolve(inv *spec.Invocation) (ManifestPaths, error) {
 
 // Env builds the Env a command body runs against: the invocation's streams and
 // working directory with the manifest flags it was given resolved onto it.
-// Without --config or --source it refuses a working tree holding the entry
-// manifest or lockfile at the repository root (refuseLegacyLayout), so every
-// command that reads the manifest names the move instead of acting as though
-// the repo had none.
 func (m *ManifestFlags) Env(inv *spec.Invocation) (*Env, error) {
 	p, err := m.Resolve(inv)
 	if err != nil {
 		return nil, err
-	}
-	if p.ConfigPath == "" && p.SourceDir == "" {
-		workDir := inv.Env.WorkDir
-		if workDir == "" {
-			if workDir, err = os.Getwd(); err != nil {
-				return nil, fmt.Errorf("locate the working directory: %w", err)
-			}
-		}
-		if err := refuseLegacyLayout(workDir); err != nil {
-			return nil, err
-		}
 	}
 	return &Env{
 		Stdin:      inv.Env.Stdin,

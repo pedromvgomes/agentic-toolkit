@@ -12,21 +12,21 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 )
 
-const catalogSetting = "bump:\n  catalog: definitions\n"
+const catalogSetting = "bump:\n  catalog: .agentic-toolkit/catalog\n"
 
 // catalogConsumer writes a consumer whose entry manifest extends base's
 // locked v1.0.0, with extra after its stacks and the published stack files
-// in files. The Catalog, definitions/, holds one Definition that makes no
+// in files. The Catalog, .agentic-toolkit/catalog, holds one Definition that makes no
 // remote reference.
 func catalogConsumer(t *testing.T, base bumpRemote, extra string, files map[string]string, rows ...lockfile.ResolvedSource) string {
 	t.Helper()
-	files["definitions/skills/local/SKILL.md"] = bumpSkill("local", "mine")
+	files[".agentic-toolkit/catalog/skills/local/SKILL.md"] = bumpSkill("local", "mine")
 	return bumpConsumer(t, []string{base.stackRef("v1.0.0")}, extra, files, append([]lockfile.ResolvedSource{base.row()}, rows...)...)
 }
 
 // skillRef is a published stack's entry naming skill foo at ref of r.
 func skillRef(r *gitfixture.Repo, ref string) string {
-	return r.URL() + "/definitions/skills/foo@" + ref
+	return r.URL() + "/.agentic-toolkit/catalog/skills/foo@" + ref
 }
 
 func pinByID(t *testing.T, rep bumpReport, id string) int {
@@ -47,9 +47,9 @@ func pinByID(t *testing.T, rep bumpReport, id string) int {
 func TestBumpCheckCatalogProposesAnUnlockedTagInAPublishedStack(t *testing.T) {
 	base := fooRemote(t)
 	r := fooRemote(t)
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -60,7 +60,7 @@ func TestBumpCheckCatalogProposesAnUnlockedTagInAPublishedStack(t *testing.T) {
 	if p.Status != "proposed" || p.URL != r.repo.URL() || p.LockedSHA != r.locked || p.CandidateRef != "v1.1.0" || p.CandidateSHA != cand {
 		t.Errorf("pin = %+v, want v1.0.0 at %s proposed to v1.1.0 at %s", p, r.locked, cand)
 	}
-	if !slices.Equal(p.Origins, []string{"stacks/pub.yaml"}) {
+	if !slices.Equal(p.Origins, []string{".agentic-toolkit/catalog/stacks/pub.yaml"}) {
 		t.Errorf("origins = %q, want the published stack", p.Origins)
 	}
 
@@ -73,9 +73,9 @@ func TestBumpCheckCatalogProposesAnUnlockedTagInAPublishedStack(t *testing.T) {
 func TestBumpCheckCatalogReportsAnUnlockedBranchInAPublishedStackFloating(t *testing.T) {
 	base := fooRemote(t)
 	r := gitfixture.New(t)
-	r.Commit(bumpAgo(60), "head", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one")})
+	r.Commit(bumpAgo(60), "head", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one")})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + skillRef(r, "main") + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + skillRef(r, "main") + "\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, 0)
@@ -87,10 +87,10 @@ func TestBumpCheckCatalogReportsAnUnlockedBranchInAPublishedStackFloating(t *tes
 func TestBumpCheckCatalogReportsATagInAnotherRepositorysStackUpstreamOnly(t *testing.T) {
 	base := fooRemote(t)
 	inner := fooRemote(t)
-	inner.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
+	inner.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + inner.stackRef("v1.0.0") + "\n"})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "extends:\n  - " + outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, 0)
@@ -98,7 +98,7 @@ func TestBumpCheckCatalogReportsATagInAnotherRepositorysStackUpstreamOnly(t *tes
 	if p.Status != "upstream-only" || !hasFlag(p.Flags, "upstream-only") {
 		t.Errorf("pin = %s %q, want upstream-only", p.Status, p.Flags)
 	}
-	if want := outer.repo.URL() + "/stacks/o.yaml@v1.0.0"; !slices.Equal(p.Origins, []string{want}) {
+	if want := outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0"; !slices.Equal(p.Origins, []string{want}) {
 		t.Errorf("origins = %q, want %s", p.Origins, want)
 	}
 	if o := rep.Pins[pinByID(t, rep, outer.id())]; o.Status != "unchanged" {
@@ -108,9 +108,9 @@ func TestBumpCheckCatalogReportsATagInAnotherRepositorysStackUpstreamOnly(t *tes
 
 func TestBumpCheckCatalogDoesNotReportALockedPinTwice(t *testing.T) {
 	base := fooRemote(t)
-	base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	base.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -121,13 +121,13 @@ func TestBumpCheckCatalogDoesNotReportALockedPinTwice(t *testing.T) {
 
 func TestBumpCheckCatalogComparesALockedPinAgainstThePublishedStacksThatReachIt(t *testing.T) {
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   bumpFooStack,
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
-		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       bumpFooStack,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "one"),
 	})
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/bar/SKILL.md": bumpSkill("bar", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "two")})
 	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/.agentic-toolkit/catalog/skills/bar@v1.0.0\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -141,9 +141,9 @@ func TestBumpCheckCatalogComparesALockedPinAgainstThePublishedStacksThatReachIt(
 
 func TestBumpCheckCatalogReportsARefLessReferenceFloatingBesideTheUrlsOnlyLockRow(t *testing.T) {
 	base := fooRemote(t)
-	base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	base.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + base.repo.URL() + "/definitions/skills/foo\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + base.repo.URL() + "/.agentic-toolkit/catalog/skills/foo\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -156,16 +156,16 @@ func TestBumpCheckCatalogReportsARefLessReferenceFloatingBesideTheUrlsOnlyLockRo
 func TestBumpCheckCatalogFoldsAPinEveryPublishedStackNames(t *testing.T) {
 	base := fooRemote(t)
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	entry := "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n"
-	dir := catalogConsumer(t, base, catalogSetting, map[string]string{"stacks/a.yaml": entry, "stacks/b.yaml": entry})
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{".agentic-toolkit/catalog/stacks/a.yaml": entry, ".agentic-toolkit/catalog/stacks/b.yaml": entry})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
 	if len(rep.Pins) != 2 {
 		t.Fatalf("pins = %+v, want the unlocked tag once beside the locked base", rep.Pins)
 	}
 	p := rep.Pins[pinByID(t, rep, r.id())]
-	if p.Status != "proposed" || !slices.Equal(p.Origins, []string{"stacks/a.yaml", "stacks/b.yaml"}) {
+	if p.Status != "proposed" || !slices.Equal(p.Origins, []string{".agentic-toolkit/catalog/stacks/a.yaml", ".agentic-toolkit/catalog/stacks/b.yaml"}) {
 		t.Errorf("pin = %s from %q, want proposed from both stacks", p.Status, p.Origins)
 	}
 }
@@ -174,7 +174,7 @@ func TestBumpCheckCatalogReportsAnUnresolvablePinAsAnErrorAndStillReportsTheRest
 	base := fooRemote(t)
 	r := fooRemote(t)
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v9.9.9") + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v9.9.9") + "\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, 1)
@@ -189,9 +189,9 @@ func TestBumpCheckCatalogReportsAnUnresolvablePinAsAnErrorAndStillReportsTheRest
 func TestBumpCheckCatalogReportsAnUnreachableSourceOnlyARemoteStackExtends(t *testing.T) {
 	base := fooRemote(t)
 	broken := "file://" + filepath.Join(t.TempDir(), "missing.git")
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + broken + "/stacks/x.yaml@v1.0.0\n"})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + broken + "/.agentic-toolkit/catalog/stacks/x.yaml@v1.0.0\n"})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0\n",
 	})
 
 	res := runBumpCheck(t, dir)
@@ -206,15 +206,15 @@ func TestBumpCheckCatalogReportsAnUnreachableSourceOnlyARemoteStackExtends(t *te
 func TestBumpCheckCatalogFailsWhenAStacksRootIsNotTheCatalog(t *testing.T) {
 	base := fooRemote(t)
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml":         "root: lib\nskills:\n  - foo\n",
-		"lib/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/stacks/pub.yaml": "root: lib\nskills:\n  - foo\n",
+		"lib/skills/foo/SKILL.md":                  bumpSkill("foo", "one"),
 	})
 
 	res := runBumpCheck(t, dir)
 	if res.code != 1 {
 		t.Fatalf("exit %d, want 1\n%s%s", res.code, res.stdout, res.stderr)
 	}
-	for _, s := range []string{"stacks/pub.yaml", `"lib"`, `"definitions"`} {
+	for _, s := range []string{".agentic-toolkit/catalog/stacks/pub.yaml", `"lib"`, `".agentic-toolkit/catalog"`} {
 		if !strings.Contains(res.stderr, s) {
 			t.Errorf("stderr does not name %s: %q", s, res.stderr)
 		}
@@ -226,7 +226,7 @@ func TestBumpCheckCatalogSaysWhenTheCatalogContributesNothing(t *testing.T) {
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{})
 
 	res := runBumpCheck(t, dir)
-	if res.code != 0 || !strings.Contains(res.stdout, "catalog definitions: no definition carries a pin (1 scanned)") {
+	if res.code != 0 || !strings.Contains(res.stdout, "catalog .agentic-toolkit/catalog: no definition carries a pin (1 scanned)") {
 		t.Errorf("exit %d, the report does not say the catalog contributes nothing:\n%s", res.code, res.stdout)
 	}
 	if json := runBumpCheck(t, dir, "--json"); !strings.Contains(json.stderr, "contributes nothing") {
@@ -234,18 +234,99 @@ func TestBumpCheckCatalogSaysWhenTheCatalogContributesNothing(t *testing.T) {
 	}
 }
 
+func TestBumpCheckCatalogNamesARootStacksFileItSkipped(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/deploy.yaml": "{{- if .Values.enabled }}\napiVersion: v1\n{{- end }}\n",
+	})
+
+	const want = "stacks/deploy.yaml: skipped (not valid YAML"
+	res := runBumpCheck(t, dir)
+	if res.code != 0 || !strings.Contains(res.stdout, want) || !strings.Contains(res.stdout, "contributes nothing") {
+		t.Errorf("exit %d, the report does not name the skipped file beside the catalog note:\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	if json := runBumpCheck(t, dir, "--json"); !strings.Contains(json.stderr, want) {
+		t.Errorf("--json does not name the skipped file on stderr: %q", json.stderr)
+	}
+}
+
+func TestBumpCheckCatalogListsARootStacksFileItSkippedInTheJSONBody(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		"stacks/deploy.yaml": "{{- if .Values.enabled }}\napiVersion: v1\n{{- end }}\n",
+	})
+
+	res := runBumpCheck(t, dir, "--json")
+	var body struct {
+		Skipped []struct {
+			Path   string `json:"path"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
+		t.Fatalf("exit %d, stdout is not one JSON object: %v\n%s", res.code, err, res.stdout)
+	}
+	if res.code != 0 || len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/deploy.yaml" ||
+		!strings.Contains(body.Skipped[0].Reason, "not valid YAML") {
+		t.Errorf("exit %d, skipped = %+v, want stacks/deploy.yaml skipped as not valid YAML\n%s", res.code, body.Skipped, res.stdout)
+	}
+}
+
+func TestBumpCheckCatalogListsAShadowedRootStacksFileInTheJSONBody(t *testing.T) {
+	base := fooRemote(t)
+	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
+		".agentic-toolkit/catalog/stacks/new.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+		"stacks/pub.yaml":                          "skills:\n  - " + skillRef(base.repo, "v9.9.9") + "\n",
+	})
+
+	res := runBumpCheck(t, dir, "--json")
+	var body struct {
+		Pins []struct {
+			Ref string `json:"ref"`
+		} `json:"pins"`
+		Skipped []struct {
+			Path   string `json:"path"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
+		t.Fatalf("exit %d, stdout is not one JSON object: %v\n%s", res.code, err, res.stdout)
+	}
+	if res.code != 0 || len(body.Skipped) != 1 || body.Skipped[0].Path != "stacks/pub.yaml" ||
+		!strings.Contains(body.Skipped[0].Reason, "shadowed by .agentic-toolkit/catalog/stacks") {
+		t.Errorf("exit %d, skipped = %+v, want stacks/pub.yaml shadowed\n%s", res.code, body.Skipped, res.stdout)
+	}
+	if len(body.Pins) != 1 || body.Pins[0].Ref != "v1.0.0" {
+		t.Errorf("pins = %+v, want only the namespace stack's Pin at v1.0.0\n%s", body.Pins, res.stdout)
+	}
+}
+
+func TestBumpCheckWritesAnEmptySkippedListWhenNothingIsSkipped(t *testing.T) {
+	base := fooRemote(t)
+	for name, extra := range map[string]string{"catalog": catalogSetting, "no catalog": ""} {
+		res := runBumpCheck(t, catalogConsumer(t, base, extra, map[string]string{}), "--json")
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(res.stdout), &body); err != nil {
+			t.Fatalf("%s: stdout is not one JSON object: %v\n%s", name, err, res.stdout)
+		}
+		if got := string(body["skipped"]); got != "[]" {
+			t.Errorf("%s: skipped = %q, want []", name, got)
+		}
+	}
+}
+
 func TestBumpCheckWithoutACatalogReportsOnlyTheLockfileUnchanged(t *testing.T) {
 	base := fooRemote(t)
 	r := fooRemote(t)
-	r.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
-	published := map[string]string{"stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n"}
+	r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	published := map[string]string{".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + skillRef(r.repo, "v1.0.0") + "\n"}
 	withStacks := catalogConsumer(t, base, "", published)
 	without := catalogConsumer(t, base, "", map[string]string{})
 
 	for _, args := range [][]string{nil, {"--json"}} {
 		got, want := runBumpCheck(t, withStacks, args...), runBumpCheck(t, without, args...)
 		if got.code != 0 || got != want {
-			t.Errorf("args %q: with unlocked pins in stacks/ = %+v, want the lockfile-only report %+v", args, got, want)
+			t.Errorf("args %q: with unlocked pins in .agentic-toolkit/catalog/stacks/ = %+v, want the lockfile-only report %+v", args, got, want)
 		}
 	}
 	if raw := runBumpCheck(t, withStacks).stdout; strings.Contains(raw, r.repo.URL()) || strings.Contains(raw, "catalog") {
@@ -255,16 +336,16 @@ func TestBumpCheckWithoutACatalogReportsOnlyTheLockfileUnchanged(t *testing.T) {
 
 func TestBumpCheckCatalogComparesALockedPinReachedOnlyThroughAStackAPublishedStackExtends(t *testing.T) {
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   bumpFooStack,
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
-		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       bumpFooStack,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "one"),
 	})
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/bar/SKILL.md": bumpSkill("bar", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "two")})
 	y := newBumpRemote(t, map[string]string{
-		"stacks/y.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/y.yaml": "skills:\n  - " + r.repo.URL() + "/.agentic-toolkit/catalog/skills/bar@v1.0.0\n",
 	})
 	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "extends:\n  - " + y.repo.URL() + "/stacks/y.yaml@v1.0.0" + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "extends:\n  - " + y.repo.URL() + "/.agentic-toolkit/catalog/stacks/y.yaml@v1.0.0" + "\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -277,9 +358,9 @@ func TestBumpCheckCatalogComparesALockedPinReachedOnlyThroughAStackAPublishedSta
 func TestBumpCheckCatalogEscapesControlCharactersInAnUnresolvedRootError(t *testing.T) {
 	base := fooRemote(t)
 	broken := "file://" + filepath.Join(t.TempDir(), "never\x1b[2K.git")
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - \"" + strings.ReplaceAll(broken, "\x1b", "\\e") + "/stacks/x.yaml@v1.0.0\"\n"})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - \"" + strings.ReplaceAll(broken, "\x1b", "\\e") + "/.agentic-toolkit/catalog/stacks/x.yaml@v1.0.0\"\n"})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0\n",
 	})
 
 	res := runBumpCheck(t, dir)
@@ -296,10 +377,10 @@ func TestBumpCheckCatalogEscapesControlCharactersInAnUnresolvedRootError(t *test
 
 func TestBumpCheckCatalogCreditsARefLessExtendOfAPinLockedOnceDespiteAnotherUnlockedRefOfTheRepository(t *testing.T) {
 	base := fooRemote(t)
-	cand := base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := base.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	base.repo.Tag("v0.9.0", base.locked)
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "extends:\n  - " + base.repo.URL() + "/stacks/s.yaml\n" +
+		".agentic-toolkit/catalog/stacks/pub.yaml": "extends:\n  - " + base.repo.URL() + "/.agentic-toolkit/catalog/stacks/s.yaml\n" +
 			"skills:\n  - " + skillRef(base.repo, "v0.9.0") + "\n",
 	})
 
@@ -308,20 +389,20 @@ func TestBumpCheckCatalogCreditsARefLessExtendOfAPinLockedOnceDespiteAnotherUnlo
 	if p.Status != "proposed" || p.CandidateSHA != cand {
 		t.Errorf("pin = %s to %s, want proposed to %s", p.Status, p.CandidateSHA, cand)
 	}
-	if !slices.Contains(p.Origins, "stacks/pub.yaml") {
+	if !slices.Contains(p.Origins, ".agentic-toolkit/catalog/stacks/pub.yaml") {
 		t.Errorf("origins = %q, want the published stack that extends the repository without a ref", p.Origins)
 	}
 }
 
 func TestBumpCheckCatalogProposesALockedPinWhenOnlyARefLessReferenceInAPublishedStackReachesTheChange(t *testing.T) {
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   bumpFooStack,
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
-		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       bumpFooStack,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "one"),
 	})
-	cand := r.release(30, "v1.1.0", map[string]string{"definitions/skills/bar/SKILL.md": bumpSkill("bar", "two")})
+	cand := r.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "two")})
 	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/.agentic-toolkit/catalog/skills/bar\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, cli.BumpCheckProposedExitCode)
@@ -333,11 +414,11 @@ func TestBumpCheckCatalogProposesALockedPinWhenOnlyARefLessReferenceInAPublished
 
 func TestBumpCheckCatalogComparesALockedPinOnTheEntryWhenAPublishedStackDoesNotResolve(t *testing.T) {
 	base := fooRemote(t)
-	cand := base.release(30, "v1.1.0", map[string]string{"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two")})
+	cand := base.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two")})
 	broken := "file://" + filepath.Join(t.TempDir(), "missing.git")
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + broken + "/stacks/x.yaml@v1.0.0\n"})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + broken + "/.agentic-toolkit/catalog/stacks/x.yaml@v1.0.0\n"})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\nskills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "extends:\n  - " + outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0\nskills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
 	})
 
 	res := runBumpCheck(t, dir, "--json")
@@ -351,16 +432,16 @@ func TestBumpCheckCatalogComparesALockedPinOnTheEntryWhenAPublishedStackDoesNotR
 	if p := rep.Pins[pinByID(t, rep, base.id())]; p.Status != "proposed" || p.CandidateSHA != cand {
 		t.Errorf("pin = %s to %s (error %q), want proposed to %s", p.Status, p.CandidateSHA, p.Error, cand)
 	}
-	if !strings.Contains(res.stderr, "stacks/pub.yaml") || !strings.Contains(res.stderr, broken) {
+	if !strings.Contains(res.stderr, ".agentic-toolkit/catalog/stacks/pub.yaml") || !strings.Contains(res.stderr, broken) {
 		t.Errorf("stderr does not name the unchecked stack and its failure: %q", res.stderr)
 	}
 }
 
 func TestBumpCheckCatalogReportsALockedPinAsAnErrorWhenTheEntrySideDoesNotCompare(t *testing.T) {
 	base := fooRemote(t)
-	base.release(30, "v1.1.0", map[string]string{"stacks/s.yaml": "no_such_field: 1\n" + bumpFooStack})
+	base.release(30, "v1.1.0", map[string]string{".agentic-toolkit/catalog/stacks/s.yaml": "no_such_field: 1\n" + bumpFooStack})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + skillRef(base.repo, "v1.0.0") + "\n",
 	})
 
 	rep := bumpCheckJSON(t, dir, 1)
@@ -371,16 +452,16 @@ func TestBumpCheckCatalogReportsALockedPinAsAnErrorWhenTheEntrySideDoesNotCompar
 
 func TestBumpCheckCatalogReportsAPublishedStackThatDoesNotCompareAtTheCandidate(t *testing.T) {
 	r := newBumpRemote(t, map[string]string{
-		"stacks/s.yaml":                   bumpFooStack,
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "one"),
-		"definitions/skills/bar/SKILL.md": bumpSkill("bar", "one"),
+		".agentic-toolkit/catalog/stacks/s.yaml":       bumpFooStack,
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "one"),
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": bumpSkill("bar", "one"),
 	})
 	cand := r.release(30, "v1.1.0", map[string]string{
-		"definitions/skills/foo/SKILL.md": bumpSkill("foo", "two"),
-		"definitions/skills/bar/SKILL.md": "---\nname: [unterminated\n---\n",
+		".agentic-toolkit/catalog/skills/foo/SKILL.md": bumpSkill("foo", "two"),
+		".agentic-toolkit/catalog/skills/bar/SKILL.md": "---\nname: [unterminated\n---\n",
 	})
 	dir := catalogConsumer(t, r, catalogSetting, map[string]string{
-		"stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/definitions/skills/bar@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/pub.yaml": "skills:\n  - " + r.repo.URL() + "/.agentic-toolkit/catalog/skills/bar@v1.0.0\n",
 	})
 
 	res := runBumpCheck(t, dir, "--json")
@@ -394,7 +475,7 @@ func TestBumpCheckCatalogReportsAPublishedStackThatDoesNotCompareAtTheCandidate(
 	if p := rep.Pins[pinByID(t, rep, r.id())]; p.Status != "proposed" || p.CandidateSHA != cand {
 		t.Errorf("pin = %s to %s, want the entry's own comparison kept: proposed to %s", p.Status, p.CandidateSHA, cand)
 	}
-	for _, want := range []string{"stacks/pub.yaml", r.id(), "v1.1.0", "sequence end token"} {
+	for _, want := range []string{".agentic-toolkit/catalog/stacks/pub.yaml", r.id(), "v1.1.0", "sequence end token"} {
 		if !strings.Contains(res.stderr, want) {
 			t.Errorf("stderr does not carry %q: %q", want, res.stderr)
 		}
@@ -417,16 +498,16 @@ func TestBumpCheckCatalogReportsEveryKindOfFailureTogether(t *testing.T) {
 	base := fooRemote(t)
 	missing := "file://" + filepath.Join(t.TempDir(), "missing.git")
 	broken := "file://" + filepath.Join(t.TempDir(), "never.git")
-	outer := newBumpRemote(t, map[string]string{"stacks/o.yaml": "extends:\n  - " + broken + "/stacks/x.yaml@v1.0.0\n"})
+	outer := newBumpRemote(t, map[string]string{".agentic-toolkit/catalog/stacks/o.yaml": "extends:\n  - " + broken + "/.agentic-toolkit/catalog/stacks/x.yaml@v1.0.0\n"})
 	dir := catalogConsumer(t, base, catalogSetting, map[string]string{
-		"stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/stacks/o.yaml@v1.0.0\n",
-		"stacks/b.yaml": "skills:\n  - " + missing + "/definitions/skills/foo@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/a.yaml": "extends:\n  - " + outer.repo.URL() + "/.agentic-toolkit/catalog/stacks/o.yaml@v1.0.0\n",
+		".agentic-toolkit/catalog/stacks/b.yaml": "skills:\n  - " + missing + "/.agentic-toolkit/catalog/skills/foo@v1.0.0\n",
 	})
 	res := runBumpCheck(t, dir)
 	if res.code != 1 {
 		t.Fatalf("exit %d, want 1\n%s%s", res.code, res.stdout, res.stderr)
 	}
-	for _, want := range []string{"pins could not be checked", "a scanned root could not be resolved", "stacks/a.yaml"} {
+	for _, want := range []string{"pins could not be checked", "a scanned root could not be resolved", ".agentic-toolkit/catalog/stacks/a.yaml"} {
 		if !strings.Contains(res.stderr, want) {
 			t.Errorf("stderr does not carry %q: %q", want, res.stderr)
 		}
@@ -435,7 +516,7 @@ func TestBumpCheckCatalogReportsEveryKindOfFailureTogether(t *testing.T) {
 
 func TestBumpCheckCatalogWithNothingLockedReportsNoPins(t *testing.T) {
 	dir := bumpConsumer(t, nil, catalogSetting, map[string]string{
-		"definitions/skills/local/SKILL.md": bumpSkill("local", "mine"),
+		".agentic-toolkit/catalog/skills/local/SKILL.md": bumpSkill("local", "mine"),
 	}, []lockfile.ResolvedSource{}...)
 	res := runBumpCheck(t, dir)
 	if res.code != 0 || !strings.Contains(res.stdout, "no pins") || !strings.Contains(res.stdout, "the catalog contributes nothing") {

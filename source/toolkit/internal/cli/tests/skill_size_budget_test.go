@@ -20,12 +20,12 @@ var skillBodyExceptions = map[string]int{
 
 func TestNoSkillBodyExceedsItsSizeBudget(t *testing.T) {
 	root := repoRoot(t)
-	bodies, err := filepath.Glob(filepath.Join(root, "definitions", "skills", "*", "SKILL.md"))
+	bodies, err := filepath.Glob(filepath.Join(root, ".agentic-toolkit", "catalog", "skills", "*", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(bodies) == 0 {
-		t.Fatal("no skill bodies found under definitions/skills")
+		t.Fatal("no skill bodies found under .agentic-toolkit/catalog/skills")
 	}
 	for _, body := range bodies {
 		name := filepath.Base(filepath.Dir(body))

@@ -1,11 +1,10 @@
 memory:
-  root: .memory
   agent: claudecode
 
 stacks:
-  - ./stacks/default.yaml
-  - ./stacks/plannotator.yaml
-  - ./stacks/rtk.yaml
+  - ./.agentic-toolkit/catalog/stacks/default.yaml
+  - ./.agentic-toolkit/catalog/stacks/plannotator.yaml
+  - ./.agentic-toolkit/catalog/stacks/rtk.yaml
 
 platforms:
   - claude

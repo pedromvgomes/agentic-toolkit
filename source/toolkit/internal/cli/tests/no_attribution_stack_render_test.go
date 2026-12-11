@@ -90,18 +90,18 @@ func noAttributionAndSharedWorkdir(t *testing.T) (work, cache string) {
 
 	repo := repoRoot(t)
 	src := t.TempDir()
-	writeFile(t, filepath.Join(src, "stacks/no-attribution.yaml"), readFile(t, filepath.Join(repo, "stacks/no-attribution.yaml")))
-	writeFile(t, filepath.Join(src, "definitions/settings/no-attribution.yaml"),
-		readFile(t, filepath.Join(repo, "definitions/settings/no-attribution.yaml")))
-	writeFile(t, filepath.Join(src, "stacks/shared.yaml"), "description: A setting both platforms read.\nsettings:\n  - base\n")
-	writeFile(t, filepath.Join(src, "definitions/settings/base.yaml"),
+	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/stacks/no-attribution.yaml"), readFile(t, filepath.Join(repo, ".agentic-toolkit/catalog/stacks/no-attribution.yaml")))
+	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/settings/no-attribution.yaml"),
+		readFile(t, filepath.Join(repo, ".agentic-toolkit/catalog/settings/no-attribution.yaml")))
+	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/stacks/shared.yaml"), "description: A setting both platforms read.\nsettings:\n  - base\n")
+	writeFile(t, filepath.Join(src, ".agentic-toolkit/catalog/settings/base.yaml"),
 		"description: Baseline settings fragment.\nvalue:\n  model: gpt-5-codex\n")
 
 	url, sha := fixtureRepoFromDir(t, src)
 	work = t.TempDir()
 	cache = t.TempDir()
 	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
-		"stacks:\n  - "+url+"/stacks/no-attribution.yaml@main\n  - "+url+"/stacks/shared.yaml@main\n"+
+		"stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/no-attribution.yaml@main\n  - "+url+"/.agentic-toolkit/catalog/stacks/shared.yaml@main\n"+
 			"platforms:\n  - claude\n  - codex\n")
 	writeLockfile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), url, "main", sha)
 	return work, cache

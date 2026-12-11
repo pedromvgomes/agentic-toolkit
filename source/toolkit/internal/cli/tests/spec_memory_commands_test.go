@@ -52,7 +52,7 @@ func staleMemoryProject(t *testing.T) string {
 func unstampedMemoryProject(t *testing.T) string {
 	t.Helper()
 	work := emptyMemoryProject(t)
-	writeFile(t, filepath.Join(work, ".memory/notes/pins-shas.md"), memoryNote)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/notes/pins-shas.md"), memoryNote)
 	return work
 }
 
@@ -72,7 +72,7 @@ func unfoldedMemoryProject(t *testing.T) string {
 func stagedMemoryProject(t *testing.T) string {
 	t.Helper()
 	work := readMemoryProject(t)
-	writeFile(t, filepath.Join(work, ".memory/candidates", curateCandidateID+".md"),
+	writeFile(t, filepath.Join(work, ".agentic-toolkit/memory/candidates", curateCandidateID+".md"),
 		"---\nabout: lock resolution pins SHAs\nsaw:\n  - internal/resolver/graph.go\n---\n\nSee internal/resolver/graph.go.\n")
 	return work
 }
