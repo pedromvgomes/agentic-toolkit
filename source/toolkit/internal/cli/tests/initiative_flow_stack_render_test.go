@@ -373,14 +373,15 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 	// is parse-checked before the plan is submitted; one a revision of a rejected
 	// or annotated plan adds or changes is named in the resubmitted plan and
 	// parse-checked once it is approved, before any item is written. A diagram
-	// failing that check sends the changed items back through ExitPlanMode before
-	// any item is written, so the body written is the body the user approved.
+	// failing that check sends the whole plan back through ExitPlanMode, with the
+	// changed items named, before any item is written, so the body written is the
+	// body the user approved.
 	detail := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/detail-feature.md")), " ")
 	for _, want := range []string{
 		"a finding you act on adds or changes goes through the `issue-diagrams` parse check again, outside plan mode, before `ExitPlanMode` is called",
 		"The resubmitted plan names each item whose diagrams the revision adds or changes",
 		"before section 7 writes any item, the diagrams the plan named go through the `issue-diagrams` parse check outside plan mode",
-		"then call `EnterPlanMode` and submit the changed items again with `ExitPlanMode`",
+		"then call `EnterPlanMode` and submit the whole plan again with `ExitPlanMode`, its `## Summary` and every item's body included",
 		"section 7 writes only a body the user approved",
 	} {
 		if !strings.Contains(detail, want) {
