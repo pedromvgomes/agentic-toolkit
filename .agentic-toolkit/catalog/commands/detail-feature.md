@@ -189,9 +189,10 @@ change that settles a new decision goes through `settle-decisions`; a change to 
 files or order goes back to `plan-reviewer`. The resubmitted plan names each item whose diagrams
 the revision adds or changes. Then submit it again with `ExitPlanMode`. Nothing in section 7 runs
 until `ExitPlanMode` is approved. Once it is, and before section 7 writes any item, the diagrams
-the plan named go through the `issue-diagrams` parse check outside plan mode. A diagram that fails
-is fixed or dropped, and the user is told which item changed, as section 7 does for the render
-check.
+the plan named go through the `issue-diagrams` parse check outside plan mode. When one fails, fix
+or drop it, then call `EnterPlanMode` and submit the changed items again with `ExitPlanMode`,
+naming what changed, as for any other revision: section 7 writes only a body the user approved, so
+it runs once an approval comes back whose named diagrams all parse.
 
 ## 7 — Put it on the backlog
 
