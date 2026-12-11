@@ -217,11 +217,13 @@ func TestPlanningKeepsTheDocumentsItChangedInAPullRequest(t *testing.T) {
 		"Never merge it.",
 		"git commit -F \"$title\"",
 		"--title \"$(cat \"$title\")\"",
+		"cat > \"$title\" <<'<delimiter>'",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("settle-decisions lacks %q", want)
 		}
 	}
+	assertTitleHeredocsQuoted(t, "settle-decisions", flat)
 	// A title on the command line expands $(...), backticks and $VAR in a
 	// call that holds GH_TOKEN.
 	for _, unwanted := range []string{"git commit -m \"docs(", "--title \"docs("} {

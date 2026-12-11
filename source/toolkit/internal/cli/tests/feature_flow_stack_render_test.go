@@ -177,8 +177,36 @@ func TestOpenPRTitlesThePullRequestConventionally(t *testing.T) {
 	if !strings.Contains(skill, "--title \"$(cat \"$title\")\"") {
 		t.Errorf("open-pr does not pass the title from a file:\n%s", skill)
 	}
+	flat := strings.Join(strings.Fields(skill), " ")
+	if !strings.Contains(flat, `cat > "$title" <<'MMD_<hex>'`) {
+		t.Errorf("open-pr does not write the title through a quoted, fresh heredoc delimiter:\n%s", skill)
+	}
+	assertTitleHeredocsQuoted(t, "open-pr", flat)
 	if _, err := os.Stat(filepath.Join(apply, "CLAUDE.md")); err != nil {
 		t.Errorf("open-pr runs under the repo's git rules, which never rendered: %v", err)
+	}
+}
+
+// assertTitleHeredocsQuoted fails when any heredoc in flat that writes $title
+// has an unquoted delimiter. An unquoted delimiter — <<EOF, << EOF, or the
+// double-quoted <<"EOF" form this check also refuses — leaves the title open to
+// $(...), backtick and $VAR expansion in the call that holds GH_TOKEN, so only
+// a single-quoted delimiter passes. flat is the text with its whitespace
+// collapsed to single spaces.
+func assertTitleHeredocsQuoted(t *testing.T, name, flat string) {
+	t.Helper()
+	const opener = `cat > "$title" <<`
+	rest := flat
+	for {
+		i := strings.Index(rest, opener)
+		if i < 0 {
+			return
+		}
+		rest = rest[i+len(opener):]
+		if !strings.HasPrefix(rest, "'") {
+			end := min(len(rest), 20)
+			t.Errorf("%s writes the title through an unquoted heredoc: %q", name, opener+rest[:end])
+		}
 	}
 }
 
