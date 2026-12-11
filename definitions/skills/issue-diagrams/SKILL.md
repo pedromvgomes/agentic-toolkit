@@ -49,8 +49,9 @@ parse with `mermaid` in `jsdom`, installed into one temporary directory a sessio
 reuses for every diagram it checks. Every package in it, the dependencies of those two included, is
 pinned: a resolution cut off at a fixed date must hash to the value below before anything installs.
 
-**Once per session.** When this session already has the directory, with `node_modules/mermaid` in
-it, reuse it. Otherwise create it, remember the path it prints and use that literal path in every
+**Once per session.** When this session already has the directory and `$dir/pinned` exists in it,
+reuse it. A directory without `pinned` is never reused: `node_modules/mermaid` in it proves nothing
+about what was installed. Otherwise create it, remember the path it prints and use that literal path in every
 later command — shell variables do not survive between calls:
 
 ```bash
@@ -80,17 +81,20 @@ console.log(got === want ? "pinned" : `mismatch ${got}`);
 process.exit(got === want ? 0 : 1);
 ```
 
-Then resolve, check the pin, and install only when it prints `pinned`:
+Then resolve, check the pin, install and mark the directory, as one chain so that `npm ci` cannot
+run after a failure and `pinned` exists only when every step succeeded:
 
 ```bash
-npm install --prefix "$dir" --package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z
-node "$dir/pin.mjs" "$dir/package-lock.json"
-npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts
+npm install --prefix "$dir" --package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z \
+  && node "$dir/pin.mjs" "$dir/package-lock.json" \
+  && npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts \
+  && touch "$dir/pinned"
 ```
 
 Resolving downloads no package code. The hash covers every package's version and integrity, and
-`npm ci` refuses a tarball whose integrity differs, so no dependency floats. `mismatch` means the
-registry no longer resolves to the pinned set: the check cannot run.
+`npm ci` refuses a tarball whose integrity differs, so no dependency floats. `mismatch`, or any
+other failure in the chain, means the check cannot run and the directory is not reused: drop the
+diagram, then delete the directory with `rm -rf "$dir"`.
 
 Then write this script to `$dir/check.mjs`. It stays in `$dir` so `node` resolves both packages
 from `$dir/node_modules`:
@@ -134,7 +138,7 @@ env -i PATH="$PATH" node "$dir/check.mjs" "$dir/diagram.mmd"
   named no line, as when the first line names no diagram type it knows.
 
 **When the check cannot run** — `node` or `npm` missing, the install failing for want of a network,
-`pin.mjs` printing `mismatch`, `node` too old for `jsdom` 31.2.0 (it needs `^22.22.2`, `^24.15.0` or
+`pin.mjs` printing `mismatch` or any other step of the install chain failing, `node` too old for `jsdom` 31.2.0 (it needs `^22.22.2`, `^24.15.0` or
 `>=26`), or the script failing any other way than the two outcomes above — drop the diagram from the
 body and tell the user which diagram was dropped and why. Never post a diagram unchecked.
 
