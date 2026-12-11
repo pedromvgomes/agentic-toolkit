@@ -44,9 +44,11 @@ path. The expansion happens before the pin is recorded, so the short and the lon
 **Whether the lockfile is committed is the repo's choice.** `agtk` reads `lock.yaml` from the working
 tree and does not depend on it being tracked.
 
-**The old layout is refused, not read**, with the `git mv` that moves it: `agentic/` to
-`.agentic-toolkit/definitions/`, `.memory/` to `.agentic-toolkit/memory/`, a root `definitions/` or
-`stacks/` to `.agentic-toolkit/catalog/`. A repo that sets the path itself is not asked to move.
+**The old layout is not read, and agtk says nothing about it.** The person moves `agentic/` to
+`.agentic-toolkit/definitions/`, `.memory/` to `.agentic-toolkit/memory/`, and a root `definitions/` or
+`stacks/` to `.agentic-toolkit/catalog/` by hand, as `docs/MIGRATION.md` lists. A repo that sets the
+path itself is not asked to move. Detecting the old layout would be code that every repo needs once
+and none needs again, so the breaking change is carried by the migration guide instead.
 
 ## Considered options
 
