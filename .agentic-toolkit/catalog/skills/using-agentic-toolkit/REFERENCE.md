@@ -266,7 +266,16 @@ applies only when the change since its origin base touches a matching, non-exclu
 directory include is refused, a missing one is reported). Any other key is refused. Notes and
 their includes are read at the origin base, so a note committed on the branch under review does
 not apply to that branch's own review. Nothing is read by default, and a review manifest that sets
-`conventions:` is refused: name those documents in a note's `include:` instead. Fuller reference:
+`conventions:` is refused: name those documents in a note's `include:` instead.
+
+A stack may also carry notes, in a `review-notes:` list (category `review-note`, file
+`.agentic-toolkit/catalog/review-notes/<name>.md`; its `include:` is `instructions/<name>` or
+`rules/<name>` of the same stack; no adapter renders it). A review resolves the entry manifest's
+stacks at the origin base: local stacks from git, remote stacks from the lockfile and source cache
+only, never fetched, so a cold cache or missing pin fails the review naming `agtk sync`. Stack
+notes come first, in name order; a repo note of the same file stem replaces one, and a
+later-listed stack wins a collision. A review note under the repo's own definitions is refused;
+put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
 `docs/CONSUMER-GUIDE.md`, "Review notes".
 
 ## 4. Gotchas
