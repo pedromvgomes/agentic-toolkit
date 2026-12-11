@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "accepted": 0,
+  "rejected": [
+    {
+      "session_id": "5f0c2a8e-7d1b-4c3a-9e2f-1b6d8a4c0e77",
+      "message_id": "msg_01XyZabc123"
+    }
+  ],
+  "token": {
+    "state": "active",
+    "expires_at": null
+  }
+}

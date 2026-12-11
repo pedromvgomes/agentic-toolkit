@@ -141,9 +141,16 @@ func specCommands() []*spec.Command {
 	return []*spec.Command{
 		newInitSpec(), newLockSpec(), newFetchSpec(), newPlanSpec(),
 		newRenderSpec(), newSyncSpec(), newStatusSpec(), newWorkflowSpec(),
-		newMemorySpec(), newGuardSpec(), newCloudSpec(), newBacklogSpec(), newUsageSpec(),
+		newMemorySpec(), newGuardSpec(), newCloudSpec(), newBacklogSpec(), newUsageGroupSpec(),
 		newPRSpec(), newCodeReviewSpec(), newBumpSpec(),
 	}
+}
+
+// newUsageGroupSpec is the usage group with every command under it.
+func newUsageGroupSpec() *spec.Command {
+	group := newUsageSpec()
+	group.Commands = append(group.Commands, newUsagePushSpec())
+	return group
 }
 
 // ExecuteApp runs the App against o.Env with args and returns the exit code.

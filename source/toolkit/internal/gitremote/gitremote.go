@@ -15,7 +15,8 @@ import (
 const DefaultRemote = "origin"
 
 // gitTimeout bounds the one git command this package runs, which only reads
-// local configuration and so has no reason to wait.
+// local configuration and so has no reason to wait. A caller's context with an
+// earlier deadline bounds it sooner.
 const gitTimeout = 30 * time.Second
 
 // Slug is a repository as GitHub addresses it.
@@ -48,6 +49,12 @@ var slugRE = regexp.MustCompile(`^(?:(?:https?|ssh|git)://)?(?:[^@/]+@)?[^/:]+(?
 // Read from git rather than asked for, so the repository addressed is the one
 // the checkout was cloned from, and a flag cannot let the two diverge silently.
 func RemoteSlug(dir, remote string) (Slug, error) {
+	return RemoteSlugContext(context.Background(), dir, remote)
+}
+
+// RemoteSlugContext is RemoteSlug with the git command bounded by ctx as well
+// as by gitTimeout: a ctx that has ended fails it without waiting for git.
+func RemoteSlugContext(ctx context.Context, dir, remote string) (Slug, error) {
 	if remote == "" {
 		remote = DefaultRemote
 	}
@@ -57,7 +64,7 @@ func RemoteSlug(dir, remote string) (Slug, error) {
 	// — and it can turn a GitHub address into a local mirror path. Where the
 	// bytes travel is git's business; which repository is addressed is the
 	// address the remote was configured with.
-	out, err := git(dir, "config", "--get", "remote."+remote+".url")
+	out, err := git(ctx, dir, "config", "--get", "remote."+remote+".url")
 	if err != nil {
 		return Slug{}, fmt.Errorf("read the %s remote: %w", remote, err)
 	}
@@ -71,9 +78,13 @@ func RemoteSlug(dir, remote string) (Slug, error) {
 
 // git runs one git command in dir and returns its stdout, whether or not the
 // command succeeded. Standard input is closed and no terminal is attached, so
-// a command that would prompt fails instead of waiting.
-func git(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+// a command that would prompt fails instead of waiting. The command is killed
+// when ctx ends or gitTimeout passes, whichever is first.
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- arguments are built here from constants and a remote name
 	cmd.Dir = dir

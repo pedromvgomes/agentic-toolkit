@@ -70,6 +70,7 @@ update: --check --no-completion --yes
 usage:
 usage account:
 usage account list: --json
+usage push: --all --hook --min-interval --rebind-pending --session
 version: --json
 workflow:
 workflow schema:

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -469,6 +470,76 @@ func TestSessionIdentityFallsBackToASubagentsCwd(t *testing.T) {
 	}
 }
 
+func TestSessionIdentityResolvesTheMainTranscriptsFirstRecordCwdOverItsFirstRowCwd(t *testing.T) {
+	identityEnv(t, nil)
+	repo := checkout(t, "work", "https://github.com/"+slug)
+	dir := t.TempDir()
+	main := filepath.Join(dir, "s.jsonl")
+	transcript(t, filepath.Join("testdata", "trailing_stopped.jsonl"), main, filepath.Join(dir, "elsewhere"))
+	b, err := os.ReadFile(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := `{"type":"user","cwd":` + jsonString(t, repo) + `}` + "\n"
+	if err := os.WriteFile(main, append([]byte(first), b...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := usage.ParseSession(main, opts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(res.Rows))
+	}
+	for i, r := range res.Rows {
+		wantPtr(t, fmt.Sprintf("row %d Repo", i), r.Repo, ptr(slug))
+	}
+}
+
+func TestSessionCwdTakesTheMainTranscriptsFirstRecordWithACwdWhetherOrNotItIsARow(t *testing.T) {
+	const fallback = "/rows"
+	cases := map[string]struct{ body, want string }{
+		"unstopped message": {`{"type":"assistant","cwd":"/one","message":{"id":"a","model":"m","stop_reason":null,"usage":{"input_tokens":1}}}` + "\n", "/one"},
+		"non-assistant":     {`{"type":"user","cwd":"/one"}` + "\n" + `{"type":"user","cwd":"/two"}` + "\n", "/one"},
+		"skips a torn line": {"{not json\n" + `{"type":"user","cwd":"/one"}` + "\n", "/one"},
+		"no cwd":            {`{"type":"user"}` + "\n", fallback},
+		"empty":             {"", fallback},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "t.jsonl")
+			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := usage.SessionCwd(context.Background(), path, func() string { return fallback })
+			if err != nil || got != c.want {
+				t.Errorf("SessionCwd = %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestSessionCwdFallsBackToTheRowsAndReportsAnUnreadableMainTranscript(t *testing.T) {
+	got, err := usage.SessionCwd(context.Background(), filepath.Join(t.TempDir(), "missing.jsonl"), func() string { return "/rows" })
+	if got != "/rows" || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("SessionCwd = %q, %v; want the rows' cwd beside a not-exist error", got, err)
+	}
+}
+
+func TestSessionCwdEndsWithItsContext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(path, []byte(`{"type":"user","cwd":"/one"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+	got, err := usage.SessionCwd(ctx, path, func() string { called = true; return "/rows" })
+	if got != "" || !errors.Is(err, context.Canceled) || called {
+		t.Errorf("SessionCwd = %q, %v (rows consulted %v); want \"\" and context.Canceled without the rows", got, err, called)
+	}
+}
+
 // Every row of a session, subagent rows included, carries the account of the
 // main transcript's root: the environment's under the own root, the map's
 // under another.
@@ -544,6 +615,28 @@ func TestEmptyFileYieldsNothing(t *testing.T) {
 func TestMissingFileIsAnError(t *testing.T) {
 	if _, err := usage.ParseFile(filepath.Join(t.TempDir(), "nope.jsonl"), opts); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestAnEndedContextStopsTheParseAndReturnsNoRows(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := usage.ParseFileContext(ctx, filepath.Join("testdata", "split.jsonl"), opts)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if len(res.Rows) != 0 || len(res.Held) != 0 {
+		t.Errorf("res = %+v, want empty", res)
+	}
+}
+
+func TestALiveContextParsesTheSameRowsAsParseFile(t *testing.T) {
+	got, err := usage.ParseFileContext(context.Background(), filepath.Join("testdata", "split.jsonl"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := parse(t, "split.jsonl"); !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseFileContext = %+v, want %+v", got, want)
 	}
 }
 

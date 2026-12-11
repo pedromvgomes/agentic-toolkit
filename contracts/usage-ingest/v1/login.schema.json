@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pedromvgomes/agentic-toolkit/contracts/usage-ingest/v1/login.schema.json",
+  "title": "Usage ingest login",
+  "description": "The bodies of the RFC 8628 device flow that mints an ingest token: POST /v1/login/device starts it and POST /v1/login/token polls it. Each body is one $def and is validated against it; the root constrains nothing.",
+  "$defs": {
+    "device_request": {
+      "title": "POST /v1/login/device request",
+      "type": "object",
+      "required": ["client_name", "label"],
+      "properties": {
+        "client_name": {
+          "description": "The client starting the flow, e.g. agtk.",
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "description": "The machine or environment the minted token is for, shown beside the key so it can be told apart and revoked on its own.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "device_response": {
+      "title": "POST /v1/login/device 200 response",
+      "type": "object",
+      "required": ["device_code", "user_code", "verification_uri", "expires_in", "interval"],
+      "properties": {
+        "device_code": { "type": "string", "minLength": 1 },
+        "user_code": { "type": "string", "minLength": 1 },
+        "verification_uri": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "expires_in": {
+          "description": "Seconds until device_code expires.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "interval": {
+          "description": "The minimum seconds between polls.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "token_request": {
+      "title": "POST /v1/login/token request",
+      "type": "object",
+      "required": ["device_code"],
+      "properties": {
+        "device_code": { "type": "string", "minLength": 1 }
+      }
+    },
+    "token_response": {
+      "title": "POST /v1/login/token 200 response",
+      "type": "object",
+      "required": ["token"],
+      "properties": {
+        "token": {
+          "description": "An ingest token in the format of token.md. The pattern checks its shape; token.md's checks, the checksum and the endpoint among them, are a reader's to run.",
+          "type": "string",
+          "pattern": "^agtk_v1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9_-]{43}\\.[a-z2-7]{6}$"
+        }
+      }
+    },
+    "token_error": {
+      "title": "POST /v1/login/token 400 response",
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "description": "authorization_pending: poll again after interval. slow_down: add 5 seconds to interval, then poll again. access_denied and expired_token end the flow.",
+          "enum": ["authorization_pending", "slow_down", "access_denied", "expired_token"]
+        },
+        "error_description": { "type": "string" }
+      }
+    }
+  }
+}

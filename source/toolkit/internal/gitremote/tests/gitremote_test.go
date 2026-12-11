@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +103,28 @@ func TestAnUnreadableConfigIsReportedWithGitsOwnMessage(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "bad config") || strings.Contains(err.Error(), "exit status") {
 		t.Errorf("git's message is missing from %q", err)
+	}
+}
+
+func TestAnEndedContextFailsTheRemoteReadWithoutReadingIt(t *testing.T) {
+	r := newRepo(t)
+	r.git("remote", "add", "origin", "https://github.com/acme/widgets")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := gitremote.RemoteSlugContext(ctx, r.dir, "origin")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("an ended context read the remote: err = %v", err)
+	}
+}
+
+func TestALiveContextReadsTheRemote(t *testing.T) {
+	r := newRepo(t)
+	r.git("remote", "add", "origin", "https://github.com/acme/widgets")
+	slug, err := gitremote.RemoteSlugContext(context.Background(), r.dir, "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slug.String() != "acme/widgets" {
+		t.Errorf("resolved to %s, want acme/widgets", slug)
 	}
 }

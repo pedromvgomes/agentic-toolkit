@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/pedromvgomes/agentic-driver/agentictest"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // requestFor builds a minimal read-only request, for the assertions about the
@@ -373,6 +375,28 @@ func TestRunReviewsARealRepoThroughTheSeam(t *testing.T) {
 	}
 	if validators != 1 {
 		t.Errorf("a posting context made %d validator runs", validators)
+	}
+}
+
+// A reviewer reads untrusted text, so the ingest token is gone from the
+// environment every spawned model process inherits. The token file is not
+// covered: a model with file-read access could still open it.
+func TestRunRemovesTheIngestTokenVariableFromTheModelEnvironment(t *testing.T) {
+	t.Setenv("AGTK_USAGE_TOKEN", "secret-token")
+	r, base := reviewedRepo(t)
+	inv := &scripted{
+		limits:    map[string]int{"claudecode": 0},
+		reviewer:  []string{findingJSONFor("a.go", "correctness", "AMBER", "x")},
+		validator: []string{`{"verdict":"upheld","severity":"RED","reason":"confirmed"}`},
+		judge:     `{"findings":[],"good":[]}`,
+	}
+	if _, err := Run(context.Background(), Options{
+		Dir: r.dir, Base: base, Context: review.ContextPR, invoker: inv,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := os.LookupEnv("AGTK_USAGE_TOKEN"); ok {
+		t.Errorf("AGTK_USAGE_TOKEN is still in the environment a model process inherits: %q", v)
 	}
 }
 
@@ -1038,5 +1062,41 @@ func TestAnUnreadableValidatorPromptHandsBackEveryCandidateAsItArrived(t *testin
 	}
 	if !got[0].NotValidated || got[1].NotValidated {
 		t.Errorf("not-validated marks are %v and %v, want true and false", got[0].NotValidated, got[1].NotValidated)
+	}
+}
+
+// A run's file tools are denied the directory holding the ingest token file,
+// on a provider that can deny tools; a provider that cannot is not sent a
+// list it would refuse.
+func TestARunIsDeniedTheUsageTokenFile(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	file, err := usagetoken.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := requestFor(t)
+	for _, tool := range []string{"Read", "Grep", "Glob"} {
+		want := tool + "(/" + filepath.ToSlash(filepath.Dir(file)) + "/**)"
+		if !slices.Contains(req.DisallowedTools, want) {
+			t.Errorf("DisallowedTools = %v, want %q", req.DisallowedTools, want)
+		}
+	}
+	codex, err := request(review.Runner{Provider: "codex"}, "prompt", findingSchema,
+		&Root{Code: t.TempDir(), Work: t.TempDir()}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(codex.DisallowedTools) != 0 {
+		t.Errorf("a provider that cannot deny tools was sent %v", codex.DisallowedTools)
+	}
+}
+
+func TestARequestFailsWhenTheUsageStateDirectoryCannotBeLocated(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", "")
+	req, err := request(review.Runner{Provider: "claudecode"}, "prompt", findingSchema,
+		&Root{Code: t.TempDir(), Work: t.TempDir()}, 0)
+	if err == nil {
+		t.Errorf("request = %+v, want an error: a run denied nothing would leave the token file readable", req.DisallowedTools)
 	}
 }
