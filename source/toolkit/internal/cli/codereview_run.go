@@ -81,7 +81,11 @@ const (
 		"repo note of the same name replaces a stack's. A remote stack is read at\n" +
 		"the pin the lockfile at the origin base holds (this machine's lockfile when\n" +
 		"the base commits none), from this machine's source cache, never fetched: a\n" +
-		"pin or a commit either lacks fails the review, and `agtk sync` supplies it.\n" +
+		"pin or a commit either lacks fails the review. A pin the base's lockfile\n" +
+		"lacks, or a lockfile there that does not parse, is repaired at the base\n" +
+		"itself; this branch's lockfile is never read. A base pin the cache lacks is\n" +
+		"cached by `agtk fetch` on a checkout of the origin base. With no lockfile at\n" +
+		"the base, `agtk sync` here supplies what this machine's lockfile lacks.\n" +
 		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +

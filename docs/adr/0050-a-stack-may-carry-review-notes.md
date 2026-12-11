@@ -27,13 +27,19 @@ come from. Only a base that commits no lockfile falls back to the one on the mac
 reads it; a lockfile the base commits but that does not parse, or that the review's view of the
 base withholds, fails the review rather than falling back. A review makes no network call and
 resolves no ref live. A pin the lockfile lacks, or content the cache lacks, is an error that names
-what is missing and `agtk sync`, and it fails the whole review: a review that dropped the Stack's
-notes would hold a change to fewer rules without saying so.
+what is missing and where it is supplied, and it fails the whole review: a review that dropped the
+Stack's notes would hold a change to fewer rules without saying so.
 
-That leaves one limit, accepted. The base's pin must be in the machine's source cache, so a change
+That leaves three limits, accepted. A base whose committed lockfile does not parse, has an
+unsupported version or lacks a pin blocks every review against that base, the review of its own
+repair included, since that review reads the base's lockfile too; the repair lands at the base
+outside the review, and the error says so rather than naming `agtk sync` on the branch, which writes
+a lockfile the review never reads. The base's pin must be in the machine's source cache, so a change
 that bumps a pinned ref cannot be reviewed against the base's rules until the base's pin is cached;
-`agtk fetch` or `agtk sync` on a checkout of the base caches it. A repo that keeps its lockfile out of git is reviewed at the
-machine's pins, which the branch's checkout controls; committing the lockfile is what closes that.
+a base pin the cache lacks is cached by `agtk fetch` or `agtk sync` on a checkout of the base, and
+syncing the branch caches the branch's pins instead. A repo that keeps its lockfile out of git is
+reviewed at the machine's pins, which the branch's checkout controls; committing the lockfile is what
+closes that.
 
 **Stack notes are read before the repo's own, in name order. A repo note of the same name replaces
 a Stack note**, as a local Definition replaces a Stack's. There is no exclusion list: a repo that

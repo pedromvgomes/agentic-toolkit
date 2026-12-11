@@ -34,9 +34,13 @@ import (
 // lockfile at base holds — this machine's lockfile only when base commits none
 // — from this machine's source cache and nothing else: the provider cannot
 // fetch, so a review makes no network call and resolves no ref live. Any
-// failure fails the review, naming `agtk sync` where the lockfile or the cache
-// is what lacks the source. A review that dropped a Stack's notes would hold
-// the change to fewer rules without saying so.
+// failure fails the review, naming the remedy that reaches the lockfile the
+// review reads: a pin missing from base's lockfile is added at base, and a base
+// pin the cache lacks is cached from a checkout of base, since syncing the
+// branch pins and caches the branch's sources, not base's. Only with the
+// machine's lockfile does `agtk sync` on the branch supply what is missing. A
+// review that dropped a Stack's notes would hold the change to fewer rules
+// without saying so.
 //
 // A base with no Entry manifest composes no Stack, so it has no Stack notes and
 // its tree is not listed.
@@ -72,7 +76,7 @@ func stackNotesAndWarningsAtBase(repo, base string) ([]reviewrun.StackNote, []st
 		return nil, nil, fmt.Errorf("the origin base's entry manifest: %w", err)
 	}
 
-	lock, err := lockfileAtBase(repo, base, baseFS)
+	lock, fromBase, err := lockfileAtBase(repo, base, baseFS)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,7 +86,11 @@ func stackNotesAndWarningsAtBase(repo, base string) ([]reviewrun.StackNote, []st
 	}
 	plan, err := resolver.ResolveReviewNotes(manifest, baseFS, sourcestore.NewCacheOnlyProvider(cache, lock))
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve the stacks %s names at the origin base, for their review notes: %w", ConfigFileName, err)
+		err = fmt.Errorf("resolve the stacks %s names at the origin base, for their review notes: %w", ConfigFileName, err)
+		if fromBase {
+			err = baseLockfileRemedy(err)
+		}
+		return nil, nil, err
 	}
 	var warnings []string
 	for _, d := range plan.Diagnostics {
@@ -91,6 +99,21 @@ func stackNotesAndWarningsAtBase(repo, base string) ([]reviewrun.StackNote, []st
 		}
 	}
 	return planNotes(plan), warnings, nil
+}
+
+// baseLockfileRemedy names, ahead of err, where a source the origin base's
+// committed lockfile cannot supply is repaired. The provider's own advice is to
+// run `agtk sync`, which on the branch pins and caches the branch's sources:
+// the review reads neither the branch's lockfile nor its pins, so that advice
+// alone leaves the review failing.
+func baseLockfileRemedy(err error) error {
+	if errors.Is(err, sourcestore.ErrPinNotFound) {
+		err = fmt.Errorf("the %s committed at the origin base lacks a pin a remote stack needs, and the pin has to be added at the base itself, for example by landing a re-locked %s on the base branch; `agtk sync` or `agtk lock` on this branch cannot add it, because the review never reads the branch's lockfile: %w", LockFileName, LockFileName, err)
+	}
+	if errors.Is(err, sourcestore.ErrSourceNotCached) {
+		err = fmt.Errorf("the pinned commit is the origin base's and this machine's source cache lacks it; cache it by running `agtk fetch` (or `agtk sync`) on a checkout of the origin base, since syncing this branch caches the branch's pins instead: %w", err)
+	}
+	return err
 }
 
 // printStackNoteWarnings writes each warning stackNotesAndWarningsAtBase
@@ -163,30 +186,39 @@ func pathAtBase(repo, base, name string) (bool, error) {
 // committed lockfile cannot choose which commit of a remote Stack its own
 // review's notes come from.
 //
-// Only a base that commits no lockfile falls back to this machine's, through
-// machineLockfile. A lockfile base commits that the view withholds — a
-// symlink, say — or that does not parse fails the review rather than falling
-// back, since the fallback is a file the branch's checkout controls.
-func lockfileAtBase(repo, base string, baseFS fs.FS) (*lockfile.Lockfile, error) {
+// fromBase reports whether the lockfile is base's: only a base that commits no
+// lockfile falls back to this machine's, through machineLockfile. A lockfile
+// base commits that the view withholds — a symlink, say — or that does not
+// parse or has an unsupported version fails the review rather than falling
+// back, since the fallback is a file the branch's checkout controls. Its repair
+// lands at base: the review of a branch that repairs it still reads base's.
+func lockfileAtBase(repo, base string, baseFS fs.FS) (lock *lockfile.Lockfile, fromBase bool, err error) {
 	raw, err := fs.ReadFile(baseFS, LockFileName)
 	if err == nil {
-		lock, err := lockfile.ParseBytes(LockFileName, raw)
+		lock, err = lockfile.ParseBytes(LockFileName, raw)
 		if err != nil {
-			return nil, fmt.Errorf("the origin base's lockfile: %w", err)
+			return nil, false, unusableBaseLockfile(err)
 		}
-		return lock, nil
+		return lock, true, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read %s at the origin base: %w", LockFileName, err)
+		return nil, false, unusableBaseLockfile(fmt.Errorf("read %s at the origin base: %w", LockFileName, err))
 	}
 	present, perr := pathAtBase(repo, base, LockFileName)
 	if perr != nil {
-		return nil, perr
+		return nil, false, perr
 	}
 	if present {
-		return nil, fmt.Errorf("read %s at the origin base: %w", LockFileName, err)
+		return nil, false, unusableBaseLockfile(fmt.Errorf("read %s at the origin base: %w", LockFileName, err))
 	}
-	return machineLockfile(repo)
+	lock, err = machineLockfile(repo)
+	return lock, false, err
+}
+
+// unusableBaseLockfile says, ahead of err, that the lockfile the origin base
+// commits cannot be read and where it is repaired.
+func unusableBaseLockfile(err error) error {
+	return fmt.Errorf("the %s committed at the origin base is unusable and has to be repaired at the base itself, for example by landing a re-locked %s on the base branch; `agtk sync` or `agtk lock` on this branch cannot fix it, because the review never reads the branch's lockfile: %w", LockFileName, LockFileName, err)
 }
 
 // machineLockfile reads the lockfile in repo's working tree: the one this
@@ -196,7 +228,8 @@ func lockfileAtBase(repo, base string, baseFS fs.FS) (*lockfile.Lockfile, error)
 //
 // A missing lockfile is an empty one. A repo whose Stacks are all local pins
 // nothing and needs none, and a repo with a remote Stack is told by the
-// provider which pin it lacks and to run `agtk sync`.
+// provider which pin it lacks and to run `agtk sync`, which writes this very
+// file.
 func machineLockfile(repo string) (*lockfile.Lockfile, error) {
 	path := filepath.Join(repo, filepath.FromSlash(LockFileName))
 	lock, err := lockfile.ParseFile(path)

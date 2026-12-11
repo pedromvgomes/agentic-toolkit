@@ -522,11 +522,16 @@ never the branch's own:
   commit of a remote stack its review reads.
 - Remote stacks are read at the base lockfile's pins from the machine's source
   cache only. A base that commits no lockfile is read at the machine's
-  lockfile's pins instead; a committed lockfile that does not parse fails the
-  review. A review never fetches and never resolves a ref live. A pin the
-  lockfile lacks, or content the cache lacks, fails the whole review, naming
-  `agtk sync`; a change that bumps a pin is reviewed once the base's pin is
-  cached. A repo whose stacks are all local needs no lockfile.
+  lockfile's pins instead. A review never fetches and never resolves a ref
+  live. A pin the lockfile lacks, or content the cache lacks, fails the whole
+  review. A committed lockfile that does not parse, has an unsupported version
+  or lacks a pin blocks every review against that base, the review of its own
+  repair included, so the repair lands at the base outside the review: `agtk
+  sync` on the branch writes a lockfile the review never reads. A base pin the
+  cache lacks is cached by `agtk fetch` (or `agtk sync`) on a checkout of the
+  base, so a change that bumps a pin is reviewed once the base's pin is cached.
+  With no lockfile at the base, `agtk sync` supplies what the machine's lacks.
+  A repo whose stacks are all local needs no lockfile.
 - Stack notes are read before the repo's own, in name order. A repo note with
   the same file stem replaces a stack note, and of two stacks that both carry
   one, the later-listed wins. There is no exclusion list: a repo that disagrees

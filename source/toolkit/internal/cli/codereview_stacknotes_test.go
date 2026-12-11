@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -266,6 +267,11 @@ func TestAStackTheLockfileDoesNotPinFailsTheReviewNamingAgtkSync(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "agtk sync") || !strings.Contains(err.Error(), url) {
 		t.Errorf("a stack with no pin: %v", err)
 	}
+	// The base commits no lockfile, so the machine's is read and `agtk sync`
+	// here is the remedy; nothing sends the repair to the base.
+	if err != nil && strings.Contains(err.Error(), "at the base itself") {
+		t.Errorf("a pin the machine's lockfile lacks was sent to the base: %v", err)
+	}
 }
 
 // Which commit of a remote Stack is read is the origin base's lockfile's to
@@ -357,7 +363,52 @@ func TestAnUnparsableLockfileAtTheBaseFailsTheReview(t *testing.T) {
 
 	_, err := stackNotesAtBase(repo.dir, base)
 	if err == nil || !strings.Contains(err.Error(), "origin base") || !strings.Contains(err.Error(), LockFileName) {
-		t.Errorf("an unparsable lockfile at the base: %v", err)
+		t.Fatalf("an unparsable lockfile at the base: %v", err)
+	}
+	// The branch above repairs the lockfile and is still refused, so the error
+	// has to send the repair to the base rather than to this branch.
+	if !strings.Contains(err.Error(), "repaired at the base itself") || !strings.Contains(err.Error(), "never reads the branch's lockfile") {
+		t.Errorf("the error does not say the repair lands at the base: %v", err)
+	}
+}
+
+// A base pin the cache lacks is cached from a checkout of the origin base:
+// syncing the branch caches the branch's pins, which the review does not read.
+func TestABasePinTheCacheLacksNamesACheckoutOfTheOriginBase(t *testing.T) {
+	url, absent, _ := publishedStack(t)
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, url, absent)
+	base := repo.commit("base")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if !errors.Is(err, sourcestore.ErrSourceNotCached) {
+		t.Fatalf("a base pin the cache lacks: %v, want %v", err, sourcestore.ErrSourceNotCached)
+	}
+	if !strings.Contains(err.Error(), "the origin base's") || !strings.Contains(err.Error(), "on a checkout of the origin base") {
+		t.Errorf("the error does not send the fetch to a checkout of the origin base: %v", err)
+	}
+}
+
+// A pin the base's committed lockfile lacks is added at the base: the branch's
+// lockfile, which `agtk sync` on the branch writes, is never read.
+func TestAPinTheBasesLockfileLacksMustBeAddedAtTheBase(t *testing.T) {
+	url, _, _ := publishedStack(t)
+	cache := isolatedCache(t)
+	otherURL, other, _ := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, otherURL, other)
+	base := repo.commit("base")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if !errors.Is(err, sourcestore.ErrPinNotFound) {
+		t.Fatalf("a pin the base's lockfile lacks: %v, want %v", err, sourcestore.ErrPinNotFound)
+	}
+	if !strings.Contains(err.Error(), "committed at the origin base lacks a pin") || !strings.Contains(err.Error(), "added at the base itself") || !strings.Contains(err.Error(), url) {
+		t.Errorf("the error does not say the pin must be added at the base: %v", err)
 	}
 }
 
