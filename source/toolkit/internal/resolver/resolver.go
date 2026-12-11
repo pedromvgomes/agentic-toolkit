@@ -31,6 +31,22 @@ import (
 // resolver continues with the rest of the work to give a complete
 // failure picture.
 func Resolve(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider) (*Plan, error) {
+	return resolveEntryManifest(entry, projectFS, provider, false)
+}
+
+// ResolveCatalog resolves every Definition under catalog in fsys, the
+// directory stacks name their bare entries under, as Resolve scans an entry
+// manifest's convention root. Unlike a repo's own root, a catalog holds the
+// review notes its stacks list, so each one is parsed and its includes are
+// resolved against the Definitions the catalog holds rather than refused.
+func ResolveCatalog(catalog string, fsys fs.FS, provider SourceProvider) (*Plan, error) {
+	return resolveEntryManifest(&stack.EntryManifest{Root: catalog}, fsys, provider, true)
+}
+
+// resolveEntryManifest is Resolve, with catalog deciding whether the
+// manifest's root is a catalog, whose review notes are resolved, or the
+// repo's own root, whose review notes are refused.
+func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider, catalog bool) (*Plan, error) {
 	if entry == nil {
 		return nil, errors.New("resolver: nil entry manifest")
 	}
@@ -42,6 +58,7 @@ func Resolve(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvide
 	}
 
 	st := newTraversalState(provider)
+	st.catalog = catalog
 
 	// The entry manifest uses the empty string as its identifier and "" for
 	// its source URL/Ref (it lives in the consumer's local FS, not in any
@@ -154,6 +171,9 @@ type traversalState struct {
 	sources  *sourceTable
 	diags    []Diagnostic
 	errs     []error
+	// catalog is set when the entry manifest's root is a catalog rather than
+	// the repo's own root: see scanEntryRoot.
+	catalog bool
 }
 
 func newTraversalState(provider SourceProvider) *traversalState {
@@ -267,7 +287,7 @@ func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 		}
 	}
 	for _, n := range notes {
-		if err := resolveNoteIncludes(n.note, listed, ctx); err != nil {
+		if err := resolveNoteIncludes(n.note, listed, "the stack", ctx); err != nil {
 			s.errs = append(s.errs, fmt.Errorf("stack %q %s[%d] (%q): %w", displayID(ctx.Identifier), definitions.CategoryReviewNote.CategoryDir(), n.index, n.raw, err))
 		}
 	}
@@ -286,14 +306,15 @@ type listedNote struct {
 
 // resolveNoteIncludes fills a review note's includes from listed, the
 // definitions the stack listing the note lists itself, and stamps the note
-// with that stack's provenance.
+// with that stack's provenance. lister names what listed came from in the
+// error for an include it lacks.
 //
 // Only that stack's own entries are consulted: not the overlay's winner, which
 // a later stack or the repo's own root may have replaced, and not a stack it
 // extends. A note's include is part of the rule its stack publishes, and a
 // branch that could shadow the included definition would rewrite the rule its
 // review holds it to.
-func resolveNoteIncludes(note *definitions.ReviewNote, listed map[defKey]definitions.Definition, ctx stackCtx) error {
+func resolveNoteIncludes(note *definitions.ReviewNote, listed map[defKey]definitions.Definition, lister string, ctx stackCtx) error {
 	note.StackURL = ctx.SourceURL
 	note.StackPath = ctx.FilePathInFS
 	note.StackSHA = ctx.SourceSHA
@@ -305,7 +326,7 @@ func resolveNoteIncludes(note *definitions.ReviewNote, listed map[defKey]definit
 		}
 		def, ok := listed[defKey{Category: cat, Name: name}]
 		if !ok {
-			return fmt.Errorf("review note %q: include %q: the stack lists no %s named %q", note.Name, inc, cat, name)
+			return fmt.Errorf("review note %q: include %q: %s lists no %s named %q", note.Name, inc, lister, cat, name)
 		}
 		var body string
 		switch d := def.(type) {

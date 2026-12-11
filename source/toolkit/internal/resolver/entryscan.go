@@ -53,12 +53,19 @@ func (s *traversalState) loadEntry(m *stack.EntryManifest, ctx stackCtx) {
 // Everything found here carries the entry manifest's own identifier: a
 // locally scanned definition is the manifest's contribution, reached by
 // convention instead of by being listed.
+//
+// The repo's own root refuses review notes: see refuseOwnNotes. A catalog
+// root holds the notes its stacks list, so there each note is scanned like
+// any other definition and its includes resolve against the catalog's own
+// Definitions.
 func (s *traversalState) scanEntryRoot(m *stack.EntryManifest, ctx stackCtx) {
 	root := joinFromFile(ctx.FilePathInFS, m.EffectiveRoot())
 
+	listed := map[defKey]definitions.Definition{}
+	var notes []*definitions.ReviewNote
 	for _, cat := range definitions.AllCategories {
 		dir := path.Join(root, cat.CategoryDir())
-		if cat == definitions.CategoryReviewNote {
+		if cat == definitions.CategoryReviewNote && !s.catalog {
 			if err := refuseOwnNotes(ctx.FS, dir); err != nil {
 				s.errs = append(s.errs, err)
 			}
@@ -72,7 +79,16 @@ func (s *traversalState) scanEntryRoot(m *stack.EntryManifest, ctx stackCtx) {
 			continue
 		}
 		for _, w := range found {
+			listed[defKey{Category: w.Category, Name: w.Name}] = w.Definition
+			if note, ok := w.Definition.(*definitions.ReviewNote); ok {
+				notes = append(notes, note)
+			}
 			s.merge(w)
+		}
+	}
+	for _, note := range notes {
+		if err := resolveNoteIncludes(note, listed, "the catalog", ctx); err != nil {
+			s.errs = append(s.errs, fmt.Errorf("scanning %s: %w", path.Join(root, definitions.CategoryReviewNote.CategoryDir()), err))
 		}
 	}
 

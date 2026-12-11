@@ -211,6 +211,29 @@ func TestACatalogWhoseDefinitionsCarryNoPinContributesNothingAndSaysSo(t *testin
 	}
 }
 
+// A catalog holds the review notes its stacks list, so a note there is a
+// Definition the scan counts, not a repo's own note it refuses.
+func TestACatalogReviewNoteIsScannedAsOneOfItsDefinitions(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git rules.\n---\nCommit subjects are conventional.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": "---\ninclude:\n  - instructions/git\n---\nHold the change to the rules above.\n",
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog")
+	if s.CatalogDefinitions != 2 {
+		t.Errorf("catalog definitions = %d, want the instruction and the note", s.CatalogDefinitions)
+	}
+}
+
+func TestACatalogReviewNoteIncludingWhatTheCatalogLacksFailsTheScan(t *testing.T) {
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/review-notes/git.md": "---\ninclude:\n  - instructions/git\n---\nHold the change to the rules above.\n",
+	})
+	_, err := bump.ScanCatalog(fsys, ".agentic-toolkit/catalog", nil)
+	if err == nil || !strings.Contains(err.Error(), `include "instructions/git"`) {
+		t.Fatalf("err = %v, want the include the catalog lacks named", err)
+	}
+}
+
 func TestAMissingCatalogIsAnError(t *testing.T) {
 	fsys := catalogRepo(map[string]string{".agentic-toolkit/catalog/stacks/a.yaml": "root: lib\nskills:\n  - foo\n"})
 	if _, err := bump.ScanCatalog(fsys, "lib", nil); err == nil {

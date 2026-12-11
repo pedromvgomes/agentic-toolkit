@@ -280,6 +280,46 @@ func TestAnEntryRootReviewNotesDirectoryHoldingNoMarkdownIsNotRefused(t *testing
 	}
 }
 
+// A catalog is where the notes its stacks list live, so resolving it scans
+// each note and fills its includes from the catalog's own Definitions.
+func TestACatalogResolvesItsReviewNotesWithTheirIncludes(t *testing.T) {
+	fsys := makeMapFS(map[string]string{
+		"catalog/instructions/git.md": validInstructionBody("Git"),
+		"catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	})
+	plan, err := resolver.ResolveCatalog("catalog", fsys, newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "git")
+	if n.Body != "note body\n" || len(n.Includes) != 1 || n.Includes[0].Category != definitions.CategoryInstruction || n.Includes[0].Name != "git" {
+		t.Errorf("note = (body %q, includes %+v), want its body and the instruction it includes", n.Body, n.Includes)
+	}
+}
+
+func TestACatalogReviewNoteIncludingWhatTheCatalogLacksIsAnError(t *testing.T) {
+	_, err := resolver.ResolveCatalog("catalog", makeMapFS(map[string]string{
+		"catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err == nil {
+		t.Fatal("resolve succeeded with an include the catalog does not hold")
+	}
+	for _, want := range []string{"catalog/review-notes", `review note "git"`, `include "instructions/git"`, "the catalog lists no"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not name %s: %v", want, err)
+		}
+	}
+}
+
+func TestACatalogReviewNoteWithMalformedFrontMatterIsAnError(t *testing.T) {
+	_, err := resolver.ResolveCatalog("catalog", makeMapFS(map[string]string{
+		"catalog/review-notes/git.md": "---\ninclude: [\n---\nnote body\n",
+	}), newFakeProvider())
+	if err == nil || !strings.Contains(err.Error(), "catalog/review-notes/git.md") {
+		t.Fatalf("err = %v, want the malformed note named", err)
+	}
+}
+
 // A stack resolved on its own carries notes too, with its own path.
 func TestResolveStackResolvesAReviewNotesIncludes(t *testing.T) {
 	fsys := makeMapFS(map[string]string{
