@@ -2,9 +2,11 @@ package tests
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -219,5 +221,75 @@ func TestCacheOnlyProvider_RefusesASourcePathThatIsASymlink(t *testing.T) {
 	assertRefused(t, fsys, "secret.md")
 	if _, err := fs.ReadDir(fsys, "."); err == nil {
 		t.Error("ReadDir listed a source path that is a symbolic link")
+	}
+}
+
+// The guard serves a worktree root like any directory: the root itself, a
+// regular file opened directly, and the usual refusals of a name io/fs forbids
+// and of one the worktree lacks.
+func TestCacheOnlyProvider_ServesTheWorktreeRootThroughTheGuard(t *testing.T) {
+	url, sha := fixtureRepo(t, map[string]string{"review-notes/ok.md": "the ok note"})
+	fsys := cachedProvide(t, url, sha, sourceref.Source{URL: url, Ref: "main"})
+
+	info, err := fs.Stat(fsys, ".")
+	if err != nil || !info.IsDir() {
+		t.Fatalf("Stat(.) = %v, %v; want the worktree root as a directory", info, err)
+	}
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		t.Fatalf("ReadDir(.): %v", err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Contains(names, "review-notes") {
+		t.Errorf("the worktree root lists %v, want review-notes among them", names)
+	}
+
+	f, err := fsys.Open("review-notes/ok.md")
+	if err != nil {
+		t.Fatalf("Open of a regular file: %v", err)
+	}
+	body, err := io.ReadAll(f)
+	f.Close()
+	if err != nil || string(body) != "the ok note" {
+		t.Errorf("the opened note reads %q, %v", body, err)
+	}
+
+	for _, name := range []string{"../outside.md", "/review-notes/ok.md"} {
+		if _, err := fsys.Open(name); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("Open(%q) = %v, want fs.ErrInvalid", name, err)
+		}
+	}
+	if _, err := fs.ReadFile(fsys, "review-notes/missing.md"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadFile of a missing note = %v, want fs.ErrNotExist", err)
+	}
+}
+
+// A pin whose in-repo path climbs out of the repository it names serves
+// nothing: no read through it can start outside the cached worktree.
+func TestCacheOnlyProvider_RefusesAnInRepoPathThatLeavesTheRepository(t *testing.T) {
+	url, sha := fixtureRepo(t, map[string]string{"stacks/team.yaml": "skills: []\n"})
+	cache := sourcestore.NewCache(t.TempDir())
+	whole := &lockfile.Lockfile{
+		Version: lockfile.Version,
+		Sources: []lockfile.ResolvedSource{{URL: url, Ref: "main", SHA: sha}},
+	}
+	if err := sourcestore.NewFrozenProvider(cache, whole).Hydrate(); err != nil {
+		t.Fatalf("Hydrate: %v", err)
+	}
+	climbing := url + "/stacks/../.."
+	lock := &lockfile.Lockfile{
+		Version: lockfile.Version,
+		Sources: []lockfile.ResolvedSource{{URL: climbing, Ref: "main", SHA: sha}},
+	}
+
+	fsys, _, err := sourcestore.NewCacheOnlyProvider(cache, lock).Provide(sourceref.Source{URL: climbing, Ref: "main"})
+	if err == nil {
+		t.Fatalf("Provide served %v for a path leaving the repository", fsys)
+	}
+	if !strings.Contains(err.Error(), "stacks/../..") {
+		t.Errorf("error %q does not name the in-repo path", err)
 	}
 }

@@ -281,6 +281,18 @@ func TestAnEntryRootReviewNotesDirectoryHoldingNoMarkdownIsNotRefused(t *testing
 	}
 }
 
+// A review-notes entry under the entry root that cannot be listed fails the
+// resolve: whether it holds a note is unknown, and a note there is refused.
+func TestAnEntryRootReviewNotesEntryThatCannotBeListedIsAnError(t *testing.T) {
+	_, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/review-notes": "not a directory",
+	}), newFakeProvider())
+	if err == nil || !strings.Contains(err.Error(), "scanning .agentic-toolkit/definitions/review-notes") {
+		t.Fatalf("err = %v, want the unlistable review-notes entry named", err)
+	}
+}
+
 // A catalog is where the notes its stacks list live, so resolving it scans
 // each note and fills its includes from the catalog's own Definitions.
 func TestACatalogResolvesItsReviewNotesWithTheirIncludes(t *testing.T) {

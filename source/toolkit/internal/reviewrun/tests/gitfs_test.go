@@ -262,3 +262,93 @@ func TestTheBaseFSWritesNothingToTheTemporaryDirectory(t *testing.T) {
 		t.Errorf("the temporary directory gained %d entries", len(entries))
 	}
 }
+
+// Each call names the path it was given and refuses a name io/fs forbids, a
+// directory read as a file and a file listed as a directory.
+func TestTheBaseFSRefusesAReadOfTheWrongKind(t *testing.T) {
+	r := newRepo(t)
+	r.write("skills/a.md", "a\n")
+	base := r.commit("base")
+	fsys := baseFS(t, r, base).(interface {
+		fs.ReadFileFS
+		fs.ReadDirFS
+		fs.StatFS
+	})
+
+	if _, err := fsys.ReadFile("skills"); err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("ReadFile of a directory = %v, want it refused as a directory", err)
+	}
+	if _, err := fsys.ReadDir("skills/a.md"); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("ReadDir of a file = %v, want it refused as not a directory", err)
+	}
+	for _, name := range []string{"../outside", "/skills", "skills/"} {
+		if _, err := fsys.ReadDir(name); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("ReadDir(%q) = %v, want fs.ErrInvalid", name, err)
+		}
+		if _, err := fsys.Stat(name); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("Stat(%q) = %v, want fs.ErrInvalid", name, err)
+		}
+	}
+}
+
+// An open directory reads as no bytes, and what the view says of an entry is
+// what a tree object holds: no time and nothing system-specific.
+func TestTheBaseFSDescribesItsEntriesAsATreeHoldsThem(t *testing.T) {
+	r := newRepo(t)
+	r.write("skills/a.md", "four")
+	base := r.commit("base")
+	fsys := baseFS(t, r, base)
+
+	dir, err := fsys.Open("skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if n, err := dir.Read(make([]byte, 8)); n != 0 || err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("Read of an open directory = %d, %v, want it refused", n, err)
+	}
+
+	entries, err := fs.ReadDir(fsys, "skills")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ReadDir(skills) = %v, %v", entries, err)
+	}
+	if got := entries[0].(interface{ String() string }).String(); !strings.Contains(got, "a.md") {
+		t.Errorf("the entry prints as %q, want it to name a.md", got)
+	}
+	info, err := entries[0].Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 4 || !info.ModTime().IsZero() || info.Sys() != nil {
+		t.Errorf("a.md is described as size %d, time %v, sys %v; want 4, the zero time and nil", info.Size(), info.ModTime(), info.Sys())
+	}
+}
+
+// A blob the listing names but the object store no longer holds fails every
+// read of it, naming the file, rather than serving it as empty.
+func TestTheBaseFSFailsAReadOfABlobTheRepositoryLacks(t *testing.T) {
+	r := newRepo(t)
+	r.write("kept.md", "kept\n")
+	r.write("lost.md", "lost\n")
+	base := r.commit("base")
+	blob := strings.TrimSpace(r.git("rev-parse", base+":lost.md"))
+	if err := os.Remove(filepath.Join(r.dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatalf("remove the loose blob: %v", err)
+	}
+
+	fsys := baseFS(t, r, base)
+
+	if got := readBase(t, fsys, "kept.md"); got != "kept\n" {
+		t.Errorf("kept.md reads %q", got)
+	}
+	if _, err := fs.ReadFile(fsys, "lost.md"); err == nil || !strings.Contains(err.Error(), "read lost.md at the origin base") {
+		t.Errorf("ReadFile of a lost blob = %v, want it to fail naming the file", err)
+	}
+	if f, err := fsys.Open("lost.md"); err == nil {
+		f.Close()
+		t.Error("Open of a lost blob succeeded")
+	}
+	if _, err := fs.Stat(fsys, "lost.md"); err == nil {
+		t.Error("Stat of a lost blob succeeded")
+	}
+}

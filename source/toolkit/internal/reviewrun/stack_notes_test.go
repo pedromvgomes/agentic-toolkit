@@ -133,3 +133,16 @@ func TestAStackInTheReposOwnTreeIsNamedByItsPathAtTheOriginBase(t *testing.T) {
 		t.Errorf("describeStack() = %q", got)
 	}
 }
+
+// A source pinned whole, with no in-repo path, is named by its repository and
+// commit alone.
+func TestAStackAtARepositorysRootIsNamedByItsRepositoryAndCommit(t *testing.T) {
+	atRoot := NoteStack{URL: "github.com/acme/stacks", SHA: remoteStack.SHA}
+	if got := describeStack(atRoot); got != "github.com/acme/stacks at "+remoteStack.SHA {
+		t.Errorf("describeStack() = %q", got)
+	}
+	n := StackNote{Name: "git", Stack: atRoot}
+	if got := n.label(); got != "review-notes/git.md from github.com/acme/stacks@0123456789ab" {
+		t.Errorf("label() = %q", got)
+	}
+}

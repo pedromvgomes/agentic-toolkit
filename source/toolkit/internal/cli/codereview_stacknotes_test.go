@@ -13,7 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 )
@@ -840,5 +842,157 @@ func TestASymlinkedBaseManifestFailsTheReview(t *testing.T) {
 
 	if _, err := stackNotesAtBase(repo.dir, base); err == nil || !strings.Contains(err.Error(), ConfigFileName) {
 		t.Errorf("a symlinked manifest at the base: %v", err)
+	}
+}
+
+// A base that does not resolve fails the review, rather than reading as a base
+// with no manifest and so with no Stack to hold the change to.
+func TestAnUnresolvableBaseFailsTheReviewRatherThanReadingAsNoManifest(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks: []\n")
+	repo.commit("base")
+
+	if _, err := stackNotesAtBase(repo.dir, "no-such-ref"); err == nil || !strings.Contains(err.Error(), "no-such-ref") {
+		t.Errorf("an unresolvable base: %v", err)
+	}
+}
+
+// A tree the base names but cannot list fails the review: the Stacks it
+// composes cannot be read, so the rules they carry are unknown.
+func TestABaseWhoseTreeCannotBeListedFailsTheReview(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks: []\n")
+	repo.write("docs/guide.md", "guide\n")
+	base := repo.commit("base")
+	cmd := exec.Command("git", "rev-parse", base+":docs")
+	cmd.Dir = repo.dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := strings.TrimSpace(string(out))
+	if err := os.Remove(filepath.Join(repo.dir, ".git", "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatalf("remove the loose tree: %v", err)
+	}
+
+	_, err = stackNotesAtBase(repo.dir, base)
+	if err == nil || !strings.Contains(err.Error(), "read the origin base for the stacks") {
+		t.Errorf("a base whose tree cannot be listed: %v", err)
+	}
+}
+
+// A lockfile path the base holds as something other than a file is the
+// base's to repair, as an unparsable one is.
+func TestALockfileAtTheBaseThatIsADirectoryFailsTheReview(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks: []\n")
+	repo.write(LockFileName+"/inside.yaml", "version: 1\n")
+	base := repo.commit("base")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if err == nil || !strings.Contains(err.Error(), "repaired at the base itself") || !strings.Contains(err.Error(), LockFileName) {
+		t.Errorf("a lockfile at the base that is a directory: %v", err)
+	}
+}
+
+// With no lockfile at the base, the machine's is read, and one that does not
+// parse fails the review naming it rather than reading as no pins.
+func TestAnUnparsableMachineLockfileFailsTheReview(t *testing.T) {
+	isolatedCache(t)
+	repo := newNotesRepo(t)
+	repo.write(".gitignore", "/"+LockFileName+"\n")
+	repo.write(ConfigFileName, "stacks: []\n")
+	repo.write(LockFileName, "version: [unclosed\n")
+	base := repo.commit("base")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(repo.dir, filepath.FromSlash(LockFileName))) {
+		t.Errorf("an unparsable machine lockfile: %v", err)
+	}
+}
+
+// The source cache is located before anything is resolved, so a machine with
+// no home and no XDG cache directory fails the review saying so.
+func TestAReviewWithNowhereToFindTheSourceCacheFails(t *testing.T) {
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks: []\n")
+	base := repo.commit("base")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+
+	if _, err := stackNotesAtBase(repo.dir, base); err == nil || !strings.Contains(err.Error(), "cache") {
+		t.Errorf("a review with no home for the source cache: %v", err)
+	}
+}
+
+// Git that cannot be run is a failure to look, not an answer that the path is
+// absent.
+func TestLookingForAPathAtTheBaseWithoutGitIsAnError(t *testing.T) {
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks: []\n")
+	base := repo.commit("base")
+	t.Setenv("PATH", t.TempDir())
+
+	present, err := pathAtBase(repo.dir, base, ConfigFileName)
+	if err == nil || present || !strings.Contains(err.Error(), "look for "+ConfigFileName) {
+		t.Errorf("pathAtBase without git = %v, %v; want an error naming the path", present, err)
+	}
+}
+
+// Only review notes are taken from a plan, whatever else it carries.
+func TestPlanNotesTakesOnlyTheReviewNotesOfAPlan(t *testing.T) {
+	plan := &resolver.Plan{Definitions: []resolver.PlannedDefinition{
+		{Category: definitions.CategoryInstruction, Name: "git", Definition: &definitions.Instruction{Body: "INSTRUCTION\n"}},
+		{Category: definitions.CategoryReviewNote, Name: "odd", Definition: &definitions.Rule{Body: "NOT A NOTE\n"}},
+		{Category: definitions.CategoryReviewNote, Name: "git", Definition: &definitions.ReviewNote{
+			Body:     "NOTE\n",
+			Includes: []definitions.ReviewNoteInclude{{Ref: "instructions/git", Body: "INSTRUCTION\n"}},
+		}},
+	}}
+
+	notes := planNotes(plan)
+	if len(notes) != 1 || notes[0].Name != "git" || notes[0].Body != "NOTE\n" {
+		t.Fatalf("planNotes = %+v, want the one review note", notes)
+	}
+	if len(notes[0].Includes) != 1 || notes[0].Includes[0].Path != "instructions/git" {
+		t.Errorf("the note's includes = %+v", notes[0].Includes)
+	}
+}
+
+// A pull request whose base composes Stacks that cannot be resolved is not
+// reviewed against none of them.
+func TestAPullRequestWhoseBaseManifestDoesNotParseFailsItsReview(t *testing.T) {
+	isolatedCache(t)
+	origin := newNotesRepo(t)
+	origin.write(ConfigFileName, "stacks: [unclosed\n")
+	origin.write("a.go", "package a\n")
+	baseSHA := origin.commit("base")
+	origin.write("a.go", "package a\n\nvar x = 1\n")
+	headSHA := origin.commit("head")
+	gitIn(t, origin.dir, "update-ref", "refs/pull/7/head", headSHA)
+	gitIn(t, origin.dir, "update-ref", "refs/heads/main", baseSHA)
+
+	work := newNotesRepo(t)
+	gitIn(t, work.dir, "remote", "add", "origin", origin.dir)
+	gitIn(t, work.dir, "fetch", "--quiet", "origin", "main")
+	gitIn(t, work.dir, "reset", "--hard", "origin/main")
+	gitIn(t, work.dir, "config", "remote.origin.url", "git@github.com:acme/widgets.git")
+	gitIn(t, work.dir, "config", "url."+origin.dir+".insteadOf", "git@github.com:acme/widgets.git")
+
+	doer := stubDoer{
+		"/repos/acme/widgets/installation":    `{"id": 99}`,
+		"/app/installations/99/access_tokens": `{"token": "ghs_x", "expires_at": "2999-01-01T00:00:00Z"}`,
+		"/repos/acme/widgets/pulls/7": fmt.Sprintf(
+			`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
+			baseSHA, headSHA),
+	}
+	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: work.dir}
+	err := codeReviewPR(context.Background(), env, reviewTarget{pr: 7}, runFlags{dryRun: true, json: true},
+		clientSeam{dir: registration(t), doer: doer})
+	if err == nil || !strings.Contains(err.Error(), "entry manifest") {
+		t.Errorf("a pull request whose base manifest does not parse: %v", err)
 	}
 }
