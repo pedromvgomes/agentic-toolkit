@@ -643,3 +643,117 @@ func TestParseEntryRef_NoInputProducesDoubleGit(t *testing.T) {
 		}
 	}
 }
+
+// Every refusal returns the zero reference beside its error, so a caller that
+// drops the error holds nothing that names a source to resolve.
+func TestParse_RefusedEntriesReturnTheZeroReference(t *testing.T) {
+	cases := []struct {
+		raw string
+		cat definitions.Category
+	}{
+		{"github.com/owner/repo.git", definitions.CategorySkill},
+		{"github.com/owner/repo.git@v1", definitions.CategorySkill},
+		{"github.com/owner/repo#x", definitions.CategorySkill},
+		{"owner/repo#x", definitions.CategorySkill},
+		{"foo#bar", definitions.CategorySkill},
+		{".git#x", definitions.CategorySkill},
+		{"github.com/.git#x", definitions.CategorySkill},
+		{"github.com/owner/repo.git#", definitions.CategorySkill},
+		{"github.com/owner/repo.git#@v1", definitions.CategorySkill},
+		{"github.com/owner/repo.git#a#b", definitions.CategorySkill},
+		{"github.com/owner/repo.git.git#x", definitions.CategorySkill},
+		{"github.com/owner/repo.git#a/b", definitions.CategorySkill},
+		{"github.com/owner/repo.git#..", definitions.CategorySkill},
+		{"github.com/owner/repo.git#a//b", definitions.CategoryCommand},
+		{"github.com/owner/repo.git#a/..", definitions.CategoryCommand},
+		{"github.com/owner/repo.git.git/skills/x", definitions.CategorySkill},
+		{"@v1.git/skills/x", definitions.CategorySkill},
+		{"./", definitions.CategorySkill},
+	}
+	for _, c := range cases {
+		t.Run(string(c.cat)+"/"+c.raw, func(t *testing.T) {
+			entry, err := stack.ParseEntryRef(c.raw, c.cat)
+			if err == nil {
+				t.Errorf("entry %q should be refused, got %+v", c.raw, entry)
+			}
+			if !reflect.DeepEqual(entry, stack.EntryRef{}) {
+				t.Errorf("entry %q refused with %+v, want the zero EntryRef", c.raw, entry)
+			}
+			ext, err := stack.ParseExtendsRef(c.raw)
+			if err == nil {
+				t.Errorf("extends %q should be refused, got %+v", c.raw, ext)
+			}
+			if !reflect.DeepEqual(ext, stack.ExtendsRef{}) {
+				t.Errorf("extends %q refused with %+v, want the zero ExtendsRef", c.raw, ext)
+			}
+		})
+	}
+}
+
+// A path entry that cleans to the current directory names nothing, so it is
+// refused rather than read as the directory the stack sits in.
+func TestParse_PathThatCleansToNothingIsRefused(t *testing.T) {
+	for _, raw := range []string{"./", "./.", "./a/.."} {
+		entry, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+		if err == nil || !strings.Contains(err.Error(), "resolves to empty") {
+			t.Errorf("entry %q: want a refusal saying it resolves to empty, got %+v, %v", raw, entry, err)
+		}
+		ext, err := stack.ParseExtendsRef(raw)
+		if err == nil || !strings.Contains(err.Error(), "resolves to empty") {
+			t.Errorf("extends %q: want a refusal saying it resolves to empty, got %+v, %v", raw, ext, err)
+		}
+	}
+}
+
+// A long-form entry with nothing before its `@<ref>` has no repository URL,
+// even though `.git/` appears in what follows the `@`.
+func TestParse_URLWithNothingBeforeItsRefIsRefused(t *testing.T) {
+	const raw = "@v1.git/skills/x"
+	entry, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+	if err == nil || !strings.Contains(err.Error(), "empty url") {
+		t.Errorf("entry %q: want a refusal naming the empty url, got %+v, %v", raw, entry, err)
+	}
+	ext, err := stack.ParseExtendsRef(raw)
+	if err == nil || !strings.Contains(err.Error(), "empty url") {
+		t.Errorf("extends %q: want a refusal naming the empty url, got %+v, %v", raw, ext, err)
+	}
+}
+
+// An extends entry shaped like a URL on a host whose boundary cannot be
+// inferred is refused with the corrected form; one that is not URL-shaped is
+// refused as a bare name, with no suggestion.
+func TestParseExtendsRef_OnlyAURLShapedEntryGetsACorrectedForm(t *testing.T) {
+	_, err := stack.ParseExtendsRef("gitlab.com/group/repo/stacks/x.yaml")
+	if err == nil {
+		t.Fatal("a URL-shaped extends entry without .git/ should be refused")
+	}
+	if msg := err.Error(); !strings.Contains(msg, "looks like a URL") || !strings.Contains(msg, `"gitlab.com/group/repo.git/stacks/x.yaml"`) {
+		t.Errorf("refusal should suggest the .git/ form: %v", err)
+	}
+
+	_, err = stack.ParseExtendsRef("default.yaml")
+	if err == nil {
+		t.Fatal("a bare name in extends should be refused")
+	}
+	if msg := err.Error(); strings.Contains(msg, "looks like a URL") || !strings.Contains(msg, "<repo>.git#<name>") {
+		t.Errorf("refusal of a bare name should name the accepted forms without a URL suggestion: %v", err)
+	}
+}
+
+// A bare name and a local path are read as exactly that, with no URL or ref.
+func TestParseEntryRef_BareNameAndLocalPathCarryNoURL(t *testing.T) {
+	bare, err := stack.ParseEntryRef("foo", definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("bare name: %v", err)
+	}
+	if want := (stack.EntryRef{Raw: "foo", Kind: stack.RefBare, Name: "foo"}); !reflect.DeepEqual(bare, want) {
+		t.Errorf("bare name = %+v, want %+v", bare, want)
+	}
+	local, err := stack.ParseEntryRef("./skills/foo", definitions.CategorySkill)
+	if err != nil {
+		t.Fatalf("local path: %v", err)
+	}
+	if want := (stack.EntryRef{Raw: "./skills/foo", Kind: stack.RefPath, Path: "skills/foo"}); !reflect.DeepEqual(local, want) {
+		t.Errorf("local path = %+v, want %+v", local, want)
+	}
+}
