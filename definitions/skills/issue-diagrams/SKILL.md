@@ -137,7 +137,9 @@ env -i PATH="$PATH" node "$dir/check.mjs" "$dir/diagram.mmd"
   from the diagram's first line, and the mistake is on it or the line before it; an unclosed
   bracket is reported on the line that opened it. The line number inside mermaid's own
   message counts differently and can exceed the diagram's length; go by `N`. `line ?` means mermaid
-  named no line, as when the first line names no diagram type it knows.
+  named no line, as when the first line names no diagram type it knows, or when the diagram type's
+  parser reports none. `N` is approximate when the diagram carries frontmatter or `%%` comment
+  lines, which mermaid strips before it parses.
 
 **When the check cannot run** — `node` or `npm` missing, the install failing for want of a network,
 `pin.mjs` printing `mismatch` or any other step of the install chain failing, `node` too old for `jsdom` 31.2.0 (it needs `^22.22.2`, `^24.15.0` or
