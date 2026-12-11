@@ -408,3 +408,31 @@ func TestPlanInitiativeGivesEachFeatureOnePullRequestAndStatesTheCount(t *testin
 		}
 	}
 }
+
+// The plan reviewer reports a split of a Feature that states no reason and a
+// full body that lacks a summary or is too long, applies the summary check only
+// to a body its dispatch says is written in full, and sizes Features by no
+// item-count threshold.
+func TestPlanReviewerReportsUnexplainedSplitsAndMissingSummaries(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	agent := strings.Join(strings.Fields(readRendered(t, apply, ".claude/agents/plan-reviewer/AGENT.md")), " ")
+	for _, want := range []string{
+		"A Feature is one pull request unless the plan states why it needs more.",
+		"Report each split of a Feature across more than one pull request that carries no stated reason",
+		"extends one existing capability but is planned as several Features",
+		"Only when your dispatch says the body or plan covers a full Initiative, Feature or backlog item written in full.",
+		"for a stub (a goal plus a `Source:` line), for a mid-work save (it has a **State** section), and for a plan from the general plan-approval instruction",
+		"the `Source:` line stays first and the summary follows it",
+		"Report a body whose first section is not a summary, and one whose body or plan is too long to read in about three minutes",
+	} {
+		if !strings.Contains(agent, want) {
+			t.Errorf("the plan reviewer lacks %q", want)
+		}
+	}
+	for _, threshold := range []string{"more than three items", "more than three", "one to three", "Four or more"} {
+		if strings.Contains(agent, threshold) {
+			t.Errorf("the plan reviewer still sizes a Feature by an item count (%q)", threshold)
+		}
+	}
+}

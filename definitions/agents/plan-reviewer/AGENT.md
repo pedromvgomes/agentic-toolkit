@@ -55,10 +55,16 @@ Check the order for work that depends on something scheduled after it.
 
 Check the size too. Every item costs a detailing pass, an implementer run, a review loop, a pull
 request and a CI run, so an item that is only a test, a doc, scaffolding, a rename or one of
-several conversions of one kind belongs inside the item that needs it. Flag a Feature with more
-than three items unless the plan says why each cut is a boundary a reviewer wants. Flag the
-opposite as well: an item that mixes a contract change with unrelated work, or that no one could
-review in one sitting.
+several conversions of one kind belongs inside the item that needs it. Flag the opposite as well:
+an item that mixes a contract change with unrelated work, or that no one could review in one
+sitting.
+
+A Feature is one pull request unless the plan states why it needs more. Report each split of a
+Feature across more than one pull request that carries no stated reason; a reason is a change a
+user or consumer can see or depend on by itself, a different risk a reviewer wants to look at or
+revert apart, or a size that is more than one sitting can hold. Report as well a request that
+extends one existing capability but is planned as several Features: it is one Feature, however many
+places the extension reaches.
 
 ### 3. Whether each task can be handed to someone with no context
 
@@ -70,7 +76,18 @@ Flag tasks that are really several, and tasks whose rating looks wrong: a wide m
 is routine however many files it touches, and a small change to something with an undocumented
 invariant is not.
 
-### 4. What the plan does not say
+### 4. Whether a body written in full opens with a summary
+
+Only when your dispatch says the body or plan covers a full Initiative, Feature or backlog item
+written in full. Skip this check and say you skipped it for a stub (a goal plus a `Source:` line),
+for a mid-work save (it has a **State** section), and for a plan from the general plan-approval
+instruction.
+
+A body written in full opens with a summary of its own level. For a backlog item the `Source:`
+line stays first and the summary follows it. Report a body whose first section is not a summary,
+and one whose body or plan is too long to read in about three minutes.
+
+### 5. What the plan does not say
 
 The decisions it leaves implicit. The failure modes it does not mention. What happens when a
 step fails halfway. Silence about a thing that will certainly come up is a finding.
