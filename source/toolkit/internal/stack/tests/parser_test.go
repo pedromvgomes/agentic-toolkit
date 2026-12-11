@@ -757,3 +757,56 @@ func TestParseEntryRef_BareNameAndLocalPathCarryNoURL(t *testing.T) {
 		t.Errorf("local path = %+v, want %+v", local, want)
 	}
 }
+
+// A local path is a path even when it contains `.git/`, ends in `.git` or is
+// shaped like a provider URL: it is never read as a repository reference.
+func TestParse_LocalPathContainingGitShapesStaysAPath(t *testing.T) {
+	for _, raw := range []string{"./vendor/x.git/y", "/abs/x.git/y", "./vendor/x.git"} {
+		entry, err := stack.ParseEntryRef(raw, definitions.CategorySkill)
+		if err != nil {
+			t.Fatalf("ParseEntryRef(%q): %v", raw, err)
+		}
+		if entry.Kind != stack.RefPath || entry.URL != "" {
+			t.Errorf("ParseEntryRef(%q) = %+v, want a local path", raw, entry)
+		}
+		ext, err := stack.ParseExtendsRef(raw)
+		if err != nil {
+			t.Fatalf("ParseExtendsRef(%q): %v", raw, err)
+		}
+		if ext.Kind != stack.RefPath || ext.URL != "" {
+			t.Errorf("ParseExtendsRef(%q) = %+v, want a local path", raw, ext)
+		}
+	}
+}
+
+// A repository URL that itself ends in `.git.git` is refused with a message
+// that names the doubled suffix, not as some other shape.
+func TestParse_DoubledGitSuffixInALongFormURLIsNamed(t *testing.T) {
+	const raw = "github.com/owner/repo.git.git/skills/x"
+	_, entryErr := stack.ParseEntryRef(raw, definitions.CategorySkill)
+	_, extErr := stack.ParseExtendsRef(raw)
+	for name, err := range map[string]error{"ParseEntryRef": entryErr, "ParseExtendsRef": extErr} {
+		if err == nil {
+			t.Fatalf("%s(%q) should be refused", name, raw)
+		}
+		if !strings.Contains(err.Error(), "names a repository ending in") {
+			t.Errorf("%s refusal should name the doubled .git suffix: %v", name, err)
+		}
+	}
+}
+
+// The corrected form is offered only when the text before `#` is a path that
+// can be completed to a repository URL, and not for a bare word.
+func TestParse_HashRefusalSuggestsTheCatalogFormOnlyForAPath(t *testing.T) {
+	_, err := stack.ParseEntryRef("github.com/owner/repo#x", definitions.CategorySkill)
+	if err == nil || !strings.Contains(err.Error(), `Did you mean "github.com/owner/repo.git#x"?`) {
+		t.Errorf("a host/owner/repo# entry should suggest the .git# form: %v", err)
+	}
+	_, err = stack.ParseEntryRef("foo#bar", definitions.CategorySkill)
+	if err == nil {
+		t.Fatal("a bare name with # should be refused")
+	}
+	if strings.Contains(err.Error(), "Did you mean") {
+		t.Errorf("a bare word has nothing to complete: %v", err)
+	}
+}
