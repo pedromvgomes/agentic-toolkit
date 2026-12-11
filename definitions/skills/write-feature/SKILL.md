@@ -134,12 +134,21 @@ that writes it follows the `issue-diagrams` skill's fresh-delimiter rule: a deli
 Bash call of its own once the body is final, matching no line of it, used for that one heredoc and
 never a fixed word. The same holds each time the body is written back.
 
+The title is what the product does after this Feature, written to a file under its own fresh
+delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
+`MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the title is final:
+
 ```bash
 body="$(mktemp)"
 # write the body into "$body", following the template; screens carry no images yet on a first pass
-url="$(gh issue create --repo "$repo" --title "<what the product does after this Feature>" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<what the product does after this Feature>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" \
   --body-file "$body" --label agtk:feature)"
 feature="${url##*/}"
+rm -f "$title"
 ```
 
 Once the mockups are published, put each permalink and the Penpot link into the body and write it

@@ -220,28 +220,50 @@ report what it printed and go on.
 Never delete a label: deleting one strips it from every issue that carries it.
 
 Create the item with `--label agtk:backlog-item`, with `--label agtk:blocked` only when step 6 says
-it is blocked and `--label agtk:stub` only when it is a stub:
+it is blocked and `--label agtk:stub` only when it is a stub. The title is the slice's one-line
+goal, written to a file under its own fresh delimiter and never on the command line, as the
+`issue-diagrams` skill's title rule says; `MMD_<hex>` stands for that delimiter, generated in a
+Bash call of its own once the title is final:
 
 ```bash
-url="$(gh issue create --repo "$repo" --title "<the slice's one-line goal>" --body-file "$body" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the slice's one-line goal>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" --body-file "$body" \
   --label agtk:backlog-item)"
 number="${url##*/}"
+rm -f "$title"
 ```
 
 ```bash
 # a stub blocked by the slice before it; leave out --label agtk:blocked for a stub with no open predecessor
-url="$(gh issue create --repo "$repo" --title "<the slice's one-line goal>" --body-file "$body" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the slice's one-line goal>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" --body-file "$body" \
   --label agtk:stub --label agtk:blocked --label agtk:backlog-item)"
 number="${url##*/}"
+rm -f "$title"
 ```
 
 ### An existing item
 
-Replace the body and change the title only when the goal changed:
+Replace the body and change the title only when the goal changed, with the title written to a file
+the same way:
 
 ```bash
 gh issue edit "$number" --repo "$repo" --body-file "$body"
-gh issue edit "$number" --repo "$repo" --title "<the slice's one-line goal>"
+```
+
+```bash
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the slice's one-line goal>
+MMD_<hex>
+gh issue edit "$number" --repo "$repo" --title "$(cat "$title")"
+rm -f "$title"
 ```
 
 Leave its state label alone: an item's state after it exists is moved by a person, the implementing

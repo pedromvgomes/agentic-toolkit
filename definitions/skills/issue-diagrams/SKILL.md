@@ -87,6 +87,19 @@ a diagram above all, which can carry an issue's text written by anyone — is wr
 
 Never reuse a delimiter, never generate one before the text is final, and never use a fixed word.
 
+An issue or pull request title is never written on a command line, in double or single quotes:
+`$(...)`, backticks and `$VAR` expand inside double quotes, and a `'` in the title ends single
+ones. Write it to a temporary file under its own fresh delimiter generated for that title, by the
+same steps as a body, and pass it as `--title "$(cat "$title")"`; the result of a command
+substitution inside double quotes is never parsed again.
+
+```bash
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the one-line title>
+MMD_<hex>
+```
+
 Write `$dir/package.json`:
 
 ```bash

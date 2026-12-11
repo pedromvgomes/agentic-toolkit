@@ -335,15 +335,22 @@ rm -f "$body"
 ```
 
 Only when the argument named no issue, create the Initiative; `initiative` is the number at the end
-of the URL `gh issue create` prints:
+of the URL `gh issue create` prints. The title is the request's one-line goal, written to a file
+under its own fresh delimiter and never on the command line, as the `issue-diagrams` skill's title
+rule says; `MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the
+title is final:
 
 ```bash
 body="$(mktemp)"
 # write the Initiative's body into "$body"
-url="$(gh issue create --repo "$repo" --title "<the request's one-line goal>" --body-file "$body" \
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<the request's one-line goal>
+MMD_<hex>
+url="$(gh issue create --repo "$repo" --title "$(cat "$title")" --body-file "$body" \
   --label agtk:initiative)"
 initiative="${url##*/}"
-rm -f "$body"
+rm -f "$body" "$title"
 ```
 
 Never run both: creating an issue when the argument named one leaves the named issue without the

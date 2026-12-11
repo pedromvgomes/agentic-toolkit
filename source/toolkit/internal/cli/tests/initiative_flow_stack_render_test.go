@@ -272,7 +272,9 @@ func TestEveryPlanIsReviewedBeforeItIsSubmitted(t *testing.T) {
 
 // An issue body written in full opens with a summary for its own level, is
 // checked for a diagram before it is posted and for its render after, and the
-// skill that does both is listed as a requirement so it renders alongside.
+// skill that does both is listed as a requirement so it renders alongside. Its
+// title, drawn from issue text anyone could have written, reaches gh through a
+// file, never quoted on a command line where `$(...)` would run.
 func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -284,10 +286,15 @@ func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing
 			"invoke the `issue-diagrams` skill",
 			"section 4 render check",
 			"the heredoc that writes it follows the `issue-diagrams` skill's fresh-delimiter rule",
+			`--title "$(cat "$title")"`,
+			"the `issue-diagrams` skill's title rule",
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s lacks %q", skillName, want)
 			}
+		}
+		if strings.Contains(flat, `--title "<`) {
+			t.Errorf("%s writes an issue title on the command line, where the shell expands it", skillName)
 		}
 
 		if skillName == "detail-backlog-item" && !strings.Contains(flat, "the pre-post invocation is skipped") {
@@ -355,7 +362,8 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 // checked for a diagram before it is posted, or edited onto the issue the
 // argument named, and for its render once it is. A mermaid block quoted in the
 // `## Request` fence is not one of its diagrams, and the body, which carries
-// that request, is written under a delimiter none of its lines can match.
+// that request, is written under a delimiter none of its lines can match. Its
+// title reaches gh through a file the same way, never quoted on a command line.
 func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -365,10 +373,15 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 		"is not a copy of any Feature's summary",
 		"block inside the `## Request` section's fence is quoted material, not a diagram of the body: it is never extracted, copied into the body or parse-checked.",
 		"the heredoc that writes it follows the `issue-diagrams` skill's fresh-delimiter rule",
+		`--title "$(cat "$title")"`,
+		"the `issue-diagrams` skill's title rule",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("plan-initiative lacks %q", want)
 		}
+	}
+	if strings.Contains(flat, `--title "<`) {
+		t.Error("plan-initiative writes an issue title on the command line, where the shell expands it")
 	}
 	diagrams := strings.Index(flat, "invoke the `issue-diagrams` skill")
 	edit := strings.Index(flat, `gh issue edit "$initiative" --repo "$repo" --body-file`)

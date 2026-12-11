@@ -56,7 +56,9 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 // can read. A diagram can carry an issue's text, so the heredoc that writes it
 // closes on a delimiter generated for it after the text is final: a fixed word
 // lets a line of the diagram end the heredoc and run the rest as shell. A
-// mermaid block quoted inside another fence is never treated as a diagram.
+// mermaid block quoted inside another fence is never treated as a diagram. An
+// issue or pull request title goes through a file the same way, since a title
+// quoted on a command line expands `$(...)` in a call that holds the token.
 func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	apply := renderDefaultStack(t)
 
@@ -88,6 +90,9 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 		`cat > "$dir/diagram.mmd" <<'MMD_<hex>' <the diagram, without its fences> MMD_<hex>`,
 		"Never reuse a delimiter, never generate one before the text is final, and never use a fixed word.",
 		"is quoted material, not a diagram of the body: it is never extracted, copied into the body or parse-checked.",
+		"An issue or pull request title is never written on a command line, in double or single quotes:",
+		"Write it to a temporary file under its own fresh delimiter generated for that title, by the same steps as a body, and pass it as `--title \"$(cat \"$title\")\"`",
+		`title="$(mktemp)" cat > "$title" <<'MMD_<hex>' <the one-line title> MMD_<hex>`,
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("issue-diagrams lacks %q", want)
