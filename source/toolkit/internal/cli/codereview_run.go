@@ -76,6 +76,12 @@ const (
 		"they include. A note whose front matter names paths: reaches the review\n" +
 		"only when the change since the origin base touches one of them.\n" +
 		"\n" +
+		"The stacks the entry manifest names at the origin base may carry review\n" +
+		"notes too, given to the reviewers before the repo's own, in name order; a\n" +
+		"repo note of the same name replaces a stack's. A remote stack is read from\n" +
+		"this machine's lockfile and source cache, never fetched: a pin or a\n" +
+		"commit either lacks fails the review, and `agtk sync` supplies it.\n" +
+		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +
 		"ancestor and the base has not been merged in since. The panel is sized from\n" +
@@ -169,6 +175,11 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		}
 	}
 
+	stackNotes, err := stackNotesAtBase(root, originBase)
+	if err != nil {
+		return res, err
+	}
+
 	opts := reviewrun.Options{
 		Dir:         root,
 		Base:        mergeBase,
@@ -179,6 +190,7 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		Panel:       target.panel,
 		Timeout:     flags.timeout,
 		MaxParallel: flags.maxParallel,
+		StackNotes:  stackNotes,
 	}
 
 	if flags.dryRun {

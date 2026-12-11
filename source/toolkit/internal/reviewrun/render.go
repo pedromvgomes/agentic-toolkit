@@ -317,6 +317,9 @@ func RenderPlan(w io.Writer, p *Plan) {
 	} else {
 		fmt.Fprintf(w, "notes:    none apply at the origin base\n")
 	}
+	for _, n := range p.Material.AppliedStackNotes() {
+		fmt.Fprintf(w, "stack:    %s from %s\n", n.Name, describeStack(n.Stack))
+	}
 	if len(p.MissingIncludes) > 0 {
 		fmt.Fprintf(w, "missing:  %s (absent at the origin base)\n",
 			strings.Join(p.MissingIncludes, ", "))
@@ -374,3 +377,16 @@ func (t terminalSafe) Write(p []byte) (int, error) {
 // with its escape — \x1b for a C0 control or DEL, \u009b for a C1 control —
 // and every byte that is not valid UTF-8 with its \x escape.
 func visible(s string) string { return termsafe.Visible(s) }
+
+// describeStack names a Stack and the commit its notes were read at: the
+// pinned commit for a remote Stack, the origin base for one in the repo's own
+// tree.
+func describeStack(s NoteStack) string {
+	if s.URL == "" {
+		return s.Path + " at the origin base"
+	}
+	if s.Path == "" {
+		return s.URL + " at " + s.SHA
+	}
+	return s.URL + " " + s.Path + " at " + s.SHA
+}

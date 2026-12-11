@@ -79,6 +79,11 @@ type Options struct {
 	// why they could not be read. The zero value is a list that was never
 	// read, which suppresses nothing and says so.
 	Threads Threads
+	// StackNotes are the Review notes the Stacks the Entry manifest names at
+	// the origin base carry, resolved by the caller. They are scoped and
+	// replaced by the repo's own notes as readNotes says, and given to the
+	// reviewers before them.
+	StackNotes []StackNote
 	// Preview asks Prepare to classify the reviewed tree without writing it.
 	// Only a caller that will start no run may set it: the paths it reports
 	// are real, and nothing is behind them.
@@ -197,7 +202,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		_ = root.Close()
 		return nil, err
 	}
-	notes, missing, err := readNotes(opts.Dir, opts.originBase(), changed)
+	notes, missing, err := readNotes(opts.Dir, opts.originBase(), changed, opts.StackNotes)
 	if err != nil {
 		_ = root.Close()
 		return nil, err
@@ -511,6 +516,7 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 		Since:           opts.Since,
 		Skipped:         pm.root.Skipped,
 		Notes:           plan.Material.NotePaths(),
+		StackNotes:      plan.Material.AppliedStackNotes(),
 		MissingIncludes: plan.MissingIncludes,
 		// What the pull request already carried is recorded whether or not a
 		// panel went on to answer. A read that failed is a gap in this review

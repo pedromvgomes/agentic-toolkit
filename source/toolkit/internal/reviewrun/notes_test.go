@@ -45,7 +45,7 @@ func TestANoteWithoutFrontMatterAppliesToEveryChange(t *testing.T) {
 	r.write(notePath("rules.md"), "Hold every change to this.\n")
 	base := r.commit("base")
 
-	notes, missing, err := readNotes(r.dir, base, []string{"anything/at/all.go"})
+	notes, missing, err := readNotes(r.dir, base, []string{"anything/at/all.go"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestAnIncludeTheOriginBaseLacksIsReported(t *testing.T) {
 	r.write("CONTEXT.md", "glossary\n")
 	base := r.commit("base")
 
-	notes, missing, err := readNotes(r.dir, base, nil)
+	notes, missing, err := readNotes(r.dir, base, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestAnIncludeThatIsNotARepoFileIsRefused(t *testing.T) {
 			r.write("docs/RULES.md", "rules\n")
 			base := r.commit("base")
 
-			if _, _, err := readNotes(r.dir, base, nil); err == nil {
+			if _, _, err := readNotes(r.dir, base, nil, nil); err == nil {
 				t.Errorf("the include %q was accepted", inc)
 			}
 		})
@@ -176,7 +176,7 @@ func TestAFrontMatterKeyOtherThanPathsAndIncludeIsRefused(t *testing.T) {
 	r.write(notePath("rules.md"), "---\npath: [\"docs/**\"]\n---\nbody\n")
 	base := r.commit("base")
 
-	_, _, err := readNotes(r.dir, base, nil)
+	_, _, err := readNotes(r.dir, base, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), notePath("rules.md")) {
 		t.Errorf("a misspelt front-matter key was not refused by name: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestANoteInASubdirectoryIsNotRead(t *testing.T) {
 	r.write(notePath("nested/rules.md"), "NESTED\n")
 	base := r.commit("base")
 
-	notes, _, err := readNotes(r.dir, base, nil)
+	notes, _, err := readNotes(r.dir, base, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestNotesApplyInFilenameOrder(t *testing.T) {
 	r.write(notePath("not-a-note.txt"), "text\n")
 	base := r.commit("base")
 
-	notes, _, err := readNotes(r.dir, base, nil)
+	notes, _, err := readNotes(r.dir, base, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
