@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	defs "github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 )
 
 // The schema docs are generated from the struct definitions and committed. A
@@ -156,5 +158,47 @@ func TestAnInlineFieldIsNotDocumentedAsAFieldOfItsOwn(t *testing.T) {
 	f, _ := reflect.TypeOf(ownFieldsHolder{}).FieldByName("Inlined")
 	if fd, ok := fieldDocFor(f); ok {
 		t.Errorf("fieldDocFor(inline) = %+v, want no field", fd)
+	}
+}
+
+// Every category the parser accepts has a section, so a category nobody wrote
+// prose for is caught here rather than missing from the schema in silence.
+func TestEveryCategoryIsDocumented(t *testing.T) {
+	documented := map[defs.Category]bool{}
+	for _, c := range categories {
+		documented[c.Category] = true
+	}
+	for _, c := range defs.AllCategories {
+		if !documented[c] {
+			t.Errorf("category %q has no section in the schema docs", c)
+		}
+	}
+}
+
+// A review note's front matter is `paths:` and `include:` alone, and its
+// section documents exactly those, not Common's keys it does not accept.
+func TestTheReviewNoteSectionDocumentsOnlyPathsAndInclude(t *testing.T) {
+	out, err := render()
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	doc := string(out)
+	start := strings.Index(doc, "## Review notes")
+	if start < 0 {
+		t.Fatal("no review notes section")
+	}
+	section := doc[start:]
+	if end := strings.Index(section[1:], "\n## "); end >= 0 {
+		section = section[:end+1]
+	}
+	for _, want := range []string{"| `paths` |", "| `include` |", ".agentic-toolkit/code-review/notes/"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the section does not carry %s:\n%s", want, section)
+		}
+	}
+	for _, unwanted := range []string{"| `description` |", "| `name` |", "| `requires` |"} {
+		if strings.Contains(section, unwanted) {
+			t.Errorf("the section documents %s, a key a review note refuses", unwanted)
+		}
 	}
 }

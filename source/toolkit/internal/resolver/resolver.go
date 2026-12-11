@@ -181,6 +181,10 @@ type stackCtx struct {
 	SourceURL string
 	SourceRef string
 
+	// SourceSHA is the commit SourceURL is pinned at. Empty when SourceURL
+	// is.
+	SourceSHA string
+
 	// FS is the filesystem this stack file lives in. Used for resolving
 	// the stack's bare-name and ./path entries and ./path extends.
 	FS fs.FS
@@ -242,6 +246,8 @@ func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 	}
 
 	root := st.EffectiveRoot()
+	listed := map[defKey]definitions.Definition{}
+	var notes []listedNote
 	for _, cat := range definitions.AllCategories {
 		entries := st.EntriesFor(cat)
 		for i, entry := range entries {
@@ -253,11 +259,68 @@ func (s *traversalState) loadStack(st *stack.Stack, ctx stackCtx) error {
 			if w == nil {
 				continue
 			}
+			listed[defKey{Category: w.Category, Name: w.Name}] = w.Definition
+			if note, ok := w.Definition.(*definitions.ReviewNote); ok {
+				notes = append(notes, listedNote{note: note, index: i, raw: entry.Raw})
+			}
 			s.merge(*w)
+		}
+	}
+	for _, n := range notes {
+		if err := resolveNoteIncludes(n.note, listed, ctx); err != nil {
+			s.errs = append(s.errs, fmt.Errorf("stack %q %s[%d] (%q): %w", displayID(ctx.Identifier), definitions.CategoryReviewNote.CategoryDir(), n.index, n.raw, err))
 		}
 	}
 
 	s.order = append(s.order, ctx.Identifier)
+	return nil
+}
+
+// listedNote is a review note a stack lists, with where in its list it sits
+// for the error that names it.
+type listedNote struct {
+	note  *definitions.ReviewNote
+	index int
+	raw   string
+}
+
+// resolveNoteIncludes fills a review note's includes from listed, the
+// definitions the stack listing the note lists itself, and stamps the note
+// with that stack's provenance.
+//
+// Only that stack's own entries are consulted: not the overlay's winner, which
+// a later stack or the repo's own root may have replaced, and not a stack it
+// extends. A note's include is part of the rule its stack publishes, and a
+// branch that could shadow the included definition would rewrite the rule its
+// review holds it to.
+func resolveNoteIncludes(note *definitions.ReviewNote, listed map[defKey]definitions.Definition, ctx stackCtx) error {
+	note.StackURL = ctx.SourceURL
+	note.StackPath = ctx.FilePathInFS
+	note.StackSHA = ctx.SourceSHA
+	note.Includes = nil
+	for _, inc := range note.Include {
+		cat, name, err := definitions.ParseReviewNoteInclude(inc)
+		if err != nil {
+			return fmt.Errorf("review note %q: include %q: %w", note.Name, inc, err)
+		}
+		def, ok := listed[defKey{Category: cat, Name: name}]
+		if !ok {
+			return fmt.Errorf("review note %q: include %q: the stack lists no %s named %q", note.Name, inc, cat, name)
+		}
+		var body string
+		switch d := def.(type) {
+		case *definitions.Instruction:
+			body = d.Body
+		case *definitions.Rule:
+			body = d.Body
+		}
+		note.Includes = append(note.Includes, definitions.ReviewNoteInclude{
+			Ref:      inc,
+			Category: cat,
+			Name:     name,
+			Body:     body,
+		})
+	}
 	return nil
 }
 
@@ -323,6 +386,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 			Identifier:   identifier,
 			SourceURL:    repoURL,
 			SourceRef:    rr.Ref,
+			SourceSHA:    rr.SHA,
 			FS:           childFS,
 			FilePathInFS: inRepoPath,
 		}
@@ -342,6 +406,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 			Identifier:   identifier,
 			SourceURL:    parent.SourceURL,
 			SourceRef:    parent.SourceRef,
+			SourceSHA:    parent.SourceSHA,
 			FS:           parent.FS,
 			FilePathInFS: childPath,
 		}
@@ -526,7 +591,7 @@ func rootFromEntryPath(cat definitions.Category, bundleDir string) string {
 
 // bareLayout builds the (bundle dir, entry file) pair for a bare-name
 // entry under <root>/<plural>/<name>. For hook/mcp/setting/workflow it
-// tries .yaml then .yml.
+// tries .yaml then .yml; a review note is always <name>.md.
 func bareLayout(root string, cat definitions.Category, name string, fsys fs.FS) (bundleDir, fileName string, err error) {
 	switch cat {
 	case definitions.CategorySkill:
@@ -549,6 +614,8 @@ func bareLayout(root string, cat definitions.Category, name string, fsys fs.FS) 
 		return path.Join(root, "settings"), pickYAMLOrYML(fsys, path.Join(root, "settings"), name), nil
 	case definitions.CategoryWorkflow:
 		return path.Join(root, "workflows"), pickYAMLOrYML(fsys, path.Join(root, "workflows"), name), nil
+	case definitions.CategoryReviewNote:
+		return path.Join(root, "review-notes"), name + ".md", nil
 	}
 	return "", "", fmt.Errorf("unsupported category %q", cat)
 }

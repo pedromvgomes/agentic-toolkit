@@ -213,3 +213,21 @@ func pdWorkflow(id, title, stackName string) resolver.PlannedDefinition {
 		StackName:  stackName,
 	}
 }
+
+func pdReviewNote(name, body, stackName string) resolver.PlannedDefinition {
+	n := &definitions.ReviewNote{
+		Common:  definitions.Common{Name: name},
+		Include: []string{"instructions/plan-approval"},
+		Body:    body,
+		Includes: []definitions.ReviewNoteInclude{{
+			Ref: "instructions/plan-approval", Category: definitions.CategoryInstruction,
+			Name: "plan-approval", Body: "approve plans body",
+		}},
+	}
+	return resolver.PlannedDefinition{
+		Category:   definitions.CategoryReviewNote,
+		Name:       name,
+		Definition: n,
+		StackName:  stackName,
+	}
+}

@@ -383,3 +383,64 @@ func TestParseBytes_UnknownCategoryKeyIsAnUnknownField(t *testing.T) {
 		t.Errorf("error kind != unknown_field: %v", err)
 	}
 }
+
+func TestParseBytes_ReviewNoteEntriesTakeEveryLayout(t *testing.T) {
+	body := `review-notes:
+  - git
+  - ./team/comments.md
+  - github.com/x/y.git/review-notes/footers.md@v1
+`
+	s, err := stack.ParseBytes("t.yaml", []byte(body))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	got := s.EntriesFor(definitions.CategoryReviewNote)
+	if len(got) != 3 {
+		t.Fatalf("EntriesFor(review-note) = %+v, want 3", got)
+	}
+	if got[0].Kind != stack.RefBare || got[0].Name != "git" {
+		t.Errorf("review-notes[0] = %+v", got[0])
+	}
+	if got[1].Kind != stack.RefPath || got[1].Path != "team/comments.md" {
+		t.Errorf("review-notes[1] = %+v", got[1])
+	}
+	if got[2].Kind != stack.RefURL || got[2].URL != "github.com/x/y.git/review-notes/footers.md" || got[2].Ref != "v1" {
+		t.Errorf("review-notes[2] = %+v", got[2])
+	}
+}
+
+// Review notes are flat, like every category but commands.
+func TestParseBytes_NestedReviewNoteName_Rejected(t *testing.T) {
+	_, err := stack.ParseBytes("t.yaml", []byte("review-notes:\n  - team/git\n"))
+	if !stack.IsKind(err, stack.ErrInvalidEntry) {
+		t.Fatalf("err = %v, want invalid_entry", err)
+	}
+	if !strings.Contains(err.Error(), "review-notes[0]") {
+		t.Errorf("error does not name the review-notes list: %v", err)
+	}
+}
+
+// Actions belong to an entry whose rendered form is a directory, and a review
+// note renders nothing.
+func TestParseBytes_ReviewNoteEntryWithActions_Rejected(t *testing.T) {
+	body := "review-notes:\n  - ref: git\n    actions:\n      - copy: { from: $SOURCE/a, to: $TARGET/a }\n"
+	if _, err := stack.ParseBytes("t.yaml", []byte(body)); !stack.IsKind(err, stack.ErrInvalidAction) {
+		t.Errorf("err = %v, want invalid_action", err)
+	}
+}
+
+// A document listing only review notes is a Stack, so a stacks directory scan
+// does not pass it over.
+func TestHasStackShapeCountsReviewNotesAsACategory(t *testing.T) {
+	if ok, why := stack.HasStackShape(map[string]any{"review-notes": []any{"git"}}); !ok {
+		t.Errorf("a review-notes-only stack was judged not a Stack: %s", why)
+	}
+}
+
+// Review notes are valid in a stack only: an entry manifest names no
+// definitions, and a repo's own notes live in the review's notes directory.
+func TestAnEntryManifestHasNoReviewNotesList(t *testing.T) {
+	if _, err := stack.ParseEntryManifestBytes(".agentic-toolkit/manifest.yaml", []byte("review-notes:\n  - git\n")); err == nil {
+		t.Error("an entry manifest listing review notes was accepted")
+	}
+}

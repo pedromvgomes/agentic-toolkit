@@ -1,0 +1,304 @@
+package tests
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
+)
+
+// noteIn returns the review note named name in plan, failing the test when
+// there is none.
+func noteIn(t *testing.T, plan *resolver.Plan, name string) (resolver.PlannedDefinition, *definitions.ReviewNote) {
+	t.Helper()
+	for _, d := range plan.Definitions {
+		if d.Category == definitions.CategoryReviewNote && d.Name == name {
+			n, ok := d.Definition.(*definitions.ReviewNote)
+			if !ok {
+				t.Fatalf("definition is %T, want *definitions.ReviewNote", d.Definition)
+			}
+			return d, n
+		}
+	}
+	t.Fatalf("no review note %q in %+v", name, plan.Definitions)
+	return resolver.PlannedDefinition{}, nil
+}
+
+func reviewNoteBody(include ...string) string {
+	if len(include) == 0 {
+		return "note body\n"
+	}
+	out := "---\ninclude:\n"
+	for _, inc := range include {
+		out += "  - " + inc + "\n"
+	}
+	return out + "---\nnote body\n"
+}
+
+func TestABareReviewNoteResolvesWithTheIncludesItsStackLists(t *testing.T) {
+	plan := resolvePlan(t, map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git"},
+			"rules":        {"style"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git rules.\n---\nCommit subjects are conventional.\n",
+		".agentic-toolkit/catalog/rules/style.md":      "Bare rule body.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("rules/style", "instructions/git"),
+	})
+
+	d, n := noteIn(t, plan, "git")
+	if d.EntryPath != "git.md" || d.StackName != "local:stack.yaml" {
+		t.Errorf("planned note = (entry %q, stack %q)", d.EntryPath, d.StackName)
+	}
+	if n.Body != "note body\n" {
+		t.Errorf("body = %q", n.Body)
+	}
+	if len(n.Includes) != 2 {
+		t.Fatalf("includes = %+v, want two", n.Includes)
+	}
+	style, git := n.Includes[0], n.Includes[1]
+	if style.Ref != "rules/style" || style.Category != definitions.CategoryRule || style.Name != "style" || style.Body != "Bare rule body.\n" {
+		t.Errorf("includes[0] = %+v, want the rule, first as the note names it", style)
+	}
+	if git.Ref != "instructions/git" || git.Category != definitions.CategoryInstruction || git.Body != "Commit subjects are conventional.\n" {
+		t.Errorf("includes[1] = %+v, want the instruction's body without its front matter", git)
+	}
+}
+
+// A review note renders nothing, but it is still the stack's to list: a note
+// the stack does not list is not in the plan, whatever the catalog holds.
+func TestAReviewNoteTheStackDoesNotListIsNotInThePlan(t *testing.T) {
+	plan := resolvePlan(t, map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": validInstructionBody("Git"),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody(),
+	})
+	if planHas(plan, definitions.CategoryReviewNote, "git") {
+		t.Errorf("an unlisted note was resolved: %+v", plan.Definitions)
+	}
+}
+
+func TestAReviewNoteIncludeTheStackDoesNotListIsAnError(t *testing.T) {
+	_, err := resolveEntry(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"review-notes": {"git"},
+		}),
+		// On disk beside the note, but the stack does not list it.
+		".agentic-toolkit/catalog/instructions/git.md": validInstructionBody("Git"),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err == nil {
+		t.Fatal("resolve succeeded with an include the stack does not list")
+	}
+	for _, want := range []string{`review note "git"`, `include "instructions/git"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not name %s: %v", want, err)
+		}
+	}
+}
+
+// A note's includes are the definitions of the stack that lists it, not of a
+// stack it extends: the rule a stack publishes is what that stack lists.
+func TestAReviewNoteIncludeListedOnlyByAnExtendedStackIsAnError(t *testing.T) {
+	_, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody([]string{"./stacks/team.yaml"}, ""),
+		"stacks/team.yaml": stackBody([]string{"./base.yaml"}, map[string][]string{
+			"review-notes": {"git"},
+		}),
+		"stacks/base.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": validInstructionBody("Git"),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err == nil || !strings.Contains(err.Error(), `include "instructions/git"`) {
+		t.Fatalf("err = %v, want the include refused", err)
+	}
+}
+
+// The repo's own definitions are never consulted: one that replaces the
+// included instruction in the rendered output leaves the note's include as
+// the stack wrote it, so a branch cannot rewrite the rule it is reviewed
+// against.
+func TestAReviewNoteIncludeIgnoresTheReposOwnDefinitionOfTheSameName(t *testing.T) {
+	provider := composedProvider(map[string]string{
+		"stacks/base.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nUpstream rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	})
+	entryFS := makeMapFS(map[string]string{
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+		".agentic-toolkit/definitions/instructions/git.md": "---\ndescription: Git.\n---\nThe branch's own rule.\n",
+	})
+
+	plan, err := resolveEntry(t, entryFS, provider)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "git")
+	if len(n.Includes) != 1 || n.Includes[0].Body != "Upstream rule.\n" {
+		t.Errorf("includes = %+v, want the stack's instruction", n.Includes)
+	}
+}
+
+// A note fetched with its stack carries the stack's repository, its path and
+// the commit that repository is pinned at, so a review can name where each
+// stack note came from.
+func TestAReviewNoteCarriesItsStacksURLAndPinnedSHA(t *testing.T) {
+	provider := composedProvider(map[string]string{
+		"stacks/base.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": validInstructionBody("Git"),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	})
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+	}), provider)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	d, n := noteIn(t, plan, "git")
+	if n.StackURL != "github.com/upstream/base.git" || n.StackPath != "stacks/base.yaml" {
+		t.Errorf("stack = (%q, %q), want github.com/upstream/base.git at stacks/base.yaml", n.StackURL, n.StackPath)
+	}
+	if n.StackSHA != "sha:github.com/upstream/base.git@main" {
+		t.Errorf("sha = %q, want the pinned commit", n.StackSHA)
+	}
+	if d.StackName != composedStackRef {
+		t.Errorf("planned stack = %q", d.StackName)
+	}
+}
+
+// A path-extended stack inside a fetched repository is pinned with it.
+func TestAReviewNoteOfAPathStackInsideAFetchedRepoCarriesThatRepositorysPin(t *testing.T) {
+	provider := composedProvider(map[string]string{
+		"stacks/base.yaml": stackBody([]string{"./notes.yaml"}, nil),
+		"stacks/notes.yaml": stackBody(nil, map[string][]string{
+			"review-notes": {"plain"},
+		}),
+		".agentic-toolkit/catalog/review-notes/plain.md": reviewNoteBody(),
+	})
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody([]string{composedStackRef}, ""),
+	}), provider)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	_, n := noteIn(t, plan, "plain")
+	if n.StackURL != "github.com/upstream/base.git" || n.StackPath != "stacks/notes.yaml" || n.StackSHA != "sha:github.com/upstream/base.git@main" {
+		t.Errorf("stack = (%q, %q, %q)", n.StackURL, n.StackPath, n.StackSHA)
+	}
+}
+
+// A stack in the consumer's own checkout has no repository to pin.
+func TestAReviewNoteOfALocalStackCarriesItsPathAndNoPin(t *testing.T) {
+	plan := resolvePlan(t, map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"review-notes": {"plain"},
+		}),
+		".agentic-toolkit/catalog/review-notes/plain.md": reviewNoteBody(),
+	})
+	_, n := noteIn(t, plan, "plain")
+	if n.StackURL != "" || n.StackSHA != "" || n.StackPath != "stack.yaml" {
+		t.Errorf("stack = (%q, %q, %q), want only the local path", n.StackURL, n.StackPath, n.StackSHA)
+	}
+}
+
+func TestALaterStacksReviewNoteWinsTheSameName(t *testing.T) {
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody([]string{"./stacks/team.yaml"}, ""),
+		"stacks/team.yaml": stackBody([]string{"./base.yaml"}, map[string][]string{
+			"review-notes": {"./team/git.md"},
+		}),
+		"stacks/base.yaml": stackBody(nil, map[string][]string{
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/review-notes/git.md": "base\n",
+		"stacks/team/git.md":                           "team\n",
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); n.Body != "team\n" || n.StackPath != "stacks/team.yaml" {
+		t.Errorf("note = (body %q, stack %q), want the importing stack's", n.Body, n.StackPath)
+	}
+}
+
+// The repo's own definitions are read from the working tree, so a note there
+// would let a branch rewrite its own review's rules. The error points at where
+// a repo's notes belong.
+func TestAReviewNoteUnderTheEntryRootIsRefusedWithThePathNotesBelongIn(t *testing.T) {
+	for name, root := range map[string]string{
+		"default root": "",
+		"custom root":  "root: ./agentic\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := ".agentic-toolkit/definitions"
+			if root != "" {
+				dir = "agentic"
+			}
+			_, err := resolveEntry(t, makeMapFS(map[string]string{
+				entryManifestPath:                 entryBody(nil, root),
+				dir + "/review-notes/git.md":      reviewNoteBody(),
+				dir + "/review-notes/comments.md": reviewNoteBody(),
+			}), newFakeProvider())
+			if err == nil {
+				t.Fatal("resolve succeeded with review notes under the repo's own root")
+			}
+			for _, want := range []string{dir + "/review-notes/git.md", dir + "/review-notes/comments.md", review.NotesDir + "/"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the error does not name %s: %v", want, err)
+				}
+			}
+		})
+	}
+}
+
+// Only markdown is a note's layout; anything else beside it is ignored, as it
+// is for every scanned category.
+func TestAnEntryRootReviewNotesDirectoryHoldingNoMarkdownIsNotRefused(t *testing.T) {
+	plan, err := resolveEntry(t, makeMapFS(map[string]string{
+		entryManifestPath: entryBody(nil, ""),
+		".agentic-toolkit/definitions/review-notes/.keep": "",
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(plan.Definitions) != 0 {
+		t.Errorf("definitions = %+v, want none", plan.Definitions)
+	}
+}
+
+// A stack resolved on its own carries notes too, with its own path.
+func TestResolveStackResolvesAReviewNotesIncludes(t *testing.T) {
+	fsys := makeMapFS(map[string]string{
+		"stacks/solo.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": validInstructionBody("Git"),
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	})
+	st, err := stack.ParseInFS(fsys, "stacks/solo.yaml")
+	if err != nil {
+		t.Fatalf("parse stack: %v", err)
+	}
+	plan, err := resolver.ResolveStack(st, fsys, "stacks/solo.yaml", newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.StackPath != "stacks/solo.yaml" {
+		t.Errorf("note = %+v", n)
+	}
+}

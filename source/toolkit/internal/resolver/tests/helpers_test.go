@@ -160,7 +160,7 @@ func stackBody(extends []string, entries map[string][]string) string {
 			out += "  - " + e + "\n"
 		}
 	}
-	for _, key := range []string{"skills", "agents", "rules", "instructions", "commands", "hooks", "mcp", "settings", "workflows"} {
+	for _, key := range []string{"skills", "agents", "rules", "instructions", "commands", "hooks", "mcp", "settings", "workflows", "review-notes"} {
 		list, ok := entries[key]
 		if !ok || len(list) == 0 {
 			continue

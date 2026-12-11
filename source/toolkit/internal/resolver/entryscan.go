@@ -16,6 +16,12 @@ import (
 // the consumer rename or move the file without the rendered output changing.
 const contextName = "context"
 
+// repoNotesDir is where a repo's own Review notes live, the directory
+// review.NotesDir names. It is spelled out rather than imported because the
+// review package reaches the model drivers, which nothing that resolves a
+// render has a reason to depend on; a test holds the two together.
+const repoNotesDir = ".agentic-toolkit/code-review/notes"
+
 // loadEntry walks the entry manifest: the stacks it composes first, then
 // what its own convention root holds.
 //
@@ -52,6 +58,12 @@ func (s *traversalState) scanEntryRoot(m *stack.EntryManifest, ctx stackCtx) {
 
 	for _, cat := range definitions.AllCategories {
 		dir := path.Join(root, cat.CategoryDir())
+		if cat == definitions.CategoryReviewNote {
+			if err := refuseOwnNotes(ctx.FS, dir); err != nil {
+				s.errs = append(s.errs, err)
+			}
+			continue
+		}
 		found, err := s.scanCategory(cat, dir, root, ctx)
 		if err != nil {
 			// Every category is scanned even after one fails, so a root with
@@ -78,6 +90,30 @@ func (s *traversalState) scanEntryRoot(m *stack.EntryManifest, ctx stackCtx) {
 		// this repo does not have.
 		s.errs = append(s.errs, fmt.Errorf("context (%q): %w", file, err))
 	}
+}
+
+// refuseOwnNotes fails for every review note under the repo's own root.
+//
+// A repo's own definitions are read from the working tree, which a branch
+// controls, so a note there would let a branch rewrite the rules its own
+// review holds it to. A repo's notes are read at the origin base from
+// repoNotesDir instead, and the error names it. The scan takes the files a
+// review note's layout allows, so a README beside them is refused as a note
+// would be: anything markdown in that directory reads as one.
+func refuseOwnNotes(fsys fs.FS, dir string) error {
+	files, err := scanFiles(definitions.CategoryReviewNote, fsys, dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("scanning %s: %w", dir, err)
+	}
+	var errs []error
+	for _, f := range files {
+		errs = append(errs, fmt.Errorf("%s: a review note cannot be one of the repo's own definitions, which a branch can rewrite; write it in %s/, where a review reads it at the origin base",
+			path.Join(f.bundleDir, f.fileName), repoNotesDir))
+	}
+	return errors.Join(errs...)
 }
 
 // scanCategory parses every definition cat's layout finds in dir.
@@ -185,6 +221,7 @@ type scannedFile struct {
 //   - command: *.md at any depth; the name is the relative path minus extension,
 //     so nested files are namespaced ("foo/bar")
 //   - hook, mcp, setting, workflow: *.yaml / *.yml directly in dir
+//   - review-note: *.md directly in dir
 //
 // Entries the shape does not cover are ignored: a README beside the
 // definitions is not a failed definition.

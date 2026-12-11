@@ -26,9 +26,10 @@ const (
 	CategoryMCP         Category = "mcp"
 	CategorySetting     Category = "setting"
 	CategoryWorkflow    Category = "workflow"
+	CategoryReviewNote  Category = "review-note"
 )
 
-// AllCategories lists the nine category kinds in their canonical order.
+// AllCategories lists the ten category kinds in their canonical order.
 var AllCategories = []Category{
 	CategorySkill,
 	CategoryAgent,
@@ -39,6 +40,7 @@ var AllCategories = []Category{
 	CategoryMCP,
 	CategorySetting,
 	CategoryWorkflow,
+	CategoryReviewNote,
 }
 
 // CategoryDir returns the directory name (under a catalog or a convention
@@ -63,6 +65,8 @@ func (c Category) CategoryDir() string {
 		return "settings"
 	case CategoryWorkflow:
 		return "workflows"
+	case CategoryReviewNote:
+		return "review-notes"
 	}
 	return ""
 }
@@ -480,3 +484,46 @@ type Workflow struct {
 
 func (w *Workflow) GetCommon() *Common { return &w.Common }
 func (*Workflow) Category() Category   { return CategoryWorkflow }
+
+// ===== ReviewNote =====
+
+// ReviewNote is a Review note a Stack carries: rules a Review holds a change
+// to, rendered by no adapter. Its front matter is a repo note's, `paths:` and
+// `include:` and nothing else, so it carries none of Common's keys and its
+// name is its file's stem.
+//
+// Include is what the file names. Includes, StackURL, StackPath and StackSHA
+// are filled at resolution, from the stack that lists the note: the parser
+// cannot know which stack that is, and an include means nothing without it.
+type ReviewNote struct {
+	Common  `yaml:"-"`
+	Paths   []string `yaml:"paths,omitempty"   agtkdoc:"Doublestar globs naming the paths the note applies to. A note reaches a review only when the change touches a matching path; omitted, it applies to every review."`
+	Include []string `yaml:"include,omitempty" agtkdoc:"Definitions of the stack that lists the note whose bodies are injected beneath it, without their front matter, each as instructions/<name> or rules/<name>. Resolved among the definitions that stack lists itself; the repo's own definitions are never consulted."`
+	Body    string   `yaml:"-"`
+
+	// Includes are the resolved Include entries, in the order the note names
+	// them.
+	Includes []ReviewNoteInclude `yaml:"-"`
+
+	// StackURL is the repository the listing stack was fetched from, empty
+	// for a stack in the consumer's own checkout. StackPath is the stack
+	// file's path inside that repository or checkout, and StackSHA the commit
+	// the repository is pinned at, empty when StackURL is.
+	StackURL  string `yaml:"-"`
+	StackPath string `yaml:"-"`
+	StackSHA  string `yaml:"-"`
+}
+
+// ReviewNoteInclude is one definition a review note includes.
+type ReviewNoteInclude struct {
+	// Ref is the include as the note names it, e.g. "instructions/git".
+	Ref string
+	// Category and Name identify the included definition.
+	Category Category
+	Name     string
+	// Body is the included definition's body, without its front matter.
+	Body string
+}
+
+func (n *ReviewNote) GetCommon() *Common { return &n.Common }
+func (*ReviewNote) Category() Category   { return CategoryReviewNote }

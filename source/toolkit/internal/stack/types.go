@@ -18,6 +18,7 @@
 //	mcp:         []EntryRef
 //	settings:    []EntryRef
 //	workflows:   []EntryRef
+//	review-notes:[]EntryRef
 //
 // Override semantics: depth-first walk of `extends:`, post-order overlay
 // (children apply before importer's own entries), entry-point file's
@@ -63,6 +64,7 @@ type Stack struct {
 	MCP          []EntryRef `yaml:"mcp,omitempty"`
 	Settings     []EntryRef `yaml:"settings,omitempty"`
 	Workflows    []EntryRef `yaml:"workflows,omitempty"`
+	ReviewNotes  []EntryRef `yaml:"review-notes,omitempty" agtkdoc:"Review notes the stack carries for every repo that composes it. An entry manifest has no such list: a repo's own notes live in .agentic-toolkit/code-review/notes/."`
 }
 
 // MemoryConfig configures the memory store. It is deliberately not part of
@@ -109,6 +111,8 @@ func (s *Stack) EntriesFor(cat definitions.Category) []EntryRef {
 		return s.Settings
 	case definitions.CategoryWorkflow:
 		return s.Workflows
+	case definitions.CategoryReviewNote:
+		return s.ReviewNotes
 	}
 	return nil
 }
