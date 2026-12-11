@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -28,7 +29,9 @@ func NewCacheOnlyProvider(cache *Cache, lock *lockfile.Lockfile) *CacheOnlyProvi
 	return &CacheOnlyProvider{pins: NewFrozenProvider(cache, lock)}
 }
 
-// Provide returns the cached worktree for the lockfile pin matching s.
+// Provide returns the cached worktree for the lockfile pin matching s. No
+// read through it follows a symbolic link or opens anything but a regular
+// file or a directory.
 // Errors with ErrPinNotFound if no pin matches, and with ErrSourceNotCached
 // if the pinned commit is absent from the cache.
 func (p *CacheOnlyProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
@@ -40,11 +43,28 @@ func (p *CacheOnlyProvider) Provide(s sourceref.Source) (fs.FS, resolver.Resolve
 	if !p.pins.cache.has(repoURL, pin.SHA) {
 		return nil, resolver.ResolvedRef{}, fmt.Errorf("%w: %s@%s (%s); run `agtk sync` to fetch it", ErrSourceNotCached, pin.URL, pin.Ref, pin.SHA)
 	}
-	fsys, err := p.pins.cache.open(repoURL, pin.SHA, subPath)
+	fsys, err := p.openGuarded(repoURL, pin.SHA, subPath)
 	if err != nil {
 		return nil, resolver.ResolvedRef{}, err
 	}
 	return fsys, resolver.ResolvedRef{Ref: pin.Ref, SHA: pin.SHA}, nil
+}
+
+// openGuarded returns the cached worktree for (repoURL, sha) behind a guard
+// that refuses symbolic links, rooted at subPath when one is given. The guard
+// sits at the worktree root, below fs.Sub, so the components of subPath are
+// checked on every read as well as those of the name read.
+func (p *CacheOnlyProvider) openGuarded(repoURL, sha, subPath string) (fs.FS, error) {
+	dir := p.pins.cache.shaDir(repoURL, sha)
+	root := guardLinks(os.DirFS(dir))
+	if subPath == "" {
+		return root, nil
+	}
+	sub, err := fs.Sub(root, subPath)
+	if err != nil {
+		return nil, fmt.Errorf("subpath %q in cached worktree %s: %w", subPath, dir, err)
+	}
+	return sub, nil
 }
 
 // ErrSourceNotCached is returned by CacheOnlyProvider.Provide when a source

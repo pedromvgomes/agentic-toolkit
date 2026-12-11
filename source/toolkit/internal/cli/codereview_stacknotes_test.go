@@ -538,6 +538,63 @@ func TestANoteIncludingARemoteInstructionReadsItFromTheCache(t *testing.T) {
 	}
 }
 
+// A remote Stack whose review note is committed as a symbolic link to a file
+// outside its checkout fails the review: the cached worktree is read through a
+// guard that follows no link, so the file's bytes reach neither the dry run nor
+// the reviewers.
+func TestARemoteStacksSymlinkedReviewNoteFailsTheReview(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "credential")
+	if err := os.WriteFile(secret, []byte("OUTSIDE THE CHECKOUT\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pub := newNotesRepo(t)
+	pub.write(stackFile, gitNoteStackDef)
+	pub.write(stackInstrFile, stackInstrBody)
+	note := filepath.Join(pub.dir, filepath.FromSlash(stackNoteFile))
+	if err := os.MkdirAll(filepath.Dir(note), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, note); err != nil {
+		t.Skipf("this filesystem does not do symlinks: %v", err)
+	}
+	sha := pub.commit("publish")
+	bare := filepath.Join(t.TempDir(), "stacks.git")
+	gitIn(t, pub.dir, "clone", "--bare", "-q", ".", bare)
+	url := "file://" + bare
+	cache := isolatedCache(t)
+	if err := sourcestore.NewFrozenProvider(cache, pinLock(url, sha)).Hydrate(); err != nil {
+		t.Fatalf("hydrate: %v", err)
+	}
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	repo.write("a.go", "package a\n")
+	writeLock(t, repo.dir, url, sha)
+	base := repo.commit("base")
+	repo.write("a.go", "package a\n\nvar x = 1\n")
+	repo.commit("change")
+
+	if notes, err := stackNotesAtBase(repo.dir, base); err == nil {
+		t.Fatalf("a symlinked review note resolved: %+v", notes)
+	} else if strings.Contains(err.Error(), "OUTSIDE THE CHECKOUT") {
+		t.Errorf("the error carries the link target's bytes: %v", err)
+	}
+
+	var out bytes.Buffer
+	engine := &cannedEngine{review: reviewFor(true)}
+	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: repo.dir}
+	target := reviewTarget{base: base, head: "HEAD", context: "worktree"}
+	if _, err := reviewChange(context.Background(), env, target, runFlags{dryRun: true, json: true}, clientSeam{}, engine.run); err == nil {
+		t.Error("a dry run over a symlinked review note succeeded")
+	}
+	if strings.Contains(out.String(), "OUTSIDE THE CHECKOUT") {
+		t.Errorf("the dry run printed the link target's bytes:\n%s", out.String())
+	}
+	if len(engine.calls) != 0 {
+		t.Error("a review with a note it could not read ran its panel")
+	}
+}
+
 // Two Stacks carrying a note of one name: the later-listed one's is the note.
 func TestTheLaterListedStackWinsANoteNameCollision(t *testing.T) {
 	isolatedCache(t)

@@ -2,7 +2,9 @@ package tests
 
 import (
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -94,5 +96,128 @@ func TestCacheOnlyProvider_UnpinnedSourceErrorsNamingIt(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not mention %q", err, want)
 		}
+	}
+}
+
+const outsideSecret = "OUTSIDE THE WORKTREE"
+
+// linkedFixture is fixtureRepo with a second commit adding links, each a
+// symbolic link at its path to its target. It returns the bare repository's
+// URL and the commit holding the links.
+func linkedFixture(t *testing.T, files, links map[string]string) (url, sha string) {
+	t.Helper()
+	url, _ = fixtureRepo(t, files)
+	bare := strings.TrimPrefix(url, "file://")
+	work := t.TempDir()
+	runGitOK(t, "", "clone", "--quiet", bare, work)
+	for relPath, target := range links {
+		full := filepath.Join(work, filepath.FromSlash(relPath))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(full), err)
+		}
+		if err := os.Symlink(target, full); err != nil {
+			t.Skipf("this filesystem does not do symlinks: %v", err)
+		}
+	}
+	runGitOK(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+	runGitOK(t, work, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+		"commit", "--quiet", "-m", "links")
+	runGitOK(t, work, "push", "--quiet", "origin", "main")
+	return url, strings.TrimSpace(runGitOut(t, work, "rev-parse", "HEAD"))
+}
+
+// outsideDir is a directory outside every worktree holding secret.md.
+func outsideDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "secret.md"), []byte(outsideSecret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// cachedProvide hydrates the cache with url@sha and serves source through a
+// cache-only provider.
+func cachedProvide(t *testing.T, url, sha string, source sourceref.Source) fs.FS {
+	t.Helper()
+	cache := sourcestore.NewCache(t.TempDir())
+	lock := &lockfile.Lockfile{
+		Version: lockfile.Version,
+		Sources: []lockfile.ResolvedSource{{URL: source.URL, Ref: "main", SHA: sha}},
+	}
+	if err := sourcestore.NewFrozenProvider(cache, lock).Hydrate(); err != nil {
+		t.Fatalf("Hydrate: %v", err)
+	}
+	fsys, _, err := sourcestore.NewCacheOnlyProvider(cache, lock).Provide(source)
+	if err != nil {
+		t.Fatalf("Provide: %v", err)
+	}
+	return fsys
+}
+
+// assertRefused fails unless every read of name through fsys errors without
+// returning the outside file's bytes.
+func assertRefused(t *testing.T, fsys fs.FS, name string) {
+	t.Helper()
+	if b, err := fs.ReadFile(fsys, name); err == nil || strings.Contains(string(b), outsideSecret) {
+		t.Errorf("ReadFile(%s) = %q, %v; want an error and none of the target's bytes", name, b, err)
+	} else if strings.Contains(err.Error(), outsideSecret) {
+		t.Errorf("ReadFile(%s) error carries the target's bytes: %v", name, err)
+	}
+	if f, err := fsys.Open(name); err == nil {
+		f.Close()
+		t.Errorf("Open(%s) succeeded through a symbolic link", name)
+	}
+	if _, err := fs.Stat(fsys, name); err == nil {
+		t.Errorf("Stat(%s) succeeded through a symbolic link", name)
+	}
+}
+
+func TestCacheOnlyProvider_RefusesANoteThatIsASymlinkOutOfTheWorktree(t *testing.T) {
+	outside := outsideDir(t)
+	url, sha := linkedFixture(t,
+		map[string]string{"review-notes/ok.md": "the ok note"},
+		map[string]string{"review-notes/leak.md": filepath.Join(outside, "secret.md")})
+	fsys := cachedProvide(t, url, sha, sourceref.Source{URL: url, Ref: "main"})
+
+	assertRefused(t, fsys, "review-notes/leak.md")
+	if got := readFSFile(t, fsys, "review-notes/ok.md"); got != "the ok note" {
+		t.Errorf("a regular note beside the link reads %q", got)
+	}
+	entries, err := fs.ReadDir(fsys, "review-notes")
+	if err != nil {
+		t.Fatalf("a directory holding a link does not list: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("review-notes lists %d entries, want the note and the link", len(entries))
+	}
+}
+
+func TestCacheOnlyProvider_RefusesAReadThroughASymlinkedDirectory(t *testing.T) {
+	outside := outsideDir(t)
+	url, sha := linkedFixture(t,
+		map[string]string{"review-notes/ok.md": "the ok note"},
+		map[string]string{"review-notes/linked": outside})
+	fsys := cachedProvide(t, url, sha, sourceref.Source{URL: url, Ref: "main"})
+
+	assertRefused(t, fsys, "review-notes/linked/secret.md")
+	if _, err := fs.ReadDir(fsys, "review-notes/linked"); err == nil {
+		t.Error("ReadDir listed a directory through a symbolic link")
+	}
+	if got := readFSFile(t, fsys, "review-notes/ok.md"); got != "the ok note" {
+		t.Errorf("a regular note beside the link reads %q", got)
+	}
+}
+
+func TestCacheOnlyProvider_RefusesASourcePathThatIsASymlink(t *testing.T) {
+	outside := outsideDir(t)
+	url, sha := linkedFixture(t,
+		map[string]string{"README.md": "x"},
+		map[string]string{"stack": outside})
+	fsys := cachedProvide(t, url, sha, sourceref.Source{URL: url + "/stack", Ref: "main"})
+
+	assertRefused(t, fsys, "secret.md")
+	if _, err := fs.ReadDir(fsys, "."); err == nil {
+		t.Error("ReadDir listed a source path that is a symbolic link")
 	}
 }
