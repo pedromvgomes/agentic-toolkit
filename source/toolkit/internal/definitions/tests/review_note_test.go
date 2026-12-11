@@ -145,3 +145,29 @@ func TestAReviewNoteMustBeFlat(t *testing.T) {
 		t.Errorf("err = %v, want %s", err, definitions.ErrInvalidName)
 	}
 }
+
+func TestWalkCatalogFindsOnlyFlatMarkdownFilesUnderReviewNotes(t *testing.T) {
+	dir := definitions.DefinitionsDir + "/review-notes/"
+	fsys := fstest.MapFS{
+		dir + "comments.md":   &fstest.MapFile{Data: []byte("body\n")},
+		dir + "sub/nested.md": &fstest.MapFile{Data: []byte("body\n")},
+		dir + "notes.txt":     &fstest.MapFile{Data: []byte("body\n")},
+	}
+	entries, err := definitions.WalkCatalog(fsys)
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	got := map[string]definitions.Category{}
+	for _, e := range entries {
+		got[e.RelPath] = e.Category
+	}
+	want := map[string]definitions.Category{"comments.md": definitions.CategoryReviewNote}
+	if len(got) != len(want) {
+		t.Fatalf("entries = %v, want %v", got, want)
+	}
+	for rel, cat := range want {
+		if got[rel] != cat {
+			t.Errorf("entry %q = %q, want %q", rel, got[rel], cat)
+		}
+	}
+}

@@ -83,7 +83,7 @@ func isEntryPoint(cat Category, relWithinCat string) bool {
 		// <name>/AGENT.md exactly. Folder-shaped so the bundle can ship
 		// companion files (prompts, tools, fixtures) alongside AGENT.md.
 		return len(parts) == 2 && strings.EqualFold(parts[1], "AGENT.md")
-	case CategoryRule, CategoryInstruction:
+	case CategoryRule, CategoryInstruction, CategoryReviewNote:
 		return len(parts) == 1 && strings.EqualFold(filepath.Ext(parts[0]), ".md")
 	case CategoryCommand:
 		// any depth, must end in .md
