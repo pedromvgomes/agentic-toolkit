@@ -170,9 +170,22 @@ rm -f "$body"
 ```
 
 An existing Feature is edited with the same command, and its title changed only when its goal
-changed, through the same file and never the command line:
-`gh issue edit "$feature" --repo "$repo" --title "$(cat "$title")"`. The Feature carries no state
-label.
+changed. The title goes through a file under a fresh `MMD_<hex>` delimiter, generated in a Bash
+call of its own once the title is final and matching no line of it, and the block below runs as
+one Bash call, because shell variables do not survive between calls:
+
+```bash
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+feature=<the Feature's number>
+title="$(mktemp)"
+cat > "$title" <<'MMD_<hex>'
+<what the product does after this Feature>
+MMD_<hex>
+gh issue edit "$feature" --repo "$repo" --title "$(cat "$title")"
+rm -f "$title"
+```
+
+The Feature carries no state label.
 
 ## 5 — Link it, and create its stubs
 
