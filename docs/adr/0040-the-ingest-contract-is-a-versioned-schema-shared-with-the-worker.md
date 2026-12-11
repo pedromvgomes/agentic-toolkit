@@ -46,7 +46,14 @@ source, never its value, and keeps the batch.
 **Only a valid response counts as an answer.** A 2xx whose body does not parse as the response
 schema, or whose `accepted` plus `rejected` does not equal the rows sent, is a transport failure:
 the batch stays and is retried, because a proxy or captive portal can answer 200. A 400 or 422
-refuses the rows of that request and they are treated as rejected with the status as the reason. A
+halves the request and sends each half, to isolate the rows the Worker refuses: a request of one
+row refused with 400 or 422 is rejected with that status as the reason, and rows the Worker
+accepts in a half are stored. The halving is capped per send (`maxRefusalSplits`, 32), so a
+Worker that refuses everything is not bisected down to single rows; the rows of the request that
+exhausts the cap are rejected with its status. Rejecting the whole request instead was
+considered and refused: one malformed row would discard every valid row posted with it. The
+Worker may therefore receive the halves of a request it refused, so refusing a request has no
+side effects on its rows: it stores nothing from a refused request. A
 413 halves the request and retries down to one row. A 404 or 405 means the endpoint is wrong and
 stops the run as misconfigured with the batch kept. A 429 honours `Retry-After`, capped at 30
 seconds. Rejects are written to `rejected.log` only when their Outbox batch is acknowledged, so a

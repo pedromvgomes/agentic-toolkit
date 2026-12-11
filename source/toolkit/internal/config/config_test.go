@@ -120,3 +120,37 @@ func TestCheckRootsRejectsRootsThatCollideUnderTheGivenHome(t *testing.T) {
 		t.Error("two roots for /h/.claude accepted")
 	}
 }
+
+func TestTheDefaultRequestTimeoutIsTenSeconds(t *testing.T) {
+	if got := Default().Usage.RequestTimeout; got != 10*time.Second {
+		t.Errorf("default request timeout = %v, want 10s", got)
+	}
+	if err := Default().Validate(); err != nil {
+		t.Errorf("the default configuration is invalid: %v", err)
+	}
+}
+
+func TestValidateRejectsARequestTimeoutThatIsNotPositiveNamingTheKey(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		c := Default()
+		c.Usage.RequestTimeout = d
+		var fe *vconfig.FieldError
+		if err := c.Validate(); !errors.As(err, &fe) || fe.Key != "usage.request_timeout" {
+			t.Errorf("a request timeout of %v gave %v, want a field error on usage.request_timeout", d, err)
+		}
+	}
+}
+
+func TestARequestTimeoutRoundTripsThroughTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("usage:\n  request_timeout: 200ms\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := vconfig.Load(Default(), vconfig.File(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Value().Usage.RequestTimeout; got != 200*time.Millisecond {
+		t.Errorf("request timeout = %v, want 200ms", got)
+	}
+}

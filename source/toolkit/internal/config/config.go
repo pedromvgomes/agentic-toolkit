@@ -6,6 +6,7 @@
 //	  enabled: true
 //	  check_interval: 24h
 //	usage:
+//	  request_timeout: 10s
 //	  accounts:
 //	    - harness: claude-code
 //	      root: ~/.claude-work
@@ -20,6 +21,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -31,6 +33,10 @@ import (
 // MinCheckInterval is the shortest auto_update.check_interval accepted: the
 // update library refuses to check more often.
 const MinCheckInterval = time.Hour
+
+// DefaultRequestTimeout bounds one ingest request when usage.request_timeout
+// is not set.
+const DefaultRequestTimeout = 10 * time.Second
 
 // Config holds the user's agtk preferences.
 type Config struct {
@@ -46,6 +52,9 @@ type Usage struct {
 	// Accounts maps a harness configuration root to the account that signs in
 	// there. A collection has no environment variable, so it is set in the file.
 	Accounts []Account `config:"accounts" doc:"The account each harness configuration root signs in to."`
+	// RequestTimeout bounds one ingest request, reading its response
+	// included. Default: DefaultRequestTimeout. Zero or negative is invalid.
+	RequestTimeout time.Duration `config:"request_timeout" doc:"How long one ingest request may take, its response included."`
 }
 
 // Account names the account behind one harness configuration root.
@@ -88,10 +97,14 @@ func Default() Config {
 			Enabled:       true,
 			CheckInterval: 24 * time.Hour,
 		},
+		Usage: Usage{
+			RequestTimeout: DefaultRequestTimeout,
+		},
 	}
 }
 
-// Validate rejects a check interval under MinCheckInterval. The usage
+// Validate rejects a check interval under MinCheckInterval and a request
+// timeout that is not positive. The usage
 // accounts are not checked here: every command loads the configuration, and
 // only the usage commands read them, so they run CheckRoots with the
 // invocation's home. The error is a field error naming the key, so the load
@@ -101,6 +114,12 @@ func (c Config) Validate() error {
 		return &vconfig.FieldError{
 			Key: "auto_update.check_interval",
 			Err: fmt.Errorf("must be at least %v", MinCheckInterval),
+		}
+	}
+	if c.Usage.RequestTimeout <= 0 {
+		return &vconfig.FieldError{
+			Key: "usage.request_timeout",
+			Err: errors.New("must be positive"),
 		}
 	}
 	return nil

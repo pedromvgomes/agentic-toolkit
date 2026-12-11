@@ -13,6 +13,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // invoker is how a run reaches a model.
@@ -135,14 +136,26 @@ func request(r review.Runner, prompt string, schema json.RawMessage, root *Root,
 	if err != nil {
 		return agentic.Request{}, err
 	}
+	// A provider that can deny tools is denied the usage state directory, which
+	// holds the ingest token file. One that cannot is not asked to: the driver
+	// refuses a deny list it cannot apply, and a review would then never run.
+	// Such a run can read the token file; usagetoken.DenyTools states what that
+	// exposes.
+	var denied []string
+	if _, ok := p.(agentic.Disallower); ok {
+		if denied, err = usagetoken.DenyTools(); err != nil {
+			return agentic.Request{}, err
+		}
+	}
 	return agentic.Request{
-		Prompt:         prompt,
-		Model:          r.Model,
-		Schema:         schema,
-		AllowedTools:   b.AllowedTools,
-		PermissionMode: b.Mode,
-		WorkDir:        root.Work,
-		Timeout:        timeout,
+		Prompt:          prompt,
+		Model:           r.Model,
+		Schema:          schema,
+		AllowedTools:    b.AllowedTools,
+		DisallowedTools: denied,
+		PermissionMode:  b.Mode,
+		WorkDir:         root.Work,
+		Timeout:         timeout,
 	}, nil
 }
 

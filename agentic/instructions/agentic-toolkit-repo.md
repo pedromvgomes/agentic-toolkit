@@ -60,13 +60,20 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   environment variables), `usage` (parses Claude Code session and subagent transcripts into
   token-count rows deterministically, with no model call, and stamps each row with the Project,
   repo, Claude account and host of the session's cwd), `usagestate` (the Collector's per-machine
-  Ledger and Outbox under the XDG state directory, behind a flock lock; unix only), `gitremote`
+  Ledger and Outbox under the XDG state directory, behind a flock lock, plus the scan and flush
+  stamps and the rejected-row logs; unix only), `usagetoken` (the ingest token: format, file and
+  `AGTK_USAGE_TOKEN`; `Withhold` and `DenyTools` keep it out of spawned model runs), `usageingest`
+  (`agtk usage push`'s sender: wire format, retries, acknowledgement and classification of
+  responses under the contract in `contracts/usage-ingest/`), `gitremote`
   (stdlib-only strict `owner/repo` parser for a checkout's remote URL, shared by `review` and
   `cli`), `config` (the user's `config.yaml`: `auto_update.*`), `selfupdate` (`agtk update`, with the embedded minisign key), `bump` (`agtk bump check`: read-only; resolves each locked remote Pin live, compares
   referenced content at the candidate version, applies semver/branch/prefix/cooldown policy, and
   exits 0, 1 or 11; only the files named in `live_resolution_surface_test.go` may import it or
   name the live provider and prober), `adapters` (per-platform render targets, over the shared
   `adapters/fsops`)
+- `contracts/usage-ingest/` — the usage ingest contract between the Collector and the Worker:
+  versioned JSON Schemas, the token format (`v1/token.md`) and valid/invalid example bodies that
+  both sides test against; `usageingest/contract_test.go` is the Collector's test
 - `definitions/` — the catalog, one directory per category: `agents/`, `commands/`, `hooks/`,
   `instructions/`, `mcp/`, `settings/`, `skills/`. `rules/` and `workflows/` are valid
   categories the schema defines and this repo currently ships none of; a workflow definition

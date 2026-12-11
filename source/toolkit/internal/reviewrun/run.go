@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // DefaultTimeout bounds one run. A reviewer reads a diff, follows it into the
@@ -353,6 +354,7 @@ func Prepare(opts Options) (*Plan, *review.Manifest, *review.Selection, *Root, e
 // still unavailable because of one posts its "no verdict" like any other
 // outage (ADR 0021).
 func Run(ctx context.Context, opts Options) (*Review, error) {
+	usagetoken.Withhold()
 	pm, err := prepareMaterial(opts)
 	if err != nil {
 		return nil, err

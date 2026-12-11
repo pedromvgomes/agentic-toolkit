@@ -1,0 +1,209 @@
+package usagetoken
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+)
+
+// EnvVar is the environment variable holding an ingest token. When set and
+// non-empty it wins over the token file, which is how a cloud environment
+// without a writable state directory supplies one.
+const EnvVar = "AGTK_USAGE_TOKEN"
+
+// Withhold removes AGTK_USAGE_TOKEN from this process's environment, so the
+// model CLIs agtk spawns do not inherit it. It protects the environment
+// variable only: the token file under usagestate.Dir() is a 0600 file the
+// user's own account can read, and a model run with file-read access can open
+// it. A command that hands work to a model calls Withhold before the first
+// spawn and never pushes usage itself.
+func Withhold() {
+	_ = os.Unsetenv(EnvVar)
+}
+
+// DenyTools returns the deny-list entries that keep a model run's file tools
+// out of the usage state directory, which holds the token file. Withhold
+// covers the environment variable only; these cover the file. The paths are
+// absolute in the CLI's `//` spelling, so they hold whatever the run's working
+// directory is. A provider that cannot deny individual tools, such as codex,
+// cannot apply them: it is confined only by its sandbox mode, which blocks
+// writes and allows reads anywhere, so the token file is readable to such a
+// run. Reading it takes a model run steered by the text it reviews, and the
+// Ingest token is write-only and revocable.
+func DenyTools() ([]string, error) {
+	dir, err := usagestate.Dir()
+	if err != nil {
+		return nil, err
+	}
+	pattern := "/" + filepath.ToSlash(dir) + "/**"
+	return []string{"Read(" + pattern + ")", "Grep(" + pattern + ")", "Glob(" + pattern + ")"}, nil
+}
+
+// fileName is the token file's name inside usagestate.Dir().
+const fileName = "token"
+
+const (
+	dirMode  os.FileMode = 0o700
+	fileMode os.FileMode = 0o600
+)
+
+// maxFileSize bounds how much of the token file is read. A v1 token is a few
+// hundred bytes; a file far larger is not one.
+const maxFileSize = 64 << 10
+
+// Source says where Resolve found the token.
+type Source string
+
+const (
+	// SourceEnv is the AGTK_USAGE_TOKEN environment variable.
+	SourceEnv Source = "env"
+	// SourceFile is the token file in the usage state directory.
+	SourceFile Source = "file"
+)
+
+var (
+	// ErrNoToken is returned by Resolve when neither AGTK_USAGE_TOKEN nor the
+	// token file holds a token.
+	ErrNoToken = errors.New("usagetoken: no ingest token: AGTK_USAGE_TOKEN is unset and no token file exists")
+
+	// ErrInsecureFile is returned by Resolve for a token file another user
+	// could read or write, or one that is not a regular file. The token is a
+	// credential, so a file wider than 0600 is refused rather than read.
+	ErrInsecureFile = errors.New("usagetoken: the token file is not a regular file of mode 0600 or narrower")
+)
+
+// File returns the token file's path: usagestate.Dir()/token. It does not
+// say whether the file exists.
+func File() (string, error) {
+	dir, err := usagestate.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, fileName), nil
+}
+
+// Resolve returns the ingest token and where it came from. AGTK_USAGE_TOKEN
+// is read first, and when it is unset or empty the token file is. Whitespace
+// around either is trimmed. A token that fails Parse is refused with the
+// *ParseError wrapped, never with its text, and a file wider than 0600 is
+// refused with ErrInsecureFile before it is read. A token whose endpoint is
+// plain http to a host other than loopback fails Parse, so it is refused
+// from either source.
+func Resolve() (Token, Source, error) {
+	if s := strings.TrimSpace(os.Getenv(EnvVar)); s != "" {
+		tok, err := Parse(s)
+		if err != nil {
+			return Token{}, SourceEnv, fmt.Errorf("usagetoken: %s: %w", EnvVar, err)
+		}
+		return tok, SourceEnv, nil
+	}
+	path, err := File()
+	if err != nil {
+		return Token{}, SourceFile, err
+	}
+	raw, err := readFile(path)
+	if err != nil {
+		return Token{}, SourceFile, err
+	}
+	tok, err := Parse(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return Token{}, SourceFile, fmt.Errorf("usagetoken: %s: %w", path, err)
+	}
+	return tok, SourceFile, nil
+}
+
+// readFile reads the token file after checking, on the open descriptor, that
+// it is a regular file no wider than 0600, so the file checked is the file
+// read. The file is opened relative to its directory, so a symlink cannot lead
+// the open out of it, and without blocking, so a FIFO at the path is refused
+// rather than waited on.
+func readFile(path string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNoToken
+	}
+	if err != nil {
+		return nil, fmt.Errorf("usagetoken: read %s: %w", path, err)
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile(filepath.Base(path), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNoToken
+	}
+	if err != nil {
+		return nil, fmt.Errorf("usagetoken: read %s: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("usagetoken: read %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&^fileMode != 0 {
+		return nil, fmt.Errorf("%w: %s is %s", ErrInsecureFile, path, info.Mode())
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxFileSize))
+	if err != nil {
+		return nil, fmt.Errorf("usagetoken: read %s: %w", path, err)
+	}
+	return raw, nil
+}
+
+// Save writes t to the token file, creating the state directory at 0700 when
+// absent, and returns the file's path. The file is written at 0600 through a
+// temporary file renamed over it, so a reader sees the old token or the new
+// one, never part of either. The zero Token is refused.
+func Save(t Token) (string, error) {
+	if t.IsZero() {
+		return "", errors.New("usagetoken: save: no token")
+	}
+	path, err := File()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+		return "", fmt.Errorf("usagetoken: save: %w", err)
+	}
+	if err := writeFileAtomic(path, []byte(t.String()+"\n")); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// writeFileAtomic writes data to a temporary file in path's directory, sets
+// it to 0600 before any data is written, syncs it and renames it over path.
+// The temporary file is removed on every failure.
+func writeFileAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	tmp := f.Name()
+	fail := func(err error) error {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	if err := f.Chmod(fileMode); err != nil {
+		return fail(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		return fail(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	return nil
+}

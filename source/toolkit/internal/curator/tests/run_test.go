@@ -541,3 +541,14 @@ func TestADryRunCannotDeleteNotes(t *testing.T) {
 		t.Errorf("a dry run was granted a deletion: %q", granted)
 	}
 }
+
+func TestTheIngestTokenDoesNotReachTheChild(t *testing.T) {
+	t.Setenv("AGTK_USAGE_TOKEN", "secret-token")
+	fake, _, err := run(t, curatedEnvelope, curator.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := fake.Recorded(t).Env["AGTK_USAGE_TOKEN"]; ok {
+		t.Errorf("AGTK_USAGE_TOKEN reached the model process: %q", v)
+	}
+}

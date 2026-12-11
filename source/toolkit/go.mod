@@ -7,12 +7,13 @@
 // in /source/toolkit would also force release tags to carry that prefix.
 module github.com/pedromvgomes/agentic-toolkit
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/pedromvgomes/agentic-driver v0.10.1
 	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.vipengele.org/cli/core v0.4.0
 	go.vipengele.org/cli/spec v0.3.0
 	go.vipengele.org/config v0.2.0

@@ -173,14 +173,15 @@ func TestOperationsReadingTheOutboxFailWhenItIsARegularFile(t *testing.T) {
 func TestStageRecordsNothingWhenTheOutboxCannotBeCreated(t *testing.T) {
 	s, stateDir, tdir := newStore(t)
 	file := transcript(t, tdir, "a.jsonl")
-	// A dangling symlink lists as an empty Outbox but blocks creating one.
+	// A dangling symlink in the Outbox's place blocks creating it, and is
+	// refused as an Outbox to read.
 	outbox := filepath.Join(stateDir, "outbox")
 	if err := os.Symlink(filepath.Join(stateDir, "nowhere"), outbox); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
 
-	if bs := mustPending(t, s); len(bs) != 0 {
-		t.Errorf("Pending = %+v, want an empty Outbox", bs)
+	if bs, err := s.Pending(); err == nil {
+		t.Errorf("Pending = %+v and no error through a symlinked Outbox", bs)
 	}
 	res, err := s.Stage(file, rows("msg_1"))
 	if err == nil || res.Batch != 0 || res.Staged != 0 {
