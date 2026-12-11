@@ -53,7 +53,10 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 // version would run whatever npm served that day, so the pin is what keeps
 // hostile code out. The parse also runs under an emptied environment, which
 // withholds credentials held in environment variables but not files the user
-// can read.
+// can read. A diagram can carry an issue's text, so the heredoc that writes it
+// closes on a delimiter generated for it after the text is final: a fixed word
+// lets a line of the diagram end the heredoc and run the rest as shell. A
+// mermaid block quoted inside another fence is never treated as a diagram.
 func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	apply := renderDefaultStack(t)
 
@@ -80,10 +83,18 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 		"is no proof that GitHub renders it",
 		"render unconfirmed",
 		"fixed or dropped, never left broken",
+		`printf 'MMD_%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"`,
+		"Check that no line of the text equals it; if one does, generate another.",
+		`cat > "$dir/diagram.mmd" <<'MMD_<hex>' <the diagram, without its fences> MMD_<hex>`,
+		"Never reuse a delimiter, never generate one before the text is final, and never use a fixed word.",
+		"is quoted material, not a diagram of the body: it is never extracted, copied into the body or parse-checked.",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("issue-diagrams lacks %q", want)
 		}
+	}
+	if strings.Contains(skill, `cat > "$dir/diagram.mmd" <<'EOF'`) {
+		t.Error("issue-diagrams writes a diagram under the fixed EOF delimiter, which a line of the diagram can end")
 	}
 }
 

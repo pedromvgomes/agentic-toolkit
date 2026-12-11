@@ -283,10 +283,15 @@ Features in landing order with why.
 
 Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
 diagram earns its place — the order the Features land in is the shape it looks for — and
-parse-checks any it keeps.
+parse-checks any it keeps. A ```` ```mermaid ```` block inside the `## Request` section's fence is
+quoted material, not a diagram of the body: it is never extracted, copied into the body or
+parse-checked.
 
 Write the body to a temporary file and pass it with `--body-file`; a body passed inline with
-`--body` is rewritten by the shell before `gh` sees it.
+`--body` is rewritten by the shell before `gh` sees it. The body carries the request, text anyone
+who edited the issue could have written, so the heredoc that writes it follows the `issue-diagrams`
+skill's fresh-delimiter rule: a delimiter generated in a Bash call of its own once the body is
+final, matching no line of it, used for that one heredoc and never a fixed word.
 
 The `## Request` section holds the request the user confirmed in section 0, inside a fenced block
 whose fence is longer than any run of backticks in it, so text from the issue is never posted as

@@ -352,7 +352,9 @@ func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *
 
 // The Initiative's own body opens with a summary written for it alone, and is
 // checked for a diagram before it is posted, or edited onto the issue the
-// argument named, and for its render once it is.
+// argument named, and for its render once it is. A mermaid block quoted in the
+// `## Request` fence is not one of its diagrams, and the body, which carries
+// that request, is written under a delimiter none of its lines can match.
 func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -360,6 +362,8 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 	for _, want := range []string{
 		"Its body opens with its own `## Summary`",
 		"is not a copy of any Feature's summary",
+		"block inside the `## Request` section's fence is quoted material, not a diagram of the body: it is never extracted, copied into the body or parse-checked.",
+		"the heredoc that writes it follows the `issue-diagrams` skill's fresh-delimiter rule",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("plan-initiative lacks %q", want)

@@ -42,6 +42,10 @@ flowchart TD
 Never an image: an exported picture cannot be edited in the issue, drifts from the text beside it,
 and a reader cannot see what it was drawn from.
 
+A ```` ```mermaid ```` block inside a longer fence that quotes other text, such as an Initiative's
+`## Request` section, is quoted material, not a diagram of the body: it is never extracted, copied
+into the body or parse-checked. Only a block standing in the body itself is a diagram.
+
 ## 3 — Parse-check before posting
 
 Every diagram is parsed before the body carrying it is posted or edited. The check is a syntax-only
@@ -61,7 +65,27 @@ dir="$(mktemp -d)" && echo "$dir"
 Every file in `$dir` is written through Bash, with a heredoc whose `cat >` line names that literal
 path. The commands that invoke this skill grant no `Write` tool outside their domain documents, so
 a `Write` call to `$dir` is refused. The delimiter is quoted (`<<'EOF'`), so the shell expands
-nothing before the closing `EOF` and the file arrives byte for byte.
+nothing before the closing delimiter and the file arrives byte for byte.
+
+A heredoc ends at the first line equal to its delimiter, and every line after that one runs as
+shell in a call that holds `GH_TOKEN` and `gh`'s login. The fixed `EOF` is therefore used only for
+`package.json`, `pin.mjs` and `check.mjs`, whose every line this skill spells out. Any other text —
+a diagram above all, which can carry an issue's text written by anyone — is written under a
+**fresh delimiter**:
+
+1. Finish the text. Then, in a Bash call of its own, generate a delimiter for that one heredoc:
+
+   ```bash
+   printf 'MMD_%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+   ```
+
+   It prints `MMD_` and 24 hex digits; that whole line, written below as `MMD_<hex>`, is the
+   delimiter.
+2. Check that no line of the text equals it; if one does, generate another.
+3. Write the file with it, literally, as the quoted delimiter `<<'MMD_<hex>'` and as the closing
+   line.
+
+Never reuse a delimiter, never generate one before the text is final, and never use a fixed word.
 
 Write `$dir/package.json`:
 
@@ -133,17 +157,17 @@ try {
 EOF
 ```
 
-**Each diagram.** Write the block's contents, without the fences, to `$dir/diagram.mmd` the same
-way, the diagram's lines standing where the placeholder is:
+**Each diagram.** Write the block's contents, without the fences, to `$dir/diagram.mmd` under a
+fresh delimiter generated for this diagram, standing literally in both `MMD_<hex>` places, and the
+diagram's lines where the placeholder is:
 
 ```bash
-cat > "$dir/diagram.mmd" <<'EOF'
+cat > "$dir/diagram.mmd" <<'MMD_<hex>'
 <the diagram, without its fences>
-EOF
+MMD_<hex>
 ```
 
-A diagram line that reads `EOF` on its own would end the file early; pick another delimiter for
-that diagram. Then run the check with an empty environment, because the parse executes third-party
+Then run the check with an empty environment, because the parse executes third-party
 code. That withholds credentials held in environment variables (`GH_TOKEN`, `GITHUB_TOKEN` and
 similar); files the user can read, including `gh`'s stored login, stay readable to the process. The
 pin (the embedded hash plus `npm ci` integrity) is what keeps hostile code out, and the empty
