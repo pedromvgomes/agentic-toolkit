@@ -139,6 +139,27 @@ func TestParseReviewNoteIncludeNamesTheCategoryAndTheDefinition(t *testing.T) {
 	}
 }
 
+// An include that names no instruction or rule names no category and no
+// definition, so a caller that reads past the error resolves nothing.
+func TestParseReviewNoteIncludeNamesNothingForAMalformedInclude(t *testing.T) {
+	for _, inc := range []string{
+		"instructions",
+		"instructions/",
+		"skills/tidy",
+		"instructions/team/git",
+		"rules/..",
+	} {
+		cat, name, err := definitions.ParseReviewNoteInclude(inc)
+		if err == nil {
+			t.Errorf("ParseReviewNoteInclude(%q) = (%q, %q), want an error", inc, cat, name)
+			continue
+		}
+		if cat != "" || name != "" {
+			t.Errorf("ParseReviewNoteInclude(%q) = (%q, %q, %v), want no category and no name", inc, cat, name, err)
+		}
+	}
+}
+
 func TestAReviewNoteMustBeFlat(t *testing.T) {
 	fsys := fstest.MapFS{".agentic-toolkit/catalog/review-notes/team/git.md": &fstest.MapFile{Data: []byte("body\n")}}
 	if _, err := definitions.ParseInCatalog(fsys, ".agentic-toolkit/catalog/review-notes/team/git.md"); !definitions.IsKind(err, definitions.ErrInvalidName) {

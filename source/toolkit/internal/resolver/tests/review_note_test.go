@@ -575,6 +575,50 @@ func TestResolvingReviewNotesLetsALaterURLEntryNamedForTheIncludeWin(t *testing.
 	}
 }
 
+// A local entry listed before the entry that meets every include cannot
+// replace it, so it is never read: the file it points at is absent, and reading
+// it would fail the review.
+func TestResolvingReviewNotesReadsNoLocalEntryListedBeforeEveryIncludeIsMet(t *testing.T) {
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"./absent/house.md", "git"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nLocal git rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.Includes[0].Body != "Local git rule.\n" {
+		t.Errorf("includes = %+v, want the stack's local instruction", n.Includes)
+	}
+}
+
+// An include met again by a later local entry is met where that later entry
+// sits, so an unread URL entry between the two cannot replace it and is not
+// reported.
+func TestAURLEntryBeforeALaterLocalEntryMeetingTheIncludeIsNotReported(t *testing.T) {
+	plan, err := resolveNotes(t, withEntryManifest(map[string]string{
+		"stack.yaml": stackBody(nil, map[string][]string{
+			"instructions": {"git", "github.com/acme/unpinned.git/instructions/house.md@main", "./b/house.md"},
+			"review-notes": {"git"},
+		}),
+		".agentic-toolkit/catalog/instructions/git.md": "---\ndescription: Git.\n---\nLocal git rule.\n",
+		"b/house.md": "---\nname: git\ndescription: B.\n---\nLater git rule.\n",
+		".agentic-toolkit/catalog/review-notes/git.md": reviewNoteBody("instructions/git"),
+	}), newFakeProvider())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, n := noteIn(t, plan, "git"); len(n.Includes) != 1 || n.Includes[0].Body != "Later git rule.\n" {
+		t.Errorf("includes = %+v, want the later local entry's body", n.Includes)
+	}
+	if diags := unreadIncludes(plan); len(diags) != 0 {
+		t.Errorf("unread_include diagnostics = %+v, want none", diags)
+	}
+}
+
 func TestResolvingReviewNotesStillReadsARemoteStack(t *testing.T) {
 	_, err := resolveNotes(t, makeMapFS(map[string]string{
 		entryManifestPath: entryBody([]string{composedStackRef}, ""),

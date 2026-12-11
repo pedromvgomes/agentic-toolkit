@@ -104,6 +104,36 @@ func TestTheBaseFSLeavesOutASymlink(t *testing.T) {
 	}
 }
 
+// A directory's ReadDir(0) returns every entry not yet read and no error, as
+// fs.ReadDirFile requires of any n <= 0.
+func TestTheBaseFSReadDirOfZeroReturnsEveryRemainingEntry(t *testing.T) {
+	r := newRepo(t)
+	r.write("skills/a.md", "a\n")
+	r.write("skills/b.md", "b\n")
+	r.write("skills/c.md", "c\n")
+	base := r.commit("three files")
+
+	f, err := baseFS(t, r, base).Open("skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	dir, ok := f.(fs.ReadDirFile)
+	if !ok {
+		t.Fatalf("skills opens as %T, want an fs.ReadDirFile", f)
+	}
+	if first, err := dir.ReadDir(1); err != nil || len(first) != 1 {
+		t.Fatalf("ReadDir(1) = %v, %v, want one entry", first, err)
+	}
+	rest, err := dir.ReadDir(0)
+	if err != nil {
+		t.Fatalf("ReadDir(0): %v", err)
+	}
+	if len(rest) != 2 {
+		t.Errorf("ReadDir(0) = %v, want the two entries left", rest)
+	}
+}
+
 // Instruction files and the directories a CLI reads settings from are
 // withheld here as they are from every review root, and a submodule is a
 // second repository the view does not hold.
