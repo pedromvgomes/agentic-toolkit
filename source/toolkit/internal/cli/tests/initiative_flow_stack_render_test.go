@@ -313,3 +313,98 @@ func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing
 		t.Errorf("issue-diagrams never rendered: %v", err)
 	}
 }
+
+// Each planning command opens the plan it submits with a summary of what it
+// covers, checks every body it posts for a diagram before posting and for its
+// render after, and lists the skill that does both as a requirement.
+func TestPlanningCommandsSummariseTheirPlanAndPassBodiesThroughIssueDiagrams(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for _, name := range []string{"plan-initiative", "detail-feature"} {
+		cmd := readRendered(t, apply, ".claude/commands/"+name+".md")
+		flat := strings.Join(strings.Fields(cmd), " ")
+		for _, want := range []string{
+			"The plan opens with a `## Summary` of what it covers",
+			"invoke the `issue-diagrams` skill",
+			"section 4 render check",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+
+		// The renderer keeps only the keys a platform reads, so the requires:
+		// entry is read from the definition the resolver reads it from.
+		source, err := os.ReadFile(filepath.Join(repoRoot(t), "definitions", "commands", name+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frontmatter, _, _ := strings.Cut(strings.TrimPrefix(string(source), "---\n"), "\n---\n")
+		if !strings.Contains(frontmatter, "requires:") || !strings.Contains(frontmatter, "\n  - skills/issue-diagrams") {
+			t.Errorf("%s does not list skills/issue-diagrams under requires:", name)
+		}
+	}
+}
+
+// The Initiative's own body opens with a summary written for it alone, and is
+// checked for a diagram before it is created and for its render once it is.
+func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	flat := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/plan-initiative.md")), " ")
+	for _, want := range []string{
+		"Its body opens with its own `## Summary`",
+		"is not a copy of any Feature's summary",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("plan-initiative lacks %q", want)
+		}
+	}
+	diagrams := strings.Index(flat, "invoke the `issue-diagrams` skill")
+	create := strings.Index(flat, "gh issue create")
+	render := strings.Index(flat, "section 4 render check on the Initiative")
+	if diagrams < 0 || create < 0 || render < 0 {
+		t.Fatalf("plan-initiative does not check the Initiative's diagrams around creating it:\n%s", flat)
+	}
+	if diagrams > create {
+		t.Error("plan-initiative creates the Initiative before checking its diagrams")
+	}
+}
+
+// Slicing is coarse: a Feature is one pull request unless the plan gives a
+// reason for each extra one, an extension of one capability is one Feature,
+// and the plan shown for approval states how many Features and pull requests
+// it holds. No second, item-count threshold competes with that rule.
+func TestPlanInitiativeGivesEachFeatureOnePullRequestAndStatesTheCount(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	cmd := strings.Join(strings.Fields(readRendered(t, apply, ".claude/commands/plan-initiative.md")), " ")
+	for _, want := range []string{
+		"**each Feature is one pull request**",
+		"Every pull request past a Feature's first carries its own reason",
+		"A request that extends one existing capability",
+		"is one Feature, however many places the extension reaches",
+		"It states how many Features it has and how many pull requests",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("plan-initiative lacks %q", want)
+		}
+	}
+
+	doc, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "FEATURE-FLOW.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := strings.Join(strings.Fields(string(doc)), " ")
+	if !strings.Contains(flow, "a Feature is one item unless its plan states why it needs more") {
+		t.Error("FEATURE-FLOW.md does not give each Feature one pull request")
+	}
+
+	for file, text := range map[string]string{"plan-initiative": cmd, "FEATURE-FLOW.md": flow} {
+		for _, threshold := range []string{"one to three", "more than three", "Four or more"} {
+			if strings.Contains(text, threshold) {
+				t.Errorf("%s still sizes Features by an item count (%q)", file, threshold)
+			}
+		}
+	}
+}

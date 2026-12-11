@@ -31,6 +31,8 @@ requires:
   - skills/settle-decisions
   - skills/write-feature
   - skills/detail-backlog-item
+  # The Initiative's body is checked for a diagram before it is posted and for its render after.
+  - skills/issue-diagrams
 ---
 
 Plan the request described by: $ARGUMENTS
@@ -104,25 +106,26 @@ approved, because nothing else will.
 
 The plan says what is being asked for, split into Features, and in what order they land.
 
-- **The Initiative:** the request in the user's words, the decisions that span Features, and the
-  order the Features land in and why.
+- **The Initiative:** a summary of the Initiative, the request in the user's words, the decisions
+  that span Features, and the order the Features land in and why.
 - **Each Feature:** one behaviour of the product. Its behaviour, who it is for, its acceptance
   criteria, what is out of scope, and the screens it touches, each with what it must show. No
   files, no tasks, no code: that is the next level's.
-- **Each Feature's items,** as goals only, in landing order. An item is the largest cut that is
-  still one pull request a reviewer can hold in a sitting, not the smallest cut that could merge.
-  It is landable alone: it merges, CI passes, and nothing it leaves behind is broken while the
-  next item is unwritten.
+- **Each Feature's items,** as goals only, in landing order. An item is one pull request, and a
+  Feature is one item unless the plan states why it needs more (see **Slicing** below). An item is
+  landable alone: it merges, CI passes, and nothing it leaves behind is broken while the next item
+  is unwritten.
 - **Ordering across Features.** Say where one Feature needs another first. That becomes a
   blocked-by link from the later Feature's first item to the earlier Feature's last item.
 
 A Feature that touches no screen says so; every other Feature lists its screens by name.
 
-### Sizing items
+### Slicing
 
 Every item costs a detailing pass, an implementer run, a review loop, a pull request and a CI run,
-and every blocked-by link makes the work behind it wait. An item earns a pull request of its own
-only when one of these holds:
+and every blocked-by link makes the work behind it wait. So the slicing is coarse: **each Feature
+is one pull request**, carried by one item, unless the plan states why it needs more. Every pull
+request past a Feature's first carries its own reason, and a reason is one of these:
 
 - it ships behaviour a user or consumer can see or depend on by itself;
 - it carries a different risk from its neighbours — a contract change, a migration, a release, a
@@ -134,12 +137,14 @@ they describe, scaffolding, a rename or refactor only the next step needs, wirin
 where it is used, and one conversion per file or per command when the conversions are of one
 kind. Tasks are where small steps live; the item list is not a to-do list.
 
-A Feature has one to three items. Four or more is a prompt to ask whether two of them are one
-pull request, or whether the Feature is really two behaviours. The draft states how many items
-each Feature has and, for any with more than three, why each cut is a boundary a reviewer wants.
+A request that extends one existing capability — a new option, mode or case of something the
+product already does — is one Feature, however many places the extension reaches. It is that
+capability growing, not a second behaviour, and splitting it into Features multiplies the pull
+requests the rule above holds to one.
 
 Too coarse is wrong too: an item that mixes a contract change with unrelated refactoring, or that
-nobody could review in one sitting, is split along the line a reviewer would draw.
+nobody could review in one sitting, is split along the line a reviewer would draw — and that split
+is an extra pull request, with its reason.
 
 ## 4 — Have it reviewed
 
@@ -158,6 +163,11 @@ Then, and not before, call `EnterPlanMode`, and submit **one** final plan with `
 decisions explicit. Not the draft, not the findings, and not a diff between them. Everything up to
 here — the delegation, the interview, the review — runs outside plan mode; plan mode is only how
 the finished plan reaches the approval step.
+
+The plan opens with a `## Summary` of what it covers: the Initiative's goal, the changes its
+Features make and the risks they carry, in two to three minutes of reading. It states how many
+Features it has and how many pull requests, per Feature and in total, with the reason beside every
+pull request past a Feature's first.
 
 `ExitPlanMode` is the approval step: whatever the user has hooked onto it — a plan-review tool such
 as Plannotator, say — runs there and nowhere else. **Never print the plan in the conversation and
@@ -211,10 +221,20 @@ gets the `agtk:initiative` label; its body is written from the plan as below.
 gh issue edit "$initiative" --repo "$repo" --add-label agtk:initiative
 ```
 
-Otherwise create one. Its title is the request's one-line goal. Its body is the request in the
-user's words, the decisions that span Features, and the Features in landing order with why. Write
-the body to a temporary file and pass it with `--body-file`; a body passed inline with `--body` is
-rewritten by the shell before `gh` sees it:
+Otherwise create one. Its title is the request's one-line goal.
+
+Its body opens with its own `## Summary`: the Initiative's goal, the changes it makes and the risks
+it carries, in two to three minutes of reading. It is written for the Initiative alone and is not a
+copy of any Feature's summary, which `write-feature` writes for that Feature. Then the request in
+the user's words, the decisions that span Features, and the Features in landing order with why.
+
+Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
+diagram earns its place — the order the Features land in is the shape it looks for — and
+parse-checks any it keeps. Once the body is posted, run that skill's section 4 render check on the
+Initiative.
+
+Write the body to a temporary file and pass it with `--body-file`; a body passed inline with
+`--body` is rewritten by the shell before `gh` sees it:
 
 ```bash
 body="$(mktemp)"
@@ -262,7 +282,7 @@ they are lost with it.
 ### Say what happens next
 
 List the Initiative, then every Feature by `owner/repo#N` in landing order with its items, and the
-documents pull request when there is one.
+documents pull request when there is one. Name every issue whose diagrams are render unconfirmed.
 
 Then tell the user how the work starts, and that only a person starts it. A Feature's items are
 stubs, so none can be queued yet: run `/detail-feature owner/repo#<first feature>` in a session to
