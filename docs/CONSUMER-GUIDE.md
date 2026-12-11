@@ -517,11 +517,9 @@ is committed, and is reviewed in PRs like any other source. Set
 platform's rendered tree, for the reason **Toolkit namespace** gives in
 [CONTEXT.md](../CONTEXT.md).
 
-A store at an earlier default, `.memory/` or `.agents/memory/`, is refused
-rather than read as a repo with no notes, and the refusal prints the move:
-`git mv .memory .agentic-toolkit/memory` (plain `mv` for untracked files, and
-a `merge by hand` when both directories exist). Setting `memory.root` to the
-old path leaves the store where it is. See [MIGRATION.md](MIGRATION.md).
+agtk reads the store from `.agentic-toolkit/memory/` unless `memory.root` says
+otherwise. It does not read `.memory/` or `.agents/memory/`: a store left there
+reads as an empty one, so move it by hand. See [MIGRATION.md](MIGRATION.md).
 
 Wherever you put it, the pre-approved permissions for reading the index and
 staging candidates follow it: the `claude` adapter builds them from the root
