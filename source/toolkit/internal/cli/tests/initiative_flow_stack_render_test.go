@@ -382,9 +382,12 @@ func TestPlanInitiativeSummarisesTheInitiativeAndChecksItsDiagrams(t *testing.T)
 	}
 }
 
-// An issue the argument names is written in its own repository, and only after
-// it is read: one that is already a Feature or a Backlog item is left alone,
-// since writing over it destroys its body and leaves it with two kind labels.
+// An issue the argument names is read in its own repository before anything is
+// planned or written: a URL on a host other than github.com is refused, since
+// `repo` carries no host, and an issue carrying any agtk:* label but
+// agtk:initiative is left alone, since writing over it destroys its body and
+// leaves it with two kind labels. Its request is carried into the Initiative's
+// `## Request` section, never a whole earlier Initiative body.
 func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -392,20 +395,32 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 	for _, want := range []string{
 		"the `owner/repo` of an `owner/repo#N` argument, the `<owner>/<repo>` of an issue URL",
 		"Only a bare `#N`, or no issue at all, falls back to this checkout's repository.",
-		"its existing body is kept",
+		"tell the user that only github.com issue URLs are supported",
+		"it is already a Backlog item, a Feature or a deferred finding, or it is in a state",
+		"the request in the user's words under its own `## Request` heading",
+		"when the issue already carries `agtk:initiative`, only its `## Request` section is kept and the rest of its body is replaced; otherwise its existing body is kept, whole, as the `## Request` section.",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("plan-initiative lacks %q", want)
 		}
 	}
+	host := strings.Index(flat, "An issue URL is accepted only when its host is `github.com`.")
 	view := strings.Index(flat, `gh issue view "$initiative" --repo "$repo" --json labels,body`)
-	stop := strings.Index(flat, "If it already carries `agtk:feature` or `agtk:backlog-item`, **stop** without editing it")
+	stop := strings.Index(flat, "If it carries any `agtk:*` label other than `agtk:initiative`, **stop** without editing it")
+	settle := strings.Index(flat, "Invoke the `settle-decisions` skill on every run")
+	sync := strings.Index(flat, `agtk backlog labels sync --repo "$repo"`)
 	edit := strings.Index(flat, `gh issue edit "$initiative" --repo "$repo" --body-file`)
-	if view < 0 || stop < 0 || edit < 0 {
-		t.Fatalf("plan-initiative does not read the named issue and refuse a Feature or Backlog item before editing it:\n%s", flat)
+	if host < 0 || view < 0 || stop < 0 || settle < 0 || sync < 0 || edit < 0 {
+		t.Fatalf("plan-initiative does not check the URL's host, read the named issue and refuse one with another agtk label before planning and editing it:\n%s", flat)
 	}
-	if !(view < stop && stop < edit) {
-		t.Error("plan-initiative edits the named issue before reading it and refusing one that already has a kind label")
+	if !(host < view && view < stop) {
+		t.Error("plan-initiative reads the named issue before refusing a URL on another host, or refuses before reading it")
+	}
+	if !(stop < settle && stop < sync) {
+		t.Error("plan-initiative plans or syncs labels before reading the named issue and refusing one it cannot write")
+	}
+	if !(settle < edit && sync < edit) {
+		t.Error("plan-initiative edits the named issue before planning and syncing the labels")
 	}
 }
 

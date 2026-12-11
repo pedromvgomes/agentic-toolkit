@@ -61,6 +61,47 @@ git rev-parse --abbrev-ref HEAD
 If it is the repository's default branch, **stop**. Say that this needs a feature branch in its
 own worktree. Do not create one — where somebody's work happens is theirs to choose.
 
+### The repository, and the issue the argument names
+
+An issue URL is accepted only when its host is `github.com`. For a URL on any other host, **stop**
+before anything below runs and tell the user that only github.com issue URLs are supported: `repo`
+carries no host, so the label sync and every `gh` call would reach a same-named repository on
+github.com instead.
+
+The repository is the one the argument's issue belongs to, otherwise this checkout's:
+
+```bash
+# The argument is owner/repo#N, or an issue URL https://github.com/<owner>/<repo>/issues/N:
+repo="<owner>/<repo>"
+# The argument is a bare #N, or names no issue:
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+```
+
+Run only the line that matches the argument. When the argument names its repository, `repo` comes
+from the argument: the `owner/repo` of an `owner/repo#N` argument, the `<owner>/<repo>` of an issue
+URL. Only a bare `#N`, or no issue at all, falls back to this checkout's repository. The label sync
+and every `--repo "$repo"` in section 6 then target the named issue's repository; with this
+checkout's repository instead, they write to a same-numbered issue somewhere else.
+
+When the argument names an issue (`#N`, `owner/repo#N`, or its URL), read it now, before any
+planning and before any label is written:
+
+```bash
+initiative="<the named issue's number>"
+gh issue view "$initiative" --repo "$repo" --json labels,body
+```
+
+When the call fails, stop and report what it printed. If it carries any `agtk:*` label other than
+`agtk:initiative`, **stop** without editing it and tell the user why: it is already a Backlog item,
+a Feature or a deferred finding, or it is in a state, and an open issue in a state with no kind
+label is read as a Backlog item. An issue carries exactly one kind label (ADR 0032), and writing an
+Initiative's body over it would destroy what it holds and leave it with two.
+
+Otherwise its body is the request being planned: when the issue already carries
+`agtk:initiative`, that body's `## Request` section only, and the whole body when it does not.
+Show the request to the user and give it to the interview as the request, so what section 6 posts
+as the request is what the user saw planned.
+
 ## 1 — Never read the codebase yourself
 
 You do not open source files, and you do not grep. Every question about the code goes to a
@@ -194,24 +235,10 @@ mockups and its stubs, and every stub through `detail-backlog-item`.
 `agtk` writes only the repository's `agtk:*` labels (ADR 0034): every issue, link and label on an
 issue below is written through `gh`. When no authenticated `gh` is reachable, stop and say so.
 
-### The repository and its labels
+### The labels
 
-The repository is the one the argument's issue belongs to, otherwise this checkout's:
-
-```bash
-# The argument is owner/repo#N, or an issue URL https://github.com/<owner>/<repo>/issues/N:
-repo="<owner>/<repo>"
-# The argument is a bare #N, or names no issue:
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-```
-
-Run only the line that matches the argument. When the argument names its repository, `repo` comes
-from the argument: the `owner/repo` of an `owner/repo#N` argument, the `<owner>/<repo>` of an issue
-URL. Only a bare `#N`, or no issue at all, falls back to this checkout's repository. The label sync
-and every `--repo "$repo"` below then target the named issue's repository; with this checkout's
-repository instead, they write to a same-numbered issue somewhere else.
-
-Make sure the canonical labels exist on it before any issue is written. Run this as a Bash call of
+Make sure the canonical labels exist on `repo`, the repository section 0 resolved, before any
+issue is written. Run this as a Bash call of
 its own, exactly as written, with nothing piped into or after it:
 
 ```bash
@@ -229,13 +256,14 @@ issue that carries it, and the state an item is in belongs to a person or the Fa
 ### The Initiative
 
 If the argument named an issue (`#N`, `owner/repo#N`, or its URL), that issue is the Initiative and
-`initiative` is its number. Otherwise the Initiative is created below, titled with the request's
-one-line goal.
+`initiative` is its number, as section 0 read it. Otherwise the Initiative is created below, titled
+with the request's one-line goal.
 
 Its body opens with its own `## Summary`: the Initiative's goal, the changes it makes and the risks
 it carries, in two to three minutes of reading. It is written for the Initiative alone and is not a
 copy of any Feature's summary, which `write-feature` writes for that Feature. Then the request in
-the user's words, the decisions that span Features, and the Features in landing order with why.
+the user's words under its own `## Request` heading, the decisions that span Features, and the
+Features in landing order with why.
 
 Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it decides whether a
 diagram earns its place — the order the Features land in is the shape it looks for — and
@@ -244,21 +272,12 @@ parse-checks any it keeps.
 Write the body to a temporary file and pass it with `--body-file`; a body passed inline with
 `--body` is rewritten by the shell before `gh` sees it.
 
-When the argument named an issue, read it before anything is written to it:
+On the issue the argument named, the `## Request` section is the request section 0 read: when the
+issue already carries `agtk:initiative`, only its `## Request` section is kept and the rest of its
+body is replaced; otherwise its existing body is kept, whole, as the `## Request` section.
 
-```bash
-initiative="<the named issue's number>"
-gh issue view "$initiative" --repo "$repo" --json labels,body
-```
-
-If it already carries `agtk:feature` or `agtk:backlog-item`, **stop** without editing it and tell
-the user why: it is already a Feature or a Backlog item, an issue carries exactly one kind label
-(ADR 0032), and writing an Initiative's body over it would destroy what it holds and leave it with
-two. Otherwise its existing body is kept: it becomes the request-in-the-user's-words section of the
-Initiative's body.
-
-Then write the body over that issue's and give it the `agtk:initiative` label; `initiative` stays
-the named issue's number:
+When the argument named an issue, write the body over that issue's and give it the
+`agtk:initiative` label; `initiative` stays the named issue's number:
 
 ```bash
 body="$(mktemp)"
