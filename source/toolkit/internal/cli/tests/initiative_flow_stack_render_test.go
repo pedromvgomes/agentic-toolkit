@@ -289,6 +289,10 @@ func TestFeatureAndItemBodiesCarryASummaryAndPassThroughIssueDiagrams(t *testing
 			}
 		}
 
+		if skillName == "detail-backlog-item" && !strings.Contains(flat, "the pre-post invocation is skipped") {
+			t.Errorf("%s does not skip the pre-post diagram check for an approved body", skillName)
+		}
+
 		// The renderer keeps only the keys a platform reads, so the requires:
 		// entry is read from the definition the resolver reads it from.
 		source, err := os.ReadFile(filepath.Join(repoRoot(t), "definitions", "skills", skillName, "SKILL.md"))

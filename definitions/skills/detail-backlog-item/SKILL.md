@@ -158,6 +158,10 @@ Before the body is posted or edited, invoke the `issue-diagrams` skill on it: it
 diagram earns its place and parse-checks any it keeps. Once the body is posted, run its section 4
 render check on the issue. A stub carries no diagram, so it skips both.
 
+Under `/detail-feature` the body arrives already checked by `issue-diagrams` and approved, so the
+pre-post invocation is skipped: the body is written exactly as approved, never gaining or losing a
+diagram. Only the section 4 render check runs once it is posted.
+
 Write the body to a temporary file and pass it with `--body-file`. Never pass a body inline with
 `--body`: a body carries backticks, `$` and quotes that the shell rewrites before `gh` sees it.
 
