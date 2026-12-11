@@ -271,8 +271,9 @@ not apply to that branch's own review. Nothing is read by default, and a review 
 A stack may also carry notes, in a `review-notes:` list (category `review-note`, file
 `.agentic-toolkit/catalog/review-notes/<name>.md`; its `include:` is `instructions/<name>` or
 `rules/<name>` of the same stack; no adapter renders it). A review resolves the entry manifest's
-stacks at the origin base: local stacks from git, remote stacks from the lockfile and source cache
-only, never fetched, so a cold cache or missing pin fails the review naming `agtk sync`. Stack
+stacks at the origin base: local stacks and the lockfile from git, remote stacks at the base
+lockfile's pins (the machine's lockfile when the base commits none) from the source cache only,
+never fetched, so a cold cache or missing pin fails the review naming `agtk sync`. Stack
 notes come first, in name order; a repo note of the same file stem replaces one, and a
 later-listed stack wins a collision. A review note under the repo's own definitions is refused;
 put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:

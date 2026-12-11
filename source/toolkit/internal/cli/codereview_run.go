@@ -78,9 +78,10 @@ const (
 		"\n" +
 		"The stacks the entry manifest names at the origin base may carry review\n" +
 		"notes too, given to the reviewers before the repo's own, in name order; a\n" +
-		"repo note of the same name replaces a stack's. A remote stack is read from\n" +
-		"this machine's lockfile and source cache, never fetched: a pin or a\n" +
-		"commit either lacks fails the review, and `agtk sync` supplies it.\n" +
+		"repo note of the same name replaces a stack's. A remote stack is read at\n" +
+		"the pin the lockfile at the origin base holds (this machine's lockfile when\n" +
+		"the base commits none), from this machine's source cache, never fetched: a\n" +
+		"pin or a commit either lacks fails the review, and `agtk sync` supplies it.\n" +
 		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +

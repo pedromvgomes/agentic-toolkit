@@ -517,11 +517,16 @@ its git, comment and footer rules this way, as the notes `git`, `comments` and
 A review resolves the stacks the entry manifest names **at the origin base**,
 never the branch's own:
 
-- Local stack files and the manifest are read from git at the base.
-- Remote stacks are read from the machine's lockfile and source cache only. A
-  review never fetches and never resolves a ref live. A pin the lockfile lacks,
-  or content the cache lacks, fails the whole review, naming `agtk sync`. A
-  repo whose stacks are all local needs no lockfile.
+- Local stack files, the manifest and the lockfile are read from git at the
+  base, so a branch that edits the committed lockfile does not change which
+  commit of a remote stack its review reads.
+- Remote stacks are read at the base lockfile's pins from the machine's source
+  cache only. A base that commits no lockfile is read at the machine's
+  lockfile's pins instead; a committed lockfile that does not parse fails the
+  review. A review never fetches and never resolves a ref live. A pin the
+  lockfile lacks, or content the cache lacks, fails the whole review, naming
+  `agtk sync`; a change that bumps a pin is reviewed once the base's pin is
+  cached. A repo whose stacks are all local needs no lockfile.
 - Stack notes are read before the repo's own, in name order. A repo note with
   the same file stem replaces a stack note, and of two stacks that both carry
   one, the later-listed wins. There is no exclusion list: a repo that disagrees

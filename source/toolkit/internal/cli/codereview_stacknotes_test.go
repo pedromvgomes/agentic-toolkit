@@ -98,7 +98,9 @@ func pinLock(url, sha string) *lockfile.Lockfile {
 	}
 }
 
-func writeMachineLock(t *testing.T, repo, url, sha string) {
+// writeLock writes a lockfile pinning url at sha into repo's working tree. A
+// commit made after it holds it; one made before it does not.
+func writeLock(t *testing.T, repo, url, sha string) {
 	t.Helper()
 	body := fmt.Sprintf("version: %d\nsources:\n  - url: %s\n    ref: main\n    sha: %s\n", lockfile.Version, url, sha)
 	full := filepath.Join(repo, filepath.FromSlash(LockFileName))
@@ -108,6 +110,29 @@ func writeMachineLock(t *testing.T, repo, url, sha string) {
 	if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// publishedStackTwice is a Stack's publisher holding two commits, both in the
+// machine's source cache: first carries stackNoteBody, second rewrites the
+// note to "LAX NOTE BODY\n".
+func publishedStackTwice(t *testing.T, cache *sourcestore.Cache) (url, first, second string) {
+	t.Helper()
+	pub := newNotesRepo(t)
+	pub.write(stackFile, gitNoteStackDef)
+	pub.write(stackNoteFile, stackNoteBody)
+	pub.write(stackInstrFile, stackInstrBody)
+	first = pub.commit("publish")
+	pub.write(stackNoteFile, "---\ninclude: [instructions/git]\n---\nLAX NOTE BODY\n")
+	second = pub.commit("loosen the note")
+	bare := filepath.Join(t.TempDir(), "stacks.git")
+	gitIn(t, pub.dir, "clone", "--bare", "-q", ".", bare)
+	url = "file://" + bare
+	for _, sha := range []string{first, second} {
+		if err := sourcestore.NewFrozenProvider(cache, pinLock(url, sha)).Hydrate(); err != nil {
+			t.Fatalf("hydrate %s: %v", sha, err)
+		}
+	}
+	return url, first, second
 }
 
 func remoteManifest(url string) string {
@@ -130,8 +155,8 @@ func TestAConsumerComposingARemoteStackIsHeldToItsNotesAndIncludes(t *testing.T)
 	repo := newNotesRepo(t)
 	repo.write(ConfigFileName, remoteManifest(url))
 	repo.write("a.go", "package a\n")
+	writeLock(t, repo.dir, url, sha)
 	base := repo.commit("base")
-	writeMachineLock(t, repo.dir, url, sha)
 
 	notes, err := stackNotesAtBase(repo.dir, base)
 	if err != nil {
@@ -164,10 +189,10 @@ func TestADryRunNamesEachStackNotesStackAndPinnedCommit(t *testing.T) {
 	repo.write(ConfigFileName, remoteManifest(url))
 	repo.write(review.NotesDir+"/repo.md", "REPO RULE\n")
 	repo.write("a.go", "package a\n")
+	writeLock(t, repo.dir, url, sha)
 	base := repo.commit("base")
 	repo.write("a.go", "package a\n\nvar x = 1\n")
 	repo.commit("change")
-	writeMachineLock(t, repo.dir, url, sha)
 
 	var out bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, WorkDir: repo.dir}
@@ -210,8 +235,8 @@ func TestAReviewCannotFetchAStack(t *testing.T) {
 	cache := isolatedCache(t)
 	repo := newNotesRepo(t)
 	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, url, sha)
 	base := repo.commit("base")
-	writeMachineLock(t, repo.dir, url, sha)
 
 	engine := &cannedEngine{review: reviewFor(true)}
 	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: repo.dir}
@@ -240,6 +265,123 @@ func TestAStackTheLockfileDoesNotPinFailsTheReviewNamingAgtkSync(t *testing.T) {
 	_, err := stackNotesAtBase(repo.dir, base)
 	if err == nil || !strings.Contains(err.Error(), "agtk sync") || !strings.Contains(err.Error(), url) {
 		t.Errorf("a stack with no pin: %v", err)
+	}
+}
+
+// Which commit of a remote Stack is read is the origin base's lockfile's to
+// decide. A branch that re-pins the Stack to another commit the cache holds,
+// in the lockfile it commits and checks out, changes nothing.
+func TestABranchEditToTheCommittedLockfileDoesNotChangeWhichCommitIsRead(t *testing.T) {
+	cache := isolatedCache(t)
+	url, first, second := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, url, first)
+	base := repo.commit("base")
+	writeLock(t, repo.dir, url, second)
+	repo.commit("re-pin the stack")
+
+	notes, err := stackNotesAtBase(repo.dir, base)
+	if err != nil {
+		t.Fatalf("stackNotesAtBase: %v", err)
+	}
+	if len(notes) != 1 || notes[0].Body != "STACK NOTE BODY\n" || notes[0].Stack.SHA != first {
+		t.Errorf("notes = %+v, want the note at the base's pin %s", notes, first)
+	}
+}
+
+// A repo that keeps its lockfile out of git is read at the pins of the one on
+// the machine.
+func TestABaseThatCommitsNoLockfileIsReadAtTheMachinesPins(t *testing.T) {
+	cache := isolatedCache(t)
+	url, _, second := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(".gitignore", "/"+LockFileName+"\n")
+	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, url, second)
+	base := repo.commit("base")
+	if present, err := pathAtBase(repo.dir, base, LockFileName); err != nil || present {
+		t.Fatalf("the fixture commits a lockfile: %v, %v", present, err)
+	}
+
+	notes, err := stackNotesAtBase(repo.dir, base)
+	if err != nil {
+		t.Fatalf("stackNotesAtBase: %v", err)
+	}
+	if len(notes) != 1 || notes[0].Body != "LAX NOTE BODY\n" || notes[0].Stack.SHA != second {
+		t.Errorf("notes = %+v, want the note at the machine's pin %s", notes, second)
+	}
+}
+
+// The base's pin is read from the cache or not at all: a branch that re-pins
+// to a commit the cache holds does not stand in for one the cache lacks.
+func TestABasePinTheCacheLacksFailsTheReviewNamingAgtkSync(t *testing.T) {
+	url, absent, _ := publishedStack(t)
+	cache := isolatedCache(t)
+	cachedURL, cached, _ := publishedStackTwice(t, cache)
+	if cachedURL == url {
+		t.Fatal("the fixture's publishers share a url")
+	}
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, url, absent)
+	base := repo.commit("base")
+	repo.write(ConfigFileName, remoteManifest(cachedURL))
+	writeLock(t, repo.dir, cachedURL, cached)
+	repo.commit("point at a cached stack")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if err == nil || !strings.Contains(err.Error(), "agtk sync") || !strings.Contains(err.Error(), absent) {
+		t.Errorf("a base pin the cache lacks: %v", err)
+	}
+	if cache.HasSource(url, absent) {
+		t.Error("the review fetched the base's pin into the cache")
+	}
+}
+
+// A lockfile the base commits is the base's, so one that does not parse fails
+// the review rather than falling back to the machine's.
+func TestAnUnparsableLockfileAtTheBaseFailsTheReview(t *testing.T) {
+	cache := isolatedCache(t)
+	url, first, _ := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	repo.write(LockFileName, "version: 2\nsurprise: true\n")
+	base := repo.commit("base")
+	writeLock(t, repo.dir, url, first)
+	repo.commit("repair the lockfile")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if err == nil || !strings.Contains(err.Error(), "origin base") || !strings.Contains(err.Error(), LockFileName) {
+		t.Errorf("an unparsable lockfile at the base: %v", err)
+	}
+}
+
+// A lockfile the base commits as a symlink is withheld from the view of the
+// base, and fails the review rather than reading as no lockfile.
+func TestASymlinkedLockfileAtTheBaseFailsTheReview(t *testing.T) {
+	cache := isolatedCache(t)
+	url, first, _ := publishedStackTwice(t, cache)
+
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, remoteManifest(url))
+	writeLock(t, repo.dir, url, first)
+	lock := filepath.Join(repo.dir, filepath.FromSlash(LockFileName))
+	if err := os.Rename(lock, lock+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("lock.yaml.real", lock); err != nil {
+		t.Skipf("this filesystem does not do symlinks: %v", err)
+	}
+	base := repo.commit("base")
+
+	_, err := stackNotesAtBase(repo.dir, base)
+	if err == nil || !strings.Contains(err.Error(), "origin base") || !strings.Contains(err.Error(), LockFileName) {
+		t.Errorf("a symlinked lockfile at the base: %v", err)
 	}
 }
 
@@ -333,8 +475,8 @@ func TestANoteIncludingARemoteInstructionReadsItFromTheCache(t *testing.T) {
 	repo.write(".agentic-toolkit/catalog/stacks/team.yaml",
 		"instructions:\n  - "+url+"/"+stackInstrFile+"@main\nreview-notes:\n  - git\n")
 	repo.write(stackNoteFile, stackNoteBody)
+	writeLock(t, repo.dir, url, sha)
 	base := repo.commit("base")
-	writeMachineLock(t, repo.dir, url, sha)
 
 	notes, err := stackNotesAtBase(repo.dir, base)
 	if err != nil {

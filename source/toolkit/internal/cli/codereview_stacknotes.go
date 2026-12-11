@@ -19,23 +19,24 @@ import (
 // manifest names at base, the origin base of the review, for the review of a
 // change in the repository whose top-level directory is repo.
 //
-// Everything is read from base, never from the branch: the manifest and every
-// local Stack it reaches are read through reviewrun.NewBaseFS, a view of base's
-// tree that reads each blob from git as it is opened, so a branch that edits
-// the manifest or a local Stack changes neither which Stacks apply nor what
-// their notes say. Nothing is written to disk, so a dry run stays a preview:
-// the view holds what a review root of base would hold and reads only the
-// files the resolution opens.
+// Everything is read from base, never from the branch: the manifest, every
+// local Stack it reaches and the lockfile are read through reviewrun.NewBaseFS,
+// a view of base's tree that reads each blob from git as it is opened, so a
+// branch that edits the manifest, a local Stack or the committed lockfile
+// changes neither which Stacks apply, nor which commit of a remote Stack is
+// read, nor what their notes say. Nothing is written to disk, so a dry run
+// stays a preview: the view holds what a review root of base would hold and
+// reads only the files the resolution opens.
 //
 // Only the notes, the Stacks carrying them and the instructions and rules the
 // notes include are resolved, so a Definition a Stack lists for a render alone
-// is never read. A remote source one of them lives in is read from this
-// machine's lockfile and source cache and nothing else: the provider cannot
+// is never read. A remote source one of them lives in is read at the pin the
+// lockfile at base holds — this machine's lockfile only when base commits none
+// — from this machine's source cache and nothing else: the provider cannot
 // fetch, so a review makes no network call and resolves no ref live. Any
 // failure fails the review, naming `agtk sync` where the lockfile or the cache
-// is what lacks the source. A review that
-// dropped a Stack's notes would hold the change to fewer rules without saying
-// so.
+// is what lacks the source. A review that dropped a Stack's notes would hold
+// the change to fewer rules without saying so.
 //
 // A base with no Entry manifest composes no Stack, so it has no Stack notes and
 // its tree is not listed.
@@ -71,7 +72,7 @@ func stackNotesAndWarningsAtBase(repo, base string) ([]reviewrun.StackNote, []st
 		return nil, nil, fmt.Errorf("the origin base's entry manifest: %w", err)
 	}
 
-	lock, err := machineLockfile(repo)
+	lock, err := lockfileAtBase(repo, base, baseFS)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -139,20 +140,59 @@ func entryManifestAt(repo, base string) (bool, error) {
 	if _, err := commitOf(repo, base); err != nil {
 		return false, err
 	}
-	cmd := exec.Command("git", "cat-file", "-e", base+":"+ConfigFileName) // #nosec G204 -- fixed argv; commitOf refuses a base that could be read as an option
+	return pathAtBase(repo, base, ConfigFileName)
+}
+
+// pathAtBase reports whether base's tree holds name, whatever kind of entry it
+// is. base must already be known to resolve.
+func pathAtBase(repo, base, name string) (bool, error) {
+	cmd := exec.Command("git", "cat-file", "-e", base+":"+name) // #nosec G204 -- fixed argv; callers resolve base with commitOf, which refuses a base that could be read as an option
 	cmd.Dir = repo
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			return false, nil
 		}
-		return false, fmt.Errorf("look for %s at the origin base: %w", ConfigFileName, err)
+		return false, fmt.Errorf("look for %s at the origin base: %w", name, err)
 	}
 	return true, nil
 }
 
+// lockfileAtBase is the lockfile whose pins the review reads remote Stacks
+// at: the one base commits, read through baseFS, so a branch that edits the
+// committed lockfile cannot choose which commit of a remote Stack its own
+// review's notes come from.
+//
+// Only a base that commits no lockfile falls back to this machine's, through
+// machineLockfile. A lockfile base commits that the view withholds — a
+// symlink, say — or that does not parse fails the review rather than falling
+// back, since the fallback is a file the branch's checkout controls.
+func lockfileAtBase(repo, base string, baseFS fs.FS) (*lockfile.Lockfile, error) {
+	raw, err := fs.ReadFile(baseFS, LockFileName)
+	if err == nil {
+		lock, err := lockfile.ParseBytes(LockFileName, raw)
+		if err != nil {
+			return nil, fmt.Errorf("the origin base's lockfile: %w", err)
+		}
+		return lock, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read %s at the origin base: %w", LockFileName, err)
+	}
+	present, perr := pathAtBase(repo, base, LockFileName)
+	if perr != nil {
+		return nil, perr
+	}
+	if present {
+		return nil, fmt.Errorf("read %s at the origin base: %w", LockFileName, err)
+	}
+	return machineLockfile(repo)
+}
+
 // machineLockfile reads the lockfile in repo's working tree: the one this
-// machine last synced, whether or not the repository commits it.
+// machine last synced. It is read only for a base that commits no lockfile,
+// so a repository that keeps its lockfile out of git still resolves its
+// remote Stacks.
 //
 // A missing lockfile is an empty one. A repo whose Stacks are all local pins
 // nothing and needs none, and a repo with a remote Stack is told by the

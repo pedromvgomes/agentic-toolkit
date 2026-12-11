@@ -20,6 +20,14 @@ func ParseFile(path string) (*Lockfile, error) {
 	return parseBytes(path, raw)
 }
 
+// ParseBytes decodes a lockfile already read into raw, with the checks
+// ParseFile applies. path names the file in every error and is never opened,
+// so a lockfile read from somewhere other than disk — a commit's tree, say —
+// is reported under the path it has there.
+func ParseBytes(path string, raw []byte) (*Lockfile, error) {
+	return parseBytes(path, raw)
+}
+
 func parseBytes(path string, raw []byte) (*Lockfile, error) {
 	var lf Lockfile
 	dec := yaml.NewDecoder(bytes.NewReader(raw), yaml.Strict())
