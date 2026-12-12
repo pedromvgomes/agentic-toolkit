@@ -28,7 +28,12 @@ For a PR, read both from `gh pr view <N> --json baseRefName,headRefOid`.
 Shell variables do not survive between Bash calls, so the block below runs as one Bash call with
 `pr`, `<base ref>` and `<head>` filled in: `pr` is the pull request number, or empty for a local
 target. Written in separate calls, `$base` and `$tmp` are empty and the worktree is added from
-nothing. The values are single-quoted because a branch name may contain shell metacharacters.
+nothing.
+
+A ref name may contain a single quote, which `git check-ref-format` allows, so a value filled in
+verbatim closes its quotes early. Before filling in `<base ref>` and `<head>`, replace every `'` in
+each value with `'\''`, so each stays one literal argument between single quotes. `pr` is
+unquoted in the block: fill it in only with the decimal pull request number, or leave it empty.
 
 ```bash
 pr=<N, or leave empty for a local target>
