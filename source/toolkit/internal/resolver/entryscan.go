@@ -224,6 +224,7 @@ func (s *traversalState) readContext(file, root string, ctx stackCtx) (*walkedDe
 		EntryPath:  path.Base(p),
 		SourceFS:   dirFS,
 		RepoFS:     ctx.FS,
+		location:   p,
 		root:       root,
 		ctx:        ctx,
 	}, nil
