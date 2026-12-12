@@ -26,14 +26,19 @@ For a PR, read both from `gh pr view <N> --json baseRefName,headRefOid`.
 ## Warm from a checkout of the base
 
 Shell variables do not survive between Bash calls, so the block below runs as one Bash call with
-`<base ref>` and `<head>` filled in. Written in separate calls, `$base` and `$tmp` are empty and
-the worktree is added from nothing. Drop the `pull/<N>/head` fetch unless the target is a PR: the
-head may be on a fork.
+`pr`, `<base ref>` and `<head>` filled in: `pr` is the pull request number, or empty for a local
+target. Written in separate calls, `$base` and `$tmp` are empty and the worktree is added from
+nothing. The values are single-quoted because a branch name may contain shell metacharacters.
 
 ```bash
-git fetch origin || exit 1
-git fetch origin "pull/<N>/head" || exit 1
-base=$(git merge-base "<base ref>" "<head>") || exit 1
+pr=<N, or leave empty for a local target>
+if [ -n "$pr" ]; then
+  git fetch origin || exit 1
+  git fetch origin "pull/$pr/head" || exit 1
+else
+  git fetch origin || echo 'git fetch origin failed: warming from local refs' >&2
+fi
+base=$(git merge-base '<base ref>' '<head>') || exit 1
 [ -n "$base" ] || exit 1
 git cat-file -e "$base:.agentic-toolkit/lock.yaml" || { echo 'base commits no lockfile: nothing to warm'; exit 0; }
 tmp=$(mktemp -d)
@@ -44,14 +49,23 @@ rm -rf "$tmp"
 exit "$rc"
 ```
 
+The fetches are fatal for a PR because the PR review fetches the pull ref and anchors to the
+API-reported base SHA: a stale `origin/<baseRefName>` would warm a different lockfile than the
+review reads. The pull ref is fetched by number because the head may be on a fork. A local review
+resolves its base from local refs and never fetches, so warming and the review read the same refs
+whether or not `git fetch origin` succeeds, and an offline machine or a repo with no `origin`
+remote can still run one. For a local target, `git merge-base` and `[ -n "$base" ] || exit 1`
+decide whether the base can be found.
+
 The outcomes:
 
 - Exit 0 with `base commits no lockfile: nothing to warm`: the base has no pins of its own to
   cache. The review reads this machine's lockfile instead, which `agtk sync` on the branch already
   serves. Skip warming and review.
 - Exit 0 after `agtk fetch`: the base's pins are cached. Review.
-- Non-zero: report `agtk fetch`'s stderr and **stop**. The review would fail on the same missing
-  pin, after spending more to get there.
+- Non-zero: a git step failed (the fetch for a PR, `git merge-base`, `git worktree add`) or
+  `agtk fetch` did. Report the stderr of whichever step failed and **stop**. The review would fail
+  on the same missing pin or ref, after spending more to get there.
 
 `agtk fetch` caches every (URL, SHA) the base's lockfile pins and the cache lacks. It resolves
 no ref and reads no other lockfile.
