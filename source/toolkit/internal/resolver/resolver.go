@@ -100,6 +100,11 @@ func resolveEntryManifestWith(entry *stack.EntryManifest, projectFS fs.FS, provi
 
 	st := newTraversalState(provider)
 	st.mode = mode
+	st.platforms = entry.EffectivePlatforms()
+	if mode == modeCatalog {
+		// A catalog is published for consumers on any platform.
+		st.platforms = definitions.AllPlatforms
+	}
 
 	// The entry manifest uses the empty string as its identifier and "" for
 	// its source URL/Ref (it lives in the consumer's local FS, not in any
@@ -144,6 +149,9 @@ func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider Sourc
 	}
 
 	s := newTraversalState(provider)
+	// A stack resolved on its own renders for Claude, as a Plan with no
+	// entry manifest does.
+	s.platforms = []definitions.Platform{definitions.PlatformClaude}
 
 	// The stack being resolved is the entry point, so it carries the
 	// entry-level identity: empty identifier, no source URL/Ref.
@@ -270,6 +278,9 @@ type traversalState struct {
 	mode resolveMode
 	// ephemeral is each ephemeral stack walked so far, in order.
 	ephemeral []PlannedEphemeral
+	// platforms is what the resolve renders for. Only a fallback standing in
+	// on one of them has its requirements pulled in.
+	platforms []definitions.Platform
 }
 
 func newTraversalState(provider SourceProvider) *traversalState {

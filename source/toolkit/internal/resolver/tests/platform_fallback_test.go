@@ -3,6 +3,7 @@ package tests
 import (
 	"io/fs"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -136,7 +137,7 @@ func upstreamRequiringFS() fs.FS {
 // the fallback's stack.
 func TestAFallbacksRequirementsArePulledIn(t *testing.T) {
 	ref := defaultStackURL + "/stacks/default.yaml@v1"
-	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "platforms: [claude, codex]\n")})
 	provider := newFakeProvider().register(defaultStackURL, "v1", upstreamRequiringFS())
 
 	plan := mustResolveWith(t, projectFS, provider, tidyStackFS(claudeOnlySkillBody("Claude tidy")))
@@ -151,6 +152,34 @@ func TestAFallbacksRequirementsArePulledIn(t *testing.T) {
 	}
 	if got := diagKinds(plan, resolver.DiagPulledRequirement); len(got) != 1 {
 		t.Errorf("pulled diagnostics = %v, want one", got)
+	}
+}
+
+// A fallback standing in only on a platform the consumer does not render is
+// never rendered, so its requirements are neither pulled in nor reported
+// unresolved.
+func TestAFallbackOnAPlatformNotRenderedPullsInNothing(t *testing.T) {
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	provider := newFakeProvider().register(defaultStackURL, "v1", upstreamRequiringFS())
+
+	plan := mustResolveWith(t, projectFS, provider, tidyStackFS(claudeOnlySkillBody("Claude tidy")))
+
+	if _, ok := planned(t, plan, definitions.CategorySkill, "tidy").Fallbacks[definitions.PlatformCodex]; !ok {
+		t.Fatalf("tidy has no Codex fallback")
+	}
+	for _, d := range plan.Definitions {
+		if d.Category == definitions.CategoryAgent && d.Name == "helper" {
+			t.Errorf("helper is in the plan, but only the Codex fallback requires it and Codex is not rendered: %+v", d)
+		}
+	}
+	if got := diagKinds(plan, resolver.DiagPulledRequirement); len(got) != 0 {
+		t.Errorf("pulled diagnostics = %v, want none", got)
+	}
+	for _, msg := range diagKinds(plan, resolver.DiagUnresolvedRequirement) {
+		if strings.Contains(msg, "helper") {
+			t.Errorf("unresolved diagnostic names helper: %q", msg)
+		}
 	}
 }
 
