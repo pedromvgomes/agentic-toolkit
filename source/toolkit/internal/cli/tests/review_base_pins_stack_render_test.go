@@ -22,6 +22,15 @@ func TestTheReviewSkillsCacheTheBasesPinsBeforeTheyReview(t *testing.T) {
 		}
 	}
 
+	for _, want := range []string{`(cd "$tmp/base" && agtk fetch)`, `exit "$rc"`, `[ -n "$base" ] || exit 1`} {
+		if !strings.Contains(warm, want) {
+			t.Errorf("the warming procedure lacks %q:\n%s", want, warm)
+		}
+	}
+	if n := strings.Count(warm, "```bash"); n != 1 {
+		t.Errorf("the warming procedure is %d bash blocks; variables do not survive between Bash calls, so it must be one:\n%s", n, warm)
+	}
+
 	panel := readSkillBody(t, apply, "panel-code-review")
 	if !strings.Contains(panel, "references/warm-base-pins.md") {
 		t.Errorf("panel-code-review reviews without warming the base's pins:\n%s", panel)

@@ -10,7 +10,7 @@ It reads only the lockfile the base commits, so the pins cached are the base's: 
 choose which commit of a stack its review reads. It writes source content into the cache and
 nothing else, and never runs the branch's code.
 
-## 1 — Find the commit the review reads
+## Choose the base ref and head
 
 The origin base is the merge base of the base ref and the head under review:
 
@@ -23,40 +23,42 @@ The origin base is the merge base of the base ref and the head under review:
 
 For a PR, read both from `gh pr view <N> --json baseRefName,headRefOid`.
 
-```bash
-git fetch origin
-git fetch origin "pull/<N>/head"          # PR target only: the head may be on a fork
-base=$(git merge-base "<base ref>" "<head>")
-```
+## Warm from a checkout of the base
 
-## 2 — Skip when there is nothing to warm
-
-```bash
-git cat-file -e "$base:.agentic-toolkit/lock.yaml"
-```
-
-When that fails, the base commits no `.agentic-toolkit/lock.yaml` and has no pins of its own to
-cache: the review reads this machine's lockfile instead, which `agtk sync` on the branch already
-serves. Skip the rest and review.
-
-## 3 — Fetch from a checkout of the base
+Shell variables do not survive between Bash calls, so the block below runs as one Bash call with
+`<base ref>` and `<head>` filled in. Written in separate calls, `$base` and `$tmp` are empty and
+the worktree is added from nothing. Drop the `pull/<N>/head` fetch unless the target is a PR: the
+head may be on a fork.
 
 ```bash
+git fetch origin || exit 1
+git fetch origin "pull/<N>/head" || exit 1
+base=$(git merge-base "<base ref>" "<head>") || exit 1
+[ -n "$base" ] || exit 1
+git cat-file -e "$base:.agentic-toolkit/lock.yaml" || { echo 'base commits no lockfile: nothing to warm'; exit 0; }
 tmp=$(mktemp -d)
-git worktree add --detach "$tmp/base" "$base"
-(cd "$tmp/base" && agtk fetch); status=$?
+git worktree add --detach "$tmp/base" "$base" || { rm -rf "$tmp"; exit 1; }
+(cd "$tmp/base" && agtk fetch); rc=$?
 git worktree remove --force "$tmp/base"
 rm -rf "$tmp"
+exit "$rc"
 ```
 
-Remove the worktree whatever `agtk fetch` did: a worktree left behind is listed by every later
-`git worktree list` and holds its directory until someone prunes it.
+The outcomes:
+
+- Exit 0 with `base commits no lockfile: nothing to warm`: the base has no pins of its own to
+  cache. The review reads this machine's lockfile instead, which `agtk sync` on the branch already
+  serves. Skip warming and review.
+- Exit 0 after `agtk fetch`: the base's pins are cached. Review.
+- Non-zero: report `agtk fetch`'s stderr and **stop**. The review would fail on the same missing
+  pin, after spending more to get there.
 
 `agtk fetch` caches every (URL, SHA) the base's lockfile pins and the cache lacks. It resolves
 no ref and reads no other lockfile.
 
-When `status` is not zero, report `agtk fetch`'s stderr and **stop**: the review would fail on
-the same missing pin, after spending more to get there.
+The worktree is removed whatever `agtk fetch` did: a worktree left behind is listed by every later
+`git worktree list` and holds its directory until someone prunes it. `rc` carries the exit code
+past the cleanup; `status` is a read-only special parameter in zsh.
 
 Warm again before a later review whose origin base moved, as it does when the base is merged into
 the branch.
