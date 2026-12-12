@@ -31,6 +31,20 @@ type Root struct {
 	Stack *stack.Stack
 	FS    fs.FS
 	Path  string
+	// Catalog marks a stack a catalog publishes. A consumer on any platform
+	// can extend it, so it resolves for every platform: a requirement only a
+	// non-Claude fallback declares is reached, and a Pin reached that way is
+	// compared. Otherwise a stack resolves for Claude alone.
+	Catalog bool
+}
+
+// ResolveStack resolves r's stack through p for the platforms r renders
+// for: every platform for a Catalog root, Claude otherwise.
+func (r Root) ResolveStack(p resolver.SourceProvider) (*resolver.Plan, error) {
+	if r.Catalog {
+		return resolver.ResolveStackFor(r.Stack, r.FS, r.Path, p, definitions.AllPlatforms)
+	}
+	return resolver.ResolveStack(r.Stack, r.FS, r.Path, p)
 }
 
 func (r Root) resolve(p resolver.SourceProvider) (*resolver.Plan, error) {
@@ -40,7 +54,7 @@ func (r Root) resolve(p resolver.SourceProvider) (*resolver.Plan, error) {
 	case r.Entry != nil:
 		return resolver.Resolve(r.Entry, r.FS, p)
 	case r.Stack != nil:
-		return resolver.ResolveStack(r.Stack, r.FS, r.Path, p)
+		return r.ResolveStack(p)
 	}
 	return nil, errors.New("bump: root sets neither an entry manifest nor a stack")
 }
@@ -201,7 +215,8 @@ func (b *Base) hashKey(k srcKey) (hashKey, bool) {
 // cannot be determined, so that selection is never shared.
 func selection(plan *resolver.Plan, prov *Provider, k srcKey) (string, bool) {
 	var parts []string
-	for _, d := range plan.Definitions {
+	for _, r := range renderedBy(plan) {
+		d := r.PlannedDefinition
 		if (srcKey{URL: d.SourceURL, Ref: d.SourceRef}) != k {
 			continue
 		}
@@ -210,6 +225,9 @@ func selection(plan *resolver.Plan, prov *Provider, k srcKey) (string, bool) {
 			return "", false
 		}
 		part := []string{"definition", string(d.Category), d.Name, dir, d.EntryPath}
+		if r.fallbackFor != "" {
+			part = append([]string{"fallback", string(r.fallbackFor)}, part[1:]...)
+		}
 		for _, a := range d.Actions {
 			if a.Copy != nil {
 				part = append(part, a.Copy.From)
@@ -565,15 +583,66 @@ func childOf(cand *resolver.Plan, prov *Provider, k srcKey) Child {
 			}
 		}
 	}
-	for _, d := range cand.Definitions {
+	for _, r := range renderedBy(cand) {
+		d := r.PlannedDefinition
 		if d.SourceURL != k.URL || d.SourceRef != k.Ref {
 			continue
 		}
 		if reason, ok := execcontent.Detect(d.Definition); ok {
-			c.Executable = append(c.Executable, executableOf(d, reason))
+			c.Executable = appendNewExecutable(c.Executable, executableOf(d, reason))
 		}
 	}
 	return c
+}
+
+// appendNewExecutable appends e to out unless out already holds it: a winner
+// and a fallback from the same source can name the same Definition.
+func appendNewExecutable(out []Executable, e Executable) []Executable {
+	if slices.Contains(out, e) {
+		return out
+	}
+	return append(out, e)
+}
+
+// renderedDef is a Definition a plan renders on some platform: a winner, or
+// a fallback a platforms-narrowed winner displaced, with fallbackFor naming
+// the first platform in definitions.AllPlatforms order that renders it.
+type renderedDef struct {
+	resolver.PlannedDefinition
+	fallbackFor definitions.Platform
+}
+
+// renderedBy lists each of plan's Definitions followed by its fallbacks in
+// definitions.AllPlatforms order. A fallback several platforms share, the
+// same entry of the same stack from the same source, is listed once. A
+// fallback's own Fallbacks is always nil, so one level is all there is.
+// Without the fallbacks, content a consumer renders on a platform outside a
+// narrowed winner's platforms is never hashed, and a candidate that changes
+// only that content compares unchanged.
+func renderedBy(plan *resolver.Plan) []renderedDef {
+	type identity struct {
+		url, ref, stack, entry string
+		category               definitions.Category
+		name                   string
+	}
+	var out []renderedDef
+	for _, d := range plan.Definitions {
+		out = append(out, renderedDef{PlannedDefinition: d})
+		seen := map[identity]bool{}
+		for _, p := range definitions.AllPlatforms {
+			fb, ok := d.Fallbacks[p]
+			if !ok {
+				continue
+			}
+			id := identity{fb.SourceURL, fb.SourceRef, fb.StackName, fb.EntryPath, fb.Category, fb.Name}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, renderedDef{PlannedDefinition: fb, fallbackFor: p})
+		}
+	}
+	return out
 }
 
 func executableOf(d resolver.PlannedDefinition, reason execcontent.Reason) Executable {
@@ -595,9 +664,16 @@ type item struct {
 // content has the same key at the locked commit and at the candidate.
 func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[string]item, error) {
 	out := map[string]item{}
-	for _, d := range plan.Definitions {
+	for _, r := range renderedBy(plan) {
+		d := r.PlannedDefinition
 		if !set[srcKey{URL: d.SourceURL, Ref: d.SourceRef}] {
 			continue
+		}
+		// A fallback's keys carry the platform that renders it, so they
+		// never collide with the winner's keys for the same name.
+		qual := ""
+		if r.fallbackFor != "" {
+			qual = "fallback\x00" + string(r.fallbackFor) + "\x00"
 		}
 		h, err := hashDefinition(d)
 		if err != nil {
@@ -607,7 +683,7 @@ func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[st
 		if err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", d.Category.CategoryDir(), d.Name, err)
 		}
-		out["definition\x00"+string(d.Category)+"\x00"+d.Name] = item{
+		out["definition\x00"+qual+string(d.Category)+"\x00"+d.Name] = item{
 			hash:    h,
 			scripts: sh,
 			change:  Change{Kind: ChangeDefinition, Category: d.Category, Name: d.Name},
@@ -624,7 +700,7 @@ func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[st
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s copy from %q: %w", d.Category.CategoryDir(), d.Name, a.Copy.From, err)
 			}
-			out["copy\x00"+string(d.Category)+"\x00"+d.Name+"\x00"+a.Copy.From] = item{
+			out["copy\x00"+qual+string(d.Category)+"\x00"+d.Name+"\x00"+a.Copy.From] = item{
 				hash:    h,
 				scripts: sh,
 				change:  Change{Kind: ChangeCopy, Category: d.Category, Name: d.Name, Path: a.Copy.From},
@@ -904,15 +980,16 @@ func executableChanged(cand *resolver.Plan, changes []Change) []Executable {
 		}
 	}
 	var out []Executable
-	for _, d := range cand.Definitions {
+	for _, r := range renderedBy(cand) {
+		d := r.PlannedDefinition
 		ref := DefinitionRef{Category: d.Category, Name: d.Name}
 		if !touched[ref] {
 			continue
 		}
 		if reason, ok := execcontent.Detect(d.Definition); ok {
-			out = append(out, executableOf(d, reason))
+			out = appendNewExecutable(out, executableOf(d, reason))
 		} else if scripts[ref] {
-			out = append(out, executableOf(d, ReasonScriptContent))
+			out = appendNewExecutable(out, executableOf(d, ReasonScriptContent))
 		}
 	}
 	return out
@@ -946,10 +1023,12 @@ func shadowed(url string, plans map[*resolver.Plan]string) []DefinitionRef {
 	return out
 }
 
+// winnerFrom reports whether the source url at ref still provides r on some
+// platform: as its winner, or as a fallback a narrowed winner displaced.
 func winnerFrom(plan *resolver.Plan, r DefinitionRef, url, ref string) bool {
-	for _, d := range plan.Definitions {
-		if d.Category == r.Category && d.Name == r.Name {
-			return d.SourceURL == url && d.SourceRef == ref
+	for _, d := range renderedBy(plan) {
+		if d.Category == r.Category && d.Name == r.Name && d.SourceURL == url && d.SourceRef == ref {
+			return true
 		}
 	}
 	return false
@@ -987,7 +1066,8 @@ func origins(req Request, locked *Base, base *resolver.Plan, prov *Provider) []s
 			set[d.StackName] = true
 		}
 	}
-	for _, d := range base.Definitions {
+	for _, r := range renderedBy(base) {
+		d := r.PlannedDefinition
 		if d.SourceURL != move.URL || d.SourceRef != move.Ref {
 			continue
 		}

@@ -125,6 +125,9 @@ func Render(plan *resolver.Plan, opts Options) error {
 
 	var errs []error
 	newManifest := fsops.NewManifestState()
+	for _, e := range plan.Ephemeral {
+		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
+	}
 	for _, op := range ops {
 		if err := wholeOps.ApplyWholeOp(op, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
@@ -137,6 +140,15 @@ func Render(plan *resolver.Plan, opts Options) error {
 
 	if err := renderConfig(plan, rts, opts); err != nil {
 		errs = append(errs, err)
+	}
+
+	// A failed step can leave ephemeral content on disk — an unremoved
+	// file, a config.toml still carrying a server or hook — so the
+	// previous render's ephemeral stacks stay recorded until a render
+	// completes cleanly. Without that, status reads no marker while the
+	// content is still live.
+	if len(errs) > 0 {
+		newManifest.Ephemeral = unionEphemeral(newManifest.Ephemeral, manifest.Ephemeral)
 	}
 
 	if err := wholeOps.WriteManifest(rts.AgentsRoot, newManifest); err != nil {

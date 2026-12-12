@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -62,6 +63,31 @@ const (
 // resolveEntryManifest is Resolve, with mode deciding what the walk
 // resolves.
 func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider, mode resolveMode) (*Plan, error) {
+	return resolveEntryManifestWith(entry, projectFS, provider, mode, nil)
+}
+
+// ResolveWith is Resolve with ephemeral stacks applied over the entry
+// manifest, in the order given (ADR 0038).
+//
+// Each one is walked after the entry manifest, its own root included, so
+// its definitions beat the consumer's own, and a later one beats an earlier
+// one. Every walk starts with a fresh visited set and prefixes every
+// identifier in its closure with "with[<index>]:": a stack the entry
+// manifest already composes is applied again rather than skipped, so its
+// definitions win over same-named local ones too. Refs resolve through
+// provider like any other, so a ref it cannot serve fails, naming the
+// ephemeral stack and the entry that asked for it.
+//
+// `requires:` is pulled in once every stack has been walked; a definition
+// pulled in for an ephemeral stack's definition carries that stack's
+// identifier.
+func ResolveWith(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider, with []EphemeralStack) (*Plan, error) {
+	return resolveEntryManifestWith(entry, projectFS, provider, modeRepo, with)
+}
+
+// resolveEntryManifestWith is resolveEntryManifest followed by a walk of
+// each ephemeral stack in with.
+func resolveEntryManifestWith(entry *stack.EntryManifest, projectFS fs.FS, provider SourceProvider, mode resolveMode, with []EphemeralStack) (*Plan, error) {
 	if entry == nil {
 		return nil, errors.New("resolver: nil entry manifest")
 	}
@@ -74,6 +100,11 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 
 	st := newTraversalState(provider)
 	st.mode = mode
+	st.platforms = entry.EffectivePlatforms()
+	if mode == modeCatalog {
+		// A catalog is published for consumers on any platform.
+		st.platforms = definitions.AllPlatforms
+	}
 
 	// The entry manifest uses the empty string as its identifier and "" for
 	// its source URL/Ref (it lives in the consumer's local FS, not in any
@@ -87,6 +118,9 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 		FS:         projectFS,
 	}
 	st.loadEntry(entry, entryCtx)
+	for i, e := range with {
+		st.loadEphemeral(i, e)
+	}
 	if mode != modeNotes {
 		st.pullInRequirements()
 	}
@@ -102,8 +136,17 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 // SourceProvider and returns a Plan. Used for `--stack <name>`, where the
 // named stack renders on its own with no consumer entry manifest in play;
 // convention scanning is an entry-manifest-only concept a bare stack does
-// not have, so none applies here.
+// not have, so none applies here. A stack resolved on its own renders for
+// Claude, as a Plan with no entry manifest does.
 func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider SourceProvider) (*Plan, error) {
+	return ResolveStackFor(st, stFS, stPathInFS, provider, []definitions.Platform{definitions.PlatformClaude})
+}
+
+// ResolveStackFor is ResolveStack rendering for platforms: only a fallback
+// standing in on one of them has its requirements pulled in. A stack a
+// catalog publishes is consumed on any platform, so resolving one for what
+// it reaches passes definitions.AllPlatforms.
+func ResolveStackFor(st *stack.Stack, stFS fs.FS, stPathInFS string, provider SourceProvider, platforms []definitions.Platform) (*Plan, error) {
 	if st == nil {
 		return nil, errors.New("resolver: nil stack")
 	}
@@ -115,6 +158,7 @@ func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider Sourc
 	}
 
 	s := newTraversalState(provider)
+	s.platforms = platforms
 
 	// The stack being resolved is the entry point, so it carries the
 	// entry-level identity: empty identifier, no source URL/Ref.
@@ -143,20 +187,14 @@ func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider Sourc
 func (s *traversalState) buildPlan(entry *stack.EntryManifest) *Plan {
 	defs := make([]PlannedDefinition, 0, len(s.overlay))
 	for _, w := range s.overlay {
-		defs = append(defs, PlannedDefinition{
-			Category:   w.Category,
-			Name:       w.Name,
-			Definition: w.Definition,
-			SourceURL:  w.SourceURL,
-			SourceRef:  w.SourceRef,
-			StackName:  w.StackName,
-			IsContext:  w.IsContext,
-			Scanned:    w.Scanned,
-			EntryPath:  w.EntryPath,
-			SourceFS:   w.SourceFS,
-			RepoFS:     w.RepoFS,
-			Actions:    w.Actions,
-		})
+		d := w.planned()
+		for p, fb := range w.fallbacks {
+			if d.Fallbacks == nil {
+				d.Fallbacks = map[definitions.Platform]PlannedDefinition{}
+			}
+			d.Fallbacks[p] = fb.planned()
+		}
+		defs = append(defs, d)
 	}
 	sort.Slice(defs, func(i, j int) bool {
 		if defs[i].Category != defs[j].Category {
@@ -174,7 +212,61 @@ func (s *traversalState) buildPlan(entry *stack.EntryManifest) *Plan {
 		Sources:     s.orderedSources(),
 		Definitions: defs,
 		Diagnostics: s.diags,
+		Ephemeral:   s.ephemeral,
 	}
+}
+
+// loadEphemeral walks the ephemeral stack e, the index-th one given, after
+// everything before it, and records it for the Plan. Its errors are
+// prefixed with e.Display, the only name the person gave it.
+func (s *traversalState) loadEphemeral(index int, e EphemeralStack) {
+	errStart := len(s.errs)
+	defer func() {
+		for i := errStart; i < len(s.errs); i++ {
+			s.errs[i] = fmt.Errorf("ephemeral stack %q: %w", e.Display, s.errs[i])
+		}
+	}()
+
+	if e.FS == nil {
+		s.errs = append(s.errs, errors.New("nil FS"))
+		return
+	}
+	stackPath := path.Clean(e.Path)
+	if err := insideRoot(stackPath); err != nil {
+		s.errs = append(s.errs, err)
+		return
+	}
+	if !fs.ValidPath(stackPath) || stackPath == "." {
+		s.errs = append(s.errs, fmt.Errorf("stack path %q is not a file inside its filesystem", e.Path))
+		return
+	}
+	st, err := stack.ParseInFS(e.FS, stackPath)
+	if err != nil {
+		s.errs = append(s.errs, fmt.Errorf("parse stack: %w", err))
+		return
+	}
+
+	// The prefix keeps every identifier in this closure apart from the entry
+	// manifest's and from another ephemeral stack's, and the fresh sets let
+	// a stack visited before be applied again.
+	prefix := fmt.Sprintf("with[%d]:", index)
+	s.visited = map[string]bool{}
+	s.inDFS = map[string]bool{}
+	ctx := stackCtx{
+		Identifier:   prefix + "local:" + stackPath,
+		IDPrefix:     prefix,
+		FS:           e.FS,
+		FilePathInFS: stackPath,
+	}
+	orderStart := len(s.order)
+	if err := s.loadStack(st, ctx); err != nil {
+		s.errs = append(s.errs, err)
+	}
+	s.ephemeral = append(s.ephemeral, PlannedEphemeral{
+		Display:    e.Display,
+		Identifier: ctx.Identifier,
+		Closure:    append([]string(nil), s.order[orderStart:]...),
+	})
 }
 
 // ===== traversal state =====
@@ -191,6 +283,11 @@ type traversalState struct {
 	// mode is what the walk resolves: see resolveMode. A stack resolved on its
 	// own is modeRepo.
 	mode resolveMode
+	// ephemeral is each ephemeral stack walked so far, in order.
+	ephemeral []PlannedEphemeral
+	// platforms is what the resolve renders for. Only a fallback standing in
+	// on one of them has its requirements pulled in.
+	platforms []definitions.Platform
 }
 
 func newTraversalState(provider SourceProvider) *traversalState {
@@ -209,8 +306,13 @@ type stackCtx struct {
 	// Identifier is the unique key for this stack in the visit graph. For
 	// external stacks: "<url>@<ref>". For local-path stacks reached via a
 	// path-extends: "<parentSourceURL>@<parentSourceRef>:<filePath>". For
-	// the entry-point: "".
+	// the entry-point: "". Each is prefixed with IDPrefix.
 	Identifier string
+
+	// IDPrefix starts every identifier in this stack's closure. Empty
+	// except within an ephemeral stack's closure, where it is
+	// "with[<index>]:".
+	IDPrefix string
 
 	// SourceURL/SourceRef record this stack file's source for downstream
 	// PlannedDefinition.SourceURL/SourceRef on entries loaded from it.
@@ -247,12 +349,39 @@ type walkedDef struct {
 	RepoFS     fs.FS
 	Actions    []stack.Action
 
+	// location is the path of the parsed file within RepoFS, which with the
+	// source tells whether two walkedDefs are the same file.
+	location string
+
 	// root and ctx are what this definition was resolved through, kept so a
 	// `requires:` it declares can be looked up the same way its own entry
 	// was — in the same source, under the same convention root. A bare name
 	// means nothing without them.
 	root string
 	ctx  stackCtx
+
+	// fallbacks is, per platform this definition's platforms: allowlist
+	// excludes, the most recent definition it displaced that does target
+	// that platform. Each fallback's own fallbacks is empty.
+	fallbacks map[definitions.Platform]walkedDef
+}
+
+// planned projects w onto a PlannedDefinition, leaving Fallbacks empty.
+func (w walkedDef) planned() PlannedDefinition {
+	return PlannedDefinition{
+		Category:   w.Category,
+		Name:       w.Name,
+		Definition: w.Definition,
+		SourceURL:  w.SourceURL,
+		SourceRef:  w.SourceRef,
+		StackName:  w.StackName,
+		IsContext:  w.IsContext,
+		Scanned:    w.Scanned,
+		EntryPath:  w.EntryPath,
+		SourceFS:   w.SourceFS,
+		RepoFS:     w.RepoFS,
+		Actions:    w.Actions,
+	}
 }
 
 type defKey struct {
@@ -386,18 +515,135 @@ func hasBareEntry(st *stack.Stack) bool {
 // here, so "later wins" is one rule rather than one per contributor.
 func (s *traversalState) merge(w walkedDef) {
 	key := defKey{Category: w.Category, Name: w.Name}
+	w.fallbacks = nil
 	if prev, exists := s.overlay[key]; exists {
+		w.fallbacks = platformFallbacks(prev, w)
+		var keptFor []definitions.Platform
+		for _, p := range definitions.AllPlatforms {
+			if _, ok := w.fallbacks[p]; ok {
+				keptFor = append(keptFor, p)
+			}
+		}
+		msg := fmt.Sprintf("%s/%s from %s (stack %q) was overridden by entry from stack %q",
+			w.Category.CategoryDir(), w.Name, prev.SourceURL, displayID(prev.StackName), displayID(w.StackName))
+		if len(keptFor) > 0 {
+			msg += fmt.Sprintf("; %s still renders the definition it displaced, being outside the winner's platforms:", joinPlatforms(keptFor))
+		}
 		s.diags = append(s.diags, Diagnostic{
-			Kind: DiagOverride,
-			Message: fmt.Sprintf("%s/%s from %s was overridden by entry from stack %q",
-				w.Category.CategoryDir(), w.Name, prev.SourceURL, displayID(w.StackName)),
-			Category:  w.Category,
-			Name:      w.Name,
-			SourceURL: prev.SourceURL,
-			StackName: w.StackName,
+			Kind:            DiagOverride,
+			Message:         msg,
+			Category:        w.Category,
+			Name:            w.Name,
+			SourceURL:       prev.SourceURL,
+			StackName:       w.StackName,
+			OverriddenStack: prev.StackName,
+			SameDefinition:  sameDefinition(prev, w),
+			KeptFor:         keptFor,
 		})
 	}
 	s.overlay[key] = w
+}
+
+// platformFallbacks returns, for each platform w's platforms: allowlist
+// excludes, the definition that platform renders in w's place: prev when
+// prev targets it, otherwise whatever prev itself fell back to there. Without
+// it a winner narrowed to some platforms leaves the rest with nothing under
+// its (category, name), and an adapter prunes the copy it rendered before.
+// Nil when w targets every platform prev, or any of prev's fallbacks, did.
+func platformFallbacks(prev, w walkedDef) map[definitions.Platform]walkedDef {
+	var out map[definitions.Platform]walkedDef
+	for _, p := range definitions.AllPlatforms {
+		if targetsPlatform(w.Definition, p) {
+			continue
+		}
+		fb, ok := prev, targetsPlatform(prev.Definition, p)
+		if !ok {
+			fb, ok = prev.fallbacks[p]
+		}
+		if !ok {
+			continue
+		}
+		fb.fallbacks = nil
+		if out == nil {
+			out = map[definitions.Platform]walkedDef{}
+		}
+		out[p] = fb
+	}
+	return out
+}
+
+// targetsPlatform reports whether def is meant for p: an empty platforms:
+// allowlist means every platform.
+func targetsPlatform(def definitions.Definition, p definitions.Platform) bool {
+	if def == nil {
+		return true
+	}
+	allowed := def.GetCommon().Platforms
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if a == p {
+			return true
+		}
+	}
+	return false
+}
+
+func joinPlatforms(ps []definitions.Platform) string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = string(p)
+	}
+	return strings.Join(out, ", ")
+}
+
+// sameDefinition reports whether a and b were parsed from the same file of
+// the same source and carry the same copy actions. A remote source is one
+// (URL, ref), which one resolve pins once; a local one is the filesystem a
+// caller handed in, compared by identity because two local filesystems at
+// the same relative path can hold different files. The actions are part of
+// the definition: the winner's actions are the ones an adapter runs, so the
+// same file listed with another action writes other files.
+func sameDefinition(a, b walkedDef) bool {
+	if a.SourceURL != b.SourceURL || a.SourceRef != b.SourceRef || a.location != b.location {
+		return false
+	}
+	if (len(a.Actions) != 0 || len(b.Actions) != 0) && !reflect.DeepEqual(a.Actions, b.Actions) {
+		return false
+	}
+	if a.SourceURL != "" {
+		return true
+	}
+	return sameFS(a.RepoFS, b.RepoFS)
+}
+
+// sameFS reports whether a and b are the same filesystem value. A map- or
+// pointer-backed filesystem is the same one when it is the same instance; a
+// comparable one, such as os.DirFS, when it compares equal. Anything else,
+// including a comparison that would panic, is not the same.
+func sameFS(a, b fs.FS) (same bool) {
+	if a == nil || b == nil {
+		return false
+	}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb {
+		return false
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	switch va.Kind() {
+	case reflect.Map, reflect.Pointer, reflect.Slice, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return va.Pointer() == vb.Pointer()
+	}
+	if !ta.Comparable() {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			same = false
+		}
+	}()
+	return a == b
 }
 
 // loadExtends resolves one extends entry (URL or path) and recurses.
@@ -421,13 +667,14 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 			})
 		}
 
-		identifier := ext.URL + "@" + ext.Ref
+		identifier := parent.IDPrefix + ext.URL + "@" + ext.Ref
 		childStack, err := stack.ParseInFS(childFS, inRepoPath)
 		if err != nil {
 			return fmt.Errorf("parse stack: %w", err)
 		}
 		childCtx := stackCtx{
 			Identifier:   identifier,
+			IDPrefix:     parent.IDPrefix,
 			SourceURL:    repoURL,
 			SourceRef:    rr.Ref,
 			SourceSHA:    rr.SHA,
@@ -438,9 +685,12 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 
 	case stack.RefPath:
 		childPath := joinFromFile(parent.FilePathInFS, ext.Path)
-		identifier := parent.SourceURL + "@" + parent.SourceRef + ":" + childPath
+		if err := insideRoot(childPath); err != nil {
+			return err
+		}
+		identifier := parent.IDPrefix + parent.SourceURL + "@" + parent.SourceRef + ":" + childPath
 		if parent.SourceURL == "" {
-			identifier = "local:" + childPath
+			identifier = parent.IDPrefix + "local:" + childPath
 		}
 		childStack, err := stack.ParseInFS(parent.FS, childPath)
 		if err != nil {
@@ -448,6 +698,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 		}
 		childCtx := stackCtx{
 			Identifier:   identifier,
+			IDPrefix:     parent.IDPrefix,
 			SourceURL:    parent.SourceURL,
 			SourceRef:    parent.SourceRef,
 			SourceSHA:    parent.SourceSHA,
@@ -497,6 +748,9 @@ func (s *traversalState) resolveBare(entry stack.EntryRef, cat definitions.Categ
 	if err != nil {
 		return nil, err
 	}
+	if err := insideRoot(bundleDir); err != nil {
+		return nil, err
+	}
 	return s.parseFromFS(ctx.FS, bundleDir, fileName, cat, entry.Name, ctx, root, false)
 }
 
@@ -504,6 +758,9 @@ func (s *traversalState) resolveBare(entry stack.EntryRef, cat definitions.Categ
 // parent directory.
 func (s *traversalState) resolvePath(entry stack.EntryRef, cat definitions.Category, root string, ctx stackCtx) (*walkedDef, error) {
 	resolved := joinFromFile(ctx.FilePathInFS, entry.Path)
+	if err := insideRoot(resolved); err != nil {
+		return nil, err
+	}
 	bundleDir, fileName, err := pathLayout(cat, resolved)
 	if err != nil {
 		return nil, err
@@ -540,6 +797,7 @@ func (s *traversalState) resolveURL(entry stack.EntryRef, cat definitions.Catego
 	}
 	urlCtx := stackCtx{
 		Identifier:   ctx.Identifier,
+		IDPrefix:     ctx.IDPrefix,
 		SourceURL:    repoURL,
 		SourceRef:    rr.Ref,
 		FS:           repoFS,
@@ -607,6 +865,7 @@ func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, c
 		EntryPath:  fileName,
 		SourceFS:   dirFS,
 		RepoFS:     rootFS,
+		location:   path.Join(bundleDir, fileName),
 		root:       root,
 		ctx:        ctx,
 	}, nil
@@ -709,6 +968,16 @@ func joinFromFile(fileInFS, relative string) string {
 		return path.Clean(clean)
 	}
 	return path.Clean(path.Join(dir, clean))
+}
+
+// insideRoot refuses a resolved path that climbs out of the root of the
+// filesystem it is read from. Such a path names a file the stack's source
+// does not hold, and no fs.FS can open it.
+func insideRoot(p string) error {
+	if p == ".." || strings.HasPrefix(p, "../") {
+		return fmt.Errorf("path %q leaves the root of the stack's filesystem", p)
+	}
+	return nil
 }
 
 // splitGitURL splits a URL on `.git/`, returning (repoURL, inRepoPath).

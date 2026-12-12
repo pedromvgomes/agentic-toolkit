@@ -218,10 +218,17 @@ func externalRefsOf(st *stack.Stack) []stack.ExtendsRef {
 }
 
 // resolve dispatches to whichever resolver entry point matches what this
-// target holds.
-func (t *resolveInput) resolve(provider resolver.SourceProvider) (*resolver.Plan, error) {
+// target holds. with is the ephemeral stacks resolved over an entry manifest;
+// a single named stack is resolved on its own and takes none.
+func (t *resolveInput) resolve(provider resolver.SourceProvider, with ...resolver.EphemeralStack) (*resolver.Plan, error) {
 	if t.manifest != nil {
+		if len(with) > 0 {
+			return resolver.ResolveWith(t.manifest, t.fsys, provider, with)
+		}
 		return resolver.Resolve(t.manifest, t.fsys, provider)
+	}
+	if len(with) > 0 {
+		return nil, errors.New("ephemeral stacks resolve over an entry manifest, not over a single named stack")
 	}
 	return resolver.ResolveStack(t.single, t.fsys, t.name, provider)
 }

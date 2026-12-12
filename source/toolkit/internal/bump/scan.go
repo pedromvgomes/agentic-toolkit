@@ -45,9 +45,10 @@ type ScannedStack struct {
 	Stack *stack.Stack
 }
 
-// RootIn returns the stack as a comparison root over the repository fsys.
+// RootIn returns the stack as a comparison root over the repository fsys,
+// resolved as a catalog publishes it: for every platform.
 func (s ScannedStack) RootIn(fsys fs.FS) Root {
-	return Root{Stack: s.Stack, FS: fsys, Path: s.Path}
+	return Root{Stack: s.Stack, FS: fsys, Path: s.Path, Catalog: true}
 }
 
 // Scan is what a Catalog scan found: the stack files under its stacks
