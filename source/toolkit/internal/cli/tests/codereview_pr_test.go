@@ -178,7 +178,7 @@ func TestInitializeRegistersTheAppAndSaysWhereTheKeyIs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stdout, stderr, err := runCLI(t, work, "code-review", "initialize", "--app-id", "4242", "--key-file", keyFile)
+	stdout, stderr, err := runCLI(t, work, "code-review", "register", "--app-id", "4242", "--key-file", keyFile)
 	if err != nil {
 		t.Fatalf("initialize: %v\n%s", err, stderr)
 	}
@@ -206,7 +206,7 @@ func TestInitializeRegistersTheAppAndSaysWhereTheKeyIs(t *testing.T) {
 func TestInitializeTakesTheKeyOnStandardInput(t *testing.T) {
 	config := isolatedConfig(t)
 	_, stderr, err := runCLIWithStdin(t, t.TempDir(), keyPEM(t),
-		"code-review", "initialize", "--app-id", "8", "--key-stdin")
+		"code-review", "register", "--app-id", "8", "--key-stdin")
 	if err != nil {
 		t.Fatalf("initialize: %v\n%s", err, stderr)
 	}
@@ -225,9 +225,9 @@ func TestInitializeRefusesAnIncompleteRegistration(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"code-review", "initialize"}, "--app-id"},
-		{[]string{"code-review", "initialize", "--app-id", "5"}, "--key-file"},
-		{[]string{"code-review", "initialize", "--app-id", "5", "--key-file", "x.pem", "--key-stdin"}, "pass one"},
+		{[]string{"code-review", "register"}, "--app-id"},
+		{[]string{"code-review", "register", "--app-id", "5"}, "--key-file"},
+		{[]string{"code-review", "register", "--app-id", "5", "--key-file", "x.pem", "--key-stdin"}, "pass one"},
 	} {
 		_, _, err := runCLI(t, work, tc.args...)
 		if err == nil {
@@ -243,7 +243,7 @@ func TestInitializeRefusesAnIncompleteRegistration(t *testing.T) {
 // A preview that wrote the key would not be a preview.
 func TestInitializeDryRunWritesNothing(t *testing.T) {
 	config := isolatedConfig(t)
-	stdout, _, err := runCLI(t, t.TempDir(), "code-review", "initialize",
+	stdout, _, err := runCLI(t, t.TempDir(), "code-review", "register",
 		"--app-id", "11", "--key-stdin", "--dry-run")
 	if err != nil {
 		t.Fatalf("initialize --dry-run: %v", err)

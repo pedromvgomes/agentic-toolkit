@@ -1,10 +1,6 @@
 package cli
 
 import (
-	"context"
-	"fmt"
-	"strings"
-
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -29,37 +25,15 @@ const (
 	codeReviewTriageReportUsage   = "the triager's report of the step; required"
 )
 
-// newCodeReviewTriageSpec is the triage group: record, and path, begin and
-// status, which run their `code-review loop` counterparts.
+// newCodeReviewTriageSpec is the triage group: record, the one command that
+// checks a step and writes it into the ledger `code-review loop` owns.
 func newCodeReviewTriageSpec() *spec.Command {
 	return &spec.Command{
 		Name:        "triage",
 		Summary:     codeReviewTriageSummary,
 		Description: codeReviewTriageLong,
-		Commands: []*spec.Command{
-			deprecatedTriageAlias(newCodeReviewLoopPathSpec()), deprecatedTriageAlias(newCodeReviewLoopBeginSpec()),
-			newCodeReviewTriageRecordSpec(), deprecatedTriageAlias(newCodeReviewLoopStatusSpec()),
-		},
+		Commands:    []*spec.Command{newCodeReviewTriageRecordSpec()},
 	}
-}
-
-// deprecatedTriageAlias is loop's command under triage, reached as
-// `code-review triage <name>`, which names its replacement. Skills parse its
-// stdout and act on its exit status, so both stay those of loop; the one line
-// it adds goes to stderr.
-func deprecatedTriageAlias(loop *spec.Command) *spec.Command {
-	old, replacement := "code-review triage "+loop.Name, "code-review loop "+loop.Name
-	alias := *loop
-	alias.Summary = "deprecated: use " + strings.TrimPrefix(replacement, "code-review ")
-	alias.Description = alias.Summary + ".\n\n" + loop.Description
-	run := loop.Run
-	alias.Run = func(ctx context.Context, inv *spec.Invocation) error {
-		if _, err := fmt.Fprintf(inv.Env.Stderr, "agtk: %q is deprecated; use %q\n", old, replacement); err != nil {
-			return err
-		}
-		return run(ctx, inv)
-	}
-	return &alias
 }
 
 func newCodeReviewTriageRecordSpec() *spec.Command {

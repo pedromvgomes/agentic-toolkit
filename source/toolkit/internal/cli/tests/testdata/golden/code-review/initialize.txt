@@ -1,7 +1,0 @@
-exit: 0
---- stdout
-Registered GitHub App 4242. Its private key is at <config>/agentic-toolkit/github-app.pem, readable by you alone.
-Install the App on each repository you want reviewed; nothing further is stored there.
---- files
-agentic-toolkit/github-app.id
-agentic-toolkit/github-app.pem

@@ -38,7 +38,7 @@ pre-approve.
   is not converging, and spending more on it hides that rather than fixing it: the default stops
   at five, a person raises it knowingly, and never above ten. It sets the cap of a phase `begin`
   creates; the cap of a phase already under way is raised only by the owner's
-  `agtk code-review raise-cap --phase local --max <n>`.
+  `agtk code-review loop raise --phase local --max <n>`.
 - `--dry-run` — run one pass and its triage, report, fix nothing, record nothing. For seeing
   where a branch stands.
 
@@ -75,13 +75,13 @@ because the fix commits do not touch it.
 Commit everything before the loop starts: each step begins from a clean worktree, so every
 change a pass makes is a commit the checker can account for. Then, each pass:
 
-1. `agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the
+1. `agtk code-review loop begin --phase local [--max <n>]`, passing `--max` only when the
    owner gave it. On a phase already under way it refuses a `--max` above the phase's cap: stop
-   and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it
+   and ask the owner to run `agtk code-review loop raise --phase local --max <n>`, and never run it
    yourself. It snapshots HEAD, and reports `ledger_state`: `lost`, or `created` when this
    phase was already under way, means the ledger was lost — the phase restarts at pass 1 and the report says so.
    On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask
-   the owner to run `raise-cap`.
+   the owner to run `loop raise`.
 2. Invoke `panel-code-review` with the **local target** and `--no-fix`, its JSON saved to
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
    `--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three
@@ -96,7 +96,7 @@ change a pass makes is a commit the checker can account for. Then, each pass:
    project's own checks and committing each fix — "Resolving an escalation" and "Applying
    fixes" in `triage.md`.
 6. `agtk code-review triage record --phase local --findings <review.json> --report <report.json>`.
-7. `agtk code-review triage status --phase local`, and act on `next`.
+7. `agtk code-review loop status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
 again. When `next` is `review` and the printed `passes` plus one is less than `max`, sweep this
@@ -154,7 +154,7 @@ whatever the stop:
 
 - `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
 - `capped`: `begin` opens no pass until the owner runs
-  `agtk code-review raise-cap --phase local --max <n>`: ask the owner to, and never run it
+  `agtk code-review loop raise --phase local --max <n>`: ask the owner to, and never run it
   yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
   work as hand-run and the branch as not done. A `max` already at 10 cannot be raised, so its
   commits stay listed.
@@ -184,7 +184,7 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
   `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
-  `next` value that `agtk code-review triage status --phase local` printed when it ended, with
+  `next` value that `agtk code-review loop status --phase local` printed when it ended, with
   the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`. A
   stop reached before its pass read `status`, such as no verdict, says that pass read no status;
   a dry run reads no status, so it quotes no `next` or `standing` and does not continue. A loop

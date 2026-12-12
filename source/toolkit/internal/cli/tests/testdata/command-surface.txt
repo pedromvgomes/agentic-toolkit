@@ -29,10 +29,7 @@ code-review register: --app-id --dry-run --key-file --key-stdin
 code-review run: --base --context --dry-run --force --full --head --json --max-parallel --no-post --panel --pr --timeout
 code-review signals:
 code-review triage:
-code-review triage begin: --max --phase --resume --step
-code-review triage path: --phase
 code-review triage record: --findings --phase --report --verdicts
-code-review triage status: --phase
 completion:
 completion bash: --no-descriptions
 completion fish: --no-descriptions
@@ -75,4 +72,3 @@ version: --json
 workflow:
 workflow schema:
 workflow show: --cache --json
-alias code-review initialize = code-review register

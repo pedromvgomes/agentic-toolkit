@@ -170,9 +170,9 @@ func TestInitDryRunReportsThePathWhenAManifestExists(t *testing.T) {
 	}
 }
 
-// `initialize` is what registration was called and scripts hold that name, so
-// it still resolves — to the same command, not a second one.
-func TestRegisterKeepsInitializeAsAnAlias(t *testing.T) {
+// init and register are unrelated jobs, and one of them stores a private key.
+// The prefix must not resolve to the other.
+func TestInitDoesNotResolveToRegister(t *testing.T) {
 	help := func(sub string) string {
 		t.Helper()
 		var out bytes.Buffer
@@ -182,13 +182,7 @@ func TestRegisterKeepsInitializeAsAnAlias(t *testing.T) {
 		}
 		return out.String()
 	}
-	byName := help("register")
-	if byAlias := help("initialize"); byAlias != byName {
-		t.Errorf("initialize resolves to a different command than register:\n%s\n---\n%s", byAlias, byName)
-	}
-	// init and register are unrelated jobs, and one of them stores a private
-	// key. The prefix must not resolve to the other.
-	if byInit := help("init"); byInit == byName {
+	if help("init") == help("register") {
 		t.Error("init resolves to the registration command")
 	}
 }

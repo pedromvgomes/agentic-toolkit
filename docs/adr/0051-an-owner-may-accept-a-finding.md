@@ -35,7 +35,7 @@ the finding's in the review JSON before approving, or runs the command themselve
 its report only for a fingerprint the ledger holds a record for; `triage record` refuses an
 `accept` decision with no record: the step is not recorded and stays open, so it is recorded
 again once the owner's acceptance is in the ledger. The refused claim is noted under
-`refused_acceptances` and listed by `triage status`, and the refusal asks for the owner without
+`refused_acceptances` and listed by `loop status`, and the refusal asks for the owner without
 naming a command, so the session reading it is not handed the owner's step. The report's `accepted_by`
 quotes the owner for the reader and establishes nothing.
 

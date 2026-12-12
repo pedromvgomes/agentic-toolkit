@@ -174,8 +174,6 @@ func reviewScenarios() []reviewScenario {
 		{"register with two keys", inEmptyDir,
 			[]string{"code-review", "register", "--app-id", "5", "--key-file", "x.pem", "--key-stdin"}, "", 1, ""},
 		{"register a key that is not one", inEmptyDir, []string{"code-review", "register", "--app-id", "5", "--key-stdin"}, "not a key", 1, ""},
-		{"initialize", inEmptyDir, []string{"code-review", "initialize", "--app-id", "4242", "--key-stdin"}, keyPlaceholder, 0, "Registered GitHub App 4242"},
-		{"initialize dry run", inEmptyDir, []string{"code-review", "initialize", "--app-id", "11", "--key-stdin", "--dry-run"}, "", 0, "Nothing was written."},
 	}
 }
 
@@ -318,22 +316,9 @@ func TestACodeReviewUsageErrorExitsTwoAndWritesNothingToStdoutUnderTheApp(t *tes
 	}
 }
 
-// `initialize` selects the register command, and bare `code-review` prints its
-// help listing register and not the alias.
-func TestTheRegisterCommandIsSelectedByItsAliasUnderTheApp(t *testing.T) {
-	config := isolatedConfig(t)
-	code, stdout, stderr := runApp(t, strings.NewReader(sharedKey(t)), "code-review", "initialize", "--app-id", "4242", "--key-stdin")
-	if code != 0 {
-		t.Fatalf("initialize exited %d: %s", code, stderr)
-	}
-	if !strings.Contains(stdout, filepath.Join(config, githubapp.KeyFile)) {
-		t.Errorf("initialize does not say where the key went:\n%s", stdout)
-	}
-	if _, err := githubapp.Load(config); err != nil {
-		t.Errorf("the registration does not load: %v", err)
-	}
-
-	code, stdout, _ = runApp(t, strings.NewReader(""), "code-review")
+// Bare `code-review` prints help that lists register and no `initialize`.
+func TestCodeReviewHelpListsRegisterAndNotInitialize(t *testing.T) {
+	code, stdout, _ := runApp(t, strings.NewReader(""), "code-review")
 	if code != 0 {
 		t.Fatalf("bare code-review exited %d", code)
 	}
@@ -341,6 +326,6 @@ func TestTheRegisterCommandIsSelectedByItsAliasUnderTheApp(t *testing.T) {
 		t.Errorf("help does not list register:\n%s", stdout)
 	}
 	if strings.Contains(stdout, "initialize") {
-		t.Errorf("help lists the alias:\n%s", stdout)
+		t.Errorf("help lists initialize:\n%s", stdout)
 	}
 }

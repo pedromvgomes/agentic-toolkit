@@ -48,7 +48,7 @@ pre-approve.
   passes is not converging, and spending more on it hides that rather than fixing it: the default
   stops at five, a person raises it knowingly, and never above ten. Passed through to the
   resolver, which opens the phase's ledger with it. It never raises the cap of a ledger already
-  open: that is the owner's `agtk code-review raise-cap`.
+  open: that is the owner's `agtk code-review loop raise`.
 - `--checked-authors`: the resolver runs as
   `pr-review-resolver <N> --unattended --checked-authors`. It acts on nothing in a pass whose
   read holds an unresolved thread with a comment from an author that is not checked, and never
@@ -72,7 +72,7 @@ and every fix is a commit on it.
   panel is sized from that delta. If the branch was rewritten or the base merged in, the engine
   reads the whole change again and says why (ADR 0018). That delta holds the fix commits of the
   pass before, which is the range `triage.md`'s "Passes, and what each reviews" asks for, so
-  `agtk code-review triage status`'s `base` and `head` are never passed here.
+  `agtk code-review loop status`'s `base` and `head` are never passed here.
 
 Report the scope the engine printed. Never pass `--full` on your own initiative, a lost ledger
 included. The engine decides when narrowing is unsafe, and a loop that widens every pass pays the
@@ -185,7 +185,7 @@ Each pass:
    is the early exit, not the decision: a pass that gets past it still stops if the resolver's
    own check does. A review summary or conversation comment is not part of this check, and
    neither is a lydite mutant thread.
-4. Read `agtk code-review triage status --phase pr`. If any
+4. Read `agtk code-review loop status --phase pr`. If any
    thread is waiting, `next` is `review` (a pass is due on the ledger, even one whose review
    posted nothing), or, without `--checked-authors`,
    a lydite mutant thread has not been handed to the resolver yet, invoke
@@ -195,7 +195,7 @@ Each pass:
    verifies each reply — its `references/unattended.md`. Record every lydite mutant thread this
    pass listed as handed over. When it ends with **unchecked thread**, it has acted on
    nothing: **stop** with **unchecked thread**, naming each item it listed.
-5. Read `agtk code-review triage status --phase pr` again, and
+5. Read `agtk code-review loop status --phase pr` again, and
    check "Stopping". If nothing there stops the loop, start the next pass.
 
 Run passes one at a time. A review started while the previous pass's fixes are still being
@@ -246,7 +246,7 @@ cap. The two call for different things from whoever reads the report.
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
 printed with a thread still waiting. Stop and name them. With a `--max` above the `max` `status`
-printed, the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`; the
+printed, the report asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the
 loop never raises the cap itself, since raising it is the owner's decision.
 
 **Left for a person.** `next` is `left`: nothing else is left to do, and a
@@ -266,7 +266,7 @@ commit made by hand, whatever the stop:
 
 - `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
 - `capped`: `begin` opens no pass until the owner runs
-  `agtk code-review raise-cap --phase pr --max <n>`: ask the owner to, and never run it
+  `agtk code-review loop raise --phase pr --max <n>`: ask the owner to, and never run it
   yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
   work as hand-run and the pull request as not done. A `max` already at 10 cannot be raised, so
   its commits stay listed.
@@ -305,7 +305,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   person decides whether it matters.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
   `capped`, `no verdict`, `unchecked thread`, `triage unreliable` or `left for a person`) and
-  quote the `next` value that `agtk code-review triage status --phase pr` printed when it ended,
+  quote the `next` value that `agtk code-review loop status --phase pr` printed when it ended,
   with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
   `capped`. A stop reached before its pass read `status`, such as no verdict or an unchecked
   thread, says that pass read no status. A loop that stopped for any other reason did not

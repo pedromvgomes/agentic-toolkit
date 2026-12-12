@@ -329,7 +329,7 @@ func TestTheCredentialIsNeverPutIntoTheProcessEnvironment(t *testing.T) {
 }
 
 // registrationWriter is the one file in the credential surface that writes to
-// disk. It persists the App registration, which is the point of `initialize`;
+// disk. It persists the App registration, which is the point of `register`;
 // everything around it handles the minted token, which must never be written.
 const registrationWriter = "source/toolkit/internal/githubapp/credential.go"
 

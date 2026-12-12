@@ -52,6 +52,9 @@ func TestTheDefaultStackLetsTheReviewLoopsRun(t *testing.T) {
 		"Bash(agtk backlog verify *)",
 		"Bash(agtk backlog list*)",
 		"Bash(agtk code-review triage *)",
+		"Bash(agtk code-review loop begin *)",
+		"Bash(agtk code-review loop status *)",
+		"Bash(agtk code-review loop path *)",
 	} {
 		if !hasRule(allow, want) {
 			t.Errorf("the default stack does not pre-approve %q:\n%v", want, allow)
@@ -131,7 +134,7 @@ func TestBashRuleAllowsMatchesWildcardGrantsAndNothingNarrower(t *testing.T) {
 	const accept = "agtk code-review accept --phase pr --fingerprint 0123456789ab"
 	const acceptLocal = "agtk code-review accept --phase local --fingerprint 0123456789ab"
 	const approve = "agtk code-review approve --pr 7"
-	const initialize = "agtk code-review initialize --app-id 1 --key-file k.pem"
+	const register = "agtk code-review register --app-id 1 --key-file k.pem"
 	const loopRaise = "agtk code-review loop raise --phase pr --max 10"
 
 	for _, tc := range []struct {
@@ -149,14 +152,14 @@ func TestBashRuleAllowsMatchesWildcardGrantsAndNothingNarrower(t *testing.T) {
 		{"Read(agtk *)", accept, false},
 		{"Bash(agtk code-review approve --pr*)", approve, true},
 		{"Bash(agtk code-review accept --phase local*)", acceptLocal, true},
-		{"Bash(agtk code-review initialize:*)", initialize, true},
+		{"Bash(agtk code-review register:*)", register, true},
 		{"Bash(agtk code-review triage *)", acceptLocal, false},
 		{"Bash(agtk code-review triage *)", approve, false},
-		{"Bash(agtk code-review triage *)", initialize, false},
+		{"Bash(agtk code-review triage *)", register, false},
 		{"Bash(agtk code-review loop raise:*)", loopRaise, true},
 		{"Bash(agtk code-review loop raise --phase pr*)", loopRaise, true},
 		{"Bash(agtk code-review triage *)", loopRaise, false},
-		{"Bash(agtk code-review triage begin *)", loopRaise, false},
+		{"Bash(agtk code-review loop begin *)", loopRaise, false},
 		{"Bash(agtk code-review loop raise --phase local*)", loopRaise, false},
 	} {
 		if got := bashRuleAllows(tc.rule, tc.command); got != tc.want {
@@ -178,7 +181,6 @@ func TestTheDefaultStackDoesNotPreApproveApprovingOrRegistering(t *testing.T) {
 		"agtk code-review loop raise --phase pr --max 10",
 		"agtk code-review loop raise --phase local --max 10",
 		"agtk code-review register --app-id 1 --key-file k.pem",
-		"agtk code-review initialize --app-id 1 --key-file k.pem",
 	} {
 		for _, rule := range allow {
 			if bashRuleAllows(rule, command) {
