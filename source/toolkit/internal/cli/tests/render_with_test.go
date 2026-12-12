@@ -176,7 +176,9 @@ func TestRenderWithALaterStackBeatsAnEarlierOne(t *testing.T) {
 func TestRenderWithResolvesARelativePathAgainstTheWorkingDirectory(t *testing.T) {
 	work, cache, url, _ := withWorkdir(t)
 	writeFile(t, filepath.Join(work, "extra", "base.yaml"),
-		"extends:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\n")
+		"extends:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nskills:\n  - ./skills/relonly\n")
+	writeFile(t, filepath.Join(work, "extra", "skills", "relonly", "SKILL.md"),
+		"---\ndescription: Only the relative extends reaches this.\n---\n\nRelative-only body.\n")
 	writeFile(t, filepath.Join(work, "extra", "try.yaml"), "extends:\n  - ./base.yaml\n")
 
 	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", "extra/try.yaml"); err != nil {
@@ -184,6 +186,9 @@ func TestRenderWithResolvesARelativePathAgainstTheWorkingDirectory(t *testing.T)
 	}
 	if _, err := os.Stat(filepath.Join(work, ".claude/skills/foo/SKILL.md")); err != nil {
 		t.Errorf("foo not rendered: %v", err)
+	}
+	if got := readFile(t, filepath.Join(work, ".claude/skills/relonly/SKILL.md")); !strings.Contains(got, "Relative-only body.") {
+		t.Errorf("the skill reached through the ./ extends was not rendered:\n%s", got)
 	}
 }
 
@@ -239,19 +244,25 @@ func TestRenderWithAnUnpinnedRefFails(t *testing.T) {
 func TestRenderWithRefusesCombinationsItCannotHonour(t *testing.T) {
 	work := t.TempDir()
 	source := t.TempDir()
-	for name, args := range map[string][]string{
-		"user scope": {"--with", "try.yaml", "--scope", "user"},
-		"source":     {"--with", "try.yaml", "--source", source},
-		"stack":      {"--with", "try.yaml", "--source", source, "--stack", "default"},
-		"duplicate":  {"--with", "try.yaml", "--with", "./sub/../try.yaml"},
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"user scope": {[]string{"--with", "try.yaml", "--scope", "user"}, "--scope user"},
+		"source":     {[]string{"--with", "try.yaml", "--source", source}, "--source"},
+		"stack":      {[]string{"--with", "try.yaml", "--stack", "default"}, "--stack"},
+		"duplicate":  {[]string{"--with", "try.yaml", "--with", "./sub/../try.yaml"}, "names the same file"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := runCLI(t, work, append([]string{"render"}, args...)...)
+			_, _, err := runCLI(t, work, append([]string{"render"}, tc.args...)...)
 			if code := exitCodeOf(t, err); code != 2 {
 				t.Errorf("exit %d, want 2: %v", code, err)
 			}
 			if !strings.Contains(err.Error(), "--with") {
 				t.Errorf("the refusal does not name --with: %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("the refusal does not say %q: %v", tc.want, err)
 			}
 		})
 	}
