@@ -204,6 +204,55 @@ func TestReapplyingTheSameClosureReportsNoCollision(t *testing.T) {
 	}
 }
 
+// The same skill file listed with copy actions of its own is a different
+// definition: the winner's actions are the ones rendered, so the override is
+// a collision. Listed with the same actions it is the same definition.
+func TestTheSameSkillFileWithOtherActionsIsACollision(t *testing.T) {
+	const withCopy = "skills:\n  - ref: tidy\n    actions:\n      - copy: { from: $SOURCE/extra, to: $TARGET/extra }\n"
+	cases := []struct {
+		name          string
+		entry, with   string
+		wantCollision bool
+	}{
+		{"action added", stackBody(nil, map[string][]string{"skills": {"tidy"}}), withCopy, true},
+		{"action dropped", withCopy, stackBody(nil, map[string][]string{"skills": {"tidy"}}), true},
+		{"same actions", withCopy, withCopy, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			projectFS := makeMapFS(map[string]string{
+				entryManifestPath: entryBody([]string{"./stacks/a.yaml"}, ""),
+				"stacks/a.yaml":   tc.entry,
+				"stacks/b.yaml":   tc.with,
+				".agentic-toolkit/catalog/skills/tidy/SKILL.md": validSkillBody("Tidy"),
+			})
+
+			plan := mustResolveWith(t, projectFS, newFakeProvider(),
+				resolver.EphemeralStack{FS: projectFS, Path: "stacks/b.yaml", Display: "stacks/b.yaml"})
+
+			var override *resolver.Diagnostic
+			for i, d := range plan.Diagnostics {
+				if d.Kind == resolver.DiagOverride && d.Name == "tidy" {
+					override = &plan.Diagnostics[i]
+				}
+			}
+			if override == nil {
+				t.Fatalf("no override recorded for tidy: %+v", plan.Diagnostics)
+			}
+			if override.SameDefinition == tc.wantCollision {
+				t.Errorf("SameDefinition = %v, want %v", override.SameDefinition, !tc.wantCollision)
+			}
+			got := collisionNames(plan)
+			if tc.wantCollision && !reflect.DeepEqual(got, []string{"skills/tidy"}) {
+				t.Errorf("collisions = %v, want skills/tidy", got)
+			}
+			if !tc.wantCollision && len(got) != 0 {
+				t.Errorf("collisions = %v, want none", got)
+			}
+		})
+	}
+}
+
 // With several ephemeral stacks, a later one beats an earlier one.
 func TestALaterEphemeralStackBeatsAnEarlierOne(t *testing.T) {
 	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody(nil, "")})

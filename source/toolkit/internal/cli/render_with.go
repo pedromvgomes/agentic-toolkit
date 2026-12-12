@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/execcontent"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
@@ -154,12 +155,13 @@ func reportEphemeral(w io.Writer, plan *resolver.Plan) error {
 		}
 	}
 	var executable []string
+	reapplied := reappliedOverEntry(plan)
 	for _, d := range plan.Definitions {
-		if !plan.IsEphemeral(d.StackName) || reappliedOverEntry(plan, d) {
+		if !plan.IsEphemeral(d.StackName) {
 			continue
 		}
 		reason, ok := execcontent.Detect(d.Definition)
-		if !ok {
+		if !ok || reapplied[definitionKey{d.Category, d.Name}] {
 			continue
 		}
 		executable = append(executable, fmt.Sprintf("  %s/%s (%s) from %s\n",
@@ -176,26 +178,42 @@ func reportEphemeral(w io.Writer, plan *resolver.Plan) error {
 	return err
 }
 
-// reappliedOverEntry reports whether d, an ephemeral stack's winner, is the
-// definition the entry manifest's closure already renders: every override of
-// its (category, name) from the first ephemeral one onward displaced the same
-// file from the same source. Such a definition adds nothing the render did
-// not already carry, so it is not listed as added.
-func reappliedOverEntry(plan *resolver.Plan, d resolver.PlannedDefinition) bool {
-	over := false
+// definitionKey is a definition's (category, name), the identity the overlay
+// merges on.
+type definitionKey struct {
+	Category definitions.Category
+	Name     string
+}
+
+// reappliedOverEntry returns the definitions an ephemeral stack wins that the
+// entry manifest's closure already renders: every override of the (category,
+// name) from the first ephemeral one onward displaced the same file, with the
+// same actions, from the same source. Such a definition adds nothing the
+// render did not already carry, so it is not listed as added.
+//
+// A setting is never in the set. Settings fragments merge in StackOrder, so a
+// re-applied setting takes the ephemeral stack's later position and overtakes
+// any differently named setting that writes the same key.
+func reappliedOverEntry(plan *resolver.Plan) map[definitionKey]bool {
+	overEntry := map[definitionKey]bool{}
+	differs := map[definitionKey]bool{}
 	for _, diag := range plan.Diagnostics {
-		if diag.Kind != resolver.DiagOverride || diag.Category != d.Category || diag.Name != d.Name ||
+		if diag.Kind != resolver.DiagOverride || diag.Category == definitions.CategorySetting ||
 			!plan.IsEphemeral(diag.StackName) {
 			continue
 		}
+		key := definitionKey{diag.Category, diag.Name}
 		if !diag.SameDefinition {
-			return false
+			differs[key] = true
 		}
 		if !plan.IsEphemeral(diag.OverriddenStack) {
-			over = true
+			overEntry[key] = true
 		}
 	}
-	return over
+	for key := range differs {
+		delete(overEntry, key)
+	}
+	return overEntry
 }
 
 // stackLabel names the stack id for a person: the entry manifest, an

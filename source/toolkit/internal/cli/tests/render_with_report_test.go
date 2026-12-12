@@ -76,9 +76,10 @@ func TestRenderWithReportsNothingForAReappliedClosure(t *testing.T) {
 	}
 }
 
-// A hook, MCP server or setting the entry manifest's closure already renders
-// is not listed as added when an ephemeral stack re-applies that closure.
-func TestRenderWithListsNoExecutableContentAReappliedClosureCarries(t *testing.T) {
+// A hook or MCP server the entry manifest's closure already renders is not
+// listed as added when an ephemeral stack re-applies that closure; its
+// settings are, because re-applying one moves it later in the merge order.
+func TestRenderWithListsNoHookOrServerAReappliedClosureCarries(t *testing.T) {
 	url, sha := fixtureRepoFromDir(t, "testdata/allcategories")
 	work := t.TempDir()
 	cache := t.TempDir()
@@ -92,8 +93,48 @@ func TestRenderWithListsNoExecutableContentAReappliedClosureCarries(t *testing.T
 	if err != nil {
 		t.Fatalf("render --with: %v", err)
 	}
-	if strings.Contains(stderr, "--with") {
-		t.Errorf("a re-applied closure's executable content was listed:\n%s", stderr)
+	for _, absent := range []string{"hooks/guard", "mcp/ctx", "beats the one from"} {
+		if strings.Contains(stderr, absent) {
+			t.Errorf("stderr reports %q for a re-applied closure:\n%s", absent, stderr)
+		}
+	}
+	for _, want := range []string{"settings/base (setting)", "settings/claude-only (setting)"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not list %q:\n%s", want, stderr)
+		}
+	}
+}
+
+// A re-applied setting is listed even though the entry manifest's closure
+// already renders it: settings merge in stack order, so it takes the
+// ephemeral stack's later position and overtakes a differently named setting
+// that writes the same key.
+func TestRenderWithListsAReappliedSettingThatOvertakesALaterOne(t *testing.T) {
+	work := t.TempDir()
+	cache := t.TempDir()
+	stacks := filepath.Join(work, ".agentic-toolkit", "catalog", "stacks")
+	settings := filepath.Join(work, ".agentic-toolkit", "catalog", "settings")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
+		"stacks:\n  - ./.agentic-toolkit/catalog/stacks/a.yaml\n  - ./.agentic-toolkit/catalog/stacks/b.yaml\n")
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "lock.yaml"), emptyLockfile)
+	writeFile(t, filepath.Join(stacks, "a.yaml"), "settings:\n  - first\n")
+	writeFile(t, filepath.Join(stacks, "b.yaml"), "settings:\n  - second\n")
+	writeFile(t, filepath.Join(settings, "first.yaml"), "description: First.\nvalue:\n  model: from-a\n")
+	writeFile(t, filepath.Join(settings, "second.yaml"), "description: Second.\nvalue:\n  model: from-b\n")
+	withA := filepath.Join(stacks, "a.yaml")
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", withA)
+	if err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if want := "settings/first (setting) from --with " + withA; !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not list %q:\n%s", want, stderr)
+	}
+	if strings.Contains(stderr, "settings/second") {
+		t.Errorf("stderr lists settings/second, which no --with stack added:\n%s", stderr)
+	}
+	if got := readFile(t, filepath.Join(work, ".claude", "settings.json")); !strings.Contains(got, "from-a") {
+		t.Errorf("the re-applied setting did not overtake the later one:\n%s", got)
 	}
 }
 

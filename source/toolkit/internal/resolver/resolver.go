@@ -497,12 +497,17 @@ func (s *traversalState) merge(w walkedDef) {
 }
 
 // sameDefinition reports whether a and b were parsed from the same file of
-// the same source. A remote source is one (URL, ref), which one resolve
-// pins once; a local one is the filesystem a caller handed in, compared by
-// identity because two local filesystems at the same relative path can
-// hold different files.
+// the same source and carry the same copy actions. A remote source is one
+// (URL, ref), which one resolve pins once; a local one is the filesystem a
+// caller handed in, compared by identity because two local filesystems at
+// the same relative path can hold different files. The actions are part of
+// the definition: the winner's actions are the ones an adapter runs, so the
+// same file listed with another action writes other files.
 func sameDefinition(a, b walkedDef) bool {
 	if a.SourceURL != b.SourceURL || a.SourceRef != b.SourceRef || a.location != b.location {
+		return false
+	}
+	if (len(a.Actions) != 0 || len(b.Actions) != 0) && !reflect.DeepEqual(a.Actions, b.Actions) {
 		return false
 	}
 	if a.SourceURL != "" {
