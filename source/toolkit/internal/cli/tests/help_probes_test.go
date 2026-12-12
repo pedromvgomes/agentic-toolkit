@@ -66,6 +66,13 @@ func TestMemoryHitsFoldHelpNamesCheck(t *testing.T) {
 	}
 }
 
+func TestRenderHelpNamesWith(t *testing.T) {
+	res := runBinary(t, "render", "--help")
+	if !strings.Contains(res.Stdout, "--with") {
+		t.Errorf("render --help does not name --with:\n%s", res.Stdout)
+	}
+}
+
 // helpInvocation finds `agtk <words> --help` in prose, scripts and hooks.
 var helpInvocation = regexp.MustCompile(`agtk((?: [a-z][a-z-]*)+) --help`)
 
