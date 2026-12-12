@@ -16,6 +16,9 @@ func TestAnUnusableLockfileAtTheBaseIsNotReportedAsTheBases(t *testing.T) {
 		"unparsable": func(t *testing.T, repo *notesRepo) {
 			repo.write(LockFileName, "version: 2\nsurprise: true\n")
 		},
+		"a directory": func(t *testing.T, repo *notesRepo) {
+			repo.write(LockFileName+"/inside", "not a lockfile\n")
+		},
 		"withheld from the view": func(t *testing.T, repo *notesRepo) {
 			writeLock(t, repo.dir, "file:///nowhere.git", "0123456789abcdef0123456789abcdef01234567")
 			lock := filepath.Join(repo.dir, filepath.FromSlash(LockFileName))
@@ -45,5 +48,21 @@ func TestAnUnusableLockfileAtTheBaseIsNotReportedAsTheBases(t *testing.T) {
 				t.Errorf("lockfileAtBase = (%+v, fromBase %v), want no lockfile and not the base's", lock, fromBase)
 			}
 		})
+	}
+}
+
+// A base that names no commit is neither a tree with the Entry manifest nor
+// one without it: the error comes back alone, with no manifest reported.
+func TestAnUnresolvableBaseReportsNoEntryManifest(t *testing.T) {
+	repo := newNotesRepo(t)
+	repo.write(ConfigFileName, "stacks: []\n")
+	repo.commit("base")
+
+	present, err := entryManifestAt(repo.dir, "no-such-base")
+	if err == nil {
+		t.Fatalf("entryManifestAt = %v, want an error", present)
+	}
+	if present {
+		t.Errorf("entryManifestAt reported a manifest beside the error %v", err)
 	}
 }

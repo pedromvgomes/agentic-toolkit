@@ -46,6 +46,31 @@ func TestStackNotesComeBeforeTheReposOwnInNameOrder(t *testing.T) {
 	}
 }
 
+// Two Stacks can each ship a note of the same name; ordering by name leaves
+// them in the order the Stacks listed them.
+func TestStackNotesOfOneNameKeepTheirListedOrder(t *testing.T) {
+	r := newGitRepo(t)
+	r.write(notePath("a-repo.md"), "REPO RULE\n")
+	base := r.commit("base")
+
+	notes, _, err := readNotes(r.dir, base, nil, []StackNote{
+		stackNote("shared", "FIRST\n"),
+		stackNote("shared", "SECOND\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bodies []string
+	for _, n := range notes {
+		if n.Name == "shared" {
+			bodies = append(bodies, n.Body)
+		}
+	}
+	if got := strings.Join(bodies, ""); got != "FIRST\nSECOND\n" {
+		t.Errorf("notes named alike applied in the order %q", got)
+	}
+}
+
 // A repo that disagrees with a Stack's rule writes its own note of that name.
 // Its scope narrows the repo's rule; it does not bring the Stack's back
 // wherever the repo's does not reach.
