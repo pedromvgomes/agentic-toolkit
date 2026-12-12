@@ -826,3 +826,38 @@ func TestACatalogStackComparesWhatANonClaudeFallbackRequires(t *testing.T) {
 		t.Errorf("a Claude-only stack root reports a change only the Codex fallback reaches: %+v", c.Changes)
 	}
 }
+
+func TestACatalogStackComparesTheFallbackANarrowedWinnerDisplaces(t *testing.T) {
+	const (
+		upstream   = ".agentic-toolkit/catalog/skills/tidy/SKILL.md"
+		claudeOnly = "---\nname: tidy\ndescription: d\nplatforms: [claude]\n---\n\nlocal\n"
+	)
+	files := map[string]string{
+		".agentic-toolkit/catalog/stacks/s.yaml": "skills:\n  - tidy\n",
+		upstream:                                 "---\nname: tidy\ndescription: d\n---\n\none\n",
+	}
+
+	p := newPinned(t, files, map[string]string{upstream: "---\nname: tidy\ndescription: d\n---\n\ntwo\n"})
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/local.yaml": "extends:\n  - " + p.stackURL() + "@v1.0.0\nskills:\n  - tidy\n",
+		upstream: claudeOnly,
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog", p.row())
+	c := compare(t, s.Stacks[0].RootIn(fsys), p.move(), p.row())
+	if !c.Reached || !c.Changed || !hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeModified, "tidy") {
+		t.Errorf("comparison = %+v, want skill tidy modified through its non-Claude fallback", c)
+	}
+	if len(c.Shadowed) != 0 {
+		t.Errorf("Shadowed = %+v, want none: the Pin still provides tidy where the winner does not render", c.Shadowed)
+	}
+
+	same := newPinned(t, files, map[string]string{"README.md": "unrelated\n"})
+	fsys = catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/local.yaml": "extends:\n  - " + same.stackURL() + "@v1.0.0\nskills:\n  - tidy\n",
+		upstream: claudeOnly,
+	})
+	s = scan(t, fsys, ".agentic-toolkit/catalog", same.row())
+	if c := compare(t, s.Stacks[0].RootIn(fsys), same.move(), same.row()); !c.Reached || c.Changed {
+		t.Errorf("a candidate that leaves the fallback alone reports a change: %+v", c)
+	}
+}
