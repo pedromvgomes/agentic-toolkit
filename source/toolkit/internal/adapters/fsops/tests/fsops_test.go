@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -220,6 +221,48 @@ func TestRemoveStale_RefusesEntriesOutsideRoot(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "removed") {
 		t.Errorf("a refused entry was reported as removed: %q", out.String())
+	}
+}
+
+// TestRemoveStale_KeepsTrackingAFileItCannotRemove: a stale file whose
+// removal fails is still on disk, so it stays in the new manifest with
+// its previous hash and the next render retries it. Dropped, it would be
+// a file nothing tracks.
+func TestRemoveStale_KeepsTrackingAFileItCannotRemove(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes do not refuse removal on windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file modes")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(locked, "stale.md")
+	if err := os.WriteFile(stale, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	oldManifest := fsops.NewManifestState()
+	oldManifest.Files["locked/stale.md"] = "h1"
+	newManifest := fsops.NewManifestState()
+
+	var out bytes.Buffer
+	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, &out)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "remove stale") {
+		t.Fatalf("want one removal failure, got %v", errs)
+	}
+	if newManifest.Files["locked/stale.md"] != "h1" {
+		t.Errorf("the unremoved file left the manifest: %v", newManifest.Files)
+	}
+	if strings.Contains(out.String(), "removed") {
+		t.Errorf("a failed removal was reported as removed: %q", out.String())
 	}
 }
 

@@ -302,6 +302,11 @@ func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Write
 // root; a key whose ancestor directory is a symlink pointing elsewhere
 // is the other, and the branch that can commit the key can commit the
 // symlink beside it.
+//
+// A path whose removal failed stays in newManifest with its previous
+// hash: dropped from the manifest, it would be a file no later render
+// knows to prune. A path refused as an escape is dropped, so a tampered
+// entry fails one render rather than every one after it.
 func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, stdout io.Writer) []error {
 	// Resolve the root itself too, so a consumer who symlinks their
 	// render root somewhere is not mistaken for an escape.
@@ -318,8 +323,13 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 		full := filepath.Join(root, relPath)
 		parent, perr := filepath.EvalSymlinks(filepath.Dir(full))
 		if perr != nil {
-			// The directory is gone, so the entry is too. Nothing to
-			// remove, and nothing that could escape through it.
+			if os.IsNotExist(perr) {
+				// The directory is gone, so the entry is too. Nothing to
+				// remove, and nothing that could escape through it.
+				continue
+			}
+			errs = append(errs, fmt.Errorf("%s: resolve stale %s: %w", o.Prefix, full, perr))
+			newManifest.Files[relPath] = oldManifest.Files[relPath]
 			continue
 		}
 		// Resolve only the parent: the entry itself may legitimately be
@@ -332,6 +342,7 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 		}
 		if rerr := os.Remove(resolved); rerr != nil && !os.IsNotExist(rerr) {
 			errs = append(errs, fmt.Errorf("%s: remove stale %s: %w", o.Prefix, resolved, rerr))
+			newManifest.Files[relPath] = oldManifest.Files[relPath]
 		} else if stdout != nil {
 			fmt.Fprintf(stdout, "removed %s\n", resolved)
 		}

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -433,5 +434,108 @@ func TestRenderWithRefusesANonRegularFileWithoutOpeningIt(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("render --with a FIFO blocked")
+	}
+}
+
+// skipWithoutPermissionChecks skips a test that needs a write to fail on a
+// file mode: root ignores the mode, and Windows has no such bits.
+func skipWithoutPermissionChecks(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes do not refuse writes on windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file modes")
+	}
+}
+
+// chmodUntilCleanup sets path's mode and restores restore when the test
+// ends, so the temporary directory can still be removed.
+func chmodUntilCleanup(t *testing.T, path string, mode, restore os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatalf("chmod %s: %v", path, err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, restore) })
+}
+
+// readClaudeSidecar parses the Claude scope root's manifest.
+func readClaudeSidecar(t *testing.T, work string) (files map[string]string, ephemeral []string) {
+	t.Helper()
+	var m struct {
+		Files     map[string]string `json:"files"`
+		Ephemeral []string          `json:"ephemeral"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(work, ".claude", ".agtk-manifest.json"))), &m); err != nil {
+		t.Fatalf("parse sidecar: %v", err)
+	}
+	return m.Files, m.Ephemeral
+}
+
+// A stale ephemeral file a plain render cannot remove stays tracked, so the
+// next render retries it and status keeps reporting the stack live.
+func TestRenderKeepsTrackingAnEphemeralFileItCannotRemove(t *testing.T) {
+	skipWithoutPermissionChecks(t)
+	work, cache, _, _ := withWorkdir(t)
+	kit := skillKit(t, "extra", "Extra skill")
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	skillDir := filepath.Join(work, ".claude", "skills", "extra")
+	chmodUntilCleanup(t, skillDir, 0o555, 0o755)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err == nil {
+		t.Fatal("a plain render that could not remove the stale skill succeeded")
+	}
+	files, ephemeral := readClaudeSidecar(t, work)
+	if _, ok := files["skills/extra/SKILL.md"]; !ok {
+		t.Errorf("the sidecar dropped the unremoved file: %v", files)
+	}
+	if len(ephemeral) != 1 || ephemeral[0] != kit {
+		t.Errorf("the sidecar dropped the ephemeral marker: %v", ephemeral)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err == nil || !strings.Contains(stdout, "ephemeral stack live: "+kit) {
+		t.Errorf("status does not report the stack live (err=%v): %q", err, stdout)
+	}
+
+	if err := os.Chmod(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render once removable: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(skillDir, "SKILL.md")); !os.IsNotExist(err) {
+		t.Errorf("the retried render left the stale skill (err=%v)", err)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Errorf("status after a clean render: %v\n%s", err, stdout)
+	}
+}
+
+// A plain render that fails to rewrite .mcp.json leaves the ephemeral
+// server in it, so the marker stays and status keeps reporting the stack.
+func TestRenderKeepsTheEphemeralMarkerWhenAStepFails(t *testing.T) {
+	skipWithoutPermissionChecks(t)
+	work, cache, _, _ := withWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	mcp := filepath.Join(work, ".mcp.json")
+	chmodUntilCleanup(t, mcp, 0o444, 0o644)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err == nil {
+		t.Fatal("a plain render that could not write .mcp.json succeeded")
+	}
+	if !strings.Contains(readFile(t, mcp), "extra") {
+		t.Fatalf(".mcp.json lost the ephemeral server despite its mode:\n%s", readFile(t, mcp))
+	}
+	if _, ephemeral := readClaudeSidecar(t, work); len(ephemeral) != 1 || ephemeral[0] != kit {
+		t.Errorf("the sidecar dropped the ephemeral marker: %v", ephemeral)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err == nil || !strings.Contains(stdout, "ephemeral stack live: "+kit) {
+		t.Errorf("status does not report the stack live (err=%v): %q", err, stdout)
 	}
 }
