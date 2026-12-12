@@ -62,6 +62,26 @@ func TestParse_InvalidCases(t *testing.T) {
 	}
 }
 
+func TestParseBytesAppliesParseFilesChecksAndNamesTheGivenPath(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	lf, err := lockfile.ParseBytes("base:.agentic-toolkit/lock.yaml", []byte(
+		"version: 2\nsources:\n  - url: github.com/acme/stacks\n    ref: v1.0.0\n    sha: "+sha+"\n"))
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if len(lf.Sources) != 1 || lf.Sources[0].SHA != sha {
+		t.Errorf("sources = %+v, want one source pinned to %s", lf.Sources, sha)
+	}
+
+	_, err = lockfile.ParseBytes("base:.agentic-toolkit/lock.yaml", []byte("version: 2\nsurprise: true\n"))
+	if !lockfile.IsKind(err, lockfile.ErrUnknownField) {
+		t.Fatalf("err = %v, want an unknown-field error", err)
+	}
+	if !strings.Contains(err.Error(), "base:.agentic-toolkit/lock.yaml") {
+		t.Errorf("error %q does not name the path it was given", err)
+	}
+}
+
 func TestIsCommitSHAAcceptsOnlyFullLowerCaseHex(t *testing.T) {
 	for _, tc := range []struct {
 		in   string

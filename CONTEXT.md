@@ -835,7 +835,8 @@ composes the **Stack** is reviewed against them before its own. A stack note inc
 the rules a **Review** holds a change to can be one document. A repo note of the same name
 replaces a stack note, as a local **Definition** replaces a **Stack**'s. Which **Stack**s apply
 is read from the **Entry manifest** at the change's base, never from the branch under review,
-and their content comes from the machine's own lockfile and source cache; a **Review** makes no
+and their content comes from the lockfile at that base (the machine's own when the base commits
+none) and the source cache; a **Review** makes no
 network call, and a cache that lacks a **Stack** is an error naming `agtk sync`, never a note
 silently skipped. A repo's own **Definition**s may not be notes: those are read from the
 working tree, which a branch controls.

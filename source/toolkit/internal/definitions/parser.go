@@ -2,6 +2,7 @@ package definitions
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -150,7 +151,8 @@ func ParseForeignSkill(fsys fs.FS, dirName string) (Definition, error) {
 // The canonical name comes from the file's top-level `name:` field. If
 // absent, it falls back to the filename stem (extension stripped).
 // Per-category nesting rules apply: rule, instruction, hook, mcp,
-// setting and workflow must have flat names; command may contain '/'.
+// setting, workflow and review-note must have flat names; command may
+// contain '/'.
 // A workflow's name is always its `id` field; a file without one is
 // rejected rather than named after its stem.
 //
@@ -158,7 +160,7 @@ func ParseForeignSkill(fsys fs.FS, dirName string) (Definition, error) {
 // ErrUnknownCategory — use ParseBundle.
 func ParseFile(fsys fs.FS, cat Category, filename string) (Definition, error) {
 	switch cat {
-	case CategoryRule, CategoryInstruction, CategoryCommand, CategoryHook, CategoryMCP, CategorySetting, CategoryWorkflow:
+	case CategoryRule, CategoryInstruction, CategoryCommand, CategoryHook, CategoryMCP, CategorySetting, CategoryWorkflow, CategoryReviewNote:
 		// ok
 	default:
 		return nil, newErr(filename, ErrUnknownCategory,
@@ -253,13 +255,15 @@ func newDef(cat Category) Definition {
 		return &Setting{}
 	case CategoryWorkflow:
 		return &Workflow{}
+	case CategoryReviewNote:
+		return &ReviewNote{}
 	}
 	return nil
 }
 
 func isMarkdownCategory(cat Category) bool {
 	switch cat {
-	case CategorySkill, CategoryRule, CategoryInstruction, CategoryAgent, CategoryCommand:
+	case CategorySkill, CategoryRule, CategoryInstruction, CategoryAgent, CategoryCommand, CategoryReviewNote:
 		return true
 	}
 	return false
@@ -269,17 +273,20 @@ func isMarkdownCategory(cat Category) bool {
 // be empty for a category. Rules may omit it because their frontmatter
 // is optional; a workflow takes it from hatua's display title, which
 // hatua's own validation requires, so a missing one is reported as
-// hatua's refusal rather than as a missing description.
+// hatua's refusal rather than as a missing description. A review note has
+// no description key at all: its front matter is a repo note's.
 func descriptionOptional(cat Category) bool {
-	return cat == CategoryRule || cat == CategoryWorkflow
+	return cat == CategoryRule || cat == CategoryWorkflow || cat == CategoryReviewNote
 }
 
 // frontmatterOptional reports whether a markdown category accepts files
 // with no leading `---` block (whole file = body, no metadata).
 //
-// Today only rules opt in: a Claude rule is just plain markdown that
-// CLAUDE.md aggregates, so requiring frontmatter would force users to
-// invent metadata that no adapter actually consumes. Skills, agents,
+// Rules opt in: a Claude rule is just plain markdown that CLAUDE.md
+// aggregates, so requiring frontmatter would force users to invent
+// metadata that no adapter actually consumes. Review notes opt in for the
+// reason a repo's own notes do: a note without front matter applies to
+// every review and includes nothing. Skills, agents,
 // instructions, and commands all carry adapter-relevant metadata
 // (description used for routing/discovery, tools list, argument hints,
 // platforms allowlists), so they keep the strict requirement.
@@ -288,7 +295,7 @@ func descriptionOptional(cat Category) bool {
 // needs (description/globs/alwaysApply) from defaults rather than
 // pushing the requirement onto every consumer up front.
 func frontmatterOptional(cat Category) bool {
-	return cat == CategoryRule
+	return cat == CategoryRule || cat == CategoryReviewNote
 }
 
 // setBody assigns the markdown body to definitions that carry one.
@@ -303,6 +310,8 @@ func setBody(def Definition, body string) {
 	case *Agent:
 		d.Body = body
 	case *Command:
+		d.Body = body
+	case *ReviewNote:
 		d.Body = body
 	}
 }
@@ -452,7 +461,7 @@ func deriveName(cat Category, path, relWithinCat string) (string, error) {
 				"agents must live at <name>/AGENT.md (got %q)", relWithinCat)
 		}
 		return parts[0], nil
-	case CategoryRule, CategoryInstruction, CategoryHook, CategoryMCP, CategorySetting, CategoryWorkflow:
+	case CategoryRule, CategoryInstruction, CategoryHook, CategoryMCP, CategorySetting, CategoryWorkflow, CategoryReviewNote:
 		if strings.Contains(relWithinCat, "/") {
 			return "", newErr(path, ErrInvalidName,
 				"%s definitions must be flat (got nested path %q)", cat, relWithinCat)
@@ -692,6 +701,49 @@ func (w *Workflow) validate(path string) error {
 	}
 	w.Document = doc
 	return nil
+}
+
+func (n *ReviewNote) validate(path string) error {
+	for _, inc := range n.Include {
+		if _, _, err := ParseReviewNoteInclude(inc); err != nil {
+			return newErr(path, ErrReviewNoteInclude, "include %q: %v", inc, err)
+		}
+	}
+	return nil
+}
+
+// ErrReviewNoteInclude is a review note's `include:` entry that names no
+// definition a note can include.
+const ErrReviewNoteInclude ErrorKind = "review_note_include"
+
+// ParseReviewNoteInclude reads one entry of a review note's `include:` as
+// the category and name of the definition it names. Only an instruction or a
+// rule can be included, written `instructions/<name>` or `rules/<name>`:
+// those are the categories whose whole content is prose a reviewer can hold a
+// change to, and naming one by category and name rather than by path is what
+// keeps the include inside the stack that lists the note.
+func ParseReviewNoteInclude(inc string) (Category, string, error) {
+	dir, name, ok := strings.Cut(inc, "/")
+	if !ok || name == "" {
+		return "", "", fmt.Errorf("an include is instructions/<name> or rules/<name>")
+	}
+	var cat Category
+	switch dir {
+	case CategoryInstruction.CategoryDir():
+		cat = CategoryInstruction
+	case CategoryRule.CategoryDir():
+		cat = CategoryRule
+	default:
+		return "", "", fmt.Errorf("an include names an instruction or a rule, as instructions/<name> or rules/<name>, not %q", dir)
+	}
+	if err := validateNameForCategory(inc, cat, name); err != nil {
+		var pe *ParseError
+		if errors.As(err, &pe) {
+			return "", "", errors.New(pe.Message)
+		}
+		return "", "", err
+	}
+	return cat, name, nil
 }
 
 func (s *Setting) validate(path string) error {

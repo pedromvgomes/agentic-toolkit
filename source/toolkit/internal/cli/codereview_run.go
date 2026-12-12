@@ -76,6 +76,17 @@ const (
 		"they include. A note whose front matter names paths: reaches the review\n" +
 		"only when the change since the origin base touches one of them.\n" +
 		"\n" +
+		"The stacks the entry manifest names at the origin base may carry review\n" +
+		"notes too, given to the reviewers before the repo's own, in name order; a\n" +
+		"repo note of the same name replaces a stack's. A remote stack is read at\n" +
+		"the pin the lockfile at the origin base holds (this machine's lockfile when\n" +
+		"the base commits none), from this machine's source cache, never fetched: a\n" +
+		"pin or a commit either lacks fails the review. A pin the base's lockfile\n" +
+		"lacks, or a lockfile there that does not parse, is repaired at the base\n" +
+		"itself; this branch's lockfile is never read. A base pin the cache lacks is\n" +
+		"cached by `agtk fetch` on a checkout of the origin base. With no lockfile at\n" +
+		"the base, `agtk sync` here supplies what this machine's lockfile lacks.\n" +
+		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +
 		"ancestor and the base has not been merged in since. The panel is sized from\n" +
@@ -169,6 +180,12 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		}
 	}
 
+	stackNotes, warnings, err := stackNotesAndWarningsAtBase(root, originBase)
+	if err != nil {
+		return res, err
+	}
+	printStackNoteWarnings(env, warnings)
+
 	opts := reviewrun.Options{
 		Dir:         root,
 		Base:        mergeBase,
@@ -179,6 +196,7 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		Panel:       target.panel,
 		Timeout:     flags.timeout,
 		MaxParallel: flags.maxParallel,
+		StackNotes:  stackNotes,
 	}
 
 	if flags.dryRun {

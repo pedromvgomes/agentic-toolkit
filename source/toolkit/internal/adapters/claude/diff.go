@@ -141,6 +141,8 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 			d.HasSettings = true
 		case definitions.CategoryWorkflow:
 			// Touches neither CLAUDE.md nor settings.json (ADR 0031).
+		case definitions.CategoryReviewNote:
+			// Touches neither CLAUDE.md nor settings.json (ADR 0050).
 		}
 	}
 	return d, nil

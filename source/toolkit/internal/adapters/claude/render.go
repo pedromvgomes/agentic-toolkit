@@ -28,7 +28,9 @@
 // A Workflow Definition renders nothing here: no file, no managed key,
 // no manifest entry. The Factory reads its source through
 // `agtk workflow show`, which resolves stack layering, so a copy under
-// .claude/ would be a second source nothing reads (ADR 0031).
+// .claude/ would be a second source nothing reads (ADR 0031). A review
+// note renders nothing either: it is read by a Review, not by Claude Code
+// (ADR 0050).
 //
 // Bundle companion files (skills/agents) are copied verbatim from
 // PlannedDefinition.SourceFS, walking path.Dir(EntryPath) and skipping
@@ -196,6 +198,8 @@ func reportDryRun(stdout io.Writer, plan *resolver.Plan, ops []fsops.WholeOp, ro
 			hasSettings = true
 		case definitions.CategoryWorkflow:
 			// Touches neither CLAUDE.md nor settings.json (ADR 0031).
+		case definitions.CategoryReviewNote:
+			// Touches neither CLAUDE.md nor settings.json (ADR 0050).
 		}
 	}
 	if hasInstr {

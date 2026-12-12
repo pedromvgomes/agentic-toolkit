@@ -59,6 +59,10 @@ instructions:
   - no-authoring-footers
   - plan-approval
   - rendered-output-stays-out-of-git
+review-notes:
+  - comments
+  - git
+  - footers
 hooks:
   - cloud-init-claude-session-start
   - no-authoring-footers-claude-pre-tool-use

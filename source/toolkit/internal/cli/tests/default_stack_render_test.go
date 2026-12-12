@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/goccy/go-yaml"
 )
 
 // The default stack is the thing consumers actually get, and every part of it
@@ -455,5 +458,41 @@ func TestMemorySeedsDispatchTargetsAreRenderedAlongsideIt(t *testing.T) {
 	// not to hold.
 	if !strings.Contains(string(seed), "would a competent engineer reading this code get this wrong") {
 		t.Errorf("memory-seed does not replace the cost bar for a cold sweep:\n%s", seed)
+	}
+}
+
+// The review notes the default stack lists are the rules it also renders into
+// CLAUDE.md, so a review holds a change to the same files a session reads. Notes
+// are read only by a review: rendering the stack succeeds and writes no file for
+// them.
+func TestTheDefaultStackListsItsReviewNotesAndRendersNothingForThem(t *testing.T) {
+	repo := repoRoot(t)
+	raw, err := os.ReadFile(filepath.Join(repo, ".agentic-toolkit", "catalog", "stacks", "default.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		ReviewNotes []string `yaml:"review-notes"`
+	}
+	if err := yaml.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("default.yaml does not parse: %v", err)
+	}
+	want := []string{"comments", "git", "footers"}
+	if !slices.Equal(manifest.ReviewNotes, want) {
+		t.Errorf("review-notes = %v, want %v", manifest.ReviewNotes, want)
+	}
+	for _, name := range want {
+		if _, err := os.Stat(filepath.Join(repo, ".agentic-toolkit", "catalog", "review-notes", name+".md")); err != nil {
+			t.Errorf("review note %s is listed but has no file: %v", name, err)
+		}
+	}
+
+	apply := renderDefaultStack(t)
+	for _, name := range want {
+		for _, dir := range []string{".claude", ".agents", ".codex"} {
+			if _, err := os.Stat(filepath.Join(apply, dir, "review-notes", name+".md")); err == nil {
+				t.Errorf("review note %s rendered under %s", name, dir)
+			}
+		}
 	}
 }

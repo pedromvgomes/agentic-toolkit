@@ -19,7 +19,8 @@ var wholeOps = fsops.New("codex")
 // skill, a bundle per command converted to a skill, a file per rule
 // (plus its AGENTS.md index entry), a TOML file per subagent, and — if
 // there is at least one instruction or rule to say something — the
-// synthesized AGENTS.md itself. A Workflow Definition contributes none.
+// synthesized AGENTS.md itself. A Workflow Definition and a review note
+// contribute none.
 // All RelPaths are relative to
 // rts.ProjectRoot, per this package's doc comment.
 //
@@ -94,6 +95,11 @@ func planWholeOwned(plan *resolver.Plan, rts roots, stdout io.Writer) ([]fsops.W
 			// its source through `agtk workflow show` (ADR 0031). No op
 			// means no manifest entry, so it is never a collision and
 			// never stale.
+		case definitions.CategoryReviewNote:
+			// A review note writes nothing under .agents/ or .codex/ and
+			// adds nothing to AGENTS.md: a Review reads it, never a
+			// Platform (ADR 0050). No op, so no manifest entry, for the
+			// same reasons as a Workflow Definition.
 		}
 	}
 

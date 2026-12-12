@@ -129,8 +129,12 @@ type Review struct {
 	Reports []RunReport
 	// Skipped lists what the review root does not hold.
 	Skipped []Skipped
-	// Notes names the Review notes that applied.
+	// Notes names the Review notes that applied, the Stacks' before the
+	// repo's own.
 	Notes []string
+	// StackNotes names each Stack's note among them with the Stack it came
+	// from and the commit that Stack is pinned at.
+	StackNotes []AppliedStackNote
 	// MissingIncludes names documents an applied note includes that the
 	// origin base does not hold, each with the note that includes it. A repo
 	// that believes it is being held to its own rules and is not needs to be

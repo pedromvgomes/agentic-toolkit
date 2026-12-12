@@ -352,12 +352,13 @@ func scanStacks(fsys fs.FS, sd stacksDir) ([]ScannedStack, error) {
 	return out, nil
 }
 
-// countCatalogDefinitions resolves the Catalog the way the resolver scans a
-// convention root, with a provider that refuses every source, and returns the
-// number of Definitions resolved. The resolver asks for a source only when a
-// Definition references one, so a source it is refused fails the count.
+// countCatalogDefinitions resolves the Catalog with resolver.ResolveCatalog,
+// with a provider that refuses every source, and returns the number of
+// Definitions resolved, review notes included. The resolver asks for a source
+// only when a Definition references one, so a source it is refused fails the
+// count.
 func countCatalogDefinitions(fsys fs.FS, catalog string) (int, error) {
-	plan, err := resolver.Resolve(&stack.EntryManifest{Root: catalog}, fsys, refuseAll{})
+	plan, err := resolver.ResolveCatalog(catalog, fsys, refuseAll{})
 	if err != nil {
 		return 0, fmt.Errorf("catalog %s: %w", catalog, err)
 	}

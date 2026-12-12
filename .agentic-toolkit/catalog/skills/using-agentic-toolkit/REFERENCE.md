@@ -282,7 +282,22 @@ applies only when the change since its origin base touches a matching, non-exclu
 directory include is refused, a missing one is reported). Any other key is refused. Notes and
 their includes are read at the origin base, so a note committed on the branch under review does
 not apply to that branch's own review. Nothing is read by default, and a review manifest that sets
-`conventions:` is refused: name those documents in a note's `include:` instead. Fuller reference:
+`conventions:` is refused: name those documents in a note's `include:` instead.
+
+A stack may also carry notes, in a `review-notes:` list (category `review-note`, file
+`.agentic-toolkit/catalog/review-notes/<name>.md`; its `include:` is `instructions/<name>` or
+`rules/<name>` of the same stack; no adapter renders it). A review resolves the entry manifest's
+stacks at the origin base: local stacks and the lockfile from git, remote stacks at the base
+lockfile's pins (the machine's lockfile when the base commits none) from the source cache only,
+never fetched, so a cold cache or missing pin fails the review. A base lockfile that does not
+parse or lacks a pin is repaired at the base itself (the review never reads the branch's lockfile).
+The review skills, `panel-code-review` and `review-pull-request`, cache the base's pins before they
+review, running `agtk fetch` in a temporary worktree of the origin base, so only the lockfile the
+base commits is read; a person running `agtk code-review` directly caches them with `agtk fetch` on
+a checkout of the base, since syncing the branch caches the branch's pins instead. Stack
+notes come first, in name order; a repo note of the same file stem replaces one, and a
+later-listed stack wins a collision. A review note under the repo's own definitions is refused;
+put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
 `docs/CONSUMER-GUIDE.md`, "Review notes".
 
 ## 4. Gotchas

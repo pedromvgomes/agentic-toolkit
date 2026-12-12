@@ -197,7 +197,7 @@ surrounding code.
 
 # Review notes
 
-These are this repository's own notes for its reviews, with the documents they include, read from the origin base. Cite a note or document by path when you file a finding against a rule it states.
+These are the review notes that apply to this repository: first those published by the stacks its entry manifest names, then its own, each with the documents it includes, read from the origin base. Cite a note or document by path when you file a finding against a rule it states.
 
 ## .agentic-toolkit/code-review/notes/house-rules.md
 

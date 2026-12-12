@@ -135,6 +135,7 @@ hooks:     [...]
 mcp:       [...]
 settings:  [...]
 workflows: [...]
+review-notes: [...]          # rules a code review holds every repo composing this stack to
 ```
 
 | Field | Required | Meaning |
@@ -142,7 +143,7 @@ workflows: [...]
 | `description` | no | One-line summary shown by tooling when this stack is imported. |
 | `root` | no | Convention root for bare-name lookups, relative to the stack file's repo root. Default: `.agentic-toolkit/catalog`. |
 | `extends` | no | Other stacks to layer under this one. Each entry is a URL (with `.git/` boundary or the `repo.git#name` catalog form) or a local `./path`. Bare names not allowed. |
-| `skills` / `agents` / `rules` / `instructions` / `commands` / `hooks` / `mcp` / `settings` / `workflows` | no | Per-category definition lists. Each entry is a URL, a local path, or a bare name. |
+| `skills` / `agents` / `rules` / `instructions` / `commands` / `hooks` / `mcp` / `settings` / `workflows` / `review-notes` | no | Per-category definition lists. Each entry is a URL, a local path, or a bare name. `review-notes` are read by a code review and rendered by no adapter; see [Review notes](#review-notes). |
 
 ## Per-entry resolution
 
@@ -519,10 +520,54 @@ Notes and everything they include are **read at the origin base**, never from
 the branch under review or the working tree: a branch must not write the rules
 its own change is judged against (ADR 0045). A note the branch adds is
 therefore not read until it has merged. `--dry-run` names the notes that apply,
-and `--json` lists them under `notes`.
+and `--json` lists them under `notes`, the notes a stack carries included.
 
-Nothing is read by default. A repo with no notes gets no repo section in its
-prompts; the reviewer still reads the whole tree. A review manifest that sets
+### Notes a stack carries
+
+A stack may list **review notes** in a `review-notes:` list, as definitions of
+the `review-note` category (`.agentic-toolkit/catalog/review-notes/<name>.md`).
+A note has a repo note's front matter, `paths:` and `include:`, and no other
+key. Its `include:` is `instructions/<name>` or `rules/<name>`, naming a
+definition the same stack lists, so the rule a stack renders into `CLAUDE.md`
+and the rule a review holds a change to are one file. The default stack ships
+its git, comment and footer rules this way, as the notes `git`, `comments` and
+`footers`. No adapter writes a file for a review note.
+
+A review resolves the stacks the entry manifest names **at the origin base**,
+never the branch's own:
+
+- Local stack files, the manifest and the lockfile are read from git at the
+  base, so a branch that edits the committed lockfile does not change which
+  commit of a remote stack its review reads.
+- Remote stacks are read at the base lockfile's pins from the machine's source
+  cache only. A base that commits no lockfile is read at the machine's
+  lockfile's pins instead. A review never fetches and never resolves a ref
+  live. A pin the lockfile lacks, or content the cache lacks, fails the whole
+  review. A committed lockfile that does not parse, has an unsupported version
+  or lacks a pin blocks every review against that base, the review of its own
+  repair included, so the repair lands at the base outside the review: `agtk
+  sync` on the branch writes a lockfile the review never reads. A change that
+  bumps a pin is reviewed once the base's pin is cached, and syncing the branch
+  caches the branch's pins instead. The review skills, `panel-code-review` and
+  `review-pull-request`, cache the base's pins before they review, running
+  `agtk fetch` in a temporary worktree of the origin base, so only the lockfile
+  the base commits is read. A person running `agtk code-review` directly caches
+  them with `agtk fetch` on a checkout of the base. With no lockfile at the base, `agtk sync` supplies what the machine's lacks.
+  A repo whose stacks are all local needs no lockfile.
+- Stack notes are read before the repo's own, in name order. A repo note with
+  the same file stem replaces a stack note, and of two stacks that both carry
+  one, the later-listed wins. There is no exclusion list: a repo that disagrees
+  with a rule writes a note of that name.
+- A review note among the repo's own definitions (under the definitions root)
+  is refused at `render` and is an error in a review, because that tree is the
+  branch's to write. Put the note in `.agentic-toolkit/code-review/notes/`.
+
+`--dry-run` and the posted review name each stack note's stack and the sha it
+is pinned at. In `--json` they are listed under `stack_notes`, each with
+`name`, `path`, `stack_url`, `stack_path` and `stack_sha`. See ADR 0050.
+
+Nothing is read by default. A repo with no notes, and no stack carrying any,
+gets no repo section in its prompts; the reviewer still reads the whole tree. A review manifest that sets
 `conventions:` is refused: move each document it lists into a note's
 `include:`.
 

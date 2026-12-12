@@ -458,6 +458,9 @@ type reviewOutJSON struct {
 	Runs         []runReportJSON `json:"runs"`
 	Skipped      []skippedJSON   `json:"skipped,omitempty"`
 	Notes        []string        `json:"notes,omitempty"`
+	// StackNotes are the Stacks' notes among Notes, each with the Stack it
+	// came from and the commit that Stack is pinned at.
+	StackNotes []stackNoteJSON `json:"stack_notes,omitempty"`
 	// MissingIncludes are documents an applied note includes that the origin
 	// base does not hold, each naming the note.
 	MissingIncludes []string `json:"missing_includes,omitempty"`
@@ -587,6 +590,7 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 		Runs:            []runReportJSON{},
 		Good:            r.Good,
 		Notes:           r.Notes,
+		StackNotes:      stackNotesJSON(r.StackNotes),
 		MissingIncludes: r.MissingIncludes,
 		Discarded:       r.DiscardedIDs,
 		Reattached:      r.ReattachedIDs,
@@ -633,8 +637,30 @@ type reviewPlanJSON struct {
 	Root            string           `json:"review_root"`
 	WorkDir         string           `json:"review_workdir"`
 	Notes           []string         `json:"notes,omitempty"`
+	StackNotes      []stackNoteJSON  `json:"stack_notes,omitempty"`
 	MissingIncludes []string         `json:"missing_includes,omitempty"`
 	Runs            []plannedRunJSON `json:"runs"`
+}
+
+// stackNoteJSON is one Stack's note that applied. StackURL and StackSHA are
+// empty for a Stack in the repo's own tree, which is read at the origin base.
+type stackNoteJSON struct {
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	StackURL  string `json:"stack_url,omitempty"`
+	StackPath string `json:"stack_path"`
+	StackSHA  string `json:"stack_sha,omitempty"`
+}
+
+func stackNotesJSON(notes []reviewrun.AppliedStackNote) []stackNoteJSON {
+	var out []stackNoteJSON
+	for _, n := range notes {
+		out = append(out, stackNoteJSON{
+			Name: n.Name, Path: n.Path,
+			StackURL: n.Stack.URL, StackPath: n.Stack.Path, StackSHA: n.Stack.SHA,
+		})
+	}
+	return out
 }
 
 type plannedRunJSON struct {
@@ -658,6 +684,7 @@ func planRunJSON(p *reviewrun.Plan) reviewPlanJSON {
 		Root:            p.Material.Root.Code,
 		WorkDir:         p.Material.Root.Work,
 		Notes:           p.Material.NotePaths(),
+		StackNotes:      stackNotesJSON(p.Material.AppliedStackNotes()),
 		MissingIncludes: p.MissingIncludes,
 		Runs:            []plannedRunJSON{},
 	}
@@ -911,6 +938,8 @@ type reviewPRPlanJSON struct {
 	Manifest    string           `json:"manifest"`
 	Range       string           `json:"range"`
 	Panel       string           `json:"panel"`
+	Notes       []string         `json:"notes,omitempty"`
+	StackNotes  []stackNoteJSON  `json:"stack_notes,omitempty"`
 	Runs        []plannedRunJSON `json:"runs"`
 	// Posted is false and the payload is absent: a plan spends nothing, so no
 	// finding exists to comment on yet.
@@ -928,6 +957,8 @@ func pullRequestPlanJSON(t *pullRequestTarget, p *reviewrun.Plan, threads review
 		Manifest:    p.Manifest,
 		Range:       p.Range,
 		Panel:       p.Panel,
+		Notes:       p.Material.NotePaths(),
+		StackNotes:  stackNotesJSON(p.Material.AppliedStackNotes()),
 		Runs:        []plannedRunJSON{},
 		Threads:     threadsRow(&reviewrun.Review{Threads: threads}),
 	}
@@ -961,6 +992,10 @@ type reviewPostJSON struct {
 	// Partial reports that some run could not answer, so what it would have
 	// found is unknown rather than absent.
 	Partial bool `json:"partial"`
+	// Notes names the Review notes that applied, and StackNotes each Stack's
+	// note among them with its Stack and that Stack's pinned commit.
+	Notes      []string        `json:"notes,omitempty"`
+	StackNotes []stackNoteJSON `json:"stack_notes,omitempty"`
 	// Posted says whether the request was actually made. A consumer that reads
 	// the payload without it cannot tell a preview from a post.
 	Posted  bool              `json:"posted"`
@@ -1093,6 +1128,8 @@ func pullRequestPostJSON(t *pullRequestTarget, r *reviewrun.Review, payload gith
 		Blocked:      r.Blocked,
 		FallbackFrom: r.FallbackFrom,
 		Partial:      r.Partial(),
+		Notes:        r.Notes,
+		StackNotes:   stackNotesJSON(r.StackNotes),
 		Payload: reviewPayloadJSON{
 			CommitID: payload.CommitID,
 			Event:    payload.Event,

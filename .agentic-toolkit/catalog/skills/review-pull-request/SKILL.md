@@ -145,6 +145,10 @@ exit: it reads before the resolver does, so passing it never means the resolver 
 
 ## The loop
 
+Before the first pass, warm the base's pins as `panel-code-review/references/warm-base-pins.md`
+says (relative to the rendered skills directory), with the pull request as the target. A failing
+`agtk fetch` stops the loop before any review, since every pass would fail on the same pin.
+
 Each pass:
 
 1. Run the review and keep what it printed:

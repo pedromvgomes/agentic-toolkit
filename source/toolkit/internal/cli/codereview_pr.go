@@ -896,6 +896,13 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	t.scope = chooseScope(root, t, reviews, reviewsErr, flags.full)
 	res.Scope = t.scope.describe()
 	opts := t.options(root, target, flags, priorThreads(ctx, t, reviewsErr))
+	// Read at the merge base, the origin base of the whole change, which is
+	// the base ref's side: a branch cannot choose the Stacks it is held to.
+	var warnings []string
+	if opts.StackNotes, warnings, err = stackNotesAndWarningsAtBase(root, t.mergeBase); err != nil {
+		return res, err
+	}
+	printStackNoteWarnings(env, warnings)
 
 	if flags.dryRun {
 		opts.Preview = true

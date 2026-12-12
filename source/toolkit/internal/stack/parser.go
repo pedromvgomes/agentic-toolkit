@@ -122,6 +122,8 @@ func (s *Stack) entriesPtr(cat definitions.Category) *[]EntryRef {
 		return &s.Settings
 	case definitions.CategoryWorkflow:
 		return &s.Workflows
+	case definitions.CategoryReviewNote:
+		return &s.ReviewNotes
 	}
 	return nil
 }

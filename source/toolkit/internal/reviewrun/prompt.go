@@ -196,8 +196,9 @@ func (m Material) composeWith(body, tail, clause string) string {
 
 	if len(m.Notes) > 0 {
 		b.WriteString("\n\n---\n\n# Review notes\n\n")
-		b.WriteString("These are this repository's own notes for its reviews, with the documents " +
-			"they include, read from the origin base. Cite a note or document by path when you " +
+		b.WriteString("These are the review notes that apply to this repository: first those published by " +
+			"the stacks its entry manifest names, then its own, each with the documents " +
+			"it includes, read from the origin base. Cite a note or document by path when you " +
 			"file a finding against a rule it states.\n")
 		for _, note := range m.Notes {
 			fmt.Fprintf(&b, "\n## %s\n\n%s\n", note.Path, strings.TrimRight(note.Body, "\n"))

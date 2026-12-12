@@ -18,7 +18,8 @@ var wholeOps = fsops.New("claude")
 
 // planWholeOwned builds the list of every whole-owned-file write the
 // plan will perform: skill/agent entry files + their bundle companions,
-// command files, rule files. A Workflow Definition contributes none.
+// command files, rule files. A Workflow Definition and a review note
+// contribute none.
 // Order is deterministic: alphabetical by
 // RelPath.
 func planWholeOwned(plan *resolver.Plan, roots scopeRoots) ([]fsops.WholeOp, error) {
@@ -59,6 +60,10 @@ func planWholeOwned(plan *resolver.Plan, roots scopeRoots) ([]fsops.WholeOp, err
 			// Factory reads its source through `agtk workflow show`
 			// (ADR 0031). No op means no manifest entry, so it is never
 			// a collision, never drift and never stale.
+		case definitions.CategoryReviewNote:
+			// A review note writes nothing under .claude/: a Review reads
+			// it, never a Platform (ADR 0050). No op, so no manifest
+			// entry, for the same reasons as a Workflow Definition.
 		}
 	}
 	if err := wholeOps.CheckActionOverlaps(ops); err != nil {
