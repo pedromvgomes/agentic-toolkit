@@ -546,10 +546,13 @@ never the branch's own:
   review. A committed lockfile that does not parse, has an unsupported version
   or lacks a pin blocks every review against that base, the review of its own
   repair included, so the repair lands at the base outside the review: `agtk
-  sync` on the branch writes a lockfile the review never reads. A base pin the
-  cache lacks is cached by `agtk fetch` (or `agtk sync`) on a checkout of the
-  base, so a change that bumps a pin is reviewed once the base's pin is cached.
-  With no lockfile at the base, `agtk sync` supplies what the machine's lacks.
+  sync` on the branch writes a lockfile the review never reads. A change that
+  bumps a pin is reviewed once the base's pin is cached, and syncing the branch
+  caches the branch's pins instead. The review skills, `panel-code-review` and
+  `review-pull-request`, cache the base's pins before they review, running
+  `agtk fetch` in a temporary worktree of the origin base, so only the lockfile
+  the base commits is read. A person running `agtk code-review` directly caches
+  them with `agtk fetch` on a checkout of the base. With no lockfile at the base, `agtk sync` supplies what the machine's lacks.
   A repo whose stacks are all local needs no lockfile.
 - Stack notes are read before the repo's own, in name order. A repo note with
   the same file stem replaces a stack note, and of two stacks that both carry

@@ -290,8 +290,11 @@ A stack may also carry notes, in a `review-notes:` list (category `review-note`,
 stacks at the origin base: local stacks and the lockfile from git, remote stacks at the base
 lockfile's pins (the machine's lockfile when the base commits none) from the source cache only,
 never fetched, so a cold cache or missing pin fails the review. A base lockfile that does not
-parse or lacks a pin is repaired at the base itself (the review never reads the branch's lockfile),
-and a base pin the cache lacks is cached by `agtk fetch` on a checkout of the base. Stack
+parse or lacks a pin is repaired at the base itself (the review never reads the branch's lockfile).
+The review skills, `panel-code-review` and `review-pull-request`, cache the base's pins before they
+review, running `agtk fetch` in a temporary worktree of the origin base, so only the lockfile the
+base commits is read; a person running `agtk code-review` directly caches them with `agtk fetch` on
+a checkout of the base, since syncing the branch caches the branch's pins instead. Stack
 notes come first, in name order; a repo note of the same file stem replaces one, and a
 later-listed stack wins a collision. A review note under the repo's own definitions is refused;
 put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:

@@ -96,6 +96,11 @@ alone reviews the last commit *plus* anything uncommitted — which is not what 
 commit" asks for, and the range line in the output is the only thing that would say so. A commit
 target is a local review either way: nothing is posted, whatever the commit is on.
 
+**Before any review, warm the base's pins** as `references/warm-base-pins.md` says, for the local
+target and the PR target alike: read that file first. The review reads remote stacks' notes at the
+base's pins from this machine's cache and never fetches, so a cache holding only the branch's pins
+stops it.
+
 ## 3 — Say what will run, before spending anything
 
 ```bash

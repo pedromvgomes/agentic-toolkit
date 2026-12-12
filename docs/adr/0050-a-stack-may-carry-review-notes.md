@@ -34,10 +34,13 @@ That leaves three limits, accepted. A base whose committed lockfile does not par
 unsupported version or lacks a pin blocks every review against that base, the review of its own
 repair included, since that review reads the base's lockfile too; the repair lands at the base
 outside the review, and the error says so rather than naming `agtk sync` on the branch, which writes
-a lockfile the review never reads. The base's pin must be in the machine's source cache, so a change
-that bumps a pinned ref cannot be reviewed against the base's rules until the base's pin is cached;
-a base pin the cache lacks is cached by `agtk fetch` or `agtk sync` on a checkout of the base, and
-syncing the branch caches the branch's pins instead. A repo that keeps its lockfile out of git is
+a lockfile the review never reads. The base's pin must be in the machine's source cache, and the
+review never fetches it, so a change that bumps a pinned ref cannot be reviewed against the base's
+rules until the base's pin is cached; syncing the branch caches the branch's pins instead. The
+review skills, `panel-code-review` and `review-pull-request`, cache the base's pins before they
+review, running `agtk fetch` in a temporary worktree of the origin base, so it reads the lockfile
+the base commits and nothing the branch wrote. A person running `agtk code-review` directly caches
+them with `agtk fetch` on a checkout of the base. A repo that keeps its lockfile out of git is
 reviewed at the machine's pins, which the branch's checkout controls; committing the lockfile is what
 closes that.
 
