@@ -1173,9 +1173,10 @@ func unreportedFailures(err error, pins []failedPin) []error {
 }
 
 // resolveBumpRoot resolves the stack of root through p, so p records every
-// row-less source the stack reaches.
+// row-less source the stack reaches. It resolves for the platforms the
+// comparison does, so a scan reaches what Compare compares.
 func resolveBumpRoot(root bump.Root, p resolver.SourceProvider) error {
-	_, err := resolver.ResolveStack(root.Stack, root.FS, root.Path, p)
+	_, err := root.ResolveStack(p)
 	return err
 }
 

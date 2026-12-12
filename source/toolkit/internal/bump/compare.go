@@ -31,6 +31,20 @@ type Root struct {
 	Stack *stack.Stack
 	FS    fs.FS
 	Path  string
+	// Catalog marks a stack a catalog publishes. A consumer on any platform
+	// can extend it, so it resolves for every platform: a requirement only a
+	// non-Claude fallback declares is reached, and a Pin reached that way is
+	// compared. Otherwise a stack resolves for Claude alone.
+	Catalog bool
+}
+
+// ResolveStack resolves r's stack through p for the platforms r renders
+// for: every platform for a Catalog root, Claude otherwise.
+func (r Root) ResolveStack(p resolver.SourceProvider) (*resolver.Plan, error) {
+	if r.Catalog {
+		return resolver.ResolveStackFor(r.Stack, r.FS, r.Path, p, definitions.AllPlatforms)
+	}
+	return resolver.ResolveStack(r.Stack, r.FS, r.Path, p)
 }
 
 func (r Root) resolve(p resolver.SourceProvider) (*resolver.Plan, error) {
@@ -40,7 +54,7 @@ func (r Root) resolve(p resolver.SourceProvider) (*resolver.Plan, error) {
 	case r.Entry != nil:
 		return resolver.Resolve(r.Entry, r.FS, p)
 	case r.Stack != nil:
-		return resolver.ResolveStack(r.Stack, r.FS, r.Path, p)
+		return r.ResolveStack(p)
 	}
 	return nil, errors.New("bump: root sets neither an entry manifest nor a stack")
 }

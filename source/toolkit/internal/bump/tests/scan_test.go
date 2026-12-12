@@ -795,3 +795,34 @@ func TestADanglingSymlinkInAnUnshadowedRootStacksDirectoryIsSkipped(t *testing.T
 	s := scan(t, os.DirFS(dir), "definitions")
 	assertSkipped(t, s, []string{"stacks/x.yaml"}, "not a regular file")
 }
+
+// A catalog's stack is consumed on any platform, so a scan reaches what a
+// non-Claude fallback requires: a Pin's skill displaced by the catalog's own
+// Claude-only one is still Codex's, and a change to the agent only that
+// fallback requires is a change. The same stack compared as a plain stack
+// root renders for Claude alone and never reaches the agent.
+func TestACatalogStackComparesWhatANonClaudeFallbackRequires(t *testing.T) {
+	p := newPinned(t,
+		map[string]string{
+			".agentic-toolkit/catalog/stacks/s.yaml":          "skills:\n  - tidy\n",
+			".agentic-toolkit/catalog/skills/tidy/SKILL.md":   "---\nname: tidy\ndescription: d\nrequires:\n  - agents/helper\n---\n\nupstream\n",
+			".agentic-toolkit/catalog/agents/helper/AGENT.md": "---\nname: helper\ndescription: d\n---\n\none\n",
+		},
+		map[string]string{".agentic-toolkit/catalog/agents/helper/AGENT.md": "---\nname: helper\ndescription: d\n---\n\ntwo\n"})
+	fsys := catalogRepo(map[string]string{
+		".agentic-toolkit/catalog/stacks/local.yaml":    "extends:\n  - " + p.stackURL() + "@v1.0.0\nskills:\n  - tidy\n",
+		".agentic-toolkit/catalog/skills/tidy/SKILL.md": "---\nname: tidy\ndescription: d\nplatforms: [claude]\n---\n\nlocal\n",
+	})
+	s := scan(t, fsys, ".agentic-toolkit/catalog", p.row())
+
+	root := s.Stacks[0].RootIn(fsys)
+	c := compare(t, root, p.move(), p.row())
+	if !c.Reached || !c.Changed || !hasChange(c.Changes, bump.ChangeDefinition, bump.ChangeModified, "helper") {
+		t.Errorf("comparison = %+v, want agent helper modified through tidy's Codex fallback", c)
+	}
+
+	root.Catalog = false
+	if c := compare(t, root, p.move(), p.row()); c.Changed {
+		t.Errorf("a Claude-only stack root reports a change only the Codex fallback reaches: %+v", c.Changes)
+	}
+}

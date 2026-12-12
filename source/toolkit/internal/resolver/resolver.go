@@ -136,8 +136,17 @@ func resolveEntryManifestWith(entry *stack.EntryManifest, projectFS fs.FS, provi
 // SourceProvider and returns a Plan. Used for `--stack <name>`, where the
 // named stack renders on its own with no consumer entry manifest in play;
 // convention scanning is an entry-manifest-only concept a bare stack does
-// not have, so none applies here.
+// not have, so none applies here. A stack resolved on its own renders for
+// Claude, as a Plan with no entry manifest does.
 func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider SourceProvider) (*Plan, error) {
+	return ResolveStackFor(st, stFS, stPathInFS, provider, []definitions.Platform{definitions.PlatformClaude})
+}
+
+// ResolveStackFor is ResolveStack rendering for platforms: only a fallback
+// standing in on one of them has its requirements pulled in. A stack a
+// catalog publishes is consumed on any platform, so resolving one for what
+// it reaches passes definitions.AllPlatforms.
+func ResolveStackFor(st *stack.Stack, stFS fs.FS, stPathInFS string, provider SourceProvider, platforms []definitions.Platform) (*Plan, error) {
 	if st == nil {
 		return nil, errors.New("resolver: nil stack")
 	}
@@ -149,9 +158,7 @@ func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider Sourc
 	}
 
 	s := newTraversalState(provider)
-	// A stack resolved on its own renders for Claude, as a Plan with no
-	// entry manifest does.
-	s.platforms = []definitions.Platform{definitions.PlatformClaude}
+	s.platforms = platforms
 
 	// The stack being resolved is the entry point, so it carries the
 	// entry-level identity: empty identifier, no source URL/Ref.
