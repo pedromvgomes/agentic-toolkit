@@ -234,6 +234,20 @@ source tree) are mutually exclusive, are written **after** the subcommand, as in
 manifest; before the subcommand they are a usage error (exit 2). `agtk --version` is
 `agtk version`.
 
+`agtk render --with <path>` renders a local stack over the repo's own stacks and content for one
+run (repeatable; a later one beats an earlier one). `--stack` and `--source` replace the entry
+manifest's stacks; `--with` adds to them, and is refused beside either and with `--scope user`
+(exit 2). It beats the repo's stacks and local content; each collision it wins is reported on
+stderr, with the executable content it adds (hooks, MCP servers, settings, definitions carrying
+`hooks:`). Manifest and lockfile are not written: the next `agtk render` without it, or a
+user-level session-start render at the next session start, prunes what it added, and until then
+`agtk status` reports it as live and exits non-zero (Claude sidecar only, so a Codex-only repo
+reports no marker). The path resolves against the working directory; its filesystem is rooted at
+the nearest ancestor holding `.agentic-toolkit/`, else the file's own directory. Bare names and
+`root:` resolve under that root, `./` entries beside the stack file, and a `../` leaving the root
+is refused. URL refs in the stack must already be pinned in the lockfile, or the render fails; a
+URL as the `--with` argument is not supported.
+
 agtk's own preferences are `${XDG_CONFIG_HOME:-~/.config}/agentic-toolkit/config.yaml` (`AGTK_HOME`
 relocates agtk's directories), optional, with an unknown key an error. Keys: `auto_update.enabled`
 (default `true`) and `auto_update.check_interval` (default `24h`, at least `1h`); each has an
