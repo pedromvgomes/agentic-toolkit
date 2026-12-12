@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -138,9 +139,12 @@ func ephemeralStackRoot(abs string) string {
 // adding text: every collision one of them wins, naming winner and loser, and
 // every executable definition their closures contribute, naming the stack
 // that added it. It reads the whole plan, before any platform narrows it, so
-// a hook only one platform renders is still listed. A plan without ephemeral
-// stacks, or one whose ephemeral stacks win nothing and add nothing
-// executable, writes nothing.
+// a hook only one platform renders is still listed. A definition a winner
+// narrowed by `platforms:` displaced still renders on the platforms the winner
+// excludes, so a collision says where the loser renders, and an executable
+// fallback from an ephemeral closure is listed with those platforms. A plan
+// without ephemeral stacks, or one whose ephemeral stacks win nothing and add
+// nothing executable, writes nothing.
 //
 // The executable content is listed, not confirmed: every ephemeral stack
 // render accepts is a file the person named.
@@ -152,22 +156,35 @@ func reportEphemeral(w io.Writer, plan *resolver.Plan) error {
 	if collisions := plan.EphemeralCollisions(); len(collisions) > 0 {
 		fmt.Fprintf(&b, "--with overrides %s:\n", plural(len(collisions), "definition"))
 		for _, d := range collisions {
-			fmt.Fprintf(&b, "  %s/%s from %s beats the one from %s\n",
+			fmt.Fprintf(&b, "  %s/%s from %s beats the one from %s",
 				d.Category.CategoryDir(), d.Name, ephemeralStackLabel(plan, d.StackName), stackLabel(plan, d.OverriddenStack))
+			if kept := renderedPlatforms(plan, d.KeptFor); len(kept) > 0 {
+				fmt.Fprintf(&b, ", which still renders for %s", joinPlatforms(kept))
+			}
+			b.WriteString("\n")
 		}
 	}
 	var executable []string
 	reapplied := reappliedOverEntry(plan)
 	for _, d := range plan.Definitions {
-		if !plan.IsEphemeral(d.StackName) {
+		key := definitionKey{d.Category, d.Name}
+		if plan.IsEphemeral(d.StackName) && !reapplied[key] {
+			if reason, ok := execcontent.Detect(d.Definition); ok {
+				executable = append(executable, fmt.Sprintf("  %s/%s (%s) from %s\n",
+					d.Category.CategoryDir(), d.Name, reason, ephemeralStackLabel(plan, d.StackName)))
+			}
+		}
+		if reapplied[key] {
 			continue
 		}
-		reason, ok := execcontent.Detect(d.Definition)
-		if !ok || reapplied[definitionKey{d.Category, d.Name}] {
-			continue
+		for _, fb := range ephemeralFallbacks(plan, d) {
+			reason, ok := execcontent.Detect(fb.def.Definition)
+			if !ok {
+				continue
+			}
+			executable = append(executable, fmt.Sprintf("  %s/%s (%s, renders for %s) from %s\n",
+				d.Category.CategoryDir(), d.Name, reason, joinPlatforms(fb.platforms), ephemeralStackLabel(plan, fb.def.StackName)))
 		}
-		executable = append(executable, fmt.Sprintf("  %s/%s (%s) from %s\n",
-			d.Category.CategoryDir(), d.Name, reason, ephemeralStackLabel(plan, d.StackName)))
 	}
 	if len(executable) > 0 {
 		fmt.Fprintf(&b, "--with adds %s that run code:\n", plural(len(executable), "definition"))
@@ -178,6 +195,58 @@ func reportEphemeral(w io.Writer, plan *resolver.Plan) error {
 	}
 	_, err := io.WriteString(w, termsafe.Visible(b.String()))
 	return err
+}
+
+// platformFallback is a definition a winner displaced and the rendered
+// platforms it stands in for the winner on.
+type platformFallback struct {
+	def       resolver.PlannedDefinition
+	platforms []definitions.Platform
+}
+
+// ephemeralFallbacks returns the fallbacks of d that come from an ephemeral
+// closure and render on a platform the plan renders, one entry per stack in
+// the order their first platform appears in AllPlatforms. A stack's fallback
+// stands in for d on every platform it is recorded for, so it is listed once
+// with all of them.
+func ephemeralFallbacks(plan *resolver.Plan, d resolver.PlannedDefinition) []platformFallback {
+	var out []platformFallback
+	index := map[string]int{}
+	for _, p := range renderedPlatforms(plan, definitions.AllPlatforms) {
+		fb, ok := d.Fallbacks[p]
+		if !ok || !plan.IsEphemeral(fb.StackName) {
+			continue
+		}
+		if i, seen := index[fb.StackName]; seen {
+			out[i].platforms = append(out[i].platforms, p)
+			continue
+		}
+		index[fb.StackName] = len(out)
+		out = append(out, platformFallback{def: fb, platforms: []definitions.Platform{p}})
+	}
+	return out
+}
+
+// renderedPlatforms returns the platforms of ps the plan renders, in the
+// order of ps. A platform the plan does not render writes nothing, whatever
+// definition stands for it.
+func renderedPlatforms(plan *resolver.Plan, ps []definitions.Platform) []definitions.Platform {
+	var out []definitions.Platform
+	for _, p := range ps {
+		if slices.Contains(plan.EffectivePlatforms(), p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// joinPlatforms names platforms for a person, comma-separated.
+func joinPlatforms(ps []definitions.Platform) string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = string(p)
+	}
+	return strings.Join(out, ", ")
 }
 
 // definitionKey is a definition's (category, name), the identity the overlay

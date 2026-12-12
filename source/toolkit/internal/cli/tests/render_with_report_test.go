@@ -273,3 +273,50 @@ func TestRenderWithKeepsANewlineInAnExtendedStackNameOnOneReportLine(t *testing.
 		}
 	}
 }
+
+// hookKit writes a toolkit checkout holding one stack that lists a hook named
+// guard running command, with the given extra hook fields, and returns the
+// stack's path.
+func hookKit(t *testing.T, command, extra string) string {
+	t.Helper()
+	kit := t.TempDir()
+	writeFile(t, filepath.Join(kit, ".agentic-toolkit", "catalog", "hooks", "guard.yaml"),
+		"description: Guard shell commands.\nevent: PreToolUse\nmatcher: Bash\nhandler:\n  type: command\n  command: "+command+"\n"+extra)
+	stackPath := filepath.Join(kit, ".agentic-toolkit", "catalog", "stacks", "try.yaml")
+	writeFile(t, stackPath, "hooks:\n  - guard\n")
+	return stackPath
+}
+
+// A hook a later --with stack narrows to claude leaves an earlier --with
+// stack's hook of the same name rendering for codex: the listing names the
+// earlier one with the platform it renders for, and the collision says the
+// displaced hook still renders there.
+func TestRenderWithListsAnEphemeralFallbackThatRunsCodeOnAnExcludedPlatform(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	a := hookKit(t, "./from-a.sh", "")
+	b := hookKit(t, "./from-b.sh", "platforms: [claude]\n")
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", a, "--with", b)
+	if err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if want := "hooks/guard (hook, renders for codex) from --with " + a; !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not list the fallback %q:\n%s", want, stderr)
+	}
+	if want := "hooks/guard (hook) from --with " + b; !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not list the winner %q:\n%s", want, stderr)
+	}
+	if !strings.Contains(stderr, "--with adds 2 definitions that run code:") {
+		t.Errorf("stderr does not count the fallback:\n%s", stderr)
+	}
+	line := reportLine(stderr, "hooks/guard from --with "+b+" beats the one from --with "+a)
+	if line == "" {
+		t.Fatalf("stderr does not report the collision:\n%s", stderr)
+	}
+	if !strings.Contains(line, "still renders for codex") {
+		t.Errorf("the collision does not say the displaced hook still renders for codex: %q", line)
+	}
+	if got := readFile(t, filepath.Join(work, ".codex", "config.toml")); !strings.Contains(got, "from-a.sh") {
+		t.Errorf("codex does not render the earlier --with stack's hook:\n%s", got)
+	}
+}
