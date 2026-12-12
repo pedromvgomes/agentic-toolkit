@@ -442,3 +442,24 @@ func TestBuildActionOps_RefusesSymbolicLinksInTheSource(t *testing.T) {
 		}
 	}
 }
+
+// TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved: a
+// tracked path whose directory is a symlink loop may still hold the file,
+// so the failure is reported and the entry keeps its previous hash.
+func TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(filepath.Join(root, "loop"), filepath.Join(root, "loop")); err != nil {
+		t.Fatalf("create a symlink loop: %v", err)
+	}
+	oldManifest := fsops.NewManifestState()
+	oldManifest.Files["loop/SKILL.md"] = "h1"
+	newManifest := fsops.NewManifestState()
+
+	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "resolve stale") {
+		t.Fatalf("want one resolve failure, got %v", errs)
+	}
+	if newManifest.Files["loop/SKILL.md"] != "h1" {
+		t.Errorf("the unresolved entry left the manifest: %v", newManifest.Files)
+	}
+}

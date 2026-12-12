@@ -222,10 +222,7 @@ func externalRefsOf(st *stack.Stack) []stack.ExtendsRef {
 // a single named stack is resolved on its own and takes none.
 func (t *resolveInput) resolve(provider resolver.SourceProvider, with ...resolver.EphemeralStack) (*resolver.Plan, error) {
 	if t.manifest != nil {
-		if len(with) > 0 {
-			return resolver.ResolveWith(t.manifest, t.fsys, provider, with)
-		}
-		return resolver.Resolve(t.manifest, t.fsys, provider)
+		return resolver.ResolveWith(t.manifest, t.fsys, provider, with)
 	}
 	if len(with) > 0 {
 		return nil, errors.New("ephemeral stacks resolve over an entry manifest, not over a single named stack")

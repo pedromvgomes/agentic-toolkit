@@ -320,3 +320,59 @@ func TestRenderWithListsAnEphemeralFallbackThatRunsCodeOnAnExcludedPlatform(t *t
 		t.Errorf("codex does not render the earlier --with stack's hook:\n%s", got)
 	}
 }
+
+// The report is two blocks, each a counted header and one line per entry: a
+// collision whose loser renders nowhere else says nothing about platforms,
+// and the executable listing starts on a line of its own.
+func TestRenderWithReportsCollisionsAndExecutableContentAsSeparateBlocks(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "definitions", "skills", "dup", "SKILL.md"),
+		"---\ndescription: Own dup\n---\n\nOwn dup body.\n")
+	kit := hookKit(t, "./guard.sh", "")
+	writeFile(t, filepath.Join(filepath.Dir(filepath.Dir(kit)), "skills", "dup", "SKILL.md"),
+		"---\ndescription: Ephemeral dup\n---\n\nEphemeral dup body.\n")
+	writeFile(t, filepath.Join(filepath.Dir(filepath.Dir(kit)), "hooks", "lint.yaml"),
+		"description: Lint edits.\nevent: PostToolUse\nmatcher: Edit\nhandler:\n  type: command\n  command: ./lint.sh\n")
+	writeFile(t, kit, "skills:\n  - dup\nhooks:\n  - guard\n  - lint\n")
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", kit)
+	if err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	want := "--with overrides 1 definition:\n" +
+		"  skills/dup from --with " + kit + " beats the one from the entry manifest\n" +
+		"--with adds 2 definitions that run code:\n" +
+		"  hooks/guard (hook) from --with " + kit + "\n" +
+		"  hooks/lint (hook) from --with " + kit + "\n"
+	if !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not carry the report\n%s\ngot:\n%s", want, stderr)
+	}
+}
+
+// A displaced --with skill a later Claude-only --with skill leaves rendering
+// on Codex runs nothing, so the collision names where it still renders and
+// nothing is listed as running code.
+func TestRenderWithListsNoEphemeralFallbackThatRunsNothing(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	first := skillKit(t, "dup", "First dup")
+	second := t.TempDir()
+	writeFile(t, filepath.Join(second, ".agentic-toolkit", "catalog", "skills", "dup", "SKILL.md"),
+		"---\ndescription: Claude dup\nplatforms: [claude]\n---\n\nClaude dup body.\n")
+	stackPath := filepath.Join(second, ".agentic-toolkit", "catalog", "stacks", "try.yaml")
+	writeFile(t, stackPath, "skills:\n  - dup\n")
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", first, "--with", stackPath)
+	if err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	line := reportLine(stderr, "skills/dup from --with "+stackPath+" beats the one from --with "+first)
+	if !strings.HasSuffix(line, ", which still renders for codex") {
+		t.Errorf("the collision does not say the displaced skill still renders for codex: %q\n%s", line, stderr)
+	}
+	if strings.Contains(stderr, "run code") {
+		t.Errorf("a skill that runs nothing is listed as running code:\n%s", stderr)
+	}
+	if got := readFile(t, filepath.Join(work, ".agents", "skills", "dup", "SKILL.md")); !strings.Contains(got, "First dup body") {
+		t.Errorf("codex does not render the displaced skill:\n%s", got)
+	}
+}

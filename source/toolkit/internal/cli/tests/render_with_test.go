@@ -711,3 +711,76 @@ func TestRenderWithAClaudeOnlyOverrideLeavesCodexTheSharedDefinition(t *testing.
 		t.Errorf("a plain re-render after --with differs from the first plain render: %s", d)
 	}
 }
+
+// A file named like the entry manifest inside a Toolkit namespace is refused
+// as one even when its body also parses as a stack: where it sits is what
+// makes it the entry manifest of its checkout.
+func TestRenderWithRefusesANamespacedManifestWhoseBodyIsAlsoAStack(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := t.TempDir()
+	writeFile(t, filepath.Join(kit, ".agentic-toolkit", "catalog", "skills", "dup", "SKILL.md"),
+		"---\ndescription: Kit dup\n---\n\nKit dup body.\n")
+	manifest := filepath.Join(kit, ".agentic-toolkit", "manifest.yaml")
+	writeFile(t, manifest, "skills:\n  - dup\n")
+
+	_, _, err := runCLI(t, work, "render", "--cache", cache, "--with", manifest)
+	if err == nil {
+		t.Fatal("render succeeded")
+	}
+	if !strings.Contains(err.Error(), "entry manifest") || !strings.Contains(err.Error(), manifest) {
+		t.Errorf("the failure does not name %s as an entry manifest: %v", manifest, err)
+	}
+	if _, err := os.Stat(filepath.Join(work, ".claude", "skills", "dup")); !os.IsNotExist(err) {
+		t.Errorf("the refused file's skill was rendered (err=%v)", err)
+	}
+}
+
+// A stack file sitting directly in a Toolkit namespace, under any name but
+// the entry manifest's, renders as a stack.
+func TestRenderWithAcceptsAStackSittingDirectlyInANamespace(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := t.TempDir()
+	writeFile(t, filepath.Join(kit, ".agentic-toolkit", "catalog", "skills", "dup", "SKILL.md"),
+		"---\ndescription: Kit dup\n---\n\nKit dup body.\n")
+	try := filepath.Join(kit, ".agentic-toolkit", "try.yaml")
+	writeFile(t, try, "skills:\n  - dup\n")
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", try); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if got := readFile(t, filepath.Join(work, ".claude", "skills", "dup", "SKILL.md")); !strings.Contains(got, "Kit dup body.") {
+		t.Errorf("the namespaced stack's skill was not rendered:\n%s", got)
+	}
+}
+
+// A directory given to --with fails the render naming the path as given.
+func TestRenderWithRefusesADirectory(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	dir := t.TempDir()
+
+	_, _, err := runCLI(t, work, "render", "--cache", cache, "--with", dir)
+	if err == nil {
+		t.Fatal("render succeeded")
+	}
+	if !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("the failure does not name %s as a directory: %v", dir, err)
+	}
+}
+
+// Status cannot say which ephemeral stacks are live when the Codex sidecar
+// is unreadable, and reports that as drift rather than as clean.
+func TestStatusReportsAnUnreadableCodexSidecar(t *testing.T) {
+	work, cache := codexOnlyWorkdir(t)
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	writeFile(t, filepath.Join(work, ".agents", ".agtk-manifest.json"), "{not json")
+
+	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+	if err == nil {
+		t.Fatalf("status exited 0 over an unreadable sidecar: %q", stdout)
+	}
+	if !strings.Contains(stdout, "parse manifest") {
+		t.Errorf("status does not report the unreadable sidecar: %q", stdout)
+	}
+}

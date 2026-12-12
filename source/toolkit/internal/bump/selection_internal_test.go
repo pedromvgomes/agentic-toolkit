@@ -2,6 +2,7 @@ package bump
 
 import (
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -181,5 +182,86 @@ func TestCountCatalogDefinitionsCountsNothingWhenTheCatalogFails(t *testing.T) {
 	ok := fstest.MapFS{"definitions/skills/a/SKILL.md": file("---\nname: a\ndescription: d\n---\nbody\n")}
 	if n, err := countCatalogDefinitions(ok, "definitions"); err != nil || n != 1 {
 		t.Errorf("count = %d, err = %v, want 1", n, err)
+	}
+}
+
+// narrowedPlan is a plan whose skill "a" from cacheSrc is a winner with the
+// given fallbacks, each a bundle of tree named by its directory.
+func narrowedPlan(t *testing.T, tree *openOnly, fallbacks map[definitions.Platform]string) *resolver.Plan {
+	t.Helper()
+	def := func(dir, stackName string) resolver.PlannedDefinition {
+		sub, err := fs.Sub(tree, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resolver.PlannedDefinition{
+			Category: definitions.CategorySkill, Name: "a", SourceURL: cacheSrc.URL, SourceRef: cacheSrc.Ref,
+			SourceFS: sub, RepoFS: tree, EntryPath: "SKILL.md", StackName: stackName,
+		}
+	}
+	winner := def("a", "winner")
+	winner.Fallbacks = map[definitions.Platform]resolver.PlannedDefinition{}
+	for p, dir := range fallbacks {
+		winner.Fallbacks[p] = def(dir, "stack-"+dir)
+	}
+	return &resolver.Plan{Definitions: []resolver.PlannedDefinition{winner}}
+}
+
+// A fallback's part of the selection names the platform it renders for, so
+// the same fallback standing in on another platform selects differently.
+func TestSelectionNamesThePlatformAFallbackRendersFor(t *testing.T) {
+	tree := cacheSkills(map[string]string{"a": "winner", "b": "fallback"})
+	codex, ok := selection(narrowedPlan(t, tree, map[definitions.Platform]string{definitions.PlatformCodex: "b"}), &Provider{}, cacheSrc)
+	if !ok || !strings.Contains(codex, "fallback\x00codex\x00") {
+		t.Fatalf("selection = %q (%v), want the fallback named with codex", codex, ok)
+	}
+	cursor, _ := selection(narrowedPlan(t, tree, map[definitions.Platform]string{definitions.PlatformCursor: "b"}), &Provider{}, cacheSrc)
+	if codex == cursor {
+		t.Errorf("a fallback for codex and one for cursor select the same: %q", codex)
+	}
+}
+
+// Fallbacks for different platforms are hashed under keys of their own, so
+// neither displaces the other or the winner.
+func TestContentOfKeysEachFallbackByItsPlatform(t *testing.T) {
+	tree := cacheSkills(map[string]string{"a": "winner", "b": "for cursor", "c": "for codex"})
+	plan := narrowedPlan(t, tree, map[definitions.Platform]string{
+		definitions.PlatformCursor: "b",
+		definitions.PlatformCodex:  "c",
+	})
+	got, err := contentOf(plan, &Provider{}, map[srcKey]bool{cacheSrc: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for k := range got {
+		keys = append(keys, strings.ReplaceAll(k, "\x00", "/"))
+	}
+	for _, want := range []string{"definition/skill/a", "definition/fallback/cursor/skill/a", "definition/fallback/codex/skill/a"} {
+		if !slices.Contains(keys, want) {
+			t.Errorf("keys = %v, want %s among them", keys, want)
+		}
+	}
+	if len(keys) != 3 {
+		t.Errorf("keys = %v, want the winner's and one per fallback", keys)
+	}
+}
+
+// A hook a source provides both as a narrowed winner and as the fallback it
+// displaced is one executable definition of that source, listed once.
+func TestChildOfListsAnExecutableWinnerAndItsFallbackOnce(t *testing.T) {
+	hook := func(stackName string) resolver.PlannedDefinition {
+		return resolver.PlannedDefinition{
+			Category: definitions.CategoryHook, Name: "guard", Definition: &definitions.Hook{},
+			SourceURL: cacheSrc.URL, SourceRef: cacheSrc.Ref, StackName: stackName,
+		}
+	}
+	winner := hook("narrowed")
+	winner.Fallbacks = map[definitions.Platform]resolver.PlannedDefinition{definitions.PlatformCodex: hook("everywhere")}
+	plan := &resolver.Plan{Definitions: []resolver.PlannedDefinition{winner}}
+
+	got := childOf(plan, &Provider{}, cacheSrc).Executable
+	if len(got) != 1 || got[0].Name != "guard" {
+		t.Errorf("Executable = %+v, want guard once", got)
 	}
 }

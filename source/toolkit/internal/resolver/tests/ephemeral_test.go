@@ -374,3 +374,30 @@ func TestAnUnpinnedRefInAnEphemeralStackFailsNamingStackAndURL(t *testing.T) {
 
 // emptyStack is a stack that contributes nothing of its own.
 const emptyStack = "skills: []\n"
+
+// An ephemeral stack with no filesystem, a path naming no file, or a body
+// that is not a stack fails the resolve, naming the stack as the person gave
+// it.
+func TestAnEphemeralStackThatCannotBeReadFailsNamingIt(t *testing.T) {
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody(nil, "")})
+	for name, tc := range map[string]struct {
+		with resolver.EphemeralStack
+		want string
+	}{
+		"no filesystem": {resolver.EphemeralStack{Path: "s.yaml", Display: "kit/s.yaml"}, "nil FS"},
+		"the root":      {resolver.EphemeralStack{FS: makeMapFS(nil), Path: ".", Display: "kit/s.yaml"}, "not a file inside its filesystem"},
+		"not a stack": {resolver.EphemeralStack{
+			FS: makeMapFS(map[string]string{"s.yaml": "skills: [unterminated\n"}), Path: "s.yaml", Display: "kit/s.yaml",
+		}, "parse stack"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := resolveWith(t, projectFS, newFakeProvider(), tc.with)
+			if err == nil {
+				t.Fatal("resolve succeeded, want a failure")
+			}
+			if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), `"kit/s.yaml"`) {
+				t.Errorf("error = %v, want %q naming the stack", err, tc.want)
+			}
+		})
+	}
+}

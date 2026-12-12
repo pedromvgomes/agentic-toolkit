@@ -204,3 +204,79 @@ func TestADisplacedDefinitionWithNoFallbackPullsInNothing(t *testing.T) {
 		t.Errorf("pulled diagnostics = %v, want none", got)
 	}
 }
+
+// overrideMessage returns the message of the override diagnostic for the
+// skill name, or "".
+func overrideMessage(plan *resolver.Plan, name string) string {
+	for _, d := range plan.Diagnostics {
+		if d.Kind == resolver.DiagOverride && d.Category == definitions.CategorySkill && d.Name == name {
+			return d.Message
+		}
+	}
+	return ""
+}
+
+// The override diagnostic says the displaced definition still renders only
+// when a narrowed winner leaves it platforms to render on.
+func TestAnOverrideSaysTheDisplacedDefinitionStillRendersOnlyWhenItDoes(t *testing.T) {
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	provider := newFakeProvider().register(defaultStackURL, "v1", upstreamFS())
+	const kept = "still renders the definition it displaced"
+
+	narrowed := overrideMessage(mustResolveWith(t, projectFS, provider, tidyStackFS(claudeOnlySkillBody("Claude tidy"))), "tidy")
+	if !strings.Contains(narrowed, "codex") || !strings.Contains(narrowed, kept) {
+		t.Errorf("override by a Claude-only winner = %q, want it to say codex %s", narrowed, kept)
+	}
+
+	everywhere := overrideMessage(mustResolveWith(t, projectFS, provider, tidyStackFS(validSkillBody("Everywhere tidy"))), "tidy")
+	if everywhere == "" {
+		t.Fatal("no override diagnostic for tidy")
+	}
+	if strings.Contains(everywhere, kept) {
+		t.Errorf("override by a winner targeting every platform = %q, want nothing kept", everywhere)
+	}
+}
+
+// openCounter counts every Open of a path under prefix in the filesystem it
+// wraps, and offers nothing but Open.
+type openCounter struct {
+	fs.FS
+	prefix string
+	n      *int
+}
+
+func (c openCounter) Open(name string) (fs.File, error) {
+	if strings.HasPrefix(name, c.prefix) {
+		*c.n++
+	}
+	return c.FS.Open(name)
+}
+
+// A fallback standing in on several rendered platforms is one definition, so
+// its requirements are looked up once however many platforms it serves.
+func TestAFallbackSharedBySeveralPlatformsIsScannedOnce(t *testing.T) {
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	lookups := func(platforms string) int {
+		n := 0
+		upstream := openCounter{FS: makeMapFS(map[string]string{
+			"stacks/default.yaml":                           stackBody(nil, map[string][]string{"skills": {"tidy"}}),
+			".agentic-toolkit/catalog/skills/tidy/SKILL.md": bodyRequiring("Upstream tidy", "agents/helper"),
+		}), prefix: ".agentic-toolkit/catalog/agents", n: &n}
+		projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "platforms: "+platforms+"\n")})
+		provider := newFakeProvider().register(defaultStackURL, "v1", upstream)
+		plan := mustResolveWith(t, projectFS, provider, tidyStackFS(claudeOnlySkillBody("Claude tidy")))
+		if got := diagKinds(plan, resolver.DiagUnresolvedRequirement); len(got) != 1 {
+			t.Errorf("platforms %s: unresolved diagnostics = %v, want helper's alone", platforms, got)
+		}
+		return n
+	}
+
+	one := lookups("[claude, codex]")
+	if one == 0 {
+		t.Fatal("the fallback's requirement was never looked up")
+	}
+	if three := lookups("[claude, codex, cursor, copilot]"); three != one {
+		t.Errorf("a fallback serving three platforms was looked up %d times, want %d as for one", three, one)
+	}
+}
