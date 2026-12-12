@@ -310,7 +310,7 @@ func (d *baseDir) ReadDir(n int) ([]fs.DirEntry, error) {
 	if len(rest) == 0 {
 		return nil, io.EOF
 	}
-	if n > len(rest) {
+	if n > len(rest) { // [lydite:exclude_from_mutation][conditional-boundary ">" -> ">=": at n == len(rest) the clamp assigns n the value it already has, so the two operators return the same entries]
 		n = len(rest)
 	}
 	d.offset += n

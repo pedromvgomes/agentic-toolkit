@@ -112,7 +112,7 @@ func (s NoteStack) ref() string {
 		at += "/" + s.Path
 	}
 	sha := s.SHA
-	if len(sha) > 12 {
+	if len(sha) > 12 { // [lydite:exclude_from_mutation][conditional-boundary ">" -> ">=": a 12-character sha sliced to its first 12 characters is itself, so the two operators return the same string]
 		sha = sha[:12]
 	}
 	return at + "@" + sha
