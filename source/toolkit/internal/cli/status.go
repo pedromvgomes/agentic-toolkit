@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"go.vipengele.org/cli/spec"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 const statusLong = "Compares three pairs and surfaces any drift:\n" +
@@ -25,6 +27,9 @@ const statusLong = "Compares three pairs and surfaces any drift:\n" +
 	"                             `agtk render` (manifest-tracked files only;\n" +
 	"                             settings.json/CLAUDE.md drift is summarized,\n" +
 	"                             not byte-diffed)\n" +
+	"\n" +
+	"A stack rendered with `agtk render --with` is reported as live until the\n" +
+	"next `agtk render` without it, even when it changed no tracked file.\n" +
 	"\n" +
 	"Exits 0 when all three buckets are clean; non-zero otherwise."
 
@@ -248,6 +253,9 @@ func formatRenderDrift(d claude.Drift) []string {
 		out = append(out, "would remove "+p)
 	}
 	sort.Strings(out)
+	if len(d.Ephemeral) > 0 {
+		out = append(out, "ephemeral stack live: "+termsafe.Visible(strings.Join(d.Ephemeral, ", "))+" — `agtk render` removes it")
+	}
 	return out
 }
 

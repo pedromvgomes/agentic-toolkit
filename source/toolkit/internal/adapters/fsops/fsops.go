@@ -398,6 +398,12 @@ const manifestVersion = 1
 type ManifestState struct {
 	Version int               `json:"version"`
 	Files   map[string]string `json:"files"`
+
+	// Ephemeral is the display path of each ephemeral stack the render
+	// that wrote this manifest composed over the entry manifest. A render
+	// with none leaves it empty and omitted, and a reader that does not
+	// know the field ignores it.
+	Ephemeral []string `json:"ephemeral,omitempty"`
 }
 
 // NewManifestState returns an empty manifest at the current version.

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -318,5 +319,80 @@ func TestRenderWithBesideConfigResolvesAgainstTheWorkingDirectory(t *testing.T) 
 	}
 	if _, err := os.Stat(filepath.Join(work, ".claude/skills/extra/SKILL.md")); err != nil {
 		t.Errorf("the --with skill was not rendered: %v", err)
+	}
+}
+
+// mcpOnlyKit writes a toolkit checkout holding one stack that adds a single
+// MCP server and no file agtk tracks, and returns the stack's path.
+func mcpOnlyKit(t *testing.T) string {
+	t.Helper()
+	kit := t.TempDir()
+	writeFile(t, filepath.Join(kit, ".agentic-toolkit", "catalog", "mcp", "extra.yaml"),
+		"description: Extra server.\ntransport: stdio\ncommand: echo\nargs:\n  - extra\n")
+	stackPath := filepath.Join(kit, ".agentic-toolkit", "catalog", "stacks", "try.yaml")
+	writeFile(t, stackPath, "mcp:\n  - extra\n")
+	return stackPath
+}
+
+// A live ephemeral stack that changes no tracked file still makes status
+// exit 1 and name it, and a plain render clears the marker.
+func TestStatusReportsALiveEphemeralStackUntilAPlainRender(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	if _, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Fatalf("status before --with: %v", err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+	if err == nil {
+		t.Fatalf("status exited 0 with an ephemeral stack live: %q", stdout)
+	}
+	if !strings.Contains(stdout, "ephemeral stack live: "+kit) || !strings.Contains(stdout, "agtk render") {
+		t.Errorf("status does not name the live stack and the way out: %q", stdout)
+	}
+
+	jsonOut, _, err := runCLI(t, work, "status", "--cache", cache, "--json")
+	if err == nil {
+		t.Errorf("status --json exited 0 with an ephemeral stack live")
+	}
+	var parsed struct {
+		Version int
+		Clean   bool
+		Drift   struct{ Render []string }
+	}
+	if jerr := json.Unmarshal([]byte(jsonOut), &parsed); jerr != nil {
+		t.Fatalf("parse --json: %v\n%s", jerr, jsonOut)
+	}
+	if parsed.Clean || len(parsed.Drift.Render) != 1 || !strings.Contains(parsed.Drift.Render[0], "ephemeral stack live") {
+		t.Errorf("--json does not carry the line: %+v", parsed)
+	}
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Errorf("status after a plain render: %v\n%s", err, stdout)
+	}
+}
+
+// --dry-run never writes the marker.
+func TestRenderWithDryRunLeavesNoEphemeralMarker(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--dry-run", "--with", kit); err != nil {
+		t.Fatalf("render --dry-run --with: %v", err)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Errorf("status after a dry run: %v\n%s", err, stdout)
 	}
 }

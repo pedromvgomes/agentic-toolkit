@@ -131,6 +131,9 @@ func Render(plan *resolver.Plan, opts Options) error {
 
 	var errs []error
 	newManifest := fsops.NewManifestState()
+	for _, e := range plan.Ephemeral {
+		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
+	}
 	for _, op := range ops {
 		if err := wholeOps.ApplyWholeOp(op, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
