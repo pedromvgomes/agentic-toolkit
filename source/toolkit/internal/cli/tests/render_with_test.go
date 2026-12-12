@@ -3,10 +3,12 @@ package tests
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // withWorkdir stages a consumer composing the primary fixture's default
@@ -394,5 +396,31 @@ func TestRenderWithDryRunLeavesNoEphemeralMarker(t *testing.T) {
 	}
 	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
 		t.Errorf("status after a dry run: %v\n%s", err, stdout)
+	}
+}
+
+// A --with path that is not a regular file is refused without being opened,
+// so a FIFO with no writer cannot hang the command.
+func TestRenderWithRefusesANonRegularFileWithoutOpeningIt(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	fifo := filepath.Join(t.TempDir(), "pipe.yaml")
+	if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+		t.Skipf("mkfifo unavailable: %v: %s", err, out)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := runCLI(t, work, "render", "--cache", cache, "--with", fifo)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("render --with a FIFO succeeded")
+		}
+		if !strings.Contains(err.Error(), fifo) || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("error does not name the path and the refusal: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("render --with a FIFO blocked")
 	}
 }

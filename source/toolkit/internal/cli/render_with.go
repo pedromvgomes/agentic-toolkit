@@ -76,6 +76,11 @@ func loadEphemeralStacks(env *Env, with []string) ([]resolver.EphemeralStack, er
 		if info.IsDir() {
 			return nil, fmt.Errorf("--with %s: is a directory, not a stack file", p)
 		}
+		// Reading a FIFO or device blocks until a writer appears, so only a
+		// regular file is opened.
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("--with %s: is not a regular file", p)
+		}
 		if isEntryManifest(abs) {
 			return nil, fmt.Errorf("--with %s: is an entry manifest, not a stack; name a stack file instead", p)
 		}
