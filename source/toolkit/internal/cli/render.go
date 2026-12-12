@@ -94,7 +94,9 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool, with [
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
 	}
-
+	if err := reportEphemeral(env.Stderr, plan); err != nil {
+		return err
+	}
 	return renderPlatforms(plan, env, scope, dryRun, force)
 }
 

@@ -2,11 +2,15 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/execcontent"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 const withFlagUsage = "path to a stack to render over everything else for this run only (repeatable; a later one wins). " +
@@ -120,4 +124,105 @@ func ephemeralStackRoot(abs string) string {
 		}
 		dir = parent
 	}
+}
+
+// reportEphemeral writes to w what the plan's ephemeral stacks change beyond
+// adding text: every collision one of them wins, naming winner and loser, and
+// every executable definition their closures contribute, naming the stack
+// that added it. It reads the whole plan, before any platform narrows it, so
+// a hook only one platform renders is still listed. A plan without ephemeral
+// stacks, or one whose ephemeral stacks win nothing and add nothing
+// executable, writes nothing.
+//
+// The executable content is listed, not confirmed: every ephemeral stack
+// render accepts is a file the person named.
+func reportEphemeral(w io.Writer, plan *resolver.Plan) error {
+	if len(plan.Ephemeral) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	if collisions := plan.EphemeralCollisions(); len(collisions) > 0 {
+		fmt.Fprintf(&b, "--with overrides %s:\n", plural(len(collisions), "definition"))
+		for _, d := range collisions {
+			fmt.Fprintf(&b, "  %s/%s from %s beats the one from %s\n",
+				d.Category.CategoryDir(), d.Name, ephemeralStackLabel(plan, d.StackName), stackLabel(plan, d.OverriddenStack))
+		}
+	}
+	var executable []string
+	for _, d := range plan.Definitions {
+		if !plan.IsEphemeral(d.StackName) || reappliedOverEntry(plan, d) {
+			continue
+		}
+		reason, ok := execcontent.Detect(d.Definition)
+		if !ok {
+			continue
+		}
+		executable = append(executable, fmt.Sprintf("  %s/%s (%s) from %s\n",
+			d.Category.CategoryDir(), d.Name, reason, ephemeralStackLabel(plan, d.StackName)))
+	}
+	if len(executable) > 0 {
+		fmt.Fprintf(&b, "--with adds %s that run code:\n", plural(len(executable), "definition"))
+		b.WriteString(strings.Join(executable, ""))
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	_, err := io.WriteString(w, termsafe.Visible(b.String()))
+	return err
+}
+
+// reappliedOverEntry reports whether d, an ephemeral stack's winner, is the
+// definition the entry manifest's closure already renders: every override of
+// its (category, name) from the first ephemeral one onward displaced the same
+// file from the same source. Such a definition adds nothing the render did
+// not already carry, so it is not listed as added.
+func reappliedOverEntry(plan *resolver.Plan, d resolver.PlannedDefinition) bool {
+	over := false
+	for _, diag := range plan.Diagnostics {
+		if diag.Kind != resolver.DiagOverride || diag.Category != d.Category || diag.Name != d.Name ||
+			!plan.IsEphemeral(diag.StackName) {
+			continue
+		}
+		if !diag.SameDefinition {
+			return false
+		}
+		if !plan.IsEphemeral(diag.OverriddenStack) {
+			over = true
+		}
+	}
+	return over
+}
+
+// stackLabel names the stack id for a person: the entry manifest, an
+// ephemeral stack by the path given to --with, or a composed stack by its
+// identifier.
+func stackLabel(plan *resolver.Plan, id string) string {
+	if id == "" {
+		return "the entry manifest"
+	}
+	if plan.IsEphemeral(id) {
+		return ephemeralStackLabel(plan, id)
+	}
+	return id
+}
+
+// ephemeralStackLabel names a stack in an ephemeral closure by the --with
+// path that brought it in, and by its own identifier, without the closure's
+// prefix, when it is a stack that path extends.
+func ephemeralStackLabel(plan *resolver.Plan, id string) string {
+	for _, e := range plan.Ephemeral {
+		for _, c := range e.Closure {
+			if c != id {
+				continue
+			}
+			if id == e.Identifier {
+				return "--with " + e.Display
+			}
+			if _, member, ok := strings.Cut(id, "]:"); ok {
+				id = member
+			}
+			return id + " (extended by --with " + e.Display + ")"
+		}
+	}
+	return id
 }
