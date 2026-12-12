@@ -931,7 +931,8 @@ commands); before the subcommand they are a usage error (exit 2):
   Neither the manifest nor the lockfile is written. The next `agtk render` without `--with`
   prunes what it added, and so does a user-level session-start render (the hook that runs
   `agtk render`) at the next session start. Until then `agtk status` reports the stack as live and
-  exits non-zero; it reads the Claude sidecar only, so a Codex-only repository reports no marker.
+  exits non-zero, even when the stack changed no file agtk tracks: it reads the record from the
+  Claude and the Codex sidecar manifests, and names a stack rendered for both platforms once.
 
   The path resolves against the working directory. The stack's filesystem is rooted at the nearest
   ancestor of the file holding `.agentic-toolkit/`, or at the file's own directory when none does.

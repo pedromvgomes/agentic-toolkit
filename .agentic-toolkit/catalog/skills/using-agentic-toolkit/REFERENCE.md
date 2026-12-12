@@ -241,8 +241,8 @@ manifest's stacks; `--with` adds to them, and is refused beside either and with 
 stderr, with the executable content it adds (hooks, MCP servers, settings, definitions carrying
 `hooks:`). Manifest and lockfile are not written: the next `agtk render` without it, or a
 user-level session-start render at the next session start, prunes what it added, and until then
-`agtk status` reports it as live and exits non-zero (Claude sidecar only, so a Codex-only repo
-reports no marker). The path resolves against the working directory; its filesystem is rooted at
+`agtk status` reports it as live and exits non-zero (it reads the Claude and Codex sidecars, and
+names a stack live in both once). The path resolves against the working directory; its filesystem is rooted at
 the nearest ancestor holding `.agentic-toolkit/`, else the file's own directory. Bare names and
 `root:` resolve under that root, `./` entries beside the stack file, and a `../` leaving the root
 is refused. URL refs in the stack must already be pinned in the lockfile, or the render fails; a

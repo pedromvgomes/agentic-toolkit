@@ -539,3 +539,135 @@ func TestRenderKeepsTheEphemeralMarkerWhenAStepFails(t *testing.T) {
 		t.Errorf("status does not report the stack live (err=%v): %q", err, stdout)
 	}
 }
+
+// codexOnlyWorkdir stages withWorkdir's consumer opted into the codex
+// platform alone.
+func codexOnlyWorkdir(t *testing.T) (work, cache string) {
+	t.Helper()
+	work, cache, url, _ := withWorkdir(t)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "manifest.yaml"),
+		"stacks:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\nplatforms:\n  - codex\n")
+	return work, cache
+}
+
+// readCodexSidecar returns the ephemeral stacks the Codex sidecar records.
+func readCodexSidecar(t *testing.T, work string) []string {
+	t.Helper()
+	var m struct {
+		Ephemeral []string `json:"ephemeral"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(work, ".agents", ".agtk-manifest.json"))), &m); err != nil {
+		t.Fatalf("parse codex sidecar: %v", err)
+	}
+	return m.Ephemeral
+}
+
+// A Codex-only repository whose ephemeral stack reaches only config.toml
+// still makes status exit 1 and name it, and a plain render clears it.
+func TestStatusReportsALiveEphemeralStackInACodexOnlyRepository(t *testing.T) {
+	work, cache := codexOnlyWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if !strings.Contains(readFile(t, filepath.Join(work, ".codex", "config.toml")), "extra") {
+		t.Fatalf("config.toml does not carry the ephemeral server")
+	}
+	if _, err := os.Stat(filepath.Join(work, ".claude")); !os.IsNotExist(err) {
+		t.Fatalf("a Codex-only render wrote .claude (err=%v)", err)
+	}
+	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+	if err == nil {
+		t.Fatalf("status exited 0 with an ephemeral stack live: %q", stdout)
+	}
+	if !strings.Contains(stdout, "ephemeral stack live: "+kit) {
+		t.Errorf("status does not name the live stack: %q", stdout)
+	}
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	if got := readCodexSidecar(t, work); len(got) != 0 {
+		t.Errorf("a plain render left the marker: %v", got)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Errorf("status after a plain render: %v\n%s", err, stdout)
+	}
+}
+
+// --dry-run never writes the Codex marker.
+func TestRenderWithDryRunLeavesNoCodexEphemeralMarker(t *testing.T) {
+	work, cache := codexOnlyWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--dry-run", "--with", kit); err != nil {
+		t.Fatalf("render --dry-run --with: %v", err)
+	}
+	if got := readCodexSidecar(t, work); len(got) != 0 {
+		t.Errorf("a dry run wrote the marker: %v", got)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err != nil {
+		t.Errorf("status after a dry run: %v\n%s", err, stdout)
+	}
+}
+
+// A stack rendered for both platforms is recorded in both sidecars and
+// named on one status line.
+func TestStatusNamesAStackLiveOnBothPlatformsOnce(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if _, claudeMarker := readClaudeSidecar(t, work); len(claudeMarker) != 1 {
+		t.Errorf("claude sidecar marker: %v", claudeMarker)
+	}
+	if got := readCodexSidecar(t, work); len(got) != 1 || got[0] != kit {
+		t.Errorf("codex sidecar marker: %v", got)
+	}
+	stdout, _, err := runCLI(t, work, "status", "--cache", cache)
+	if err == nil {
+		t.Fatalf("status exited 0 with an ephemeral stack live: %q", stdout)
+	}
+	if n := strings.Count(stdout, "ephemeral stack live"); n != 1 || strings.Count(stdout, kit) != 1 {
+		t.Errorf("status names the stack %d times, want once: %q", n, stdout)
+	}
+}
+
+// A plain render whose config.toml step fails leaves the ephemeral server
+// in it, so the Codex sidecar keeps the marker and status keeps reporting it.
+// The render removes a config.toml holding only agtk's keys, so it is the
+// directory's mode that makes the step fail.
+func TestCodexRenderKeepsTheEphemeralMarkerWhenAStepFails(t *testing.T) {
+	skipWithoutPermissionChecks(t)
+	work, cache := codexOnlyWorkdir(t)
+	kit := mcpOnlyKit(t)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", kit); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	cfg := filepath.Join(work, ".codex", "config.toml")
+	chmodUntilCleanup(t, filepath.Dir(cfg), 0o555, 0o755)
+	chmodUntilCleanup(t, cfg, 0o444, 0o644)
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err == nil {
+		t.Fatal("a plain render that could not write config.toml succeeded")
+	}
+	if !strings.Contains(readFile(t, cfg), "extra") {
+		t.Fatalf("config.toml lost the ephemeral server despite its mode:\n%s", readFile(t, cfg))
+	}
+	if got := readCodexSidecar(t, work); len(got) != 1 || got[0] != kit {
+		t.Errorf("the codex sidecar dropped the ephemeral marker: %v", got)
+	}
+	if stdout, _, err := runCLI(t, work, "status", "--cache", cache); err == nil || !strings.Contains(stdout, "ephemeral stack live: "+kit) {
+		t.Errorf("status does not report the stack live (err=%v): %q", err, stdout)
+	}
+}

@@ -7,13 +7,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/claude"
+	"github.com/pedromvgomes/agentic-toolkit/internal/adapters/codex"
+	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
+	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
@@ -29,7 +33,8 @@ const statusLong = "Compares three pairs and surfaces any drift:\n" +
 	"                             not byte-diffed)\n" +
 	"\n" +
 	"A stack rendered with `agtk render --with` is reported as live until the\n" +
-	"next `agtk render` without it, even when it changed no tracked file.\n" +
+	"next `agtk render` without it, even when it changed no tracked file. Status\n" +
+	"reads that record from the Claude and the Codex sidecar manifests.\n" +
 	"\n" +
 	"Exits 0 when all three buckets are clean; non-zero otherwise."
 
@@ -95,12 +100,23 @@ func runStatus(env *Env, cacheRoot, scopeFlag string, jsonOut bool) error {
 		if rerr != nil {
 			bucket3 = []string{fmt.Sprintf("resolve: %v", rerr)}
 		} else {
-			scopeRoot, projectRoot := renderRoots(env.WorkDir, scope)
-			d, derr := claude.Diff(plan, claude.Options{
-				Scope:       scope,
-				ScopeRoot:   scopeRoot,
-				ProjectRoot: projectRoot,
-			})
+			var (
+				d    claude.Drift
+				derr error
+			)
+			// A Claude diff of a plan that does not target Claude reports
+			// every whole-owned file as one it would write.
+			if slices.Contains(plan.EffectivePlatforms(), definitions.PlatformClaude) {
+				scopeRoot, projectRoot := renderRoots(env.WorkDir, scope)
+				d, derr = claude.Diff(plan, claude.Options{
+					Scope:       scope,
+					ScopeRoot:   scopeRoot,
+					ProjectRoot: projectRoot,
+				})
+			}
+			if derr == nil {
+				d.Ephemeral, derr = withCodexEphemeral(plan, env.WorkDir, scope, d.Ephemeral)
+			}
 			if derr != nil {
 				bucket3 = []string{fmt.Sprintf("diff: %v", derr)}
 			} else {
@@ -234,6 +250,32 @@ func diffLockfileVsCache(lock *lockfile.Lockfile, cache *sourcestore.Cache) []st
 		}
 	}
 	return drift
+}
+
+// withCodexEphemeral adds to ephemeral each stack the Codex sidecar records
+// as live and ephemeral lacks, when Codex is one of the plan's platforms. A
+// stack whose definitions reach only config.toml or AGENTS.md leaves no
+// mark in the Claude sidecar, and one rendered for both platforms is named
+// once.
+func withCodexEphemeral(plan *resolver.Plan, workDir string, scope claude.Scope, ephemeral []string) ([]string, error) {
+	if !slices.Contains(plan.EffectivePlatforms(), definitions.PlatformCodex) {
+		return ephemeral, nil
+	}
+	opts := codex.Options{Scope: codexScope(scope)}
+	if scope == claude.ScopeProject {
+		opts.ProjectRoot = workDir
+	}
+	recorded, err := codex.Ephemeral(opts)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(ephemeral)
+	for _, e := range recorded {
+		if !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 // formatRenderDrift turns a claude.Drift into one human-readable line
