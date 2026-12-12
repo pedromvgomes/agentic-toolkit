@@ -671,3 +671,43 @@ func TestCodexRenderKeepsTheEphemeralMarkerWhenAStepFails(t *testing.T) {
 		t.Errorf("status does not report the stack live (err=%v): %q", err, stdout)
 	}
 }
+
+// A --with definition narrowed to Claude overrides a shared one on Claude
+// only: Codex keeps rendering the shared definition rather than pruning it,
+// and a plain render afterwards puts Claude's copy back and removes nothing.
+func TestRenderWithAClaudeOnlyOverrideLeavesCodexTheSharedDefinition(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	kit := t.TempDir()
+	writeFile(t, filepath.Join(kit, ".agentic-toolkit", "catalog", "skills", "foo", "SKILL.md"),
+		"---\ndescription: Claude foo\nplatforms: [claude]\n---\n\nClaude-only foo body.\n")
+	stackPath := filepath.Join(kit, ".agentic-toolkit", "catalog", "stacks", "try.yaml")
+	writeFile(t, stackPath, "skills:\n  - foo\n")
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain render: %v", err)
+	}
+	plain := snapshotTree(t, work)
+	for _, rel := range []string{".claude/skills/foo/SKILL.md", ".agents/skills/foo/SKILL.md"} {
+		if !strings.Contains(plain[rel], "Body of the foo skill") {
+			t.Fatalf("plain render: %s does not carry the shared foo:\n%s", rel, plain[rel])
+		}
+	}
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", stackPath); err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if got := readFile(t, filepath.Join(work, ".claude/skills/foo/SKILL.md")); !strings.Contains(got, "Claude-only foo body") {
+		t.Errorf("Claude did not get the --with foo:\n%s", got)
+	}
+	if got := readFile(t, filepath.Join(work, ".agents/skills/foo/SKILL.md")); !strings.Contains(got, "Body of the foo skill") {
+		t.Errorf("Codex lost the shared foo to a Claude-only override:\n%s", got)
+	}
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache); err != nil {
+		t.Fatalf("plain re-render: %v", err)
+	}
+	after := snapshotTree(t, work)
+	for _, d := range diffTrees(plain, after) {
+		t.Errorf("a plain re-render after --with differs from the first plain render: %s", d)
+	}
+}

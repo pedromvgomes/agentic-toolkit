@@ -215,6 +215,15 @@ type PlannedDefinition struct {
 	// Actions are the copy actions the stack entry declared, in order.
 	// Only a skill entry carries any.
 	Actions []stack.Action
+
+	// Fallbacks holds, for each platform this definition's platforms:
+	// allowlist excludes, the definition it overrode that does target that
+	// platform — the most recent one. A render for such a platform uses
+	// the fallback in this definition's place, so narrowing a winner to
+	// some platforms does not take the (category, name) away from the
+	// rest. Nil when the winner targets every platform anything it
+	// displaced did; a fallback's own Fallbacks is always nil.
+	Fallbacks map[definitions.Platform]PlannedDefinition
 }
 
 // DiagnosticKind enumerates the structured diagnostics the resolver emits.
@@ -295,6 +304,11 @@ type Diagnostic struct {
 	// same local filesystem, at the same path. It is true when one closure
 	// is applied twice and its second application displaces its first.
 	SameDefinition bool
+
+	// KeptFor is, for DiagOverride, the platforms the winner's platforms:
+	// allowlist excludes and an earlier definition still renders for: the
+	// winner's PlannedDefinition.Fallbacks, in AllPlatforms order.
+	KeptFor []definitions.Platform
 }
 
 // EffectivePlatforms returns the rendering targets for this plan. A Plan

@@ -150,7 +150,9 @@ func renderPlatforms(plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, 
 
 // narrowToPlatform drops the definitions that declare a platforms:
 // allowlist p is not on, so each adapter renders only what was meant for
-// it. A definition without the field targets every platform.
+// it. A definition without the field targets every platform. A dropped
+// winner that displaced a definition targeting p is replaced by that
+// definition, its fallback for p, so the platform keeps what it had.
 //
 // This runs per platform rather than inside an adapter because the
 // allowlist is a property of the definition, not of any one platform's
@@ -162,12 +164,18 @@ func renderPlatforms(plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, 
 // by no one.
 func narrowToPlatform(plan *resolver.Plan, p definitions.Platform) *resolver.Plan {
 	kept := make([]resolver.PlannedDefinition, 0, len(plan.Definitions))
+	changed := false
 	for _, d := range plan.Definitions {
 		if targetsPlatform(d.Definition, p) {
 			kept = append(kept, d)
+			continue
+		}
+		changed = true
+		if fb, ok := d.Fallbacks[p]; ok {
+			kept = append(kept, fb)
 		}
 	}
-	if len(kept) == len(plan.Definitions) {
+	if !changed {
 		return plan
 	}
 	narrowed := *plan

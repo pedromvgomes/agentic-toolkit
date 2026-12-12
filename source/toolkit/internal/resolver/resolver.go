@@ -172,20 +172,14 @@ func ResolveStack(st *stack.Stack, stFS fs.FS, stPathInFS string, provider Sourc
 func (s *traversalState) buildPlan(entry *stack.EntryManifest) *Plan {
 	defs := make([]PlannedDefinition, 0, len(s.overlay))
 	for _, w := range s.overlay {
-		defs = append(defs, PlannedDefinition{
-			Category:   w.Category,
-			Name:       w.Name,
-			Definition: w.Definition,
-			SourceURL:  w.SourceURL,
-			SourceRef:  w.SourceRef,
-			StackName:  w.StackName,
-			IsContext:  w.IsContext,
-			Scanned:    w.Scanned,
-			EntryPath:  w.EntryPath,
-			SourceFS:   w.SourceFS,
-			RepoFS:     w.RepoFS,
-			Actions:    w.Actions,
-		})
+		d := w.planned()
+		for p, fb := range w.fallbacks {
+			if d.Fallbacks == nil {
+				d.Fallbacks = map[definitions.Platform]PlannedDefinition{}
+			}
+			d.Fallbacks[p] = fb.planned()
+		}
+		defs = append(defs, d)
 	}
 	sort.Slice(defs, func(i, j int) bool {
 		if defs[i].Category != defs[j].Category {
@@ -347,6 +341,29 @@ type walkedDef struct {
 	// means nothing without them.
 	root string
 	ctx  stackCtx
+
+	// fallbacks is, per platform this definition's platforms: allowlist
+	// excludes, the most recent definition it displaced that does target
+	// that platform. Each fallback's own fallbacks is empty.
+	fallbacks map[definitions.Platform]walkedDef
+}
+
+// planned projects w onto a PlannedDefinition, leaving Fallbacks empty.
+func (w walkedDef) planned() PlannedDefinition {
+	return PlannedDefinition{
+		Category:   w.Category,
+		Name:       w.Name,
+		Definition: w.Definition,
+		SourceURL:  w.SourceURL,
+		SourceRef:  w.SourceRef,
+		StackName:  w.StackName,
+		IsContext:  w.IsContext,
+		Scanned:    w.Scanned,
+		EntryPath:  w.EntryPath,
+		SourceFS:   w.SourceFS,
+		RepoFS:     w.RepoFS,
+		Actions:    w.Actions,
+	}
 }
 
 type defKey struct {
@@ -480,20 +497,87 @@ func hasBareEntry(st *stack.Stack) bool {
 // here, so "later wins" is one rule rather than one per contributor.
 func (s *traversalState) merge(w walkedDef) {
 	key := defKey{Category: w.Category, Name: w.Name}
+	w.fallbacks = nil
 	if prev, exists := s.overlay[key]; exists {
+		w.fallbacks = platformFallbacks(prev, w)
+		var keptFor []definitions.Platform
+		for _, p := range definitions.AllPlatforms {
+			if _, ok := w.fallbacks[p]; ok {
+				keptFor = append(keptFor, p)
+			}
+		}
+		msg := fmt.Sprintf("%s/%s from %s (stack %q) was overridden by entry from stack %q",
+			w.Category.CategoryDir(), w.Name, prev.SourceURL, displayID(prev.StackName), displayID(w.StackName))
+		if len(keptFor) > 0 {
+			msg += fmt.Sprintf("; %s still renders the definition it displaced, being outside the winner's platforms:", joinPlatforms(keptFor))
+		}
 		s.diags = append(s.diags, Diagnostic{
-			Kind: DiagOverride,
-			Message: fmt.Sprintf("%s/%s from %s (stack %q) was overridden by entry from stack %q",
-				w.Category.CategoryDir(), w.Name, prev.SourceURL, displayID(prev.StackName), displayID(w.StackName)),
+			Kind:            DiagOverride,
+			Message:         msg,
 			Category:        w.Category,
 			Name:            w.Name,
 			SourceURL:       prev.SourceURL,
 			StackName:       w.StackName,
 			OverriddenStack: prev.StackName,
 			SameDefinition:  sameDefinition(prev, w),
+			KeptFor:         keptFor,
 		})
 	}
 	s.overlay[key] = w
+}
+
+// platformFallbacks returns, for each platform w's platforms: allowlist
+// excludes, the definition that platform renders in w's place: prev when
+// prev targets it, otherwise whatever prev itself fell back to there. Without
+// it a winner narrowed to some platforms leaves the rest with nothing under
+// its (category, name), and an adapter prunes the copy it rendered before.
+// Nil when w targets every platform prev, or any of prev's fallbacks, did.
+func platformFallbacks(prev, w walkedDef) map[definitions.Platform]walkedDef {
+	var out map[definitions.Platform]walkedDef
+	for _, p := range definitions.AllPlatforms {
+		if targetsPlatform(w.Definition, p) {
+			continue
+		}
+		fb, ok := prev, targetsPlatform(prev.Definition, p)
+		if !ok {
+			fb, ok = prev.fallbacks[p]
+		}
+		if !ok {
+			continue
+		}
+		fb.fallbacks = nil
+		if out == nil {
+			out = map[definitions.Platform]walkedDef{}
+		}
+		out[p] = fb
+	}
+	return out
+}
+
+// targetsPlatform reports whether def is meant for p: an empty platforms:
+// allowlist means every platform.
+func targetsPlatform(def definitions.Definition, p definitions.Platform) bool {
+	if def == nil {
+		return true
+	}
+	allowed := def.GetCommon().Platforms
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if a == p {
+			return true
+		}
+	}
+	return false
+}
+
+func joinPlatforms(ps []definitions.Platform) string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = string(p)
+	}
+	return strings.Join(out, ", ")
 }
 
 // sameDefinition reports whether a and b were parsed from the same file of
