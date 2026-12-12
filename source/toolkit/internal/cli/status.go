@@ -254,7 +254,11 @@ func formatRenderDrift(d claude.Drift) []string {
 	}
 	sort.Strings(out)
 	if len(d.Ephemeral) > 0 {
-		out = append(out, "ephemeral stack live: "+termsafe.Visible(strings.Join(d.Ephemeral, ", "))+" — `agtk render` removes it")
+		shown := make([]string, len(d.Ephemeral))
+		for i, e := range d.Ephemeral {
+			shown[i] = oneLine(e)
+		}
+		out = append(out, "ephemeral stack live: "+termsafe.Visible(strings.Join(shown, ", "))+" — `agtk render` removes it")
 	}
 	return out
 }

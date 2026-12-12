@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -236,4 +237,39 @@ func reportLine(out, substr string) string {
 		}
 	}
 	return ""
+}
+
+// A newline in the file name of a stack a --with stack extends stays on its
+// line in the collision report, so a file name cannot forge a line that reads
+// as agtk's own output. (A newline in the --with path itself never reaches
+// the command: the flag splits its value there.)
+func TestRenderWithKeepsANewlineInAnExtendedStackNameOnOneReportLine(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	writeFile(t, filepath.Join(work, ".agentic-toolkit", "definitions", "skills", "dup", "SKILL.md"),
+		"---\ndescription: Own dup\n---\n\nOwn dup body.\n")
+	kit := t.TempDir()
+	writeFile(t, filepath.Join(kit, ".agentic-toolkit", "catalog", "skills", "dup", "SKILL.md"),
+		"---\ndescription: Ephemeral dup\n---\n\nEphemeral dup body.\n")
+	stacks := filepath.Join(kit, ".agentic-toolkit", "catalog", "stacks")
+	if err := os.MkdirAll(stacks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stacks, "child\nforged: line.yaml"), []byte("skills:\n  - dup\n"), 0o644); err != nil {
+		t.Skipf("filesystem refuses a newline in a file name: %v", err)
+	}
+	wrapper := filepath.Join(stacks, "wrapper.yaml")
+	writeFile(t, wrapper, "extends:\n  - \"./child\\nforged: line.yaml\"\n")
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", wrapper)
+	if err != nil {
+		t.Fatalf("render --with: %v", err)
+	}
+	if !strings.Contains(stderr, `child\nforged: line.yaml`) {
+		t.Errorf("stderr does not carry the escaped name:\n%s", stderr)
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, "forged: line.yaml") {
+			t.Errorf("a line starts inside the name: %q", line)
+		}
+	}
 }

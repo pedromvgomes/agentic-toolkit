@@ -5,7 +5,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/execcontent"
@@ -216,6 +218,17 @@ func reappliedOverEntry(plan *resolver.Plan) map[definitionKey]bool {
 	return overEntry
 }
 
+// oneLine renders an externally supplied label, such as a --with path, on a
+// single line: a control character becomes a visible escape, so a newline in
+// a file name cannot start a line that reads as agtk's own output.
+func oneLine(s string) string {
+	if !strings.ContainsFunc(s, unicode.IsControl) {
+		return s
+	}
+	q := strconv.Quote(s)
+	return q[1 : len(q)-1]
+}
+
 // stackLabel names the stack id for a person: the entry manifest, an
 // ephemeral stack by the path given to --with, or a composed stack by its
 // identifier.
@@ -226,7 +239,7 @@ func stackLabel(plan *resolver.Plan, id string) string {
 	if plan.IsEphemeral(id) {
 		return ephemeralStackLabel(plan, id)
 	}
-	return id
+	return oneLine(id)
 }
 
 // ephemeralStackLabel names a stack in an ephemeral closure by the --with
@@ -239,13 +252,13 @@ func ephemeralStackLabel(plan *resolver.Plan, id string) string {
 				continue
 			}
 			if id == e.Identifier {
-				return "--with " + e.Display
+				return "--with " + oneLine(e.Display)
 			}
 			if _, member, ok := strings.Cut(id, "]:"); ok {
 				id = member
 			}
-			return id + " (extended by --with " + e.Display + ")"
+			return oneLine(id) + " (extended by --with " + oneLine(e.Display) + ")"
 		}
 	}
-	return id
+	return oneLine(id)
 }
