@@ -205,7 +205,7 @@ is one the owner may want to live with, or its fix would end `unfixed` because t
 it, the Fixer asks the owner before recording the step, and once the owner has run
 `agtk code-review accept`, records `accept` for it in the same step. The command refuses and
 writes nothing unless a pass step is open, since only a pass reads an acceptance, so the owner
-accepts only after `agtk code-review triage begin` opens the pass. Once a step records the finding `unfixed`, the phase is `stalled`, and an acceptance
+accepts only after `agtk code-review loop begin` opens the pass. Once a step records the finding `unfixed`, the phase is `stalled`, and an acceptance
 recorded afterwards does not reopen it. The Fixer records `accept` in the report with:
 
 - `accepted_by`: the owner's own words in the session, quoted. When the owner recorded the
@@ -225,7 +225,7 @@ record in the ledger: the step is not recorded and stays open, so it can be reco
 once the owner has run `agtk code-review accept` for that fingerprint. The refused claim is noted
 under `refused_acceptances` (fingerprint, head, time, pass), once per head however often the step
 is retried, and the refusal asks for the owner rather than naming a command to run.
-`agtk code-review triage status` lists every record the ledger holds, from every pass, under
+`agtk code-review loop status` lists every record the ledger holds, from every pass, under
 `owner_acceptances` (fingerprint, head, time, `covers_open_step`), so the Fixer can check one
 exists before recording. `covers_open_step` is true only for a record made while the open step
 was open, the one record `record` takes; with no step open it is false. It lists the refused
@@ -354,7 +354,7 @@ $(git rev-parse --path-format=absolute --git-common-dir)/agtk-review-ledger/<bra
 ```
 
 `<phase>` is `local` (before the pull request) or `pr` (after it).
-`agtk code-review triage path --phase <phase>` prints it. The checker is its only writer; never
+`agtk code-review loop path --phase <phase>` prints it. The checker is its only writer; never
 edit it by hand. Keep every working file of a step in the ledger's directory, never in the
 worktree: `<phase>-pass<N>-review.json`, `-triage.json`
 and `-report.json` for a pass, `<phase>-check-verdicts.json` and `<phase>-check-report.json` for
@@ -407,17 +407,17 @@ before and after each step, and records only a step that holds:
 
 ```bash
 # Snapshot HEAD; refuses modified tracked files.
-agtk code-review triage begin --phase local [--step pass|check] [--max N]
+agtk code-review loop begin --phase local [--step pass|check] [--max N]
 # Resume an open step HEAD has moved past.
-agtk code-review triage begin --phase local --step <open step> --resume
+agtk code-review loop begin --phase local --step <open step> --resume
 # Record a pass.
 agtk code-review triage record --phase local --findings <review.json> --report <report.json>
 # Record the Dismissal check.
 agtk code-review triage record --phase local --verdicts <verdicts.json> --report <report.json>
 # What the phase does next.
-agtk code-review triage status --phase local
+agtk code-review loop status --phase local
 # The ledger's path.
-agtk code-review triage path --phase local
+agtk code-review loop path --phase local
 ```
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
@@ -480,7 +480,7 @@ told apart by the first line of stderr:
   (a file that does not parse as JSON), or the report does not hold together: a decision the
   outcome cannot follow, an escalation recorded on a finding that was not escalated, a
   fingerprint decided twice or not at all, an acceptance the owner has not recorded, no ledger or
-  no open step. To retry, run `agtk code-review triage status --phase <phase>` first, with the phase `record` refused; when it does not answer
+  no open step. To retry, run `agtk code-review loop status --phase <phase>` first, with the phase `record` refused; when it does not answer
   `open`, there is no step to record, so follow what it answers. For an acceptance the owner has
   not recorded, have the owner run `agtk code-review accept`, wait until `status` lists the
   fingerprint under `owner_acceptances` with `covers_open_step` true, and then run `record` again
@@ -517,7 +517,7 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 
 ## Clean, stalled, capped
 
-`agtk code-review triage status` reads the ledger and answers `next`:
+`agtk code-review loop status` reads the ledger and answers `next`:
 
 | `next` | Means | Do |
 |---|---|---|
@@ -548,7 +548,7 @@ resumes it too.
   phase with anything else to do does that first.
 - **Capped**: **5 passes per phase** by default. `begin --max` sets the cap of a new phase from 1
   to 10. Raising an existing phase's cap is the owner's decision, made with
-  `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group:
+  `agtk code-review loop raise --phase <phase> --max <n>`, outside the pre-approved triage group:
   `begin` refuses a `--max` above the stored cap, and a capped phase reads `review` again once the
   owner raises it. Capped with a finding standing or
   a fix unreviewed is **not clean**.
@@ -559,7 +559,7 @@ resumes it too.
 Before a phase is declared clean, every dismissal and every deferral goes through one check,
 once:
 
-1. `agtk code-review triage begin --phase <phase> --step check`.
+1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
    `dismissal_check` is `null`. It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,

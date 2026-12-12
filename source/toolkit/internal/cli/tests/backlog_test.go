@@ -197,7 +197,7 @@ func TestVerifyNeverReadsAsTheAppRegistration(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte(keyPEM(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, stderr, err := runCLI(t, work, "code-review", "initialize", "--app-id", "4242", "--key-file", keyFile); err != nil {
+	if _, stderr, err := runCLI(t, work, "code-review", "register", "--app-id", "4242", "--key-file", keyFile); err != nil {
 		t.Fatalf("initialize: %v\n%s", err, stderr)
 	}
 	t.Setenv("GH_TOKEN", "the-token")
