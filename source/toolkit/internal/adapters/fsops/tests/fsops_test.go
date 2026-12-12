@@ -266,6 +266,28 @@ func TestRemoveStale_KeepsTrackingAFileItCannotRemove(t *testing.T) {
 	}
 }
 
+// TestRemoveStale_DropsEntriesWhoseDirectoryBecameAFile: a regular file
+// where a tracked directory was cannot hold the tracked path, so the
+// entry is dropped rather than failing every later render.
+func TestRemoveStale_DropsEntriesWhoseDirectoryBecameAFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "extra"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldManifest := fsops.NewManifestState()
+	oldManifest.Files["extra/SKILL.md"] = "h1"
+	oldManifest.Files["extra/sub/SKILL.md"] = "h2"
+	newManifest := fsops.NewManifestState()
+
+	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	if len(errs) != 0 {
+		t.Fatalf("want no errors, got %v", errs)
+	}
+	if len(newManifest.Files) != 0 {
+		t.Errorf("entries under a file stayed tracked: %v", newManifest.Files)
+	}
+}
+
 // TestRemoveStale_RefusesEntriesBehindAnEscapingSymlink: `..` segments
 // are one way out of the root and a symlinked ancestor is the other. A
 // lexical check passes the second, and the removal then follows the
