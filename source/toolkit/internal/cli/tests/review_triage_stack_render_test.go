@@ -108,8 +108,8 @@ func TestTheTriageContractRendersWithItsChecker(t *testing.T) {
 	if strings.Contains(flat, "`<review.json>` is `agtk code-review run --json`'s output, or") {
 		t.Error("triage.md names run --json as the only review file, though a pull request pass builds it from threads")
 	}
-	if res := runBinary(t, "code-review", "triage", "begin", "--help"); res.Code != 0 || !strings.Contains(res.Stdout, "--resume") {
-		t.Errorf("code-review triage begin has no --resume, which triage.md names as the way to resume an open step:\n%s%s", res.Stdout, res.Stderr)
+	if res := runBinary(t, "code-review", "loop", "begin", "--help"); res.Code != 0 || !strings.Contains(res.Stdout, "--resume") {
+		t.Errorf("code-review loop begin has no --resume, which triage.md names as the way to resume an open step:\n%s%s", res.Stdout, res.Stderr)
 	}
 }
 
@@ -331,11 +331,15 @@ func (r *triageRepo) write(name string, v any) string {
 func (r *triageRepo) run(args ...string) (string, string, int) {
 	r.t.Helper()
 	env := r.useEnv()
+	group := "loop"
+	if len(args) > 0 && args[0] == "record" {
+		group = "triage"
+	}
 	var stdout, stderr strings.Builder
 	code := cli.ExecuteApp(cli.Options{Env: &spec.Env{
 		Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, WorkDir: r.dir,
 		LookupEnv: func(key string) (string, bool) { v, ok := env[key]; return v, ok },
-	}}, append([]string{"code-review", "triage"}, args...))
+	}}, append([]string{"code-review", group}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -1561,7 +1565,7 @@ func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
 	_, bullet, _ := strings.Cut(contract, "- `refused:` —")
 	bullet, _, _ = strings.Cut(bullet, "## ")
 	for _, want := range []string{
-		"run `agtk code-review triage status --phase <phase>` first",
+		"run `agtk code-review loop status --phase <phase>` first",
 		"does not answer `open`",
 		"lists the fingerprint under `owner_acceptances` with `covers_open_step` true",
 		"run `record` again on the same open step",
@@ -1651,7 +1655,7 @@ func TestTheContractGetsTheOwnersAcceptanceBeforeRecordAndNotAfterAStall(t *test
 
 // After any stop, a commit made by hand on a phase at its cap makes `status` print
 // `capped`, and a capped phase opens no pass however many commits land. A skill that keys
-// the raise-cap instruction to the stop that ended the loop leaves a `left` stop at its cap
+// the `loop raise` instruction to the stop that ended the loop leaves a `left` stop at its cap
 // with a refusal, no instruction and no ask of the owner.
 func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T) {
 	apply := renderDefaultStack(t)
@@ -1668,7 +1672,7 @@ func TestAHandMadeCommitStatusPrintsCappedSendsToTheOwnersRaiseCap(t *testing.T)
 		after, _, _ = strings.Cut(after, "Work by hand never ends with")
 		for _, want := range []string{
 			"what the ledger still takes is decided by what `status` prints as `next` after each commit made by hand, whatever the stop:",
-			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review raise-cap --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
+			"- `capped`: `begin` opens no pass until the owner runs `agtk code-review loop raise --phase " + phase + " --max <n>`: ask the owner to, and never run it yourself.",
 			"Until then, list each commit made by hand under \"Unreviewed commits\"",
 			"A `max` already at 10 cannot be raised",
 		} {
@@ -1717,8 +1721,8 @@ func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
 	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review raise-cap`",
-		"On `lost` a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run `raise-cap`.",
+		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review loop raise`",
+		"On `lost` a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run `loop raise`.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s does not say %q", rel, want)
@@ -1732,31 +1736,31 @@ func TestTheLocalLoopPassesMaxToBegin(t *testing.T) {
 	apply := renderDefaultStack(t)
 	rel := ".claude/skills/review-implementation/SKILL.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
-	want := "`agtk code-review triage begin --phase local [--max <n>]`, passing `--max` only when the owner gave it."
+	want := "`agtk code-review loop begin --phase local [--max <n>]`, passing `--max` only when the owner gave it."
 	if !strings.Contains(text, want) {
 		t.Errorf("%s does not say %q", rel, want)
 	}
 }
 
 // Raising a phase's cap is the owner's decision, and the triage group runs without a prompt,
-// so a loop that reaches its cap reports it and asks the owner to run `raise-cap` rather than
-// raising the cap through `begin --max` or running `raise-cap` itself. A lost ledger restarts
-// at the default cap, and a larger `--max` waits on the owner's `raise-cap`.
+// so a loop that reaches its cap reports it and asks the owner to run `loop raise` rather than
+// raising the cap through `begin --max` or running `loop raise` itself. A lost ledger restarts
+// at the default cap, and a larger `--max` waits on the owner's `loop raise`.
 func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/unattended.md": {
-			"On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`",
+			"On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run `agtk code-review loop raise --phase pr --max <n>`",
 		},
 		".claude/skills/review-pull-request/SKILL.md": {
-			"the report asks the owner to run `agtk code-review raise-cap --phase pr --max <n>`; the loop never raises the cap itself",
+			"the report asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises the cap itself",
 		},
 		".claude/skills/review-implementation/SKILL.md": {
-			"stop and ask the owner to run `agtk code-review raise-cap --phase local --max <n>`, and never run it yourself",
-			"On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask the owner to run `raise-cap`.",
+			"stop and ask the owner to run `agtk code-review loop raise --phase local --max <n>`, and never run it yourself",
+			"On a lost ledger a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`: ask the owner to run `loop raise`.",
 		},
 		".claude/skills/pr-review-resolver/references/triage.md": {
-			"Raising an existing phase's cap is the owner's decision, made with `agtk code-review raise-cap --phase <phase> --max <n>`, outside the pre-approved triage group",
+			"Raising an existing phase's cap is the owner's decision, made with `agtk code-review loop raise --phase <phase> --max <n>`, outside the pre-approved triage group",
 		},
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
@@ -1780,7 +1784,7 @@ func TestALoopAtItsCapAsksTheOwnerToRaiseIt(t *testing.T) {
 
 // The local loop's first call in a pass is `begin`, after which `status` reads `open` and
 // prints no `base` or `head`; only `begin` prints the range a later pass reviews, the pass
-// after a `raise-cap` among them.
+// after a `loop raise` among them.
 func TestTheLocalLoopTakesALaterPassRangeFromBegin(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, wants := range map[string][]string{
@@ -1797,7 +1801,7 @@ func TestTheLocalLoopTakesALaterPassRangeFromBegin(t *testing.T) {
 				t.Errorf("%s does not say %q", rel, want)
 			}
 		}
-		for _, unwanted := range []string{"when `status` prints one", "`agtk code-review triage status` prints them as `base` and `head`"} {
+		for _, unwanted := range []string{"when `status` prints one", "`agtk code-review loop status` prints them as `base` and `head`"} {
 			if strings.Contains(text, unwanted) {
 				t.Errorf("%s takes a later pass's range from status: %q", rel, unwanted)
 			}
@@ -1934,8 +1938,8 @@ func TestTheDryRunWritesNoPassFile(t *testing.T) {
 func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 	apply := renderDefaultStack(t)
 	for rel, status := range map[string]string{
-		".claude/skills/review-implementation/SKILL.md": "agtk code-review triage status --phase local",
-		".claude/skills/review-pull-request/SKILL.md":   "agtk code-review triage status --phase pr",
+		".claude/skills/review-implementation/SKILL.md": "agtk code-review loop status --phase local",
+		".claude/skills/review-pull-request/SKILL.md":   "agtk code-review loop status --phase pr",
 	} {
 		bullet, ok := bulletAfter(readRendered(t, apply, rel), "**The stop, by name.**")
 		if !ok {

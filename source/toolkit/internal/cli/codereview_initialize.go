@@ -38,22 +38,13 @@ const (
 	codeReviewRegisterKeyUsage   = "path to the App's private key, as downloaded from its settings page"
 	codeReviewRegisterStdinUsage = "read the private key from standard input instead of a file"
 	codeReviewRegisterDryRun     = "report where the registration would be written and write nothing"
-
-	// codeReviewRegisterAlias is the word scripts already hold for register.
-	codeReviewRegisterAlias = "initialize"
 )
 
-// newCodeReviewInitializeSpec is `code-review register`, which `initialize`
-// also selects. The alias is one more word for the one command rather than a
-// second command, and help does not list it.
-//
-// `init` writes a repo's review manifest, and `init` beside `initialize` is
-// two near-identical words for unrelated jobs, one of which stores a private
-// key, with the shorter a strict prefix of the longer, so a typo would run
-// the other. `register` is the name the command goes by.
-//
-// The library does not tell a command which of its names was typed, so the
-// alias prints no note pointing to `register`.
+// newCodeReviewInitializeSpec is `code-review register`. It is not named
+// `initialize`: `init` writes a repo's review manifest, and `init` beside
+// `initialize` is two near-identical words for unrelated jobs, one of which
+// stores a private key, with the shorter a strict prefix of the longer, so a
+// typo would run the other.
 func newCodeReviewInitializeSpec() *spec.Command {
 	appID := spec.Int64Flag("app-id", codeReviewRegisterAppIDUsage)
 	key := spec.StringFlag("key-file", codeReviewRegisterKeyUsage, spec.Complete(spec.CompleteFiles()))
@@ -61,7 +52,6 @@ func newCodeReviewInitializeSpec() *spec.Command {
 	dryRun := spec.BoolFlag("dry-run", codeReviewRegisterDryRun)
 	return &spec.Command{
 		Name:        "register",
-		Aliases:     []string{codeReviewRegisterAlias},
 		Summary:     codeReviewRegisterSummary,
 		Description: codeReviewRegisterLong,
 		Flags:       []spec.Flag{appID, key, stdin, dryRun},
