@@ -41,7 +41,7 @@ func (s *traversalState) pullInRequirements() {
 	// Each definition's requirements are read once: only what the previous
 	// round added can name something nobody has looked at yet. Re-scanning the
 	// whole overlay every round would repeat work and repeat diagnostics.
-	frontier := s.overlaySnapshot()
+	frontier := withFallbacks(s.overlaySnapshot())
 
 	// Keyed by declaring definition plus the raw requirement: a malformed
 	// reference is an authoring mistake at one site, so each site says so once
@@ -67,7 +67,7 @@ func (s *traversalState) pullInRequirements() {
 			settled = true
 			break
 		}
-		frontier = next
+		frontier = withFallbacks(next)
 	}
 
 	s.reportUnsatisfied(pending)
@@ -172,6 +172,40 @@ func (s *traversalState) overlaySnapshot() []walkedDef {
 		return out[i].Name < out[j].Name
 	})
 	return out
+}
+
+// withFallbacks is ws with each entry followed by its platform fallbacks, in
+// AllPlatforms order. A fallback is rendered on the platforms its winner
+// excludes, so its requirements have to be in the overlay as much as the
+// winner's: without it those platforms render the fallback with nothing it
+// requires. A fallback that is the same definition as its winner, or as an
+// earlier fallback of the same entry, is scanned once.
+func withFallbacks(ws []walkedDef) []walkedDef {
+	out := make([]walkedDef, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, w)
+		seen := []walkedDef{w}
+		for _, p := range definitions.AllPlatforms {
+			fb, ok := w.fallbacks[p]
+			if !ok || containsDefinition(seen, fb) {
+				continue
+			}
+			seen = append(seen, fb)
+			out = append(out, fb)
+		}
+	}
+	return out
+}
+
+// containsDefinition reports whether ws holds a definition that is the same
+// file, from the same source, with the same actions, as w.
+func containsDefinition(ws []walkedDef, w walkedDef) bool {
+	for _, x := range ws {
+		if sameDefinition(x, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // reportRequirement records one diagnostic about a requirement of w.

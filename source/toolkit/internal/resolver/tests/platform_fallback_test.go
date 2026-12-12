@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"io/fs"
 	"reflect"
 	"testing"
 
@@ -118,4 +119,59 @@ func contains(ps []definitions.Platform, p definitions.Platform) bool {
 		}
 	}
 	return false
+}
+
+// upstreamRequiringFS is upstreamFS with a tidy that requires agents/helper,
+// which the stack itself does not list.
+func upstreamRequiringFS() fs.FS {
+	return makeMapFS(map[string]string{
+		"stacks/default.yaml":                             stackBody(nil, map[string][]string{"skills": {"tidy"}}),
+		".agentic-toolkit/catalog/skills/tidy/SKILL.md":   bodyRequiring("Upstream tidy", "agents/helper"),
+		".agentic-toolkit/catalog/agents/helper/AGENT.md": validAgentBody("Helper"),
+	})
+}
+
+// A fallback is rendered on the platforms its winner excludes, so what it
+// requires is pulled in even when the winner requires nothing, and carries
+// the fallback's stack.
+func TestAFallbacksRequirementsArePulledIn(t *testing.T) {
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	provider := newFakeProvider().register(defaultStackURL, "v1", upstreamRequiringFS())
+
+	plan := mustResolveWith(t, projectFS, provider, tidyStackFS(claudeOnlySkillBody("Claude tidy")))
+
+	tidy := planned(t, plan, definitions.CategorySkill, "tidy")
+	if _, ok := tidy.Fallbacks[definitions.PlatformCodex]; !ok {
+		t.Fatalf("tidy has no Codex fallback: %+v", tidy.Fallbacks)
+	}
+	helper := planned(t, plan, definitions.CategoryAgent, "helper")
+	if helper.StackName != ref || helper.SourceURL != defaultStackURL {
+		t.Errorf("helper from (%q, %q), want the fallback's stack %q", helper.StackName, helper.SourceURL, ref)
+	}
+	if got := diagKinds(plan, resolver.DiagPulledRequirement); len(got) != 1 {
+		t.Errorf("pulled diagnostics = %v, want one", got)
+	}
+}
+
+// A winner targeting every platform leaves no fallback, so a requirement only
+// the displaced definition declared is not pulled in.
+func TestADisplacedDefinitionWithNoFallbackPullsInNothing(t *testing.T) {
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	provider := newFakeProvider().register(defaultStackURL, "v1", upstreamRequiringFS())
+
+	plan := mustResolveWith(t, projectFS, provider, tidyStackFS(validSkillBody("Everywhere tidy")))
+
+	if tidy := planned(t, plan, definitions.CategorySkill, "tidy"); tidy.Fallbacks != nil {
+		t.Fatalf("Fallbacks = %+v, want none", tidy.Fallbacks)
+	}
+	for _, d := range plan.Definitions {
+		if d.Category == definitions.CategoryAgent && d.Name == "helper" {
+			t.Errorf("helper is in the plan, but nothing rendered requires it: %+v", d)
+		}
+	}
+	if got := diagKinds(plan, resolver.DiagPulledRequirement); len(got) != 0 {
+		t.Errorf("pulled diagnostics = %v, want none", got)
+	}
 }
