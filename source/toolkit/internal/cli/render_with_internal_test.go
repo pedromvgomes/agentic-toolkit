@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -70,11 +71,178 @@ func TestRenderFailsWhenTheEphemeralReportCannotBeWritten(t *testing.T) {
 	write("kit/.agentic-toolkit/catalog/stacks/try.yaml", "skills:\n  - dup\n")
 
 	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: failingWriter{}, WorkDir: work}
-	err := runRender(env, t.TempDir(), "project", false, false, []string{"kit/.agentic-toolkit/catalog/stacks/try.yaml"})
+	err := runRender(env, t.TempDir(), "project", false, false, false, []string{"kit/.agentic-toolkit/catalog/stacks/try.yaml"})
 	if err == nil || !strings.Contains(err.Error(), "write failed") {
 		t.Fatalf("runRender = %v, want the write failure", err)
 	}
 	if _, err := os.Stat(filepath.Join(work, ".claude")); !os.IsNotExist(err) {
 		t.Errorf("a render whose report failed wrote .claude (err=%v)", err)
+	}
+}
+
+// An argument naming an existing file is a local path, even with a colon in
+// it; otherwise a scheme or scp's host:path makes it a URL, its ref split at
+// the rightmost '@' and its stack file named the way an extends entry names
+// one.
+func TestParseWithArgReadsAPathOrAURL(t *testing.T) {
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a:b.yaml"), []byte("skills: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		raw  string
+		want withArg
+	}{
+		{"a:b.yaml", withArg{path: filepath.Join(work, "a:b.yaml")}},
+		{"missing.yaml", withArg{path: filepath.Join(work, "missing.yaml")}},
+		{"./x/try.yaml", withArg{path: filepath.Join(work, "x", "try.yaml")}},
+		{"https://example.com/o/r.git/stacks/s.yaml@v1.2",
+			withArg{url: "https://example.com/o/r.git", file: "stacks/s.yaml", ref: "v1.2"}},
+		{"https://example.com/o/r.git/stacks/s.yaml",
+			withArg{url: "https://example.com/o/r.git", file: "stacks/s.yaml"}},
+		{"file:///srv/r.git#default.yaml@main",
+			withArg{url: "file:///srv/r.git", file: ".agentic-toolkit/catalog/stacks/default.yaml", ref: "main"}},
+		{"example.com:o/r.git/s.yaml@v1",
+			withArg{url: "example.com:o/r.git", file: "s.yaml", ref: "v1"}},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			got, err := parseWithArg(work, tc.raw)
+			if err != nil {
+				t.Fatalf("parseWithArg: %v", err)
+			}
+			tc.want.raw = tc.raw
+			if got != tc.want {
+				t.Errorf("parseWithArg = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A URL with userinfo, one naming a repository and no file in it, and one
+// whose stack reference does not parse are usage errors naming the argument.
+func TestParseWithArgRefusesAURLItCannotRender(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://tok@example.com/o/r.git/s.yaml":   "userinfo",
+		"https://u:p@example.com/o/r.git#s.yaml@v": "userinfo",
+		"git@example.com:o/r.git/s.yaml@v1":        "userinfo",
+		"https://example.com/o/r.git":              "no stack file",
+		"https://example.com/o/r.git@v1":           "no stack file",
+		"https://example.com/o/r":                  "no stack file",
+		"https://example.com/o/r.git/":             "no stack file",
+		"https://example.com/o/r#s.yaml":           "--with https://example.com/o/r#s.yaml",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			_, err := parseWithArg(t.TempDir(), raw)
+			var usage *flagUsageError
+			if !errors.As(err, &usage) {
+				t.Fatalf("parseWithArg = %v, want a usage error", err)
+			}
+			if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), raw) {
+				t.Errorf("refusal %q does not say %q and name %s", err, want, raw)
+			}
+		})
+	}
+}
+
+// Two arguments naming the same stack of a repository at the same ref are
+// refused; the same stack at two refs is not.
+func TestCheckWithUsageComparesURLsByStackAndRef(t *testing.T) {
+	work := t.TempDir()
+	short, long := "https://example.com/o/r.git#s.yaml@v1", "https://example.com/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml@v1"
+	if err := checkWithUsage(work, []string{short, long}, false, "project", "", ""); err == nil || !strings.Contains(err.Error(), "same stack") {
+		t.Errorf("checkWithUsage(same stack, same ref) = %v, want a refusal", err)
+	}
+	if err := checkWithUsage(work, []string{short, "https://example.com/o/r.git#s.yaml@v2"}, false, "project", "", ""); err != nil {
+		t.Errorf("checkWithUsage(same stack, two refs) = %v, want none", err)
+	}
+	if err := checkWithUsage(work, nil, true, "project", "", ""); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("checkWithUsage(--yes without --with) = %v, want a refusal", err)
+	}
+}
+
+// gatePlan is a plan with one ephemeral stack contributing def, read at sha
+// and live as given.
+func gatePlan(def definitions.Definition, cat definitions.Category, live bool) *resolver.Plan {
+	const id = "with[0]:file:///r.git/s.yaml@main"
+	return &resolver.Plan{
+		EntryManifest: &stack.EntryManifest{},
+		Ephemeral:     []resolver.PlannedEphemeral{{Display: "file:///r.git/s.yaml", Identifier: id, Closure: []string{id}}},
+		Sources:       []resolver.PlannedSource{{URL: "file:///r.git", Ref: "main", SHA: "abc123", Live: live}},
+		Definitions: []resolver.PlannedDefinition{{
+			Category: cat, Name: "guard", Definition: def, StackName: id,
+			SourceURL: "file:///r.git", SourceRef: "main", SourceSHA: "abc123", SourceLive: live,
+		}},
+	}
+}
+
+// The gate asks only for executable content resolved live, and then only
+// when the run writes and --yes was not given; without a terminal it refuses
+// with exit 1, and at one only a yes passes. The question goes to stderr,
+// after the list.
+func TestGateLiveContentAsksOnlyForLiveCode(t *testing.T) {
+	hook := &definitions.Hook{}
+	skill := &definitions.Skill{Body: "Plain text."}
+	for name, tc := range map[string]struct {
+		plan     *resolver.Plan
+		dryRun   bool
+		yes      bool
+		terminal bool
+		answer   string
+		code     int
+		asked    bool
+		listed   bool
+	}{
+		"no terminal":       {plan: gatePlan(hook, definitions.CategoryHook, true), code: 1, listed: true},
+		"answered yes":      {plan: gatePlan(hook, definitions.CategoryHook, true), terminal: true, answer: "y\n", asked: true, listed: true},
+		"answered no":       {plan: gatePlan(hook, definitions.CategoryHook, true), terminal: true, answer: "no\n", code: 1, asked: true, listed: true},
+		"--yes":             {plan: gatePlan(hook, definitions.CategoryHook, true), yes: true, listed: true},
+		"dry run":           {plan: gatePlan(hook, definitions.CategoryHook, true), dryRun: true, listed: true},
+		"pinned hook":       {plan: gatePlan(hook, definitions.CategoryHook, false)},
+		"live, not running": {plan: gatePlan(skill, definitions.CategorySkill, true)},
+	} {
+		var stdout, stderr strings.Builder
+		env := &Env{Stdin: strings.NewReader(tc.answer), Stdout: &stdout, Stderr: &stderr,
+			StdinIsTerminal: func() bool { return tc.terminal }}
+		err := gateLiveContent(env, tc.plan, tc.dryRun, tc.yes)
+		code := 0
+		if err != nil {
+			var coded *exitCodeError
+			if !errors.As(err, &coded) {
+				t.Fatalf("%s: gate = %v, want an exit code", name, err)
+			}
+			code = coded.code
+		}
+		if code != tc.code {
+			t.Errorf("%s: exit %d, want %d (%v)", name, code, tc.code, err)
+		}
+		if asked := strings.Contains(stderr.String(), "Proceed? [y/N]"); asked != tc.asked {
+			t.Errorf("%s: asked = %v, want %v:\n%s", name, asked, tc.asked, stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("%s: the gate wrote to stdout: %q", name, stdout.String())
+		}
+		if listed := strings.Contains(stderr.String(), "hooks/guard (hook) from --with file:///r.git/s.yaml at abc123"); listed != tc.listed {
+			t.Errorf("%s: listed = %v:\n%s", name, listed, stderr.String())
+		}
+	}
+}
+
+// reportEphemeral leaves executable content resolved live to the gate, and
+// still lists it from a local file.
+func TestReportEphemeralLeavesLiveCodeToTheGate(t *testing.T) {
+	var live, local strings.Builder
+	if err := reportEphemeral(&live, gatePlan(&definitions.Hook{}, definitions.CategoryHook, true)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(live.String(), "hooks/guard") {
+		t.Errorf("reportEphemeral lists live code the gate lists:\n%s", live.String())
+	}
+	plan := gatePlan(&definitions.Hook{}, definitions.CategoryHook, false)
+	plan.Definitions[0].SourceURL, plan.Definitions[0].SourceSHA = "", ""
+	if err := reportEphemeral(&local, plan); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(local.String(), "hooks/guard") {
+		t.Errorf("reportEphemeral does not list local code:\n%s", local.String())
 	}
 }

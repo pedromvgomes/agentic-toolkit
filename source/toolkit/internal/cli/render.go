@@ -30,13 +30,20 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"settings.json use managed-region markers so user content outside\n" +
 	"agtk's region is preserved on every render.\n" +
 	"\n" +
-	"--with <path> renders a stack over everything else for this run only:\n" +
-	"its definitions beat the manifest's stacks and the repo's own content,\n" +
-	"and a later --with beats an earlier one. Its refs resolve through the\n" +
-	"lockfile like any other, so a ref the lockfile does not pin fails.\n" +
-	"Neither " + ConfigFileName + " nor " + LockFileName + " is written, and\n" +
-	"the next render without --with removes everything it added. Project\n" +
-	"scope only; refused beside --source and --stack."
+	"--with renders a stack over everything else for this run only: its\n" +
+	"definitions beat the manifest's stacks and the repo's own content, and a\n" +
+	"later --with beats an earlier one. It takes a path, or URL[@ref] naming\n" +
+	"a stack file in a repository as <repo>.git/<path>[@<ref>] or\n" +
+	"<repo>.git#<name>[@<ref>]. A URL is fetched live and its commit printed;\n" +
+	"a ref only a --with stack reaches resolves live too, and one the\n" +
+	"lockfile pins keeps its pin. Code fetched live (hooks, MCP servers,\n" +
+	"settings, anything carrying hooks:) is listed with its commit and\n" +
+	"confirmed with Proceed? [y/N] before anything is written; --yes skips\n" +
+	"the question, and without a terminal and without --yes the render fails.\n" +
+	"--dry-run lists it and asks nothing. Neither " + ConfigFileName + " nor\n" +
+	LockFileName + " is written, and the next render without --with removes\n" +
+	"everything it added. Project scope only; refused beside --source and\n" +
+	"--stack."
 
 func newRenderSpec() *spec.Command {
 	manifest := NewManifestFlags()
@@ -45,14 +52,15 @@ func newRenderSpec() *spec.Command {
 	dryRun := spec.BoolFlag("dry-run", dryRunFlagUsage)
 	force := spec.BoolFlag("force", forceFlagUsage)
 	with := spec.StringSliceFlag("with", withFlagUsage, spec.Complete(spec.CompleteFiles()))
+	yes := spec.BoolFlag("yes", yesFlagUsage)
 	return &spec.Command{
 		Name:        "render",
 		Summary:     "Render the resolved plan to disk under .claude/",
 		Description: renderLong,
-		Flags:       append(manifest.Flags(), cache, scope, dryRun, force, with),
+		Flags:       append(manifest.Flags(), cache, scope, dryRun, force, with, yes),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
 		Run: func(_ context.Context, inv *spec.Invocation) error {
-			if err := checkWithUsage(inv.Env.WorkDir, with.Get(inv), scope.Get(inv),
+			if err := checkWithUsage(inv.Env.WorkDir, with.Get(inv), yes.Get(inv), scope.Get(inv),
 				manifest.source.Get(inv), manifest.stack.Get(inv)); err != nil {
 				return err
 			}
@@ -60,16 +68,20 @@ func newRenderSpec() *spec.Command {
 			if err != nil {
 				return err
 			}
-			return runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv), with.Get(inv))
+			env.StdinIsTerminal = func() bool { return inv.Env.IsTerminal(spec.Stdin) }
+			return codedExit(runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv), yes.Get(inv), with.Get(inv)))
 		},
 	}
 }
 
-// runRender renders the plan the lockfile pins. Each path in with is an
-// ephemeral stack resolved over the entry manifest through the same frozen
-// provider. Such a plan holds sources no colleague's or CI's render
-// composes, so nothing here writes the manifest or the lockfile.
-func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool, with []string) error {
+// runRender renders the plan the lockfile pins. Each argument in with is an
+// ephemeral stack resolved over the entry manifest; its refs resolve at their
+// lockfile pins or, where none matches, live, and the entry manifest's
+// through the lockfile alone. Such a plan holds sources no colleague's or
+// CI's render composes, so nothing here writes the manifest or the lockfile.
+// Executable content resolved live is confirmed, or yes given, before the
+// first write.
+func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force, yes bool, with []string) error {
 	scope, err := parseScope(scopeFlag)
 	if err != nil {
 		return err
@@ -82,17 +94,20 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool, with [
 	if err != nil {
 		return err
 	}
-	ephemeral, err := loadEphemeralStacks(env, with)
+	cache, err := buildCache(cacheRoot)
 	if err != nil {
 		return err
 	}
-	cache, err := buildCache(cacheRoot)
+	ephemeral, err := loadEphemeralStacks(env, cache, lock, with)
 	if err != nil {
 		return err
 	}
 	plan, err := target.resolve(sourcestore.NewFrozenProvider(cache, lock), ephemeral...)
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
+	}
+	if err := gateLiveContent(env, plan, dryRun, yes); err != nil {
+		return err
 	}
 	if err := reportEphemeral(env.Stderr, plan); err != nil {
 		return err

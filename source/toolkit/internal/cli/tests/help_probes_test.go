@@ -73,6 +73,17 @@ func TestRenderHelpNamesWith(t *testing.T) {
 	}
 }
 
+// render --help describes the URL form --with takes and the --yes that
+// confirms what it fetched live.
+func TestRenderHelpDescribesAWithURLAndYes(t *testing.T) {
+	res := runBinary(t, "render", "--help")
+	for _, want := range []string{"URL[@ref]", "<repo>.git#<name>[@<ref>]", "--yes", "Proceed? [y/N]"} {
+		if !strings.Contains(res.Stdout, want) {
+			t.Errorf("render --help does not carry %q:\n%s", want, res.Stdout)
+		}
+	}
+}
+
 // helpInvocation finds `agtk <words> --help` in prose, scripts and hooks.
 var helpInvocation = regexp.MustCompile(`agtk((?: [a-z][a-z-]*)+) --help`)
 
