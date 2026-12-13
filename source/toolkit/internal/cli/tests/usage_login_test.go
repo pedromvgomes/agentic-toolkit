@@ -3,10 +3,12 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -46,7 +48,12 @@ func newLoginServer(t *testing.T, answer loginAnswer) *loginServer {
 		}
 		data, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
+		// An endpoint with a path is served the same routes beneath it.
+		route := r.URL.Path
+		if i := strings.Index(route, "/v1/"); i >= 0 {
+			route = route[i:]
+		}
+		switch route {
 		case "/v1/login/device":
 			var req struct {
 				Label string `json:"label"`
@@ -440,6 +447,96 @@ func TestUsageLoginWithPrintFailsWhenStdoutCannotTakeTheTokenAndKeepsItOutOfTheE
 	path := filepath.Join(stateHome, "agentic-toolkit", "usage", "token")
 	if !strings.Contains(stderr, "could not be printed on stdout") || !strings.Contains(stderr, path) {
 		t.Errorf("stderr %q does not say the token stored in %s could not be printed", stderr, path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the token file: %v", err)
+	}
+	if strings.TrimSpace(string(data)) != minted {
+		t.Errorf("the token file holds %q, want the minted token", data)
+	}
+}
+
+// rightToLeftOverride is U+202E, a format character that reorders the text
+// after it on a terminal.
+const rightToLeftOverride = "‮"
+
+func TestUsageLoginPrintsTheEndpointGivenAndNotTheTokensSpellingOfIt(t *testing.T) {
+	t.Parallel()
+	// The token spells the path with a literal format character, the endpoint
+	// given spells it percent-encoded; SameEndpoint compares escaped forms, so
+	// the two name the same endpoint and the login succeeds.
+	srv := newLoginServer(t, func(t *testing.T, endpoint string) (int, string) {
+		return http.StatusOK, tokenBody(ingestToken(t, endpoint+"/"+rightToLeftOverride).String())
+	})
+	given := srv.URL + "/%E2%80%AE"
+	run := runBinaryWith(t, binaryOptions{}, "usage", "login", given)
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	if strings.Contains(run.Stderr, rightToLeftOverride) || strings.Contains(run.Stdout, rightToLeftOverride) {
+		t.Errorf("the output holds the token's format character: stdout %q, stderr %q", run.Stdout, run.Stderr)
+	}
+	if !strings.Contains(run.Stderr, "Logged in to "+given+" ") {
+		t.Errorf("stderr %q does not name the endpoint given", run.Stderr)
+	}
+}
+
+func TestUsageLoginWithPrintToAClosedPipeExitsOneAndSaysTheTokenIsStored(t *testing.T) {
+	t.Parallel()
+	answer, lastMinted := mintingAnswer()
+	srv := newLoginServer(t, answer)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("locate the test binary: %v", err)
+	}
+	home := t.TempDir()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With the read end closed before the child starts, the child's first
+	// write to stdout, the token, meets a pipe nobody reads.
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "usage", "login", srv.URL, "--print")
+	cmd.Dir = t.TempDir()
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + home + "/.config",
+		"XDG_STATE_HOME=" + home + "/.state",
+		"XDG_CACHE_HOME=" + home + "/.cache",
+		"GOCOVERDIR=" + coverDir(t),
+		actAsAgtk + "=1",
+	}
+	var stderr bytes.Buffer
+	cmd.Stdout = w
+	cmd.Stderr = &stderr
+	err = cmd.Start()
+	_ = w.Close()
+	if err != nil {
+		t.Fatalf("start agtk: %v", err)
+	}
+	err = cmd.Wait()
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatalf("run agtk: %v", err)
+	}
+	if code != loginFailed {
+		t.Fatalf("exit %d (state %v), want %d; stderr %q", code, cmd.ProcessState, loginFailed, stderr.String())
+	}
+	path := filepath.Join(home, ".state", "agentic-toolkit", "usage", "token")
+	if !strings.Contains(stderr.String(), "is stored in "+path+" but could not be printed on stdout") {
+		t.Errorf("stderr %q does not say the token stored in %s could not be printed", stderr.String(), path)
+	}
+	minted := lastMinted()
+	if strings.Contains(stderr.String(), secretOf(minted)) {
+		t.Errorf("the token's secret appears on stderr: %q", stderr.String())
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

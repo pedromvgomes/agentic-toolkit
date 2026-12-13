@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"go.vipengele.org/cli/spec"
 
@@ -134,7 +136,11 @@ func loginWithDeviceFlow(ctx context.Context, env *Env, opts loginOptions, stdou
 		return err
 	}
 	show := stdoutIsTerminal || opts.print
-	fmt.Fprintf(env.Stderr, "Logged in to %s with key id %s. The token is stored in %s.\n", tok.Endpoint(), tok.KeyID(), path)
+	// opts.endpoint passed CheckEndpoint's printable check and names the same
+	// endpoint as the token. The token's own spelling of it is checked by
+	// SameEndpoint only, which compares escaped forms, so it may hold a literal
+	// control or format character and is never printed.
+	fmt.Fprintf(env.Stderr, "Logged in to %s with key id %s. The token is stored in %s.\n", opts.endpoint, tok.KeyID(), path)
 	if show {
 		fmt.Fprintln(env.Stderr, "It is a secret, printed on stdout this once: anyone holding it can send usage rows as you.")
 	} else {
@@ -142,6 +148,10 @@ func loginWithDeviceFlow(ctx context.Context, env *Env, opts loginOptions, stdou
 	}
 	warnIfEnvironmentWins(env)
 	if show {
+		// A write to a closed pipe on stdout kills the process by SIGPIPE unless
+		// the signal is ignored, and the token is already stored by then: ignored,
+		// the write fails with EPIPE and the error below says where the token is.
+		signal.Ignore(syscall.SIGPIPE)
 		// The error wraps the write's own error, which names the stream and
 		// never the data, so the token stays out of the message.
 		if _, err := fmt.Fprintln(env.Stdout, tok.String()); err != nil {
