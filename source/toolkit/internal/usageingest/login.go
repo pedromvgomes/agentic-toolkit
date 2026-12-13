@@ -55,8 +55,15 @@ const maxDeviceCodeBytes = 1024
 // the client's length in bytes are the same number.
 var deviceCodeChars = regexp.MustCompile(`^[ -~]+$`)
 
-// errResponseTooLarge is a response body past maxResponseBytes, which no poll
-// repeated is expected to shrink.
+// maxLoginResponseBytes bounds a response body the flow reads. A device
+// response is at most a maxDeviceCodeBytes code and two URLs, and a token or a
+// token_error a few hundred bytes. A pending answer polls again, so without a
+// bound this tight a Worker padding every authorization_pending reply would
+// make each poll of a day-long flow download as much as maxResponseBytes.
+const maxLoginResponseBytes = 64 << 10
+
+// errResponseTooLarge is a response body past maxLoginResponseBytes, which no
+// poll repeated is expected to shrink.
 var errResponseTooLarge = errors.New("the response is larger than the bound")
 
 // The token_error codes of the contract.
@@ -135,8 +142,9 @@ type loginClient struct {
 // request: a failure is returned for the caller to start again. A device
 // response naming an http verification page is refused unless endpoint is
 // itself http, which CheckEndpoint admits only for a loopback host: otherwise
-// a remote Worker could present a service on the user's own machine as the
-// login page, and the user following the link would send it a request.
+// a remote Worker could present a plain-http service on the user's own machine
+// as the login page, and the user following the link would send it a request.
+// An https page, a loopback one included, is the Worker's to choose.
 func StartLogin(ctx context.Context, endpoint, label string, opts LoginOptions) (*Login, error) {
 	if err := CheckEndpoint(endpoint); err != nil {
 		return nil, err
@@ -311,7 +319,8 @@ func (l *Login) minted(data []byte, status int) (usagetoken.Token, error) {
 
 // pagesFitEndpoint refuses a verification page served over http when endpoint
 // is not http. Both pages have passed webURL, so an http page starts with the
-// lower-case "http:" and its host is loopback.
+// lower-case "http:" and its host is loopback. An https page passes whatever
+// its host, loopback included.
 func pagesFitEndpoint(l *Login, endpoint string) error {
 	u, err := url.Parse(endpoint)
 	if err != nil {
@@ -348,7 +357,7 @@ func statusError(doing, at string, status int) error {
 // device route's 400 is a failure reported by its status alone. Any other
 // status returns with a nil body, closed unread, so a 429, a 5xx or a device
 // route's 400 whose body stalls does not hold the flow until the request
-// timeout. A body past maxResponseBytes is errResponseTooLarge; any other
+// timeout. A body past maxLoginResponseBytes is errResponseTooLarge; any other
 // error beside a non-zero status is a body that failed to read.
 func (c loginClient) post(ctx context.Context, to string, payload []byte, readBadRequest bool) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -367,11 +376,11 @@ func (c loginClient) post(ctx context.Context, to string, payload []byte, readBa
 	if classify(resp.StatusCode) != classAnswer && (!readBadRequest || resp.StatusCode != http.StatusBadRequest) {
 		return resp.StatusCode, resp.Header, nil, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxLoginResponseBytes+1))
 	if err != nil {
 		return resp.StatusCode, resp.Header, nil, fmt.Errorf("read response: %w", err)
 	}
-	if len(data) > maxResponseBytes {
+	if len(data) > maxLoginResponseBytes {
 		return resp.StatusCode, resp.Header, nil, errResponseTooLarge
 	}
 	return resp.StatusCode, resp.Header, data, nil

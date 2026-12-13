@@ -375,12 +375,44 @@ func TestAnAnswerWhoseBodyFailsToReadPollsAgain(t *testing.T) {
 }
 
 func TestAnAnswerLargerThanTheBoundEndsTheWait(t *testing.T) {
-	_, doer, _, err := login(t, loginEndpoint, reply{status: 200, body: strings.Repeat(" ", maxResponseBytes+1)})
+	_, doer, _, err := login(t, loginEndpoint, reply{status: 200, body: strings.Repeat(" ", maxLoginResponseBytes+1)})
 	if !errors.Is(err, errResponseTooLarge) {
 		t.Fatalf("got %v, want errResponseTooLarge", err)
 	}
 	if len(doer.requests) != 2 {
 		t.Errorf("%d requests, want the start and one poll", len(doer.requests))
+	}
+}
+
+// A pending answer polls again, so a Worker padding every one would make each
+// poll of a day-long flow download as much as the bound allows.
+func TestAPendingAnswerPaddedPastTheLoginBoundEndsTheWait(t *testing.T) {
+	pending := `{"error":"authorization_pending"}`
+	_, doer, _, err := login(t, loginEndpoint, reply{status: 400, body: pending + strings.Repeat(" ", maxLoginResponseBytes+1-len(pending))})
+	if !errors.Is(err, errResponseTooLarge) {
+		t.Fatalf("got %v, want errResponseTooLarge", err)
+	}
+	if len(doer.requests) != 2 {
+		t.Errorf("%d requests, want the start and one poll", len(doer.requests))
+	}
+	if maxLoginResponseBytes >= maxResponseBytes {
+		t.Errorf("the login bound is %d bytes, not below the sender's %d", maxLoginResponseBytes, maxResponseBytes)
+	}
+}
+
+func TestAPendingAnswerExactlyAtTheLoginBoundIsRead(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	pending := `{"error":"authorization_pending"}`
+	padded := reply{status: 400, body: pending + strings.Repeat(" ", maxLoginResponseBytes-len(pending))}
+	_, doer, got, err := login(t, loginEndpoint, padded, tokenReply(tok.String()))
+	if err != nil {
+		t.Fatalf("a pending answer of exactly %d bytes: %v", maxLoginResponseBytes, err)
+	}
+	if got != tok.String() {
+		t.Errorf("returned another token than the one minted")
+	}
+	if len(doer.requests) != 3 {
+		t.Errorf("%d requests, want the start and two polls", len(doer.requests))
 	}
 }
 
@@ -1021,10 +1053,10 @@ func TestACodeThatExpiresDuringAPollIsNotWaitedOnAgain(t *testing.T) {
 func TestAnAnswerExactlyAtTheBoundIsRead(t *testing.T) {
 	tok := mintToken(t, loginEndpoint)
 	body := fmt.Sprintf(`{"token":%q}`, tok.String())
-	body += strings.Repeat(" ", maxResponseBytes-len(body))
+	body += strings.Repeat(" ", maxLoginResponseBytes-len(body))
 	_, _, got, err := login(t, loginEndpoint, reply{status: 200, body: body})
 	if err != nil {
-		t.Fatalf("an answer of exactly %d bytes: %v", maxResponseBytes, err)
+		t.Fatalf("an answer of exactly %d bytes: %v", maxLoginResponseBytes, err)
 	}
 	if got != tok.String() {
 		t.Errorf("returned another token than the one minted")
@@ -1136,15 +1168,15 @@ func deviceWithCode(code string) string {
 // Every poll sends the device code back, so an unbounded one makes every poll
 // of the flow as large as the response it came in.
 func TestADeviceCodeIsBoundedAt1024Bytes(t *testing.T) {
-	l, err := parseDeviceResponse([]byte(deviceWithCode(strings.Repeat("A", maxDeviceCodeBytes))))
+	l, err := parseDeviceResponse([]byte(deviceWithCode(strings.Repeat("A", 1024))))
 	if err != nil {
-		t.Fatalf("a %d-byte device_code: %v", maxDeviceCodeBytes, err)
+		t.Fatalf("a 1024-byte device_code: %v", err)
 	}
-	if len(l.deviceCode) != maxDeviceCodeBytes {
-		t.Errorf("device_code of %d bytes, want %d", len(l.deviceCode), maxDeviceCodeBytes)
+	if len(l.deviceCode) != 1024 {
+		t.Errorf("device_code of %d bytes, want 1024", len(l.deviceCode))
 	}
-	if _, err := parseDeviceResponse([]byte(deviceWithCode(strings.Repeat("A", maxDeviceCodeBytes+1)))); err == nil {
-		t.Errorf("a %d-byte device_code was accepted", maxDeviceCodeBytes+1)
+	if _, err := parseDeviceResponse([]byte(deviceWithCode(strings.Repeat("A", 1025)))); err == nil {
+		t.Error("a 1025-byte device_code was accepted")
 	}
 }
 
