@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // loginFailed is the exit code of a login that ran and ended without a token.
@@ -372,5 +378,66 @@ func TestUsageLoginWithNeitherAnEndpointNorTokenStdinIsAUsageError(t *testing.T)
 	}
 	if _, _, ok := tokenFile(t, run); ok {
 		t.Error("a usage error left a token file")
+	}
+}
+
+// runLoginInProcess runs agtk in this process with stdout and terminal as
+// given and the usage state directory, which the token store finds through
+// the process environment, moved to stateHome. It cannot run in parallel.
+func runLoginInProcess(t *testing.T, stdin string, stdout io.Writer, terminal func(spec.Stream) bool, args ...string) (code int, stderr, stateHome string) {
+	t.Helper()
+	stateHome = t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateHome)
+	t.Setenv(usagetoken.EnvVar, "")
+	var errBuf bytes.Buffer
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(stdin), stdout, &errBuf)
+	env.Terminal = terminal
+	code = cli.ExecuteApp(cli.Options{Env: env}, args)
+	return code, errBuf.String(), stateHome
+}
+
+func TestUsageLoginWithPrintFailsWhenStdoutCannotTakeTheTokenAndKeepsItOutOfTheError(t *testing.T) {
+	answer, lastMinted := mintingAnswer()
+	srv := newLoginServer(t, answer)
+	code, stderr, stateHome := runLoginInProcess(t, "", failingWriter{}, nil, "usage", "login", srv.URL, "--print")
+	if code != loginFailed {
+		t.Fatalf("exit %d, want %d; stderr %q", code, loginFailed, stderr)
+	}
+	minted := lastMinted()
+	if minted == "" {
+		t.Fatal("the server minted no token")
+	}
+	if strings.Contains(stderr, secretOf(minted)) {
+		t.Errorf("the token's secret appears on stderr or in the error: %q", stderr)
+	}
+	path := filepath.Join(stateHome, "agentic-toolkit", "usage", "token")
+	if !strings.Contains(stderr, "could not be printed on stdout") || !strings.Contains(stderr, path) {
+		t.Errorf("stderr %q does not say the token stored in %s could not be printed", stderr, path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the token file: %v", err)
+	}
+	if strings.TrimSpace(string(data)) != minted {
+		t.Errorf("the token file holds %q, want the minted token", data)
+	}
+}
+
+func TestUsageLoginTokenStdinRefusesATerminalAndStoresNothing(t *testing.T) {
+	token := ingestToken(t, "https://ingest.example.com").String()
+	var out bytes.Buffer
+	stdinIsTerminal := func(s spec.Stream) bool { return s == spec.Stdin }
+	code, stderr, stateHome := runLoginInProcess(t, token+"\n", &out, stdinIsTerminal, "usage", "login", "--token-stdin")
+	if code != loginFailed {
+		t.Fatalf("exit %d, want %d; stderr %q", code, loginFailed, stderr)
+	}
+	if !strings.Contains(stderr, "pipe or redirect") {
+		t.Errorf("stderr %q does not say to pipe or redirect the token", stderr)
+	}
+	if strings.Contains(stderr, secretOf(token)) || out.Len() != 0 {
+		t.Errorf("the refusal printed something of the token: stdout %q, stderr %q", out.String(), stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(stateHome, "agentic-toolkit", "usage", "token")); !os.IsNotExist(err) {
+		t.Errorf("a refused --token-stdin left a token file (stat: %v)", err)
 	}
 }

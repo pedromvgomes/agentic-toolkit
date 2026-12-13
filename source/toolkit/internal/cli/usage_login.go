@@ -30,6 +30,13 @@ const (
 		"--token-stdin stores a token issued elsewhere instead: it reads one\n" +
 		"token from stdin, checks its format and checksum offline, stores it and\n" +
 		"prints nothing. It takes no endpoint, since the token names its own.\n" +
+		"Stdin must be a pipe or a file, as in\n" +
+		"\n" +
+		"  agtk usage login --token-stdin < file\n" +
+		"\n" +
+		"A terminal is refused: it echoes the token as it is typed. Stdin is read\n" +
+		"until it is closed, so whatever writes the token must close stdin after\n" +
+		"it; a writer that holds stdin open holds the login with it.\n" +
 		"\n" +
 		usagetoken.EnvVar + ", when set, wins over the token file; login stores the\n" +
 		"file all the same and warns. config.yaml is neither read nor written.\n" +
@@ -37,7 +44,9 @@ const (
 		"Exit codes:\n" +
 		"  0  the token is stored\n" +
 		"  1  the login failed, was denied or expired, the token does not parse,\n" +
-		"     or the token file cannot be written\n" +
+		"     the token file cannot be written, stdin is a terminal under\n" +
+		"     --token-stdin, or a token to be printed could not be written to\n" +
+		"     stdout (it is stored all the same)\n" +
 		"  2  usage error: an endpoint together with --token-stdin, neither of\n" +
 		"     them, or --name or --print with --token-stdin"
 	usageLoginNameUsage       = "label the token is given at the endpoint (default: the host name)"
@@ -93,6 +102,9 @@ func newUsageLoginSpec() *spec.Command {
 			}
 			env := invocationEnv(inv)
 			if opts.tokenStdin {
+				if inv.Env.IsTerminal(spec.Stdin) {
+					return errors.New("--token-stdin does not read a terminal, which echoes the token; pipe or redirect it, as in `agtk usage login --token-stdin < file`")
+				}
 				return loginFromStdin(ctx, env)
 			}
 			return loginWithDeviceFlow(ctx, env, opts, inv.Env.IsTerminal(spec.Stdout))
@@ -132,7 +144,11 @@ func loginWithDeviceFlow(ctx context.Context, env *Env, opts loginOptions, stdou
 	}
 	warnIfEnvironmentWins(env)
 	if show {
-		fmt.Fprintln(env.Stdout, tok.String())
+		// The error wraps the write's own error, which names the stream and
+		// never the data, so the token stays out of the message.
+		if _, err := fmt.Fprintln(env.Stdout, tok.String()); err != nil {
+			return fmt.Errorf("the token is stored in %s but could not be printed on stdout: %w", path, err)
+		}
 	}
 	return nil
 }
