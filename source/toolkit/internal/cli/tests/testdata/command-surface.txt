@@ -67,6 +67,8 @@ update: --check --no-completion --yes
 usage:
 usage account:
 usage account list: --json
+usage login: --name --print --token-stdin
+usage logout:
 usage push: --all --hook --min-interval --rebind-pending --session
 version: --json
 workflow:

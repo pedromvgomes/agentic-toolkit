@@ -149,7 +149,7 @@ func specCommands() []*spec.Command {
 // newUsageGroupSpec is the usage group with every command under it.
 func newUsageGroupSpec() *spec.Command {
 	group := newUsageSpec()
-	group.Commands = append(group.Commands, newUsagePushSpec())
+	group.Commands = append(group.Commands, newUsagePushSpec(), newUsageLoginSpec(), newUsageLogoutSpec())
 	return group
 }
 
