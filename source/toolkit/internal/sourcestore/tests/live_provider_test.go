@@ -85,24 +85,24 @@ func TestLiveProvider_CacheHit_OnSecondProvide(t *testing.T) {
 		t.Fatalf("first Provide: %v", err)
 	}
 
-	// Break the remote: rename the bare directory so a second fetch
-	// would fail. A cache hit must still succeed.
+	// Break the remote: rename the bare directory so any network call
+	// fails. The same provider answers a ref it has resolved from memory
+	// and the cache; a new provider has to ask the remote, and fails there.
 	bare := strings.TrimPrefix(url, "file://")
 	moved := bare + ".moved"
 	if err := os.Rename(bare, moved); err != nil {
 		t.Fatalf("rename bare: %v", err)
 	}
 
-	_, rr, err := provider.Provide(sourceref.Source{URL: url, Ref: "main"})
-	if err == nil {
-		t.Fatalf("expected ls-remote to fail after remote moved, got success with SHA %s", rr.SHA)
+	if _, rr, err := provider.Provide(sourceref.Source{URL: url, Ref: "main"}); err != nil || rr.SHA != sha {
+		t.Errorf("second Provide = %+v, %v; want main at %s without the remote", rr, err, sha)
 	}
 
-	// Now teach the test what we actually want: with the remote gone,
-	// LiveProvider's ls-remote step is what fails — confirming the
-	// cache layout is keyed by SHA but the ref-resolution still hits
-	// the remote on every Provide. That's by design for `agtk lock`,
-	// which is meant to refresh refs.
+	fresh := sourcestore.NewLiveProvider(sourcestore.NewCache(cacheRoot))
+	_, _, err := fresh.Provide(sourceref.Source{URL: url, Ref: "main"})
+	if err == nil {
+		t.Fatal("a new provider resolved a ref with the remote gone")
+	}
 	if !strings.Contains(err.Error(), "ls-remote") {
 		t.Errorf("error should reference ls-remote, got: %v", err)
 	}

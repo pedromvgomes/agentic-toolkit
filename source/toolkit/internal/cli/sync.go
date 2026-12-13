@@ -75,7 +75,11 @@ func runSync(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
 		for _, d := range plan.Diagnostics {
 			fmt.Fprintln(env.Stderr, "diag:", d.Message)
 		}
-		data, err := marshalLock(plan.Lockfile(), configPath)
+		resolved, err := plan.Lockfile()
+		if err != nil {
+			return err
+		}
+		data, err := marshalLock(resolved, configPath)
 		if err != nil {
 			return err
 		}

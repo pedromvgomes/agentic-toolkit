@@ -70,7 +70,10 @@ func runLock(env *Env, cacheRoot string, frozen, jsonOut bool) error {
 			fmt.Fprintln(env.Stderr, "diag:", d.Message)
 		}
 	}
-	resolved := plan.Lockfile()
+	resolved, err := plan.Lockfile()
+	if err != nil {
+		return err
+	}
 	data, err := marshalLock(resolved, configFilePath(env))
 	if err != nil {
 		return err
