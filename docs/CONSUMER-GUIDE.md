@@ -917,6 +917,33 @@ commands); before the subcommand they are a usage error (exit 2):
   Use this for local development of a toolkit before pushing, or to apply a
   shared toolkit checkout without going through a git URL.
 
+- **`agtk render --with <path>`** — render a local stack over the repository's own stacks and
+  content for one run, without naming it in the entry manifest. `--stack` and `--source` replace
+  the entry manifest's stacks; `--with` adds to them. It is repeatable, and a later `--with` beats
+  an earlier one. The stack beats the repository's stacks and its local content, and every
+  collision it wins is reported on stderr, together with the executable content it adds: hooks,
+  MCP servers, settings and any definition carrying `hooks:`.
+
+  ```bash
+  agtk render --with ../experiments/try-this.yaml
+  ```
+
+  Neither the manifest nor the lockfile is written. The next `agtk render` without `--with`
+  prunes what it added, and so does a user-level session-start render (the hook that runs
+  `agtk render`) at the next session start. Until then `agtk status` reports the stack as live and
+  exits non-zero, even when the stack changed no file agtk tracks: it reads the record from the
+  Claude and the Codex sidecar manifests, and names a stack rendered for both platforms once.
+
+  The path resolves against the working directory. The stack's filesystem is rooted at the nearest
+  ancestor of the file holding `.agentic-toolkit/`, or at the file's own directory when none does.
+  Bare names and `root:` resolve under that root, `./` entries resolve beside the stack file, and
+  a `../` leaving the root is refused. A URL the stack refers to must already be pinned in the
+  lockfile; an unpinned one fails the render. A URL as the `--with` argument itself is not
+  supported.
+
+  `--with` is accepted by `render` only, and is refused beside `--stack`, beside `--source` and
+  with `--scope user` (exit 2).
+
 ## User configuration
 
 agtk's own preferences live in `${XDG_CONFIG_HOME:-~/.config}/agentic-toolkit/config.yaml`

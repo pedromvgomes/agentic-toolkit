@@ -131,6 +131,9 @@ func Render(plan *resolver.Plan, opts Options) error {
 
 	var errs []error
 	newManifest := fsops.NewManifestState()
+	for _, e := range plan.Ephemeral {
+		newManifest.Ephemeral = append(newManifest.Ephemeral, e.Display)
+	}
 	for _, op := range ops {
 		if err := wholeOps.ApplyWholeOp(op, newManifest, opts.Stdout); err != nil {
 			errs = append(errs, err)
@@ -153,11 +156,36 @@ func Render(plan *resolver.Plan, opts Options) error {
 		errs = append(errs, err)
 	}
 
+	// A failed step can leave ephemeral content on disk — an unremoved
+	// file, a .mcp.json or settings.json still carrying a server or hook —
+	// so the previous render's ephemeral stacks stay recorded until a
+	// render completes cleanly. Without that, status reads no marker
+	// while the content is still live.
+	if len(errs) > 0 {
+		newManifest.Ephemeral = unionEphemeral(newManifest.Ephemeral, manifest.Ephemeral)
+	}
+
 	if err := wholeOps.WriteManifest(roots.ScopeRoot, newManifest); err != nil {
 		errs = append(errs, err)
 	}
 
 	return errors.Join(errs...)
+}
+
+// unionEphemeral returns current followed by each entry of previous that
+// current lacks.
+func unionEphemeral(current, previous []string) []string {
+	seen := make(map[string]bool, len(current))
+	for _, e := range current {
+		seen[e] = true
+	}
+	for _, e := range previous {
+		if !seen[e] {
+			seen[e] = true
+			current = append(current, e)
+		}
+	}
+	return current
 }
 
 // reportDryRun prints what each whole-owned file's intended action would

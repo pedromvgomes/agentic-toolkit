@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -223,6 +224,70 @@ func TestRemoveStale_RefusesEntriesOutsideRoot(t *testing.T) {
 	}
 }
 
+// TestRemoveStale_KeepsTrackingAFileItCannotRemove: a stale file whose
+// removal fails is still on disk, so it stays in the new manifest with
+// its previous hash and the next render retries it. Dropped, it would be
+// a file nothing tracks.
+func TestRemoveStale_KeepsTrackingAFileItCannotRemove(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes do not refuse removal on windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file modes")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(locked, "stale.md")
+	if err := os.WriteFile(stale, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	oldManifest := fsops.NewManifestState()
+	oldManifest.Files["locked/stale.md"] = "h1"
+	newManifest := fsops.NewManifestState()
+
+	var out bytes.Buffer
+	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, &out)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "remove stale") {
+		t.Fatalf("want one removal failure, got %v", errs)
+	}
+	if newManifest.Files["locked/stale.md"] != "h1" {
+		t.Errorf("the unremoved file left the manifest: %v", newManifest.Files)
+	}
+	if strings.Contains(out.String(), "removed") {
+		t.Errorf("a failed removal was reported as removed: %q", out.String())
+	}
+}
+
+// TestRemoveStale_DropsEntriesWhoseDirectoryBecameAFile: a regular file
+// where a tracked directory was cannot hold the tracked path, so the
+// entry is dropped rather than failing every later render.
+func TestRemoveStale_DropsEntriesWhoseDirectoryBecameAFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "extra"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldManifest := fsops.NewManifestState()
+	oldManifest.Files["extra/SKILL.md"] = "h1"
+	oldManifest.Files["extra/sub/SKILL.md"] = "h2"
+	newManifest := fsops.NewManifestState()
+
+	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	if len(errs) != 0 {
+		t.Fatalf("want no errors, got %v", errs)
+	}
+	if len(newManifest.Files) != 0 {
+		t.Errorf("entries under a file stayed tracked: %v", newManifest.Files)
+	}
+}
+
 // TestRemoveStale_RefusesEntriesBehindAnEscapingSymlink: `..` segments
 // are one way out of the root and a symlinked ancestor is the other. A
 // lexical check passes the second, and the removal then follows the
@@ -375,5 +440,26 @@ func TestBuildActionOps_RefusesSymbolicLinksInTheSource(t *testing.T) {
 		if _, err := fsops.New("claude").BuildActionOps(d, t.TempDir(), "skills"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
 			t.Errorf("copy from %q: want a symbolic-link refusal, got %v", from, err)
 		}
+	}
+}
+
+// TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved: a
+// tracked path whose directory is a symlink loop may still hold the file,
+// so the failure is reported and the entry keeps its previous hash.
+func TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(filepath.Join(root, "loop"), filepath.Join(root, "loop")); err != nil {
+		t.Fatalf("create a symlink loop: %v", err)
+	}
+	oldManifest := fsops.NewManifestState()
+	oldManifest.Files["loop/SKILL.md"] = "h1"
+	newManifest := fsops.NewManifestState()
+
+	errs := fsops.New("test").RemoveStale(root, oldManifest, newManifest, nil)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "resolve stale") {
+		t.Fatalf("want one resolve failure, got %v", errs)
+	}
+	if newManifest.Files["loop/SKILL.md"] != "h1" {
+		t.Errorf("the unresolved entry left the manifest: %v", newManifest.Files)
 	}
 }

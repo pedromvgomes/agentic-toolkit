@@ -43,11 +43,17 @@ type Drift struct {
 	// of scope here.
 	HasInstructions bool
 	HasSettings     bool
+
+	// Ephemeral lists the display paths of the ephemeral stacks the last
+	// render composed, as its manifest recorded them. Their definitions
+	// can sit in files Diff does not byte-compare, so the marker is the
+	// only drift such a stack leaves.
+	Ephemeral []string
 }
 
 // Clean reports whether the drift is empty in every bucket.
 func (d Drift) Clean() bool {
-	return len(d.Missing) == 0 && len(d.Modified) == 0 && len(d.New) == 0 && len(d.Stale) == 0
+	return len(d.Missing) == 0 && len(d.Modified) == 0 && len(d.New) == 0 && len(d.Stale) == 0 && len(d.Ephemeral) == 0
 }
 
 // Diff computes the render-state drift for plan against opts. opts is
@@ -80,7 +86,7 @@ func Diff(plan *resolver.Plan, opts Options) (Drift, error) {
 		planned[op.RelPath] = fsops.ContentHash(op.Content)
 	}
 
-	var d Drift
+	d := Drift{Ephemeral: manifest.Ephemeral}
 
 	// Tracked files: missing or modified relative to the manifest.
 	trackedKeys := make([]string, 0, len(manifest.Files))

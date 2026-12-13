@@ -28,7 +28,15 @@ const renderLong = "Reads " + ConfigFileName + " and " + LockFileName + ", resol
 	"sidecar .agtk-manifest.json per platform. Existing files not in the\n" +
 	"manifest cause a refusal — pass --force to overwrite. CLAUDE.md and\n" +
 	"settings.json use managed-region markers so user content outside\n" +
-	"agtk's region is preserved on every render."
+	"agtk's region is preserved on every render.\n" +
+	"\n" +
+	"--with <path> renders a stack over everything else for this run only:\n" +
+	"its definitions beat the manifest's stacks and the repo's own content,\n" +
+	"and a later --with beats an earlier one. Its refs resolve through the\n" +
+	"lockfile like any other, so a ref the lockfile does not pin fails.\n" +
+	"Neither " + ConfigFileName + " nor " + LockFileName + " is written, and\n" +
+	"the next render without --with removes everything it added. Project\n" +
+	"scope only; refused beside --source and --stack."
 
 func newRenderSpec() *spec.Command {
 	manifest := NewManifestFlags()
@@ -36,23 +44,32 @@ func newRenderSpec() *spec.Command {
 	scope := spec.StringFlag("scope", scopeFlagUsage, spec.Default("project"))
 	dryRun := spec.BoolFlag("dry-run", dryRunFlagUsage)
 	force := spec.BoolFlag("force", forceFlagUsage)
+	with := spec.StringSliceFlag("with", withFlagUsage, spec.Complete(spec.CompleteFiles()))
 	return &spec.Command{
 		Name:        "render",
 		Summary:     "Render the resolved plan to disk under .claude/",
 		Description: renderLong,
-		Flags:       append(manifest.Flags(), cache, scope, dryRun, force),
+		Flags:       append(manifest.Flags(), cache, scope, dryRun, force, with),
 		FlagGroups:  []spec.FlagGroup{manifest.Group()},
 		Run: func(_ context.Context, inv *spec.Invocation) error {
+			if err := checkWithUsage(inv.Env.WorkDir, with.Get(inv), scope.Get(inv),
+				manifest.source.Get(inv), manifest.stack.Get(inv)); err != nil {
+				return err
+			}
 			env, err := manifest.Env(inv)
 			if err != nil {
 				return err
 			}
-			return runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv))
+			return runRender(env, cache.Get(inv), scope.Get(inv), dryRun.Get(inv), force.Get(inv), with.Get(inv))
 		},
 	}
 }
 
-func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error {
+// runRender renders the plan the lockfile pins. Each path in with is an
+// ephemeral stack resolved over the entry manifest through the same frozen
+// provider. Such a plan holds sources no colleague's or CI's render
+// composes, so nothing here writes the manifest or the lockfile.
+func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool, with []string) error {
 	scope, err := parseScope(scopeFlag)
 	if err != nil {
 		return err
@@ -65,15 +82,21 @@ func runRender(env *Env, cacheRoot, scopeFlag string, dryRun, force bool) error 
 	if err != nil {
 		return err
 	}
+	ephemeral, err := loadEphemeralStacks(env, with)
+	if err != nil {
+		return err
+	}
 	cache, err := buildCache(cacheRoot)
 	if err != nil {
 		return err
 	}
-	plan, err := target.resolve(sourcestore.NewFrozenProvider(cache, lock))
+	plan, err := target.resolve(sourcestore.NewFrozenProvider(cache, lock), ephemeral...)
 	if err != nil {
 		return fmt.Errorf("resolve: %w", err)
 	}
-
+	if err := reportEphemeral(env.Stderr, plan); err != nil {
+		return err
+	}
 	return renderPlatforms(plan, env, scope, dryRun, force)
 }
 
@@ -127,7 +150,9 @@ func renderPlatforms(plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, 
 
 // narrowToPlatform drops the definitions that declare a platforms:
 // allowlist p is not on, so each adapter renders only what was meant for
-// it. A definition without the field targets every platform.
+// it. A definition without the field targets every platform. A dropped
+// winner that displaced a definition targeting p is replaced by that
+// definition, its fallback for p, so the platform keeps what it had.
 //
 // This runs per platform rather than inside an adapter because the
 // allowlist is a property of the definition, not of any one platform's
@@ -139,12 +164,18 @@ func renderPlatforms(plan *resolver.Plan, env *Env, scope claude.Scope, dryRun, 
 // by no one.
 func narrowToPlatform(plan *resolver.Plan, p definitions.Platform) *resolver.Plan {
 	kept := make([]resolver.PlannedDefinition, 0, len(plan.Definitions))
+	changed := false
 	for _, d := range plan.Definitions {
 		if targetsPlatform(d.Definition, p) {
 			kept = append(kept, d)
+			continue
+		}
+		changed = true
+		if fb, ok := d.Fallbacks[p]; ok {
+			kept = append(kept, fb)
 		}
 	}
-	if len(kept) == len(plan.Definitions) {
+	if !changed {
 		return plan
 	}
 	narrowed := *plan

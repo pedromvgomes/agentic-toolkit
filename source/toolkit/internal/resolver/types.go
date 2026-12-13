@@ -17,7 +17,8 @@
 //     stack file's source), local path (./… relative to that source), and
 //     external URL (with `.git/` boundary).
 //   - Override semantics: same (category, name) pair = later wins. What the
-//     entry manifest's own root holds always wins last.
+//     entry manifest's own root holds wins over every stack it composes;
+//     only an ephemeral stack (ResolveWith) is applied after it.
 //
 // The lockfile pins every URL the resolver touched: stack files reached
 // via `stacks:`/`extends:` and external definition sources reached via
@@ -42,8 +43,9 @@ type Plan struct {
 	EntryManifest *stack.EntryManifest
 
 	// StackOrder is the depth-first post-order list of stack identifiers
-	// the resolver visited. Index 0 is the deepest-first child; the last
-	// entry is the entry-point itself (identifier ""). Used by adapters
+	// the resolver visited. Index 0 is the deepest-first child; the
+	// entry-point itself (identifier "") comes after its own closure, and
+	// only the closures of Ephemeral stacks follow it. Used by adapters
 	// for last-wins tiebreaking on contributions from different stacks
 	// (e.g. settings.json top-level keys).
 	StackOrder []string
@@ -63,6 +65,69 @@ type Plan struct {
 	// implicit-source classifications. Empty when nothing of note
 	// happened.
 	Diagnostics []Diagnostic
+
+	// Ephemeral is every ephemeral stack the plan resolved over the entry
+	// manifest, in the order they were given. Their closures follow the
+	// entry manifest's "" in StackOrder, in the same order, so a later one
+	// wins every order-dependent merge. Empty for a plain resolve.
+	Ephemeral []PlannedEphemeral
+}
+
+// EphemeralStack is an Ephemeral Stack handed to ResolveWith: a stack file
+// at Path inside FS, resolved for one render only. Display is how the
+// person named it, which errors and the Plan report since the resolver
+// sees only FS.
+//
+// FS is the stack's root: a bare name and `root:` resolve under it as for
+// any stack, and a path that climbs out of it is refused.
+type EphemeralStack struct {
+	FS      fs.FS
+	Path    string
+	Display string
+}
+
+// PlannedEphemeral records one resolved ephemeral stack.
+type PlannedEphemeral struct {
+	// Display is EphemeralStack.Display, unchanged.
+	Display string
+
+	// Identifier is the stack file's own identifier in StackOrder.
+	Identifier string
+
+	// Closure is the identifiers of the stack and every stack its
+	// `extends:` reach, in the order they appear in StackOrder; the last is
+	// Identifier. Each one starts with "with[<index>]:", so none of them
+	// aliases an identifier the entry manifest's closure or another
+	// ephemeral stack uses.
+	Closure []string
+}
+
+// IsEphemeral reports whether id identifies a stack in some ephemeral
+// stack's closure.
+func (p *Plan) IsEphemeral(id string) bool {
+	for _, e := range p.Ephemeral {
+		for _, c := range e.Closure {
+			if c == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// EphemeralCollisions is the override diagnostics an ephemeral stack's win
+// produced over a different definition: the collisions a render reports.
+// An override whose loser is the same definition from the same source is
+// left out — an ephemeral stack re-applying a closure the entry manifest
+// already composes displaces its own earlier copy, which changes nothing.
+func (p *Plan) EphemeralCollisions() []Diagnostic {
+	var out []Diagnostic
+	for _, d := range p.Diagnostics {
+		if d.Kind == DiagOverride && !d.SameDefinition && p.IsEphemeral(d.StackName) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // SourceKind classifies how a source ended up in the plan.
@@ -150,6 +215,15 @@ type PlannedDefinition struct {
 	// Actions are the copy actions the stack entry declared, in order.
 	// Only a skill entry carries any.
 	Actions []stack.Action
+
+	// Fallbacks holds, for each platform this definition's platforms:
+	// allowlist excludes, the definition it overrode that does target that
+	// platform — the most recent one. A render for such a platform uses
+	// the fallback in this definition's place, so narrowing a winner to
+	// some platforms does not take the (category, name) away from the
+	// rest. Nil when the winner targets every platform anything it
+	// displaced did; a fallback's own Fallbacks is always nil.
+	Fallbacks map[definitions.Platform]PlannedDefinition
 }
 
 // DiagnosticKind enumerates the structured diagnostics the resolver emits.
@@ -220,6 +294,21 @@ type Diagnostic struct {
 
 	// StackName is the stack whose entry generated this diagnostic.
 	StackName string
+
+	// OverriddenStack is, for DiagOverride, the identifier of the stack the
+	// losing definition came from.
+	OverriddenStack string
+
+	// SameDefinition is, for DiagOverride, whether the loser is the same
+	// file from the same source as the winner: the same URL and ref, or the
+	// same local filesystem, at the same path. It is true when one closure
+	// is applied twice and its second application displaces its first.
+	SameDefinition bool
+
+	// KeptFor is, for DiagOverride, the platforms the winner's platforms:
+	// allowlist excludes and an earlier definition still renders for: the
+	// winner's PlannedDefinition.Fallbacks, in AllPlatforms order.
+	KeptFor []definitions.Platform
 }
 
 // EffectivePlatforms returns the rendering targets for this plan. A Plan

@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -302,6 +303,16 @@ func (o Ops) ApplyWholeOp(op WholeOp, newManifest ManifestState, stdout io.Write
 // root; a key whose ancestor directory is a symlink pointing elsewhere
 // is the other, and the branch that can commit the key can commit the
 // symlink beside it.
+//
+// A tracked path with a regular file where one of its directories was
+// (ENOTDIR) cannot hold the tracked file, and never will until that file
+// is removed, so it counts as gone like a missing path: retained, it would
+// fail every later render.
+//
+// A path whose removal failed stays in newManifest with its previous
+// hash: dropped from the manifest, it would be a file no later render
+// knows to prune. A path refused as an escape is dropped, so a tampered
+// entry fails one render rather than every one after it.
 func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, stdout io.Writer) []error {
 	// Resolve the root itself too, so a consumer who symlinks their
 	// render root somewhere is not mistaken for an escape.
@@ -318,8 +329,13 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 		full := filepath.Join(root, relPath)
 		parent, perr := filepath.EvalSymlinks(filepath.Dir(full))
 		if perr != nil {
-			// The directory is gone, so the entry is too. Nothing to
-			// remove, and nothing that could escape through it.
+			if gone(perr) {
+				// The directory is gone, so the entry is too. Nothing to
+				// remove, and nothing that could escape through it.
+				continue
+			}
+			errs = append(errs, fmt.Errorf("%s: resolve stale %s: %w", o.Prefix, full, perr))
+			newManifest.Files[relPath] = oldManifest.Files[relPath]
 			continue
 		}
 		// Resolve only the parent: the entry itself may legitimately be
@@ -330,13 +346,20 @@ func (o Ops) RemoveStale(root string, oldManifest, newManifest ManifestState, st
 			errs = append(errs, fmt.Errorf("%s: manifest entry %q resolves outside %s; not removed", o.Prefix, relPath, root))
 			continue
 		}
-		if rerr := os.Remove(resolved); rerr != nil && !os.IsNotExist(rerr) {
+		if rerr := os.Remove(resolved); rerr != nil && !gone(rerr) {
 			errs = append(errs, fmt.Errorf("%s: remove stale %s: %w", o.Prefix, resolved, rerr))
+			newManifest.Files[relPath] = oldManifest.Files[relPath]
 		} else if stdout != nil {
 			fmt.Fprintf(stdout, "removed %s\n", resolved)
 		}
 	}
 	return errs
+}
+
+// gone reports whether err says the path cannot hold a file: it does not
+// exist, or one of its directories is a regular file.
+func gone(err error) bool {
+	return os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)
 }
 
 // withinRoot reports whether full names a path inside root. Both are
@@ -398,6 +421,12 @@ const manifestVersion = 1
 type ManifestState struct {
 	Version int               `json:"version"`
 	Files   map[string]string `json:"files"`
+
+	// Ephemeral is the display path of each ephemeral stack the render
+	// that wrote this manifest composed over the entry manifest. A render
+	// with none leaves it empty and omitted, and a reader that does not
+	// know the field ignores it.
+	Ephemeral []string `json:"ephemeral,omitempty"`
 }
 
 // NewManifestState returns an empty manifest at the current version.
