@@ -166,7 +166,7 @@ func TestAPendingLoginPollsAtTheIntervalUntilTheTokenArrives(t *testing.T) {
 		t.Errorf("waits %v, want %v", c.waits, want)
 	}
 	for _, r := range doer.requests[1:] {
-		if r.url != loginEndpoint+LoginTokenPath {
+		if r.url != loginEndpoint+LoginPollPath {
 			t.Errorf("polled %q", r.url)
 		}
 		if want := map[string]string{"device_code": "dev-code-1"}; !reflect.DeepEqual(r.body, want) {
@@ -946,5 +946,119 @@ func TestAnUnknownTokenErrorCodeNeverReachesTheError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), secret) {
 		t.Errorf("the error carries the Worker's text: %v", err)
+	}
+}
+
+func TestACodeThatExpiresDuringAPollIsNotWaitedOnAgain(t *testing.T) {
+	c := newClock()
+	polls := 0
+	doer := doerFunc(func(*http.Request) (*http.Response, error) {
+		polls++
+		if polls == 1 {
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceWith("10", "5")))}, nil
+		}
+		// The poll takes the rest of the code's lifetime.
+		c.now = c.now.Add(5 * time.Second)
+		return &http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"authorization_pending"}`))}, nil
+	})
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Wait(context.Background()); !errors.Is(err, ErrLoginExpired) {
+		t.Fatalf("got %v, want ErrLoginExpired", err)
+	}
+	if want := []time.Duration{5 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v: a code with no lifetime left is not waited on", c.waits, want)
+	}
+	if polls != 2 {
+		t.Errorf("%d requests, want the start and one poll", polls)
+	}
+}
+
+func TestAnAnswerExactlyAtTheBoundIsRead(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	body := fmt.Sprintf(`{"token":%q}`, tok.String())
+	body += strings.Repeat(" ", maxResponseBytes-len(body))
+	_, _, got, err := login(t, loginEndpoint, reply{status: 200, body: body})
+	if err != nil {
+		t.Fatalf("an answer of exactly %d bytes: %v", maxResponseBytes, err)
+	}
+	if got != tok.String() {
+		t.Errorf("returned another token than the one minted")
+	}
+}
+
+func TestADeviceResponseAtTheContractsMinimumsIsAccepted(t *testing.T) {
+	l, err := startWith(t, deviceWith("1", "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.ExpiresIn != time.Second || l.Interval != time.Second {
+		t.Errorf("expires in %v, interval %v; want 1s, 1s", l.ExpiresIn, l.Interval)
+	}
+}
+
+func TestATokenErrorThatIsRefusedCarriesNoCode(t *testing.T) {
+	for _, body := range []string{`not json`, `{}`, `{"error":"invalid_grant"}`} {
+		code, err := parseTokenError([]byte(body))
+		if err == nil {
+			t.Errorf("token error %s was accepted", body)
+		}
+		if code != "" {
+			t.Errorf("token error %s: refused with the code %q beside it", body, code)
+		}
+	}
+	if code, err := parseTokenError([]byte(`{"error":"slow_down"}`)); err != nil || code != errSlowDown {
+		t.Errorf("slow_down: got %q, %v", code, err)
+	}
+}
+
+func TestAPollAnswered599PollsAgain(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	_, _, got, err := login(t, loginEndpoint, reply{status: 599}, tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != tok.String() {
+		t.Errorf("returned another token than the one minted")
+	}
+}
+
+func TestAZeroRequestTimeoutIsTheDefault(t *testing.T) {
+	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
+		if err := req.Context().Err(); err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceBody))}, nil
+	})
+	opts := newClock().opts(doer)
+	opts.RequestTimeout = 0
+	if _, err := StartLogin(context.Background(), loginEndpoint, "x", opts); err != nil {
+		t.Fatalf("a start under a zero request timeout: %v", err)
+	}
+}
+
+func TestTextThatIsNotValidUTF8IsNotPrintable(t *testing.T) {
+	if printable("WDJB\xff") {
+		t.Error("printable accepts invalid UTF-8")
+	}
+}
+
+func TestPagesThatDoNotParseShareNoOrigin(t *testing.T) {
+	if sameOrigin("https://usage.example.com/%zz", "https://usage.example.com/%zz") {
+		t.Error("sameOrigin matched two pages that do not parse")
+	}
+}
+
+func TestAsciiLowerFoldsEveryASCIILetterAndNothingElse(t *testing.T) {
+	if got := asciiLower("AZaz@[`{Σ"); got != "azaz@[`{Σ" {
+		t.Errorf("asciiLower = %q", got)
+	}
+}
+
+func TestAVerificationPageWithABracketedHostThatIsNotAnIPv6AddressIsRefused(t *testing.T) {
+	if s := "https://[fe80::1%25en0]/d"; webURL(s) {
+		t.Errorf("webURL(%q) accepted", s)
 	}
 }

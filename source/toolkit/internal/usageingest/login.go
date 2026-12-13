@@ -23,7 +23,7 @@ import (
 // The device-flow routes, under the endpoint the user names.
 const (
 	LoginDevicePath = "/v1/login/device"
-	LoginTokenPath  = "/v1/login/token"
+	LoginPollPath   = "/v1/login/token"
 )
 
 // LoginClientName is the client_name a device flow is started under.
@@ -187,7 +187,7 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 	// nextWait lengthens the next wait alone; zero waits the interval.
 	var nextWait time.Duration
 	failures := 0
-	tokenURL := l.endpoint + LoginTokenPath
+	tokenURL := l.endpoint + LoginPollPath
 	reqBody, err := json.Marshal(map[string]string{"device_code": l.deviceCode})
 	if err != nil {
 		return usagetoken.Token{}, fmt.Errorf("usageingest: marshal the token request: %w", err)
