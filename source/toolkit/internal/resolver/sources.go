@@ -1,7 +1,9 @@
 package resolver
 
 import (
-	"sort"
+	"cmp"
+	"slices"
+	"strings"
 )
 
 // srcKey identifies a source by (URL, Ref, SHA, Live). Distinct refs of the
@@ -64,18 +66,22 @@ func (t *traversalState) orderedSources() []PlannedSource {
 		}
 		rest = append(rest, s)
 	}
-	sort.Slice(rest, func(i, j int) bool {
-		if rest[i].URL != rest[j].URL {
-			return rest[i].URL < rest[j].URL
-		}
-		if rest[i].Ref != rest[j].Ref {
-			return rest[i].Ref < rest[j].Ref
-		}
-		if rest[i].SHA != rest[j].SHA {
-			return rest[i].SHA < rest[j].SHA
-		}
-		return !rest[i].Live && rest[j].Live
+	slices.SortFunc(rest, func(a, b PlannedSource) int {
+		return cmp.Or(
+			strings.Compare(a.URL, b.URL),
+			strings.Compare(a.Ref, b.Ref),
+			strings.Compare(a.SHA, b.SHA),
+			liveRank(a.Live)-liveRank(b.Live),
+		)
 	})
 	out = append(out, rest...)
 	return out
+}
+
+// liveRank orders a pinned source (0) before a live one (1).
+func liveRank(live bool) int {
+	if live {
+		return 1
+	}
+	return 0
 }
