@@ -281,12 +281,17 @@ func deviceWith(expiresIn, interval string) string {
 func TestAPollInFlightWhenTheCodeExpiresIsCutOffWithErrLoginExpired(t *testing.T) {
 	c := newClock()
 	started := false
+	// pollCut receives the poll's context error once its context is done, so
+	// a Wait that returns without making the poll is told apart from one
+	// that cut the poll off.
+	pollCut := make(chan error, 1)
 	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
 		if !started {
 			started = true
 			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceWith("6", "5")))}, nil
 		}
 		<-req.Context().Done()
+		pollCut <- req.Context().Err()
 		return nil, req.Context().Err()
 	})
 	opts := c.opts(doer)
@@ -313,6 +318,14 @@ func TestAPollInFlightWhenTheCodeExpiresIsCutOffWithErrLoginExpired(t *testing.T
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a poll outlasted the code's expiry")
+	}
+	select {
+	case err := <-pollCut:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the poll ended with %v, want context.DeadlineExceeded", err)
+		}
+	default:
+		t.Fatal("the wait ended without making the poll")
 	}
 }
 
@@ -720,9 +733,10 @@ func TestAVerificationPageOverHTTPToAHostThatIsNotLoopbackIsRefused(t *testing.T
 	}
 }
 
-func TestAVerificationPageOverHTTPToALoopbackHostIsAccepted(t *testing.T) {
+func TestAVerificationPageOverHTTPToALoopbackHostIsAcceptedFromAnHTTPEndpoint(t *testing.T) {
 	for _, page := range []string{"http://localhost:8787/d", "http://127.0.0.1:8787/d", "http://[::1]:8787/d"} {
-		l, err := startWith(t, deviceWithPages(page, page+"?user_code=U"))
+		doer := &loginDoer{replies: []reply{{status: 200, body: deviceWithPages(page, page+"?user_code=U")}}}
+		l, err := StartLogin(context.Background(), "http://localhost:8787", "x", newClock().opts(doer))
 		if err != nil {
 			t.Errorf("%s: %v", page, err)
 			continue
@@ -730,6 +744,34 @@ func TestAVerificationPageOverHTTPToALoopbackHostIsAccepted(t *testing.T) {
 		if l.VerificationURI != page || l.VerificationURIComplete != page+"?user_code=U" {
 			t.Errorf("%s: pages %q and %q", page, l.VerificationURI, l.VerificationURIComplete)
 		}
+	}
+}
+
+// A Worker behind https could otherwise present a service on the user's own
+// machine as the login page.
+func TestAnHTTPVerificationPageIsRefusedFromAnHTTPSEndpoint(t *testing.T) {
+	for _, body := range []string{
+		deviceWithPages("http://127.0.0.1:8080/d", ""),
+		deviceWithPages("http://localhost:8080/d", "http://localhost:8080/d?user_code=U"),
+		deviceWithPages("http://[::1]:8080/d", ""),
+	} {
+		doer := &loginDoer{replies: []reply{{status: 200, body: body}}}
+		if _, err := StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer)); err == nil {
+			t.Errorf("device response %s was accepted from %s", body, loginEndpoint)
+		} else if !strings.Contains(err.Error(), "endpoint is not http") {
+			t.Errorf("device response %s: refused for another reason: %v", body, err)
+		}
+	}
+}
+
+func TestAnHTTPSVerificationPageIsAcceptedFromAnHTTPSEndpoint(t *testing.T) {
+	page := "https://usage.example.com/d"
+	l, err := startWith(t, deviceWithPages(page, page+"?user_code=U"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.VerificationURI != page || l.VerificationURIComplete != page+"?user_code=U" {
+		t.Errorf("pages %q and %q", l.VerificationURI, l.VerificationURIComplete)
 	}
 }
 
@@ -1062,8 +1104,60 @@ func TestAsciiLowerFoldsEveryASCIILetterAndNothingElse(t *testing.T) {
 }
 
 func TestAVerificationPageWithABracketedHostThatIsNotAnIPv6AddressIsRefused(t *testing.T) {
-	if s := "https://[fe80::1%25en0]/d"; webURL(s) {
-		t.Errorf("webURL(%q) accepted", s)
+	for _, s := range []string{
+		"https://[fe80::1%25en0]/d",
+		"https://[example.com]/d",
+		"https://[example.com]:8443/d",
+		"https://[abc.def]/d",
+		"https://[127.0.0.1]/d",
+		"https://usage[1]/d",
+		"https://usage.example.com]/d",
+	} {
+		if webURL(s) {
+			t.Errorf("webURL(%q) accepted", s)
+		}
+	}
+	if _, err := startWith(t, deviceWithPages("https://[example.com]/d", "")); err == nil {
+		t.Error("a verification page on a bracketed DNS name was accepted")
+	}
+	for _, s := range []string{"https://[2001:db8::1]:8443/d", "https://[::ffff:192.0.2.1]/d"} {
+		if !webURL(s) {
+			t.Errorf("webURL(%q) refused", s)
+		}
+	}
+}
+
+// deviceWithCode is deviceBody with code as its device_code.
+func deviceWithCode(code string) string {
+	quoted, _ := json.Marshal(code)
+	return `{"device_code":` + string(quoted) + `,"user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":900,"interval":5}`
+}
+
+// Every poll sends the device code back, so an unbounded one makes every poll
+// of the flow as large as the response it came in.
+func TestADeviceCodeIsBoundedAt1024Bytes(t *testing.T) {
+	l, err := parseDeviceResponse([]byte(deviceWithCode(strings.Repeat("A", maxDeviceCodeBytes))))
+	if err != nil {
+		t.Fatalf("a %d-byte device_code: %v", maxDeviceCodeBytes, err)
+	}
+	if len(l.deviceCode) != maxDeviceCodeBytes {
+		t.Errorf("device_code of %d bytes, want %d", len(l.deviceCode), maxDeviceCodeBytes)
+	}
+	if _, err := parseDeviceResponse([]byte(deviceWithCode(strings.Repeat("A", maxDeviceCodeBytes+1)))); err == nil {
+		t.Errorf("a %d-byte device_code was accepted", maxDeviceCodeBytes+1)
+	}
+}
+
+// The schema's maxLength counts characters, so a device_code outside ASCII
+// could pass it at up to four times the client's byte bound.
+func TestADeviceCodeOutsideVisibleASCIIAndSpaceIsRefused(t *testing.T) {
+	for _, code := range []string{"dév", "a\tb", "a\u007fb", strings.Repeat("é", 600)} {
+		if _, err := parseDeviceResponse([]byte(deviceWithCode(code))); err == nil {
+			t.Errorf("device_code %q was accepted", code)
+		}
+	}
+	if _, err := parseDeviceResponse([]byte(deviceWithCode("a b~!"))); err != nil {
+		t.Errorf("a device_code of visible ASCII and space: %v", err)
 	}
 }
 

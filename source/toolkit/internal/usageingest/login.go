@@ -44,6 +44,17 @@ const (
 	maxInterval  = time.Hour
 )
 
+// maxDeviceCodeBytes is the longest device_code a device response may carry,
+// the login schema's maxLength. Every poll sends the code back, so without a
+// bound a Worker could make each poll of a day-long flow carry a body as large
+// as the response it came in.
+const maxDeviceCodeBytes = 1024
+
+// deviceCodeChars is the login schema's pattern for a device_code: RFC 6749's
+// VSCHAR, visible ASCII and space, so the schema's length in characters and
+// the client's length in bytes are the same number.
+var deviceCodeChars = regexp.MustCompile(`^[ -~]+$`)
+
 // errResponseTooLarge is a response body past maxResponseBytes, which no poll
 // repeated is expected to shrink.
 var errResponseTooLarge = errors.New("the response is larger than the bound")
@@ -121,7 +132,11 @@ type loginClient struct {
 // StartLogin checks endpoint against the token format's endpoint rules, then
 // starts a device flow there under label. An empty label is the machine's
 // host name, or LoginClientName when that cannot be read. The start is one
-// request: a failure is returned for the caller to start again.
+// request: a failure is returned for the caller to start again. A device
+// response naming an http verification page is refused unless endpoint is
+// itself http, which CheckEndpoint admits only for a loopback host: otherwise
+// a remote Worker could present a service on the user's own machine as the
+// login page, and the user following the link would send it a request.
 func StartLogin(ctx context.Context, endpoint, label string, opts LoginOptions) (*Login, error) {
 	if err := CheckEndpoint(endpoint); err != nil {
 		return nil, err
@@ -159,6 +174,9 @@ func StartLogin(ctx context.Context, endpoint, label string, opts LoginOptions) 
 	l, err := parseDeviceResponse(respBody)
 	if err != nil {
 		return nil, fmt.Errorf("usageingest: start the login: HTTP %d is not a device response: %w", status, err)
+	}
+	if err := pagesFitEndpoint(l, endpoint); err != nil {
+		return nil, fmt.Errorf("usageingest: start the login: %w", err)
 	}
 	l.endpoint = endpoint
 	l.client = c
@@ -291,6 +309,25 @@ func (l *Login) minted(data []byte, status int) (usagetoken.Token, error) {
 	return tok, nil
 }
 
+// pagesFitEndpoint refuses a verification page served over http when endpoint
+// is not http. Both pages have passed webURL, so an http page starts with the
+// lower-case "http:" and its host is loopback.
+func pagesFitEndpoint(l *Login, endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return nil
+	}
+	for _, p := range [][2]string{{"verification_uri", l.VerificationURI}, {"verification_uri_complete", l.VerificationURIComplete}} {
+		if strings.HasPrefix(p[1], "http:") {
+			return fmt.Errorf("%s is an http page on this machine, and the endpoint is not http", p[0])
+		}
+	}
+	return nil
+}
+
 // statusError names a status the flow cannot continue past: a 404 or 405 is
 // an endpoint with no login routes, a 401 or 403 a Worker refusing the
 // client, and any other one the contract does not name.
@@ -351,10 +388,11 @@ type deviceDoc struct {
 	Interval                json.RawMessage `json:"interval"`
 }
 
-// parseDeviceResponse checks a device_response against the login schema. The
-// user code and both URIs are shown on the user's terminal, so a user code
-// holding a control character is refused, and a URI must pass webURL.
-// verification_uri_complete is presented as
+// parseDeviceResponse checks a device_response against the login schema. A
+// device_code past maxDeviceCodeBytes, or holding a byte outside the schema's
+// VSCHAR pattern, is refused. The user code and both URIs are shown on the
+// user's terminal, so a user code holding a control character is refused, and
+// a URI must pass webURL. verification_uri_complete is presented as
 // the verification page with the code filled in, so it must share
 // verification_uri's scheme and host, port included; otherwise a Worker could
 // pair a genuine page with a link to anywhere. The schema cannot relate two
@@ -372,6 +410,12 @@ func parseDeviceResponse(data []byte) (*Login, error) {
 	}
 	if doc.DeviceCode == nil || *doc.DeviceCode == "" {
 		return nil, errors.New("device_code is missing or empty")
+	}
+	if len(*doc.DeviceCode) > maxDeviceCodeBytes {
+		return nil, fmt.Errorf("device_code is longer than the contract's maximum of %d bytes", maxDeviceCodeBytes)
+	}
+	if !deviceCodeChars.MatchString(*doc.DeviceCode) {
+		return nil, errors.New("device_code holds a character outside visible ASCII and space")
 	}
 	if doc.UserCode == nil || *doc.UserCode == "" || !printable(*doc.UserCode) {
 		return nil, errors.New("user_code is missing, empty or not printable")
@@ -494,11 +538,11 @@ func loopbackHost(host string) bool {
 // The login schema's two patterns for a verification page, which webURL
 // applies as written, the origin pattern split by scheme: every byte printable
 // ASCII and no space, and after the scheme an authority that for https holds
-// no userinfo and no '%', and for http is localhost, [::1] or 127.a.b.c with each octet
+// no userinfo and no '%', and '[' and ']' only around an IPv6 address, and for http is localhost, [::1] or 127.a.b.c with each octet
 // at most 255 and no leading zero.
 var (
 	webURLChars     = regexp.MustCompile(`^[!-~]+$`)
-	webURLHTTPSRest = regexp.MustCompile(`^//[^/?#@:%][^/?#@%]*([/?#]|$)`)
+	webURLHTTPSRest = regexp.MustCompile(`^//([^/?#@:%\[\]][^/?#@%\[\]]*|\[[0-9a-fA-F.]*:[0-9a-fA-F:.]*\](:[0-9]*)?)([/?#]|$)`)
 	webURLHTTPRest  = regexp.MustCompile(`^//(localhost|127\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|\[::1\])(:[0-9]+)?([/?#]|$)`)
 )
 
@@ -515,7 +559,9 @@ var (
 // would pass as printable ASCII and name a non-ASCII host; it also refuses an
 // IPv6 zone. A '%' in the path, query or fragment is allowed. Userinfo is
 // refused: https://trusted.example@other.example/ reads as the trusted host and
-// opens the other one.
+// opens the other one. A bracketed host must be an IPv6 address:
+// https://[example.com]/ would otherwise be shown as a page whose host reads as
+// a DNS name.
 func webURL(s string) bool {
 	if !webURLChars.MatchString(s) {
 		return false
@@ -541,6 +587,9 @@ func webURL(s string) bool {
 	// A host holding ':' is bracketed, and format uri requires an IPv6
 	// address there.
 	if strings.Contains(host, ":") && net.ParseIP(host) == nil {
+		return false
+	}
+	if strings.HasPrefix(u.Host, "[") && !strings.Contains(host, ":") {
 		return false
 	}
 	if u.Scheme == "http" && host != "localhost" && net.ParseIP(host) == nil {
