@@ -74,9 +74,12 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 // one. Every walk starts with a fresh visited set and prefixes every
 // identifier in its closure with "with[<index>]:": a stack the entry
 // manifest already composes is applied again rather than skipped, so its
-// definitions win over same-named local ones too. Refs resolve through
-// provider like any other, so a ref it cannot serve fails, naming the
-// ephemeral stack and the entry that asked for it.
+// definitions win over same-named local ones too. Refs in an ephemeral
+// stack's closure resolve through its own Provider, or through provider when
+// it names none; a ref that provider cannot serve fails, naming the ephemeral
+// stack and the entry that asked for it. The entry manifest's refs resolve
+// through provider alone, so what an ephemeral stack's provider resolves
+// differently never changes the commit an entry manifest's ref is read at.
 //
 // `requires:` is pulled in once every stack has been walked; a definition
 // pulled in for an ephemeral stack's definition carries that stack's
@@ -246,6 +249,12 @@ func (s *traversalState) loadEphemeral(index int, e EphemeralStack) {
 		return
 	}
 
+	if e.Provider != nil {
+		entryProvider := s.provider
+		s.provider = e.Provider
+		defer func() { s.provider = entryProvider }()
+	}
+
 	// The prefix keeps every identifier in this closure apart from the entry
 	// manifest's and from another ephemeral stack's, and the fresh sets let
 	// a stack visited before be applied again.
@@ -257,6 +266,16 @@ func (s *traversalState) loadEphemeral(index int, e EphemeralStack) {
 		IDPrefix:     prefix,
 		FS:           e.FS,
 		FilePathInFS: stackPath,
+	}
+	if src := e.Source; src.URL != "" {
+		// Named as an extends of the same stack would name it, under this
+		// closure's prefix.
+		ctx.Identifier = prefix + src.URL + "/" + stackPath + "@" + src.Ref
+		ctx.SourceURL = src.URL
+		ctx.SourceRef = src.Ref
+		ctx.SourceSHA = src.SHA
+		ctx.SourceLive = src.Live
+		s.sources.add(src.URL, ResolvedRef{Ref: src.Ref, SHA: src.SHA, Live: src.Live}, SourceStack)
 	}
 	orderStart := len(s.order)
 	if err := s.loadStack(st, ctx); err != nil {
@@ -320,9 +339,11 @@ type stackCtx struct {
 	SourceURL string
 	SourceRef string
 
-	// SourceSHA is the commit SourceURL is pinned at. Empty when SourceURL
+	// SourceSHA is the commit SourceURL is read at, and SourceLive whether
+	// it was resolved live rather than read from a pin. Empty when SourceURL
 	// is.
-	SourceSHA string
+	SourceSHA  string
+	SourceLive bool
 
 	// FS is the filesystem this stack file lives in. Used for resolving
 	// the stack's bare-name and ./path entries and ./path extends.
@@ -374,6 +395,8 @@ func (w walkedDef) planned() PlannedDefinition {
 		Definition: w.Definition,
 		SourceURL:  w.SourceURL,
 		SourceRef:  w.SourceRef,
+		SourceSHA:  w.ctx.SourceSHA,
+		SourceLive: w.ctx.SourceLive,
 		StackName:  w.StackName,
 		IsContext:  w.IsContext,
 		Scanned:    w.Scanned,
@@ -600,13 +623,18 @@ func joinPlatforms(ps []definitions.Platform) string {
 
 // sameDefinition reports whether a and b were parsed from the same file of
 // the same source and carry the same copy actions. A remote source is one
-// (URL, ref), which one resolve pins once; a local one is the filesystem a
-// caller handed in, compared by identity because two local filesystems at
-// the same relative path can hold different files. The actions are part of
+// (URL, ref) at one commit, resolved live or read from a pin, since an
+// ephemeral stack can read a ref the entry manifest reads at another commit;
+// a local one is the filesystem a caller handed in, compared by identity
+// because two local filesystems at the same relative path can hold different
+// files. The actions are part of
 // the definition: the winner's actions are the ones an adapter runs, so the
 // same file listed with another action writes other files.
 func sameDefinition(a, b walkedDef) bool {
 	if a.SourceURL != b.SourceURL || a.SourceRef != b.SourceRef || a.location != b.location {
+		return false
+	}
+	if a.ctx.SourceSHA != b.ctx.SourceSHA || a.ctx.SourceLive != b.ctx.SourceLive {
 		return false
 	}
 	if (len(a.Actions) != 0 || len(b.Actions) != 0) && !reflect.DeepEqual(a.Actions, b.Actions) {
@@ -658,7 +686,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 		if err != nil {
 			return fmt.Errorf("provider: %w", err)
 		}
-		if s.sources.add(repoURL, rr.Ref, rr.SHA, SourceStack) {
+		if s.sources.add(repoURL, rr, SourceStack) {
 			s.diags = append(s.diags, Diagnostic{
 				Kind:      DiagImplicitSource,
 				Message:   fmt.Sprintf("source %s pulled in via stack extends from %q", repoURL, displayID(parent.Identifier)),
@@ -678,6 +706,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 			SourceURL:    repoURL,
 			SourceRef:    rr.Ref,
 			SourceSHA:    rr.SHA,
+			SourceLive:   rr.Live,
 			FS:           childFS,
 			FilePathInFS: inRepoPath,
 		}
@@ -702,6 +731,7 @@ func (s *traversalState) loadExtends(ext stack.ExtendsRef, parent stackCtx) erro
 			SourceURL:    parent.SourceURL,
 			SourceRef:    parent.SourceRef,
 			SourceSHA:    parent.SourceSHA,
+			SourceLive:   parent.SourceLive,
 			FS:           parent.FS,
 			FilePathInFS: childPath,
 		}
@@ -782,7 +812,7 @@ func (s *traversalState) resolveURL(entry stack.EntryRef, cat definitions.Catego
 	if err != nil {
 		return nil, fmt.Errorf("provider: %w", err)
 	}
-	if s.sources.add(repoURL, rr.Ref, rr.SHA, SourceDefinition) {
+	if s.sources.add(repoURL, rr, SourceDefinition) {
 		s.diags = append(s.diags, Diagnostic{
 			Kind:      DiagImplicitSource,
 			Message:   fmt.Sprintf("source %s pulled in via %s entry from stack %q", repoURL, cat.CategoryDir(), displayID(ctx.Identifier)),
@@ -800,6 +830,8 @@ func (s *traversalState) resolveURL(entry stack.EntryRef, cat definitions.Catego
 		IDPrefix:     ctx.IDPrefix,
 		SourceURL:    repoURL,
 		SourceRef:    rr.Ref,
+		SourceSHA:    rr.SHA,
+		SourceLive:   rr.Live,
 		FS:           repoFS,
 		FilePathInFS: ctx.FilePathInFS,
 	}

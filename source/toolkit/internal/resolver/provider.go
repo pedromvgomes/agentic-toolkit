@@ -33,7 +33,13 @@ type SourceProvider interface {
 // for a given Source. When the consumer config left ref empty (default
 // branch), Ref echoes the actual branch name the provider chose; SHA is
 // the commit that branch pointed to at resolve time.
+//
+// Live is true when a provider that serves lockfile pins found none for the
+// Source and resolved it against the remote for this run instead, so no
+// lockfile anyone reviewed names SHA. A provider that serves pins only, or
+// resolves everything live to write a lockfile, leaves it false.
 type ResolvedRef struct {
-	Ref string
-	SHA string
+	Ref  string
+	SHA  string
+	Live bool
 }

@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 	"reflect"
 	"strings"
@@ -8,16 +10,17 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
 )
 
 // resolveWith parses the entry manifest in entryFS and resolves it with the
 // given ephemeral stacks applied over it.
-func resolveWith(t *testing.T, entryFS fs.FS, provider *fakeProvider, with ...resolver.EphemeralStack) (*resolver.Plan, error) {
+func resolveWith(t *testing.T, entryFS fs.FS, provider resolver.SourceProvider, with ...resolver.EphemeralStack) (*resolver.Plan, error) {
 	t.Helper()
 	return resolver.ResolveWith(parseEntry(t, entryFS, entryManifestPath), entryFS, provider, with)
 }
 
-func mustResolveWith(t *testing.T, entryFS fs.FS, provider *fakeProvider, with ...resolver.EphemeralStack) *resolver.Plan {
+func mustResolveWith(t *testing.T, entryFS fs.FS, provider resolver.SourceProvider, with ...resolver.EphemeralStack) *resolver.Plan {
 	t.Helper()
 	plan, err := resolveWith(t, entryFS, provider, with...)
 	if err != nil {
@@ -399,5 +402,228 @@ func TestAnEphemeralStackThatCannotBeReadFailsNamingIt(t *testing.T) {
 				t.Errorf("error = %v, want %q naming the stack", err, tc.want)
 			}
 		})
+	}
+}
+
+// errNotPinned is what pinnedOnly refuses a source no pin matches with.
+var errNotPinned = errors.New("source not pinned in lockfile")
+
+// pinnedOnly serves the sources its pins hold and refuses every other with
+// errNotPinned, the shape of the provider an entry manifest resolves through.
+type pinnedOnly struct{ pins *fakeProvider }
+
+func (p pinnedOnly) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	if _, ok := p.pins.entries[fakeKey{URL: s.URL, Ref: s.Ref}]; !ok {
+		return nil, resolver.ResolvedRef{}, fmt.Errorf("%w: %s@%s", errNotPinned, s.URL, s.Ref)
+	}
+	return p.pins.Provide(s)
+}
+
+// lockFirst serves a source its pins hold as pinnedOnly does, and any other
+// from remote, marked live: the shape of the provider an ephemeral stack
+// resolves through.
+type lockFirst struct{ pins, remote *fakeProvider }
+
+func (p lockFirst) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
+	if _, ok := p.pins.entries[fakeKey{URL: s.URL, Ref: s.Ref}]; ok {
+		return p.pins.Provide(s)
+	}
+	fsys, rr, err := p.remote.Provide(s)
+	rr.Live = err == nil
+	return fsys, rr, err
+}
+
+const otherStackURL = "github.com/else/where.git"
+
+// liveFixture pins defaultStackURL at v1 and holds, on the remote, v1 moved
+// to another commit, v2 of the same repository and v1 of another.
+func liveFixture() (pins, remote *fakeProvider) {
+	pins = newFakeProvider().register(defaultStackURL, "v1", upstreamFS())
+	remote = newFakeProvider().
+		register(otherStackURL, "v1", makeMapFS(map[string]string{
+			"stacks/x.yaml": stackBody(nil, map[string][]string{"agents": {"helper"}}),
+			".agentic-toolkit/catalog/agents/helper/AGENT.md": validAgentBody("Live helper"),
+		})).
+		register(defaultStackURL, "v2", makeMapFS(map[string]string{
+			"stacks/next.yaml": stackBody(nil, map[string][]string{"rules": {"tidy-rule"}}),
+			".agentic-toolkit/catalog/rules/tidy-rule.md": validRuleBody("Live rule"),
+		}))
+	remote.entries[fakeKey{URL: defaultStackURL, Ref: "v1"}] = fakeEntry{
+		FS: upstreamFS(), Ref: "v1", SHA: "sha:moved",
+	}
+	return pins, remote
+}
+
+// sourcesFor is every planned source for url, in plan order.
+func sourcesFor(plan *resolver.Plan, url string) []resolver.PlannedSource {
+	var out []resolver.PlannedSource
+	for _, s := range plan.Sources {
+		if s.URL == url {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// An ephemeral stack resolving through its own provider reads a ref the
+// lockfile pins at its locked commit, even where the remote has moved it, and
+// marks nothing about it live.
+func TestAnEphemeralStacksPinnedRefKeepsItsLockedCommit(t *testing.T) {
+	pins, remote := liveFixture()
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody(nil, "")})
+	withFS := makeMapFS(map[string]string{"try.yaml": stackBody([]string{defaultStackURL + "/stacks/default.yaml@v1"}, nil)})
+
+	plan := mustResolveWith(t, projectFS, pinnedOnly{pins},
+		resolver.EphemeralStack{FS: withFS, Path: "try.yaml", Display: "try.yaml", Provider: lockFirst{pins, remote}})
+
+	want := []resolver.PlannedSource{{URL: defaultStackURL, Ref: "v1", SHA: "sha:" + defaultStackURL + "@v1", Kind: resolver.SourceStack}}
+	if got := sourcesFor(plan, defaultStackURL); !reflect.DeepEqual(got, want) {
+		t.Errorf("sources = %+v, want %+v", got, want)
+	}
+	tidy := planned(t, plan, definitions.CategorySkill, "tidy")
+	if tidy.SourceSHA != want[0].SHA || tidy.SourceLive {
+		t.Errorf("tidy at (%q, live %v), want the locked commit", tidy.SourceSHA, tidy.SourceLive)
+	}
+}
+
+// A ref no pin matches, reached through an ephemeral stack's extends or a
+// per-category URL entry, resolves live and is marked live on its source and
+// on every definition read from it.
+func TestAnEphemeralStacksUnpinnedRefResolvesLive(t *testing.T) {
+	pins, remote := liveFixture()
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody(nil, "")})
+	withFS := makeMapFS(map[string]string{"try.yaml": stackBody(
+		[]string{otherStackURL + "/stacks/x.yaml@v1"},
+		map[string][]string{"rules": {defaultStackURL + "/.agentic-toolkit/catalog/rules/tidy-rule.md@v2"}},
+	)})
+
+	plan := mustResolveWith(t, projectFS, pinnedOnly{pins},
+		resolver.EphemeralStack{FS: withFS, Path: "try.yaml", Display: "try.yaml", Provider: lockFirst{pins, remote}})
+
+	wantSources := map[string]resolver.PlannedSource{
+		otherStackURL:   {URL: otherStackURL, Ref: "v1", SHA: "sha:" + otherStackURL + "@v1", Kind: resolver.SourceStack, Live: true},
+		defaultStackURL: {URL: defaultStackURL, Ref: "v2", SHA: "sha:" + defaultStackURL + "@v2", Kind: resolver.SourceDefinition, Live: true},
+	}
+	for url, want := range wantSources {
+		if got := sourcesFor(plan, url); !reflect.DeepEqual(got, []resolver.PlannedSource{want}) {
+			t.Errorf("sources for %s = %+v, want %+v", url, got, want)
+		}
+	}
+	for _, d := range []resolver.PlannedDefinition{
+		planned(t, plan, definitions.CategoryAgent, "helper"),
+		planned(t, plan, definitions.CategoryRule, "tidy-rule"),
+	} {
+		want := wantSources[d.SourceURL]
+		if d.SourceRef != want.Ref || d.SourceSHA != want.SHA || !d.SourceLive {
+			t.Errorf("%s from (%s, %s, %s, live %v), want %+v", d.Name, d.SourceURL, d.SourceRef, d.SourceSHA, d.SourceLive, want)
+		}
+	}
+}
+
+// The entry manifest resolves through its own provider whatever an ephemeral
+// stack carries, so a ref it composes that no pin matches still fails as
+// unpinned rather than resolving live.
+func TestAnEntryManifestsUnpinnedRefFailsBesideALiveEphemeralStack(t *testing.T) {
+	pins, remote := liveFixture()
+	ref := otherStackURL + "/stacks/x.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	withFS := makeMapFS(map[string]string{"try.yaml": stackBody([]string{ref}, nil)})
+
+	_, err := resolveWith(t, projectFS, pinnedOnly{pins},
+		resolver.EphemeralStack{FS: withFS, Path: "try.yaml", Display: "try.yaml", Provider: lockFirst{pins, remote}})
+	if !errors.Is(err, errNotPinned) {
+		t.Fatalf("error = %v, want the entry manifest's ref refused as unpinned", err)
+	}
+	if !strings.Contains(err.Error(), ref) {
+		t.Errorf("error = %v, want it to name %s", err, ref)
+	}
+}
+
+// An ephemeral stack that composes the entry manifest's stack and adds a ref
+// no pin matches, of the same repository and of another, leaves the entry
+// manifest's source at its locked commit: the stack it re-applies is read at
+// the pin, and only the unpinned refs resolve live.
+func TestAnUnpinnedRefBesideAComposedStackLeavesTheEntrysCommit(t *testing.T) {
+	pins, remote := liveFixture()
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+	withFS := makeMapFS(map[string]string{"try.yaml": stackBody([]string{
+		ref,
+		defaultStackURL + "/stacks/next.yaml@v2",
+		otherStackURL + "/stacks/x.yaml@v1",
+	}, nil)})
+
+	plan := mustResolveWith(t, projectFS, pinnedOnly{pins},
+		resolver.EphemeralStack{FS: withFS, Path: "try.yaml", Display: "try.yaml", Provider: lockFirst{pins, remote}})
+
+	want := []resolver.PlannedSource{
+		{URL: defaultStackURL, Ref: "v1", SHA: "sha:" + defaultStackURL + "@v1", Kind: resolver.SourceStack},
+		{URL: defaultStackURL, Ref: "v2", SHA: "sha:" + defaultStackURL + "@v2", Kind: resolver.SourceStack, Live: true},
+	}
+	if got := sourcesFor(plan, defaultStackURL); !reflect.DeepEqual(got, want) {
+		t.Errorf("sources = %+v, want %+v", got, want)
+	}
+	if got := collisionNames(plan); len(got) != 0 {
+		t.Errorf("collisions = %v, want none: the re-applied stack is read at the same commit", got)
+	}
+}
+
+// A stack named by URL whose ref is resolved live is a source of its own
+// beside the entry manifest's pin of the same ref at another commit: both are
+// planned, each with its own commit and marker, and the definitions each
+// yields carry its own. Their override is a collision, being different
+// commits.
+func TestALiveTopLevelStackAndTheEntrysPinOfTheSameRefAreBothPlanned(t *testing.T) {
+	pins, remote := liveFixture()
+	ref := defaultStackURL + "/stacks/default.yaml@v1"
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody([]string{ref}, "")})
+
+	plan := mustResolveWith(t, projectFS, pinnedOnly{pins}, resolver.EphemeralStack{
+		FS:       upstreamFS(),
+		Path:     "stacks/default.yaml",
+		Display:  ref,
+		Provider: lockFirst{pins, remote},
+		Source:   resolver.EphemeralSource{URL: defaultStackURL, Ref: "v1", SHA: "sha:moved", Live: true},
+	})
+
+	want := []resolver.PlannedSource{
+		{URL: defaultStackURL, Ref: "v1", SHA: "sha:" + defaultStackURL + "@v1", Kind: resolver.SourceStack},
+		{URL: defaultStackURL, Ref: "v1", SHA: "sha:moved", Kind: resolver.SourceStack, Live: true},
+	}
+	if got := sourcesFor(plan, defaultStackURL); !reflect.DeepEqual(got, want) {
+		t.Errorf("sources = %+v, want %+v", got, want)
+	}
+
+	id := "with[0]:" + ref
+	if len(plan.Ephemeral) != 1 || plan.Ephemeral[0].Identifier != id {
+		t.Errorf("Ephemeral = %+v, want identifier %q", plan.Ephemeral, id)
+	}
+	tidy := planned(t, plan, definitions.CategorySkill, "tidy")
+	if tidy.StackName != id || tidy.SourceURL != defaultStackURL || tidy.SourceRef != "v1" || tidy.SourceSHA != "sha:moved" || !tidy.SourceLive {
+		t.Errorf("tidy = %+v, want it from the live stack", tidy)
+	}
+	if got := collisionNames(plan); !reflect.DeepEqual(got, []string{"skills/tidy"}) {
+		t.Errorf("collisions = %v, want the live tidy displacing the locked one", got)
+	}
+}
+
+// A local ephemeral stack's own definitions carry no source.
+func TestALocalEphemeralStacksDefinitionsCarryNoSource(t *testing.T) {
+	pins, remote := liveFixture()
+	projectFS := makeMapFS(map[string]string{entryManifestPath: entryBody(nil, "")})
+	withFS := makeMapFS(map[string]string{
+		"s.yaml": stackBody(nil, map[string][]string{"skills": {"tidy"}}),
+		".agentic-toolkit/catalog/skills/tidy/SKILL.md": validSkillBody("Local"),
+	})
+
+	plan := mustResolveWith(t, projectFS, pinnedOnly{pins},
+		resolver.EphemeralStack{FS: withFS, Path: "s.yaml", Display: "s.yaml", Provider: lockFirst{pins, remote}})
+
+	tidy := planned(t, plan, definitions.CategorySkill, "tidy")
+	if tidy.SourceURL != "" || tidy.SourceRef != "" || tidy.SourceSHA != "" || tidy.SourceLive {
+		t.Errorf("tidy carries a source: %+v", tidy)
+	}
+	if len(plan.Sources) != 0 {
+		t.Errorf("sources = %+v, want none", plan.Sources)
 	}
 }
