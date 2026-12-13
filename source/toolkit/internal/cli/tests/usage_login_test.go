@@ -321,6 +321,33 @@ func TestUsageLogoutRemovesTheTokenFile(t *testing.T) {
 	}
 }
 
+func TestUsageLogoutWithNoTokenFileSaysSoAndSucceeds(t *testing.T) {
+	t.Parallel()
+	run := runBinaryWith(t, binaryOptions{}, "usage", "logout")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	if !strings.Contains(run.Stderr, "nothing to remove") {
+		t.Errorf("stderr holds %q, want it to say there was nothing to remove", run.Stderr)
+	}
+}
+
+func TestUsageLogoutRefusesADirectoryAtTheTokenPath(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	path := filepath.Join(home, ".state", "agentic-toolkit", "usage", "token")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := runBinaryWith(t, binaryOptions{Home: home}, "usage", "logout")
+	if run.Code != 1 {
+		t.Fatalf("exit %d, want 1; stderr %q", run.Code, run.Stderr)
+	}
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		t.Errorf("the directory at the token path is gone: %v", err)
+	}
+}
+
 func TestUsageLoginKeepsTheSecretOutOfStderrAndTheUsageAndConfigReports(t *testing.T) {
 	t.Parallel()
 	answer, lastMinted := mintingAnswer()

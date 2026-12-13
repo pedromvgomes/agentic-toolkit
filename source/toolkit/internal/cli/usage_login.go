@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"strings"
 
 	"go.vipengele.org/cli/spec"
@@ -200,27 +198,20 @@ func newUsageLogoutSpec() *spec.Command {
 	}
 }
 
-// logout removes the token file. A path that is a directory is refused rather
-// than removed: it is not a token file, and removing an empty one would hide
-// that.
+// logout removes the token file through usagetoken.Remove, which refuses a
+// symlinked state directory and a directory at the token's path. A token file
+// already absent is reported on stderr and is not a failure.
 func logout(env *Env) error {
 	path, err := usagetoken.File()
 	if err != nil {
 		return err
 	}
-	info, err := os.Lstat(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		fmt.Fprintf(env.Stderr, "No token file at %s; nothing to remove.\n", path)
-		warnIfEnvironmentWins(env)
-		return nil
-	case err != nil:
-		return fmt.Errorf("remove the token file: %w", err)
-	case info.IsDir():
-		return fmt.Errorf("remove the token file: %s is a directory", path)
+	removed, err := usagetoken.Remove()
+	if err != nil {
+		return err
 	}
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("remove the token file: %w", err)
+	if !removed {
+		fmt.Fprintf(env.Stderr, "No token file at %s; nothing to remove.\n", path)
 	}
 	warnIfEnvironmentWins(env)
 	return nil

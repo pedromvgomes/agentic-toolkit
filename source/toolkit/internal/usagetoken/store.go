@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,6 +174,60 @@ func Save(t Token) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// Remove deletes the token file and reports whether there was one to delete.
+// A token file, or a state directory, that does not exist is (false, nil).
+// The state directory must be a directory rather than a symlink to one, so
+// the unlink cannot be led into another directory, and the file is removed
+// relative to it, so a symlink at the token's path is itself removed rather
+// than followed. A directory at the token's path is refused rather than
+// removed: it is not a token file, and removing an empty one would hide that.
+func Remove() (removed bool, err error) {
+	path, err := File()
+	if err != nil {
+		return false, err
+	}
+	dir := filepath.Dir(path)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return false, fmt.Errorf("usagetoken: remove %s: the state directory %s is a symlink, not a directory", path, dir)
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("usagetoken: remove %s: the state directory %s is not a directory", path, dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
+	}
+	defer func() { _ = root.Close() }()
+	info, err = root.Lstat(fileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
+	}
+	if info.IsDir() {
+		return false, fmt.Errorf("usagetoken: remove %s: it is a directory", path)
+	}
+	err = root.Remove(fileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
+	}
+	return true, nil
 }
 
 // writeFileAtomic writes data to a temporary file in path's directory, sets
