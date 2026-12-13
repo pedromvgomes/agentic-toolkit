@@ -81,10 +81,12 @@ type Plan struct {
 // FS is the stack's root: a bare name and `root:` resolve under it as for
 // any stack, and a path that climbs out of it is refused.
 //
-// Provider resolves every ref the stack's closure reaches; nil means the
-// provider the entry manifest is resolved through. The entry manifest's walk
-// never sees it, so a provider that can resolve live given here reaches no
-// ref the entry manifest composes.
+// Provider resolves every ref the stack's closure reaches, lock-first and
+// live on a miss when it can resolve live; nil means the provider the entry
+// manifest is resolved through. The entry manifest's walk never sees it, so
+// a provider that can resolve live given here reaches no ref the entry
+// manifest composes. A stack named by URL is fetched live by the caller
+// whatever the lockfile pins, and arrives as FS with Source set.
 //
 // Source is the source FS was fetched from when the stack was named by URL:
 // the stack is recorded among the Plan's sources, and every definition it

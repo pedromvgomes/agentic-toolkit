@@ -917,7 +917,7 @@ commands); before the subcommand they are a usage error (exit 2):
   Use this for local development of a toolkit before pushing, or to apply a
   shared toolkit checkout without going through a git URL.
 
-- **`agtk render --with <path>`** — render a local stack over the repository's own stacks and
+- **`agtk render --with <path|URL[@ref]>`** — render a stack over the repository's own stacks and
   content for one run, without naming it in the entry manifest. `--stack` and `--source` replace
   the entry manifest's stacks; `--with` adds to them. It is repeatable, and a later `--with` beats
   an earlier one. The stack beats the repository's stacks and its local content, and every
@@ -926,20 +926,38 @@ commands); before the subcommand they are a usage error (exit 2):
 
   ```bash
   agtk render --with ../experiments/try-this.yaml
+  agtk render --with github.com/acme/stacks.git/stacks/try-this.yaml@v2
+  agtk render --with github.com/acme/stacks.git#try-this
   ```
+
+  A URL names a stack file as `<repo>.git/<path>[@ref]` or `<repo>.git#<name>[@ref]` (a name under
+  the repository's catalog `stacks/`), and carries no userinfo: git supplies credentials. A URL
+  given to `--with` is always resolved live, even when the lockfile pins the same URL and ref, and
+  its resolved commit is printed. Every other ref reached through a `--with` stack is lock-first
+  and live on a miss: a pinned ref keeps its locked commit and an unpinned one is resolved for the
+  run. A ref the entry manifest composes is never resolved live.
+
+  Only live content that runs is confirmed: the render lists the hooks, MCP servers, settings and
+  `hooks:`-carrying definitions that came from a live source, with their commits, and asks
+  `Proceed? [y/N]` before writing anything. `--yes` skips the question (`--yes` without `--with`
+  is a usage error, exit 2). The render exits 1 and writes nothing when standard input is not a
+  terminal and `--yes` is absent, when the answer is anything but `y` or `yes`, and when a fetch
+  fails. A local path is a file the person named, so its own executable content is listed and not
+  confirmed; the URLs it extends are live. `--dry-run` fetches and lists, never prompts and writes
+  nothing.
 
   Neither the manifest nor the lockfile is written. The next `agtk render` without `--with`
   prunes what it added, and so does a user-level session-start render (the hook that runs
-  `agtk render`) at the next session start. Until then `agtk status` reports the stack as live and
-  exits non-zero, even when the stack changed no file agtk tracks: it reads the record from the
-  Claude and the Codex sidecar manifests, and names a stack rendered for both platforms once.
+  `agtk render`) at the next session start. Until then `agtk status` reports the stack as live
+  (drift) and exits non-zero, even when the stack changed no file agtk tracks: it reads the record
+  from the Claude and the Codex sidecar manifests, and names a stack rendered for both platforms
+  once.
 
-  The path resolves against the working directory. The stack's filesystem is rooted at the nearest
-  ancestor of the file holding `.agentic-toolkit/`, or at the file's own directory when none does.
-  Bare names and `root:` resolve under that root, `./` entries resolve beside the stack file, and
-  a `../` leaving the root is refused. A URL the stack refers to must already be pinned in the
-  lockfile; an unpinned one fails the render. A URL as the `--with` argument itself is not
-  supported.
+  A local path resolves against the working directory. The stack's filesystem is rooted at the
+  nearest ancestor of the file holding `.agentic-toolkit/`, or at the file's own directory when
+  none does. Bare names and `root:` resolve under that root, `./` entries resolve beside the stack
+  file, and a `../` leaving the root is refused. See
+  [ADR 0038](adr/0038-an-ephemeral-stack-is-resolved-live-and-beats-everything.md).
 
   `--with` is accepted by `render` only, and is refused beside `--stack`, beside `--source` and
   with `--scope user` (exit 2).

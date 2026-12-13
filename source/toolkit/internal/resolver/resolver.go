@@ -75,8 +75,9 @@ func resolveEntryManifest(entry *stack.EntryManifest, projectFS fs.FS, provider 
 // identifier in its closure with "with[<index>]:": a stack the entry
 // manifest already composes is applied again rather than skipped, so its
 // definitions win over same-named local ones too. Refs in an ephemeral
-// stack's closure resolve through its own Provider, or through provider when
-// it names none; a ref that provider cannot serve fails, naming the ephemeral
+// stack's closure resolve through its own Provider (lock-first, live on a
+// miss), or through provider when it names none; a ref that provider cannot
+// serve fails, naming the ephemeral
 // stack and the entry that asked for it. The entry manifest's refs resolve
 // through provider alone, so what an ephemeral stack's provider resolves
 // differently never changes the commit an entry manifest's ref is read at.
