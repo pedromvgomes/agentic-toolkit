@@ -336,9 +336,14 @@ type deviceDoc struct {
 
 // parseDeviceResponse checks a device_response against the login schema. The
 // user code and both URIs are shown on the user's terminal, so one holding a
-// control character is refused, and a URI must be an absolute http or https
-// URL. expires_in above maxExpiresIn and interval above maxInterval are
-// refused before either is converted to a time.Duration.
+// control character is refused, and a URI must be an absolute https URL, or
+// http when its host is loopback. verification_uri_complete is presented as
+// the verification page with the code filled in, so it must share
+// verification_uri's scheme and host, port included; otherwise a Worker could
+// pair a genuine page with a link to anywhere. The schema cannot relate two
+// fields, so this check is the client's alone. expires_in above maxExpiresIn
+// and interval above maxInterval are refused before either is converted to a
+// time.Duration.
 func parseDeviceResponse(data []byte) (*Login, error) {
 	var doc deviceDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -351,12 +356,15 @@ func parseDeviceResponse(data []byte) (*Login, error) {
 		return nil, errors.New("user_code is missing, empty or not printable")
 	}
 	if doc.VerificationURI == nil || !webURL(*doc.VerificationURI) {
-		return nil, errors.New("verification_uri is missing or not an http or https URL")
+		return nil, errors.New("verification_uri is missing or not an https URL, or http to a loopback host")
 	}
 	complete := ""
 	if doc.VerificationURIComplete != nil {
 		if !webURL(*doc.VerificationURIComplete) {
-			return nil, errors.New("verification_uri_complete is not an http or https URL")
+			return nil, errors.New("verification_uri_complete is not an https URL, or http to a loopback host")
+		}
+		if !sameOrigin(*doc.VerificationURI, *doc.VerificationURIComplete) {
+			return nil, errors.New("verification_uri_complete does not share verification_uri's scheme and host")
 		}
 		complete = *doc.VerificationURIComplete
 	}
@@ -454,8 +462,10 @@ func loopbackHost(host string) bool {
 	return ip.IsLoopback()
 }
 
-// webURL reports whether s is a printable absolute http or https URL with a
-// host.
+// webURL reports whether s is a printable absolute URL with a host that is
+// https, or http when the host is loopback, the same rule CheckEndpoint
+// applies to the endpoint: a page served over plaintext from a remote host can
+// be rewritten on the way to the user.
 func webURL(s string) bool {
 	if !printable(s) {
 		return false
@@ -464,8 +474,25 @@ func webURL(s string) bool {
 	if err != nil || u.Host == "" {
 		return false
 	}
-	scheme := strings.ToLower(u.Scheme)
-	return scheme == "https" || scheme == "http"
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return true
+	case "http":
+		return loopbackHost(u.Hostname())
+	}
+	return false
+}
+
+// sameOrigin reports whether a and b, both already accepted by webURL, have
+// the same scheme and the same host and port, each compared case-insensitively.
+// A port written in one and left implicit in the other is a different origin.
+func sameOrigin(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
 }
 
 // printable reports whether s is valid UTF-8 holding no control or format

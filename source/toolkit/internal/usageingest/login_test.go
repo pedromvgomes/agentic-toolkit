@@ -589,6 +589,90 @@ func TestADeviceResponseWithACompletePageReturnsIt(t *testing.T) {
 	}
 }
 
+// deviceWithPages is a device_response naming page as verification_uri and,
+// when complete is not empty, complete as verification_uri_complete.
+func deviceWithPages(page, complete string) string {
+	body := `{"device_code":"d","user_code":"U","verification_uri":"` + page + `"`
+	if complete != "" {
+		body += `,"verification_uri_complete":"` + complete + `"`
+	}
+	return body + `,"expires_in":900,"interval":5}`
+}
+
+func startWith(t *testing.T, body string) (*Login, error) {
+	t.Helper()
+	doer := &loginDoer{replies: []reply{{status: 200, body: body}}}
+	return StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer))
+}
+
+func TestAVerificationPageOverHTTPToAHostThatIsNotLoopbackIsRefused(t *testing.T) {
+	for _, body := range []string{
+		deviceWithPages("http://usage.example.com/d", ""),
+		deviceWithPages("HTTP://usage.example.com/d", ""),
+		deviceWithPages("http://localhost.example.com/d", ""),
+		deviceWithPages("http://[::ffff:127.0.0.1]/d", ""),
+		deviceWithPages("https://usage.example.com/d", "http://usage.example.com/d?user_code=U"),
+	} {
+		if _, err := startWith(t, body); err == nil {
+			t.Errorf("device response %s was accepted", body)
+		}
+	}
+}
+
+func TestAVerificationPageOverHTTPToALoopbackHostIsAccepted(t *testing.T) {
+	for _, page := range []string{"http://localhost:8787/d", "http://127.0.0.1:8787/d", "http://[::1]:8787/d"} {
+		l, err := startWith(t, deviceWithPages(page, page+"?user_code=U"))
+		if err != nil {
+			t.Errorf("%s: %v", page, err)
+			continue
+		}
+		if l.VerificationURI != page || l.VerificationURIComplete != page+"?user_code=U" {
+			t.Errorf("%s: pages %q and %q", page, l.VerificationURI, l.VerificationURIComplete)
+		}
+	}
+}
+
+func TestACompletePageOnAnotherHostIsRefused(t *testing.T) {
+	for _, complete := range []string{
+		"https://attacker.example.net/d?user_code=U",
+		"https://usage.example.com.attacker.example.net/d",
+		"https://usage.example.com:8443/d?user_code=U",
+		"https://usage.example.com@attacker.example.net/d",
+	} {
+		if _, err := startWith(t, deviceWithPages("https://usage.example.com/d", complete)); err == nil {
+			t.Errorf("a complete page %s was accepted beside https://usage.example.com/d", complete)
+		}
+	}
+}
+
+func TestACompletePageOnAnotherSchemeIsRefused(t *testing.T) {
+	if _, err := startWith(t, deviceWithPages("http://localhost:8787/d", "https://localhost:8787/d?user_code=U")); err == nil {
+		t.Error("an https complete page was accepted beside an http verification page")
+	}
+}
+
+func TestACompletePageOnTheSameOriginWithAnotherPathAndQueryIsAccepted(t *testing.T) {
+	complete := "https://usage.example.com/activate/U?src=cli#top"
+	l, err := startWith(t, deviceWithPages("https://usage.example.com/login/device", complete))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.VerificationURIComplete != complete {
+		t.Errorf("complete page %q", l.VerificationURIComplete)
+	}
+}
+
+func TestACompletePageMatchesTheVerificationPagesSchemeAndHostInAnyCase(t *testing.T) {
+	complete := "HTTPS://Usage.Example.COM/d?user_code=U"
+	l, err := startWith(t, deviceWithPages("https://usage.example.com/d", complete))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.VerificationURIComplete != complete {
+		t.Errorf("complete page %q", l.VerificationURIComplete)
+	}
+}
+
 func TestAStartAnsweredWithAnythingButA2xxFails(t *testing.T) {
 	for _, r := range []reply{{status: 404}, {status: 401}, {status: 500}, {err: errors.New("no route")}} {
 		doer := &loginDoer{replies: []reply{r}}

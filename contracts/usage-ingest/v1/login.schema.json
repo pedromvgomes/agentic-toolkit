@@ -28,7 +28,18 @@
       "properties": {
         "device_code": { "type": "string", "minLength": 1 },
         "user_code": { "type": "string", "minLength": 1 },
-        "verification_uri": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "verification_uri": {
+          "description": "The page the user opens to enter user_code: https, or http when the host is loopback.",
+          "type": "string",
+          "format": "uri",
+          "pattern": "^(https://|http://(localhost|127\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|\\[::1\\])(:[0-9]+)?([/?#]|$))"
+        },
+        "verification_uri_complete": {
+          "description": "The same page with user_code filled in, under verification_uri's rules. It must also share verification_uri's scheme and host, port included, compared case-insensitively; a schema cannot relate two fields, so the client checks that.",
+          "type": "string",
+          "format": "uri",
+          "pattern": "^(https://|http://(localhost|127\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|\\[::1\\])(:[0-9]+)?([/?#]|$))"
+        },
         "expires_in": {
           "description": "Seconds until device_code expires.",
           "type": "integer",
