@@ -156,7 +156,8 @@ func readFile(path string) ([]byte, error) {
 }
 
 // Save writes t to the token file, creating the state directory at 0700 when
-// absent, and returns the file's path. The file is written at 0600 through a
+// absent, and returns the file's path. A state directory that is a symlink is
+// refused, as Remove refuses it. The file is written at 0600 through a
 // temporary file renamed over it, so a reader sees the old token or the new
 // one, never part of either. The zero Token is refused, and so is a token
 // longer than readFile reads back, before anything is written: saving it would
@@ -172,13 +173,34 @@ func Save(t Token) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return "", fmt.Errorf("usagetoken: save: %w", err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	if err := checkStateDir("save", path, dir, info); err != nil {
+		return "", err
 	}
 	if err := writeFileAtomic(path, []byte(t.String()+"\n")); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// checkStateDir refuses a state directory that is a symlink or not a
+// directory, so Save and Remove act on the same layout: a token Save stores is
+// one Remove can delete. info is the directory's Lstat.
+func checkStateDir(op, path, dir string, info fs.FileInfo) error {
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("usagetoken: %s %s: the state directory %s is a symlink, not a directory", op, path, dir)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("usagetoken: %s %s: the state directory %s is not a directory", op, path, dir)
+	}
+	return nil
 }
 
 // Remove deletes the token file and reports whether there was one to delete.
@@ -204,11 +226,8 @@ func Remove() (removed bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return false, fmt.Errorf("usagetoken: remove %s: the state directory %s is a symlink, not a directory", path, dir)
-	}
-	if !info.IsDir() {
-		return false, fmt.Errorf("usagetoken: remove %s: the state directory %s is not a directory", path, dir)
+	if err := checkStateDir("remove", path, dir, info); err != nil {
+		return false, err
 	}
 	beforeOpenStateDir(dir)
 	root, err := os.OpenRoot(dir)
