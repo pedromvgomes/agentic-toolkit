@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -31,10 +32,10 @@ const LoginClientName = "agtk"
 // SlowDownIncrease is what a slow_down answer adds to the poll interval.
 const SlowDownIncrease = 5 * time.Second
 
-// The largest expires_in and interval a device response may carry. The login
-// schema states no maximum; these are the client's own limits, so that
-// converting either to a time.Duration cannot overflow into a negative wait
-// that polls without pausing. The interval bound also caps a Retry-After and
+// The largest expires_in and interval a device response may carry, the
+// login schema's maximums. A value past either is refused before it is
+// converted to a time.Duration, which could otherwise overflow into a negative
+// wait that polls without pausing. The interval bound also caps a Retry-After and
 // the backoff after a transport error. slow_down is bounded by maxExpiresIn
 // instead, so its increase always applies to an interval the device response
 // was allowed to carry; no wait outlasts the code's lifetime either way.
@@ -349,9 +350,9 @@ type deviceDoc struct {
 }
 
 // parseDeviceResponse checks a device_response against the login schema. The
-// user code and both URIs are shown on the user's terminal, so one holding a
-// control character is refused, and a URI must be an absolute https URL, or
-// http when its host is loopback. verification_uri_complete is presented as
+// user code and both URIs are shown on the user's terminal, so a user code
+// holding a control character is refused, and a URI must pass webURL.
+// verification_uri_complete is presented as
 // the verification page with the code filled in, so it must share
 // verification_uri's scheme and host, port included; otherwise a Worker could
 // pair a genuine page with a link to anywhere. The schema cannot relate two
@@ -387,14 +388,14 @@ func parseDeviceResponse(data []byte) (*Login, error) {
 		return nil, errors.New("expires_in is missing or not a positive integer")
 	}
 	if expires > int(maxExpiresIn/time.Second) {
-		return nil, fmt.Errorf("expires_in is above the client's limit of %d seconds", int(maxExpiresIn/time.Second))
+		return nil, fmt.Errorf("expires_in is above the contract's maximum of %d seconds", int(maxExpiresIn/time.Second))
 	}
 	interval, ok := integral(doc.Interval)
 	if !ok || interval < 1 {
 		return nil, errors.New("interval is missing or not a positive integer")
 	}
 	if interval > int(maxInterval/time.Second) {
-		return nil, fmt.Errorf("interval is above the client's limit of %d seconds", int(maxInterval/time.Second))
+		return nil, fmt.Errorf("interval is above the contract's maximum of %d seconds", int(maxInterval/time.Second))
 	}
 	return &Login{
 		UserCode:                *doc.UserCode,
@@ -476,37 +477,83 @@ func loopbackHost(host string) bool {
 	return ip.IsLoopback()
 }
 
-// webURL reports whether s is a printable absolute URL with a host that is
-// https, or http when the host is loopback, the same rule CheckEndpoint
-// applies to the endpoint: a page served over plaintext from a remote host can
-// be rewritten on the way to the user.
+// The login schema's two patterns for a verification page, which webURL
+// applies as written, the origin pattern split by scheme: every byte printable
+// ASCII and no space, and after the scheme an authority that for https holds
+// no userinfo, and for http is localhost, [::1] or 127.a.b.c with each octet
+// at most 255 and no leading zero.
+var (
+	webURLChars     = regexp.MustCompile(`^[!-~]+$`)
+	webURLHTTPSRest = regexp.MustCompile(`^//[^/?#@:][^/?#@]*([/?#]|$)`)
+	webURLHTTPRest  = regexp.MustCompile(`^//(localhost|127\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|\[::1\])(:[0-9]+)?([/?#]|$)`)
+)
+
+// webURL reports whether s is a verification page the login schema admits:
+// https, or http when the host is loopback, as CheckEndpoint requires of the
+// endpoint, since a page served over plaintext from a remote host can be
+// rewritten on the way to the user. The scheme and a loopback host are matched
+// on the raw string, lower-case and spelled one way only, so the client and
+// the schema accept the same strings. A URL holding any byte outside printable
+// ASCII is refused, which keeps control characters off the terminal and makes
+// an internationalised host arrive as punycode, where two spellings of one
+// name cannot differ. Userinfo is refused: https://trusted.example@other.example/
+// reads as the trusted host and opens the other one.
 func webURL(s string) bool {
-	if !printable(s) {
+	if !webURLChars.MatchString(s) {
+		return false
+	}
+	scheme, rest, _ := strings.Cut(s, ":")
+	switch scheme {
+	case "https":
+		if !webURLHTTPSRest.MatchString(rest) {
+			return false
+		}
+	case "http":
+		if !webURLHTTPRest.MatchString(rest) {
+			return false
+		}
+	default:
 		return false
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Opaque != "" || u.User != nil || u.Hostname() == "" {
 		return false
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "https":
-		return true
-	case "http":
-		return loopbackHost(u.Hostname())
+	host := u.Hostname()
+	// A host holding ':' is bracketed, and format uri requires an IPv6
+	// address there.
+	if strings.Contains(host, ":") && net.ParseIP(host) == nil {
+		return false
 	}
-	return false
+	if u.Scheme == "http" && host != "localhost" && net.ParseIP(host) == nil {
+		return false
+	}
+	return true
 }
 
 // sameOrigin reports whether a and b, both already accepted by webURL, have
-// the same scheme and the same host and port, each compared case-insensitively.
-// A port written in one and left implicit in the other is a different origin.
+// the same scheme and the same host and port, ASCII letters compared
+// case-insensitively and nothing else folded. A port written in one and left
+// implicit in the other is a different origin.
 func sameOrigin(a, b string) bool {
 	ua, errA := url.Parse(a)
 	ub, errB := url.Parse(b)
 	if errA != nil || errB != nil {
 		return false
 	}
-	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
+	return asciiLower(ua.Scheme) == asciiLower(ub.Scheme) && asciiLower(ua.Host) == asciiLower(ub.Host)
+}
+
+// asciiLower lower-cases the ASCII letters of s and leaves every other byte
+// as it is.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // printable reports whether s is valid UTF-8 holding no control or format

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -380,7 +382,7 @@ func TestARetryAfterAboveTheSendersCapIsHonouredWhileTheCodeLives(t *testing.T) 
 	}
 }
 
-func TestADeviceResponseAboveTheClientsLimitsIsRefused(t *testing.T) {
+func TestADeviceResponseAboveTheContractsMaximumsIsRefused(t *testing.T) {
 	for _, body := range []string{
 		deviceWith("900", "9223372037"),
 		deviceWith("9223372037", "5"),
@@ -761,14 +763,113 @@ func TestACompletePageOnTheSameOriginWithAnotherPathAndQueryIsAccepted(t *testin
 	}
 }
 
-func TestACompletePageMatchesTheVerificationPagesSchemeAndHostInAnyCase(t *testing.T) {
-	complete := "HTTPS://Usage.Example.COM/d?user_code=U"
+func TestACompletePageMatchesTheVerificationPagesHostInAnyCase(t *testing.T) {
+	complete := "https://Usage.Example.COM/d?user_code=U"
 	l, err := startWith(t, deviceWithPages("https://usage.example.com/d", complete))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if l.VerificationURIComplete != complete {
 		t.Errorf("complete page %q", l.VerificationURIComplete)
+	}
+}
+
+// The client parses exactly the device responses the contract's schema
+// accepts: every valid example parses and every invalid one is refused.
+func TestTheDeviceResponseParserAgreesWithTheContractsExamples(t *testing.T) {
+	for kind, wantOK := range map[string]bool{"valid": true, "invalid": false} {
+		paths, err := filepath.Glob(filepath.Join(contractDir, "examples", kind, "device-response-*.json"))
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("no %s device-response examples: %v", kind, err)
+		}
+		for _, path := range paths {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := parseDeviceResponse(data); (err == nil) != wantOK {
+				t.Errorf("%s/%s: parsed %v, want %v (%v)", kind, filepath.Base(path), err == nil, wantOK, err)
+			}
+		}
+	}
+}
+
+func TestAVerificationPageSpelledOtherThanTheSchemaStatesIsRefused(t *testing.T) {
+	for _, s := range []string{
+		"HTTPS://usage.example.com/d",
+		"Https://usage.example.com/d",
+		"HTTP://localhost:8787/d",
+		"http://LOCALHOST:8787/d",
+		"http://Localhost/d",
+		"http://[0:0:0:0:0:0:0:1]:8787/d",
+		"http://[0::1]/d",
+		"http://127.999.0.1/d",
+		"http://127.0.0.256/d",
+		"http://127.0.0.01/d",
+		"http://localhost:/d",
+		"https://[zz]/d",
+	} {
+		if webURL(s) {
+			t.Errorf("webURL(%q) accepted", s)
+		}
+	}
+	for _, s := range []string{
+		"https://usage.example.com/d",
+		"https://Usage.Example.COM:8443/d?x=1#y",
+		"https://[2001:db8::1]/d",
+		"http://localhost",
+		"http://127.255.255.255:8787/d",
+		"http://[::1]/d",
+	} {
+		if !webURL(s) {
+			t.Errorf("webURL(%q) refused", s)
+		}
+	}
+}
+
+func TestAVerificationPageCarryingUserinfoIsRefused(t *testing.T) {
+	for _, s := range []string{
+		"https://trusted.example@other.example/d",
+		"https://user:pass@usage.example.com/d",
+		"https://@usage.example.com/d",
+		"http://localhost:8787@usage.example.com/d",
+	} {
+		if webURL(s) {
+			t.Errorf("webURL(%q) accepted", s)
+		}
+	}
+	if _, err := startWith(t, deviceWithPages("https://trusted.example@other.example/d", "")); err == nil {
+		t.Error("a verification page carrying userinfo was accepted")
+	}
+}
+
+// σ and ς fold to the same letter under Unicode case folding but are
+// different DNS names, so a non-ASCII host is refused rather than compared.
+func TestAVerificationPageWithANonASCIIHostIsRefused(t *testing.T) {
+	sigma, finalSigma := "https://σ.example/d", "https://ς.example/d"
+	for _, s := range []string{sigma, finalSigma, "https://Kelvin.example/d", "https://usage.example.com/dé"} {
+		if webURL(s) {
+			t.Errorf("webURL(%q) accepted", s)
+		}
+	}
+	if _, err := startWith(t, deviceWithPages(sigma, finalSigma+"?user_code=U")); err == nil {
+		t.Error("a complete page on a host folding to the verification page's was accepted")
+	}
+	if sameOrigin(sigma, finalSigma) {
+		t.Error("sameOrigin folds σ and ς together")
+	}
+	if !sameOrigin("https://Usage.Example.COM:8443/d", "https://usage.example.com:8443/e") {
+		t.Error("sameOrigin does not fold ASCII case")
+	}
+}
+
+func TestADeviceResponseAtTheContractsMaximumsIsAccepted(t *testing.T) {
+	l, err := startWith(t, deviceWith("86400", "3600"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.ExpiresIn != 24*time.Hour || l.Interval != time.Hour {
+		t.Errorf("expires in %v, interval %v", l.ExpiresIn, l.Interval)
 	}
 }
 
