@@ -463,6 +463,13 @@ func unusableStateDirs() map[string]func(t *testing.T, stateDir string) (landing
 			}
 			return stateDir
 		},
+		"a directory at the token path": func(t *testing.T, stateDir string) string {
+			token := filepath.Join(stateDir, "token")
+			if err := os.MkdirAll(token, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return token
+		},
 	}
 }
 
@@ -528,25 +535,126 @@ func TestUsageLoginTokenStdinRefusesAnUnusableStateDirectory(t *testing.T) {
 	}
 }
 
-// runLoginInProcess runs agtk in this process with stdout and terminal as
-// given and the usage state directory, which the token store finds through
-// the process environment, moved to stateHome. It cannot run in parallel.
-func runLoginInProcess(t *testing.T, stdin string, stdout io.Writer, terminal func(spec.Stream) bool, args ...string) (code int, stderr, stateHome string) {
+// unwritableStateRoot is a state root of mode 0500, under which the usage
+// state directory cannot be created. It skips the test when run as root, which
+// writes to it all the same.
+func unwritableStateRoot(t *testing.T) string {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a directory of mode 0500")
+	}
+	root := t.TempDir()
+	if err := os.Chmod(root, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	return root
+}
+
+func TestUsageLoginRefusesAStateRootThatCannotBeWrittenBeforeAskingTheEndpoint(t *testing.T) {
+	t.Parallel()
+	var requests atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.Error(w, "no request is expected", http.StatusTeapot)
+	}))
+	t.Cleanup(srv.Close)
+	stateRoot := unwritableStateRoot(t)
+
+	run := runBinaryWith(t, binaryOptions{Env: []string{"XDG_STATE_HOME=" + stateRoot}}, "usage", "login", srv.URL, "--print")
+	if run.Code != loginFailed {
+		t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("the endpoint was sent %d requests, want none", n)
+	}
+	if !strings.Contains(run.Stderr, stateRoot) {
+		t.Errorf("stderr %q does not name the state root %s", run.Stderr, stateRoot)
+	}
+	if run.Stdout != "" {
+		t.Errorf("stdout holds %q, want nothing", run.Stdout)
+	}
+}
+
+func TestUsageLoginTokenStdinRefusesAStateRootThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	token := ingestToken(t, "https://ingest.example.com").String()
+	stateRoot := unwritableStateRoot(t)
+
+	run := runBinaryWith(t, binaryOptions{Env: []string{"XDG_STATE_HOME=" + stateRoot}, Stdin: token + "\n"}, "usage", "login", "--token-stdin")
+	if run.Code != loginFailed {
+		t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+	}
+	if !strings.Contains(run.Stderr, stateRoot) {
+		t.Errorf("stderr %q does not name the state root %s", run.Stderr, stateRoot)
+	}
+	if strings.Contains(run.Stderr, secretOf(token)) || strings.Contains(run.Stdout, secretOf(token)) {
+		t.Errorf("the token's secret appears in the output: stdout %q, stderr %q", run.Stdout, run.Stderr)
+	}
+}
+
+// runLoginInProcess runs agtk in this process with stdin, stdout and terminal
+// as given and the usage state directory, which the token store finds through
+// the process environment, moved to a fresh stateHome. It cannot run in
+// parallel.
+func runLoginInProcess(t *testing.T, stdin io.Reader, stdout io.Writer, terminal func(spec.Stream) bool, args ...string) (code int, stderr, stateHome string) {
 	t.Helper()
 	stateHome = t.TempDir()
+	code, stderr = runLoginInProcessAt(t, stateHome, stdin, stdout, terminal, args...)
+	return code, stderr, stateHome
+}
+
+// runLoginInProcessAt is runLoginInProcess with the usage state directory
+// moved to stateHome, which the caller may have prepared.
+func runLoginInProcessAt(t *testing.T, stateHome string, stdin io.Reader, stdout io.Writer, terminal func(spec.Stream) bool, args ...string) (code int, stderr string) {
+	t.Helper()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	t.Setenv(usagetoken.EnvVar, "")
 	var errBuf bytes.Buffer
-	env := isolatedEnv(t, t.TempDir(), strings.NewReader(stdin), stdout, &errBuf)
+	env := isolatedEnv(t, t.TempDir(), stdin, stdout, &errBuf)
 	env.Terminal = terminal
 	code = cli.ExecuteApp(cli.Options{Env: env}, args)
-	return code, errBuf.String(), stateHome
+	return code, errBuf.String()
+}
+
+// recordingReader is a stdin that holds nothing and records whether it was
+// read.
+type recordingReader struct {
+	read atomic.Bool
+}
+
+func (r *recordingReader) Read([]byte) (int, error) {
+	r.read.Store(true)
+	return 0, io.EOF
+}
+
+func TestUsageLoginTokenStdinRefusesAnUnusableStateDirectoryBeforeReadingStdin(t *testing.T) {
+	stateHome := t.TempDir()
+	stateDir := filepath.Join(stateHome, "agentic-toolkit", "usage")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stateDir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	stdin := &recordingReader{}
+	var out bytes.Buffer
+	code, stderr := runLoginInProcessAt(t, stateHome, stdin, &out, nil, "usage", "login", "--token-stdin")
+	if code != loginFailed {
+		t.Fatalf("exit %d, want %d; stderr %q", code, loginFailed, stderr)
+	}
+	if !strings.Contains(stderr, stateDir) {
+		t.Errorf("stderr %q does not name the state directory %s", stderr, stateDir)
+	}
+	if stdin.read.Load() {
+		t.Error("stdin was read before the state directory was refused")
+	}
 }
 
 func TestUsageLoginWithPrintFailsWhenStdoutCannotTakeTheTokenAndKeepsItOutOfTheError(t *testing.T) {
 	answer, lastMinted := mintingAnswer()
 	srv := newLoginServer(t, answer)
-	code, stderr, stateHome := runLoginInProcess(t, "", failingWriter{}, nil, "usage", "login", srv.URL, "--print")
+	code, stderr, stateHome := runLoginInProcess(t, strings.NewReader(""), failingWriter{}, nil, "usage", "login", srv.URL, "--print")
 	if code != loginFailed {
 		t.Fatalf("exit %d, want %d; stderr %q", code, loginFailed, stderr)
 	}
@@ -664,7 +772,7 @@ func TestUsageLoginTokenStdinRefusesATerminalAndStoresNothing(t *testing.T) {
 	token := ingestToken(t, "https://ingest.example.com").String()
 	var out bytes.Buffer
 	stdinIsTerminal := func(s spec.Stream) bool { return s == spec.Stdin }
-	code, stderr, stateHome := runLoginInProcess(t, token+"\n", &out, stdinIsTerminal, "usage", "login", "--token-stdin")
+	code, stderr, stateHome := runLoginInProcess(t, strings.NewReader(token+"\n"), &out, stdinIsTerminal, "usage", "login", "--token-stdin")
 	if code != loginFailed {
 		t.Fatalf("exit %d, want %d; stderr %q", code, loginFailed, stderr)
 	}

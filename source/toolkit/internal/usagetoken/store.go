@@ -213,24 +213,52 @@ func Save(t Token) (string, error) {
 }
 
 // CheckDestination reports whether Save could store a token in the state
-// directory as it is now: a state directory that exists must pass
-// checkStateDir, and one that does not passes, since Save creates it. A login
-// calls it before it obtains a token, so a destination Save refuses fails the
-// login before a token exists that nothing could store.
+// directory as it is now. It creates the state directory at 0700 when absent,
+// as Save does, so a state root that cannot be written fails here rather than
+// in Save. The state directory must pass checkStateDir and is opened and
+// compared with the directory checked, as in Save, and the token path must be
+// absent or something other than a directory: Save's rename cannot replace a
+// directory. A login calls it before it obtains a token, so a destination Save
+// refuses fails the login before a token exists that nothing could store.
 func CheckDestination() error {
 	path, err := File()
 	if err != nil {
 		return err
 	}
 	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return fmt.Errorf("usagetoken: save: %w", err)
+	}
 	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	if err := checkStateDir("save", path, dir, info); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	defer func() { _ = root.Close() }()
+	opened, err := root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("usagetoken: save %s: %w", path, err)
+	}
+	if !os.SameFile(info, opened) {
+		return fmt.Errorf("usagetoken: save %s: the state directory %s changed while it was opened", path, dir)
+	}
+	entry, err := root.Lstat(fileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("usagetoken: save %s: %w", path, err)
 	}
-	return checkStateDir("save", path, dir, info)
+	if entry.IsDir() {
+		return fmt.Errorf("usagetoken: save %s: it is a directory", path)
+	}
+	return nil
 }
 
 // checkStateDir refuses a state directory that is a symlink, not a directory,

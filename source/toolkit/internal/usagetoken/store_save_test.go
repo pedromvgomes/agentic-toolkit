@@ -106,19 +106,56 @@ func TestSaveRefusesAStateDirectoryOthersCanWriteAndWritesNothing(t *testing.T) 
 	}
 }
 
-func TestCheckDestinationPassesAnAbsentOrOrdinaryStateDirectory(t *testing.T) {
+func TestCheckDestinationCreatesAnAbsentStateDirectoryAndPassesIt(t *testing.T) {
 	path := isolate(t)
 	if err := usagetoken.CheckDestination(); err != nil {
 		t.Errorf("CheckDestination refused an absent state directory: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
-		t.Errorf("CheckDestination created the state directory: %v", err)
+	info, err := os.Lstat(filepath.Dir(path))
+	if err != nil {
+		t.Fatalf("CheckDestination did not create the state directory: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
+	if !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Errorf("the state directory is %s, want a directory of mode 0700", info.Mode())
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("CheckDestination wrote a token file: %v", err)
 	}
 	if err := usagetoken.CheckDestination(); err != nil {
 		t.Errorf("CheckDestination refused an ordinary state directory: %v", err)
+	}
+	writeTokenFile(t, path, parsedToken(t).String()+"\n", 0o600)
+	if err := usagetoken.CheckDestination(); err != nil {
+		t.Errorf("CheckDestination refused a state directory holding a token file: %v", err)
+	}
+}
+
+func TestCheckDestinationRefusesADirectoryAtTheTokenPath(t *testing.T) {
+	path := isolate(t)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := usagetoken.CheckDestination(); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("CheckDestination = %v, want the directory at %s refused", err, path)
+	}
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		t.Errorf("the directory at the token path is gone: %v", err)
+	}
+}
+
+func TestCheckDestinationRefusesAStateRootThatCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a directory of mode 0500")
+	}
+	stateRoot := t.TempDir()
+	if err := os.Chmod(stateRoot, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stateRoot, 0o700) })
+	t.Setenv("XDG_STATE_HOME", stateRoot)
+	t.Setenv(usagetoken.EnvVar, "")
+	if err := usagetoken.CheckDestination(); err == nil {
+		t.Error("CheckDestination passed a state directory that cannot be created")
 	}
 }
 
