@@ -144,18 +144,20 @@ func TestCheckDestinationRefusesADirectoryAtTheTokenPath(t *testing.T) {
 }
 
 func TestCheckDestinationRefusesAStateRootThatCannotBeWritten(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root writes to a directory of mode 0500")
-	}
-	stateRoot := t.TempDir()
-	if err := os.Chmod(stateRoot, 0o500); err != nil {
+	// A state root that is a regular file holds no directory, whatever the
+	// account creating one.
+	stateRoot := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(stateRoot, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(stateRoot, 0o700) })
 	t.Setenv("XDG_STATE_HOME", stateRoot)
 	t.Setenv(usagetoken.EnvVar, "")
-	if err := usagetoken.CheckDestination(); err == nil {
-		t.Error("CheckDestination passed a state directory that cannot be created")
+	err := usagetoken.CheckDestination()
+	if err == nil {
+		t.Fatal("CheckDestination passed a state directory that cannot be created")
+	}
+	if !strings.Contains(err.Error(), stateRoot) {
+		t.Errorf("CheckDestination error %q does not name the state root %s", err, stateRoot)
 	}
 }
 

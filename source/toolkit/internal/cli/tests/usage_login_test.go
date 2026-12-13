@@ -535,19 +535,14 @@ func TestUsageLoginTokenStdinRefusesAnUnusableStateDirectory(t *testing.T) {
 	}
 }
 
-// unwritableStateRoot is a state root of mode 0500, under which the usage
-// state directory cannot be created. It skips the test when run as root, which
-// writes to it all the same.
+// unwritableStateRoot is a state root that is a regular file, under which the
+// usage state directory cannot be created whatever the account running agtk.
 func unwritableStateRoot(t *testing.T) string {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root writes to a directory of mode 0500")
-	}
-	root := t.TempDir()
-	if err := os.Chmod(root, 0o500); err != nil {
+	root := filepath.Join(t.TempDir(), "state")
+	if err := os.WriteFile(root, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
 	return root
 }
 
