@@ -68,6 +68,13 @@ const MaxRetryAfter = 30 * time.Second
 // unreadable value and for a date already past, which leave the wait to the
 // backoff.
 func retryAfter(value string, now time.Time) (time.Duration, bool) {
+	return retryAfterWithin(value, now, MaxRetryAfter)
+}
+
+// retryAfterWithin reads a Retry-After value as retryAfter does, capped at
+// limit instead of MaxRetryAfter. Delay-seconds are clamped to limit before
+// they are converted, so no value overflows a time.Duration.
+func retryAfterWithin(value string, now time.Time, limit time.Duration) (time.Duration, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return 0, false
@@ -77,7 +84,7 @@ func retryAfter(value string, now time.Time) (time.Duration, bool) {
 		if secs < 0 {
 			return 0, false
 		}
-		d = time.Duration(min(secs, int64(MaxRetryAfter/time.Second))) * time.Second
+		d = time.Duration(min(secs, int64(limit/time.Second))) * time.Second
 	} else if at, err := http.ParseTime(value); err == nil {
 		d = at.Sub(now)
 		if d <= 0 {
@@ -86,5 +93,5 @@ func retryAfter(value string, now time.Time) (time.Duration, bool) {
 	} else {
 		return 0, false
 	}
-	return min(d, MaxRetryAfter), true
+	return min(d, limit), true
 }

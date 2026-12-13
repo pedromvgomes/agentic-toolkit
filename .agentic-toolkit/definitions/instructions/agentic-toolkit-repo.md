@@ -66,7 +66,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   stamps and the rejected-row logs; unix only), `usagetoken` (the ingest token: format, file and
   `AGTK_USAGE_TOKEN`; `Withhold` and `DenyTools` keep it out of spawned model runs), `usageingest`
   (`agtk usage push`'s sender: wire format, retries, acknowledgement and classification of
-  responses under the contract in `contracts/usage-ingest/`), `gitremote`
+  responses under the contract in `contracts/usage-ingest/`; also the device-flow client behind
+  `agtk usage login`, whose token reaches `usagetoken`'s file and never stderr or a report), `gitremote`
   (stdlib-only strict `owner/repo` parser for a checkout's remote URL, shared by `review` and
   `cli`), `config` (the user's `config.yaml`: `auto_update.*`), `selfupdate` (`agtk update`, with the embedded minisign key), `bump` (`agtk bump check`: read-only; resolves each locked remote Pin live, compares
   referenced content at the candidate version, applies semver/branch/prefix/cooldown policy, and
