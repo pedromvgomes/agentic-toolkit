@@ -243,3 +243,53 @@ func TestCacheOnlyProviderRefusesAnInTreeLink(t *testing.T) {
 		t.Errorf("the note the link names reads %q", got)
 	}
 }
+
+// A fetched worktree is a whole repository, .git included: a companion link
+// into it is refused, though the file it names is a regular file inside the
+// worktree.
+func TestFetchedSourcesRefuseALinkIntoTheWorktreesGitDirectory(t *testing.T) {
+	url, sha := linkedFixture(t,
+		map[string]string{"skills/foo/SKILL.md": "skill foo"},
+		map[string]string{"skills/foo/fetch.txt": "../../.git/FETCH_HEAD"})
+
+	for name, build := range fetchedProviders(url, sha) {
+		t.Run(name, func(t *testing.T) {
+			fsys, _, err := build(sourcestore.NewCache(t.TempDir())).Provide(sourceref.Source{URL: url, Ref: "main"})
+			if err != nil {
+				t.Fatalf("Provide: %v", err)
+			}
+			assertRefused(t, fsys, "skills/foo/fetch.txt")
+			if _, err := fs.ReadFile(fsys, "skills/foo/fetch.txt"); err == nil || !strings.Contains(err.Error(), ".git directory") {
+				t.Errorf("ReadFile(fetch.txt) error %v does not say the link points into .git", err)
+			}
+			assertRefused(t, fsys, ".git/FETCH_HEAD")
+			if got := readFSFile(t, fsys, "skills/foo/SKILL.md"); got != "skill foo" {
+				t.Errorf("a regular file beside the link reads %q", got)
+			}
+		})
+	}
+}
+
+// The cache-only provider refuses a direct read into the worktree's .git, or
+// into any directory named .git, in any letter case.
+func TestCacheOnlyProviderRefusesADirectReadIntoAGitDirectory(t *testing.T) {
+	url, sha := linkedFixture(t,
+		map[string]string{"review-notes/ok.md": "the ok note"},
+		map[string]string{"review-notes/alias.md": "ok.md"})
+	fsys := cachedProvide(t, url, sha, sourceref.Source{URL: url, Ref: "main"})
+
+	for _, name := range []string{".git/config", ".GIT/config", "sub/.git/x"} {
+		if b, err := fs.ReadFile(fsys, name); err == nil || !strings.Contains(err.Error(), ".git directory") {
+			t.Errorf("ReadFile(%s) = %q, %v; want a .git refusal", name, b, err)
+		}
+		if _, err := fs.Stat(fsys, name); err == nil {
+			t.Errorf("Stat(%s) answered inside a .git directory", name)
+		}
+		if _, err := fs.Lstat(fsys, name); err == nil {
+			t.Errorf("Lstat(%s) answered inside a .git directory", name)
+		}
+	}
+	if got := readFSFile(t, fsys, "review-notes/ok.md"); got != "the ok note" {
+		t.Errorf("a regular note reads %q", got)
+	}
+}

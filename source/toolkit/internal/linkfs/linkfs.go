@@ -3,6 +3,12 @@
 // relative link whose target stays inside the tree and ends at a regular file
 // is dereferenced, and every other link is refused.
 //
+// Nothing under a directory named .git is ever resolved to, at any depth and
+// in any letter case. A checkout and a project root both hold a repository's
+// own .git, whose files are regular files inside the tree but are not
+// committed content: a link to .git/FETCH_HEAD or .git/config would otherwise
+// copy git metadata wherever the link's bytes are rendered.
+//
 // Resolution is lexical. A link's target is joined to the directory holding
 // the link, and that directory is itself already free of links, so `..` in a
 // target means exactly what it means on disk. Nothing here relies on the
@@ -28,9 +34,9 @@ const MaxHops = 8
 // way. It returns the canonical name, which passes through no link, and what
 // fs.Lstat reports for it.
 //
-// A link is refused when its target is empty or absolute (a leading slash, a
-// backslash, or a volume name), when the joined target leaves the root of
-// fsys, or when the resolution passes through more than MaxHops links. A name
+// A name with a .git component is refused. A link is refused when its target
+// is empty or absolute (a leading slash, a backslash, or a volume name), when
+// the joined target leaves the root of fsys or has a .git component, or when the resolution passes through more than MaxHops links. A name
 // that passed through at least one link must end at a regular file: a link
 // to a directory, a FIFO or a device is refused. A name with no link on it
 // may end at anything fs.Lstat reports, and the caller decides what it may
@@ -38,6 +44,9 @@ const MaxHops = 8
 func Resolve(fsys fs.FS, name string) (string, fs.FileInfo, error) {
 	if !fs.ValidPath(name) {
 		return "", nil, &fs.PathError{Op: "resolve", Path: name, Err: fs.ErrInvalid}
+	}
+	if InGitDir(name) {
+		return "", nil, refuse(name, fmt.Errorf("%s is inside a .git directory", name))
 	}
 	pending := split(name)
 	resolved := "."
@@ -72,9 +81,15 @@ func Resolve(fsys fs.FS, name string) (string, fs.FileInfo, error) {
 		if !fs.ValidPath(joined) {
 			return "", nil, refuse(name, fmt.Errorf("symbolic link %s points outside the tree (%s)", p, target))
 		}
+		if InGitDir(joined) {
+			return "", nil, refuse(name, fmt.Errorf("symbolic link %s points into a .git directory (%s)", p, target))
+		}
 		pending = append(split(joined), pending...)
 		resolved = "."
 		linked = true
+	}
+	if InGitDir(resolved) {
+		return "", nil, refuse(name, fmt.Errorf("resolves to %s, which is inside a .git directory", resolved))
 	}
 	info, err := fs.Lstat(fsys, resolved)
 	if err != nil {
@@ -84,6 +99,17 @@ func Resolve(fsys fs.FS, name string) (string, fs.FileInfo, error) {
 		return "", nil, refuse(name, fmt.Errorf("symbolic link resolves to %s, which is not a regular file (%s)", resolved, kind(info)))
 	}
 	return resolved, info, nil
+}
+
+// InGitDir reports whether any component of the slash-separated name is .git,
+// in any letter case: a case-insensitive filesystem opens .GIT as .git.
+func InGitDir(name string) bool {
+	for _, c := range strings.Split(name, "/") {
+		if strings.EqualFold(c, ".git") {
+			return true
+		}
+	}
+	return false
 }
 
 // split returns the components of a valid name, none for the root.

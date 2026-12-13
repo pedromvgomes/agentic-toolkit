@@ -226,3 +226,36 @@ func TestRenderAPinnedCatalogWhoseSkillLinksASiblingsReferenceFile(t *testing.T)
 		requireRegularFileWith(t, work, ".agents/skills/"+skill+"/references/findings.md", sharedFindings)
 	}
 }
+
+// A fetched skill whose companion links into the repository's own .git fails
+// the render, whether its stack is pinned in the lockfile or named live with
+// --with: the cached worktree's git metadata is not committed content.
+func TestRenderRefusesAFetchedCompanionLinkIntoTheGitDirectory(t *testing.T) {
+	url, sha := linkedSkillRepo(t, "../../../../.git/FETCH_HEAD")
+
+	t.Run("locked", func(t *testing.T) {
+		work, stderr, err := renderLocked(t, url, sha)
+		if err == nil {
+			t.Fatalf("the render succeeded:\n%s", stderr)
+		}
+		if !strings.Contains(err.Error()+stderr, ".git directory") {
+			t.Errorf("the refusal does not say why: %v\n%s", err, stderr)
+		}
+		requireNothingRendered(t, work)
+	})
+
+	t.Run("live", func(t *testing.T) {
+		work, cache, _, _ := withWorkdir(t)
+		manifest, lock := entryFiles(t, work)
+
+		_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", url+"#default.yaml@main")
+		if err == nil {
+			t.Fatalf("the render succeeded:\n%s", stderr)
+		}
+		if !strings.Contains(err.Error()+stderr, ".git directory") {
+			t.Errorf("the refusal does not say why: %v\n%s", err, stderr)
+		}
+		requireNothingRendered(t, work)
+		requireEntryUnchanged(t, work, manifest, lock)
+	})
+}

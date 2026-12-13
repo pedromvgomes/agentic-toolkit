@@ -28,6 +28,10 @@ import (
 // neither a regular file nor a directory: opening a FIFO blocks, and a device
 // reads without end.
 //
+// A name with a .git component, in any letter case, is refused in both modes,
+// by every method: a cached worktree is a whole repository, .git included,
+// and its git metadata is not content the source committed.
+//
 // A strict guard refuses every link instead of resolving it. It serves reads
 // whose content is handed to a model as written, such as a review note, where
 // no publisher has reason to commit a link.
@@ -55,11 +59,22 @@ func refuseLinks(fsys fs.FS) fs.FS {
 	return linkGuard{fsys: fsys, strict: true}
 }
 
-// check refuses name when any of its components is a symbolic link, and
-// returns what Lstat reports for the last of them.
+// refuseGitDir refuses name when any of its components is .git.
+func refuseGitDir(op, name string) error {
+	if linkfs.InGitDir(name) {
+		return &fs.PathError{Op: op, Path: name, Err: fmt.Errorf("%s is inside a .git directory", name)}
+	}
+	return nil
+}
+
+// check refuses name when any of its components is .git or a symbolic link,
+// and returns what Lstat reports for the last of them.
 func (g linkGuard) check(op, name string) (fs.FileInfo, error) {
 	if !fs.ValidPath(name) {
 		return nil, &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
+	}
+	if err := refuseGitDir(op, name); err != nil {
+		return nil, err
 	}
 	if name == "." {
 		return fs.Lstat(g.fsys, name)
@@ -90,6 +105,9 @@ func (g linkGuard) resolve(op, name string) (string, fs.FileInfo, error) {
 			return "", nil, err
 		}
 		return name, info, nil
+	}
+	if err := refuseGitDir(op, name); err != nil {
+		return "", nil, err
 	}
 	canonical, info, err := linkfs.Resolve(g.fsys, name)
 	if err != nil {
@@ -143,11 +161,14 @@ func (g linkGuard) Stat(name string) (fs.FileInfo, error) {
 	return info, err
 }
 
-// checkParents refuses name when a component before the last is a symbolic
-// link.
+// checkParents refuses name when any of its components is .git, or a
+// component before the last is a symbolic link.
 func (g linkGuard) checkParents(op, name string) error {
 	if !fs.ValidPath(name) {
 		return &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
+	}
+	if err := refuseGitDir(op, name); err != nil {
+		return err
 	}
 	if dir := path.Dir(name); dir != "." {
 		if _, err := g.check(op, dir); err != nil {

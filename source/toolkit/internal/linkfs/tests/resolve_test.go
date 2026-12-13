@@ -167,3 +167,21 @@ func TestADanglingLinkIsRefused(t *testing.T) {
 func TestANameIoFSForbidsIsRefused(t *testing.T) {
 	requireRefused(t, t.TempDir(), "../x", "invalid")
 }
+
+func TestALinkIntoAGitDirectoryIsRefusedAtAnyDepthAndInAnyCase(t *testing.T) {
+	root := tree(t,
+		map[string]string{
+			".git/FETCH_HEAD": "metadata",
+			"sub/.git/config": "metadata",
+			"other/HEAD":      "metadata",
+		},
+		map[string]string{
+			"skills/a/fetch.txt":  "../../.git/FETCH_HEAD",
+			"skills/a/config.txt": "../../sub/.git/config",
+			"skills/a/upper.txt":  "../../.GIT/HEAD",
+		})
+	requireRefused(t, root, "skills/a/fetch.txt", ".git directory")
+	requireRefused(t, root, "skills/a/config.txt", ".git directory")
+	requireRefused(t, root, "skills/a/upper.txt", ".git directory")
+	requireRefused(t, root, ".git/FETCH_HEAD", ".git directory")
+}
