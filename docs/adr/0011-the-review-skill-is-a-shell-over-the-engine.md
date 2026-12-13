@@ -52,11 +52,10 @@ skill states that it does not approve, and does not name the subcommand that doe
   runs. It stays model-free, and ADR 0002 is untouched, but it is no longer true that every
   subcommand but `run` is safe on the path of a hook: `explain --pr` reads GitHub and needs
   the **App registration**. Bare `explain` is unchanged.
-- The finding presentation is one file, symlinked into `pr-review-resolver`, because two
-  skills that show findings differently make one review look like two. Rendering dereferences
-  the link, so a consumer receives a real file. A checkout without symlink support does not:
-  git materialises the link as a text file holding its own target path, and that is what would
-  ship. The failure is visible in the rendered skill rather than silent.
+- The finding presentation is one file, kept as a byte-identical copy in `pr-review-resolver`
+  (`TestTheSharedFindingsFormatIsIdenticalInEverySkillThatShipsIt` fails on any difference),
+  because two skills that show findings differently make one review look like two. A copy is a
+  regular file in every checkout, so a checkout without symlink support ships the same bytes.
 - Fixing a pull request's findings is `pr-review-resolver`'s alone. The engine's findings
   arrive on the pull request as **Comment thread**s, and answering a thread is what
   **Approval** later requires; code fixed without a reply leaves the gate unsatisfiable.

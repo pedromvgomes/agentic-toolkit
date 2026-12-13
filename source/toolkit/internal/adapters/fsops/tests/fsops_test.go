@@ -464,39 +464,33 @@ func TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved(t *testi
 	}
 }
 
-func TestBuildBundleOps_RefusesACompanionThatIsASymbolicLink(t *testing.T) {
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("outside the source"), 0o600); err != nil {
+func TestBuildBundleOps_RendersALinkedLocalCompanionAsTheTargetsBytes(t *testing.T) {
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "skills", "foo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, link := range map[string]string{
-		"a linked file":      "skills/foo/notes.txt",
-		"a linked directory": "skills/foo/refs",
-	} {
-		t.Run(name, func(t *testing.T) {
-			src := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(src, "skills", "foo"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(src, "skills", "foo", "SKILL.md"), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			target := outside
-			if name == "a linked file" {
-				target = filepath.Join(outside, "secret")
-			}
-			if err := os.Symlink(target, filepath.Join(src, filepath.FromSlash(link))); err != nil {
-				t.Skipf("this filesystem does not do symlinks: %v", err)
-			}
-			d := planned("foo", "skills/foo/SKILL.md", os.DirFS(src))
-
-			ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
-			if err == nil || !strings.Contains(err.Error(), "symbolic link") {
-				t.Fatalf("want a symbolic-link refusal, got %v", err)
-			}
-			if len(ops) != 0 {
-				t.Errorf("a refused bundle still planned %d writes", len(ops))
-			}
-		})
+	if err := os.WriteFile(filepath.Join(src, "skills", "foo", "SKILL.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(src, "shared.txt"), []byte("shared bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(src, "shared.txt"), filepath.Join(src, "skills", "foo", "notes.txt")); err != nil {
+		t.Skipf("this filesystem does not do symlinks: %v", err)
+	}
+	d := planned("foo", "skills/foo/SKILL.md", os.DirFS(src))
+
+	ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err != nil {
+		t.Fatalf("a linked local companion was refused: %v", err)
+	}
+	for _, op := range ops {
+		if op.RelPath == "skills/foo/notes.txt" {
+			if string(op.Content) != "shared bytes" {
+				t.Errorf("the linked companion rendered %q, want the target's bytes", op.Content)
+			}
+			return
+		}
+	}
+	t.Errorf("the linked companion was not planned: %v", ops)
 }

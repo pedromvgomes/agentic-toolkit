@@ -89,12 +89,6 @@ func (o Ops) BuildBundleOps(
 		if err != nil {
 			return err
 		}
-		// A bundle can come from a fetched repository, and a link committed
-		// as a companion would copy whatever file it points at into the
-		// consumer's tree.
-		if dirent.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symbolic link", p)
-		}
 		if dirent.IsDir() {
 			return nil
 		}
