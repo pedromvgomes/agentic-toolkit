@@ -394,13 +394,12 @@ func TestADeviceResponseAboveTheClientsLimitsIsRefused(t *testing.T) {
 	}
 }
 
-func TestIntervalGrowthIsCappedAtTheClientsLimit(t *testing.T) {
+func TestARetryAfterAndTheTransportBackoffAreCappedAtTheClientsLimit(t *testing.T) {
 	for name, tc := range map[string]struct {
 		interval string
 		poll     reply
 		want     []time.Duration
 	}{
-		"slow_down":       {"3600", tokenError("slow_down"), []time.Duration{time.Hour, time.Hour}},
 		"transport error": {"3600", reply{err: errors.New("connection refused")}, []time.Duration{time.Hour, time.Hour}},
 		"Retry-After":     {"5", reply{status: 429, header: http.Header{"Retry-After": []string{"9223372037"}}}, []time.Duration{5 * time.Second, time.Hour}},
 	} {
@@ -417,6 +416,106 @@ func TestIntervalGrowthIsCappedAtTheClientsLimit(t *testing.T) {
 		if !reflect.DeepEqual(c.waits, tc.want) {
 			t.Errorf("%s: waits %v, want %v", name, c.waits, tc.want)
 		}
+	}
+}
+
+func TestSlowDownAddsFiveSecondsToTheLongestIntervalUpToTheCodesLifetime(t *testing.T) {
+	for name, tc := range map[string]struct {
+		expiresIn string
+		want      []time.Duration
+		polls     int
+	}{
+		"a lifetime past the lengthened interval": {"86400", []time.Duration{time.Hour, time.Hour + 5*time.Second}, 2},
+		"a lifetime shorter than it":              {"3602", []time.Duration{time.Hour, 2 * time.Second}, 1},
+	} {
+		c := newClock()
+		tok := mintToken(t, loginEndpoint)
+		doer := &loginDoer{replies: []reply{{status: 200, body: deviceWith(tc.expiresIn, "3600")}, tokenError("slow_down"), tokenReply(tok.String())}}
+		l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = l.Wait(context.Background())
+		if tc.polls == 1 && !errors.Is(err, ErrLoginExpired) {
+			t.Errorf("%s: got %v, want ErrLoginExpired", name, err)
+		}
+		if tc.polls == 2 && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !reflect.DeepEqual(c.waits, tc.want) {
+			t.Errorf("%s: waits %v, want %v", name, c.waits, tc.want)
+		}
+		if polls := len(doer.requests) - 1; polls != tc.polls {
+			t.Errorf("%s: %d polls, want %d", name, polls, tc.polls)
+		}
+	}
+}
+
+func TestARetryAfterOrATransportBackoffLengthensOnlyTheNextWait(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failure reply
+		want    []time.Duration
+	}{
+		"Retry-After":     {reply{status: 429, header: http.Header{"Retry-After": []string{"600"}}}, []time.Duration{5 * time.Second, 600 * time.Second, 5 * time.Second}},
+		"transport error": {reply{err: errors.New("connection refused")}, []time.Duration{5 * time.Second, 10 * time.Second, 5 * time.Second}},
+	} {
+		tok := mintToken(t, loginEndpoint)
+		c, _, got, err := login(t, loginEndpoint, tc.failure, tokenError("authorization_pending"), tokenReply(tok.String()))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got != tok.String() {
+			t.Errorf("%s: returned another token than the one minted", name)
+		}
+		if !reflect.DeepEqual(c.waits, tc.want) {
+			t.Errorf("%s: waits %v, want %v", name, c.waits, tc.want)
+		}
+	}
+}
+
+// stallingBody is a response body whose reads block until ctx is done.
+type stallingBody struct{ ctx context.Context }
+
+func (b stallingBody) Read([]byte) (int, error) {
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+
+func TestARateLimitedPollWhoseBodyStallsReturnsBeforeTheRequestTimeout(t *testing.T) {
+	c := newClock()
+	tok := mintToken(t, loginEndpoint)
+	polls := 0
+	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
+		polls++
+		switch polls {
+		case 1:
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceBody))}, nil
+		case 2:
+			return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": []string{"20"}}, Body: io.NopCloser(stallingBody{req.Context()})}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"token":%q}`, tok.String())))}, nil
+	})
+	opts := c.opts(doer)
+	opts.RequestTimeout = time.Hour
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := l.Wait(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a 429's stalled body held the poll")
+	}
+	if want := []time.Duration{5 * time.Second, 20 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
 	}
 }
 

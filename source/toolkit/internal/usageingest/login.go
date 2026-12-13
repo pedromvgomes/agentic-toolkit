@@ -34,8 +34,10 @@ const SlowDownIncrease = 5 * time.Second
 // The largest expires_in and interval a device response may carry. The login
 // schema states no maximum; these are the client's own limits, so that
 // converting either to a time.Duration cannot overflow into a negative wait
-// that polls without pausing. The interval bound also caps how far slow_down,
-// a Retry-After and the backoff after a transport error lengthen the interval.
+// that polls without pausing. The interval bound also caps a Retry-After and
+// the backoff after a transport error. slow_down is bounded by maxExpiresIn
+// instead, so its increase always applies to an interval the device response
+// was allowed to carry; no wait outlasts the code's lifetime either way.
 const (
 	maxExpiresIn = 24 * time.Hour
 	maxInterval  = time.Hour
@@ -165,20 +167,24 @@ func StartLogin(ctx context.Context, endpoint, label string, opts LoginOptions) 
 
 // Wait polls the token route until the flow ends, and returns the minted
 // token once it parses and names the endpoint the flow was started at. Every
-// poll is preceded by the current interval, which a slow_down answer
-// lengthens by SlowDownIncrease and a Retry-After may lengthen further; no
-// wait outlasts the code's ExpiresIn, and a code that has expired by the end
-// of a wait is not polled. authorization_pending polls again;
+// poll is preceded by the polling interval, which only a slow_down answer
+// changes, lengthening it by SlowDownIncrease. A 429's Retry-After, honoured
+// past MaxRetryAfter up to maxInterval, and a transport error, which doubles
+// the wait just made up to maxInterval, lengthen the next wait only: once it
+// is made, polling returns to the interval, so consecutive transport errors
+// keep doubling while a rate limit or a failure does not slow every later
+// poll. No wait outlasts the code's ExpiresIn, and a code that has expired by
+// the end of a wait is not polled. authorization_pending polls again;
 // access_denied is ErrLoginDenied; expired_token, or the code's ExpiresIn
 // passing, is ErrLoginExpired; a token naming another endpoint is
 // ErrEndpointMismatch. A poll still in flight when the code expires is cut
 // off and is ErrLoginExpired. A transport error, a body that fails to read,
-// a 429 or a 5xx polls again after the interval, up to DefaultAttempts in a
-// row; a transport error doubles the interval first, and a 429's Retry-After
-// is honoured past MaxRetryAfter. No growth takes the interval past
-// maxInterval. ctx ending stops the wait with its error.
+// a 429 or a 5xx polls again, up to DefaultAttempts in a row. ctx ending
+// stops the wait with its error.
 func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
-	interval := min(l.Interval, maxInterval)
+	interval := min(l.Interval, maxExpiresIn)
+	// nextWait lengthens the next wait alone; zero waits the interval.
+	var nextWait time.Duration
 	failures := 0
 	tokenURL := l.endpoint + LoginTokenPath
 	reqBody, err := json.Marshal(map[string]string{"device_code": l.deviceCode})
@@ -190,7 +196,9 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 		if remaining <= 0 {
 			return usagetoken.Token{}, ErrLoginExpired
 		}
-		if err := l.client.sleep(ctx, min(interval, remaining)); err != nil {
+		wait := max(interval, nextWait)
+		nextWait = 0
+		if err := l.client.sleep(ctx, min(wait, remaining)); err != nil {
 			return usagetoken.Token{}, fmt.Errorf("usageingest: waiting for the login: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
@@ -213,7 +221,7 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 				return usagetoken.Token{}, fmt.Errorf("usageingest: waiting for the login: %w", ctxErr)
 			}
 			transient = fmt.Errorf("request failed: %w", err)
-			interval = min(interval*2, maxInterval)
+			nextWait = min(wait*2, maxInterval)
 		case classify(status) == classAnswer:
 			if err != nil {
 				if errors.Is(err, errResponseTooLarge) {
@@ -238,7 +246,7 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 			switch code {
 			case errAuthorizationPending:
 			case errSlowDown:
-				interval = min(interval+SlowDownIncrease, maxInterval)
+				interval = min(interval+SlowDownIncrease, maxExpiresIn)
 			case errAccessDenied:
 				return usagetoken.Token{}, ErrLoginDenied
 			case errExpiredToken:
@@ -248,8 +256,8 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 			continue
 		case status == http.StatusTooManyRequests:
 			transient = fmt.Errorf("HTTP %d: rate limited", status)
-			if wait, ok := retryAfterWithin(header.Get("Retry-After"), l.client.now(), maxInterval); ok && wait > interval {
-				interval = wait
+			if after, ok := retryAfterWithin(header.Get("Retry-After"), l.client.now(), maxInterval); ok {
+				nextWait = after
 			}
 		case status >= 500 && status <= 599:
 			transient = fmt.Errorf("HTTP %d", status)
@@ -295,10 +303,13 @@ func statusError(doing, at string, status int) error {
 	return fmt.Errorf("usageingest: %s: %s answered HTTP %d", doing, at, status)
 }
 
-// post makes one JSON request under the request timeout and reads its body,
-// as Sender.post does, without an Authorization header: no route of the flow
-// takes a credential. A body past maxResponseBytes is errResponseTooLarge;
-// any other error beside a non-zero status is a body that failed to read.
+// post makes one JSON request under the request timeout, as Sender.post does,
+// without an Authorization header: no route of the flow takes a credential.
+// The body is read only for a 2xx or a 400, the only answers the flow reads a
+// body from; any other status returns with a nil body, closed unread, so a
+// 429 or 5xx whose body stalls does not hold the poll until the request
+// timeout. A body past maxResponseBytes is errResponseTooLarge; any other
+// error beside a non-zero status is a body that failed to read.
 func (c loginClient) post(ctx context.Context, to string, payload []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -313,6 +324,9 @@ func (c loginClient) post(ctx context.Context, to string, payload []byte) (int, 
 		return 0, nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if classify(resp.StatusCode) != classAnswer && resp.StatusCode != http.StatusBadRequest {
+		return resp.StatusCode, resp.Header, nil, nil
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return resp.StatusCode, resp.Header, nil, fmt.Errorf("read response: %w", err)
