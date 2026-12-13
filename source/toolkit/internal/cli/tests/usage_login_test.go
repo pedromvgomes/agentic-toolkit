@@ -1,0 +1,376 @@
+package tests
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// loginFailed is the exit code of a login that ran and ended without a token.
+const loginFailed = 1
+
+// loginAnswer answers a poll of /v1/login/token at endpoint, the fake's own
+// URL, so a minted token can name the endpoint it is minted at.
+type loginAnswer func(t *testing.T, endpoint string) (status int, body string)
+
+// loginServer is a fake ingest endpoint serving the device-flow routes. Its
+// device response asks for the shortest poll interval the contract admits, so
+// a login ends about a second after it starts.
+type loginServer struct {
+	*httptest.Server
+	mu     sync.Mutex
+	labels []string
+}
+
+func newLoginServer(t *testing.T, answer loginAnswer) *loginServer {
+	t.Helper()
+	s := &loginServer{}
+	// The handler reads s.URL, so the server is assigned before it starts
+	// serving.
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/login/device":
+			var req struct {
+				Label string `json:"label"`
+			}
+			_ = json.Unmarshal(data, &req)
+			s.mu.Lock()
+			s.labels = append(s.labels, req.Label)
+			s.mu.Unlock()
+			body, _ := json.Marshal(map[string]any{
+				"device_code":      "device-1",
+				"user_code":        "ABCD-EFGH",
+				"verification_uri": s.URL + "/verify",
+				"expires_in":       60,
+				"interval":         1,
+			})
+			_, _ = w.Write(body)
+		case "/v1/login/token":
+			status, body := answer(t, s.URL)
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		default:
+			http.Error(w, "unexpected route", http.StatusNotFound)
+		}
+	}))
+	s.Start()
+	t.Cleanup(s.Close)
+	return s
+}
+
+// label is the label the last device request carried.
+func (s *loginServer) label() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.labels) == 0 {
+		return ""
+	}
+	return s.labels[len(s.labels)-1]
+}
+
+// tokenBody is a token_response carrying token.
+func tokenBody(token string) string {
+	body, _ := json.Marshal(map[string]string{"token": token})
+	return string(body)
+}
+
+// mintingAnswer answers every poll with a fresh valid token naming the
+// endpoint polled; minted reports the last token it answered with.
+func mintingAnswer() (answer loginAnswer, minted func() string) {
+	var mu sync.Mutex
+	var last string
+	answer = func(t *testing.T, endpoint string) (int, string) {
+		tok := ingestToken(t, endpoint).String()
+		mu.Lock()
+		last = tok
+		mu.Unlock()
+		return http.StatusOK, tokenBody(tok)
+	}
+	minted = func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return last
+	}
+	return answer, minted
+}
+
+// tamper returns token with the last character of its checksum changed, so
+// it keeps the shape of a token and fails only the checksum check.
+func tamper(token string) string {
+	last := token[len(token)-1]
+	repl := byte('a')
+	if last == 'a' {
+		repl = 'b'
+	}
+	return token[:len(token)-1] + string(repl)
+}
+
+// secretOf is the secret segment of token.
+func secretOf(token string) string {
+	return strings.Split(token, ".")[3]
+}
+
+// tokenFile reads the run's token file; ok is false when there is none.
+func tokenFile(t *testing.T, run binaryRun) (content string, mode os.FileMode, ok bool) {
+	t.Helper()
+	path := filepath.Join(run.StateDir, "token")
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return "", 0, false
+	}
+	if err != nil {
+		t.Fatalf("stat the token file: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the token file: %v", err)
+	}
+	return string(data), info.Mode(), true
+}
+
+func TestUsageLoginPrintsNothingOnARedirectedStdoutWithoutPrint(t *testing.T) {
+	t.Parallel()
+	answer, lastMinted := mintingAnswer()
+	srv := newLoginServer(t, answer)
+	run := runBinaryWith(t, binaryOptions{}, "usage", "login", srv.URL, "--name", "laptop")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	if lastMinted() == "" {
+		t.Fatal("the server minted no token")
+	}
+	if run.Stdout != "" {
+		t.Errorf("stdout holds %q, want nothing when stdout is not a terminal and --print is not given", run.Stdout)
+	}
+	if got := srv.label(); got != "laptop" {
+		t.Errorf("the device request was labelled %q, want the --name given", got)
+	}
+}
+
+func TestUsageLoginWithPrintPrintsExactlyTheTokenOnce(t *testing.T) {
+	t.Parallel()
+	answer, lastMinted := mintingAnswer()
+	srv := newLoginServer(t, answer)
+	run := runBinaryWith(t, binaryOptions{}, "usage", "login", srv.URL, "--print")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	minted := lastMinted()
+	if run.Stdout != minted+"\n" {
+		t.Errorf("stdout is %q, want exactly the minted token on one line", run.Stdout)
+	}
+	if n := strings.Count(run.Stdout, secretOf(minted)); n != 1 {
+		t.Errorf("the token's secret appears %d times on stdout, want once", n)
+	}
+	if strings.Contains(run.Stderr, secretOf(minted)) {
+		t.Errorf("the token's secret appears on stderr: %q", run.Stderr)
+	}
+}
+
+func TestUsageLoginStoresTheTokenInAFileOfMode0600(t *testing.T) {
+	t.Parallel()
+	answer, lastMinted := mintingAnswer()
+	srv := newLoginServer(t, answer)
+	run := runBinaryWith(t, binaryOptions{}, "usage", "login", srv.URL)
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	minted := lastMinted()
+	content, mode, ok := tokenFile(t, run)
+	if !ok {
+		t.Fatal("no token file after a login that succeeded")
+	}
+	if mode.Perm() != 0o600 || !mode.IsRegular() {
+		t.Errorf("the token file is %s, want a regular file of mode 0600", mode)
+	}
+	if strings.TrimSpace(content) != minted {
+		t.Errorf("the token file holds %q, want the minted token", content)
+	}
+}
+
+func TestUsageLoginTokenStdinStoresTheTokenAndPrintsNothingOnStdout(t *testing.T) {
+	t.Parallel()
+	token := ingestToken(t, "https://ingest.example.com").String()
+	run := runBinaryWith(t, binaryOptions{Stdin: token + "\n"}, "usage", "login", "--token-stdin")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	if run.Stdout != "" {
+		t.Errorf("stdout holds %q, want nothing", run.Stdout)
+	}
+	if strings.Contains(run.Stderr, secretOf(token)) {
+		t.Errorf("the token's secret appears on stderr: %q", run.Stderr)
+	}
+	content, mode, ok := tokenFile(t, run)
+	if !ok {
+		t.Fatal("no token file after --token-stdin")
+	}
+	if mode.Perm() != 0o600 {
+		t.Errorf("the token file is %s, want mode 0600", mode)
+	}
+	if strings.TrimSpace(content) != token {
+		t.Errorf("the token file holds %q, want the token given on stdin", content)
+	}
+}
+
+// refusedLogin is one way a login ends without a token. run performs it under
+// opts; reason is what stderr says about it.
+type refusedLogin struct {
+	name   string
+	reason string
+	run    func(t *testing.T, opts binaryOptions) binaryRun
+}
+
+func refusedLogins() []refusedLogin {
+	viaServer := func(answer loginAnswer) func(*testing.T, binaryOptions) binaryRun {
+		return func(t *testing.T, opts binaryOptions) binaryRun {
+			srv := newLoginServer(t, answer)
+			return runBinaryWith(t, opts, "usage", "login", srv.URL, "--print")
+		}
+	}
+	return []refusedLogin{
+		{name: "tampered checksum on stdin", reason: "checksum", run: func(t *testing.T, opts binaryOptions) binaryRun {
+			opts.Stdin = tamper(ingestToken(t, "https://ingest.example.com").String())
+			return runBinaryWith(t, opts, "usage", "login", "--token-stdin")
+		}},
+		{name: "tampered checksum minted", reason: "checksum", run: viaServer(func(t *testing.T, endpoint string) (int, string) {
+			return http.StatusOK, tokenBody(tamper(ingestToken(t, endpoint).String()))
+		})},
+		{name: "token naming another endpoint", reason: "another endpoint", run: viaServer(func(t *testing.T, _ string) (int, string) {
+			return http.StatusOK, tokenBody(ingestToken(t, "https://other.example.com").String())
+		})},
+		{name: "access denied", reason: "denied", run: viaServer(func(*testing.T, string) (int, string) {
+			return http.StatusBadRequest, `{"error":"access_denied"}`
+		})},
+	}
+}
+
+func TestUsageLoginRefusesABadTokenOrADenialAndStoresNothing(t *testing.T) {
+	t.Parallel()
+	for _, c := range refusedLogins() {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			run := c.run(t, binaryOptions{})
+			if run.Code != loginFailed {
+				t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+			}
+			if !strings.Contains(run.Stderr, c.reason) {
+				t.Errorf("stderr %q does not say %q", run.Stderr, c.reason)
+			}
+			if run.Stdout != "" {
+				t.Errorf("stdout holds %q, want nothing from a refused login", run.Stdout)
+			}
+			if _, _, ok := tokenFile(t, run); ok {
+				t.Error("a refused login left a token file")
+			}
+		})
+	}
+}
+
+func TestUsageLoginRefusesABadTokenOrADenialAndKeepsTheStoredToken(t *testing.T) {
+	t.Parallel()
+	for _, c := range refusedLogins() {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			stored := ingestToken(t, "https://stored.example.com").String()
+			run := c.run(t, binaryOptions{Token: stored})
+			if run.Code != loginFailed {
+				t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+			}
+			content, mode, ok := tokenFile(t, run)
+			if !ok {
+				t.Fatal("a refused login removed the stored token file")
+			}
+			if content != stored+"\n" || mode.Perm() != 0o600 {
+				t.Errorf("the token file holds %q at %s, want the stored token untouched at 0600", content, mode)
+			}
+		})
+	}
+}
+
+func TestUsageLogoutRemovesTheTokenFile(t *testing.T) {
+	t.Parallel()
+	stored := ingestToken(t, "https://ingest.example.com").String()
+	run := runBinaryWith(t, binaryOptions{Token: stored}, "usage", "logout")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	if run.Stdout != "" {
+		t.Errorf("stdout holds %q, want nothing", run.Stdout)
+	}
+	if _, _, ok := tokenFile(t, run); ok {
+		t.Error("the token file is still there after logout")
+	}
+}
+
+func TestUsageLoginKeepsTheSecretOutOfStderrAndTheUsageAndConfigReports(t *testing.T) {
+	t.Parallel()
+	answer, lastMinted := mintingAnswer()
+	srv := newLoginServer(t, answer)
+	login := runBinaryWith(t, binaryOptions{}, "usage", "login", srv.URL)
+	if login.Code != 0 {
+		t.Fatalf("login: exit %d, want 0; stderr %q", login.Code, login.Stderr)
+	}
+	minted := lastMinted()
+	if minted == "" {
+		t.Fatal("the server minted no token")
+	}
+	places := map[string]string{
+		"login stdout": login.Stdout,
+		"login stderr": login.Stderr,
+	}
+	for _, args := range [][]string{
+		{"usage", "account", "list"},
+		{"usage", "account", "list", "--json"},
+		{"config", "show"},
+	} {
+		run := runBinaryWith(t, binaryOptions{Home: login.Home}, args...)
+		name := strings.Join(args, " ")
+		if run.Code != 0 {
+			t.Errorf("%s: exit %d, want 0; stderr %q", name, run.Code, run.Stderr)
+		}
+		places[name+" stdout"] = run.Stdout
+		places[name+" stderr"] = run.Stderr
+	}
+	secret := secretOf(minted)
+	for name, text := range places {
+		if strings.Contains(text, secret) {
+			t.Errorf("the token's secret appears in %s: %q", name, text)
+		}
+	}
+}
+
+func TestUsageLoginWithAnEndpointAndTokenStdinIsAUsageError(t *testing.T) {
+	t.Parallel()
+	token := ingestToken(t, "https://ingest.example.com").String()
+	run := runBinaryWith(t, binaryOptions{Stdin: token}, "usage", "login", "https://ingest.example.com", "--token-stdin")
+	if run.Code != usageErrorExit {
+		t.Fatalf("exit %d, want %d; stderr %q", run.Code, usageErrorExit, run.Stderr)
+	}
+	if _, _, ok := tokenFile(t, run); ok {
+		t.Error("a usage error left a token file")
+	}
+}
+
+func TestUsageLoginWithNeitherAnEndpointNorTokenStdinIsAUsageError(t *testing.T) {
+	t.Parallel()
+	run := runBinaryWith(t, binaryOptions{}, "usage", "login")
+	if run.Code != usageErrorExit {
+		t.Fatalf("exit %d, want %d; stderr %q", run.Code, usageErrorExit, run.Stderr)
+	}
+	if _, _, ok := tokenFile(t, run); ok {
+		t.Error("a usage error left a token file")
+	}
+}
