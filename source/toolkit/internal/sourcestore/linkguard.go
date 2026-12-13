@@ -3,6 +3,7 @@ package sourcestore
 import (
 	"fmt"
 	"io/fs"
+	"path"
 	"strings"
 )
 
@@ -15,7 +16,9 @@ import (
 // entry, or a linked in-repo path the source URL names, is refused as surely
 // as a linked entry. Open and ReadFile also refuse an entry that is neither a
 // regular file nor a directory: opening a FIFO blocks, and a device reads
-// without end.
+// without end. Lstat and ReadLink still answer for a link that is the last
+// component, without following it, so a caller can record a link as a link;
+// neither returns a byte of what the link points at.
 //
 // The guard implements no Sub: fs.Sub over it keeps every read routed through
 // the full name from the worktree root.
@@ -89,4 +92,32 @@ func (g linkGuard) ReadDir(name string) ([]fs.DirEntry, error) {
 func (g linkGuard) Stat(name string) (fs.FileInfo, error) {
 	// With no link on the path, Lstat of the last component is its Stat.
 	return g.check("stat", name)
+}
+
+// checkParents refuses name when a component before the last is a symbolic
+// link.
+func (g linkGuard) checkParents(op, name string) error {
+	if !fs.ValidPath(name) {
+		return &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
+	}
+	if dir := path.Dir(name); dir != "." {
+		if _, err := g.check(op, dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g linkGuard) Lstat(name string) (fs.FileInfo, error) {
+	if err := g.checkParents("lstat", name); err != nil {
+		return nil, err
+	}
+	return fs.Lstat(g.fsys, name)
+}
+
+func (g linkGuard) ReadLink(name string) (string, error) {
+	if err := g.checkParents("readlink", name); err != nil {
+		return "", err
+	}
+	return fs.ReadLink(g.fsys, name)
 }

@@ -83,10 +83,14 @@ func (c *Cache) scratchDir() (string, error) {
 }
 
 // open returns an fs.FS over the cached worktree for (repoURL, sha),
-// optionally rooted at subPath inside that worktree.
+// optionally rooted at subPath inside that worktree. A worktree is a checkout
+// of third-party content, so no read through it follows a symbolic link or
+// opens anything but a regular file or a directory. The guard sits at the
+// worktree root, below fs.Sub, so the components of subPath are checked on
+// every read as well as those of the name read.
 func (c *Cache) open(repoURL, sha, subPath string) (fs.FS, error) {
 	dir := c.shaDir(repoURL, sha)
-	root := os.DirFS(dir)
+	root := guardLinks(os.DirFS(dir))
 	if subPath == "" {
 		return root, nil
 	}
