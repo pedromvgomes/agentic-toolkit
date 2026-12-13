@@ -1,0 +1,443 @@
+package usageingest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+const loginEndpoint = "https://usage.example.com/agtk"
+
+// deviceBody is a device_response with a five-second interval.
+const deviceBody = `{"device_code":"dev-code-1","user_code":"WDJB-MJHT","verification_uri":"https://usage.example.com/login/device","expires_in":900,"interval":5}`
+
+func tokenError(code string) reply {
+	return reply{status: 400, body: fmt.Sprintf(`{"error":%q}`, code)}
+}
+
+func tokenReply(tok string) reply {
+	return reply{status: 200, body: fmt.Sprintf(`{"token":%q}`, tok)}
+}
+
+// loginDoer answers each request with the next reply and records it.
+type loginDoer struct {
+	replies  []reply
+	requests []loginRequest
+}
+
+type loginRequest struct {
+	url    string
+	header http.Header
+	body   map[string]string
+}
+
+func (d *loginDoer) Do(req *http.Request) (*http.Response, error) {
+	data, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	var body map[string]string
+	if err := json.Unmarshal(data, &body); err != nil {
+		return nil, fmt.Errorf("the login posted a body that is not a JSON object of strings: %w", err)
+	}
+	d.requests = append(d.requests, loginRequest{url: req.URL.String(), header: req.Header.Clone(), body: body})
+	if len(d.replies) == 0 {
+		return nil, errors.New("loginDoer: no reply scripted")
+	}
+	r := d.replies[0]
+	d.replies = d.replies[1:]
+	if r.err != nil {
+		return nil, r.err
+	}
+	h := r.header
+	if h == nil {
+		h = http.Header{}
+	}
+	return &http.Response{StatusCode: r.status, Header: h, Body: io.NopCloser(strings.NewReader(r.body)), Request: req}, nil
+}
+
+// clock is a fake time that advances only by the waits it is asked for.
+type clock struct {
+	now   time.Time
+	waits []time.Duration
+}
+
+func newClock() *clock { return &clock{now: time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)} }
+
+func (c *clock) sleep(ctx context.Context, d time.Duration) error {
+	c.waits = append(c.waits, d)
+	c.now = c.now.Add(d)
+	return ctx.Err()
+}
+
+func (c *clock) opts(doer Doer) LoginOptions {
+	return LoginOptions{Doer: doer, Sleep: c.sleep, Now: func() time.Time { return c.now }, Hostname: func() (string, error) { return "test-host", nil }}
+}
+
+// login starts a flow at endpoint and waits for it, the device route answered
+// with deviceBody and the token route with polls.
+func login(t *testing.T, endpoint string, polls ...reply) (*clock, *loginDoer, string, error) {
+	t.Helper()
+	c := newClock()
+	doer := &loginDoer{replies: append([]reply{{status: 200, body: deviceBody}}, polls...)}
+	l, err := StartLogin(context.Background(), endpoint, "laptop", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := l.Wait(context.Background())
+	return c, doer, tok.String(), err
+}
+
+func TestStartingALoginPostsTheClientAndLabelAndReturnsTheCodeAndPage(t *testing.T) {
+	c := newClock()
+	doer := &loginDoer{replies: []reply{{status: 200, body: deviceBody}}}
+	l, err := StartLogin(context.Background(), loginEndpoint, "work laptop", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.UserCode != "WDJB-MJHT" || l.VerificationURI != "https://usage.example.com/login/device" || l.VerificationURIComplete != "" {
+		t.Errorf("login %+v", l)
+	}
+	if l.Interval != 5*time.Second || l.ExpiresIn != 900*time.Second {
+		t.Errorf("interval %v, expires in %v; want 5s, 15m", l.Interval, l.ExpiresIn)
+	}
+	r := doer.requests[0]
+	if r.url != loginEndpoint+LoginDevicePath {
+		t.Errorf("started at %q", r.url)
+	}
+	if want := map[string]string{"client_name": "agtk", "label": "work laptop"}; !reflect.DeepEqual(r.body, want) {
+		t.Errorf("device request %v, want %v", r.body, want)
+	}
+	if r.header.Get("Authorization") != "" {
+		t.Errorf("the device request carries an Authorization header")
+	}
+	if r.header.Get("Content-Type") != "application/json" || r.header.Get("Accept") != "application/json" {
+		t.Errorf("headers %v", r.header)
+	}
+}
+
+func TestALoginStartedWithNoLabelIsLabelledWithTheHostName(t *testing.T) {
+	c := newClock()
+	doer := &loginDoer{replies: []reply{{status: 200, body: deviceBody}}}
+	if _, err := StartLogin(context.Background(), loginEndpoint, "", c.opts(doer)); err != nil {
+		t.Fatal(err)
+	}
+	if got := doer.requests[0].body["label"]; got != "test-host" {
+		t.Errorf("label %q, want test-host", got)
+	}
+}
+
+func TestALoginWithNoReadableHostNameIsLabelledWithTheClientName(t *testing.T) {
+	for _, hostname := range []func() (string, error){
+		func() (string, error) { return "", errors.New("no host name") },
+		func() (string, error) { return "  ", nil },
+	} {
+		doer := &loginDoer{replies: []reply{{status: 200, body: deviceBody}}}
+		opts := newClock().opts(doer)
+		opts.Hostname = hostname
+		if _, err := StartLogin(context.Background(), loginEndpoint, "", opts); err != nil {
+			t.Fatal(err)
+		}
+		if got := doer.requests[0].body["label"]; got != LoginClientName {
+			t.Errorf("label %q, want %q", got, LoginClientName)
+		}
+	}
+}
+
+func TestAPendingLoginPollsAtTheIntervalUntilTheTokenArrives(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	c, doer, got, err := login(t, loginEndpoint, tokenError("authorization_pending"), tokenError("authorization_pending"), tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != tok.String() {
+		t.Errorf("returned another token than the one minted")
+	}
+	if want := []time.Duration{5 * time.Second, 5 * time.Second, 5 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+	for _, r := range doer.requests[1:] {
+		if r.url != loginEndpoint+LoginTokenPath {
+			t.Errorf("polled %q", r.url)
+		}
+		if want := map[string]string{"device_code": "dev-code-1"}; !reflect.DeepEqual(r.body, want) {
+			t.Errorf("token request %v, want %v", r.body, want)
+		}
+	}
+}
+
+func TestSlowDownLengthensEveryLaterWaitByFiveSeconds(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	c, _, _, err := login(t, loginEndpoint, tokenError("slow_down"), tokenError("authorization_pending"), tokenError("slow_down"), tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{5 * time.Second, 10 * time.Second, 10 * time.Second, 15 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+}
+
+func TestADeniedLoginEndsWithErrLoginDenied(t *testing.T) {
+	_, doer, got, err := login(t, loginEndpoint, tokenError("authorization_pending"), tokenError("access_denied"))
+	if !errors.Is(err, ErrLoginDenied) {
+		t.Fatalf("got %v, want ErrLoginDenied", err)
+	}
+	if got != "" || len(doer.requests) != 3 {
+		t.Errorf("token %q after %d requests, want none after 3", got, len(doer.requests))
+	}
+}
+
+func TestAnExpiredLoginEndsWithErrLoginExpired(t *testing.T) {
+	_, _, _, err := login(t, loginEndpoint, tokenError("expired_token"))
+	if !errors.Is(err, ErrLoginExpired) {
+		t.Fatalf("got %v, want ErrLoginExpired", err)
+	}
+}
+
+func TestALoginStillPendingWhenItsCodeExpiresEndsWithErrLoginExpired(t *testing.T) {
+	c := newClock()
+	pending := make([]reply, 200)
+	for i := range pending {
+		pending[i] = tokenError("authorization_pending")
+	}
+	doer := &loginDoer{replies: append([]reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":12,"interval":5}`}}, pending...)}
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Wait(context.Background()); !errors.Is(err, ErrLoginExpired) {
+		t.Fatalf("got %v, want ErrLoginExpired", err)
+	}
+	if polls := len(doer.requests) - 1; polls != 3 {
+		t.Errorf("%d polls for a 12s code at 5s, want 3", polls)
+	}
+}
+
+func TestATokenNamingAnotherEndpointIsRefused(t *testing.T) {
+	for _, minted := range []string{
+		"https://elsewhere.example.com/agtk",
+		"https://usage.example.com/AGTK",
+		"https://usage.example.com:443/agtk",
+		"https://usage.example.com",
+	} {
+		tok := mintToken(t, minted)
+		_, _, got, err := login(t, loginEndpoint, tokenReply(tok.String()))
+		if !errors.Is(err, ErrEndpointMismatch) {
+			t.Errorf("a token for %s from %s: got %v, want ErrEndpointMismatch", minted, loginEndpoint, err)
+		}
+		if got != "" {
+			t.Errorf("a token for %s was returned", minted)
+		}
+		if err != nil && strings.Contains(err.Error(), strings.Split(tok.String(), ".")[3]) {
+			t.Errorf("the error carries the token's secret: %v", err)
+		}
+	}
+}
+
+func TestATokenNamingTheEndpointInAnotherCaseOfSchemeAndHostIsAccepted(t *testing.T) {
+	tok := mintToken(t, "https://usage.example.com/agtk")
+	_, _, got, err := login(t, "HTTPS://Usage.Example.COM/agtk", tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != tok.String() {
+		t.Errorf("returned another token than the one minted")
+	}
+}
+
+func TestAMintedTokenThatDoesNotParseIsRefusedWithoutEchoingIt(t *testing.T) {
+	tok := mintToken(t, loginEndpoint).String()
+	tampered := tok[:len(tok)-1] + "a"
+	if tampered == tok {
+		tampered = tok[:len(tok)-1] + "b"
+	}
+	_, _, got, err := login(t, loginEndpoint, tokenReply(tampered))
+	if err == nil || got != "" {
+		t.Fatalf("a tampered token was accepted")
+	}
+	if strings.Contains(err.Error(), strings.Split(tok, ".")[3]) {
+		t.Errorf("the error carries the token's secret: %v", err)
+	}
+}
+
+func TestTheCallersContextEndsTheWait(t *testing.T) {
+	c := newClock()
+	doer := &loginDoer{replies: []reply{{status: 200, body: deviceBody}, tokenError("authorization_pending")}}
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l.client.sleep = func(ctx context.Context, d time.Duration) error {
+		if len(doer.requests) == 2 {
+			cancel()
+		}
+		return ctx.Err()
+	}
+	if _, err := l.Wait(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	if len(doer.requests) != 2 {
+		t.Errorf("%d requests, want the start and one poll", len(doer.requests))
+	}
+}
+
+func TestAPollThatFailsTransientlyPollsAgain(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	_, _, got, err := login(t, loginEndpoint,
+		reply{status: 503},
+		reply{err: errors.New("connection reset")},
+		tokenError("authorization_pending"),
+		reply{status: 502},
+		tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != tok.String() {
+		t.Errorf("returned another token than the one minted")
+	}
+}
+
+func TestPollsThatFailTransientlyDefaultAttemptsTimesInARowEndTheWait(t *testing.T) {
+	polls := make([]reply, DefaultAttempts)
+	for i := range polls {
+		polls[i] = reply{status: 500}
+	}
+	_, doer, _, err := login(t, loginEndpoint, polls...)
+	if err == nil {
+		t.Fatal("the wait did not end")
+	}
+	if got := len(doer.requests) - 1; got != DefaultAttempts {
+		t.Errorf("%d polls, want %d", got, DefaultAttempts)
+	}
+}
+
+func TestARateLimitedPollWaitsAtLeastRetryAfter(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	c, _, _, err := login(t, loginEndpoint, reply{status: 429, header: http.Header{"Retry-After": []string{"20"}}}, tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{5 * time.Second, 20 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+}
+
+func TestAPollAnsweredWithAStatusTheFlowCannotPassEndsTheWait(t *testing.T) {
+	for _, status := range []int{401, 403, 404, 405, 422} {
+		_, doer, _, err := login(t, loginEndpoint, reply{status: status})
+		if err == nil {
+			t.Errorf("HTTP %d did not end the wait", status)
+		}
+		if len(doer.requests) != 2 {
+			t.Errorf("HTTP %d: %d requests, want 2", status, len(doer.requests))
+		}
+	}
+}
+
+func TestATokenErrorTheContractDoesNotNameEndsTheWait(t *testing.T) {
+	for _, body := range []string{`{"error":"invalid_grant"}`, `{}`, `not json`} {
+		_, _, _, err := login(t, loginEndpoint, reply{status: 400, body: body})
+		if err == nil || errors.Is(err, ErrLoginDenied) || errors.Is(err, ErrLoginExpired) {
+			t.Errorf("token error %s: got %v, want a failure of its own", body, err)
+		}
+	}
+}
+
+func TestA2xxPollWithNoTokenEndsTheWait(t *testing.T) {
+	_, _, _, err := login(t, loginEndpoint, reply{status: 200, body: `{}`})
+	if err == nil {
+		t.Fatal("a 200 with no token was accepted")
+	}
+}
+
+func TestADeviceResponseBreakingTheSchemaIsRefused(t *testing.T) {
+	for _, body := range []string{
+		`{"user_code":"U","verification_uri":"https://e.com/d","expires_in":900,"interval":5}`,
+		`{"device_code":"d","verification_uri":"https://e.com/d","expires_in":900,"interval":5}`,
+		`{"device_code":"d","user_code":"U","expires_in":900,"interval":5}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"ftp://e.com/d","expires_in":900,"interval":5}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","expires_in":0,"interval":5}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","expires_in":900}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","expires_in":900,"interval":0.5}`,
+		`{"device_code":"d","user_code":"U\u001b[2J","verification_uri":"https://e.com/d","expires_in":900,"interval":5}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d‮","expires_in":900,"interval":5}`,
+		`{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","verification_uri_complete":"javascript:x","expires_in":900,"interval":5}`,
+	} {
+		doer := &loginDoer{replies: []reply{{status: 200, body: body}}}
+		if _, err := StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer)); err == nil {
+			t.Errorf("device response %s was accepted", body)
+		}
+	}
+}
+
+func TestADeviceResponseWithACompletePageReturnsIt(t *testing.T) {
+	doer := &loginDoer{replies: []reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","verification_uri_complete":"https://e.com/d?user_code=U","expires_in":900,"interval":5}`}}}
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.VerificationURIComplete != "https://e.com/d?user_code=U" {
+		t.Errorf("complete page %q", l.VerificationURIComplete)
+	}
+}
+
+func TestAStartAnsweredWithAnythingButA2xxFails(t *testing.T) {
+	for _, r := range []reply{{status: 404}, {status: 401}, {status: 500}, {err: errors.New("no route")}} {
+		doer := &loginDoer{replies: []reply{r}}
+		if _, err := StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer)); err == nil {
+			t.Errorf("a start answered %+v succeeded", r)
+		}
+		if len(doer.requests) != 1 {
+			t.Errorf("a start answered %+v made %d requests, want 1", r, len(doer.requests))
+		}
+	}
+}
+
+func TestAnEndpointOutsideTheTokenFormatsRulesIsRefusedBeforeAnyRequest(t *testing.T) {
+	for _, endpoint := range []string{
+		"http://usage.example.com",
+		"http://127.0.0.1.example.com",
+		"http://[::ffff:127.0.0.1]:8787",
+		"ftp://usage.example.com",
+		"https://usage.example.com/",
+		"https://usage.example.com?",
+		"https://usage.example.com#x",
+		"https://user:secret@usage.example.com",
+		"usage.example.com",
+		"https://",
+		"",
+	} {
+		doer := &loginDoer{}
+		if _, err := StartLogin(context.Background(), endpoint, "x", newClock().opts(doer)); err == nil {
+			t.Errorf("endpoint %q was accepted", endpoint)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("endpoint %q is echoed with its password: %v", endpoint, err)
+		}
+		if len(doer.requests) != 0 {
+			t.Errorf("endpoint %q was sent a request", endpoint)
+		}
+	}
+}
+
+func TestAnEndpointInsideTheTokenFormatsRulesIsAccepted(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://usage.example.com",
+		"https://usage.example.com:8443/agtk/usage",
+		"http://localhost:8787",
+		"http://LocalHost:8787",
+		"http://127.0.0.2",
+		"http://[::1]:8787",
+	} {
+		if err := CheckEndpoint(endpoint); err != nil {
+			t.Errorf("endpoint %q: %v", endpoint, err)
+		}
+	}
+}
