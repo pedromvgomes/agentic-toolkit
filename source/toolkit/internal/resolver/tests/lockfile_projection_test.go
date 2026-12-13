@@ -43,3 +43,20 @@ func TestLockfileLeavesOutLiveSources(t *testing.T) {
 		t.Errorf("Sources = %+v, want %+v", lock.Sources, want)
 	}
 }
+
+// One (URL, Ref) at one commit is a single row however many sources the plan
+// records for it.
+func TestLockfileWritesOneRowForARefSeenTwiceAtTheSameCommit(t *testing.T) {
+	plan := &resolver.Plan{Sources: []resolver.PlannedSource{
+		{URL: "github.com/foo/bar.git", Ref: "main", SHA: "aaaa", Kind: resolver.SourceStack},
+		{URL: "github.com/foo/bar.git", Ref: "main", SHA: "aaaa", Kind: resolver.SourceDefinition},
+	}}
+	lock, err := plan.Lockfile()
+	if err != nil {
+		t.Fatalf("Lockfile: %v", err)
+	}
+	want := lockfile.ResolvedSource{URL: "github.com/foo/bar.git", Ref: "main", SHA: "aaaa"}
+	if len(lock.Sources) != 1 || lock.Sources[0] != want {
+		t.Errorf("Sources = %+v, want exactly %+v", lock.Sources, want)
+	}
+}

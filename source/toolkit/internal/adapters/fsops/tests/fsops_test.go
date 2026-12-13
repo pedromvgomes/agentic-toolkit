@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -631,4 +632,85 @@ func TestBuildBundleOps_RefusesALocalBundleWhoseDirectoryIsALink(t *testing.T) {
 	if len(ops) != 0 {
 		t.Errorf("want no ops from a linked bundle directory, got %d", len(ops))
 	}
+}
+
+// brokenFS serves a MapFS but fails Lstat of the names in failLstat and Open
+// of the names in failOpen.
+type brokenFS struct {
+	fstest.MapFS
+	failLstat map[string]bool
+	failOpen  map[string]bool
+}
+
+func (b brokenFS) Lstat(name string) (fs.FileInfo, error) {
+	if b.failLstat[name] {
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: errors.New("lstat broke")}
+	}
+	return b.MapFS.Lstat(name)
+}
+
+func (b brokenFS) Open(name string) (fs.File, error) {
+	if b.failOpen[name] {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: errors.New("open broke")}
+	}
+	return b.MapFS.Open(name)
+}
+
+func TestBuildBundleOps_RefusesABundleWhoseRootCannotBeStated(t *testing.T) {
+	src := brokenFS{
+		MapFS:     fstest.MapFS{"SKILL.md": &fstest.MapFile{Data: []byte("x")}},
+		failLstat: map[string]bool{".": true},
+	}
+	ops, err := fsops.New("test").BuildBundleOps(planned("foo", "SKILL.md", src), t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err == nil || !strings.Contains(err.Error(), "test: walk bundle skills/foo: lstat .: lstat broke") {
+		t.Fatalf("want the lstat failure named, got %v", err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("want no ops, got %d", len(ops))
+	}
+}
+
+func TestBuildBundleOps_RefusesACompanionLinkWhenTheBundleHasNoRepository(t *testing.T) {
+	src := fstest.MapFS{
+		"SKILL.md": &fstest.MapFile{Data: []byte("x")},
+		"link":     &fstest.MapFile{Data: []byte("SKILL.md"), Mode: fs.ModeSymlink},
+	}
+	ops, err := fsops.New("test").BuildBundleOps(planned("foo", "SKILL.md", src), t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err == nil || !strings.Contains(err.Error(), "link is a symbolic link and the bundle has no repository to resolve it in") {
+		t.Fatalf("want the missing-repository refusal, got %v", err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("want no ops, got %d", len(ops))
+	}
+}
+
+func TestBuildBundleOps_RefusesACompanionLinkWhoseTargetCannotBeRead(t *testing.T) {
+	src := fstest.MapFS{
+		"SKILL.md": &fstest.MapFile{Data: []byte("x")},
+		"link":     &fstest.MapFile{Data: []byte("../shared.txt"), Mode: fs.ModeSymlink},
+	}
+	repo := brokenFS{
+		MapFS: fstest.MapFS{
+			"skills/foo/link":   &fstest.MapFile{Data: []byte("../shared.txt"), Mode: fs.ModeSymlink},
+			"skills/shared.txt": &fstest.MapFile{Data: []byte("shared")},
+		},
+		failOpen: map[string]bool{"skills/shared.txt": true},
+	}
+	d := planned("foo", "SKILL.md", src)
+	d.RepoFS = repo
+	d.SourceDir = "skills/foo"
+	ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link link: open skills/shared.txt: open broke") {
+		t.Fatalf("want the read failure named, got %v", err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("want no ops, got %d", len(ops))
+	}
+}
+
+func (b brokenFS) ReadFile(name string) ([]byte, error) {
+	if b.failOpen[name] {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: errors.New("open broke")}
+	}
+	return b.MapFS.ReadFile(name)
 }

@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
+	"github.com/pedromvgomes/agentic-toolkit/internal/sourcestore"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
 )
 
@@ -132,6 +134,7 @@ func TestParseWithArgRefusesAURLItCannotRender(t *testing.T) {
 		"git@example.com:o/r.git/s.yaml@v1":        "userinfo",
 		"tok@github.com/o/r.git/s.yaml":            "userinfo",
 		"tok@github.com/o/r.git/s.yaml@v2":         "userinfo",
+		"@https://example.com/o/r.git/s.yaml":      "names no repository before its @ref",
 		"https://example.com/o/r.git":              "no stack file",
 		"https://example.com/o/r.git@v1":           "no stack file",
 		"https://example.com/o/r":                  "no stack file",
@@ -251,5 +254,68 @@ func TestReportEphemeralLeavesLiveCodeToTheGate(t *testing.T) {
 	}
 	if !strings.Contains(local.String(), "hooks/guard") {
 		t.Errorf("reportEphemeral does not list local code:\n%s", local.String())
+	}
+}
+
+// A working directory that no longer exists leaves a relative argument with
+// nothing to resolve against. A platform whose getcwd still answers for a
+// removed directory has no failure to observe.
+func TestParseWithArgFailsWhenARelativePathCannotBeMadeAbsolute(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PWD", "")
+	if _, err := os.Getwd(); err == nil {
+		return
+	}
+	got, err := parseWithArg("", "s.yaml")
+	if err == nil || !strings.Contains(err.Error(), `resolve --with "s.yaml": `) {
+		t.Errorf("parseWithArg = %+v, %v; want a failure naming the argument", got, err)
+	}
+	if got != (withArg{}) {
+		t.Errorf("parseWithArg returned %+v beside an error", got)
+	}
+}
+
+// An argument that does not parse stops the load before anything is fetched.
+func TestLoadEphemeralStacksRefusesAnArgumentThatDoesNotParse(t *testing.T) {
+	stacks, err := loadEphemeralStacks(&Env{WorkDir: t.TempDir()}, sourcestore.NewCache(t.TempDir()), &lockfile.Lockfile{Version: lockfile.Version}, []string{"https://tok@example.com/o/r.git/s.yaml"})
+	var usage *flagUsageError
+	if !errors.As(err, &usage) || !strings.Contains(err.Error(), "userinfo") {
+		t.Errorf("loadEphemeralStacks = %v, want a usage error naming the userinfo", err)
+	}
+	if stacks != nil {
+		t.Errorf("loadEphemeralStacks returned %+v beside an error", stacks)
+	}
+}
+
+// A live source's fallback that runs code is listed for the platforms it
+// renders for, with the stack that supplied it and the commit it was read at.
+func TestLiveExecutableListsAFallbackThatRunsCodeOnAnotherPlatform(t *testing.T) {
+	plan := gatePlan(&definitions.Hook{}, definitions.CategoryHook, true)
+	plan.EntryManifest = &stack.EntryManifest{Platforms: []definitions.Platform{definitions.PlatformClaude, definitions.PlatformCodex}}
+	winner := plan.Definitions[0]
+	winner.SourceLive = false
+	winner.Fallbacks = map[definitions.Platform]resolver.PlannedDefinition{definitions.PlatformCodex: plan.Definitions[0]}
+	plan.Definitions[0] = winner
+
+	got := liveExecutable(plan)
+	want := []string{"  hooks/guard (hook, renders for codex) from --with file:///r.git/s.yaml at abc123\n"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("liveExecutable = %q, want %q", got, want)
+	}
+}
+
+// A gate whose list cannot be written fails before it asks anything.
+func TestGateLiveContentFailsWhenItsListCannotBeWritten(t *testing.T) {
+	env := &Env{Stdin: strings.NewReader("y\n"), Stdout: io.Discard, Stderr: failingWriter{}, StdinIsTerminal: func() bool { return true }}
+	err := gateLiveContent(env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, true), false, false)
+	if err == nil || !strings.Contains(err.Error(), "write failed") {
+		t.Errorf("gateLiveContent = %v, want the write failure", err)
 	}
 }

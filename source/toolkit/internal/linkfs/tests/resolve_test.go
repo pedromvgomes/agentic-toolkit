@@ -1,11 +1,14 @@
 package tests
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 )
@@ -184,4 +187,73 @@ func TestALinkIntoAGitDirectoryIsRefusedAtAnyDepthAndInAnyCase(t *testing.T) {
 	requireRefused(t, root, "skills/a/config.txt", ".git directory")
 	requireRefused(t, root, "skills/a/upper.txt", ".git directory")
 	requireRefused(t, root, ".git/FETCH_HEAD", ".git directory")
+}
+
+// faultyFS serves a MapFS but fails the reads named in it.
+type faultyFS struct {
+	fstest.MapFS
+	failReadLink bool
+	failLstat    string
+}
+
+func (f faultyFS) ReadLink(name string) (string, error) {
+	if f.failReadLink {
+		return "", &fs.PathError{Op: "readlink", Path: name, Err: errors.New("readlink broke")}
+	}
+	return f.MapFS.ReadLink(name)
+}
+
+func (f faultyFS) Lstat(name string) (fs.FileInfo, error) {
+	if name == f.failLstat {
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: errors.New("lstat broke")}
+	}
+	return f.MapFS.Lstat(name)
+}
+
+func requireRefusedIn(t *testing.T, fsys fs.FS, name, why string) {
+	t.Helper()
+	got, _, err := linkfs.Resolve(fsys, name)
+	if err == nil {
+		t.Fatalf("Resolve(%s) = %q; want an error", name, got)
+	}
+	if got != "" {
+		t.Errorf("Resolve(%s) returned %q beside an error", name, got)
+	}
+	if !strings.Contains(err.Error(), why) {
+		t.Errorf("Resolve(%s) error %q does not say %q", name, err, why)
+	}
+}
+
+func TestALinkWhoseTargetCannotBeReadSurfacesTheReadError(t *testing.T) {
+	fsys := faultyFS{
+		MapFS:        fstest.MapFS{"l": &fstest.MapFile{Data: []byte("x"), Mode: fs.ModeSymlink}},
+		failReadLink: true,
+	}
+	requireRefusedIn(t, fsys, "l", "readlink broke")
+}
+
+func TestALinkWithAnEmptyTargetIsRefused(t *testing.T) {
+	fsys := fstest.MapFS{"l": &fstest.MapFile{Mode: fs.ModeSymlink}}
+	requireRefusedIn(t, fsys, "l", "has an empty target")
+}
+
+func TestAFinalNameThatCannotBeStatedSurfacesTheError(t *testing.T) {
+	fsys := faultyFS{
+		MapFS:     fstest.MapFS{"l": &fstest.MapFile{Data: []byte("."), Mode: fs.ModeSymlink}},
+		failLstat: ".",
+	}
+	requireRefusedIn(t, fsys, "l", "lstat broke")
+}
+
+func TestALinkToTheRootIsRefusedAsADirectory(t *testing.T) {
+	fsys := fstest.MapFS{"l": &fstest.MapFile{Data: []byte("."), Mode: fs.ModeSymlink}}
+	requireRefusedIn(t, fsys, "l", "resolves to ., which is not a regular file (a directory)")
+}
+
+func TestALinkToANonRegularNonDirectoryNamesItsType(t *testing.T) {
+	fsys := fstest.MapFS{
+		"pipe": &fstest.MapFile{Mode: fs.ModeNamedPipe},
+		"l":    &fstest.MapFile{Data: []byte("pipe"), Mode: fs.ModeSymlink},
+	}
+	requireRefusedIn(t, fsys, "l", "resolves to pipe, which is not a regular file (p---------)")
 }

@@ -1,6 +1,7 @@
 package bump
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"io/fs"
@@ -287,5 +288,47 @@ func TestACompanionLinkHashesTheBytesOfTheFileItResolvesTo(t *testing.T) {
 	}
 	if hash("one") == hash("two") {
 		t.Error("a change to the file a companion link resolves to is not part of the bundle's hash")
+	}
+}
+
+// lstatFails stats everything but the names in failing, which it refuses.
+type lstatFails struct {
+	fstest.MapFS
+	failing map[string]bool
+}
+
+func (l lstatFails) Lstat(name string) (fs.FileInfo, error) {
+	if l.failing[name] {
+		return nil, errors.New("lstat refused")
+	}
+	return l.MapFS.Lstat(name)
+}
+
+func TestALockedBundleWhoseRefusedLinkCannotBeStatedFailsTheHash(t *testing.T) {
+	src := lstatFails{
+		MapFS: fstest.MapFS{
+			"SKILL.md": file("s"),
+			"link.md":  {Data: []byte("/etc/hosts"), Mode: fs.ModeSymlink},
+		},
+		failing: map[string]bool{"link.md": true},
+	}
+	d := resolver.PlannedDefinition{Category: definitions.CategorySkill, Name: "foo", EntryPath: "SKILL.md", SourceFS: src}
+	if h, err := hashDefinition(d, false); err == nil || h != "" || !contains(err.Error(), "lstat refused") {
+		t.Errorf("a link that cannot be stated hashed to %q, %v; want the lstat failure", h, err)
+	}
+}
+
+func TestAResolvedLinkRecordFailsWhenTheLinkOrItsTargetCannotBeRead(t *testing.T) {
+	links := fstest.MapFS{"l": {Data: []byte("t"), Mode: fs.ModeSymlink}}
+	var w bytes.Buffer
+	err := hashResolvedLink(&w, openFails{links}, fstest.MapFS{"t": file("x")}, "l", "l", "t")
+	if err == nil || !contains(err.Error(), "readlink refused") || w.Len() != 0 {
+		t.Errorf("an unreadable link: %v, wrote %q; want the readlink failure and nothing written", err, w.String())
+	}
+
+	w.Reset()
+	err = hashResolvedLink(&w, links, fstest.MapFS{}, "l", "l", "t")
+	if err == nil || !contains(err.Error(), "symbolic link l:") || w.Len() != 0 {
+		t.Errorf("an unreadable canonical file: %v, wrote %q; want an error naming the link and nothing written", err, w.String())
 	}
 }
