@@ -25,6 +25,7 @@ import (
 	"syscall"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
+	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 )
 
@@ -56,6 +57,14 @@ func New(prefix string) Ops { return Ops{Prefix: prefix} }
 // companion file under path.Dir(d.EntryPath) in d.SourceFS. root is the
 // tracked root the manifest keys are relative to; dirName/entryFilename
 // place the bundle at <root>/<dirName>/<d.Name>/<entryFilename>.
+//
+// A companion that is a symbolic link is copied as the file it resolves to
+// under linkfs.Resolve in d.RepoFS, at path.Join(d.SourceDir, <companion>), so
+// a link to a sibling bundle's file renders that file's bytes. A link with an
+// absolute target, one that leaves the repository, one that ends at a
+// directory or at anything else that is not a regular file, a dangling link,
+// and a chain longer than linkfs.MaxHops or a cycle fail the render, naming
+// the link. The bundle directory itself must not be a link.
 func (o Ops) BuildBundleOps(
 	d resolver.PlannedDefinition,
 	root, dirName, entryFilename string,
@@ -85,12 +94,14 @@ func (o Ops) BuildBundleOps(
 	if walkRoot == "" {
 		walkRoot = "."
 	}
-	// The bundle directory and everything beneath it must be real files and
-	// directories. A link would copy whatever it points at, from anywhere the
-	// operator can read, into the rendered tree; fs.WalkDir follows a link at
-	// its root, so the root is checked with Lstat before the walk and every
-	// entry beneath it during the walk. Local and fetched bundles are refused
-	// alike, so a publisher's render fails exactly where a consumer's would.
+	// A link copies whatever it points at into the rendered tree, so none is
+	// read by following it. fs.WalkDir follows a link at its root, so the
+	// root is checked with Lstat before the walk and refused when it is one.
+	// A link beneath it is resolved lexically in the repository and only the
+	// canonical file it names is read: a local bundle's RepoFS is a plain
+	// os.DirFS that would follow any link handed to it, wherever it points.
+	// Local and fetched bundles are resolved alike, so a publisher's render
+	// fails exactly where a consumer's would.
 	rootInfo, lerr := fs.Lstat(d.SourceFS, walkRoot)
 	if lerr != nil {
 		return nil, fmt.Errorf("%s: walk bundle %s/%s: %w", o.Prefix, dirName, d.Name, lerr)
@@ -101,9 +112,6 @@ func (o Ops) BuildBundleOps(
 	werr := fs.WalkDir(d.SourceFS, walkRoot, func(p string, dirent fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		if dirent.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symbolic link", p)
 		}
 		if dirent.IsDir() {
 			return nil
@@ -116,7 +124,13 @@ func (o Ops) BuildBundleOps(
 		}
 		rel := strings.TrimPrefix(p, bundleDir)
 		rel = strings.TrimPrefix(rel, "/")
-		raw, rerr := fs.ReadFile(d.SourceFS, p)
+		var raw []byte
+		var rerr error
+		if dirent.Type()&fs.ModeSymlink != 0 {
+			raw, rerr = readLinkedCompanion(d, p)
+		} else {
+			raw, rerr = fs.ReadFile(d.SourceFS, p)
+		}
 		if rerr != nil {
 			return rerr
 		}
@@ -133,12 +147,34 @@ func (o Ops) BuildBundleOps(
 	return ops, nil
 }
 
+// readLinkedCompanion returns the bytes of the regular file the companion
+// link at p in d.SourceFS resolves to in d.RepoFS, reading only the canonical
+// name linkfs.Resolve returns.
+func readLinkedCompanion(d resolver.PlannedDefinition, p string) ([]byte, error) {
+	if d.RepoFS == nil {
+		return nil, fmt.Errorf("%s is a symbolic link and the bundle has no repository to resolve it in", p)
+	}
+	canonical, _, err := linkfs.Resolve(d.RepoFS, path.Join(d.SourceDir, p))
+	if err != nil {
+		return nil, fmt.Errorf("symbolic link %s: %w", p, err)
+	}
+	raw, err := fs.ReadFile(d.RepoFS, canonical)
+	if err != nil {
+		return nil, fmt.Errorf("symbolic link %s: %w", p, err)
+	}
+	return raw, nil
+}
+
 // BuildActionOps expands d's copy actions into one WholeOp per file, placed
 // under <root>/<dirName>/<d.Name>/ like the bundle's own files, so they are
 // tracked, drift-checked, dry-run reported and pruned the same way.
 //
 // An action's `from` is read from d.RepoFS and may name a file or a
-// directory tree. A `from` that does not exist is an error.
+// directory tree. A `from` that does not exist is an error. A `from` with a
+// symbolic link on its path, or a link anywhere in the tree it names, is
+// refused rather than resolved: an action copies what its stack entry names,
+// and a link there stands for nothing a bundle needs that the entry could
+// not name directly.
 func (o Ops) BuildActionOps(d resolver.PlannedDefinition, root, dirName string) ([]WholeOp, error) {
 	if len(d.Actions) == 0 {
 		return nil, nil

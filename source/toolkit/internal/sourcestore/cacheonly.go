@@ -30,8 +30,10 @@ func NewCacheOnlyProvider(cache *Cache, lock *lockfile.Lockfile) *CacheOnlyProvi
 }
 
 // Provide returns the cached worktree for the lockfile pin matching s. No
-// read through it follows a symbolic link or opens anything but a regular
-// file or a directory.
+// read through it follows a symbolic link, even one that stays inside the
+// worktree, or opens anything but a regular file or a directory: what it
+// serves is handed to reviewers as written, and a review note has no
+// companion a link could stand in for.
 // Errors with ErrPinNotFound if no pin matches, and with ErrSourceNotCached
 // if the pinned commit is absent from the cache.
 func (p *CacheOnlyProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
@@ -51,12 +53,12 @@ func (p *CacheOnlyProvider) Provide(s sourceref.Source) (fs.FS, resolver.Resolve
 }
 
 // openGuarded returns the cached worktree for (repoURL, sha) behind a guard
-// that refuses symbolic links, rooted at subPath when one is given. The guard
+// that refuses every symbolic link, rooted at subPath when one is given. The guard
 // sits at the worktree root, below fs.Sub, so the components of subPath are
 // checked on every read as well as those of the name read.
 func (p *CacheOnlyProvider) openGuarded(repoURL, sha, subPath string) (fs.FS, error) {
 	dir := p.pins.cache.shaDir(repoURL, sha)
-	root := guardLinks(os.DirFS(dir))
+	root := refuseLinks(os.DirFS(dir))
 	if subPath == "" {
 		return root, nil
 	}

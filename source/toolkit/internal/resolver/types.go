@@ -243,6 +243,15 @@ type PlannedDefinition struct {
 	// populated for uniformity.
 	SourceFS fs.FS
 
+	// SourceDir is, for a bundle, the path inside RepoFS that SourceFS is
+	// rooted at: a name p in SourceFS is path.Join(SourceDir, p) in RepoFS.
+	// A companion that is a symbolic link is resolved in RepoFS through it,
+	// so a link to a sibling bundle's file resolves inside the repository
+	// rather than at the edge of its own bundle. It is empty for a
+	// definition that is not a bundle, and for a bundle whose SourceFS is
+	// RepoFS itself.
+	SourceDir string
+
 	// RepoFS is the root of the repository the definition was read from, at
 	// its pinned commit: the tree an action's `from` is resolved in. For a
 	// definition from a stack in the consumer's own checkout it is the

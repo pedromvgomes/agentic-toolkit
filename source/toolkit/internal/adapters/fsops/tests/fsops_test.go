@@ -464,34 +464,61 @@ func TestRemoveStale_KeepsTrackingAnEntryWhoseDirectoryCannotBeResolved(t *testi
 	}
 }
 
-// linkedCompanionBundle writes skills/foo/SKILL.md under a fresh source
+// linkedCompanionBundle writes skills/foo/SKILL.md under a fresh repository
 // directory and a companion link named linkName pointing at target, and
-// returns the source directory. It skips the test when the filesystem
-// cannot create symbolic links.
-func linkedCompanionBundle(t *testing.T, linkName, target string) string {
+// returns the directory with foo planned the way the resolver plans a bundle:
+// RepoFS at the repository root, SourceFS rooted at the bundle directory and
+// SourceDir naming it. It skips the test when the filesystem cannot create
+// symbolic links.
+func linkedCompanionBundle(t *testing.T, linkName, target string) (string, resolver.PlannedDefinition) {
 	t.Helper()
-	src := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(src, "skills", "foo"), 0o755); err != nil {
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "skills", "foo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "skills", "foo", "SKILL.md"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "skills", "foo", "SKILL.md"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, filepath.Join(src, "skills", "foo", linkName)); err != nil {
+	link := filepath.Join(repo, "skills", "foo", filepath.FromSlash(linkName))
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("this filesystem does not do symlinks: %v", err)
 	}
-	return src
+	repoFS := os.DirFS(repo)
+	sub, err := fs.Sub(repoFS, "skills/foo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := planned("foo", "SKILL.md", sub)
+	d.RepoFS = repoFS
+	d.SourceDir = "skills/foo"
+	return repo, d
 }
 
-// assertBundleRefusesLink builds src's foo bundle through a plain os.DirFS
-// and requires a refusal naming the link, with no op carrying forbidden.
-func assertBundleRefusesLink(t *testing.T, src, linkName, forbidden string) {
+// writeRepoFile writes body at rel under repo.
+func writeRepoFile(t *testing.T, repo, rel, body string) {
 	t.Helper()
-	d := planned("foo", "skills/foo/SKILL.md", os.DirFS(src))
+	full := filepath.Join(repo, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertBundleRefusesLink requires d's render to fail naming the link, with
+// no op returned and none carrying forbidden.
+func assertBundleRefusesLink(t *testing.T, d resolver.PlannedDefinition, linkName, forbidden string) {
+	t.Helper()
 	ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
-	want := "skills/foo/" + linkName + " is a symbolic link"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want a refusal containing %q, got %v", want, err)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link "+linkName) {
+		t.Fatalf("want a refusal naming symbolic link %s, got %v", linkName, err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("want no ops from a refused bundle, got %d", len(ops))
 	}
 	for _, op := range ops {
 		if forbidden != "" && strings.Contains(string(op.Content), forbidden) {
@@ -500,36 +527,78 @@ func assertBundleRefusesLink(t *testing.T, src, linkName, forbidden string) {
 	}
 }
 
-func TestBuildBundleOps_RefusesALocalCompanionLinkToAFileOutsideTheSource(t *testing.T) {
-	outside := t.TempDir()
-	secret := filepath.Join(outside, "secret.txt")
-	if err := os.WriteFile(secret, []byte("outside secret bytes"), 0o644); err != nil {
-		t.Fatal(err)
+func TestBuildBundleOps_RendersACompanionLinkToASiblingSkillsFile(t *testing.T) {
+	repo, d := linkedCompanionBundle(t, "references/findings.md", "../../bar/references/findings.md")
+	writeRepoFile(t, repo, "skills/bar/references/findings.md", "the shared findings format")
+
+	ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err != nil {
+		t.Fatalf("BuildBundleOps: %v", err)
 	}
-	src := linkedCompanionBundle(t, "notes.txt", secret)
-	assertBundleRefusesLink(t, src, "notes.txt", "outside secret bytes")
+	var found bool
+	for _, op := range ops {
+		if op.RelPath == "skills/foo/references/findings.md" {
+			found = true
+			if string(op.Content) != "the shared findings format" {
+				t.Errorf("the linked companion renders %q", op.Content)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no op for the linked companion: %v", ops)
+	}
 }
 
-func TestBuildBundleOps_RefusesALocalCompanionLinkToAFileInsideTheSource(t *testing.T) {
-	src := linkedCompanionBundle(t, "notes.txt", filepath.Join("..", "..", "shared.txt"))
-	if err := os.WriteFile(filepath.Join(src, "shared.txt"), []byte("shared bytes"), 0o644); err != nil {
-		t.Fatal(err)
+func TestBuildBundleOps_RendersACompanionLinkInABundleRootedAtTheRepository(t *testing.T) {
+	repo, _ := linkedCompanionBundle(t, "notes.txt", filepath.Join("..", "..", "shared.txt"))
+	writeRepoFile(t, repo, "shared.txt", "shared bytes")
+	d := planned("foo", "skills/foo/SKILL.md", os.DirFS(repo))
+	d.RepoFS = os.DirFS(repo)
+
+	ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err != nil {
+		t.Fatalf("BuildBundleOps: %v", err)
 	}
-	assertBundleRefusesLink(t, src, "notes.txt", "shared bytes")
+	if len(ops) != 2 || string(ops[1].Content) != "shared bytes" || ops[1].RelPath != "skills/foo/notes.txt" {
+		t.Errorf("want the entry and notes.txt carrying the shared file, got %+v", ops)
+	}
 }
 
-func TestBuildBundleOps_RefusesALocalCompanionLinkToADirectory(t *testing.T) {
+func TestBuildBundleOps_RefusesACompanionLinkWithAnAbsoluteTarget(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(secret, []byte("outside secret bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, d := linkedCompanionBundle(t, "notes.txt", secret)
+	assertBundleRefusesLink(t, d, "notes.txt", "outside secret bytes")
+}
+
+func TestBuildBundleOps_RefusesACompanionLinkThatLeavesTheRepository(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(secret, []byte("outside secret bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	escape := strings.Repeat("../", 64) + strings.TrimPrefix(filepath.ToSlash(secret), "/")
+	_, d := linkedCompanionBundle(t, "notes.txt", escape)
+	assertBundleRefusesLink(t, d, "notes.txt", "outside secret bytes")
+}
+
+func TestBuildBundleOps_RefusesACompanionLinkToADirectory(t *testing.T) {
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "inner.txt"), []byte("linked directory bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	src := linkedCompanionBundle(t, "refs", outside)
-	assertBundleRefusesLink(t, src, "refs", "linked directory bytes")
+	_, d := linkedCompanionBundle(t, "refs", outside)
+	assertBundleRefusesLink(t, d, "refs", "linked directory bytes")
+
+	repo, d := linkedCompanionBundle(t, "refs", "../bar/references")
+	writeRepoFile(t, repo, "skills/bar/references/findings.md", "in-tree directory bytes")
+	assertBundleRefusesLink(t, d, "refs", "in-tree directory bytes")
 }
 
-func TestBuildBundleOps_RefusesADanglingLocalCompanionLink(t *testing.T) {
-	src := linkedCompanionBundle(t, "missing.txt", filepath.Join(t.TempDir(), "does-not-exist"))
-	assertBundleRefusesLink(t, src, "missing.txt", "")
+func TestBuildBundleOps_RefusesADanglingCompanionLink(t *testing.T) {
+	_, d := linkedCompanionBundle(t, "missing.txt", "does-not-exist")
+	assertBundleRefusesLink(t, d, "missing.txt", "")
 }
 
 func TestBuildBundleOps_RefusesALocalBundleWhoseDirectoryIsALink(t *testing.T) {

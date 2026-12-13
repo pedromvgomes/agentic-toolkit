@@ -368,6 +368,7 @@ type walkedDef struct {
 	Scanned    bool
 	EntryPath  string
 	SourceFS   fs.FS
+	SourceDir  string
 	RepoFS     fs.FS
 	Actions    []stack.Action
 
@@ -403,6 +404,7 @@ func (w walkedDef) planned() PlannedDefinition {
 		Scanned:    w.Scanned,
 		EntryPath:  w.EntryPath,
 		SourceFS:   w.SourceFS,
+		SourceDir:  w.SourceDir,
 		RepoFS:     w.RepoFS,
 		Actions:    w.Actions,
 	}
@@ -887,6 +889,10 @@ func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, c
 	if err != nil {
 		return nil, err
 	}
+	var sourceDir string
+	if isBundleCategory(cat) && bundleDir != "." {
+		sourceDir = bundleDir
+	}
 
 	return &walkedDef{
 		Category:   cat,
@@ -897,6 +903,7 @@ func (s *traversalState) parseFromFS(rootFS fs.FS, bundleDir, fileName string, c
 		StackName:  ctx.Identifier,
 		EntryPath:  fileName,
 		SourceFS:   dirFS,
+		SourceDir:  sourceDir,
 		RepoFS:     rootFS,
 		location:   path.Join(bundleDir, fileName),
 		root:       root,

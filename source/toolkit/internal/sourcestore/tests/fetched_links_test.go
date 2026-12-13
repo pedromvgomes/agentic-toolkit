@@ -1,10 +1,13 @@
 package tests
 
 import (
+	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/sourceref"
@@ -25,16 +28,24 @@ func fetchedProviders(url, sha string) map[string]func(*sourcestore.Cache) resol
 	}
 }
 
+// escapingTarget is a relative link target that, followed on disk from any
+// directory, reaches file: enough `..` to climb to the filesystem root, then
+// file's absolute path.
+func escapingTarget(file string) string {
+	return strings.Repeat("../", 64) + strings.TrimPrefix(filepath.ToSlash(file), "/")
+}
+
 // A fetched worktree is third-party content: no provider that serves one
-// reads through a link committed in it, while a regular file beside the link
-// reads as committed.
-func TestFetchedSourcesRefuseCommittedSymlinks(t *testing.T) {
+// reads through a link whose target is absolute or leaves the worktree, while
+// a regular file beside the link reads as committed.
+func TestFetchedSourcesRefuseALinkOutOfTheWorktree(t *testing.T) {
 	outside := outsideDir(t)
 	url, sha := linkedFixture(t,
 		map[string]string{"skills/foo/SKILL.md": "skill foo"},
 		map[string]string{
-			"skills/foo/notes.txt": filepath.Join(outside, "secret.md"),
-			"skills/linked":        outside,
+			"skills/foo/notes.txt":  filepath.Join(outside, "secret.md"),
+			"skills/foo/escape.txt": escapingTarget(filepath.Join(outside, "secret.md")),
+			"skills/linked":         outside,
 		})
 
 	for name, build := range fetchedProviders(url, sha) {
@@ -44,6 +55,7 @@ func TestFetchedSourcesRefuseCommittedSymlinks(t *testing.T) {
 				t.Fatalf("Provide: %v", err)
 			}
 			assertRefused(t, fsys, "skills/foo/notes.txt")
+			assertRefused(t, fsys, "skills/foo/escape.txt")
 			assertRefused(t, fsys, "skills/linked/secret.md")
 			if _, err := fs.ReadDir(fsys, "skills/linked"); err == nil {
 				t.Error("ReadDir listed a directory through a symbolic link")
@@ -51,6 +63,108 @@ func TestFetchedSourcesRefuseCommittedSymlinks(t *testing.T) {
 			if got := readFSFile(t, fsys, "skills/foo/SKILL.md"); got != "skill foo" {
 				t.Errorf("a regular file beside the link reads %q", got)
 			}
+		})
+	}
+}
+
+// A relative link that stays inside the worktree and ends at a regular file
+// reads that file's bytes, the shape of a skill sharing a sibling skill's
+// reference file. The link still lists as a link.
+func TestFetchedSourcesDereferenceAnInTreeLinkToARegularFile(t *testing.T) {
+	url, sha := linkedFixture(t,
+		map[string]string{
+			"skills/a/SKILL.md":               "skill a",
+			"skills/a/references/findings.md": "the shared findings format",
+		},
+		map[string]string{"skills/b/references/findings.md": "../../a/references/findings.md"})
+
+	for name, build := range fetchedProviders(url, sha) {
+		t.Run(name, func(t *testing.T) {
+			fsys, _, err := build(sourcestore.NewCache(t.TempDir())).Provide(sourceref.Source{URL: url, Ref: "main"})
+			if err != nil {
+				t.Fatalf("Provide: %v", err)
+			}
+			if got := readFSFile(t, fsys, "skills/b/references/findings.md"); got != "the shared findings format" {
+				t.Errorf("the in-tree link reads %q", got)
+			}
+			info, err := fs.Stat(fsys, "skills/b/references/findings.md")
+			if err != nil || !info.Mode().IsRegular() || info.Name() != "findings.md" {
+				t.Errorf("Stat(link) = %v, %v; want the regular file it resolves to, under the link's name", info, err)
+			}
+			f, err := fsys.Open("skills/b/references/findings.md")
+			if err != nil {
+				t.Fatalf("Open(link): %v", err)
+			}
+			f.Close()
+			entries, err := fs.ReadDir(fsys, "skills/b/references")
+			if err != nil || len(entries) != 1 || entries[0].Type()&fs.ModeSymlink == 0 {
+				t.Errorf("ReadDir(skills/b/references) = %v, %v; want the link listed as a link", entries, err)
+			}
+		})
+	}
+}
+
+// A link that ends at a directory is refused wherever the directory is, and
+// a chain longer than the bound or a cycle is refused.
+func TestFetchedSourcesRefuseLinksToDirectoriesChainsAndCycles(t *testing.T) {
+	outside := outsideDir(t)
+	links := map[string]string{
+		"skills/b/inside":  "../a/references",
+		"skills/b/outside": outside,
+		"cycle/one":        "two",
+		"cycle/two":        "one",
+	}
+	for i := 0; i <= linkfs.MaxHops; i++ {
+		links[fmt.Sprintf("chain/l%d", i)] = fmt.Sprintf("l%d", i+1)
+	}
+	links[fmt.Sprintf("chain/l%d", linkfs.MaxHops)] = "../skills/a/references/findings.md"
+	url, sha := linkedFixture(t,
+		map[string]string{"skills/a/references/findings.md": "shared"},
+		links)
+
+	for name, build := range fetchedProviders(url, sha) {
+		t.Run(name, func(t *testing.T) {
+			fsys, _, err := build(sourcestore.NewCache(t.TempDir())).Provide(sourceref.Source{URL: url, Ref: "main"})
+			if err != nil {
+				t.Fatalf("Provide: %v", err)
+			}
+			for _, refused := range []string{
+				"skills/b/inside", "skills/b/outside", "skills/b/outside/secret.md",
+				"cycle/one", "chain/l0",
+			} {
+				assertRefused(t, fsys, refused)
+			}
+			if _, err := fs.ReadDir(fsys, "skills/b/inside"); err == nil {
+				t.Error("ReadDir listed a directory through an in-tree symbolic link")
+			}
+			if got := readFSFile(t, fsys, "chain/l1"); got != "shared" {
+				t.Errorf("a chain within the bound reads %q", got)
+			}
+		})
+	}
+}
+
+// A linked directory on the way to a name is resolved the same way as a
+// linked last component: inside the worktree it reads, out of it it does not.
+func TestFetchedSourcesResolveALinkedDirectoryOnTheWay(t *testing.T) {
+	outside := outsideDir(t)
+	url, sha := linkedFixture(t,
+		map[string]string{"real/findings.md": "shared"},
+		map[string]string{
+			"skills/a/refs": "../../real",
+			"skills/a/away": escapingTarget(outside),
+		})
+
+	for name, build := range fetchedProviders(url, sha) {
+		t.Run(name, func(t *testing.T) {
+			fsys, _, err := build(sourcestore.NewCache(t.TempDir())).Provide(sourceref.Source{URL: url, Ref: "main"})
+			if err != nil {
+				t.Fatalf("Provide: %v", err)
+			}
+			if got := readFSFile(t, fsys, "skills/a/refs/findings.md"); got != "shared" {
+				t.Errorf("a name through an in-tree linked directory reads %q", got)
+			}
+			assertRefused(t, fsys, "skills/a/away/secret.md")
 		})
 	}
 }
@@ -109,4 +223,23 @@ func TestFetchedSourceDescribesALinkWithoutFollowingIt(t *testing.T) {
 		t.Error("Lstat answered for a name io/fs forbids")
 	}
 	assertRefused(t, fsys, "skills/foo/notes.txt")
+}
+
+// The cache-only provider serves review notes, handed to reviewers as
+// written, so it refuses even a link that stays inside the worktree.
+func TestCacheOnlyProviderRefusesAnInTreeLink(t *testing.T) {
+	url, sha := linkedFixture(t,
+		map[string]string{"review-notes/ok.md": "the ok note"},
+		map[string]string{"review-notes/alias.md": "ok.md"})
+	fsys := cachedProvide(t, url, sha, sourceref.Source{URL: url, Ref: "main"})
+
+	if b, err := fs.ReadFile(fsys, "review-notes/alias.md"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Errorf("ReadFile(alias.md) = %q, %v; want a symbolic-link refusal", b, err)
+	}
+	if _, err := fs.Stat(fsys, "review-notes/alias.md"); err == nil {
+		t.Error("Stat answered through an in-tree link")
+	}
+	if got := readFSFile(t, fsys, "review-notes/ok.md"); got != "the ok note" {
+		t.Errorf("the note the link names reads %q", got)
+	}
 }

@@ -8,9 +8,10 @@ import (
 	"testing"
 )
 
-// A consumer reads the catalog through a fetched worktree, which refuses
-// every symbolic link, so a link anywhere in the catalog fails the render of
-// whatever reaches it.
+// The catalog ships no symbolic links. A consumer renders a link only when it
+// is a relative bundle companion naming a regular file inside the worktree,
+// and a reader of the catalog on disk cannot tell such a link from one the
+// render refuses, so every file is committed as itself.
 func TestTheCatalogHoldsNoSymbolicLinks(t *testing.T) {
 	catalog := filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog")
 	err := filepath.WalkDir(catalog, func(p string, d fs.DirEntry, err error) error {

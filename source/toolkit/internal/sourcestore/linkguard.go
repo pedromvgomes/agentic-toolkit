@@ -5,29 +5,54 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 )
 
-// linkGuard wraps a cached worktree so that no path read through it passes
-// through a symbolic link. A checkout materialises whatever links the
+// linkGuard wraps a cached worktree so that no read through it reaches
+// anything outside the worktree. A checkout materialises whatever links the
 // publisher committed, and os.DirFS follows them, so without the guard a link
-// committed as a review note or an included instruction reads any file the
-// operator can read and hands its bytes to the reviewers. Every component is
-// checked from the worktree root, so a linked directory on the way to an
-// entry, or a linked in-repo path the source URL names, is refused as surely
-// as a linked entry. Open and ReadFile also refuse an entry that is neither a
-// regular file nor a directory: opening a FIFO blocks, and a device reads
-// without end. Lstat and ReadLink still answer for a link that is the last
-// component, without following it, so a caller can record a link as a link;
-// neither returns a byte of what the link points at.
+// committed as a skill's companion, a review note or an included instruction
+// reads any file the operator can read and hands its bytes on.
+//
+// Open, ReadFile, ReadDir and Stat resolve the name with linkfs.Resolve from
+// the worktree root and read the canonical name it returns, which passes
+// through no link, so os.DirFS's own link-following is never relied on. A
+// relative link whose target stays inside the worktree and ends at a regular
+// file is dereferenced; a link with an absolute target, one that leaves the
+// worktree, one that ends at a directory or anything else that is not a
+// regular file, and a chain longer than linkfs.MaxHops or a cycle are
+// refused. Every component is resolved, so a linked directory on the way to
+// an entry, or a linked in-repo path the source URL names, is checked as
+// surely as a linked entry. Open and ReadFile also refuse an entry that is
+// neither a regular file nor a directory: opening a FIFO blocks, and a device
+// reads without end.
+//
+// A strict guard refuses every link instead of resolving it. It serves reads
+// whose content is handed to a model as written, such as a review note, where
+// no publisher has reason to commit a link.
+//
+// Lstat and ReadLink answer for a link that is the last component, without
+// following it, so a caller can record a link as a link; neither returns a
+// byte of what the link points at, and both refuse a name reached through a
+// linked directory. ReadDir reports a link's entry as a link.
 //
 // The guard implements no Sub: fs.Sub over it keeps every read routed through
 // the full name from the worktree root.
 type linkGuard struct {
-	fsys fs.FS
+	fsys   fs.FS
+	strict bool
 }
 
+// guardLinks wraps fsys in a guard that dereferences in-tree links to
+// regular files and refuses every other link.
 func guardLinks(fsys fs.FS) fs.FS {
 	return linkGuard{fsys: fsys}
+}
+
+// refuseLinks wraps fsys in a guard that refuses every link.
+func refuseLinks(fsys fs.FS) fs.FS {
+	return linkGuard{fsys: fsys, strict: true}
 }
 
 // check refuses name when any of its components is a symbolic link, and
@@ -55,43 +80,67 @@ func (g linkGuard) check(op, name string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-// checkReadable refuses what check refuses, and an entry that is neither a
-// regular file nor a directory.
-func (g linkGuard) checkReadable(op, name string) error {
-	info, err := g.check(op, name)
+// resolve returns the name to read for name in the wrapped filesystem, which
+// passes through no link, and what Lstat reports for it. A strict guard
+// returns name itself, or refuses it when any component is a link.
+func (g linkGuard) resolve(op, name string) (string, fs.FileInfo, error) {
+	if g.strict {
+		info, err := g.check(op, name)
+		if err != nil {
+			return "", nil, err
+		}
+		return name, info, nil
+	}
+	canonical, info, err := linkfs.Resolve(g.fsys, name)
 	if err != nil {
-		return err
+		return "", nil, err
+	}
+	if canonical != name {
+		info = namedInfo{FileInfo: info, name: path.Base(name)}
+	}
+	return canonical, info, nil
+}
+
+// resolveReadable refuses what resolve refuses, and an entry that is neither
+// a regular file nor a directory.
+func (g linkGuard) resolveReadable(op, name string) (string, error) {
+	canonical, info, err := g.resolve(op, name)
+	if err != nil {
+		return "", err
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() {
-		return &fs.PathError{Op: op, Path: name, Err: fmt.Errorf("not a regular file or directory (%s)", info.Mode().Type())}
+		return "", &fs.PathError{Op: op, Path: name, Err: fmt.Errorf("not a regular file or directory (%s)", info.Mode().Type())}
 	}
-	return nil
+	return canonical, nil
 }
 
 func (g linkGuard) Open(name string) (fs.File, error) {
-	if err := g.checkReadable("open", name); err != nil {
+	canonical, err := g.resolveReadable("open", name)
+	if err != nil {
 		return nil, err
 	}
-	return g.fsys.Open(name)
+	return g.fsys.Open(canonical)
 }
 
 func (g linkGuard) ReadFile(name string) ([]byte, error) {
-	if err := g.checkReadable("readfile", name); err != nil {
+	canonical, err := g.resolveReadable("readfile", name)
+	if err != nil {
 		return nil, err
 	}
-	return fs.ReadFile(g.fsys, name)
+	return fs.ReadFile(g.fsys, canonical)
 }
 
 func (g linkGuard) ReadDir(name string) ([]fs.DirEntry, error) {
-	if _, err := g.check("readdir", name); err != nil {
+	canonical, _, err := g.resolve("readdir", name)
+	if err != nil {
 		return nil, err
 	}
-	return fs.ReadDir(g.fsys, name)
+	return fs.ReadDir(g.fsys, canonical)
 }
 
 func (g linkGuard) Stat(name string) (fs.FileInfo, error) {
-	// With no link on the path, Lstat of the last component is its Stat.
-	return g.check("stat", name)
+	_, info, err := g.resolve("stat", name)
+	return info, err
 }
 
 // checkParents refuses name when a component before the last is a symbolic
@@ -121,3 +170,12 @@ func (g linkGuard) ReadLink(name string) (string, error) {
 	}
 	return fs.ReadLink(g.fsys, name)
 }
+
+// namedInfo reports a resolved entry under the name it was asked for, as
+// os.Stat does for a link.
+type namedInfo struct {
+	fs.FileInfo
+	name string
+}
+
+func (i namedInfo) Name() string { return i.name }
