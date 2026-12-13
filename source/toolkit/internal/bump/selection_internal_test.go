@@ -229,7 +229,7 @@ func TestContentOfKeysEachFallbackByItsPlatform(t *testing.T) {
 		definitions.PlatformCursor: "b",
 		definitions.PlatformCodex:  "c",
 	})
-	got, err := contentOf(plan, &Provider{}, map[srcKey]bool{cacheSrc: true})
+	got, err := contentOf(plan, &Provider{}, map[srcKey]bool{cacheSrc: true}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

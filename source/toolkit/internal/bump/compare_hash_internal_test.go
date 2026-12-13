@@ -26,7 +26,7 @@ func TestAnAgentHashesItsWholeBundleAndAHookOnlyItsOwnFile(t *testing.T) {
 	}
 	hash := func(c definitions.Category, entry string, fsys fs.FS) string {
 		t.Helper()
-		h, err := hashDefinition(resolver.PlannedDefinition{Category: c, SourceFS: fsys, EntryPath: entry})
+		h, err := hashDefinition(resolver.PlannedDefinition{Category: c, SourceFS: fsys, EntryPath: entry}, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,10 +46,10 @@ func TestAnAgentHashesItsWholeBundleAndAHookOnlyItsOwnFile(t *testing.T) {
 }
 
 func TestHashDefinitionNeedsASourceFilesystem(t *testing.T) {
-	if h, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}); err == nil || h != "" {
+	if h, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}, true); err == nil || h != "" {
 		t.Errorf("a definition with no source filesystem hashed to %q, %v", h, err)
 	}
-	if _, err := scriptsOfDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}); err == nil {
+	if _, err := scriptsOfDefinition(resolver.PlannedDefinition{Category: definitions.CategoryHook}, true); err == nil {
 		t.Error("a definition with no source filesystem hashed its scripts")
 	}
 }
@@ -71,7 +71,7 @@ func TestContentOfNamesTheDefinitionItCannotHash(t *testing.T) {
 		"no source filesystem": {skill(nil, nil, ""), "skills/foo"},
 		"copy through a link":  {skill(good, link, "link/x"), `skills/foo copy from "link/x"`},
 	} {
-		_, err := contentOf(tc.plan, &Provider{}, map[srcKey]bool{{}: true})
+		_, err := contentOf(tc.plan, &Provider{}, map[srcKey]bool{{}: true}, true)
 		if err == nil || !contains(err.Error(), tc.want) {
 			t.Errorf("%s: error = %v, want one naming %q", name, err, tc.want)
 		}
@@ -179,11 +179,11 @@ func TestContentOfHashesStackFilesAndSkipsWhatItHasNoTreeFor(t *testing.T) {
 	prov := &Provider{requested: map[srcKey]srcKey{k: k}, resolved: map[srcKey]fs.FS{}}
 	set := map[srcKey]bool{k: true}
 
-	if got, err := contentOf(plan, prov, set); err != nil || len(got) != 0 {
+	if got, err := contentOf(plan, prov, set, true); err != nil || len(got) != 0 {
 		t.Errorf("a stack read from a source nothing fetched: %v, %v; want no content", got, err)
 	}
 	prov.resolved[k] = fstest.MapFS{".agentic-toolkit/catalog/stacks/s.yaml": file("skills:\n  - foo\n")}
-	got, err := contentOf(plan, prov, set)
+	got, err := contentOf(plan, prov, set, true)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("content = %v, %v; want the one stack file", got, err)
 	}
@@ -192,11 +192,11 @@ func TestContentOfHashesStackFilesAndSkipsWhatItHasNoTreeFor(t *testing.T) {
 			t.Errorf("item %q = %+v, want the stack file at its path and source", key, it.change)
 		}
 	}
-	if got, err := contentOf(plan, prov, map[srcKey]bool{}); err != nil || len(got) != 0 {
+	if got, err := contentOf(plan, prov, map[srcKey]bool{}, true); err != nil || len(got) != 0 {
 		t.Errorf("a stack outside the compared sources: %v, %v; want no content", got, err)
 	}
 	prov.resolved[k] = fstest.MapFS{".agentic-toolkit/catalog/stacks/s.yaml": {Mode: fs.ModeNamedPipe}}
-	if _, err := contentOf(plan, prov, set); err == nil || !contains(err.Error(), "stack "+id) {
+	if _, err := contentOf(plan, prov, set, true); err == nil || !contains(err.Error(), "stack "+id) {
 		t.Errorf("an unhashable stack file: error = %v, want the stack named", err)
 	}
 }
@@ -207,7 +207,7 @@ func TestContentOfSkipsAnActionThatCopiesNothing(t *testing.T) {
 		SourceFS: fstest.MapFS{"SKILL.md": file("s")},
 		Actions:  []stack.Action{{}},
 	}}}
-	got, err := contentOf(plan, &Provider{}, map[srcKey]bool{{}: true})
+	got, err := contentOf(plan, &Provider{}, map[srcKey]bool{{}: true}, true)
 	if err != nil || len(got) != 1 {
 		t.Errorf("content = %v, %v; want the skill alone", got, err)
 	}
@@ -241,5 +241,51 @@ func TestHashTreeFailsWhenADirectoryCannotBeWalked(t *testing.T) {
 	keepAll := func(string, fs.FileMode) bool { return true }
 	if h, err := hashTree(infoFails{files}, "d", keepAll); err == nil || h != "" {
 		t.Errorf("an entry whose mode cannot be read: %q, %v", h, err)
+	}
+}
+
+func TestALockedBundleRecordsALinkRenderWouldRefuseByItsTargetAndACandidateFails(t *testing.T) {
+	repo := fstest.MapFS{
+		"skills/foo/SKILL.md": file("s"),
+		"skills/foo/link.md":  {Data: []byte("/etc/hosts"), Mode: fs.ModeSymlink},
+	}
+	sub, err := fs.Sub(repo, "skills/foo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, d := range map[string]resolver.PlannedDefinition{
+		"a refused link": {Category: definitions.CategorySkill, Name: "foo", EntryPath: "SKILL.md", SourceFS: sub, SourceDir: "skills/foo", RepoFS: repo},
+		"no repository":  {Category: definitions.CategorySkill, Name: "foo", EntryPath: "SKILL.md", SourceFS: sub, SourceDir: "skills/foo"},
+	} {
+		if h, err := hashDefinition(d, false); err != nil || h == "" {
+			t.Errorf("%s on the locked side: %q, %v; want a hash", name, h, err)
+		}
+		if h, err := hashDefinition(d, true); err == nil || h != "" || !contains(err.Error(), "link.md") {
+			t.Errorf("%s on the candidate side: %q, %v; want an error naming the link", name, h, err)
+		}
+	}
+}
+
+func TestACompanionLinkHashesTheBytesOfTheFileItResolvesTo(t *testing.T) {
+	hash := func(target string) string {
+		t.Helper()
+		repo := fstest.MapFS{
+			"skills/foo/SKILL.md":     file("s"),
+			"skills/foo/notes.md":     {Data: []byte("../bar/notes.md"), Mode: fs.ModeSymlink},
+			"skills/bar/notes.md":     file(target),
+			"skills/bar/unrelated.md": file("u"),
+		}
+		sub, err := fs.Sub(repo, "skills/foo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := hashDefinition(resolver.PlannedDefinition{Category: definitions.CategorySkill, EntryPath: "SKILL.md", SourceFS: sub, SourceDir: "skills/foo", RepoFS: repo}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if hash("one") == hash("two") {
+		t.Error("a change to the file a companion link resolves to is not part of the bundle's hash")
 	}
 }

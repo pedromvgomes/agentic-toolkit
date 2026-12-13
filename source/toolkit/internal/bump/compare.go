@@ -17,6 +17,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
 	"github.com/pedromvgomes/agentic-toolkit/internal/execcontent"
+	"github.com/pedromvgomes/agentic-toolkit/internal/linkfs"
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
 	"github.com/pedromvgomes/agentic-toolkit/internal/stack"
@@ -171,7 +172,7 @@ func (b *Base) content(k srcKey) (map[string]item, error) {
 			return c, nil
 		}
 	}
-	c, err := contentOf(b.plan, b.prov, map[srcKey]bool{k: true})
+	c, err := contentOf(b.plan, b.prov, map[srcKey]bool{k: true}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +473,7 @@ func Compare(req Request) (*Comparison, error) {
 		maps.Copy(merged, before)
 		before = merged
 	}
-	after, err := contentOf(cand, candProv, candSet)
+	after, err := contentOf(cand, candProv, candSet, true)
 	if err != nil {
 		return nil, fmt.Errorf("hash the candidate: %w", err)
 	}
@@ -662,7 +663,13 @@ type item struct {
 // Definition from them, the files its `copy` actions read, and each stack
 // file read from them. Keys are side-independent, so the same piece of
 // content has the same key at the locked commit and at the candidate.
-func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[string]item, error) {
+//
+// candidate marks the side a Bump would move to. A companion link render
+// would refuse fails the hash there, so a candidate render cannot install is
+// never proposed. On the locked side such a link is recorded by its target
+// text alone: the content is already pinned, and moving off it is no reason
+// to fail.
+func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool, candidate bool) (map[string]item, error) {
 	out := map[string]item{}
 	for _, r := range renderedBy(plan) {
 		d := r.PlannedDefinition
@@ -675,11 +682,11 @@ func contentOf(plan *resolver.Plan, prov *Provider, set map[srcKey]bool) (map[st
 		if r.fallbackFor != "" {
 			qual = "fallback\x00" + string(r.fallbackFor) + "\x00"
 		}
-		h, err := hashDefinition(d)
+		h, err := hashDefinition(d, candidate)
 		if err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", d.Category.CategoryDir(), d.Name, err)
 		}
-		sh, err := scriptsOfDefinition(d)
+		sh, err := scriptsOfDefinition(d, candidate)
 		if err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", d.Category.CategoryDir(), d.Name, err)
 		}
@@ -755,24 +762,77 @@ func stackFile(id string, requested map[srcKey]srcKey) (srcKey, string, bool) {
 }
 
 // hashDefinition hashes a skill's or agent's whole bundle directory, or the
-// single file any other Definition is.
-func hashDefinition(d resolver.PlannedDefinition) (string, error) {
-	return hashDefinitionWith(d, nil)
+// single file any other Definition is. A companion link in a bundle is
+// hashed as render reads it, by the file it resolves to; strict is whether a
+// link render would refuse fails the hash (see bundleLinks).
+func hashDefinition(d resolver.PlannedDefinition, strict bool) (string, error) {
+	return hashDefinitionWith(d, nil, strict)
 }
 
 // scriptsOfDefinition hashes only the files of a Definition that isScript selects.
-func scriptsOfDefinition(d resolver.PlannedDefinition) (string, error) {
-	return hashDefinitionWith(d, isScript)
+func scriptsOfDefinition(d resolver.PlannedDefinition, strict bool) (string, error) {
+	return hashDefinitionWith(d, isScript, strict)
 }
 
-func hashDefinitionWith(d resolver.PlannedDefinition, keep func(string, fs.FileMode) bool) (string, error) {
+func hashDefinitionWith(d resolver.PlannedDefinition, keep func(string, fs.FileMode) bool, strict bool) (string, error) {
 	if d.SourceFS == nil {
 		return "", errors.New("no source filesystem")
 	}
 	if d.Category == definitions.CategorySkill || d.Category == definitions.CategoryAgent {
-		return hashTree(d.SourceFS, ".", keep)
+		return hashTreeLinks(d.SourceFS, ".", keep, bundleLinks(d, strict))
 	}
 	return hashTree(d.SourceFS, d.EntryPath, keep)
+}
+
+// companionLink is what a link in a hashed tree contributes: the names and
+// mode a keep function judges it by, and the writer of its record.
+type companionLink struct {
+	names []string
+	mode  fs.FileMode
+	write func(w io.Writer, rel string) error
+}
+
+// linkResolver describes the link at p in a hashed tree.
+type linkResolver func(p string) (companionLink, error)
+
+// bundleLinks resolves a companion link of d the way render does: with
+// linkfs.Resolve in d.RepoFS at path.Join(d.SourceDir, p), reading only the
+// canonical name it returns. The link is recorded by its target text and the
+// canonical file's bytes, so a change to a file outside the bundle that a
+// link names is a change of the bundle. keep judges it by both the link's own
+// name, which is what render writes, and the canonical name, under the
+// resolved file's mode: a script reached through a link named like markdown
+// is still a script.
+//
+// When d has no RepoFS, or Resolve refuses the link, strict fails the hash,
+// as render fails; otherwise the link is recorded by its target text alone and
+// judged by its own name and mode.
+func bundleLinks(d resolver.PlannedDefinition, strict bool) linkResolver {
+	return func(p string) (companionLink, error) {
+		var (
+			canonical string
+			info      fs.FileInfo
+			err       = fmt.Errorf("%s is a symbolic link and the bundle has no repository to resolve it in", p)
+		)
+		if d.RepoFS != nil {
+			canonical, info, err = linkfs.Resolve(d.RepoFS, path.Join(d.SourceDir, p))
+		}
+		if err != nil {
+			if strict {
+				return companionLink{}, fmt.Errorf("symbolic link %s: %w", p, err)
+			}
+			own, lerr := fs.Lstat(d.SourceFS, p)
+			if lerr != nil {
+				return companionLink{}, lerr
+			}
+			return companionLink{names: []string{p}, mode: own.Mode(), write: func(w io.Writer, rel string) error {
+				return hashLink(w, d.SourceFS, p, rel)
+			}}, nil
+		}
+		return companionLink{names: []string{p, canonical}, mode: info.Mode(), write: func(w io.Writer, rel string) error {
+			return hashResolvedLink(w, d.SourceFS, d.RepoFS, p, rel, canonical)
+		}}, nil
+	}
 }
 
 // isScript reports a file that is not markdown, or that has an executable
@@ -795,8 +855,15 @@ func hashPath(fsys fs.FS, name string) (string, error) {
 const none = "none"
 
 // hashTree is hashPath over only the files keep selects; a nil keep selects
-// every file. A path with no selected file hashes to none.
+// every file. A path with no selected file hashes to none. A link inside the
+// tree is recorded by its target text and never followed.
 func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (string, error) {
+	return hashTreeLinks(fsys, name, keep, nil)
+}
+
+// hashTreeLinks is hashTree with each link inside the tree described by
+// links, which a nil links leaves to hashLink.
+func hashTreeLinks(fsys fs.FS, name string, keep func(string, fs.FileMode) bool, links linkResolver) (string, error) {
 	if fsys == nil {
 		return missing, nil
 	}
@@ -829,6 +896,21 @@ func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (str
 		if !e.Type().IsRegular() && e.Type()&fs.ModeSymlink == 0 {
 			return fmt.Errorf("%s: not a regular file (%s)", p, e.Type())
 		}
+		rel := strings.TrimPrefix(p, name+"/")
+		if name == "." {
+			rel = p
+		}
+		if e.Type()&fs.ModeSymlink != 0 && links != nil {
+			l, err := links(p)
+			if err != nil {
+				return err
+			}
+			if keep != nil && !slices.ContainsFunc(l.names, func(n string) bool { return keep(n, l.mode) }) {
+				return nil
+			}
+			selected = true
+			return l.write(h, rel)
+		}
 		if keep != nil {
 			fi, err := e.Info()
 			if err != nil {
@@ -839,10 +921,6 @@ func hashTree(fsys fs.FS, name string, keep func(string, fs.FileMode) bool) (str
 			}
 		}
 		selected = true
-		rel := strings.TrimPrefix(p, name+"/")
-		if name == "." {
-			rel = p
-		}
 		if e.Type()&fs.ModeSymlink != 0 {
 			return hashLink(h, fsys, p, rel)
 		}
@@ -892,23 +970,32 @@ func lstatPath(fsys fs.FS, name string) (fs.FileInfo, error) {
 }
 
 func hashFile(w io.Writer, fsys fs.FS, name, rel string) error {
-	f, err := fsys.Open(name)
+	raw, err := readHashed(fsys, name)
 	if err != nil {
 		return err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxHashedFile+1))
-	if err != nil {
-		return err
-	}
-	if len(raw) > maxHashedFile {
-		return fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
 	}
 	_, err = fmt.Fprintf(w, "%s\x00%d\x00", rel, len(raw))
 	if err == nil {
 		_, err = w.Write(raw)
 	}
 	return err
+}
+
+// readHashed reads name whole, refusing a file over maxHashedFile.
+func readHashed(fsys fs.FS, name string) ([]byte, error) {
+	f, err := fsys.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxHashedFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxHashedFile {
+		return nil, fmt.Errorf("%s: larger than %d bytes", name, maxHashedFile)
+	}
+	return raw, nil
 }
 
 // hashLink hashes a symlink by its target text, never by what it points at, so
@@ -920,6 +1007,26 @@ func hashLink(w io.Writer, fsys fs.FS, name, rel string) error {
 		return err
 	}
 	_, err = fmt.Fprintf(w, "%s\x00link\x00%d\x00%s", rel, len(target), target)
+	return err
+}
+
+// hashResolvedLink hashes the link at name in fsys by its target text and the
+// bytes of canonical in repo, the regular file linkfs.Resolve found for it.
+// The record is tagged apart from both a file and a link recorded by its
+// target alone.
+func hashResolvedLink(w io.Writer, fsys, repo fs.FS, name, rel, canonical string) error {
+	target, err := fs.ReadLink(fsys, name)
+	if err != nil {
+		return err
+	}
+	raw, err := readHashed(repo, canonical)
+	if err != nil {
+		return fmt.Errorf("symbolic link %s: %w", name, err)
+	}
+	_, err = fmt.Fprintf(w, "%s\x00resolved\x00%d\x00%s\x00%d\x00", rel, len(target), target, len(raw))
+	if err == nil {
+		_, err = w.Write(raw)
+	}
 	return err
 }
 
