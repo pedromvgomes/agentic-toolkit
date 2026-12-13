@@ -158,10 +158,15 @@ func readFile(path string) ([]byte, error) {
 // Save writes t to the token file, creating the state directory at 0700 when
 // absent, and returns the file's path. The file is written at 0600 through a
 // temporary file renamed over it, so a reader sees the old token or the new
-// one, never part of either. The zero Token is refused.
+// one, never part of either. The zero Token is refused, and so is a token
+// longer than readFile reads back, before anything is written: saving it would
+// replace the stored token with one Resolve reads truncated.
 func Save(t Token) (string, error) {
 	if t.IsZero() {
 		return "", errors.New("usagetoken: save: no token")
+	}
+	if len(t.String())+1 > maxFileSize {
+		return "", fmt.Errorf("usagetoken: save: the token is %d bytes, more than the %d a token file holds", len(t.String()), maxFileSize-1)
 	}
 	path, err := File()
 	if err != nil {
@@ -181,8 +186,11 @@ func Save(t Token) (string, error) {
 // The state directory must be a directory rather than a symlink to one, so
 // the unlink cannot be led into another directory, and the file is removed
 // relative to it, so a symlink at the token's path is itself removed rather
-// than followed. A directory at the token's path is refused rather than
-// removed: it is not a token file, and removing an empty one would hide that.
+// than followed. The directory opened is compared with the one checked, so a
+// state directory swapped for a symlink between the check and the open is
+// refused rather than unlinked in. A directory at the token's path is refused
+// rather than removed: it is not a token file, and removing an empty one would
+// hide that.
 func Remove() (removed bool, err error) {
 	path, err := File()
 	if err != nil {
@@ -202,6 +210,7 @@ func Remove() (removed bool, err error) {
 	if !info.IsDir() {
 		return false, fmt.Errorf("usagetoken: remove %s: the state directory %s is not a directory", path, dir)
 	}
+	beforeOpenStateDir(dir)
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -210,6 +219,13 @@ func Remove() (removed bool, err error) {
 		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
 	}
 	defer func() { _ = root.Close() }()
+	opened, err := root.Stat(".")
+	if err != nil {
+		return false, fmt.Errorf("usagetoken: remove %s: %w", path, err)
+	}
+	if !os.SameFile(info, opened) {
+		return false, fmt.Errorf("usagetoken: remove %s: the state directory %s changed while it was opened", path, dir)
+	}
 	info, err = root.Lstat(fileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -229,6 +245,11 @@ func Remove() (removed bool, err error) {
 	}
 	return true, nil
 }
+
+// beforeOpenStateDir runs between Remove's check of the state directory and
+// its open of it. It does nothing outside tests, which use it to change the
+// directory inside that window.
+var beforeOpenStateDir = func(dir string) {}
 
 // writeFileAtomic writes data to a temporary file in path's directory, sets
 // it to 0600 before any data is written, syncs it and renames it over path.
