@@ -152,7 +152,9 @@ func StartLogin(ctx context.Context, endpoint, label string, opts LoginOptions) 
 // Wait polls the token route until the flow ends, and returns the minted
 // token once it parses and names the endpoint the flow was started at. Every
 // poll is preceded by the current interval, which a slow_down answer
-// lengthens by SlowDownIncrease. authorization_pending polls again;
+// lengthens by SlowDownIncrease and a Retry-After may lengthen further; no
+// wait outlasts the code's ExpiresIn, and a code that has expired by the end
+// of a wait is not polled. authorization_pending polls again;
 // access_denied is ErrLoginDenied; expired_token, or the code's ExpiresIn
 // passing, is ErrLoginExpired; a token naming another endpoint is
 // ErrEndpointMismatch. A transport error, a 429 or a 5xx polls again after
@@ -167,14 +169,18 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 		return usagetoken.Token{}, fmt.Errorf("usageingest: marshal the token request: %w", err)
 	}
 	for {
-		if !l.client.now().Before(l.deadline) {
+		remaining := l.deadline.Sub(l.client.now())
+		if remaining <= 0 {
 			return usagetoken.Token{}, ErrLoginExpired
 		}
-		if err := l.client.sleep(ctx, interval); err != nil {
+		if err := l.client.sleep(ctx, min(interval, remaining)); err != nil {
 			return usagetoken.Token{}, fmt.Errorf("usageingest: waiting for the login: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
 			return usagetoken.Token{}, fmt.Errorf("usageingest: waiting for the login: %w", err)
+		}
+		if !l.client.now().Before(l.deadline) {
+			return usagetoken.Token{}, ErrLoginExpired
 		}
 		status, header, respBody, err := l.client.post(ctx, tokenURL, reqBody)
 		var transient error

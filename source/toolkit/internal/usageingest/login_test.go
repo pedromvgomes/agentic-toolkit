@@ -215,8 +215,49 @@ func TestALoginStillPendingWhenItsCodeExpiresEndsWithErrLoginExpired(t *testing.
 	if _, err := l.Wait(context.Background()); !errors.Is(err, ErrLoginExpired) {
 		t.Fatalf("got %v, want ErrLoginExpired", err)
 	}
-	if polls := len(doer.requests) - 1; polls != 3 {
-		t.Errorf("%d polls for a 12s code at 5s, want 3", polls)
+	if polls := len(doer.requests) - 1; polls != 2 {
+		t.Errorf("%d polls for a 12s code at 5s, want 2", polls)
+	}
+}
+
+func TestAnIntervalPastTheCodesLifetimeIsCappedAtTheDeadlineAndNeverPolls(t *testing.T) {
+	c := newClock()
+	doer := &loginDoer{replies: []reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":900,"interval":86400}`}}}
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Wait(context.Background()); !errors.Is(err, ErrLoginExpired) {
+		t.Fatalf("got %v, want ErrLoginExpired", err)
+	}
+	if want := []time.Duration{900 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+	if len(doer.requests) != 1 {
+		t.Errorf("%d requests, want only the start: a code past its deadline is not polled", len(doer.requests))
+	}
+}
+
+func TestSlowDownAndRetryAfterGrowthIsCappedAtTheDeadline(t *testing.T) {
+	c := newClock()
+	pending := []reply{
+		tokenError("slow_down"),
+		{status: 429, header: http.Header{"Retry-After": []string{"86400"}}},
+		tokenError("authorization_pending"),
+	}
+	doer := &loginDoer{replies: append([]reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":30,"interval":5}`}}, pending...)}
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Wait(context.Background()); !errors.Is(err, ErrLoginExpired) {
+		t.Fatalf("got %v, want ErrLoginExpired", err)
+	}
+	if want := []time.Duration{5 * time.Second, 10 * time.Second, 15 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+	if polls := len(doer.requests) - 1; polls != 2 {
+		t.Errorf("%d polls, want 2: the third wait ends at the deadline", polls)
 	}
 }
 
