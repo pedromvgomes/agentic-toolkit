@@ -73,6 +73,9 @@ func requireRefused(t *testing.T, root, name, why string) {
 	if err == nil {
 		t.Fatalf("Resolve(%s) = %q, %v; want a refusal", name, got, info)
 	}
+	if got != "" || info != nil {
+		t.Errorf("Resolve(%s) returned %q, %v beside an error", name, got, info)
+	}
 	if why != "" && !strings.Contains(err.Error(), why) {
 		t.Errorf("Resolve(%s) error %q does not say %q", name, err, why)
 	}
@@ -256,4 +259,13 @@ func TestALinkToANonRegularNonDirectoryNamesItsType(t *testing.T) {
 		"l":    &fstest.MapFile{Data: []byte("pipe"), Mode: fs.ModeSymlink},
 	}
 	requireRefusedIn(t, fsys, "l", "resolves to pipe, which is not a regular file (p---------)")
+}
+
+// A target of two or more bytes with a colon second, such as `c:` or `C:x`,
+// names a volume on Windows and is refused as absolute before it is joined.
+func TestALinkWithAVolumeTargetIsRefusedAsAbsolute(t *testing.T) {
+	for _, target := range []string{"c:", "C:x"} {
+		fsys := fstest.MapFS{"l": &fstest.MapFile{Data: []byte(target), Mode: fs.ModeSymlink}}
+		requireRefusedIn(t, fsys, "l", "points at an absolute path ("+target+")")
+	}
 }

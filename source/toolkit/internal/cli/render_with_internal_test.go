@@ -134,6 +134,7 @@ func TestParseWithArgRefusesAURLItCannotRender(t *testing.T) {
 		"git@example.com:o/r.git/s.yaml@v1":        "userinfo",
 		"tok@github.com/o/r.git/s.yaml":            "userinfo",
 		"tok@github.com/o/r.git/s.yaml@v2":         "userinfo",
+		"@example.com:o/r.git/s.yaml":              "userinfo",
 		"@https://example.com/o/r.git/s.yaml":      "names no repository before its @ref",
 		"https://example.com/o/r.git":              "no stack file",
 		"https://example.com/o/r.git@v1":           "no stack file",
@@ -231,7 +232,7 @@ func TestGateLiveContentAsksOnlyForLiveCode(t *testing.T) {
 		if stdout.Len() != 0 {
 			t.Errorf("%s: the gate wrote to stdout: %q", name, stdout.String())
 		}
-		if listed := strings.Contains(stderr.String(), "hooks/guard (hook) from --with file:///r.git/s.yaml at abc123"); listed != tc.listed {
+		if listed := strings.Contains(stderr.String(), "--with fetched 1 definition that run code:\n  hooks/guard (hook) from --with file:///r.git/s.yaml at abc123\n"); listed != tc.listed {
 			t.Errorf("%s: listed = %v:\n%s", name, listed, stderr.String())
 		}
 	}
@@ -317,5 +318,64 @@ func TestGateLiveContentFailsWhenItsListCannotBeWritten(t *testing.T) {
 	err := gateLiveContent(env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, true), false, false)
 	if err == nil || !strings.Contains(err.Error(), "write failed") {
 		t.Errorf("gateLiveContent = %v, want the write failure", err)
+	}
+}
+
+// A gate with nothing live to list writes nothing, so a stderr that refuses
+// every write does not fail it.
+func TestGateLiveContentWritesNothingWithoutLiveContent(t *testing.T) {
+	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: failingWriter{}, StdinIsTerminal: func() bool { return false }}
+	if err := gateLiveContent(env, gatePlan(&definitions.Hook{}, definitions.CategoryHook, false), false, false); err != nil {
+		t.Errorf("gateLiveContent = %v, want nothing written and no error", err)
+	}
+}
+
+// A colon is a scheme or scp's host:path separator only after at least one
+// byte with no '/' before it.
+func TestIsURLArgNeedsSomethingBeforeTheColon(t *testing.T) {
+	for s, want := range map[string]bool{
+		"https://example.com/o/r.git": true,
+		"h:o/r.git":                   true,
+		":o/r.git":                    false,
+		"./a:b.yaml":                  false,
+		"plain.yaml":                  false,
+	} {
+		if got := isURLArg(s); got != want {
+			t.Errorf("isURLArg(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+// An '@' before the host's ':' in scp's form is userinfo, including one that
+// opens the argument, with or without a '/' after the colon; an '@' after the
+// colon with no '/', or after the first '/', is the ref.
+func TestHasUserinfoReadsAnAtBeforeTheHostsColon(t *testing.T) {
+	for s, want := range map[string]bool{
+		"@example.com:o/r.git":     true,
+		"git@example.com:o/r.git":  true,
+		"@example.com:r.git":       true,
+		"git@example.com:r.git":    true,
+		"example.com:r.git@v1":     false,
+		"example.com:o/r.git@v1":   false,
+		"example.com/o/r.git/s@v1": false,
+		"https://example.com/o@v1": false,
+	} {
+		if got := hasUserinfo(s); got != want {
+			t.Errorf("hasUserinfo(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+// Bytes that parse as a stack are a stack whatever else they parse as;
+// bytes only an entry manifest accepts are an entry manifest.
+func TestIsEntryManifestBytesTellsAStackFromAnEntryManifest(t *testing.T) {
+	if isEntryManifestBytes("ok.yaml", []byte("skills: []\n")) {
+		t.Error("a stack reads as an entry manifest")
+	}
+	if !isEntryManifestBytes("consumer.yaml", []byte("stacks:\n  - ./elsewhere.yaml\n")) {
+		t.Error("an entry manifest does not read as one")
+	}
+	if isEntryManifestBytes("junk.yaml", []byte("not: [valid\n")) {
+		t.Error("bytes that parse as neither read as an entry manifest")
 	}
 }

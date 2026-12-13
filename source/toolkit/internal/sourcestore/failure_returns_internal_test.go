@@ -1,10 +1,12 @@
 package sourcestore
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitfixture"
@@ -133,5 +135,80 @@ func TestScratchDirReturnsNoDirectoryWhenTheScratchAreaIsNotWritable(t *testing.
 	}
 	if err == nil || dir != "" || !strings.Contains(err.Error(), "mkdir scratch under") {
 		t.Errorf("scratchDir = %q, %v; want no directory and the temp directory named", dir, err)
+	}
+}
+
+func TestLiveProviderResolveReturnsNothingWhenItFails(t *testing.T) {
+	p := NewLiveProvider(NewCache(t.TempDir()))
+	sha, ref, err := p.resolve("file://"+filepath.Join(t.TempDir(), "gone.git"), "main")
+	if err == nil || sha != "" || ref != "" {
+		t.Errorf("resolve = %q, %q, %v; want nothing and an error", sha, ref, err)
+	}
+}
+
+// guardedTree holds a regular file, a link to it, a dangling link, a FIFO and
+// a link to the FIFO. Every link in it stays inside it.
+var guardedTree = fstest.MapFS{
+	"dir/file.md":  &fstest.MapFile{Data: []byte("x")},
+	"dir/link.md":  &fstest.MapFile{Data: []byte("file.md"), Mode: fs.ModeSymlink},
+	"dir/gone.md":  &fstest.MapFile{Data: []byte("absent.md"), Mode: fs.ModeSymlink},
+	"dir/pipe":     &fstest.MapFile{Mode: fs.ModeNamedPipe},
+	"dir/pipelink": &fstest.MapFile{Data: []byte("pipe"), Mode: fs.ModeSymlink},
+}
+
+func TestLinkGuardResolutionReturnsNoNameWhenItRefuses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		guard linkGuard
+		name  string
+	}{
+		"a link to a strict guard":      {linkGuard{fsys: guardedTree, strict: true}, "dir/link.md"},
+		"a .git name":                   {linkGuard{fsys: guardedTree}, ".git/config"},
+		"a dangling link":               {linkGuard{fsys: guardedTree}, "dir/gone.md"},
+		"a missing name":                {linkGuard{fsys: guardedTree}, "dir/absent.md"},
+		"a link to a FIFO":              {linkGuard{fsys: guardedTree}, "dir/pipelink"},
+		"a strict guard's missing name": {linkGuard{fsys: guardedTree, strict: true}, "dir/absent.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, info, err := tc.guard.resolve("open", tc.name); err == nil {
+				t.Errorf("resolve(%s) = %q, %v; want a refusal", tc.name, got, info)
+			} else if got != "" || info != nil {
+				t.Errorf("resolve(%s) returned %q, %v beside an error", tc.name, got, info)
+			}
+			got, err := tc.guard.resolveReadable("open", tc.name)
+			if err == nil || got != "" {
+				t.Errorf("resolveReadable(%s) = %q, %v; want no name and an error", tc.name, got, err)
+			}
+		})
+	}
+	if got, err := (linkGuard{fsys: guardedTree}).resolveReadable("open", "dir/pipe"); err == nil || got != "" ||
+		!strings.Contains(err.Error(), "not a regular file or directory") {
+		t.Errorf("resolveReadable(dir/pipe) = %q, %v; want no name and the FIFO refused", got, err)
+	}
+}
+
+func TestLinkGuardReadLinkReturnsNoTargetWhenItRefuses(t *testing.T) {
+	g := linkGuard{fsys: guardedTree}
+	for _, name := range []string{".git/HEAD", "dir/link.md/x", "../x"} {
+		if got, err := g.ReadLink(name); err == nil || got != "" {
+			t.Errorf("ReadLink(%s) = %q, %v; want no target and an error", name, got, err)
+		}
+	}
+}
+
+// A name that resolves through a link is reported under the name asked for,
+// as os.Stat reports a link; one with no link on it is reported as Lstat
+// reports it.
+func TestLinkGuardReportsAResolvedEntryUnderTheNameAskedFor(t *testing.T) {
+	g := linkGuard{fsys: guardedTree}
+	canonical, info, err := g.resolve("stat", "dir/link.md")
+	if err != nil || canonical != "dir/file.md" || info.Name() != "link.md" {
+		t.Errorf("resolve(dir/link.md) = %q, %v, %v; want dir/file.md named link.md", canonical, info, err)
+	}
+	canonical, info, err = g.resolve("stat", "dir/file.md")
+	if err != nil || canonical != "dir/file.md" {
+		t.Fatalf("resolve(dir/file.md) = %q, %v", canonical, err)
+	}
+	if _, wrapped := info.(namedInfo); wrapped || info.Name() != "file.md" {
+		t.Errorf("resolve(dir/file.md) reports %T named %q; want Lstat's own info", info, info.Name())
 	}
 }
