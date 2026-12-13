@@ -31,6 +31,20 @@ const LoginClientName = "agtk"
 // SlowDownIncrease is what a slow_down answer adds to the poll interval.
 const SlowDownIncrease = 5 * time.Second
 
+// The largest expires_in and interval a device response may carry. The login
+// schema states no maximum; these are the client's own limits, so that
+// converting either to a time.Duration cannot overflow into a negative wait
+// that polls without pausing. The interval bound also caps how far slow_down,
+// a Retry-After and the backoff after a transport error lengthen the interval.
+const (
+	maxExpiresIn = 24 * time.Hour
+	maxInterval  = time.Hour
+)
+
+// errResponseTooLarge is a response body past maxResponseBytes, which no poll
+// repeated is expected to shrink.
+var errResponseTooLarge = errors.New("the response is larger than the bound")
+
 // The token_error codes of the contract.
 const (
 	errAuthorizationPending = "authorization_pending"
@@ -157,11 +171,14 @@ func StartLogin(ctx context.Context, endpoint, label string, opts LoginOptions) 
 // of a wait is not polled. authorization_pending polls again;
 // access_denied is ErrLoginDenied; expired_token, or the code's ExpiresIn
 // passing, is ErrLoginExpired; a token naming another endpoint is
-// ErrEndpointMismatch. A transport error, a 429 or a 5xx polls again after
-// the interval, up to DefaultAttempts in a row. ctx ending stops the wait with
-// its error.
+// ErrEndpointMismatch. A poll still in flight when the code expires is cut
+// off and is ErrLoginExpired. A transport error, a body that fails to read,
+// a 429 or a 5xx polls again after the interval, up to DefaultAttempts in a
+// row; a transport error doubles the interval first, and a 429's Retry-After
+// is honoured past MaxRetryAfter. No growth takes the interval past
+// maxInterval. ctx ending stops the wait with its error.
 func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
-	interval := l.Interval
+	interval := min(l.Interval, maxInterval)
 	failures := 0
 	tokenURL := l.endpoint + LoginTokenPath
 	reqBody, err := json.Marshal(map[string]string{"device_code": l.deviceCode})
@@ -182,7 +199,13 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 		if !l.client.now().Before(l.deadline) {
 			return usagetoken.Token{}, ErrLoginExpired
 		}
-		status, header, respBody, err := l.client.post(ctx, tokenURL, reqBody)
+		pollCtx, cancel := context.WithTimeout(ctx, l.deadline.Sub(l.client.now()))
+		status, header, respBody, err := l.client.post(pollCtx, tokenURL, reqBody)
+		expired := pollCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+		if err != nil && expired {
+			return usagetoken.Token{}, ErrLoginExpired
+		}
 		var transient error
 		switch {
 		case status == 0:
@@ -190,14 +213,23 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 				return usagetoken.Token{}, fmt.Errorf("usageingest: waiting for the login: %w", ctxErr)
 			}
 			transient = fmt.Errorf("request failed: %w", err)
+			interval = min(interval*2, maxInterval)
 		case classify(status) == classAnswer:
 			if err != nil {
-				return usagetoken.Token{}, fmt.Errorf("usageingest: poll the login: HTTP %d: %w", status, err)
+				if errors.Is(err, errResponseTooLarge) {
+					return usagetoken.Token{}, fmt.Errorf("usageingest: poll the login: HTTP %d: %w", status, err)
+				}
+				transient = fmt.Errorf("HTTP %d: %w", status, err)
+				break
 			}
 			return l.minted(respBody, status)
 		case status == http.StatusBadRequest:
 			if err != nil {
-				return usagetoken.Token{}, fmt.Errorf("usageingest: poll the login: HTTP %d: %w", status, err)
+				if errors.Is(err, errResponseTooLarge) {
+					return usagetoken.Token{}, fmt.Errorf("usageingest: poll the login: HTTP %d: %w", status, err)
+				}
+				transient = fmt.Errorf("HTTP %d: %w", status, err)
+				break
 			}
 			code, perr := parseTokenError(respBody)
 			if perr != nil {
@@ -206,7 +238,7 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 			switch code {
 			case errAuthorizationPending:
 			case errSlowDown:
-				interval += SlowDownIncrease
+				interval = min(interval+SlowDownIncrease, maxInterval)
 			case errAccessDenied:
 				return usagetoken.Token{}, ErrLoginDenied
 			case errExpiredToken:
@@ -216,7 +248,7 @@ func (l *Login) Wait(ctx context.Context) (usagetoken.Token, error) {
 			continue
 		case status == http.StatusTooManyRequests:
 			transient = fmt.Errorf("HTTP %d: rate limited", status)
-			if wait, ok := retryAfter(header.Get("Retry-After"), l.client.now()); ok && wait > interval {
+			if wait, ok := retryAfterWithin(header.Get("Retry-After"), l.client.now(), maxInterval); ok && wait > interval {
 				interval = wait
 			}
 		case status >= 500 && status <= 599:
@@ -265,7 +297,8 @@ func statusError(doing, at string, status int) error {
 
 // post makes one JSON request under the request timeout and reads its body,
 // as Sender.post does, without an Authorization header: no route of the flow
-// takes a credential.
+// takes a credential. A body past maxResponseBytes is errResponseTooLarge;
+// any other error beside a non-zero status is a body that failed to read.
 func (c loginClient) post(ctx context.Context, to string, payload []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -285,7 +318,7 @@ func (c loginClient) post(ctx context.Context, to string, payload []byte) (int, 
 		return resp.StatusCode, resp.Header, nil, fmt.Errorf("read response: %w", err)
 	}
 	if len(data) > maxResponseBytes {
-		return resp.StatusCode, resp.Header, nil, errors.New("the response is larger than the bound")
+		return resp.StatusCode, resp.Header, nil, errResponseTooLarge
 	}
 	return resp.StatusCode, resp.Header, data, nil
 }
@@ -304,7 +337,8 @@ type deviceDoc struct {
 // parseDeviceResponse checks a device_response against the login schema. The
 // user code and both URIs are shown on the user's terminal, so one holding a
 // control character is refused, and a URI must be an absolute http or https
-// URL.
+// URL. expires_in above maxExpiresIn and interval above maxInterval are
+// refused before either is converted to a time.Duration.
 func parseDeviceResponse(data []byte) (*Login, error) {
 	var doc deviceDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -330,9 +364,15 @@ func parseDeviceResponse(data []byte) (*Login, error) {
 	if !ok || expires < 1 {
 		return nil, errors.New("expires_in is missing or not a positive integer")
 	}
+	if expires > int(maxExpiresIn/time.Second) {
+		return nil, fmt.Errorf("expires_in is above the client's limit of %d seconds", int(maxExpiresIn/time.Second))
+	}
 	interval, ok := integral(doc.Interval)
 	if !ok || interval < 1 {
 		return nil, errors.New("interval is missing or not a positive integer")
+	}
+	if interval > int(maxInterval/time.Second) {
+		return nil, fmt.Errorf("interval is above the client's limit of %d seconds", int(maxInterval/time.Second))
 	}
 	return &Login{
 		UserCode:                *doc.UserCode,

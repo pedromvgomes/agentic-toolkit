@@ -222,7 +222,7 @@ func TestALoginStillPendingWhenItsCodeExpiresEndsWithErrLoginExpired(t *testing.
 
 func TestAnIntervalPastTheCodesLifetimeIsCappedAtTheDeadlineAndNeverPolls(t *testing.T) {
 	c := newClock()
-	doer := &loginDoer{replies: []reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":900,"interval":86400}`}}}
+	doer := &loginDoer{replies: []reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":900,"interval":3600}`}}}
 	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +258,165 @@ func TestSlowDownAndRetryAfterGrowthIsCappedAtTheDeadline(t *testing.T) {
 	}
 	if polls := len(doer.requests) - 1; polls != 2 {
 		t.Errorf("%d polls, want 2: the third wait ends at the deadline", polls)
+	}
+}
+
+// doerFunc is a Doer answering with a function of the request.
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }
+
+// failingBody is a response body whose every read fails.
+type failingBody struct{}
+
+func (failingBody) Read([]byte) (int, error) { return 0, errors.New("connection reset mid-body") }
+
+// deviceWith is a device_response with the given expires_in and interval.
+func deviceWith(expiresIn, interval string) string {
+	return `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":` + expiresIn + `,"interval":` + interval + `}`
+}
+
+func TestAPollInFlightWhenTheCodeExpiresIsCutOffWithErrLoginExpired(t *testing.T) {
+	c := newClock()
+	started := false
+	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
+		if !started {
+			started = true
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceWith("5", "5")))}, nil
+		}
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	})
+	opts := c.opts(doer)
+	opts.RequestTimeout = time.Hour
+	l, err := StartLogin(context.Background(), loginEndpoint, "x", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The wait stops 50ms short of the deadline, so the poll starts with
+	// 50ms of the code's lifetime left and a request timeout of an hour.
+	l.client.sleep = func(ctx context.Context, d time.Duration) error {
+		c.now = c.now.Add(d - 50*time.Millisecond)
+		return ctx.Err()
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := l.Wait(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrLoginExpired) {
+			t.Fatalf("got %v, want ErrLoginExpired", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a poll outlasted the code's expiry")
+	}
+}
+
+func TestConsecutiveTransportErrorsLengthenTheWaitBetweenPolls(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	c, _, _, err := login(t, loginEndpoint,
+		reply{err: errors.New("connection refused")},
+		reply{err: errors.New("connection refused")},
+		reply{err: errors.New("connection refused")},
+		tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+}
+
+func TestAnAnswerWhoseBodyFailsToReadPollsAgain(t *testing.T) {
+	for _, status := range []int{200, 400} {
+		c := newClock()
+		tok := mintToken(t, loginEndpoint)
+		bodies := []io.Reader{
+			strings.NewReader(deviceBody),
+			failingBody{},
+			strings.NewReader(fmt.Sprintf(`{"token":%q}`, tok.String())),
+		}
+		statuses := []int{200, status, 200}
+		polls := 0
+		doer := doerFunc(func(*http.Request) (*http.Response, error) {
+			i := polls
+			polls++
+			return &http.Response{StatusCode: statuses[i], Header: http.Header{}, Body: io.NopCloser(bodies[i])}, nil
+		})
+		l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := l.Wait(context.Background())
+		if err != nil {
+			t.Fatalf("HTTP %d with a failed read: %v", status, err)
+		}
+		if got.String() != tok.String() {
+			t.Errorf("HTTP %d: returned another token than the one minted", status)
+		}
+	}
+}
+
+func TestAnAnswerLargerThanTheBoundEndsTheWait(t *testing.T) {
+	_, doer, _, err := login(t, loginEndpoint, reply{status: 200, body: strings.Repeat(" ", maxResponseBytes+1)})
+	if !errors.Is(err, errResponseTooLarge) {
+		t.Fatalf("got %v, want errResponseTooLarge", err)
+	}
+	if len(doer.requests) != 2 {
+		t.Errorf("%d requests, want the start and one poll", len(doer.requests))
+	}
+}
+
+func TestARetryAfterAboveTheSendersCapIsHonouredWhileTheCodeLives(t *testing.T) {
+	tok := mintToken(t, loginEndpoint)
+	c, _, _, err := login(t, loginEndpoint, reply{status: 429, header: http.Header{"Retry-After": []string{"180"}}}, tokenReply(tok.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{5 * time.Second, 180 * time.Second}; !reflect.DeepEqual(c.waits, want) {
+		t.Errorf("waits %v, want %v", c.waits, want)
+	}
+}
+
+func TestADeviceResponseAboveTheClientsLimitsIsRefused(t *testing.T) {
+	for _, body := range []string{
+		deviceWith("900", "9223372037"),
+		deviceWith("9223372037", "5"),
+		deviceWith("900", "3601"),
+		deviceWith("86401", "5"),
+	} {
+		doer := &loginDoer{replies: []reply{{status: 200, body: body}}}
+		if _, err := StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer)); err == nil {
+			t.Errorf("device response %s was accepted", body)
+		}
+	}
+}
+
+func TestIntervalGrowthIsCappedAtTheClientsLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		interval string
+		poll     reply
+		want     []time.Duration
+	}{
+		"slow_down":       {"3600", tokenError("slow_down"), []time.Duration{time.Hour, time.Hour}},
+		"transport error": {"3600", reply{err: errors.New("connection refused")}, []time.Duration{time.Hour, time.Hour}},
+		"Retry-After":     {"5", reply{status: 429, header: http.Header{"Retry-After": []string{"9223372037"}}}, []time.Duration{5 * time.Second, time.Hour}},
+	} {
+		c := newClock()
+		tok := mintToken(t, loginEndpoint)
+		doer := &loginDoer{replies: []reply{{status: 200, body: deviceWith("86400", tc.interval)}, tc.poll, tokenReply(tok.String())}}
+		l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.Wait(context.Background()); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !reflect.DeepEqual(c.waits, tc.want) {
+			t.Errorf("%s: waits %v, want %v", name, c.waits, tc.want)
+		}
 	}
 }
 
