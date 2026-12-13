@@ -85,14 +85,23 @@ func (o Ops) BuildBundleOps(
 	if walkRoot == "" {
 		walkRoot = "."
 	}
+	// The bundle directory and everything beneath it must be real files and
+	// directories. A link would copy whatever it points at, from anywhere the
+	// operator can read, into the rendered tree; fs.WalkDir follows a link at
+	// its root, so the root is checked with Lstat before the walk and every
+	// entry beneath it during the walk. Local and fetched bundles are refused
+	// alike, so a publisher's render fails exactly where a consumer's would.
+	rootInfo, lerr := fs.Lstat(d.SourceFS, walkRoot)
+	if lerr != nil {
+		return nil, fmt.Errorf("%s: walk bundle %s/%s: %w", o.Prefix, dirName, d.Name, lerr)
+	}
+	if rootInfo.Mode()&fs.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%s: walk bundle %s/%s: %s is a symbolic link", o.Prefix, dirName, d.Name, walkRoot)
+	}
 	werr := fs.WalkDir(d.SourceFS, walkRoot, func(p string, dirent fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		// A companion link would copy whatever it points at, from anywhere
-		// the operator can read, into the rendered tree. Local and fetched
-		// bundles are refused alike, so a publisher's render fails exactly
-		// where a consumer's would.
 		if dirent.Type()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("%s is a symbolic link", p)
 		}

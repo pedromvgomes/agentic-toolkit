@@ -531,3 +531,35 @@ func TestBuildBundleOps_RefusesADanglingLocalCompanionLink(t *testing.T) {
 	src := linkedCompanionBundle(t, "missing.txt", filepath.Join(t.TempDir(), "does-not-exist"))
 	assertBundleRefusesLink(t, src, "missing.txt", "")
 }
+
+func TestBuildBundleOps_RefusesALocalBundleWhoseDirectoryIsALink(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmp, "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "other", "SKILL.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "other", "reference.txt"), []byte("linked bundle bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "other"), filepath.Join(tmp, "skills", "foo")); err != nil {
+		t.Skipf("this filesystem does not do symlinks: %v", err)
+	}
+	sub, err := fs.Sub(os.DirFS(tmp), "skills/foo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := planned("foo", "SKILL.md", sub)
+	d.RepoFS = os.DirFS(tmp)
+	ops, err := fsops.New("test").BuildBundleOps(d, t.TempDir(), "skills", "SKILL.md", renderEntry)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("want a symbolic-link refusal, got %v", err)
+	}
+	if len(ops) != 0 {
+		t.Errorf("want no ops from a linked bundle directory, got %d", len(ops))
+	}
+}
