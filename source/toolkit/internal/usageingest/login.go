@@ -277,7 +277,7 @@ func (l *Login) minted(data []byte, status int) (usagetoken.Token, error) {
 		return usagetoken.Token{}, fmt.Errorf("usageingest: the login returned a token that does not parse: %w", err)
 	}
 	if !usagetoken.SameEndpoint(tok.Endpoint(), l.endpoint) {
-		return usagetoken.Token{}, fmt.Errorf("%w: logged in to %s, the token names %s", ErrEndpointMismatch, l.endpoint, tok.Endpoint())
+		return usagetoken.Token{}, fmt.Errorf("%w: logged in to %q, the token names %q", ErrEndpointMismatch, l.endpoint, tok.Endpoint())
 	}
 	return tok, nil
 }
@@ -400,14 +400,18 @@ func parseTokenError(data []byte) (string, error) {
 	case errAuthorizationPending, errSlowDown, errAccessDenied, errExpiredToken:
 		return *doc.Error, nil
 	}
-	return "", fmt.Errorf("unknown error %q", *doc.Error)
+	return "", errors.New("the error code is not one the contract names")
 }
 
 // CheckEndpoint applies the token format's endpoint rules to an endpoint a
 // user names: an https URL, or http when the host is loopback, with a host and
 // no userinfo, query, fragment or trailing '/'. The endpoint is not echoed in
-// the error, since userinfo in it may hold a password.
+// the error, since userinfo in it may hold a password. An endpoint holding a
+// control or format character is refused, so one that passes is safe to print.
 func CheckEndpoint(endpoint string) error {
+	if !printable(endpoint) {
+		return errors.New("usageingest: the endpoint holds a control or format character")
+	}
 	if strings.ContainsAny(endpoint, "?#") {
 		return errors.New("usageingest: the endpoint has a query or fragment")
 	}

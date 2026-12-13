@@ -613,6 +613,7 @@ func TestAnEndpointOutsideTheTokenFormatsRulesIsRefusedBeforeAnyRequest(t *testi
 		"https://user:secret@usage.example.com",
 		"usage.example.com",
 		"https://",
+		"https://usage.example.com/a\u202eb",
 		"",
 	} {
 		doer := &loginDoer{}
@@ -639,5 +640,27 @@ func TestAnEndpointInsideTheTokenFormatsRulesIsAccepted(t *testing.T) {
 		if err := CheckEndpoint(endpoint); err != nil {
 			t.Errorf("endpoint %q: %v", endpoint, err)
 		}
+	}
+}
+
+func TestABidiOverrideInAMintedTokensEndpointIsEscapedInTheMismatchError(t *testing.T) {
+	tok := mintToken(t, "https://elsewhere.example.com/a\u202eb")
+	_, _, _, err := login(t, loginEndpoint, tokenReply(tok.String()))
+	if !errors.Is(err, ErrEndpointMismatch) {
+		t.Fatalf("got %v, want ErrEndpointMismatch", err)
+	}
+	if strings.ContainsRune(err.Error(), '\u202e') {
+		t.Errorf("the error carries a raw bidi override: %q", err)
+	}
+}
+
+func TestAnUnknownTokenErrorCodeNeverReachesTheError(t *testing.T) {
+	const secret = "worker-secret-text"
+	_, _, _, err := login(t, loginEndpoint, tokenError(secret))
+	if err == nil {
+		t.Fatal("an unknown error code ended no wait")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("the error carries the Worker's text: %v", err)
 	}
 }
