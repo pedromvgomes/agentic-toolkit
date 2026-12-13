@@ -170,6 +170,23 @@ func TestUsageLoginPrintsNothingOnARedirectedStdoutWithoutPrint(t *testing.T) {
 	if got := srv.label(); got != "laptop" {
 		t.Errorf("the device request was labelled %q, want the --name given", got)
 	}
+	for _, want := range []string{
+		"To log in to " + srv.URL + ", open\n\n  " + srv.URL + "/verify\n\nand enter the code\n\n  ABCD-EFGH\n",
+		"Waiting for the login to be approved; the code expires in ",
+		"Logged in to " + srv.URL + " with key id k1. The token is stored in " + filepath.Join(run.StateDir, "token") + ".\n",
+		"It is not printed; --print prints it.",
+	} {
+		if !strings.Contains(run.Stderr, want) {
+			t.Errorf("stderr %q does not hold %q", run.Stderr, want)
+		}
+	}
+	// The device response names no verification_uri_complete, so there is no
+	// page that fills the code in to offer.
+	for _, unwanted := range []string{"or open ", "printed on stdout this once", "warning:"} {
+		if strings.Contains(run.Stderr, unwanted) {
+			t.Errorf("stderr %q holds %q", run.Stderr, unwanted)
+		}
+	}
 }
 
 func TestUsageLoginWithPrintPrintsExactlyTheTokenOnce(t *testing.T) {
@@ -189,6 +206,12 @@ func TestUsageLoginWithPrintPrintsExactlyTheTokenOnce(t *testing.T) {
 	}
 	if strings.Contains(run.Stderr, secretOf(minted)) {
 		t.Errorf("the token's secret appears on stderr: %q", run.Stderr)
+	}
+	if !strings.Contains(run.Stderr, "It is a secret, printed on stdout this once") {
+		t.Errorf("stderr %q does not say the token is printed this once", run.Stderr)
+	}
+	if strings.Contains(run.Stderr, "It is not printed") {
+		t.Errorf("stderr %q says the printed token is not printed", run.Stderr)
 	}
 }
 
@@ -563,5 +586,100 @@ func TestUsageLoginTokenStdinRefusesATerminalAndStoresNothing(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(stateHome, "agentic-toolkit", "usage", "token")); !os.IsNotExist(err) {
 		t.Errorf("a refused --token-stdin left a token file (stat: %v)", err)
+	}
+}
+
+// envWinsWarning is the line login and logout print when the environment
+// supplies the token a push sends.
+const envWinsWarning = "warning: " + usagetoken.EnvVar + " is set and wins over the token file"
+
+func TestUsageLoginAndLogoutWarnExactlyWhenTheEnvironmentSuppliesTheToken(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		run  func(t *testing.T, opts binaryOptions) binaryRun
+	}{
+		{name: "device-flow login", run: func(t *testing.T, opts binaryOptions) binaryRun {
+			answer, _ := mintingAnswer()
+			srv := newLoginServer(t, answer)
+			return runBinaryWith(t, opts, "usage", "login", srv.URL)
+		}},
+		{name: "login with --token-stdin", run: func(t *testing.T, opts binaryOptions) binaryRun {
+			opts.Stdin = ingestToken(t, "https://ingest.example.com").String() + "\n"
+			return runBinaryWith(t, opts, "usage", "login", "--token-stdin")
+		}},
+		{name: "logout with a token file", run: func(t *testing.T, opts binaryOptions) binaryRun {
+			opts.Token = ingestToken(t, "https://stored.example.com").String()
+			return runBinaryWith(t, opts, "usage", "logout")
+		}},
+		{name: "logout with no token file", run: func(t *testing.T, opts binaryOptions) binaryRun {
+			return runBinaryWith(t, opts, "usage", "logout")
+		}},
+	}
+	for _, c := range cases {
+		for _, envSet := range []bool{true, false} {
+			name := c.name + " without the variable"
+			if envSet {
+				name = c.name + " with the variable"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				var opts binaryOptions
+				if envSet {
+					opts.Env = []string{usagetoken.EnvVar + "=" + ingestToken(t, "https://env.example.com").String()}
+				}
+				run := c.run(t, opts)
+				if run.Code != 0 {
+					t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+				}
+				if got := strings.Contains(run.Stderr, envWinsWarning); got != envSet {
+					t.Errorf("stderr %q: warning present %v, want %v", run.Stderr, got, envSet)
+				}
+			})
+		}
+	}
+}
+
+func TestUsageLoginTokenStdinReadsUpToItsSizeLimit(t *testing.T) {
+	t.Parallel()
+	// limit is the most --token-stdin reads: input of that size is judged by
+	// the token it holds, input larger is refused unread.
+	const limit = 64 << 10
+	token := ingestToken(t, "https://ingest.example.com").String()
+	padded := func(size int) string { return token + strings.Repeat(" ", size-len(token)) }
+	cases := []struct {
+		name   string
+		stdin  string
+		reason string
+	}{
+		{name: "a token padded to the limit", stdin: padded(limit)},
+		{name: "a token padded past the limit", stdin: padded(limit + 1), reason: "more than one token"},
+		{name: "two tokens", stdin: token + "\n" + token + "\n", reason: "more than one token"},
+		{name: "only whitespace", stdin: " \n\t", reason: "no token on stdin"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			run := runBinaryWith(t, binaryOptions{Stdin: c.stdin}, "usage", "login", "--token-stdin")
+			content, _, stored := tokenFile(t, run)
+			if c.reason == "" {
+				if run.Code != 0 {
+					t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+				}
+				if strings.TrimSpace(content) != token {
+					t.Errorf("the token file holds %q, want the token given on stdin", content)
+				}
+				return
+			}
+			if run.Code != loginFailed {
+				t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+			}
+			if !strings.Contains(run.Stderr, c.reason) {
+				t.Errorf("stderr %q does not say %q", run.Stderr, c.reason)
+			}
+			if stored {
+				t.Error("refused input left a token file")
+			}
+		})
 	}
 }
