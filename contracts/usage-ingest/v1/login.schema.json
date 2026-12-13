@@ -29,12 +29,12 @@
         "device_code": { "type": "string", "minLength": 1 },
         "user_code": { "type": "string", "minLength": 1 },
         "verification_uri": {
-          "description": "The page the user opens to enter user_code. It is printable ASCII, so an internationalised host arrives as punycode, and either starts https:// with no userinfo, or starts http:// with the host localhost, [::1] or a dotted IPv4 address in 127.0.0.0/8, each spelled exactly so. The scheme and those loopback hosts are lower-case.",
+          "description": "The page the user opens to enter user_code. It is printable ASCII, so an internationalised host arrives as punycode, and either starts https:// with no userinfo, or starts http:// with the host localhost, [::1] or a dotted IPv4 address in 127.0.0.0/8, each spelled exactly so. An https authority holds no %, so a host cannot be percent-encoded; a % in the path, query or fragment is allowed. The scheme and those loopback hosts are lower-case.",
           "type": "string",
           "format": "uri",
           "allOf": [
             { "pattern": "^[!-~]+$" },
-            { "pattern": "^(https://[^/?#@:][^/?#@]*|http://(localhost|127\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|\\[::1\\])(:[0-9]+)?)([/?#]|$)" }
+            { "pattern": "^(https://[^/?#@:%][^/?#@%]*|http://(localhost|127\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|\\[::1\\])(:[0-9]+)?)([/?#]|$)" }
           ]
         },
         "verification_uri_complete": {
@@ -43,17 +43,17 @@
           "format": "uri",
           "allOf": [
             { "pattern": "^[!-~]+$" },
-            { "pattern": "^(https://[^/?#@:][^/?#@]*|http://(localhost|127\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|\\[::1\\])(:[0-9]+)?)([/?#]|$)" }
+            { "pattern": "^(https://[^/?#@:%][^/?#@%]*|http://(localhost|127\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|\\[::1\\])(:[0-9]+)?)([/?#]|$)" }
           ]
         },
         "expires_in": {
-          "description": "Seconds until device_code expires, at most 86400 (a day).",
+          "description": "Seconds until device_code expires, at most 86400 (a day). It must exceed interval, or the code expires before the first poll; a schema cannot relate two fields, so the client checks that.",
           "type": "integer",
           "minimum": 1,
           "maximum": 86400
         },
         "interval": {
-          "description": "The minimum seconds between polls, at most 3600 (an hour).",
+          "description": "The minimum seconds between polls, at most 3600 (an hour), and shorter than expires_in; a schema cannot relate two fields, so the client checks that.",
           "type": "integer",
           "minimum": 1,
           "maximum": 3600

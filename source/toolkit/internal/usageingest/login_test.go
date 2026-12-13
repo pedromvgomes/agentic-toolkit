@@ -222,21 +222,21 @@ func TestALoginStillPendingWhenItsCodeExpiresEndsWithErrLoginExpired(t *testing.
 	}
 }
 
-func TestAnIntervalPastTheCodesLifetimeIsCappedAtTheDeadlineAndNeverPolls(t *testing.T) {
-	c := newClock()
-	doer := &loginDoer{replies: []reply{{status: 200, body: `{"device_code":"d","user_code":"U","verification_uri":"https://usage.example.com/d","expires_in":900,"interval":3600}`}}}
-	l, err := StartLogin(context.Background(), loginEndpoint, "x", c.opts(doer))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.Wait(context.Background()); !errors.Is(err, ErrLoginExpired) {
-		t.Fatalf("got %v, want ErrLoginExpired", err)
-	}
-	if want := []time.Duration{900 * time.Second}; !reflect.DeepEqual(c.waits, want) {
-		t.Errorf("waits %v, want %v", c.waits, want)
-	}
-	if len(doer.requests) != 1 {
-		t.Errorf("%d requests, want only the start: a code past its deadline is not polled", len(doer.requests))
+// A code whose interval is not shorter than its lifetime expires before the
+// first poll, so it is refused before the user is shown it.
+func TestADeviceResponseWhoseIntervalIsNotShorterThanItsLifetimeIsRefused(t *testing.T) {
+	for _, tc := range [][2]string{{"900", "900"}, {"900", "3600"}, {"1", "1"}} {
+		body := deviceWith(tc[0], tc[1])
+		doer := &loginDoer{replies: []reply{{status: 200, body: body}}}
+		l, err := StartLogin(context.Background(), loginEndpoint, "x", newClock().opts(doer))
+		if err == nil {
+			t.Errorf("device response %s was accepted with code %q", body, l.UserCode)
+		} else if !strings.Contains(err.Error(), "interval must be shorter than expires_in") {
+			t.Errorf("device response %s: refused for another reason: %v", body, err)
+		}
+		if len(doer.requests) != 1 {
+			t.Errorf("device response %s: %d requests, want only the start", body, len(doer.requests))
+		}
 	}
 }
 
@@ -284,7 +284,7 @@ func TestAPollInFlightWhenTheCodeExpiresIsCutOffWithErrLoginExpired(t *testing.T
 	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
 		if !started {
 			started = true
-			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceWith("5", "5")))}, nil
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceWith("6", "5")))}, nil
 		}
 		<-req.Context().Done()
 		return nil, req.Context().Err()
@@ -295,10 +295,10 @@ func TestAPollInFlightWhenTheCodeExpiresIsCutOffWithErrLoginExpired(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The wait stops 50ms short of the deadline, so the poll starts with
+	// The wait ends 50ms short of the deadline, so the poll starts with
 	// 50ms of the code's lifetime left and a request timeout of an hour.
 	l.client.sleep = func(ctx context.Context, d time.Duration) error {
-		c.now = c.now.Add(d - 50*time.Millisecond)
+		c.now = l.deadline.Add(-50 * time.Millisecond)
 		return ctx.Err()
 	}
 	done := make(chan error, 1)
@@ -990,12 +990,12 @@ func TestAnAnswerExactlyAtTheBoundIsRead(t *testing.T) {
 }
 
 func TestADeviceResponseAtTheContractsMinimumsIsAccepted(t *testing.T) {
-	l, err := startWith(t, deviceWith("1", "1"))
+	l, err := startWith(t, deviceWith("2", "1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.ExpiresIn != time.Second || l.Interval != time.Second {
-		t.Errorf("expires in %v, interval %v; want 1s, 1s", l.ExpiresIn, l.Interval)
+	if l.ExpiresIn != 2*time.Second || l.Interval != time.Second {
+		t.Errorf("expires in %v, interval %v; want 2s, 1s", l.ExpiresIn, l.Interval)
 	}
 }
 
@@ -1027,8 +1027,12 @@ func TestAPollAnswered599PollsAgain(t *testing.T) {
 
 func TestAZeroRequestTimeoutIsTheDefault(t *testing.T) {
 	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
-		if err := req.Context().Err(); err != nil {
-			return nil, err
+		deadline, ok := req.Context().Deadline()
+		if !ok {
+			return nil, errors.New("the request carries no deadline")
+		}
+		if left := time.Until(deadline); left > DefaultRequestTimeout || left < DefaultRequestTimeout-time.Second {
+			return nil, fmt.Errorf("the request's deadline is %v away, want about %v", left, DefaultRequestTimeout)
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(deviceBody))}, nil
 	})
@@ -1060,5 +1064,57 @@ func TestAsciiLowerFoldsEveryASCIILetterAndNothingElse(t *testing.T) {
 func TestAVerificationPageWithABracketedHostThatIsNotAnIPv6AddressIsRefused(t *testing.T) {
 	if s := "https://[fe80::1%25en0]/d"; webURL(s) {
 		t.Errorf("webURL(%q) accepted", s)
+	}
+}
+
+func TestAStartAnswered400WhoseBodyStallsReturnsBeforeTheRequestTimeout(t *testing.T) {
+	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(stallingBody{req.Context()})}, nil
+	})
+	opts := newClock().opts(doer)
+	opts.RequestTimeout = time.Hour
+	done := make(chan error, 1)
+	go func() {
+		_, err := StartLogin(context.Background(), loginEndpoint, "x", opts)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+			t.Errorf("got %v, want a failure naming HTTP 400", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a start's 400 body was read until the request timeout")
+	}
+}
+
+func TestANullCompletePageIsRefused(t *testing.T) {
+	body := `{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","verification_uri_complete":null,"expires_in":900,"interval":5}`
+	if _, err := parseDeviceResponse([]byte(body)); err == nil || !strings.Contains(err.Error(), "null") {
+		t.Errorf("a null verification_uri_complete: got %v, want it refused as null", err)
+	}
+	body = `{"device_code":"d","user_code":"U","verification_uri":"https://e.com/d","verification_uri_complete":7,"expires_in":900,"interval":5}`
+	if _, err := parseDeviceResponse([]byte(body)); err == nil {
+		t.Error("a verification_uri_complete that is not a string was accepted")
+	}
+}
+
+// url.Parse decodes a percent-escape in a host, so a percent-encoded host
+// would pass as printable ASCII and still name a non-ASCII host.
+func TestAVerificationPageWithAPercentInItsAuthorityIsRefused(t *testing.T) {
+	for _, s := range []string{
+		"https://b%C3%BCcher.example/d",
+		"https://%75sage.example.com/d",
+		"https://usage.example.com:%38443/d",
+	} {
+		if webURL(s) {
+			t.Errorf("webURL(%q) accepted", s)
+		}
+	}
+	if s := "https://usage.example.com/a%20b?q=%41#%42"; !webURL(s) {
+		t.Errorf("webURL(%q) refused: a percent-escape outside the authority is allowed", s)
+	}
+	if _, err := startWith(t, deviceWithPages("https://usage.example.com/d", "https://b%C3%BCcher.example/d?user_code=U")); err == nil {
+		t.Error("a complete page with a percent-encoded host was accepted")
 	}
 }

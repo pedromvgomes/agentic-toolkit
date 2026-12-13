@@ -45,7 +45,7 @@ token for `https://example.com/agtk` sends to `https://example.com/agtk/v1/inges
 | Route | Request | Answer |
 |---|---|---|
 | `/v1/ingest` | a batch, with `Authorization: Bearer <token>` | a response |
-| `/v1/login/device` | `{client_name, label}` | 200 `{device_code, user_code, verification_uri, verification_uri_complete?, expires_in, interval}`: each URI printable ASCII, `https://` with no userinfo or `http://` to `localhost`, `[::1]` or `127.a.b.c`, and the complete one on the other's origin; `expires_in` 1 to 86400, `interval` 1 to 3600 |
+| `/v1/login/device` | `{client_name, label}` | 200 `{device_code, user_code, verification_uri, verification_uri_complete?, expires_in, interval}`: each URI printable ASCII, `https://` with no userinfo or `http://` to `localhost`, `[::1]` or `127.a.b.c`, and the complete one on the other's origin, never null; an `https://` authority holds no `%`; `expires_in` 1 to 86400, `interval` 1 to 3600 and below `expires_in` |
 | `/v1/login/token` | `{device_code}` | 200 `{token}`, or 400 `{error}` |
 
 The login routes are RFC 8628's device authorization and token requests, sent as JSON. A 400
