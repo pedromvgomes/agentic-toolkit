@@ -38,6 +38,8 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 └── workflows/release.yaml                 # workflow "release"; renders nothing
 ```
 
+A companion must be a regular file: a symbolic link in a skill or agent bundle fails the render, local or fetched, so commit the file it names.
+
 Anything the shape does not cover is ignored, not failed — a `README.md` beside the hooks is not
 a broken definition. A skill or agent is a *directory*; a loose `.agentic-toolkit/definitions/skills/foo.md` is
 invisible to the scan.

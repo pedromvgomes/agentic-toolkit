@@ -1066,6 +1066,11 @@ Local skills follow the same bundle layout as published ones
 (`<dir>/SKILL.md` with companion files alongside). You pick the folder
 under `.agentic-toolkit/definitions/skills/` — there's no further naming step.
 
+A bundle's companion files must be regular files. A symbolic link anywhere
+in a skill or agent bundle fails the render, for a local bundle and a
+fetched one alike, because a link would copy whatever it points at into
+the rendered tree. Commit the file the link names instead.
+
 If you'd rather keep your own content somewhere other than `.agentic-toolkit/definitions/`, set
 `root`:
 

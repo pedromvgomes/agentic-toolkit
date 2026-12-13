@@ -89,6 +89,13 @@ func (o Ops) BuildBundleOps(
 		if err != nil {
 			return err
 		}
+		// A companion link would copy whatever it points at, from anywhere
+		// the operator can read, into the rendered tree. Local and fetched
+		// bundles are refused alike, so a publisher's render fails exactly
+		// where a consumer's would.
+		if dirent.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link", p)
+		}
 		if dirent.IsDir() {
 			return nil
 		}
