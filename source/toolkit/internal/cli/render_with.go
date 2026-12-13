@@ -48,9 +48,11 @@ func (a withArg) remote() bool { return a.url != "" }
 
 // parseWithArg reads one --with argument. One naming an existing file is a
 // local path. Otherwise one with a scheme (`https://`, `file://`) or in
-// scp's `host:path` form is a URL, its ref split off at the rightmost `@`,
-// naming its stack file the way an `extends:` entry does; anything else is
-// a local path that the load reports missing.
+// scp's `host:path` form is a URL, as is a scheme-less one an `extends:`
+// entry reads as a repository (`host/o/r.git/<path>`, `host/o/r.git#<name>`),
+// its ref split off at the rightmost `@` and its stack file named the way an
+// `extends:` entry does; anything else is a local path that the load reports
+// missing.
 //
 // A URL carrying userinfo is refused: the argument is kept as given in each
 // platform's sidecar and printed by `status`, so a credential in it would be
@@ -63,7 +65,7 @@ func parseWithArg(workDir, raw string) (withArg, error) {
 		return withArg{}, fmt.Errorf("resolve --with %q: %w", raw, err)
 	}
 	abs = filepath.Clean(abs)
-	if _, statErr := os.Lstat(abs); statErr == nil || !isURLArg(raw) {
+	if _, statErr := os.Lstat(abs); statErr == nil || !(isURLArg(raw) || isSchemelessURLArg(raw)) {
 		return withArg{raw: raw, path: abs}, nil
 	}
 	shown := oneLine(raw)
@@ -103,15 +105,27 @@ func isURLArg(s string) bool {
 	return colon > 0 && !strings.ContainsRune(s[:colon], '/')
 }
 
+// isSchemelessURLArg reports whether s, which names no existing file, is a
+// scheme-less repository reference as an `extends:` entry reads it. A bare
+// file name or a relative path is not one.
+func isSchemelessURLArg(s string) bool {
+	ext, err := stack.ParseExtendsRef(s)
+	return err == nil && ext.Kind == stack.RefURL
+}
+
 // hasUserinfo reports whether the URL s names a user: an '@' in the
 // authority of a URL with a scheme, or an '@' before the host's ':' in
-// scp's `user@host:path`. An '@' after the first '/' is the ref.
+// scp's `user@host:path`, or before the first '/' of a scheme-less
+// `user@host/path`. An '@' after the first '/' is the ref.
 func hasUserinfo(s string) bool {
 	if _, rest, ok := strings.Cut(s, "://"); ok {
 		authority, _, _ := strings.Cut(rest, "/")
 		return strings.Contains(authority, "@")
 	}
-	head, _, _ := strings.Cut(s, "/")
+	head, _, hasSlash := strings.Cut(s, "/")
+	if hasSlash && strings.Contains(head, "@") {
+		return true
+	}
 	at := strings.IndexByte(head, '@')
 	return at >= 0 && strings.Contains(head[at:], ":")
 }

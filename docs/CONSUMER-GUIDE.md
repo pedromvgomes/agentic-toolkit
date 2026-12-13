@@ -927,7 +927,7 @@ commands); before the subcommand they are a usage error (exit 2):
   ```bash
   agtk render --with ../experiments/try-this.yaml
   agtk render --with github.com/acme/stacks.git/stacks/try-this.yaml@v2
-  agtk render --with github.com/acme/stacks.git#try-this
+  agtk render --with github.com/acme/stacks.git#try-this.yaml
   ```
 
   A URL names a stack file as `<repo>.git/<path>[@ref]` or `<repo>.git#<name>[@ref]` (a name under
