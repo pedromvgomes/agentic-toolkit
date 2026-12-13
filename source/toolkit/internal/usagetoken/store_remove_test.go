@@ -10,7 +10,8 @@ import (
 
 // isolateRemove points the usage state directory at a fresh temporary root
 // and returns the token file's path. These tests sit inside the package to
-// reach beforeOpenStateDir, so they cannot use the external tests' helpers.
+// reach beforeOpenStateDir and to build a Token without a minted string, so
+// they cannot use the external tests' helpers.
 func isolateRemove(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -128,5 +129,67 @@ func TestRemoveRefusesAStateDirectorySwappedForASymlinkAfterItWasChecked(t *test
 	}
 	if data, err := os.ReadFile(filepath.Join(moved, "token")); err != nil || string(data) != "agtk's\n" {
 		t.Errorf("the checked directory's token file is %q, %v; want it untouched", data, err)
+	}
+}
+
+func TestRemoveRefusesAStateDirectoryOthersCanWriteAndKeepsTheToken(t *testing.T) {
+	for _, mode := range []os.FileMode{0o720, 0o702, 0o777} {
+		t.Run(mode.String(), func(t *testing.T) {
+			path := isolateRemove(t)
+			dir := filepath.Dir(path)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("agtk's\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			removed, err := Remove()
+			if err == nil || removed {
+				t.Errorf("Remove = (%v, %v), want a state directory of mode %s refused", removed, err, mode)
+			}
+			if _, err := os.Lstat(path); err != nil {
+				t.Errorf("the token file is gone: %v", err)
+			}
+		})
+	}
+}
+
+func TestSaveRefusesAStateDirectorySwappedForASymlinkAfterItWasChecked(t *testing.T) {
+	path := isolateRemove(t)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := t.TempDir()
+	target := filepath.Join(elsewhere, "token")
+	if err := os.WriteFile(target, []byte("not agtk's\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moved := dir + ".moved"
+	beforeOpenStateDir = func(string) {
+		if err := os.Rename(dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { beforeOpenStateDir = func(string) {} })
+	tok := Token{raw: "agtk's token"}
+
+	if _, err := Save(tok); err == nil {
+		t.Fatal("Save wrote through a state directory swapped for a symlink")
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "not agtk's\n" {
+		t.Errorf("the symlink's target file is %q, %v; want it untouched", data, err)
+	}
+	if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 1 {
+		t.Errorf("the symlink's target holds %v, %v; want its own file alone", entries, err)
+	}
+	if entries, err := os.ReadDir(moved); err != nil || len(entries) != 0 {
+		t.Errorf("the checked directory holds %v, %v; want nothing written", entries, err)
 	}
 }

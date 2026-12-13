@@ -115,8 +115,13 @@ func newUsageLoginSpec() *spec.Command {
 // loginWithDeviceFlow runs a device flow at opts.endpoint and stores the
 // token it ends with. The token reaches stdout only when stdoutIsTerminal or
 // --print; every other line goes to stderr, so a redirected stdout holds the
-// token or nothing.
+// token or nothing. The state directory is checked before the endpoint is
+// asked for anything: a login that ended with a token Save refuses would leave
+// a minted key the user cannot reach.
 func loginWithDeviceFlow(ctx context.Context, env *Env, opts loginOptions, stdoutIsTerminal bool) error {
+	if err := usagetoken.CheckDestination(); err != nil {
+		return err
+	}
 	login, err := usageingest.StartLogin(ctx, opts.endpoint, opts.name, usageingest.LoginOptions{})
 	if err != nil {
 		return err
@@ -162,8 +167,13 @@ func loginWithDeviceFlow(ctx context.Context, env *Env, opts loginOptions, stdou
 }
 
 // loginFromStdin stores the one token stdin holds. No error names the input,
-// which may be a token with a typo in it.
+// which may be a token with a typo in it. The state directory is checked
+// before stdin is read, so a destination Save refuses fails the login before
+// the token is consumed.
 func loginFromStdin(ctx context.Context, env *Env) error {
+	if err := usagetoken.CheckDestination(); err != nil {
+		return err
+	}
 	if env.Stdin == nil {
 		return errors.New("no token on stdin")
 	}

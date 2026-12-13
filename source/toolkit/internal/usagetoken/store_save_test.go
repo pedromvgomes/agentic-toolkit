@@ -68,7 +68,79 @@ func TestSaveStillWritesATokenToAnOrdinaryStateDirectory(t *testing.T) {
 	if err != nil || got != path {
 		t.Fatalf("Save = %q, %v", got, err)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Error(err)
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Errorf("the token file is %s, want a regular file of mode 0600", info.Mode())
+	}
+}
+
+func TestSaveRefusesAStateDirectoryOthersCanWriteAndWritesNothing(t *testing.T) {
+	for _, mode := range []os.FileMode{0o720, 0o702, 0o777} {
+		t.Run(mode.String(), func(t *testing.T) {
+			path := isolate(t)
+			dir := filepath.Dir(path)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			tok := parsedToken(t)
+			_, err := usagetoken.Save(tok)
+			if err == nil {
+				t.Fatalf("Save wrote to a state directory of mode %s", mode)
+			}
+			if strings.Contains(err.Error(), tok.String()) {
+				t.Errorf("the error carries the token: %v", err)
+			}
+			if err := usagetoken.CheckDestination(); err == nil {
+				t.Errorf("CheckDestination passed a state directory of mode %s", mode)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+				t.Errorf("the state directory holds %v, %v; want nothing written", entries, err)
+			}
+		})
+	}
+}
+
+func TestCheckDestinationPassesAnAbsentOrOrdinaryStateDirectory(t *testing.T) {
+	path := isolate(t)
+	if err := usagetoken.CheckDestination(); err != nil {
+		t.Errorf("CheckDestination refused an absent state directory: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Errorf("CheckDestination created the state directory: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := usagetoken.CheckDestination(); err != nil {
+		t.Errorf("CheckDestination refused an ordinary state directory: %v", err)
+	}
+}
+
+func TestCheckDestinationRefusesASymlinkedOrNonDirectoryStateDirectory(t *testing.T) {
+	path := isolate(t)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := usagetoken.CheckDestination(); err == nil || !strings.Contains(err.Error(), dir) {
+		t.Errorf("CheckDestination = %v, want the symlinked state directory %s refused", err, dir)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := usagetoken.CheckDestination(); err == nil {
+		t.Error("CheckDestination passed a state directory that is a file")
 	}
 }

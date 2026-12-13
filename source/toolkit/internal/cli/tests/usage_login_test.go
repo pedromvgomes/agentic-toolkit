@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"go.vipengele.org/cli/spec"
@@ -435,6 +436,95 @@ func TestUsageLoginWithNeitherAnEndpointNorTokenStdinIsAUsageError(t *testing.T)
 	}
 	if _, _, ok := tokenFile(t, run); ok {
 		t.Error("a usage error left a token file")
+	}
+}
+
+// unusableStateDirs are state directories Save refuses. Each prepares one
+// under home's usage state directory, stateDir, and returns the directory a
+// write that went through it would land in.
+func unusableStateDirs() map[string]func(t *testing.T, stateDir string) (landing string) {
+	return map[string]func(*testing.T, string) string{
+		"symlinked": func(t *testing.T, stateDir string) string {
+			target := t.TempDir()
+			if err := os.MkdirAll(filepath.Dir(stateDir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, stateDir); err != nil {
+				t.Fatal(err)
+			}
+			return target
+		},
+		"writable by others": func(t *testing.T, stateDir string) string {
+			if err := os.MkdirAll(stateDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(stateDir, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			return stateDir
+		},
+	}
+}
+
+func TestUsageLoginRefusesAnUnusableStateDirectoryBeforeAskingTheEndpoint(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range unusableStateDirs() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				http.Error(w, "no request is expected", http.StatusTeapot)
+			}))
+			t.Cleanup(srv.Close)
+			home := t.TempDir()
+			stateDir := filepath.Join(home, ".state", "agentic-toolkit", "usage")
+			landing := prepare(t, stateDir)
+
+			run := runBinaryWith(t, binaryOptions{Home: home}, "usage", "login", srv.URL, "--print")
+			if run.Code != loginFailed {
+				t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+			}
+			if n := requests.Load(); n != 0 {
+				t.Errorf("the endpoint was sent %d requests, want none", n)
+			}
+			if !strings.Contains(run.Stderr, stateDir) {
+				t.Errorf("stderr %q does not name the state directory %s", run.Stderr, stateDir)
+			}
+			if run.Stdout != "" {
+				t.Errorf("stdout holds %q, want nothing", run.Stdout)
+			}
+			if entries, err := os.ReadDir(landing); err != nil || len(entries) != 0 {
+				t.Errorf("%s holds %v, %v; want nothing written", landing, entries, err)
+			}
+		})
+	}
+}
+
+func TestUsageLoginTokenStdinRefusesAnUnusableStateDirectory(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range unusableStateDirs() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			token := ingestToken(t, "https://ingest.example.com").String()
+			home := t.TempDir()
+			stateDir := filepath.Join(home, ".state", "agentic-toolkit", "usage")
+			landing := prepare(t, stateDir)
+
+			run := runBinaryWith(t, binaryOptions{Home: home, Stdin: token + "\n"}, "usage", "login", "--token-stdin")
+			if run.Code != loginFailed {
+				t.Fatalf("exit %d, want %d; stderr %q", run.Code, loginFailed, run.Stderr)
+			}
+			if !strings.Contains(run.Stderr, stateDir) {
+				t.Errorf("stderr %q does not name the state directory %s", run.Stderr, stateDir)
+			}
+			if strings.Contains(run.Stderr, secretOf(token)) || strings.Contains(run.Stdout, secretOf(token)) {
+				t.Errorf("the token's secret appears in the output: stdout %q, stderr %q", run.Stdout, run.Stderr)
+			}
+			if entries, err := os.ReadDir(landing); err != nil || len(entries) != 0 {
+				t.Errorf("%s holds %v, %v; want nothing written", landing, entries, err)
+			}
+		})
 	}
 }
 
