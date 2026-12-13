@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -10,6 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
 )
 
 // withWorkdir stages a consumer composing the primary fixture's default
@@ -218,21 +223,160 @@ func TestRenderWithUsesTheLockedCommitOfARefTheManifestComposes(t *testing.T) {
 	}
 }
 
-// A ref only the ephemeral stack reaches is pinned by no lockfile, so the
-// render fails naming it and writes nothing.
-func TestRenderWithAnUnpinnedRefFails(t *testing.T) {
+// unpinnedHookStack writes a local stack extending a repository the lockfile
+// does not pin, whose default stack carries a hook, and returns the stack's
+// path and the repository's URL and commit.
+func unpinnedHookStack(t *testing.T) (try, url, sha string) {
+	t.Helper()
+	url, sha = fixtureRepoFromDir(t, "testdata/allcategories")
+	try = filepath.Join(t.TempDir(), "try.yaml")
+	writeFile(t, try, "extends:\n  - "+url+"/.agentic-toolkit/catalog/stacks/default.yaml@main\n")
+	return try, url, sha
+}
+
+// runRenderAtTerminal runs args with stdin presented as the terminal a person
+// types at, and returns the exit code and what the command wrote.
+func runRenderAtTerminal(t *testing.T, workDir, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var outBuf, errBuf bytes.Buffer
+	env := isolatedEnv(t, workDir, strings.NewReader(stdin), &outBuf, &errBuf)
+	env.Terminal = func(s spec.Stream) bool { return s == spec.Stdin }
+	code = cli.ExecuteApp(cli.Options{Env: env}, args)
+	return code, outBuf.String(), errBuf.String()
+}
+
+// With --yes, a ref only the ephemeral stack reaches resolves live: the
+// render names the commit and the hook it brings, and writes it.
+func TestRenderWithYesResolvesAnUnpinnedRefLive(t *testing.T) {
 	work, cache, _, _ := withWorkdir(t)
-	other, _ := fixtureRepoFromDir(t, "testdata/allcategories")
-	try := filepath.Join(t.TempDir(), "try.yaml")
-	writeFile(t, try, "extends:\n  - "+other+"/.agentic-toolkit/catalog/stacks/default.yaml@main\n")
+	try, url, sha := unpinnedHookStack(t)
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", try, "--yes")
+	if err != nil {
+		t.Fatalf("render --with --yes: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, url+"@main live at "+sha) {
+		t.Errorf("the render does not name the live commit %s of %s:\n%s", sha, url, stderr)
+	}
+	if !strings.Contains(stderr, "hooks/guard") || !strings.Contains(stderr, "at "+sha) {
+		t.Errorf("the hook fetched live is not listed with its commit:\n%s", stderr)
+	}
+	if got := readFile(t, filepath.Join(work, ".claude/settings.json")); !strings.Contains(got, "guard.sh") {
+		t.Errorf("the live hook was not rendered:\n%s", got)
+	}
+}
+
+// Without a terminal and without --yes, a ref only the ephemeral stack
+// reaches that brings code fails the render with exit 1 before anything is
+// written.
+func TestRenderWithAnUnpinnedRefThatRunsCodeFailsWithoutATerminal(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	try, _, _ := unpinnedHookStack(t)
 	before := snapshotTree(t, work)
 
-	_, _, err := runCLI(t, work, "render", "--cache", cache, "--with", try)
-	if err == nil {
-		t.Fatal("render --with an unpinned ref succeeded")
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", try)
+	if code := exitCodeOf(t, err); code != 1 {
+		t.Fatalf("exit %d, want 1: %v", code, err)
 	}
-	if !strings.Contains(err.Error(), other) {
-		t.Errorf("the failure does not name the unpinned ref %s: %v", other, err)
+	if !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("the refusal does not name --yes: %v", err)
+	}
+	if !strings.Contains(stderr, "hooks/guard") {
+		t.Errorf("the refusal does not list the hook:\n%s", stderr)
+	}
+	if diff := diffTrees(before, snapshotTree(t, work)); len(diff) != 0 {
+		t.Errorf("a refused render --with wrote: %v", diff)
+	}
+}
+
+// At a terminal the render asks, on stderr after the list; only a yes
+// writes, and any other answer exits 1 with the tree unchanged.
+func TestRenderWithAsksAtATerminalBeforeWritingLiveCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer string
+		code   int
+	}{
+		"y":     {"y\n", 0},
+		"YES":   {"YES\n", 0},
+		"n":     {"n\n", 1},
+		"empty": {"\n", 1},
+		"eof":   {"", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work, cache, _, _ := withWorkdir(t)
+			try, _, _ := unpinnedHookStack(t)
+			before := snapshotTree(t, work)
+
+			code, _, stderr := runRenderAtTerminal(t, work, tc.answer, "render", "--cache", cache, "--with", try)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d:\n%s", code, tc.code, stderr)
+			}
+			list, ask := strings.Index(stderr, "hooks/guard"), strings.Index(stderr, "Proceed? [y/N]")
+			if list < 0 || ask < list {
+				t.Errorf("the question does not follow the list on stderr:\n%s", stderr)
+			}
+			wrote := len(diffTrees(before, snapshotTree(t, work))) != 0
+			if wrote != (tc.code == 0) {
+				t.Errorf("answer %q: wrote = %v", tc.answer, wrote)
+			}
+		})
+	}
+}
+
+// --dry-run lists live code with its commit, never asks, needs no terminal,
+// and writes nothing.
+func TestRenderWithDryRunListsLiveCodeWithoutAsking(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	try, _, sha := unpinnedHookStack(t)
+	before := snapshotTree(t, work)
+
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--dry-run", "--with", try)
+	if err != nil {
+		t.Fatalf("render --dry-run --with: %v", err)
+	}
+	if !strings.Contains(stderr, "hooks/guard") || !strings.Contains(stderr, sha) || strings.Contains(stderr, "Proceed?") {
+		t.Errorf("the dry run does not list the live hook with its commit, or asks:\n%s", stderr)
+	}
+	if diff := diffTrees(before, snapshotTree(t, work)); len(diff) != 0 {
+		t.Errorf("--dry-run wrote: %v", diff)
+	}
+}
+
+// A stack named by URL is fetched live and rendered once --yes confirms its
+// own hook, and status names it as given.
+func TestRenderWithAURLFetchesTheStackLive(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	url, sha := fixtureRepoFromDir(t, "testdata/allcategories")
+	arg := url + "#default.yaml@main"
+
+	_, _, err := runCLI(t, work, "render", "--cache", cache, "--with", arg)
+	if code := exitCodeOf(t, err); code != 1 {
+		t.Fatalf("a URL stack with a hook rendered without --yes or a terminal: exit %d", code)
+	}
+	_, stderr, err := runCLI(t, work, "render", "--cache", cache, "--with", arg, "--yes")
+	if err != nil {
+		t.Fatalf("render --with URL --yes: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, url+"@main live at "+sha) {
+		t.Errorf("the render does not print the stack's commit:\n%s", stderr)
+	}
+	if got := readFile(t, filepath.Join(work, ".claude/skills/review/SKILL.md")); !strings.Contains(got, "Authored skill body") {
+		t.Errorf("the URL stack's skill was not rendered:\n%s", got)
+	}
+	stdout, _, _ := runCLI(t, work, "status", "--cache", cache)
+	if !strings.Contains(stdout, "ephemeral stack live: "+arg+" ") {
+		t.Errorf("status does not name the stack as given:\n%s", stdout)
+	}
+}
+
+// A URL stack that cannot be fetched fails the render with nothing written.
+func TestRenderWithAnUnreachableURLWritesNothing(t *testing.T) {
+	work, cache, _, _ := withWorkdir(t)
+	before := snapshotTree(t, work)
+	missing := "file://" + filepath.Join(t.TempDir(), "absent.git") + "#default.yaml"
+
+	if _, _, err := runCLI(t, work, "render", "--cache", cache, "--with", missing, "--yes"); err == nil {
+		t.Fatal("render --with an unreachable URL succeeded")
 	}
 	if diff := diffTrees(before, snapshotTree(t, work)); len(diff) != 0 {
 		t.Errorf("a failed render --with wrote: %v", diff)
@@ -240,8 +384,10 @@ func TestRenderWithAnUnpinnedRefFails(t *testing.T) {
 }
 
 // --with is refused, as a usage error, in user scope, beside --source or
-// --stack, and when two name the same file. The refusal comes before any file
-// is read: the working directory holds no manifest.
+// --stack, when two name the same file or the same stack of a repository at
+// the same ref, when a URL carries userinfo, and when a URL names a
+// repository and no stack file in it. The refusal comes before any file is
+// read: the working directory holds no manifest.
 func TestRenderWithRefusesCombinationsItCannotHonour(t *testing.T) {
 	work := t.TempDir()
 	source := t.TempDir()
@@ -253,6 +399,10 @@ func TestRenderWithRefusesCombinationsItCannotHonour(t *testing.T) {
 		"source":     {[]string{"--with", "try.yaml", "--source", source}, "--source"},
 		"stack":      {[]string{"--with", "try.yaml", "--stack", "default"}, "--stack"},
 		"duplicate":  {[]string{"--with", "try.yaml", "--with", "./sub/../try.yaml"}, "names the same file"},
+		"duplicate URL": {[]string{"--with", "https://example.com/o/r.git#s.yaml@v1", "--with",
+			"https://example.com/o/r.git/.agentic-toolkit/catalog/stacks/s.yaml@v1"}, "names the same stack"},
+		"userinfo":  {[]string{"--with", "https://tok@example.com/o/r.git#s.yaml"}, "userinfo"},
+		"bare repo": {[]string{"--with", "https://example.com/o/r.git@v1"}, "no stack file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := runCLI(t, work, append([]string{"render"}, tc.args...)...)
@@ -296,6 +446,17 @@ func TestRenderWithFailsOnAFileThatIsNotAStack(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(work, ".claude")); !os.IsNotExist(err) {
 		t.Errorf("a failed render --with wrote .claude/ (err=%v)", err)
+	}
+}
+
+// --yes without --with is a usage error.
+func TestRenderRefusesYesWithoutWith(t *testing.T) {
+	_, _, err := runCLI(t, t.TempDir(), "render", "--yes")
+	if code := exitCodeOf(t, err); code != 2 {
+		t.Fatalf("exit %d, want 2: %v", code, err)
+	}
+	if !strings.Contains(err.Error(), "--with") {
+		t.Errorf("the refusal does not name --with: %v", err)
 	}
 }
 

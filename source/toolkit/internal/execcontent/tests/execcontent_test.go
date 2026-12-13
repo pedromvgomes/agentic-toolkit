@@ -195,6 +195,40 @@ func TestAnAgentInDefaultOrPlanPermissionModeIsNotExecutable(t *testing.T) {
 	}
 }
 
+func TestAnAgentWithAWritableCodexSandboxModeIsExecutable(t *testing.T) {
+	for _, mode := range []string{"workspace-write", "danger-full-access"} {
+		assertExecutable(t, &definitions.Agent{
+			Extensions: definitions.AgentExtensions{Codex: &definitions.CodexAgentExt{SandboxMode: mode}},
+		}, execcontent.ReasonSandboxMode)
+	}
+}
+
+func TestAnAgentWithADefaultClaudeModeAndAWritableCodexSandboxIsExecutable(t *testing.T) {
+	assertExecutable(t, &definitions.Agent{
+		Extensions: definitions.AgentExtensions{
+			Claude: &definitions.ClaudeAgentExt{PermissionMode: "default"},
+			Codex:  &definitions.CodexAgentExt{SandboxMode: "danger-full-access"},
+		},
+	}, execcontent.ReasonSandboxMode)
+}
+
+func TestAnAgentWithAnElevatedClaudeModeAndAReadOnlyCodexSandboxIsExecutable(t *testing.T) {
+	assertExecutable(t, &definitions.Agent{
+		Extensions: definitions.AgentExtensions{
+			Claude: &definitions.ClaudeAgentExt{PermissionMode: "bypassPermissions"},
+			Codex:  &definitions.CodexAgentExt{SandboxMode: "read-only"},
+		},
+	}, execcontent.ReasonPermissionMode)
+}
+
+func TestAnAgentWithAnUnsetOrReadOnlyCodexSandboxIsNotExecutable(t *testing.T) {
+	for _, mode := range []string{"", "read-only"} {
+		assertNotExecutable(t, &definitions.Agent{
+			Extensions: definitions.AgentExtensions{Codex: &definitions.CodexAgentExt{SandboxMode: mode}},
+		})
+	}
+}
+
 func TestARuleIsNotExecutable(t *testing.T) {
 	assertNotExecutable(t, &definitions.Rule{})
 }

@@ -6,8 +6,9 @@
 // or command that grants tools through `allowed_tools` or `allowed-tools`; a
 // skill or command whose body carries dynamic context, an exclamation mark
 // followed by a backtick-quoted command, which the harness runs before the
-// model sees the text; or an agent whose permission mode is anything other
-// than default or plan. Other body text that tells the model to run
+// model sees the text; or an agent whose Claude permission mode is anything
+// other than default or plan, or whose Codex sandbox mode is anything other
+// than read-only. Other body text that tells the model to run
 // something is not executable content: the model decides whether to act on
 // it.
 package execcontent
@@ -44,6 +45,9 @@ const (
 	// ReasonPermissionMode is an agent whose permission mode is neither
 	// default nor plan.
 	ReasonPermissionMode Reason = "permission-mode"
+	// ReasonSandboxMode is an agent whose Codex sandbox mode is set to
+	// anything but read-only.
+	ReasonSandboxMode Reason = "sandbox-mode"
 )
 
 // foreignHooksKey is the foreign frontmatter key that makes a skill
@@ -104,7 +108,17 @@ func Detect(def definitions.Definition) (Reason, bool) {
 			return ReasonDynamicContext, true
 		}
 	case *definitions.Agent:
-		if d == nil || d.Extensions.Claude == nil {
+		if d == nil {
+			return "", false
+		}
+		if c := d.Extensions.Codex; c != nil {
+			switch c.SandboxMode {
+			case "", "read-only":
+			default:
+				return ReasonSandboxMode, true
+			}
+		}
+		if d.Extensions.Claude == nil {
 			return "", false
 		}
 		switch d.Extensions.Claude.PermissionMode {

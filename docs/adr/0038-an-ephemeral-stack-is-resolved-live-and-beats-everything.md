@@ -10,10 +10,24 @@ hook a person set up themselves, which prunes it at the next session start, resu
 **It is the one place `render` resolves a ref live.** Render otherwise reads only the committed
 lockfile, so a render reproduces what was reviewed. An ephemeral stack cannot be in a lockfile
 that describes what a colleague or CI renders, so a URL is resolved once for the run and its
-resolved commit is printed. Only refs reachable solely through the ephemeral stack are resolved
-live: a ref the **Entry manifest** already composes keeps its locked commit. Requiring a full SHA,
-or a local file only, was rejected: it makes "import it at that moment" a lookup chore, which is
-the thing the feature removes.
+resolved commit is printed. Two rules decide which refs resolve live:
+
+- A `--with` URL is always live, even when the lockfile pins the same (URL, ref): a ref typed on
+  the command line is a request for what it is now.
+- Every other ref reached through a `--with` stack, in any file of its `extends:` closure, is
+  lock-first and live on a miss: a pinned ref keeps its locked commit and an unpinned one is
+  resolved for the run.
+
+A ref the **Entry manifest** composes is never resolved live: its walk sees only the lockfile.
+Resolving only the refs reachable solely through the ephemeral stack was the first rule written
+down; it is amended on purpose, because a stack reached through a `--with` URL has refs of its
+own that no lockfile can hold, and failing them would make a URL stack unable to extend anything.
+
+Requiring a full SHA, or a local file only, was rejected: it makes "import it at that moment" a
+lookup chore, which is the thing the feature removes. A single composite provider for the whole
+render was rejected: an unpinned ref in the **Entry manifest** would resolve live and break the
+lockfile guarantee. Ignoring the lock inside the ephemeral walk was rejected: a ref the entry
+composes could render at a different commit than the entry's own.
 
 **Content fetched live is confirmed when agtk would wire it to run.** What counts is what agtk
 writes as executable, not the category it arrives in: a hook, an MCP server, a settings fragment,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"sync"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/lockfile"
 	"github.com/pedromvgomes/agentic-toolkit/internal/resolver"
@@ -12,17 +13,27 @@ import (
 )
 
 // LiveProvider implements resolver.SourceProvider against a live remote.
-// Each Provide call resolves the ref to a SHA via `git ls-remote`, then
-// hydrates the cache for that SHA if absent. It is the provider used by
-// `agtk lock`, where the goal is to write a fresh lockfile.
+// The first Provide of a (repository, ref) pair resolves the ref to a SHA via
+// `git ls-remote`; every later Provide of the same pair reuses that answer for
+// the provider's lifetime, then hydrates the cache for the SHA if absent. It
+// is the provider used by `agtk lock`, where the goal is to write a fresh
+// lockfile.
+//
+// One provider gives one ref one commit. A ref reached twice in one walk (two
+// sub-paths of one repository, or a stack extended from two places) would
+// otherwise resolve twice, and a branch that moves between the two calls
+// would put one (URL, Ref) in the plan at two commits.
 type LiveProvider struct {
 	cache *Cache
+
+	mu       sync.Mutex
+	resolved map[srcKey]resolver.ResolvedRef
 }
 
 // NewLiveProvider returns a provider that resolves refs against the
 // network and writes into cache.
 func NewLiveProvider(cache *Cache) *LiveProvider {
-	return &LiveProvider{cache: cache}
+	return &LiveProvider{cache: cache, resolved: map[srcKey]resolver.ResolvedRef{}}
 }
 
 // Provide resolves s and returns an fs.FS rooted appropriately for the
@@ -31,9 +42,9 @@ func NewLiveProvider(cache *Cache) *LiveProvider {
 // the remote's default branch name.
 func (p *LiveProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef, error) {
 	repoURL, subPath := splitURL(s.URL)
-	sha, resolvedRef, err := gitResolveRef(repoURL, s.Ref)
+	sha, resolvedRef, err := p.resolve(repoURL, s.Ref)
 	if err != nil {
-		return nil, resolver.ResolvedRef{}, fmt.Errorf("ls-remote %s: %w", repoURL, err)
+		return nil, resolver.ResolvedRef{}, err
 	}
 	if !p.cache.has(repoURL, sha) {
 		if err := gitFetch(repoURL, resolvedRef, sha, p.cache.shaDir(repoURL, sha)); err != nil {
@@ -45,6 +56,32 @@ func (p *LiveProvider) Provide(s sourceref.Source) (fs.FS, resolver.ResolvedRef,
 		return nil, resolver.ResolvedRef{}, err
 	}
 	return fsys, resolver.ResolvedRef{Ref: resolvedRef, SHA: sha}, nil
+}
+
+// resolve returns the commit ref names on repoURL, asking the remote only the
+// first time the pair is seen. An empty ref is remembered under the branch it
+// resolved to as well, and takes that branch's earlier answer when there is
+// one, so an empty ref and the default branch it names stand at one commit. A
+// failed resolution is not remembered, so a later call asks again.
+func (p *LiveProvider) resolve(repoURL, ref string) (sha, resolvedRef string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	asked := srcKey{URL: repoURL, Ref: ref}
+	if rr, ok := p.resolved[asked]; ok {
+		return rr.SHA, rr.Ref, nil
+	}
+	sha, resolvedRef, err = gitResolveRef(repoURL, ref)
+	if err != nil {
+		return "", "", fmt.Errorf("ls-remote %s: %w", repoURL, err)
+	}
+	named := srcKey{URL: repoURL, Ref: resolvedRef}
+	rr, ok := p.resolved[named]
+	if !ok {
+		rr = resolver.ResolvedRef{Ref: resolvedRef, SHA: sha}
+		p.resolved[named] = rr
+	}
+	p.resolved[asked] = rr
+	return rr.SHA, rr.Ref, nil
 }
 
 // FrozenProvider implements resolver.SourceProvider against a lockfile.

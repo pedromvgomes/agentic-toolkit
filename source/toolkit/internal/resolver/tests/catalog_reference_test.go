@@ -50,7 +50,10 @@ func TestResolve_ShortAndLongCatalogReferenceAreOnePin(t *testing.T) {
 		t.Errorf("stack %q visited %d times, want once: %v", want, stacks, plan.StackOrder)
 	}
 
-	lock := plan.Lockfile()
+	lock, err := plan.Lockfile()
+	if err != nil {
+		t.Fatalf("Lockfile: %v", err)
+	}
 	if len(lock.Sources) != 1 {
 		t.Fatalf("lockfile sources = %+v, want one pin", lock.Sources)
 	}

@@ -38,6 +38,8 @@ Drop the file under `<root>/<category>/` and run `agtk render`. Nothing names it
 └── workflows/release.yaml                 # workflow "release"; renders nothing
 ```
 
+A companion inside a skill or agent bundle may be a relative symbolic link to a regular file elsewhere in the same repository (a sibling skill's reference file, say): the render copies that file. Every other link fails the render, local or fetched: an absolute target, a target outside the repository, a link to a directory, a dangling link, a chain of more than eight links or a cycle. The bundle directory itself must not be a link.
+
 Anything the shape does not cover is ignored, not failed — a `README.md` beside the hooks is not
 a broken definition. A skill or agent is a *directory*; a loose `.agentic-toolkit/definitions/skills/foo.md` is
 invisible to the scan.
@@ -234,19 +236,25 @@ source tree) are mutually exclusive, are written **after** the subcommand, as in
 manifest; before the subcommand they are a usage error (exit 2). `agtk --version` is
 `agtk version`.
 
-`agtk render --with <path>` renders a local stack over the repo's own stacks and content for one
-run (repeatable; a later one beats an earlier one). `--stack` and `--source` replace the entry
-manifest's stacks; `--with` adds to them, and is refused beside either and with `--scope user`
-(exit 2). It beats the repo's stacks and local content; each collision it wins is reported on
-stderr, with the executable content it adds (hooks, MCP servers, settings, definitions carrying
-`hooks:`). Manifest and lockfile are not written: the next `agtk render` without it, or a
-user-level session-start render at the next session start, prunes what it added, and until then
-`agtk status` reports it as live and exits non-zero (it reads the Claude and Codex sidecars, and
-names a stack live in both once). The path resolves against the working directory; its filesystem is rooted at
-the nearest ancestor holding `.agentic-toolkit/`, else the file's own directory. Bare names and
-`root:` resolve under that root, `./` entries beside the stack file, and a `../` leaving the root
-is refused. URL refs in the stack must already be pinned in the lockfile, or the render fails; a
-URL as the `--with` argument is not supported.
+`agtk render --with <path|URL[@ref]>` renders a stack over the repo's own stacks and content for
+one run (repeatable; a later one beats an earlier one). A URL is `<repo>.git/<path>[@ref]` or
+`<repo>.git#<name>[@ref]`, with no userinfo. `--stack` and `--source` replace the entry manifest's
+stacks; `--with` adds to them, and is refused beside either and with `--scope user` (exit 2). It
+beats the repo's stacks and local content; each collision it wins is reported on stderr, with the
+executable content it adds (hooks, MCP servers, settings, definitions carrying `hooks:`). A
+`--with` URL is always resolved live and its commit printed, even when the lockfile pins it; every
+other ref reached through a `--with` stack is lock-first, live on a miss; refs the entry manifest
+composes are never live. Live executable content is listed with its commit and confirmed with
+`Proceed? [y/N]` before anything is written; `--yes` skips the question (usage error without
+`--with`). Exit 1, nothing written: no terminal and no `--yes`, an answer other than `y`/`yes`, or
+a network failure. `--dry-run` fetches and lists, never prompts. A local path's own executable
+content is listed, not confirmed. Manifest and lockfile are not written: the next `agtk render`
+without it, or a user-level session-start render at the next session start, prunes what it added,
+and until then `agtk status` reports the drift and exits non-zero (it reads the Claude and Codex
+sidecars, and names a stack live in both once). A local path resolves against the working
+directory; its filesystem is rooted at the nearest ancestor holding `.agentic-toolkit/`, else the
+file's own directory. Bare names and `root:` resolve under that root, `./` entries beside the stack
+file, and a `../` leaving the root is refused.
 
 agtk's own preferences are `${XDG_CONFIG_HOME:-~/.config}/agentic-toolkit/config.yaml` (`AGTK_HOME`
 relocates agtk's directories), optional, with an unknown key an error. Keys: `auto_update.enabled`

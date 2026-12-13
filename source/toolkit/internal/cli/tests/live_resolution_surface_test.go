@@ -29,29 +29,44 @@ const sourceStoreImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/
 const bumpImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/bump"
 
 // liveResolutionNames are the sourcestore names that resolve a ref against a
-// remote as it is now rather than as the lockfile froze it: the live provider
-// and the prober, as constructors and as types.
+// remote as it is now rather than as the lockfile froze it: the live provider,
+// the lock-first provider that falls back to it, and the prober, as
+// constructors and as types.
 var liveResolutionNames = map[string]bool{
-	"NewLiveProvider": true,
-	"LiveProvider":    true,
-	"NewProber":       true,
-	"Prober":          true,
+	"NewLiveProvider":      true,
+	"LiveProvider":         true,
+	"NewLockFirstProvider": true,
+	"LockFirstProvider":    true,
+	"NewProber":            true,
+	"Prober":               true,
+}
+
+// liveResolutionMethods are the sourcestore methods that resolve a ref live
+// whatever the lockfile pins. A method is called on a value, which a file can
+// hold without importing sourcestore, so a call to one is found on any
+// receiver.
+var liveResolutionMethods = map[string]bool{
+	"ProvideLive": true,
 }
 
 // liveResolutionAllowed are the only non-test files, as paths from the repo
 // root, that may name a live resolution name or import internal/bump: `lock`
-// and `sync`, which write the lockfile, and the `bump` command, which reports
-// what a lockfile pin would move to. Every other command reads what the
+// and `sync`, which write the lockfile, the `bump` command, which reports
+// what a lockfile pin would move to, and render's --with, whose stack is
+// resolved live for one run (ADR 0038). Every other command reads what the
 // lockfile pins and nothing newer.
 var liveResolutionAllowed = []string{
 	"source/toolkit/internal/cli/lock.go",
 	"source/toolkit/internal/cli/sync.go",
 	"source/toolkit/internal/cli/bump.go",
 	"source/toolkit/internal/cli/bumpcheck.go",
+	"source/toolkit/internal/cli/render_with.go",
 }
 
 // lockfileReadingCommands are the commands that must render, plan, fetch and
-// report from the lockfile alone, as paths from the repo root.
+// report from the lockfile alone, as paths from the repo root. render reaches
+// live resolution only through render_with.go, for a --with stack, so its own
+// file names none of it.
 var lockfileReadingCommands = []string{
 	"source/toolkit/internal/cli/render.go",
 	"source/toolkit/internal/cli/plan.go",
@@ -66,8 +81,8 @@ type liveResolutionUse struct {
 }
 
 // scanLiveResolution walks every non-test Go file of the module outside
-// sourcestore and returns each import of internal/bump and each live
-// resolution name it finds, by file.
+// sourcestore and returns each import of internal/bump, each live resolution
+// name and each call of a live resolution method it finds, by file.
 func scanLiveResolution(t *testing.T, repo string) []liveResolutionUse {
 	t.Helper()
 	var uses []liveResolutionUse
@@ -109,19 +124,21 @@ func scanLiveResolution(t *testing.T, repo string) []liveResolutionUse {
 				}
 			}
 		}
-		if local == "" || local == "_" || local == "." {
-			return nil
-		}
+		named := local != "" && local != "_" && local != "."
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
 				return true
 			}
-			pkg, ok := sel.X.(*ast.Ident)
-			if !ok || pkg.Name != local || !liveResolutionNames[sel.Sel.Name] {
+			line := strconv.Itoa(fset.Position(sel.Pos()).Line)
+			if liveResolutionMethods[sel.Sel.Name] {
+				uses = append(uses, liveResolutionUse{rel, "calls " + sel.Sel.Name + " at line " + line})
 				return true
 			}
-			line := strconv.Itoa(fset.Position(sel.Pos()).Line)
+			pkg, ok := sel.X.(*ast.Ident)
+			if !named || !ok || pkg.Name != local || !liveResolutionNames[sel.Sel.Name] {
+				return true
+			}
 			uses = append(uses, liveResolutionUse{rel, "names sourcestore." + sel.Sel.Name + " at line " + line})
 			return true
 		})
@@ -134,12 +151,13 @@ func scanLiveResolution(t *testing.T, repo string) []liveResolutionUse {
 }
 
 // sourceStoreDeclares fails the calling test unless sourcestore still
-// declares every live resolution name. A renamed constructor is named by no
-// file, so a guard looking for the old name would pass while asserting
-// nothing.
+// declares every live resolution name and method. A renamed constructor is
+// named by no file, so a guard looking for the old name would pass while
+// asserting nothing.
 func sourceStoreDeclares(t *testing.T, repo string) {
 	t.Helper()
 	declared := map[string]bool{}
+	methods := map[string]bool{}
 	pkgs, err := os.ReadDir(filepath.Join(repo, sourceStoreDir))
 	if err != nil {
 		t.Fatalf("read %s: %v", sourceStoreDir, err)
@@ -158,6 +176,8 @@ func sourceStoreDeclares(t *testing.T, repo string) {
 			case *ast.FuncDecl:
 				if d.Recv == nil {
 					declared[d.Name.Name] = true
+				} else {
+					methods[d.Name.Name] = true
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
@@ -173,12 +193,18 @@ func sourceStoreDeclares(t *testing.T, repo string) {
 			t.Fatalf("%s declares no %s, so the guard looks for a name nothing can use", sourceStoreDir, name)
 		}
 	}
+	for name := range liveResolutionMethods {
+		if !methods[name] {
+			t.Fatalf("%s declares no method %s, so the guard looks for a call nothing can make", sourceStoreDir, name)
+		}
+	}
 }
 
-// Only `lock`, `sync` and `bump` resolve a ref against a remote as it is now.
-// Every other command works from what the lockfile pins: a live lookup there
-// would render, plan or fetch content nobody locked, and a moved tag upstream
-// would change a repo without a lockfile diff anyone reviewed. Holding this
+// Only `lock`, `sync`, `bump` and render's --with resolve a ref against a
+// remote as it is now. Every other command, and render without --with, works
+// from what the lockfile pins: a live lookup there would render, plan or fetch
+// content nobody locked, and a moved tag upstream would change a repo without
+// a lockfile diff anyone reviewed. Holding this
 // as a list of files rather than a convention means a command reaching for
 // live resolution has to widen the list, in a diff a reviewer sees.
 func TestOnlyTheNamedFilesResolveARefLive(t *testing.T) {
@@ -202,7 +228,8 @@ func TestOnlyTheNamedFilesResolveARefLive(t *testing.T) {
 
 // render, plan, fetch and status read what the lockfile pins and nothing
 // newer, so none of them is on the allow-list and none reaches live
-// resolution.
+// resolution. render's --with stack, the one thing it resolves live, does so
+// from render_with.go, which is on the allow-list.
 func TestTheLockfileReadingCommandsDoNotResolveLive(t *testing.T) {
 	repo := repoRoot(t)
 	sourceStoreDeclares(t, repo)

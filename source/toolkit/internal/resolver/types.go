@@ -26,6 +26,7 @@
 package resolver
 
 import (
+	"fmt"
 	"io/fs"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/definitions"
@@ -80,10 +81,34 @@ type Plan struct {
 //
 // FS is the stack's root: a bare name and `root:` resolve under it as for
 // any stack, and a path that climbs out of it is refused.
+//
+// Provider resolves every ref the stack's closure reaches, lock-first and
+// live on a miss when it can resolve live; nil means the provider the entry
+// manifest is resolved through. The entry manifest's walk never sees it, so
+// a provider that can resolve live given here reaches no ref the entry
+// manifest composes. A stack named by URL is fetched live by the caller
+// whatever the lockfile pins, and arrives as FS with Source set.
+//
+// Source is the source FS was fetched from when the stack was named by URL:
+// the stack is recorded among the Plan's sources, and every definition it
+// yields carries that source. Its zero value is a local file, whose
+// definitions carry no source.
 type EphemeralStack struct {
-	FS      fs.FS
-	Path    string
-	Display string
+	FS       fs.FS
+	Path     string
+	Display  string
+	Provider SourceProvider
+	Source   EphemeralSource
+}
+
+// EphemeralSource is the source an ephemeral stack named by URL was fetched
+// from: URL is the repository, without the stack's path inside it, and Ref,
+// SHA and Live are what the provider resolved.
+type EphemeralSource struct {
+	URL  string
+	Ref  string
+	SHA  string
+	Live bool
 }
 
 // PlannedEphemeral records one resolved ephemeral stack.
@@ -151,12 +176,17 @@ func (k SourceKind) String() string {
 	return "unknown"
 }
 
-// PlannedSource is a fully-pinned source entry in the plan.
+// PlannedSource is a fully-pinned source entry in the plan. One (URL, Ref)
+// appears once per commit it was read at.
+//
+// Live is ResolvedRef.Live: the commit was resolved against the remote for
+// this run, and no lockfile names it.
 type PlannedSource struct {
 	URL  string
 	Ref  string
 	SHA  string
 	Kind SourceKind
+	Live bool
 }
 
 // PlannedDefinition is a single resolved definition ready for downstream
@@ -173,6 +203,13 @@ type PlannedDefinition struct {
 	// (or empty when loaded from the entry-point's local FS).
 	SourceURL string
 	SourceRef string
+
+	// SourceSHA and SourceLive are the commit SourceURL was read at and
+	// whether it was resolved live, which with SourceURL/SourceRef key into
+	// Plan.Sources: one (URL, Ref) can stand at two commits in one plan.
+	// Both are empty when SourceURL is.
+	SourceSHA  string
+	SourceLive bool
 
 	// StackName identifies the stack whose entry caused this definition
 	// to win the dedupe pass. For external stacks, this is the URL+ref
@@ -205,6 +242,15 @@ type PlannedDefinition struct {
 	// For file categories there is nothing to copy; the field is still
 	// populated for uniformity.
 	SourceFS fs.FS
+
+	// SourceDir is, for a bundle, the path inside RepoFS that SourceFS is
+	// rooted at: a name p in SourceFS is path.Join(SourceDir, p) in RepoFS.
+	// A companion that is a symbolic link is resolved in RepoFS through it,
+	// so a link to a sibling bundle's file resolves inside the repository
+	// rather than at the edge of its own bundle. It is empty for a
+	// definition that is not a bundle, and for a bundle whose SourceFS is
+	// RepoFS itself.
+	SourceDir string
 
 	// RepoFS is the root of the repository the definition was read from, at
 	// its pinned commit: the tree an action's `from` is resolved in. For a
@@ -322,15 +368,34 @@ func (p *Plan) EffectivePlatforms() []definitions.Platform {
 }
 
 // Lockfile projects the plan to its persisted form.
-func (p *Plan) Lockfile() *lockfile.Lockfile {
+//
+// A Live source is left out: no lockfile names it, and writing it would pin a
+// commit only one run resolved. Two sources sharing a (URL, Ref) at different
+// commits are refused, because a lockfile pins one commit per (URL, Ref) and
+// a reader of both rows keeps one of them and serves every definition read at
+// the other from the wrong commit.
+func (p *Plan) Lockfile() (*lockfile.Lockfile, error) {
+	type urlRef struct{ URL, Ref string }
 	out := &lockfile.Lockfile{Version: lockfile.Version}
 	out.Sources = make([]lockfile.ResolvedSource, 0, len(p.Sources))
+	pinned := make(map[urlRef]string, len(p.Sources))
 	for _, s := range p.Sources {
+		if s.Live {
+			continue
+		}
+		k := urlRef{URL: s.URL, Ref: s.Ref}
+		if sha, ok := pinned[k]; ok {
+			if sha != s.SHA {
+				return nil, fmt.Errorf("lockfile: %s@%s resolved to two commits in one plan, %s and %s", s.URL, s.Ref, sha, s.SHA)
+			}
+			continue
+		}
+		pinned[k] = s.SHA
 		out.Sources = append(out.Sources, lockfile.ResolvedSource{
 			URL: s.URL,
 			Ref: s.Ref,
 			SHA: s.SHA,
 		})
 	}
-	return out
+	return out, nil
 }
