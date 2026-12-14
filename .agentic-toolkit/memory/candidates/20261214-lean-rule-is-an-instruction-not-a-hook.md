@@ -1,0 +1,21 @@
+---
+about: "The lean stack delivers its write-less-code rule as a CLAUDE.md instruction, not a SessionStart/SubagentStart hook, because subagents already load CLAUDE.md"
+saw:
+  - .agentic-toolkit/catalog/stacks/lean.yaml
+  - .agentic-toolkit/catalog/instructions/write-less-code.md
+---
+
+`.agentic-toolkit/catalog/stacks/lean.yaml` lists `write-less-code` under `instructions:` and
+the Concise style under `settings:`, and lists no hook. The rule reaches the code-writing
+subagents without one: custom and general-purpose subagents load the whole CLAUDE.md hierarchy,
+and only the built-in Explore, Plan and web-fetch agents skip it
+(https://code.claude.com/docs/en/sub-agents.md, "What loads at startup"). A hook would add
+only the read-only agents.
+
+A hook's output is not a stronger channel either. Hook context is wrapped in a system reminder
+in the conversation (https://code.claude.com/docs/en/hooks.md), and CLAUDE.md is delivered as a
+user message after the system prompt (https://code.claude.com/docs/en/memory.md). No settings
+key or hook field reaches the system prompt, so choosing a hook for "system prompt standing"
+buys nothing. An output style would, but it does not apply to subagents other than forks
+(https://code.claude.com/docs/en/output-styles.md), which is why Concise carries only reply
+length and the instruction carries the diff size.
