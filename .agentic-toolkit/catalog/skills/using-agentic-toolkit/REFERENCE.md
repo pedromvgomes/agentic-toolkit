@@ -200,6 +200,19 @@ removes (one issue report, claude-code issue 62791) and the Bash-only `no-author
 hook cannot stop it; settings keys are copied verbatim, so a wrong `attribution` shape renders
 and does nothing.
 
+## 3b-2. Keep a session's output small
+
+The default stack extends `lean.yaml`, so a consumer on the default stack gets both of its
+definitions. To adopt it without the default stack, list
+`github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/lean.yaml@main` under `stacks:`.
+The `write-less-code` instruction renders into `CLAUDE.md` (and `AGENTS.md`); the
+`output-style-concise` setting renders `outputStyle: Concise` into `.claude/settings.json`
+(Claude-only, `platforms: [claude]`, Claude Code 2.1.237 or later). To keep your own style,
+set `outputStyle` in a settings definition of your own or in `.claude/settings.local.json`,
+which render never touches; render overwrites a value hand-written into `settings.json`. To drop
+the instruction, shadow `write-less-code` with one of your own. No syntax excludes a single
+definition from a stack. Output styles do not reach subagents other than forks.
+
 ## 3c. Cloud session identity and signing
 
 `agtk cloud init` gives a **Cloud session** your identity instead of the platform's, from three

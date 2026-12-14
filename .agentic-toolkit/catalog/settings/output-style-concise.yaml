@@ -1,0 +1,12 @@
+name: output-style-concise
+description: Select Claude Code's built-in Concise output style, so replies lead with the result and skip preamble, narration and closing recaps.
+platforms: [claude]
+value:
+  # A built-in style is selected by name, with the letter case the style is written in.
+  # The key is managed: render overwrites a hand-written `outputStyle` in settings.json, and
+  # a consumer keeps their own choice by setting the key in a settings definition of their
+  # own or in settings.local.json, which render never touches.
+  #
+  # Claude-only: the codex adapter copies every top-level key into .codex/config.toml, which
+  # would turn `outputStyle` into a stray key there.
+  outputStyle: Concise

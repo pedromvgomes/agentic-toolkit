@@ -1140,6 +1140,50 @@ Limits of the stack:
 - **No validation of settings keys.** The Claude adapter copies settings keys verbatim, so an
   `attribution` of the wrong shape renders without error and has no effect.
 
+### Recipe 7 — keep a session's output small
+
+The `lean` stack lists two definitions. The `write-less-code` instruction renders into
+`CLAUDE.md` (and `AGENTS.md` on the `codex` platform) and tells the agent to take the first
+option that fully works (nothing, the existing code, the standard library, an installed
+dependency, one line) before writing new code. The `output-style-concise` setting renders
+`outputStyle: Concise` into `.claude/settings.json`, which selects Claude Code's built-in
+Concise style: replies lead with the result and skip preamble, narration and recaps.
+
+The default stack extends it, so a consumer on the default stack already has both. To adopt it
+without the default stack, list it like any other stack:
+
+```yaml
+stacks:
+  - github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/lean.yaml@main
+```
+
+The setting carries `platforms: [claude]`, so the `codex` platform renders nothing for it; the
+instruction reaches both platforms.
+
+To keep your own choice:
+
+- **A different output style.** Set `outputStyle` in a settings definition of your own: your
+  entry manifest's definitions sort after every stack, so yours wins. Or set it in
+  `.claude/settings.local.json`, which `agtk render` never reads or writes.
+- **No instruction.** Shadow `write-less-code` with an instruction of your own under your
+  convention root. A same-named definition there replaces the stack's.
+- **Neither.** List the stacks you want instead of the default stack. There is no syntax that
+  excludes one definition from a stack.
+
+Limits of the stack:
+
+- **A hand-written `outputStyle` is overwritten.** Once a definition owns the key, `agtk render`
+  replaces a value you typed into `.claude/settings.json` on every render. If you later stop
+  rendering the setting, the key is removed rather than restored to what you had.
+- **Claude Code version.** The Concise style exists from Claude Code 2.1.237. What an older
+  build does with an unknown `outputStyle` value is not documented.
+- **Subagents.** Output styles apply to the main conversation and to forks, not to other
+  subagents. Subagents that load `CLAUDE.md` follow the instruction; the built-in Explore, Plan
+  and web-fetch agents do not load it.
+- **Instructions are followed, not enforced.** Neither the instruction nor the output style is a
+  guarantee, and Claude Code's documentation ranks neither above the other.
+- **No validation of settings keys.** An `outputStyle` that names no style renders without error.
+
 ## Common pitfalls
 
 - **Wrong path.** It's `.agentic-toolkit/manifest.yaml`, with a leading

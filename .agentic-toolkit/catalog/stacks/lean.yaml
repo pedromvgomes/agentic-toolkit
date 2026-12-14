@@ -1,0 +1,8 @@
+description: |
+  Lean stack — keeps a session's output small. An instruction to write the least code that
+  fully solves the task shrinks the diff, and Claude Code's built-in Concise output style
+  shrinks the replies.
+instructions:
+  - write-less-code
+settings:
+  - output-style-concise
