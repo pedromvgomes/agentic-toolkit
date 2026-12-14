@@ -15,7 +15,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.vipengele.org/cli/core v0.4.0
-	go.vipengele.org/cli/spec v0.3.0
+	go.vipengele.org/cli/spec v0.3.1
 	go.vipengele.org/config v0.2.0
 	go.vipengele.org/update v0.2.0
 	golang.org/x/mod v0.43.0
