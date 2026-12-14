@@ -19,7 +19,7 @@ require (
 	go.vipengele.org/config v0.2.0
 	go.vipengele.org/update v0.2.1
 	golang.org/x/mod v0.43.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	hatua.dev/go v0.1.1
 	mvdan.cc/sh/v3 v3.15.0
