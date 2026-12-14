@@ -1176,8 +1176,9 @@ Limits of the stack:
   replaces a value you typed into `.claude/settings.json` on every render. If you later stop
   rendering the setting, the key is removed rather than restored to what you had.
 - **The shared selection changes, not your style files.** The lean stack writes `Concise` as
-  the project's selection in `.claude/settings.json`. A custom style whose selection lives
-  there stops being the active style, and with it any instructions the style carries, such as a
+  the project's selection in `.claude/settings.json`. A custom style selected there, or in
+  your user-level `~/.claude/settings.json` (project settings outrank user settings), stops
+  being the active style, and with it any instructions the style carries, such as a
   confirmation before changes to shared systems. A selection in `.claude/settings.local.json`
   has higher precedence and stays in effect, and the style file itself is untouched. A project
   that relies on a style selected in `settings.json` sets `outputStyle` in a settings
