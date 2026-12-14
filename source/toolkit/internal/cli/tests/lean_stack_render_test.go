@@ -15,6 +15,14 @@ import (
 
 const leanInstructionHeading = "Write the least code that fully solves the task"
 
+// leanInstructionGuidance is guidance from the instruction's body, so a render that carries
+// only the heading does not pass. The last two are its safeguards against cutting too much.
+var leanInstructionGuidance = []string{
+	"Take the first option that fully works",
+	"Never cut validation at trust boundaries",
+	"error handling that prevents data loss",
+}
+
 // leanInstructionBudget bounds the instruction's size: it lands in CLAUDE.md and AGENTS.md
 // on every session of every consumer on the default stack.
 const leanInstructionBudget = 2500
@@ -22,24 +30,16 @@ const leanInstructionBudget = 2500
 func TestTheLeanStackSelectsTheConciseOutputStyleAndCarriesTheInstruction(t *testing.T) {
 	apply := renderStack(t, "lean")
 
-	if got := outputStyleOf(t, filepath.Join(apply, ".claude/settings.json")); got != "Concise" {
-		t.Errorf("outputStyle = %q, want Concise", got)
-	}
-	if claude := readFile(t, filepath.Join(apply, "CLAUDE.md")); !strings.Contains(claude, leanInstructionHeading) {
-		t.Errorf("the instruction did not reach CLAUDE.md:\n%s", claude)
-	}
+	assertOutputStyle(t, filepath.Join(apply, ".claude/settings.json"), "Concise")
+	assertLeanInstruction(t, filepath.Join(apply, "CLAUDE.md"))
 }
 
 // The default stack extends the lean stack, so a consumer on the default stack gets both.
 func TestTheDefaultStackSelectsTheConciseOutputStyleAndCarriesTheInstruction(t *testing.T) {
 	apply := renderDefaultStack(t)
 
-	if got := outputStyleOf(t, filepath.Join(apply, ".claude/settings.json")); got != "Concise" {
-		t.Errorf("outputStyle = %q, want Concise", got)
-	}
-	if claude := readFile(t, filepath.Join(apply, "CLAUDE.md")); !strings.Contains(claude, leanInstructionHeading) {
-		t.Errorf("the instruction did not reach CLAUDE.md:\n%s", claude)
-	}
+	assertOutputStyle(t, filepath.Join(apply, ".claude/settings.json"), "Concise")
+	assertLeanInstruction(t, filepath.Join(apply, "CLAUDE.md"))
 }
 
 func TestTheLeanStacksOutputStyleDoesNotReachCodexButItsInstructionDoes(t *testing.T) {
@@ -59,12 +59,8 @@ func TestTheLeanStacksOutputStyleDoesNotReachCodexButItsInstructionDoes(t *testi
 		t.Errorf("a claude-only output style reached config.toml:\n%s", cfg)
 	}
 
-	if got := outputStyleOf(t, filepath.Join(work, ".claude/settings.json")); got != "Concise" {
-		t.Errorf("claude: outputStyle = %q, want Concise", got)
-	}
-	if agents := readFile(t, filepath.Join(work, "AGENTS.md")); !strings.Contains(agents, leanInstructionHeading) {
-		t.Errorf("the instruction did not reach AGENTS.md:\n%s", agents)
-	}
+	assertOutputStyle(t, filepath.Join(work, ".claude/settings.json"), "Concise")
+	assertLeanInstruction(t, filepath.Join(work, "AGENTS.md"))
 }
 
 // A settings definition the consumer owns sorts after every stack, so its `outputStyle` wins.
@@ -80,9 +76,7 @@ func TestAConsumerSettingsDefinitionTakesTheOutputStyleBack(t *testing.T) {
 		t.Fatalf("render: %v\nstderr:\n%s", err, stderr)
 	}
 
-	if got := outputStyleOf(t, filepath.Join(work, ".claude/settings.json")); got != "Explanatory" {
-		t.Errorf("outputStyle = %q, want the consumer's Explanatory", got)
-	}
+	assertOutputStyle(t, filepath.Join(work, ".claude/settings.json"), "Explanatory")
 }
 
 // A hand-written `outputStyle` in settings.json is overwritten once a definition owns the
@@ -99,9 +93,7 @@ func TestRenderOverwritesAHandWrittenOutputStyleAndLeavesSettingsLocalAlone(t *t
 	}
 
 	settings := filepath.Join(work, ".claude/settings.json")
-	if got := outputStyleOf(t, settings); got != "Concise" {
-		t.Errorf("outputStyle = %q, want Concise to replace the hand-written Learning", got)
-	}
+	assertOutputStyle(t, settings, "Concise")
 	if !strings.Contains(readFile(t, settings), `"theme": "dark"`) {
 		t.Errorf("a key no definition owns was not preserved:\n%s", readFile(t, settings))
 	}
@@ -118,9 +110,7 @@ func TestRenderRemovesTheManagedOutputStyleWhenTheStackIsNoLongerListed(t *testi
 		t.Fatalf("render: %v\nstderr:\n%s", err, stderr)
 	}
 	settings := filepath.Join(work, ".claude/settings.json")
-	if got := outputStyleOf(t, settings); got != "Concise" {
-		t.Fatalf("outputStyle = %q before the stack was dropped, want Concise", got)
-	}
+	assertOutputStyle(t, settings, "Concise")
 
 	manifest := filepath.Join(work, ".agentic-toolkit", "manifest.yaml")
 	body := readFile(t, manifest)
@@ -135,8 +125,8 @@ func TestRenderRemovesTheManagedOutputStyleWhenTheStackIsNoLongerListed(t *testi
 	if _, stderr, err := runCLI(t, work, "render", "--cache", cache); err != nil {
 		t.Fatalf("second render: %v\nstderr:\n%s", err, stderr)
 	}
-	if got := outputStyleOf(t, settings); got != "" {
-		t.Errorf("outputStyle = %q after the stack was dropped, want it removed", got)
+	if got, present := outputStyleOf(t, settings); present {
+		t.Errorf("outputStyle = %q is still present after the stack was dropped, want the key removed", got)
 	}
 }
 
@@ -147,8 +137,34 @@ func TestTheLeanInstructionStaysWithinItsSizeBudget(t *testing.T) {
 	}
 }
 
-// outputStyleOf returns the `outputStyle` key of a Claude settings file, or "" when it has none.
-func outputStyleOf(t *testing.T, path string) string {
+// assertLeanInstruction checks that a rendered instruction file carries the instruction's
+// heading and guidance from its body.
+func assertLeanInstruction(t *testing.T, path string) {
+	t.Helper()
+
+	got := readFile(t, path)
+	for _, want := range append([]string{leanInstructionHeading}, leanInstructionGuidance...) {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s does not carry %q:\n%s", filepath.Base(path), want, got)
+		}
+	}
+}
+
+// assertOutputStyle checks that a Claude settings file carries the key with the given value.
+func assertOutputStyle(t *testing.T, path, want string) {
+	t.Helper()
+
+	got, present := outputStyleOf(t, path)
+	if !present || got != want {
+		t.Errorf("%s: outputStyle = %q (present=%v), want %q", filepath.Base(path), got, present, want)
+	}
+}
+
+// outputStyleOf returns the `outputStyle` key of a Claude settings file and whether the key is
+// present as a string. A key that is absent, null or not a string reports present as false, so
+// a renderer that blanks the key instead of deleting it is distinguishable from one that
+// removes it only through the value.
+func outputStyleOf(t *testing.T, path string) (value string, present bool) {
 	t.Helper()
 
 	raw := readFile(t, path)
@@ -156,8 +172,13 @@ func outputStyleOf(t *testing.T, path string) string {
 	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
 		t.Fatalf("%s is not JSON: %v\n%s", path, err, raw)
 	}
-	got, _ := settings["outputStyle"].(string)
-	return got
+	if _, ok := settings["outputStyle"]; ok {
+		value, present = settings["outputStyle"].(string)
+		if !present {
+			t.Fatalf("%s: outputStyle is present but is not a string:\n%s", path, raw)
+		}
+	}
+	return value, present
 }
 
 // leanAndSharedWorkdir stages the real lean stack beside a fixture stack carrying a setting

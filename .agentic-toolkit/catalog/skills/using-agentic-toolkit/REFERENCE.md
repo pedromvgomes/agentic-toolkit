@@ -211,7 +211,10 @@ The `write-less-code` instruction renders into `CLAUDE.md` (and `AGENTS.md`); th
 set `outputStyle` in a settings definition of your own or in `.claude/settings.local.json`,
 which render never touches; render overwrites a value hand-written into `settings.json`. To drop
 the instruction, shadow `write-less-code` with one of your own. No syntax excludes a single
-definition from a stack. Output styles do not reach subagents other than forks.
+definition from a stack. Output styles do not reach subagents other than forks. A custom style
+of yours that carries instructions is replaced whole once the key is overwritten, and Codex
+reads project guidance only up to a byte cap, so the instruction's ~1.8 KB can push nested
+`AGENTS.md` files out of a session when the root file is already near it.
 
 ## 3c. Cloud session identity and signing
 

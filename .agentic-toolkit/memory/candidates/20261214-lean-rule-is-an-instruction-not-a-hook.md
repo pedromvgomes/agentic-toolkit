@@ -1,16 +1,18 @@
 ---
-about: "The lean stack delivers its write-less-code rule as a CLAUDE.md instruction, not a SessionStart/SubagentStart hook, because subagents already load CLAUDE.md"
+about: "The lean stack delivers its write-less-code rule as a CLAUDE.md instruction, not a SessionStart/SubagentStart hook, because most subagents already load CLAUDE.md"
 saw:
   - .agentic-toolkit/catalog/stacks/lean.yaml
   - .agentic-toolkit/catalog/instructions/write-less-code.md
 ---
 
 `.agentic-toolkit/catalog/stacks/lean.yaml` lists `write-less-code` under `instructions:` and
-the Concise style under `settings:`, and lists no hook. The rule reaches the code-writing
-subagents without one: custom and general-purpose subagents load the whole CLAUDE.md hierarchy,
-and only the built-in Explore, Plan and web-fetch agents skip it
+the Concise style under `settings:`, and lists no hook. The rule reaches most code-writing
+subagents without one: custom and general-purpose subagents load the whole CLAUDE.md hierarchy
+by default. The built-in Explore, Plan and web-fetch agents skip it, and so does any subagent
+whose definition sets `omitClaudeMd`
 (https://code.claude.com/docs/en/sub-agents.md, "What loads at startup"). A hook would add
-only the read-only agents.
+those agents, and a custom code-writing agent with `omitClaudeMd` is one of them, so the
+instruction's coverage is a default and not a guarantee.
 
 A hook's output is not a stronger channel either. Hook context is wrapped in a system reminder
 in the conversation (https://code.claude.com/docs/en/hooks.md), and CLAUDE.md is delivered as a
