@@ -5,7 +5,9 @@ description: |
   instruction and the session agents. The skills only some repos want (merge-dependabot and the
   upstream skill-creator) come from the maintenance stack, which this one does not extend. The memory store and everything that reads it come from the memory stack
   this extends, and the setting that keeps Claude Code's authoring footers out of commits and
-  pull requests comes from the no-attribution stack it extends.
+  pull requests comes from the no-attribution stack it extends. The instruction to write the
+  least code that fully solves the task, and the Concise output style that keeps replies terse,
+  come from the lean stack it extends.
 
   A session-start hook sets git's identity and commit signing from the AGTK_GH_USER,
   AGTK_GH_EMAIL and AGTK_SIGNING_KEY_B64 variables. It does nothing unless one of them is set.
@@ -20,6 +22,9 @@ extends:
   - ./memory.yaml
   # Extended rather than listed so a repo can adopt the setting on its own.
   - ./no-attribution.yaml
+  # Extended rather than listed so a repo can adopt the instruction and the output style on
+  # their own.
+  - ./lean.yaml
 skills:
   - agents-md-creator
   - settle-decisions
