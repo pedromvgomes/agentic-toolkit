@@ -10,9 +10,11 @@ the Concise style under `settings:`, and lists no hook. The rule reaches most co
 subagents without one: custom and general-purpose subagents load the whole CLAUDE.md hierarchy
 by default. The built-in Explore, Plan and web-fetch agents skip it, and so does any subagent
 whose definition sets `omitClaudeMd`
-(https://code.claude.com/docs/en/sub-agents.md, "What loads at startup"). A hook would add
-those agents, and a custom code-writing agent with `omitClaudeMd` is one of them, so the
-instruction's coverage is a default and not a guarantee.
+(https://code.claude.com/docs/en/sub-agents.md, "What loads at startup"). A hook could add
+Explore, Plan and a custom agent with `omitClaudeMd`, so the instruction's coverage is a
+default and not a guarantee. The web-fetch agent is not reliably one a hook adds: the same
+page names it as an exception for hooks, and the exception's details are on a page this note
+does not read.
 
 A hook's output is not a stronger channel either. Hook context is wrapped in a system reminder
 in the conversation (https://code.claude.com/docs/en/hooks.md), and CLAUDE.md is delivered as a

@@ -15,14 +15,6 @@ import (
 
 const leanInstructionHeading = "Write the least code that fully solves the task"
 
-// leanInstructionGuidance is guidance from the instruction's body, so a render that carries
-// only the heading does not pass. The last two are its safeguards against cutting too much.
-var leanInstructionGuidance = []string{
-	"Take the first option that fully works",
-	"Never cut validation at trust boundaries",
-	"error handling that prevents data loss",
-}
-
 // leanInstructionBudget bounds the instruction's size: it lands in CLAUDE.md and AGENTS.md
 // on every session of every consumer on the default stack.
 const leanInstructionBudget = 2500
@@ -128,6 +120,11 @@ func TestRenderRemovesTheManagedOutputStyleWhenTheStackIsNoLongerListed(t *testi
 	if got, present := outputStyleOf(t, settings); present {
 		t.Errorf("outputStyle = %q is still present after the stack was dropped, want the key removed", got)
 	}
+	// The shared fixture still lists its setting, so dropping the stack removes one key and
+	// not the settings the other definitions own.
+	if raw := readFile(t, settings); !strings.Contains(raw, `"model": "gpt-5-codex"`) {
+		t.Errorf("a setting the remaining stack owns is gone after the stack was dropped:\n%s", raw)
+	}
 }
 
 func TestTheLeanInstructionStaysWithinItsSizeBudget(t *testing.T) {
@@ -137,16 +134,23 @@ func TestTheLeanInstructionStaysWithinItsSizeBudget(t *testing.T) {
 	}
 }
 
-// assertLeanInstruction checks that a rendered instruction file carries the instruction's
-// heading and guidance from its body.
+// assertLeanInstruction checks that a rendered instruction file carries the whole body of the
+// instruction as one contiguous block, so a render that truncates or reorders it does not pass.
 func assertLeanInstruction(t *testing.T, path string) {
 	t.Helper()
 
-	got := readFile(t, path)
-	for _, want := range append([]string{leanInstructionHeading}, leanInstructionGuidance...) {
-		if !strings.Contains(got, want) {
-			t.Errorf("%s does not carry %q:\n%s", filepath.Base(path), want, got)
-		}
+	source := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit/catalog/instructions/write-less-code.md"))
+	parts := strings.SplitN(source, "\n---\n", 2)
+	if len(parts) != 2 || !strings.HasPrefix(source, "---\n") {
+		t.Fatalf("write-less-code.md has no frontmatter block:\n%s", source)
+	}
+	body := strings.TrimSpace(parts[1])
+	if !strings.Contains(body, leanInstructionHeading) {
+		t.Fatalf("the instruction's body has no %q heading:\n%s", leanInstructionHeading, body)
+	}
+
+	if got := readFile(t, path); !strings.Contains(got, body) {
+		t.Errorf("%s does not carry the instruction's whole body as one block:\n%s", filepath.Base(path), got)
 	}
 }
 
@@ -171,6 +175,9 @@ func outputStyleOf(t *testing.T, path string) (value string, present bool) {
 	var settings map[string]any
 	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
 		t.Fatalf("%s is not JSON: %v\n%s", path, err, raw)
+	}
+	if settings == nil {
+		t.Fatalf("%s is JSON null, want a settings object:\n%s", path, raw)
 	}
 	if _, ok := settings["outputStyle"]; ok {
 		value, present = settings["outputStyle"].(string)

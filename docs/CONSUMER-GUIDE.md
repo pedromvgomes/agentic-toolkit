@@ -1175,10 +1175,13 @@ Limits of the stack:
 - **A hand-written `outputStyle` is overwritten.** Once a definition owns the key, `agtk render`
   replaces a value you typed into `.claude/settings.json` on every render. If you later stop
   rendering the setting, the key is removed rather than restored to what you had.
-- **A style of your own is replaced whole.** A custom style that carries instructions of its
-  own, such as a confirmation before changes to shared systems, stops applying once the key is
-  overwritten. A project that relies on one sets `outputStyle` in a settings definition of its
-  own, as above.
+- **The shared selection changes, not your style files.** The lean stack writes `Concise` as
+  the project's selection in `.claude/settings.json`. A custom style whose selection lives
+  there stops being the active style, and with it any instructions the style carries, such as a
+  confirmation before changes to shared systems. A selection in `.claude/settings.local.json`
+  has higher precedence and stays in effect, and the style file itself is untouched. A project
+  that relies on a style selected in `settings.json` sets `outputStyle` in a settings
+  definition of its own, as above.
 - **Codex's instruction budget.** Codex reads project guidance only up to a configured byte cap
   across the files it loads. The instruction adds about 1.8 KB to the root `AGENTS.md`, so a
   root file already near the cap can push nested `AGENTS.md` files out of a session.
