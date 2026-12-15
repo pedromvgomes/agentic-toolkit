@@ -131,12 +131,16 @@ Then resolve, check the pin, install and mark the directory, as one chain so tha
 run after a failure and `pinned` exists only when every step succeeded:
 
 ```bash
-npm install --prefix "$dir" --package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z \
-  --legacy-peer-deps=false --strict-peer-deps=false \
-  && node "$dir/pin.mjs" "$dir/package-lock.json" \
-  && npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts \
-  && touch "$dir/pinned"
+(cd "$dir" \
+  && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z \
+       --legacy-peer-deps=false --strict-peer-deps=false \
+  && node pin.mjs package-lock.json \
+  && npm ci --no-audit --no-fund --ignore-scripts \
+  && touch pinned)
 ```
+
+npm runs from inside `$dir`, never with `--prefix`: run from another project's directory,
+`--prefix` makes npm record that project as a link in the lockfile, and `npm ci` then refuses it.
 
 Resolving downloads no package code. The hash covers every package's version and integrity, and
 `npm ci` refuses a tarball whose integrity differs, so no dependency floats. `mismatch`, or any
