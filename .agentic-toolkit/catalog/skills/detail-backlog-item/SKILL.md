@@ -139,11 +139,20 @@ earlier slice's work branch.
 
 Rate each task `routine` or `intricate`. The rating picks the model that implements it, and
 `routine` is the default: a task is `intricate` only when you can say why in one line, under the
-task as `Why intricate:`. The reasons that count are an invariant nobody wrote down, a failure the
-verification command would not catch, and a change to something that cannot be undone (a data
-migration, a published interface, a security boundary). That it spans several files, is long,
-or is unfamiliar is not a reason: a wide mechanical rename is `routine`. When you cannot write the
-line, the task is `routine`.
+task as `Why intricate:`. The test is a failure the verification command would not catch and a
+read-through would not show. The cases that meet it are:
+
+- concurrency and ordering: races, locking, transactions under concurrent writes, retries and
+  idempotency, a backfill that runs alongside live writes;
+- security-critical logic: code that decides access (authentication, authorization, crypto, what
+  input is trusted), not code that merely sits near it;
+- a complex algorithm, or a small change to something whose invariant nobody wrote down.
+
+Stakes are not a reason. A data migration, a published interface or an irreversible change is
+`routine` when the work is writing it correctly, and the control for stakes is the plan, the
+verification and the review, not a larger model. That a task spans several files, is long or is
+unfamiliar is not a reason either: a wide mechanical rename is `routine`. When you cannot write
+the line, the task is `routine`.
 
 Name the files each task is expected to touch. The implementer's boundary is that list plus the
 tests of those files and new files in the same directories, so the list needs the files whose
