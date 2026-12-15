@@ -137,12 +137,28 @@ chosen before the work starts is a name a later slice could reuse after an earli
 request merged. The `Source:` of every slice is the branch the repository merges into, never an
 earlier slice's work branch.
 
-Rate each task `routine` or `intricate`. The rating picks the model that implements it, so rate by
-how much judgment the task needs, not by how many lines it touches: a wide mechanical rename is
-`routine`, and a small change to something with an invariant nobody wrote down is `intricate`.
+Rate each task `routine` or `intricate`. The rating picks the model that implements it, and
+`routine` is the default: a task is `intricate` only when you can say why in one line, under the
+task as `Why intricate:`. The test is a failure the verification command would not catch and a
+read-through would not show. The cases that meet it are:
 
-Name the files each task may touch. That list is the implementer's boundary, so a task whose files
-cannot be named yet is a task that has not been thought through — split it or say so.
+- concurrency and ordering: races, locking, transactions under concurrent writes, retries and
+  idempotency, a backfill that runs alongside live writes;
+- security-critical logic: code that decides access (authentication, authorization, crypto, what
+  input is trusted), not code that merely sits near it;
+- a complex algorithm, or a small change to something whose invariant nobody wrote down.
+
+Stakes are not a reason. A data migration, a published interface or an irreversible change is
+`routine` when the work is writing it correctly, and the control for stakes is the plan, the
+verification and the review, not a larger model. That a task spans several files, is long or is
+unfamiliar is not a reason either: a wide mechanical rename is `routine`. When you cannot write
+the line, the task is `routine`.
+
+Name the files each task is expected to touch. The implementer's boundary is that list plus the
+tests of those files and new files in the same directories, so the list needs the files whose
+change is the task, not every file a diff might brush. A task whose files cannot be named yet is
+a task that has not been thought through — split it or say so. Name a directory instead when the
+task is a sweep across it.
 
 When the Feature carries mockups for a screen this item builds, the item's **Screens** section
 lists each one by the permalink the Feature's body already holds, so the implementer compares what

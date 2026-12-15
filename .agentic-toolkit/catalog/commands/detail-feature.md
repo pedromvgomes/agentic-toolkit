@@ -122,9 +122,10 @@ approved, because nothing else will.
 ## 4 — Draft every item
 
 For each item to detail, in landing order, the draft says what is being built, how it is
-verified, and its tasks. Each task carries the files it may touch and a rating — `routine` or
-`intricate` — which chooses the model that implements it. Rate by how much judgment the task
-needs, not by how many lines it touches.
+verified, and its tasks. Each task carries the files it is expected to touch and a rating — `routine` or
+`intricate` — which chooses the model that implements it. A task is `routine` unless its
+author can name why it is not: an `intricate` task says why in one line, as
+`detail-backlog-item` sets out.
 
 Each item must be landable alone: it merges, CI passes, and nothing it leaves behind is broken
 while the next item is unwritten. A plan that needs a different cut — an item split in two, two

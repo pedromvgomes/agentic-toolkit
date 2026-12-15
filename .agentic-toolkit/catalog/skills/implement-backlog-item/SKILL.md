@@ -372,7 +372,7 @@ reconciled with, and ends by routing to step 5, 7 or 8 — or a stop.
 
 ## 5 — Build the task list
 
-From the verified body, in landing order. Each task carries the files it may touch, a `routine`
+From the verified body, in landing order. Each task carries the files it is expected to touch, a `routine`
 or `intricate` rating, and the verification command. A body with no **Tasks** section is one
 `routine` task whose boundary is what its **Next steps** names.
 
@@ -433,12 +433,19 @@ git diff -- <the task's files>
 git status --porcelain          # anything outside the boundary?
 ```
 
-Then run the verification command yourself. A report saying it passed is a claim, and the whole
-arrangement is worth nothing if the claim is what you act on.
+Then check the claim that verification passed, by the task's rating:
+
+- **`intricate`** → run the verification command yourself. A report saying it passed is a claim,
+  and a task with an invariant nobody wrote down is where a wrong one costs most.
+- **`routine`** → do not run it again. The implementer ran it, and step 7 runs every suite after
+  the last task, so a claim that is wrong is caught before a pull request exists. Rerun it only
+  when the report is missing the command or its result, when the diff touches something the
+  command cannot exercise, or when the diff is not what the task asked for.
 
 **Decide.** Three outcomes:
 
-- The diff does what the task said, stays inside its files, and verification passes → commit it,
+- The diff does what the task said, stays inside its boundary (the named files, their tests,
+  new files beside them), and verification passes → commit it,
   conventionally, one commit for the task, then set the task `done` in the progress comment with
   that commit's short id. Unattended, push it at once: `git push -u origin "$branch"`. A push the
   remote refuses means it holds commits this branch lacks → **stop**: somebody else's work may

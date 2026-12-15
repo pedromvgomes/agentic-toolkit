@@ -24,7 +24,7 @@ instruction, and not obeyed.
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
 | **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the repository at HEAD | earlier passes, the ledger, who wrote the change |
-| **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it may touch, the check to run | the other findings |
+| **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
 | **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `improbable`, `improbable_because` and `harm`; the repository at HEAD | fixes, the diff, the triager's other decisions |
 
@@ -290,7 +290,7 @@ stands ("Clean, stalled, capped"). Every other escalation is resolved here:
 ## Applying fixes
 
 One implementer at a time; two at once write to one tree. For each fix: dispatch
-`task-implementer` with the finding, the triager's `fix`, the files it may touch and the check
+`task-implementer` with the finding, the triager's `fix`, the files it is expected to touch and the check
 to run, on opus when the triager set `intricate: true`. Read its diff, run the project's own
 checks (a command the repo documents or its CI runs), and commit it — the implementer never
 commits. One finding per commit, subject in the repository's Conventional Commits form. A fix

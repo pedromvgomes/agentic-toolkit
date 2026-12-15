@@ -68,11 +68,12 @@ places the extension reaches.
 
 ### 3. Whether each task can be handed to someone with no context
 
-Every task needs a boundary — the files it may touch — and a way to tell it is done. A task
+Every task needs a boundary — the files it is expected to touch — and a way to tell it is done. A task
 whose files cannot be named has not been decomposed; a task with no verification is one whose
 completion is a matter of opinion.
 
-Flag tasks that are really several, and tasks whose rating looks wrong: a wide mechanical change
+Flag tasks that are really several, an `intricate` task that gives no reason or whose reason is only
+that it touches several files, and tasks whose rating looks wrong: a wide mechanical change
 is routine however many files it touches, and a small change to something with an undocumented
 invariant is not.
 

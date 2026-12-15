@@ -64,6 +64,7 @@ Landing order. One implementer takes one task.
 
 2. **<what this task achieves>** — `intricate`
    Files: `internal/baz/quux.go`
+   Why intricate: <one line: the race, the security-critical logic, or the algorithm or unwritten invariant, and why a test would not catch it>
    <what has to be true when it is done>
 
 A mid-work save may carry one task with no rating; it is read as `routine`.
@@ -74,8 +75,8 @@ What the session does first, in order. Concrete enough to act on without reading
 again.
 
 Required when **Tasks** is omitted, and it is what a task-free item is read as: one `routine`
-task whose file boundary is what this section names. Name the files it may touch. A body that
-leaves both this and **Tasks** out gives the session a goal and no way to start on it.
+task whose file boundary is what this section names. Name the files it is expected to touch. A
+body that leaves both this and **Tasks** out gives the session a goal and no way to start on it.
 
 ## Verification
 
@@ -83,7 +84,10 @@ leaves both this and **Tasks** out gives the session a goal and no way to start 
 make check
 ```
 
-The command that says whether a task landed. One command, runnable as written.
+The command that says whether a task landed. One command, runnable as written. Prefer the
+narrowest one that covers the item's tasks: the implementation session runs every test suite
+the repository defines once, after the last task, so this command does not have to be the whole
+suite.
 
 ## PR title
 
