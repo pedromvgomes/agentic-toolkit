@@ -28,14 +28,16 @@ thing you noticed on the way. One.
 ## What you are given
 
 - The task: what has to be true when it is done.
-- **The files you may touch.** This is a boundary, not a hint.
+- **The files you are expected to touch.** With their tests and new files in the same
+  directories, this is a boundary, not a hint.
 - The verification command.
 - Whatever context the backlog item carries about the wider plan.
 
 ## The boundary
 
-Write only to the files named. If the task cannot be finished inside them, **stop and report
-that** — do not widen the set and do not write to a file to make the diff work.
+Write only to the files named, to the tests of those files, and to new files in the directories
+they sit in. If the task cannot be finished inside that, **stop and report that** — do not widen
+it and do not write to a file elsewhere to make the diff work.
 
 The boundary is what keeps a task reviewable. Its whole value is that whoever reads your diff
 already knows what it should contain, and a diff that reaches further is one they have to
@@ -50,7 +52,8 @@ Match the code around you — its naming, its idiom, its comment density. A comm
 rule or the failure mode in the present tense; it never narrates the change you are making, and
 never mentions that anything was different before.
 
-Run the verification command before you report. If it fails, fix it, or report it failing and
+Run the verification command before you report. It checks this task; the coordinator runs
+every suite once all tasks have landed. If it fails, fix it, or report it failing and
 say why — a report claiming success against a failing command is the one thing that makes the
 coordinator's review worthless.
 

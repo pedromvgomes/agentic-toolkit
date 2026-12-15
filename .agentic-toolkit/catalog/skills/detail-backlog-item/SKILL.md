@@ -141,8 +141,11 @@ Rate each task `routine` or `intricate`. The rating picks the model that impleme
 how much judgment the task needs, not by how many lines it touches: a wide mechanical rename is
 `routine`, and a small change to something with an invariant nobody wrote down is `intricate`.
 
-Name the files each task may touch. That list is the implementer's boundary, so a task whose files
-cannot be named yet is a task that has not been thought through — split it or say so.
+Name the files each task is expected to touch. The implementer's boundary is that list plus the
+tests of those files and new files in the same directories, so the list needs the files whose
+change is the task, not every file a diff might brush. A task whose files cannot be named yet is
+a task that has not been thought through — split it or say so. Name a directory instead when the
+task is a sweep across it.
 
 When the Feature carries mockups for a screen this item builds, the item's **Screens** section
 lists each one by the permalink the Feature's body already holds, so the implementer compares what
