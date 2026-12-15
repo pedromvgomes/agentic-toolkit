@@ -200,7 +200,7 @@ stays reachable. An item that builds a screen lists the same permalink in its **
 ## Stage two: `/detail-feature`
 
 Takes a Feature and writes every item under it in full: the plan, the tasks, the files each task
-may touch, a `routine` or `intricate` rating for each and the verification. It follows
+is expected to touch, a `routine` or `intricate` rating for each and the verification. It follows
 `/plan-initiative`'s discipline — never reads the codebase, settles its decisions, has its draft
 reviewed, submits one plan through `ExitPlanMode`, opens a pull request with the documents it
 changed — and the approval of that plan stands for every item it then writes through

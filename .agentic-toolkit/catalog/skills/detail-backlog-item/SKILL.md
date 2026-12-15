@@ -137,9 +137,13 @@ chosen before the work starts is a name a later slice could reuse after an earli
 request merged. The `Source:` of every slice is the branch the repository merges into, never an
 earlier slice's work branch.
 
-Rate each task `routine` or `intricate`. The rating picks the model that implements it, so rate by
-how much judgment the task needs, not by how many lines it touches: a wide mechanical rename is
-`routine`, and a small change to something with an invariant nobody wrote down is `intricate`.
+Rate each task `routine` or `intricate`. The rating picks the model that implements it, and
+`routine` is the default: a task is `intricate` only when you can say why in one line, under the
+task as `Why intricate:`. The reasons that count are an invariant nobody wrote down, a failure the
+verification command would not catch, and a change to something that cannot be undone (a data
+migration, a published interface, a security boundary). That it spans several files, is long,
+or is unfamiliar is not a reason: a wide mechanical rename is `routine`. When you cannot write the
+line, the task is `routine`.
 
 Name the files each task is expected to touch. The implementer's boundary is that list plus the
 tests of those files and new files in the same directories, so the list needs the files whose

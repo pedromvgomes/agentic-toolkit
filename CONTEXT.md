@@ -871,12 +871,14 @@ _Avoid_: stage, phase, tier, batch
 
 **Task**:
 A unit of work inside a **Backlog item**, and the unit one **Implementer** is given: a
-description, the files it may touch, and a **Complexity**. Tasks land in order and one at a
+description, the files it is expected to touch, and a **Complexity**. Tasks land in order and one at a
 time, so a task is also the unit that gets committed, reviewed, or sent back.
 _Avoid_: step (a **Step** is a unit of a **Workflow Definition**), item, ticket
 
 **Complexity**:
 Which model a **Task**'s **Implementer** runs on: `routine | intricate`, for sonnet and opus.
+`routine` is the default; an `intricate` task carries a one-line reason, because opus is the
+exception the reason has to earn.
 Two values rather than three, because a third would need a rule for what it selects and there
 is no third model in the flow to give it.
 _Avoid_: difficulty, size, weight, effort
@@ -891,7 +893,7 @@ to keep clear.
 _Avoid_: orchestrator, driver, parent
 
 **Implementer**:
-The subagent handed exactly one **Task** and the files it may touch. It returns a short
+The subagent handed exactly one **Task** and the files it is expected to touch. It returns a short
 structured report and nothing else: its transcript never reaches the **Coordinator**, which
 reviews the diff instead. Denied the `Agent` tool, so "one implementer at a time" is a fact
 about its tool set rather than a sentence it is asked to honour.

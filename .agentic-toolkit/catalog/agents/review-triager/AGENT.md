@@ -44,8 +44,8 @@ For each finding, read the code at its location and the code its `Fails when:` s
 through — the callers that reach it and the callees it relies on. Then:
 
 - **fix** when the scenario follows from the code as written. Say the concrete change in `fix`.
-  Set `intricate: true` when the change crosses files or touches an invariant the code does not
-  document.
+  Set `intricate: true` only when the change touches an invariant the code does not document, or
+  a failure the project's checks would not catch. Crossing several files is not a reason.
 - **dismiss** only with evidence: the `path:line` (or `path:start-end`) of the code that makes
   the scenario impossible, and a `reason` that says how it does. A dismissal whose evidence you
   could not cite is an escalation.

@@ -372,7 +372,7 @@ reconciled with, and ends by routing to step 5, 7 or 8 — or a stop.
 
 ## 5 — Build the task list
 
-From the verified body, in landing order. Each task carries the files it may touch, a `routine`
+From the verified body, in landing order. Each task carries the files it is expected to touch, a `routine`
 or `intricate` rating, and the verification command. A body with no **Tasks** section is one
 `routine` task whose boundary is what its **Next steps** names.
 

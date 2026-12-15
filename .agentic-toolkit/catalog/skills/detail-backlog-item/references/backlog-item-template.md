@@ -64,6 +64,7 @@ Landing order. One implementer takes one task.
 
 2. **<what this task achieves>** — `intricate`
    Files: `internal/baz/quux.go`
+   Why intricate: <one line: the unwritten invariant, the unchecked failure, or the change that cannot be undone>
    <what has to be true when it is done>
 
 A mid-work save may carry one task with no rating; it is read as `routine`.
