@@ -73,7 +73,8 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 		`"dependencies":{"jsdom":"31.2.0","mermaid":"12.4.1"}`,
 		"--package-lock-only --ignore-scripts --no-audit --no-fund --before=2026-12-11T03:00:00Z",
 		`const want = "710be3a194cbc58c14ee6e0bf2932033055b34e6cfef226e34a4b398148090f3";`,
-		`&& node "$dir/pin.mjs" "$dir/package-lock.json" \ && npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts \ && touch "$dir/pinned"`,
+		`&& node pin.mjs package-lock.json \ && npm ci --no-audit --no-fund --ignore-scripts \ && touch pinned)`,
+		"npm runs from inside `$dir`, never with `--prefix`",
 		"`$dir/pinned` exists in it, reuse it",
 		`rm -rf "$dir"`,
 		`env -i PATH="$PATH" node "$dir/check.mjs"`,
@@ -106,7 +107,7 @@ func TestTheIssueDiagramsSkillCarriesItsParseCheckInItsBody(t *testing.T) {
 	// An npm config that enables legacy or strict peer-dependency handling
 	// changes what the resolve step locks, so both are set off in the resolve
 	// command, before the pin is checked against it.
-	resolve, _, _ := strings.Cut(skill, `&& node "$dir/pin.mjs"`)
+	resolve, _, _ := strings.Cut(skill, `&& node pin.mjs`)
 	_, resolve, _ = strings.Cut(resolve, "--before=")
 	for _, flag := range []string{"--legacy-peer-deps=false", "--strict-peer-deps=false"} {
 		if !strings.Contains(resolve, flag) {
