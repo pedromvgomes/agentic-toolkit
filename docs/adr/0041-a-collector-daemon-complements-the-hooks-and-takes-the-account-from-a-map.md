@@ -1,5 +1,7 @@
 # A Collector daemon complements the hooks, and the account comes from the transcript's root
 
+Superseded by `docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md`.
+
 A hook fires only while a session runs tools or ends cleanly, and a reclaimed cloud container or a
 killed terminal ends neither way. A usage figure the collector cannot rely on to arrive makes the
 whole feature untrustworthy, so collection does not rest on hooks alone. A long-lived Collector

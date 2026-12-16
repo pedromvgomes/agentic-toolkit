@@ -1068,67 +1068,77 @@ different groupings over the same rows.
 _Avoid_: repo (as a synonym), workspace, product
 
 **Usage row**:
-The stored record of one assistant message's token use: input, output, cache-creation and
-cache-read counts, the model that produced them, and the **Project**, repo, **Claude account**,
-host (`cloud` when `CLAUDE_CODE_REMOTE` is non-empty, otherwise `local`) and **Span** it belongs
-to. The **Project**, repo and **Claude account** fields are each null when they cannot be
-determined, never an empty string. Identified by `(session_id, message_id)`, so **Ingest** is an upsert
-and a re-sent row adds nothing. Holds counts and never a dollar amount; cost is computed from
-it at query time against the **Price table**.
+The stored record of one model request's token use: input, output, cache-creation and cache-read
+counts, the model that produced them, and the **Project**, repo, **Claude account**, **Monitoring
+environment**, **Session id**, parent **Session id**, skill and agent it belongs to. The
+**Project**, repo, **Claude account**, parent **Session id**, skill and agent fields are each null
+when they cannot be determined, never an empty string. Identified by the request's `request_id`, so
+**Ingest** is an upsert and a re-sent row adds nothing. Holds counts and never a dollar amount; cost
+is computed from it at query time against the **Price table**.
 _Avoid_: event, record, entry, cost row
 
-**Span**:
-One **Skill run**'s window inside a session, identified by `(session_id, span_id, skill)`.
-Opens when the skill loads and has no recorded end: it closes at the next **Span** start in its
-session, the next user prompt, or the session's stop, as computed by the **Collector** from the
-transcript. The name alone is not an identity — the same skill runs many times and each run is
-costed separately. Spans nest across sessions through a **Link record**.
-_Avoid_: trace, segment, interval
+**Session id**:
+The identity of one session of anything that runs `agtk` or a **Harness**, held in `AGTK_SESSION_ID`
+for the processes that session starts. `agtk session init <source> [id]` sets it: for a Claude Code
+session it takes the id from the session itself and writes it where the **Harness** reads
+environment additions, for a GitHub Actions job it is the run's id. It exists only in the
+session's own environment, never in a file of the repository, because several sessions can share
+one clone. A session `agtk` starts takes a new **Session id** of its own and records the one it
+inherited as its parent.
+_Avoid_: run id, correlation id, trace id
+
+**Monitoring environment**:
+Where a session ran: `LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`, from
+`AGTK_MONITORING_ENVIRONMENT`. A dimension of a **Usage row**, so a cloud session and a local one on
+the same repo can be compared.
+_Avoid_: host, platform, runtime
+
+**Active skill**:
+The skill a session's **Usage row**s are tagged with at a moment: it begins when the skill is
+activated, by the Skill tool or a slash command, and ends at the session's next user prompt. The
+**Collector** reads it from the session's own telemetry, so no hook marks it. A skill that finishes
+earlier in the same prompt is still the **Active skill** until the prompt ends.
+_Avoid_: current skill, span
 
 **Skill run**:
-One execution of a skill, costed as everything it causes — its own turns, its subagents, and
-the nested `agtk` runs and model sessions it starts. Its **Span** is the record of where it
-began and ended; the **Skill run** is the thing being costed.
+One execution of a skill, costed as everything it causes: its own turns, its subagents, and the
+sessions `agtk` starts while it is the **Active skill** of the session that started them.
 _Avoid_: invocation, call, skill usage
 
 **Root skill run**:
-The **Skill run** at the top of a chain of nested ones: the one with no parent **Span**.
-Every **Usage row** that is not **Unattributed** resolves to exactly one, and a dashboard's
-per-skill total is the sum of its roots, so a nested row is never counted twice. Per-skill totals
-plus the **Unattributed** share account for every row. The nested runs under a root are its
-children and are shown beneath it, not added to it again.
+The **Skill run** at the top of a chain of nested ones: the one whose session has no parent
+**Session id** with an **Active skill**. Every **Usage row** that is not **Unattributed** resolves
+to exactly one, and a dashboard's per-skill total is the sum of its roots, so a nested row is never
+counted twice. Per-skill totals plus the **Unattributed** share account for every row. The nested
+runs under a root are its children and are shown beneath it, not added to it again.
 _Avoid_: top-level skill, parent skill, outer run
 
-**Link record**:
-The record, written before a nested session starts, that ties that session's id to the **Span**
-that caused it. Written by `agtk` itself for a session it spawns, or by a `SessionStart` hook for
-one something else spawned that inherited the span. Without one, a nested session's rows say
-nothing about their parent.
-_Avoid_: parent pointer, correlation id, trace link
+**Session registration**:
+The notice `agtk` gives the **Collector daemon** when it starts a session, naming the new
+**Session id**, its parent's and the **Monitoring environment**. The **Collector** answers it by
+stamping the new session with its parent's **Active skill** at that moment. Without one, a started
+session's rows say nothing about their parent.
+_Avoid_: link record, parent pointer, handshake
 
 **Unattributed**:
 The explicit bucket for a **Usage row** that does not resolve to any **Root skill run**: work
-done with no skill, a nested session nobody linked, or a parent chain that is cyclic or too deep.
-Its rows keep their cost, the reason they landed there and their session; they are never dropped
-and never spread across skills. Its share is reported on every skill view, because a rising share
-means a spawner is not propagating.
+done with no skill, a started session nobody registered, or a parent chain that is cyclic or too
+deep. Its rows keep their cost, the reason they landed there and their session; they are never
+dropped and never spread across skills. Its share is reported on every skill view, because a rising
+share means a spawner is not registering.
 _Avoid_: other, misc, unknown (for a row; an unknown **Claude account** is a different thing)
 
 **Collector**:
-The deterministic part of `agtk` that reads session transcripts and **Link record**s and posts
-**Usage row**s. Makes no model call and holds no model credential, no database credential and no
-credential to any repository — only the **Ingest token**.
+The deterministic part of `agtk` that receives a **Harness**'s OpenTelemetry events on the loopback
+address, keeps only the fields of a **Usage row**, and forwards them to **Ingest**. Makes no model
+call and holds no model credential, no database credential and no credential to any repository, only
+the **Ingest token**.
 _Avoid_: agent, scraper, exporter, uploader
 
 **Harness**:
-The coding tool whose sessions the **Collector** reads — currently Claude Code. It decides where
-a session's **Transcript** is written and what the file contains.
+The coding tool whose sessions the **Collector** measures: currently Claude Code. It decides which
+events it emits and which fields they carry.
 _Avoid_: client, runtime, provider
-
-**Transcript**:
-The file a **Harness** writes for one session, holding its messages and token counts. The
-**Collector** reads it and never writes to it.
-_Avoid_: log, history, session file
 
 **Ingest**:
 The act of posting a batch of **Usage row**s to the Worker, and the Worker's one route that
@@ -1137,48 +1147,24 @@ Worker stamps the row's owner and key id rather than trusting the body. The dash
 routes are a different surface with a different credential.
 _Avoid_: upload, sync (`agtk sync` is another thing), import, push
 
-**Ledger**:
-The **Collector**'s per-machine record of which **Usage row**s it has already handed to **Ingest**
-or to the **Outbox**, kept per **Transcript** file. It grows as rows are handed off and drops a **Transcript**'s entry once
-that file is deleted. It exists so a repeated flush ships nothing twice; **Ingest** also de-duplicates, so the **Ledger** saves work and is not
-what keeps a row from being counted twice. A message still being streamed is never in it.
-_Avoid_: cursor, checkpoint, offset, sent log
-
 **Outbox**:
-The **Collector**'s per-machine store of **Usage row**s handed off for **Ingest** that it has not
-yet accepted. They are normally recorded in the **Ledger** as well; a crash between writing a batch
-and recording it can leave a row pending but unrecorded, and the next flush offered that row records
-it. A flush drains the **Outbox** before sending anything new, and a batch that fails stays in it. It empties as **Ingest** accepts batches, and it does not outlive a
-reclaimed cloud container.
+The **Collector**'s per-machine store of **Usage row**s received but not yet accepted by **Ingest**.
+Its bound is configurable, and `0` means nothing is held: the **Collector** forwards before it
+answers the **Harness**. A batch that fails stays in it, a full **Outbox** drops its oldest rows
+and counts them, and it does not outlive a reclaimed cloud container.
 _Avoid_: queue, backlog, retry buffer
 
 **Claude account**:
-The Claude identity — an `account_uuid`, its `organization_uuid` and a `user_email` — read by the
-**Collector** from `CLAUDE_CODE_ACCOUNT_UUID`, `CLAUDE_CODE_ORGANIZATION_UUID` and
-`CLAUDE_CODE_USER_EMAIL` in the environment of the process that parses the **Transcript**; the
-**Transcript** does not record it, so the environment's account is true only of the **Transcript**s
-under that process's own root folder. Any other **Transcript**, and the own root when the
-environment holds none of them, takes the account from the **Account map** entry whose root folder
-holds it. A dimension of a **Usage row**, not an identity the
-Worker verifies: it grants nothing, one person can have several, and a drill-down by it groups
-within one person's rows. A missing value is stored as null and shown as unknown.
+The Claude identity (an `account_uuid`, its `organization_uuid` and a `user_email`) carried by each
+event the **Harness** emits. A dimension of a **Usage row**, not an identity the Worker verifies: it
+grants nothing, one person can have several, and a drill-down by it groups within one person's
+rows. A missing value is stored as null and shown as unknown.
 _Avoid_: user, owner (the owner is the GitHub login the **Ingest token** maps to), login, seat
 
-**Account map**:
-The user-level configuration that ties a **Harness**'s root folder to the **Claude account** its
-**Transcript**s were written under. A process's environment names the account of that process's own
-root only; every other root, and the own root when the environment names none, is looked up here, as
-the **Collector daemon** and a sweep over several roots must. A **Transcript** under a root the map
-does not name keeps a null account, and the **Ledger** keeps it, because a row's account is fixed when
-it is first handed off.
-_Avoid_: account registry, profile, credential store
-
 **Flush**:
-One pass of the **Collector**: parse the **Transcript**s in scope, hand unseen **Usage row**s to the
-**Outbox**, then send what the **Outbox** holds to **Ingest** and drop each batch only once
-**Ingest** has accepted it. A hook, a sweep and the **Collector daemon** each run it; the
-**Ledger** and **Ingest**'s upsert make them safe to overlap.
-_Avoid_: sync, upload, push (as a noun for the act; `agtk usage push` is the command that runs one)
+One send of the **Outbox** to **Ingest**: each batch is dropped only once **Ingest** has accepted
+it. The **Collector daemon** runs it on an interval, or per event when the **Outbox** bound is `0`.
+_Avoid_: sync, upload, push
 
 **Ingest token**:
 The write-only credential the **Collector** presents to **Ingest**. The Worker mints it for a GitHub
@@ -1189,9 +1175,10 @@ in the usage state directory, and never in the user configuration.
 _Avoid_: key (as the name of the credential), api key, access token, password
 
 **Collector daemon**:
-The long-lived `agtk` process that runs a **Flush** on an interval over every **Transcript** under
-the roots it is configured for, so rows reach **Ingest** when no hook fired. One runs per
-machine or container; it complements the hooks and does not replace them.
+The one long-lived `agtk` process per machine or container that runs the **Collector**, started by
+`agtk monitor start`. The session-start hook calls that command, which returns once the daemon is
+listening and does nothing when one already runs, so any number of sessions share it. It listens on
+a fixed, configurable loopback port, because the **Harness**'s exporter does not retry.
 _Avoid_: agent, watcher, service (the service is only how a machine starts it)
 
 **Ingest contract**:

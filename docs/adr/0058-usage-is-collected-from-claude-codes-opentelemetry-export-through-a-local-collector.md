@@ -1,0 +1,71 @@
+# Usage is collected from Claude Code's OpenTelemetry export through a local Collector
+
+Transcripts are an internal file format, and a session's transcript says nothing about which skill
+caused a session `agtk` started. Claude Code's OpenTelemetry export is a documented interface and
+carries, on every request, the request id, the four token counts, the session, the prompt, the
+active skill, the agent and the account. `docs/spikes/otel-usage-probe/` measured it: token totals
+equal the transcript's, `request_id` is unique and is the transcript's `requestId`, and a skill's name
+is on every request of the prompt that activated it. Usage is therefore collected from that export,
+and the transcript path leaves the product.
+
+This supersedes ADR 0026 and ADR 0041, and amends ADR 0025, ADR 0040 and ADR 0042 where they name
+transcripts, the Ledger, `(session_id, message_id)`, `agtk usage push` or `agtk usage status`. What
+ADR 0025 settles about D1, the Worker and cost computed at query time stands.
+
+## Decision
+
+**One Collector daemon per machine or container receives the export.** `agtk monitor start` starts
+it, detached, and returns once it listens; a second start does nothing and one of an older binary is
+replaced. It listens on a fixed loopback port from one configuration key, because the exporter does
+not retry: a session that starts before the daemon listens loses its early events. The daemon keeps
+an allowlist of each `api_request` event's fields and drops every other field before it forwards or
+buffers, so `OTEL_LOG_TOOL_DETAILS=1`, which gives subagents their real names, never lets a prompt, a
+tool input or a working directory leave the machine.
+
+**Rows are keyed on `request_id`.** The ingest contract v1 changes in place, because nothing deployed
+consumes the earlier shape. It drops `message_id`, `is_sidechain`, `entrypoint`, `git_branch`,
+`thinking_tokens` and `host`, and carries the session, parent session, prompt, parent prompt, skill,
+parent skill, agent name and id, monitoring environment and harness. A rejected entry is keyed by
+`request_id`, and a rejection is no longer recoverable from a transcript.
+
+**A lost export is a gap.** No reconciler, drift check or transcript comparison exists. A row a
+transcript could fill would lack the session, skill and environment tags of an `agtk`-started
+session, and a wrong attribution is worse than a missing row.
+
+**Buffer is the bounded disk Outbox.** `0` forwards to the Worker before replying to the exporter, for
+cloud containers and CI jobs lost with the session; a larger bound holds rows across a Worker outage
+and a restart. A full Outbox drops its oldest rows and counts them.
+
+**Monitoring is opt-in per repo.** Claude Code ignores the telemetry-enabling variables in a
+repository's settings, so telemetry is enabled once per machine at user scope, or by the environment
+of a container or job. The daemon forwards only events of sessions registered by `agtk session init`
+or by `agtk` starting a child, and counts the rest as dropped. Repo and project are resolved by the
+daemon from the working directory a session registers; the account comes from the events.
+
+**A session has an id and an environment.** `agtk session init <source> [id]` sets `AGTK_SESSION_ID`
+in the session's own environment only, never in a file, because several sessions can share a clone.
+`AGTK_MONITORING_ENVIRONMENT` is `LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`.
+
+**Skill cost follows the session's active skill.** The daemon reads each registered session's active
+skill from its own events: it starts at activation and ends at the next user prompt. A session `agtk`
+starts gets its own id and `--session-id`, and is registered with its parent; the daemon stamps it
+with the parent's active skill as of the registration. A skill run is `(session_id, prompt_id,
+skill_name)`, and the Worker resolves a root skill run at query time by walking parent links.
+
+## Consequences
+
+- A skill that ends before its prompt does stays the active skill until the prompt ends, so a child
+  started later in that prompt counts to it.
+- A daemon restart leaves the sessions already running unstamped; they are unattributed with that
+  reason. A child's rows are held a bounded time for the parent's events to arrive.
+- The loopback listener is unauthenticated. Its threat model is the owner-only ingest token file; a
+  shared host is out of scope.
+- Settings `env` overrides the process environment for the same variable, whole value, so the parent
+  link travels by registration and not by `OTEL_RESOURCE_ATTRIBUTES`.
+- ADR 0026's rule that an `agtk`-started child takes `--session-id` stays, because a child that
+  inherits the parent's session id adopts the parent's transcript.
+- `agtk usage login` and `logout` stay; the daemon is `agtk monitor`; the session is `agtk session
+  init`.
+- Not established: cloud sessions, `grpc`, a hook-started daemon receiving a session's first
+  export, `/clear` and compaction against the session id, and the minimum Claude Code version
+  (2.1.348 is the only one measured).
