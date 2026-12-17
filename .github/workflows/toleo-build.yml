@@ -109,10 +109,12 @@ jobs:
       # Every entry of the plan, pending and unfinished, is built at its own release commit in a
       # detached worktree. The first entry whose tests or build fail fails the step, so the
       # module's release stops before anything is tagged: skipping a failed entry would let the tag
-      # stage release a version without its files. Once that release commit is repaired or
-      # superseded, a workflow_dispatch run from the default branch rebuilds every pending and
-      # unfinished entry. The plan is validated whole before anything is built, and an empty plan
-      # is an error.
+      # stage release a version without its files. Every entry is rebuilt at its own release
+      # commit, so a fix merged to the default branch does not change what a workflow_dispatch run
+      # builds: it succeeds only once the failing entry is no longer in the plan (a later release
+      # plan has replaced it) or its release commit builds after an external cause, such as a
+      # flaky test or infrastructure, has passed. The plan is validated whole before anything is
+      # built, and an empty plan is an error.
       #
       # The Go suite runs at each release commit, so a failing test fails the build before toleo
       # tags anything. The tests shell out to git against file:// fixture repos, which
@@ -182,6 +184,7 @@ jobs:
             dist="${worktree}/source/toolkit/dist"
             mkdir -p "${root}/${tag}"
             cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${tag}/"
+            git worktree remove --force "$worktree"
           done
           echo "dir=${root}" >> "$GITHUB_OUTPUT"
           echo "assets=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
