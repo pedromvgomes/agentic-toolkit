@@ -1,0 +1,6 @@
+version: 1
+modules:
+  - path: source/toolkit
+    language: go
+    tag_prefix: ""
+    distribution: assets
