@@ -88,6 +88,6 @@ make install    # go install with the same ldflags
 
 ## Releases
 
-Released versions are git tags in semver form: `v0.1.0`, `v1.2.3`. A release is the merge of its notes: a pull request that adds `docs/releases/v<X.Y.Z>.md` merges to `main`, and `.github/workflows/auto-release.yml` then dispatches `.github/workflows/release.yml`, which tags that commit and runs goreleaser, which publishes archives, `checksums.txt` and its minisign signature `checksums.txt.minisig` to a GitHub Release whose body is the notes file. Nobody pushes a tag, and a tag pushed by hand releases nothing (ADR 0030, ADR 0035). The `release` skill carries the procedure.
+Released versions are git tags in semver form: `v0.1.0`, `v1.2.3`. [toleo](https://github.com/pedromvgomes/toleo) makes them (ADR 0059): it opens a release pull request from the Conventional Commit history, and merging it runs the build stage, which runs GoReleaser at the release commit; toleo then tags it and creates a draft GitHub Release, and the ship stage signs `checksums.txt` with minisign in the `release` environment (`checksums.txt.minisig`) before the Release goes public. Nobody pushes a tag, and a tag pushed by hand releases nothing. A pull request title is release-note text, because squash merge makes it the commit subject. `docs/releases/` is the history of earlier releases.
 
 Consumer repos pin to a tag, branch, or commit SHA — same convention GitHub Actions uses (e.g. `extends: github.com/pedromvgomes/agentic-toolkit.git/.agentic-toolkit/catalog/stacks/default.yaml@v0.30.0`).
