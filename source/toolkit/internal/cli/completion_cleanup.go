@@ -61,13 +61,15 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 //   - bash: $HOME/.local/share/bash-completion/completions/agtk;
 //   - fish: $HOME/.config/fish/completions/agtk.fish.
 //
-// The file is removed only when it is a regular file, is not the file
-// completioninstall.Target chooses for the shell, and its first line is the
-// header agtk's completion script for that shell starts with. Anything else
-// — a symlink, a directory, a foreign file, the target itself — is left
-// alone. Nothing happens, and no marker is written, while the marker exists,
-// the shell is not bash, zsh or fish, HOME is unset, or the completion opt-out
-// variable is "1". The error is a removal or a marker write that failed.
+// The file is removed only once the file completioninstall.Target chooses for
+// the shell exists as a regular file, and only when the earlier file is a
+// regular file, is not that target, and its first line is the header agtk's
+// completion script for that shell starts with. Anything else — a symlink, a
+// directory, a foreign file, the target itself — is left alone. Nothing
+// happens, and no marker is written, while the marker exists, the shell is not
+// bash, zsh or fish, HOME is unset, the completion opt-out variable is "1", or
+// the target is absent, so a later run retries once something has written it.
+// The error is a removal or a marker write that failed.
 func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
 	marker := filepath.Join(stateDir, completionCleanupMarker)
 	if _, err := os.Lstat(marker); err == nil {
@@ -133,7 +135,14 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		return nil
 	}
 
-	removeErr := removeOwnedCompletion(earlier, filepath.FromSlash(loc.Path), header)
+	// The earlier file may be the only completion the user has until something
+	// writes the target, so it stays, and the marker is not written, until then.
+	target := filepath.FromSlash(loc.Path)
+	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+
+	removeErr := removeOwnedCompletion(earlier, target, header)
 	return errors.Join(removeErr, writeCompletionCleanupMarker(stateDir, marker))
 }
 

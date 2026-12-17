@@ -81,6 +81,8 @@ func assertMarker(t *testing.T, e *completionCleanupEnv, want bool) {
 	}
 }
 
+const fishScript = "# fish completion for agtk                                 -*- shell-script -*-\n"
+
 const bashScript = "# bash completion V2 for agtk                                 -*- shell-script -*-\n__agtk_debug() { :; }\n"
 
 func TestCompletionCleanupRemovesTheBashFileOutsideXDGDataHome(t *testing.T) {
@@ -122,11 +124,14 @@ func TestCompletionCleanupRemovesTheFishFileOutsideXDGConfigHome(t *testing.T) {
 	e := newCompletionCleanupEnv(t, "fish")
 	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
 	earlier := filepath.Join(e.home(), ".config", "fish", "completions", "agtk.fish")
-	writeCompletionFile(t, earlier, "# fish completion for agtk                                 -*- shell-script -*-\n")
+	target := filepath.Join(e.home(), "cfg", "fish", "completions", "agtk.fish")
+	writeCompletionFile(t, earlier, fishScript)
+	writeCompletionFile(t, target, fishScript)
 
 	e.run(t)
 
 	assertGone(t, earlier)
+	assertPresent(t, target)
 	assertMarker(t, e, true)
 }
 
@@ -141,6 +146,7 @@ func TestCompletionCleanupLeavesAForeignFile(t *testing.T) {
 			e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
 			earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
 			writeCompletionFile(t, earlier, content)
+			writeCompletionFile(t, filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk"), bashScript)
 
 			e.run(t)
 
@@ -158,6 +164,7 @@ func TestCompletionCleanupRunsOnceTheMarkerExists(t *testing.T) {
 	}
 	earlier := filepath.Join(e.home(), ".zsh", "completions", "_agtk")
 	writeCompletionFile(t, earlier, "#compdef agtk\n")
+	writeCompletionFile(t, filepath.Join(e.vars["HOMEBREW_PREFIX"], "share", "zsh", "site-functions", "_agtk"), "#compdef agtk\n")
 
 	e.run(t)
 	assertGone(t, earlier)
@@ -214,9 +221,30 @@ func TestCompletionCleanupDoesNothingWithoutHome(t *testing.T) {
 func TestCompletionCleanupToleratesAMissingFile(t *testing.T) {
 	e := newCompletionCleanupEnv(t, "fish")
 	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
+	writeCompletionFile(t, filepath.Join(e.home(), "cfg", "fish", "completions", "agtk.fish"), fishScript)
 
 	e.run(t)
 
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupWaitsForTheTargetToExist(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	target := filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, false)
+
+	writeCompletionFile(t, target, bashScript)
+	e.run(t)
+
+	assertGone(t, earlier)
+	assertPresent(t, target)
 	assertMarker(t, e, true)
 }
 
