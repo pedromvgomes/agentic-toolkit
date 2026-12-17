@@ -71,6 +71,9 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 // While the target is absent and the earlier file is agtk's, no marker is
 // written either, so a later run retries once something has written the
 // target; when the earlier file is not agtk's, the marker is written at once.
+// For zsh no marker is written while `brew --prefix` gives nothing: the earlier
+// file may sit in the brew site-functions directory, which cannot be located
+// then, so a later run with brew on PATH decides with the real location.
 // The error is a removal or a marker write that failed.
 func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
 	marker := filepath.Join(stateDir, completionCleanupMarker)
@@ -105,11 +108,13 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		XDGConfigHome: filepath.ToSlash(env("XDG_CONFIG_HOME")),
 	}
 	var earlier string
+	resolved := true
 	switch shell {
 	case completioninstall.Zsh:
 		// The earlier location reads only `brew --prefix`; the target prefers
 		// HOMEBREW_PREFIX and falls back to the same lookup.
 		brewOut := brew()
+		resolved = brewOut != ""
 		earlier = filepath.Join(home, ".zsh", "completions", "_"+id.Name)
 		if brewOut != "" {
 			site := filepath.FromSlash(completioninstall.ZshBrewDir(filepath.ToSlash(brewOut)))
@@ -145,10 +150,16 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		if isOwnedCompletion(earlier, target, header) {
 			return nil
 		}
+		if !resolved {
+			return nil
+		}
 		return writeCompletionCleanupMarker(stateDir, marker)
 	}
 
 	removeErr := removeOwnedCompletion(earlier, target, header)
+	if !resolved {
+		return removeErr
+	}
 	return errors.Join(removeErr, writeCompletionCleanupMarker(stateDir, marker))
 }
 

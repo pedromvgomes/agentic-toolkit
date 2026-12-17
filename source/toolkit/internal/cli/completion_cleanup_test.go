@@ -120,6 +120,26 @@ func TestCompletionCleanupRemovesTheZshFileUnderTheOtherBrewPrefix(t *testing.T)
 	assertMarker(t, e, true)
 }
 
+func TestCompletionCleanupWritesNoZshMarkerWithoutABrewPrefix(t *testing.T) {
+	for _, targetExists := range []bool{true, false} {
+		e := newCompletionCleanupEnv(t, "zsh")
+		prefix := filepath.Join(filepath.Dir(e.home()), "brew")
+		e.vars["HOMEBREW_PREFIX"] = prefix
+		if err := os.MkdirAll(filepath.Join(prefix, "share", "zsh", "site-functions"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		earlier := filepath.Join(e.home(), ".zsh", "completions", "_agtk")
+		writeCompletionFile(t, earlier, "#compdef agtk\n")
+		if targetExists {
+			writeCompletionFile(t, filepath.Join(prefix, "share", "zsh", "site-functions", "_agtk"), "#compdef agtk\n")
+		}
+
+		e.run(t)
+
+		assertMarker(t, e, false)
+	}
+}
+
 func TestCompletionCleanupRemovesTheFishFileOutsideXDGConfigHome(t *testing.T) {
 	e := newCompletionCleanupEnv(t, "fish")
 	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
@@ -159,6 +179,7 @@ func TestCompletionCleanupLeavesAForeignFile(t *testing.T) {
 func TestCompletionCleanupRunsOnceTheMarkerExists(t *testing.T) {
 	e := newCompletionCleanupEnv(t, "zsh")
 	e.vars["HOMEBREW_PREFIX"] = filepath.Join(filepath.Dir(e.home()), "brew")
+	e.brew = filepath.Join(filepath.Dir(e.home()), "no-brew")
 	if err := os.MkdirAll(filepath.Join(e.vars["HOMEBREW_PREFIX"], "share", "zsh", "site-functions"), 0o755); err != nil {
 		t.Fatal(err)
 	}
