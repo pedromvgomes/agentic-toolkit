@@ -13,10 +13,11 @@ import (
 // a home and a state directory under t.TempDir, a brew that is not run, and no
 // fixed Homebrew prefixes.
 type completionCleanupEnv struct {
-	vars     map[string]string
-	stateDir string
-	brew     string
-	brewRuns int
+	vars         map[string]string
+	stateDir     string
+	brew         string
+	brewTimedOut bool
+	brewRuns     int
 }
 
 func newCompletionCleanupEnv(t *testing.T, shell string) *completionCleanupEnv {
@@ -52,9 +53,12 @@ func (e *completionCleanupEnv) runErr() error {
 		v, ok := e.vars[k]
 		return v, ok
 	}
-	brew := func() string {
+	brew := func() (string, bool) {
 		e.brewRuns++
-		return e.brew
+		if e.brewTimedOut {
+			return "", false
+		}
+		return e.brew, true
 	}
 	return cleanUpEarlierCompletion(lookup, e.stateDir, brew)
 }
@@ -567,6 +571,59 @@ func TestCompletionCleanupWaitsWhileTheTargetIsEmpty(t *testing.T) {
 	e.run(t)
 
 	assertPresent(t, earlier)
+	assertMarker(t, e, false)
+	assertWaiting(t, e, true)
+}
+
+func TestCompletionCleanupWaitsWhileTheTargetIsNotAgtks(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+	writeCompletionFile(t, filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk"), "complete -F _agtk agtk\n")
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, false)
+	assertWaiting(t, e, true)
+}
+
+func TestCompletionCleanupMarkerReplacesNothingThroughASymlink(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	victim := filepath.Join(e.home(), "victim")
+	writeCompletionFile(t, victim, "keep me\n")
+	if err := os.MkdirAll(e.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, e.stateFile(completionCleanupMarker)); err != nil {
+		t.Fatal(err)
+	}
+	// The marker check stops at anything at the marker path, so the write is
+	// exercised directly.
+	if err := writeCompletionCleanupMarker(e.stateDir, e.stateFile(completionCleanupMarker), e.stateFile(completionCleanupWaiting)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "keep me\n" {
+		t.Errorf("the symlink's target was written: %q", got)
+	}
+}
+
+func TestCompletionCleanupWaitsWhenBrewTimesOut(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "zsh")
+	e.brewTimedOut = true
+
+	e.run(t)
+
+	if e.brewRuns != 1 {
+		t.Errorf("brew ran %d times, want 1", e.brewRuns)
+	}
 	assertMarker(t, e, false)
 	assertWaiting(t, e, true)
 }
