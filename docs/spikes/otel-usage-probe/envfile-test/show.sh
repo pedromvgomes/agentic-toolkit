@@ -1,0 +1,3 @@
+#!/bin/sh
+sleep 8
+echo "AGTK_SESSION_ID=[${AGTK_SESSION_ID:-unset}] CLAUDE_CODE_SESSION_ID=[${CLAUDE_CODE_SESSION_ID:-unset}]"

@@ -1,5 +1,7 @@
 # Skill cost is attributed through span propagation across sessions
 
+Superseded by `docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md`.
+
 A skill causes spend in more than the turn that invoked it: its subagents run in their own
 transcript files, and the work it shells out to (`agtk code-review`, `agtk memory curate`, a
 `claude -p` in a `Bash` call) runs in model sessions with transcripts of their own. A dashboard

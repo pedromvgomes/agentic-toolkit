@@ -1,0 +1,3 @@
+out/
+envfile-test/*.json
+envfile-test/hook.log

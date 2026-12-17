@@ -1,5 +1,7 @@
 # The ingest contract is a versioned JSON Schema both sides test against
 
+Amended by `docs/adr/0058-usage-is-collected-from-claude-codes-opentelemetry-export-through-a-local-collector.md`: the contract is changed in place, rows are keyed on `request_id`, and a rejection is not recoverable from a transcript.
+
 The Collector and the Worker are built in separate Features and share one wire format. Neither
 may inherit a contract it had no part in, and neither may drift from it without a test failing.
 The contract is a JSON Schema with example batches under `contracts/usage-ingest/v1/`, outside
