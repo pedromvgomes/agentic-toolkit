@@ -1,0 +1,273 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// completionCleanupEnv is a hermetic environment for cleanUpEarlierCompletion:
+// a home and a state directory under t.TempDir, and a brew that is not run.
+type completionCleanupEnv struct {
+	vars     map[string]string
+	stateDir string
+	brew     string
+	brewRuns int
+}
+
+func newCompletionCleanupEnv(t *testing.T, shell string) *completionCleanupEnv {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("bash, zsh and fish have no completion target on windows")
+	}
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &completionCleanupEnv{
+		vars:     map[string]string{"HOME": home, "SHELL": "/bin/" + shell},
+		stateDir: filepath.Join(root, "state", "agentic-toolkit"),
+	}
+}
+
+func (e *completionCleanupEnv) home() string { return e.vars["HOME"] }
+
+func (e *completionCleanupEnv) run(t *testing.T) {
+	t.Helper()
+	lookup := func(k string) (string, bool) {
+		v, ok := e.vars[k]
+		return v, ok
+	}
+	brew := func() string {
+		e.brewRuns++
+		return e.brew
+	}
+	if err := cleanUpEarlierCompletion(lookup, e.stateDir, brew); err != nil {
+		t.Fatalf("cleanUpEarlierCompletion: %v", err)
+	}
+}
+
+func writeCompletionFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertGone(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("%s is still there (err %v)", path, err)
+	}
+}
+
+func assertPresent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("%s was removed: %v", path, err)
+	}
+}
+
+func assertMarker(t *testing.T, e *completionCleanupEnv, want bool) {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(e.stateDir, completionCleanupMarker))
+	if got := err == nil; got != want {
+		t.Errorf("marker present = %v, want %v (err %v)", got, want, err)
+	}
+}
+
+const bashScript = "# bash completion V2 for agtk                                 -*- shell-script -*-\n__agtk_debug() { :; }\n"
+
+func TestCompletionCleanupRemovesTheBashFileOutsideXDGDataHome(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	target := filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+	writeCompletionFile(t, target, bashScript)
+
+	e.run(t)
+
+	assertGone(t, earlier)
+	assertPresent(t, target)
+	assertMarker(t, e, true)
+	if e.brewRuns != 0 {
+		t.Errorf("brew ran %d times for bash", e.brewRuns)
+	}
+}
+
+func TestCompletionCleanupRemovesTheZshFileUnderTheOtherBrewPrefix(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "zsh")
+	root := filepath.Dir(e.home())
+	e.brew = filepath.Join(root, "brew-a")
+	e.vars["HOMEBREW_PREFIX"] = filepath.Join(root, "brew-b")
+	earlier := filepath.Join(e.brew, "share", "zsh", "site-functions", "_agtk")
+	target := filepath.Join(root, "brew-b", "share", "zsh", "site-functions", "_agtk")
+	writeCompletionFile(t, earlier, "#compdef agtk\ncompdef _agtk agtk\n")
+	writeCompletionFile(t, target, "#compdef agtk\ncompdef _agtk agtk\n")
+
+	e.run(t)
+
+	assertGone(t, earlier)
+	assertPresent(t, target)
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupRemovesTheFishFileOutsideXDGConfigHome(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "fish")
+	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
+	earlier := filepath.Join(e.home(), ".config", "fish", "completions", "agtk.fish")
+	writeCompletionFile(t, earlier, "# fish completion for agtk                                 -*- shell-script -*-\n")
+
+	e.run(t)
+
+	assertGone(t, earlier)
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupLeavesAForeignFile(t *testing.T) {
+	for name, content := range map[string]string{
+		"another tool":      "# bash completion V2 for agtkx\n",
+		"header not first":  "#!/bin/bash\n# bash completion V2 for agtk\n",
+		"hand-written file": "complete -F _agtk agtk\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCompletionCleanupEnv(t, "bash")
+			e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+			earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+			writeCompletionFile(t, earlier, content)
+
+			e.run(t)
+
+			assertPresent(t, earlier)
+			assertMarker(t, e, true)
+		})
+	}
+}
+
+func TestCompletionCleanupRunsOnceTheMarkerExists(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "zsh")
+	e.vars["HOMEBREW_PREFIX"] = filepath.Join(filepath.Dir(e.home()), "brew")
+	if err := os.MkdirAll(filepath.Join(e.vars["HOMEBREW_PREFIX"], "share", "zsh", "site-functions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	earlier := filepath.Join(e.home(), ".zsh", "completions", "_agtk")
+	writeCompletionFile(t, earlier, "#compdef agtk\n")
+
+	e.run(t)
+	assertGone(t, earlier)
+	assertMarker(t, e, true)
+	runs := e.brewRuns
+
+	writeCompletionFile(t, earlier, "#compdef agtk\n")
+	e.run(t)
+	assertPresent(t, earlier)
+	if e.brewRuns != runs {
+		t.Errorf("brew ran again once the marker existed")
+	}
+}
+
+func TestCompletionCleanupLeavesTheFileWhenItIsTheTarget(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupLeavesTheTargetReachedThroughASymlinkedDirectory(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	real := filepath.Join(e.home(), ".local", "share")
+	writeCompletionFile(t, filepath.Join(real, "bash-completion", "completions", "agtk"), bashScript)
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	if err := os.Symlink(real, e.vars["XDG_DATA_HOME"]); err != nil {
+		t.Fatal(err)
+	}
+
+	e.run(t)
+
+	assertPresent(t, filepath.Join(real, "bash-completion", "completions", "agtk"))
+}
+
+func TestCompletionCleanupDoesNothingWithoutHome(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	home := e.home()
+	delete(e.vars, "HOME")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(home, "data")
+	earlier := filepath.Join(home, ".local", "share", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, false)
+}
+
+func TestCompletionCleanupToleratesAMissingFile(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "fish")
+	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
+
+	e.run(t)
+
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupLeavesASymlink(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	elsewhere := filepath.Join(e.home(), "elsewhere")
+	writeCompletionFile(t, elsewhere, bashScript)
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	if err := os.MkdirAll(filepath.Dir(earlier), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, earlier); err != nil {
+		t.Fatal(err)
+	}
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertPresent(t, elsewhere)
+}
+
+func TestCompletionCleanupLeavesADirectory(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "fish")
+	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
+	earlier := filepath.Join(e.home(), ".config", "fish", "completions", "agtk.fish")
+	if err := os.MkdirAll(earlier, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+}
+
+func TestCompletionCleanupSkipsAnUnsupportedShellAndTheOptOut(t *testing.T) {
+	for name, set := range map[string]func(*completionCleanupEnv){
+		"unsupported shell": func(e *completionCleanupEnv) { e.vars["SHELL"] = "/bin/tcsh" },
+		"opt-out":           func(e *completionCleanupEnv) { e.vars["AGTK_NO_COMPLETION"] = "1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCompletionCleanupEnv(t, "bash")
+			e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+			earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+			writeCompletionFile(t, earlier, bashScript)
+			set(e)
+
+			e.run(t)
+
+			assertPresent(t, earlier)
+			assertMarker(t, e, false)
+		})
+	}
+}

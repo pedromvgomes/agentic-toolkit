@@ -1,0 +1,226 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	vcli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/spec"
+	"go.vipengele.org/cli/spec/completioninstall"
+	"go.vipengele.org/cli/spec/paths"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
+)
+
+// completionCleanupMarker is the file in agtk's state directory whose presence
+// records that the earlier completion file has been dealt with, so a command
+// costs one stat once it exists.
+const completionCleanupMarker = "completion-cleanup-done"
+
+// completionHeaderLimit bounds how much of a candidate file is read for its
+// first line.
+const completionHeaderLimit = 512
+
+// removeEarlierCompletion is the pre-run hook running cleanUpEarlierCompletion
+// against the execution's environment and agtk's state directory. It returns
+// nil whatever happens: a pre-run hook's error stops the command, and on
+// `guard footers` that would let a commit through unchecked. A file it finds
+// to be agtk's and cannot remove is a warning.
+func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.CommandInfo) (context.Context, error) {
+	dirs, err := paths.Resolve(identity.Agtk(), paths.Options{
+		Layout:      vcli.PathsLayoutFrom(ctx),
+		LookupEnv:   inv.Env.LookupEnv,
+		UserHomeDir: homeOf(inv.Env),
+	}, paths.State)
+	if err != nil {
+		return ctx, nil
+	}
+	if err := cleanUpEarlierCompletion(inv.Env.LookupEnv, dirs.State(), brewPrefix); err != nil {
+		inv.Warning("%v", err)
+	}
+	return ctx, nil
+}
+
+// cleanUpEarlierCompletion removes the completion script agtk wrote, for the
+// shell $SHELL names, at the location agtk's own installer chose rather than
+// the one completioninstall.Target chooses, and then writes the marker into
+// stateDir.
+//
+// The earlier location is:
+//
+//   - zsh: $(brew --prefix)/share/zsh/site-functions/_agtk when that directory
+//     is writable, else $HOME/.zsh/completions/_agtk;
+//   - bash: $HOME/.local/share/bash-completion/completions/agtk;
+//   - fish: $HOME/.config/fish/completions/agtk.fish.
+//
+// The file is removed only when it is a regular file, is not the file
+// completioninstall.Target chooses for the shell, and its first line is the
+// header agtk's completion script for that shell starts with. Anything else
+// — a symlink, a directory, a foreign file, the target itself — is left
+// alone. Nothing happens, and no marker is written, while the marker exists,
+// the shell is not bash, zsh or fish, HOME is unset, or the completion opt-out
+// variable is "1". The error is a removal or a marker write that failed.
+func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
+	marker := filepath.Join(stateDir, completionCleanupMarker)
+	if _, err := os.Lstat(marker); err == nil {
+		return nil
+	}
+	env := func(key string) string {
+		v, _ := lookupEnv(key)
+		return v
+	}
+	id := identity.Agtk()
+	if optOut, _ := id.EnvVar(completioninstall.NoCompletionEnvSuffix); env(optOut) == "1" {
+		return nil
+	}
+	shell, ok := completioninstall.ParseShell(env("SHELL"))
+	if !ok {
+		return nil
+	}
+	header, ok := completionHeaders[shell]
+	if !ok {
+		return nil
+	}
+	home := env("HOME")
+	if home == "" {
+		return nil
+	}
+
+	targetEnv := completioninstall.Env{
+		GOOS:          runtime.GOOS,
+		Home:          filepath.ToSlash(home),
+		XDGDataHome:   filepath.ToSlash(env("XDG_DATA_HOME")),
+		XDGConfigHome: filepath.ToSlash(env("XDG_CONFIG_HOME")),
+	}
+	var earlier string
+	switch shell {
+	case completioninstall.Zsh:
+		// The earlier location reads only `brew --prefix`; the target prefers
+		// HOMEBREW_PREFIX and falls back to the same lookup.
+		brewOut := brew()
+		earlier = filepath.Join(home, ".zsh", "completions", "_"+id.Name)
+		if brewOut != "" {
+			site := filepath.FromSlash(completioninstall.ZshBrewDir(filepath.ToSlash(brewOut)))
+			if completionDirWritable(site) {
+				earlier = filepath.Join(site, "_"+id.Name)
+			}
+		}
+		prefix := env("HOMEBREW_PREFIX")
+		if prefix == "" {
+			prefix = brewOut
+		}
+		if prefix != "" {
+			targetEnv.BrewPrefix = filepath.ToSlash(prefix)
+			targetEnv.BrewDirUsable = completionDirWritable(filepath.FromSlash(completioninstall.ZshBrewDir(targetEnv.BrewPrefix)))
+		}
+	case completioninstall.Bash:
+		earlier = filepath.Join(home, ".local", "share", "bash-completion", "completions", id.Name)
+	case completioninstall.Fish:
+		earlier = filepath.Join(home, ".config", "fish", "completions", id.Name+".fish")
+	}
+	// On windows Target has no bash, zsh or fish location and update installs
+	// none there, so the earlier file is the only one and stays.
+	loc, _, ok := completioninstall.Target(shell, id.Name, targetEnv)
+	if !ok {
+		return nil
+	}
+
+	removeErr := removeOwnedCompletion(earlier, filepath.FromSlash(loc.Path), header)
+	return errors.Join(removeErr, writeCompletionCleanupMarker(stateDir, marker))
+}
+
+// completionHeaders is the first line of agtk's completion script per shell,
+// up to the text that follows it on the same line.
+var completionHeaders = map[completioninstall.Shell]string{
+	completioninstall.Bash: "# bash completion V2 for agtk",
+	completioninstall.Zsh:  "#compdef agtk",
+	completioninstall.Fish: "# fish completion for agtk",
+}
+
+// removeOwnedCompletion removes earlier when it is a regular file other than
+// target whose first line is header, alone or followed by a space. A missing
+// or unreadable file is not an error; a removal that fails is.
+func removeOwnedCompletion(earlier, target, header string) error {
+	if filepath.Clean(earlier) == filepath.Clean(target) {
+		return nil
+	}
+	info, err := os.Lstat(earlier)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	// A directory symlink on either path can make two different strings name
+	// one file; the target is never removed.
+	if tinfo, err := os.Stat(target); err == nil && os.SameFile(info, tinfo) {
+		return nil
+	}
+	if !hasCompletionHeader(earlier, info, header) {
+		return nil
+	}
+	if err := os.Remove(earlier); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// hasCompletionHeader reports that the file at path, still the file info
+// describes, starts with header followed by a space or the end of the line.
+func hasCompletionHeader(path string, info fs.FileInfo, header string) bool {
+	f, err := os.Open(path) // #nosec G304 -- path is agtk's own earlier completion location, built from HOME and a fixed suffix
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return false
+	}
+	line, err := bufio.NewReader(io.LimitReader(f, completionHeaderLimit)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false
+	}
+	line = strings.TrimRight(line, "\r\n")
+	return line == header || strings.HasPrefix(line, header+" ")
+}
+
+// writeCompletionCleanupMarker creates the marker, and stateDir if missing,
+// owner-only.
+func writeCompletionCleanupMarker(stateDir, marker string) error {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(marker, nil, 0o600)
+}
+
+// completionDirWritable reports that dir is a directory a file can be created
+// in, by creating one there and removing it.
+func completionDirWritable(dir string) bool {
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	probe, err := os.CreateTemp(dir, ".agtk-write-probe-")
+	if err != nil {
+		return false
+	}
+	_ = probe.Close()
+	_ = os.Remove(probe.Name())
+	return true
+}
+
+// brewPrefix is what `brew --prefix` prints, trimmed, and "" when brew is
+// missing or fails.
+func brewPrefix() string {
+	out, err := exec.Command("brew", "--prefix").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}

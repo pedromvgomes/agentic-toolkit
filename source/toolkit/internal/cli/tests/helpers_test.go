@@ -182,12 +182,14 @@ func ownDirsOnly(t *testing.T) func(string) (string, bool) {
 // state directories moved to directories of the test's own. The App resolves
 // them from AGTK_HOME, then XDG_CONFIG_HOME and XDG_STATE_HOME and, with those
 // unset, from the home directory of the user running the test, so a run
-// without this would read the developer's own config.yaml.
+// without this would read the developer's own config.yaml. It also leaves
+// SHELL unset, so no shell-completion cleanup touches the real home directory.
 func isolatedLookupEnv(t *testing.T) func(string) (string, bool) {
 	t.Helper()
 	dir := t.TempDir()
 	isolated := map[string]string{
 		"AGTK_HOME":       "",
+		"SHELL":           "",
 		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
 		"XDG_STATE_HOME":  filepath.Join(dir, "state"),
 	}
