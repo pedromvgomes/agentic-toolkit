@@ -185,6 +185,13 @@ those issues could have written, so the heredoc that writes it follows the `issu
 fresh-delimiter rule: a delimiter generated in a Bash call of its own once the body is final,
 matching no line of it, used for that one heredoc and never a fixed word.
 
+Every write to GitHub is one plain `gh` call in a Bash call of its own, with the body or title read
+from a file. Never wrap it in a script: an interpreter that rewrites the body, a chain of several
+writes, a loop over issues. The `gh issue edit`, `create` and `comment` grants match a command that
+starts with that call, so a script around it matches none, and auto mode refuses it as an
+unreviewed write even after the plan was approved. Change a body by editing its file with the file
+tools, then write it; several issues are several calls.
+
 ```bash
 body="$(mktemp)"
 # write the body into "$body", following the template
