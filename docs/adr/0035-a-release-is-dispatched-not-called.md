@@ -1,5 +1,7 @@
 # A release is dispatched, not called
 
+Status: superseded by ADR-0059.
+
 Narrows `docs/adr/0030-a-release-is-the-merge-of-its-notes.md`: where it says the release is a
 reusable workflow that `auto-release.yml` calls, the release is a workflow that `auto-release.yml`
 dispatches. The merge of the notes is still the release, and `docs/adr/0034-release-checksums-are-signed-with-minisign.md`
