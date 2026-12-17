@@ -248,6 +248,27 @@ func TestCompletionCleanupWaitsForTheTargetToExist(t *testing.T) {
 	assertMarker(t, e, true)
 }
 
+func TestCompletionCleanupWritesTheMarkerWithNoEarlierFileAndNoTarget(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+
+	e.run(t)
+
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupWritesTheMarkerForAForeignFileWithNoTarget(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, "complete -F _agtk agtk\n")
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, true)
+}
+
 func TestCompletionCleanupLeavesASymlink(t *testing.T) {
 	e := newCompletionCleanupEnv(t, "bash")
 	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")

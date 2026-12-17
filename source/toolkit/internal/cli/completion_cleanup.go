@@ -67,8 +67,10 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 // completion script for that shell starts with. Anything else — a symlink, a
 // directory, a foreign file, the target itself — is left alone. Nothing
 // happens, and no marker is written, while the marker exists, the shell is not
-// bash, zsh or fish, HOME is unset, the completion opt-out variable is "1", or
-// the target is absent, so a later run retries once something has written it.
+// bash, zsh or fish, HOME is unset or the completion opt-out variable is "1".
+// While the target is absent and the earlier file is agtk's, no marker is
+// written either, so a later run retries once something has written the
+// target; when the earlier file is not agtk's, the marker is written at once.
 // The error is a removal or a marker write that failed.
 func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
 	marker := filepath.Join(stateDir, completionCleanupMarker)
@@ -135,11 +137,15 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		return nil
 	}
 
-	// The earlier file may be the only completion the user has until something
-	// writes the target, so it stays, and the marker is not written, until then.
+	// An earlier file of agtk's may be the only completion the user has until
+	// something writes the target, so while the target is absent it stays and the
+	// marker is not written. With no such file there is nothing to wait for.
 	target := filepath.FromSlash(loc.Path)
 	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
-		return nil
+		if isOwnedCompletion(earlier, target, header) {
+			return nil
+		}
+		return writeCompletionCleanupMarker(stateDir, marker)
 	}
 
 	removeErr := removeOwnedCompletion(earlier, target, header)
@@ -154,29 +160,34 @@ var completionHeaders = map[completioninstall.Shell]string{
 	completioninstall.Fish: "# fish completion for agtk",
 }
 
-// removeOwnedCompletion removes earlier when it is a regular file other than
-// target whose first line is header, alone or followed by a space. A missing
-// or unreadable file is not an error; a removal that fails is.
+// removeOwnedCompletion removes earlier when isOwnedCompletion reports it is
+// agtk's. A missing or unreadable file is not an error; a removal that fails is.
 func removeOwnedCompletion(earlier, target, header string) error {
-	if filepath.Clean(earlier) == filepath.Clean(target) {
-		return nil
-	}
-	info, err := os.Lstat(earlier)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil
-	}
-	// A directory symlink on either path can make two different strings name
-	// one file; the target is never removed.
-	if tinfo, err := os.Stat(target); err == nil && os.SameFile(info, tinfo) {
-		return nil
-	}
-	if !hasCompletionHeader(earlier, info, header) {
+	if !isOwnedCompletion(earlier, target, header) {
 		return nil
 	}
 	if err := os.Remove(earlier); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+// isOwnedCompletion reports that earlier is a regular file other than target
+// whose first line is header, alone or followed by a space.
+func isOwnedCompletion(earlier, target, header string) bool {
+	if filepath.Clean(earlier) == filepath.Clean(target) {
+		return false
+	}
+	info, err := os.Lstat(earlier)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	// A directory symlink on either path can make two different strings name
+	// one file; the target is never removed.
+	if tinfo, err := os.Stat(target); err == nil && os.SameFile(info, tinfo) {
+		return false
+	}
+	return hasCompletionHeader(earlier, info, header)
 }
 
 // hasCompletionHeader reports that the file at path, still the file info
