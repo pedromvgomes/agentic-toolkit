@@ -135,18 +135,35 @@ jobs:
             git tag "$TAG"
           fi
 
+      # goreleaser v2.20.2 from its upstream release, pinned by the SHA-256 of its archive: the ship
+      # stage signs the checksums.txt this build produces.
+      - id: install-goreleaser
+        name: Install goreleaser
+        env:
+          GORELEASER_URL: https://github.com/goreleaser/goreleaser/releases/download/v2.20.2/goreleaser_Linux_x86_64.tar.gz
+          GORELEASER_SHA256: f3d24969a7389a46613875711d15a96d8f6ef1553d84c6ace09d69ac1e7d44c0
+        run: |
+          dir="$(mktemp -d "${RUNNER_TEMP}/goreleaser.XXXXXX")"
+          archive="${dir}/${GORELEASER_URL##*/}"
+          curl --fail --silent --show-error --location --proto '=https' --output "$archive" "$GORELEASER_URL"
+          got="$(sha256sum "$archive" | cut -d' ' -f1)"
+          if [[ "$got" != "$GORELEASER_SHA256" ]]; then
+            echo "::error::${GORELEASER_URL##*/} has SHA-256 ${got}, not the pinned ${GORELEASER_SHA256}"
+            exit 1
+          fi
+          tar -xzf "$archive" -C "$dir" goreleaser
+          echo "path=${dir}/goreleaser" >> "$GITHUB_OUTPUT"
+
       # --skip=publish: goreleaser builds the archives and checksums.txt into source/toolkit/dist
       # and uploads nothing, so it needs no token. GORELEASER_CURRENT_TAG names the release among
       # the tags of the commit, which can be several.
       - id: goreleaser
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.20.2
-          workdir: source/toolkit
-          args: release --clean --skip=publish
+        name: Build the release assets
+        working-directory: source/toolkit
         env:
+          GORELEASER: ${{ steps.install-goreleaser.outputs.path }}
           GORELEASER_CURRENT_TAG: ${{ steps.entry.outputs.tag }}
+        run: '"$GORELEASER" release --clean --skip=publish'
 
       # The artifact holds the contents of the staging directory, so its root is `<tag>/`.
       - id: stage

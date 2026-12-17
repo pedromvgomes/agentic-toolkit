@@ -102,9 +102,10 @@ func TestToleo_ReleasesTheToolkitModuleAsAssetsUnderBareVersionTags(t *testing.T
 func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *testing.T) {
 	raw := readFile(t, filepath.Join(repoRoot(t), ".github", "workflows", "toleo-build.yml"))
 	for _, want := range []string{
-		"goreleaser/goreleaser-action@",
-		"args: release --clean --skip=publish",
-		"workdir: source/toolkit",
+		"GORELEASER_SHA256: ",
+		`"$got" != "$GORELEASER_SHA256"`,
+		`release --clean --skip=publish`,
+		"working-directory: source/toolkit",
 		"go-version-file: source/toolkit/go.mod",
 		"dist=source/toolkit/dist",
 		"${dist}/checksums.txt",
@@ -112,6 +113,14 @@ func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *tes
 		if !strings.Contains(raw, want) {
 			t.Errorf("toleo-build.yml does not contain %q", want)
 		}
+	}
+	if strings.Contains(raw, "goreleaser-action") {
+		t.Errorf("toleo-build.yml installs goreleaser through an action instead of a pinned digest")
+	}
+	check := strings.Index(raw, `"$got" != "$GORELEASER_SHA256"`)
+	run := strings.Index(raw, "release --clean --skip=publish")
+	if check < 0 || run < 0 || check > run {
+		t.Errorf("toleo-build.yml must compare the goreleaser digest before running goreleaser")
 	}
 }
 
