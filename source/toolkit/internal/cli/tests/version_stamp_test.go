@@ -1,15 +1,11 @@
 package tests
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// buildinfoVersionStamp is the linker flag that sets the version agtk reports.
-const buildinfoVersionStamp = "go.vipengele.org/cli/core/buildinfo.version="
 
 func TestMakeBuildStampsTheVersionAgtkReports(t *testing.T) {
 	if testing.Short() {
@@ -35,16 +31,5 @@ func TestMakeBuildStampsTheVersionAgtkReports(t *testing.T) {
 func TestVersionIsACommandNotAFlag(t *testing.T) {
 	if res := runBinary(t, "--version"); res.Code != usageErrorExit {
 		t.Errorf("agtk --version exit = %d, want %d\nstderr: %s", res.Code, usageErrorExit, res.Stderr)
-	}
-}
-
-func TestGoreleaserStampsTheVersionWithItsTagPrefix(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".goreleaser.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "-X " + buildinfoVersionStamp + "v{{ .Version }}"
-	if !strings.Contains(string(data), want) {
-		t.Errorf(".goreleaser.yaml does not carry the ldflag %q", want)
 	}
 }

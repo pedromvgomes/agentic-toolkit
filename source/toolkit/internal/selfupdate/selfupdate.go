@@ -22,7 +22,7 @@ import (
 var publicKey string
 
 // AssetTemplate names a release's archive for a platform. It must name the
-// file .goreleaser.yaml's archive name_template does, or no release has an
+// file source/toolkit/.goreleaser.yaml's archive name_template does, or no release has an
 // asset the updater finds.
 const AssetTemplate = "{name}_{version}_{os}_{arch}.{ext}"
 

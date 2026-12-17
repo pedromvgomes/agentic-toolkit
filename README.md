@@ -53,6 +53,7 @@ release tags stay plain semver instead of needing a `source/toolkit/` prefix.
 agentic-toolkit/
   source/toolkit/       # the Go tooling, and the Go module
     go.mod, go.sum      # the module root — every `go` command runs here
+    .goreleaser.yaml    # release-time build matrix (darwin/linux × amd64/arm64)
     cmd/agtk/           # CLI entrypoint
     internal/           # CLI implementation (private packages)
     tools/              # code generators run via `go generate`
@@ -73,7 +74,6 @@ agentic-toolkit/
         serena.yaml
         ...
   install.sh            # platform-detecting installer (curl | sh entry point)
-  .goreleaser.yaml      # release-time build matrix (darwin/linux × amd64/arm64)
 ```
 
 ## Building from source
