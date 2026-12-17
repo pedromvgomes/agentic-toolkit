@@ -32,13 +32,13 @@
 #   included. The tag stage runs only after the module's build succeeded, so a build whose jobs
 #   all skip stops the module's release as a failed build would.
 #
-# The steps of a build, for one release commit:
+# The steps of a build, for every entry of the plan, each built at its own `commit`:
 #
 #   - uses: actions/checkout@<sha>
 #     with:
-#       ref: <the entry's commit>
+#       fetch-depth: 0
 #       persist-credentials: false
-#   - run: <build every entry into dist/<tag>/>
+#   - run: <for every entry, build at the entry's commit into dist/<tag>/>
 #   - uses: actions/upload-artifact@<sha>
 #     with:
 #       name: ${{ inputs.artifact }}
@@ -77,39 +77,8 @@ jobs:
     outputs:
       assets: ${{ steps.stage.outputs.assets }}
     steps:
-      - id: entry
-        name: Read the release to build
-        env:
-          MODULE: ${{ inputs.module }}
-          PENDING: ${{ inputs.pending }}
-          UNFINISHED: ${{ inputs.unfinished }}
-        run: |
-          entries="$(jq -c -n '(env.PENDING | fromjson) + (env.UNFINISHED | fromjson)')"
-          count="$(jq 'length' <<<"$entries")"
-          if [[ "$count" -ne 1 ]]; then
-            echo "::error::the plan lists ${count} releases to build; toleo releases one module, so want exactly one"
-            exit 1
-          fi
-          if [[ "$(jq -r '.[0].path' <<<"$entries")" != "$MODULE" ]]; then
-            echo "::error::the release to build is not of the module ${MODULE//[$'\r\n']/ }"
-            exit 1
-          fi
-          tag="$(jq -r '.[0].tag' <<<"$entries")"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::the release tag is not vX.Y.Z"
-            exit 1
-          fi
-          commit="$(jq -r '.[0].commit' <<<"$entries")"
-          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::the release commit of ${tag} is not a full commit SHA"
-            exit 1
-          fi
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.entry.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -117,32 +86,6 @@ jobs:
         with:
           go-version-file: source/toolkit/go.mod
           cache: false
-
-      # The Go suite runs at the release commit, so a failing test fails the build before toleo tags
-      # anything. The tests shell out to git against file:// fixture repos, which `git init -b main`
-      # matches only with a pinned default branch.
-      - id: test
-        name: Run the Go suite
-        run: |
-          git config --global init.defaultBranch main
-          go -C source/toolkit test ./...
-
-      # goreleaser builds a tagged checkout, and a pending release has no tag yet: a lightweight
-      # tag at the release commit, local to this job and never pushed, stands in for it. An
-      # unfinished release is already tagged, and its tag must be on the release commit.
-      - id: tag
-        name: Tag the release commit locally
-        env:
-          TAG: ${{ steps.entry.outputs.tag }}
-        run: |
-          if git rev-parse --quiet --verify "refs/tags/${TAG}" >/dev/null; then
-            if [[ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]]; then
-              echo "::error::${TAG} exists on another commit than the release commit"
-              exit 1
-            fi
-          else
-            git tag "$TAG"
-          fi
 
       # goreleaser v2.20.2 from its upstream release, pinned by the SHA-256 of its archive: the ship
       # stage signs the checksums.txt this build produces.
@@ -163,27 +106,79 @@ jobs:
           tar -xzf "$archive" -C "$dir" goreleaser
           echo "path=${dir}/goreleaser" >> "$GITHUB_OUTPUT"
 
+      # Every entry of the plan, pending and unfinished, is built at its own release commit in a
+      # detached worktree, so one failed release never blocks the one merged after it. The plan is
+      # validated whole before anything is built, and an empty plan is an error.
+      #
+      # The Go suite runs at each release commit, so a failing test fails the build before toleo
+      # tags anything. The tests shell out to git against file:// fixture repos, which
+      # `git init -b main` matches only with a pinned default branch.
+      #
+      # goreleaser builds a tagged checkout, and a pending release has no tag yet: a lightweight tag
+      # at the release commit, local to this job and never pushed, stands in for it. An unfinished
+      # release is already tagged, and its tag must be on the release commit.
+      #
       # --skip=publish: goreleaser builds the archives and checksums.txt into source/toolkit/dist
       # and uploads nothing, so it needs no token. GORELEASER_CURRENT_TAG names the release among
       # the tags of the commit, which can be several.
-      - id: goreleaser
-        name: Build the release assets
-        working-directory: source/toolkit
-        env:
-          GORELEASER: ${{ steps.install-goreleaser.outputs.path }}
-          GORELEASER_CURRENT_TAG: ${{ steps.entry.outputs.tag }}
-        run: '"$GORELEASER" release --clean --skip=publish'
-
+      #
       # The artifact holds the contents of the staging directory, so its root is `<tag>/`.
       - id: stage
-        name: Stage the release assets
+        name: Build and stage the release assets
         env:
-          TAG: ${{ steps.entry.outputs.tag }}
+          MODULE: ${{ inputs.module }}
+          PENDING: ${{ inputs.pending }}
+          UNFINISHED: ${{ inputs.unfinished }}
+          GORELEASER: ${{ steps.install-goreleaser.outputs.path }}
         run: |
+          entries="$(jq -c -n '(env.PENDING | fromjson) + (env.UNFINISHED | fromjson)')"
+          count="$(jq 'length' <<<"$entries")"
+          if [[ "$count" -eq 0 ]]; then
+            echo "::error::the plan lists no release to build"
+            exit 1
+          fi
+          for ((i = 0; i < count; i++)); do
+            if [[ "$(jq -r ".[$i].path" <<<"$entries")" != "$MODULE" ]]; then
+              echo "::error::release ${i} of the plan is not of the module ${MODULE//[$'\r\n']/ }"
+              exit 1
+            fi
+            tag="$(jq -r ".[$i].tag" <<<"$entries")"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release ${i} of the plan has a tag that is not vX.Y.Z"
+              exit 1
+            fi
+            commit="$(jq -r ".[$i].commit" <<<"$entries")"
+            if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::the release commit of ${tag} is not a full commit SHA"
+              exit 1
+            fi
+          done
+
+          git config --global init.defaultBranch main
           root="${RUNNER_TEMP}/toleo-assets"
-          mkdir -p "${root}/${TAG}"
-          dist=source/toolkit/dist
-          cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${TAG}/"
+          for ((i = 0; i < count; i++)); do
+            tag="$(jq -r ".[$i].tag" <<<"$entries")"
+            commit="$(jq -r ".[$i].commit" <<<"$entries")"
+            worktree="${RUNNER_TEMP}/toleo-build-${i}"
+            git worktree add --detach "$worktree" "$commit"
+
+            go -C "${worktree}/source/toolkit" test ./...
+
+            if git rev-parse --quiet --verify "refs/tags/${tag}" >/dev/null; then
+              if [[ "$(git rev-parse "${tag}^{commit}")" != "$commit" ]]; then
+                echo "::error::${tag} exists on another commit than the release commit"
+                exit 1
+              fi
+            else
+              git tag "$tag" "$commit"
+            fi
+
+            (cd "${worktree}/source/toolkit" && GORELEASER_CURRENT_TAG="$tag" "$GORELEASER" release --clean --skip=publish)
+
+            dist="${worktree}/source/toolkit/dist"
+            mkdir -p "${root}/${tag}"
+            cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${tag}/"
+          done
           echo "dir=${root}" >> "$GITHUB_OUTPUT"
           echo "assets=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 

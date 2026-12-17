@@ -105,9 +105,8 @@ func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *tes
 		"GORELEASER_SHA256: ",
 		`"$got" != "$GORELEASER_SHA256"`,
 		`release --clean --skip=publish`,
-		"working-directory: source/toolkit",
 		"go-version-file: source/toolkit/go.mod",
-		"dist=source/toolkit/dist",
+		`dist="${worktree}/source/toolkit/dist"`,
 		"${dist}/checksums.txt",
 	} {
 		if !strings.Contains(raw, want) {
@@ -117,18 +116,32 @@ func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *tes
 	if strings.Contains(raw, "goreleaser-action") {
 		t.Errorf("toleo-build.yml installs goreleaser through an action instead of a pinned digest")
 	}
-	check := strings.Index(raw, `"$got" != "$GORELEASER_SHA256"`)
-	run := strings.Index(raw, "release --clean --skip=publish")
-	if check < 0 || run < 0 || check > run {
-		t.Errorf("toleo-build.yml must compare the goreleaser digest before running goreleaser")
-	}
 
 	steps := loadWorkflow(t, "toleo-build.yml").Jobs["build"].Steps
-	test := stepIndex(steps, "git config --global init.defaultBranch main", "go -C source/toolkit test ./...")
 	install := stepIndex(steps, `"$got" != "$GORELEASER_SHA256"`)
 	build := stepIndex(steps, "release --clean --skip=publish")
-	if test < 0 || install < 0 || build < 0 || test > install || test > build {
-		t.Errorf("toleo-build.yml must run the Go suite before installing and running goreleaser: test %d, install %d, goreleaser %d", test, install, build)
+	if install < 0 || build < 0 || install > build {
+		t.Fatalf("toleo-build.yml must install goreleaser, digest-checked, before running it: install %d, goreleaser %d", install, build)
+	}
+	script := steps[build].Run
+	test := strings.Index(script, "test ./...")
+	run := strings.Index(script, "release --clean --skip=publish")
+	if test < 0 || test > run {
+		t.Errorf("toleo-build.yml must run the Go suite before goreleaser in the build loop")
+	}
+	for _, want := range []string{
+		"git config --global init.defaultBranch main",
+		`go -C "${worktree}/source/toolkit" test ./...`,
+		`cd "${worktree}/source/toolkit" && GORELEASER_CURRENT_TAG="$tag"`,
+		"git worktree add --detach",
+		`cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${tag}/"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("toleo-build.yml build step does not contain %q", want)
+		}
+	}
+	if strings.Contains(script, "-ne 1") {
+		t.Errorf("toleo-build.yml must build every entry of the plan, not exactly one")
 	}
 }
 
