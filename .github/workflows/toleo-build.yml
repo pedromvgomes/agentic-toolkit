@@ -184,7 +184,7 @@ jobs:
             dist="${worktree}/source/toolkit/dist"
             mkdir -p "${root}/${tag}"
             cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${tag}/"
-            git worktree remove --force "$worktree"
+            git worktree remove --force "$worktree" || echo "::warning::could not remove the worktree ${worktree}"
           done
           echo "dir=${root}" >> "$GITHUB_OUTPUT"
           echo "assets=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
