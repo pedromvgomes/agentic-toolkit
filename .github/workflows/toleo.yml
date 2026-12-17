@@ -221,7 +221,7 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag-source-toolkit.result == 'success' && !contains(needs.*.result, 'failure') && contains(fromJSON(needs.plan.outputs.modules), 'source/toolkit') }}
     uses: ./.github/workflows/toleo-ship.yml
     permissions:
-      contents: read
+      contents: write
     with:
       module: source/toolkit
       pending: ${{ needs.plan.outputs.pending-source-toolkit }}

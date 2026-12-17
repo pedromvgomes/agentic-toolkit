@@ -51,8 +51,144 @@ on:
 jobs:
   ship:
     runs-on: ubuntu-latest
+    # MINISIGN_KEY is a secret of the `release` environment, which admits `main` alone. The job
+    # resolves it only because it declares that environment and toleo.yml passes `secrets: inherit`.
+    environment: release
     steps:
-      - name: Nothing to ship
+      - id: tags
+        name: Read the releases to sign
         env:
-          MODULE: ${{ inputs.module }}
-        run: echo "toleo-ship.yml ships nothing for ${MODULE} beyond its GitHub Release."
+          PENDING: ${{ inputs.pending }}
+          UNFINISHED: ${{ inputs.unfinished }}
+        run: |
+          tags="$(jq -c -n '[(env.PENDING | fromjson) + (env.UNFINISHED | fromjson) | .[].tag]')"
+          if ! jq -e 'all(.[]; type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$tags" >/dev/null; then
+            echo "::error::a release tag is not vX.Y.Z"
+            exit 1
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq length <<<"$tags")" >> "$GITHUB_OUTPUT"
+
+      # The checkout holds the public key the signature is verified against, at the release run's
+      # commit on `main`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: source/toolkit/internal/selfupdate/minisign.pub
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # minisign 0.12 from its upstream release, pinned by the SHA-256 of its archive.
+      - id: install-minisign
+        name: Install minisign
+        env:
+          MINISIGN_URL: https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
+        run: |
+          dir="$(mktemp -d "${RUNNER_TEMP}/minisign.XXXXXX")"
+          archive="${dir}/${MINISIGN_URL##*/}"
+          curl --fail --silent --show-error --location --proto '=https' --output "$archive" "$MINISIGN_URL"
+          got="$(sha256sum "$archive" | cut -d' ' -f1)"
+          if [[ "$got" != "$MINISIGN_SHA256" ]]; then
+            echo "::error::${MINISIGN_URL##*/} has SHA-256 ${got}, not the pinned ${MINISIGN_SHA256}"
+            exit 1
+          fi
+          member="minisign-linux/x86_64/minisign"
+          tar -xzf "$archive" -C "$dir" "$member"
+          chmod +x "${dir}/${member}"
+          echo "path=${dir}/${member}" >> "$GITHUB_OUTPUT"
+
+      # gh finds a draft Release by its tag, which takes the push access contents: write grants.
+      # Every loop below counts the tags it handled against the tags step's count: a failing body
+      # command fails the step under bash -e, and the count catches a list that came back short.
+      - id: download
+        name: Download checksums.txt of each draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          COUNT: ${{ steps.tags.outputs.count }}
+        run: |
+          root="${RUNNER_TEMP}/toleo-ship"
+          handled=0
+          while read -r tag; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
+              --pattern checksums.txt --dir "${root}/${tag}"
+            handled=$((handled + 1))
+          done < <(jq -r '.[]' <<<"$TAGS")
+          if [[ "$handled" -ne "$COUNT" ]]; then
+            echo "::error::downloaded checksums.txt for ${handled} of ${COUNT} releases"
+            exit 1
+          fi
+          echo "dir=${root}" >> "$GITHUB_OUTPUT"
+
+      # The secret key lives in a file only the runner user can read, for this step only, and is
+      # never an argument. An empty secret means the job ran outside the `release` environment or the
+      # secret is missing; signing with it would fail only at minisign, so it is refused first.
+      # stdin is closed so a key that asks for a password fails instead of waiting.
+      - id: sign
+        name: Sign checksums.txt
+        env:
+          MINISIGN: ${{ steps.install-minisign.outputs.path }}
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+          ROOT: ${{ steps.download.outputs.dir }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          COUNT: ${{ steps.tags.outputs.count }}
+        run: |
+          if [[ -z "$MINISIGN_KEY" ]]; then
+            echo "::error::the MINISIGN_KEY secret of the release environment is empty"
+            exit 1
+          fi
+          key="$(mktemp "${RUNNER_TEMP}/minisign-key.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          chmod 0600 "$key"
+          printf '%s\n' "$MINISIGN_KEY" > "$key"
+          handled=0
+          while read -r tag; do
+            dir="${ROOT}/${tag}"
+            "$MINISIGN" -S -s "$key" -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig" </dev/null
+            handled=$((handled + 1))
+          done < <(jq -r '.[]' <<<"$TAGS")
+          if [[ "$handled" -ne "$COUNT" ]]; then
+            echo "::error::signed checksums.txt for ${handled} of ${COUNT} releases"
+            exit 1
+          fi
+
+      # Each signature is verified with the public key the binaries embed before anything is
+      # uploaded, so a release is never signed by a key agtk does not trust.
+      - id: verify
+        name: Verify each signature against minisign.pub
+        env:
+          MINISIGN: ${{ steps.install-minisign.outputs.path }}
+          ROOT: ${{ steps.download.outputs.dir }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          COUNT: ${{ steps.tags.outputs.count }}
+        run: |
+          handled=0
+          while read -r tag; do
+            dir="${ROOT}/${tag}"
+            "$MINISIGN" -V -p source/toolkit/internal/selfupdate/minisign.pub \
+              -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig"
+            handled=$((handled + 1))
+          done < <(jq -r '.[]' <<<"$TAGS")
+          if [[ "$handled" -ne "$COUNT" ]]; then
+            echo "::error::verified the signature of ${handled} of ${COUNT} releases"
+            exit 1
+          fi
+
+      - id: upload
+        name: Upload each signature to its draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOT: ${{ steps.download.outputs.dir }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          COUNT: ${{ steps.tags.outputs.count }}
+        run: |
+          handled=0
+          while read -r tag; do
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
+              "${ROOT}/${tag}/checksums.txt.minisig"
+            handled=$((handled + 1))
+          done < <(jq -r '.[]' <<<"$TAGS")
+          if [[ "$handled" -ne "$COUNT" ]]; then
+            echo "::error::uploaded the signature of ${handled} of ${COUNT} releases"
+            exit 1
+          fi
