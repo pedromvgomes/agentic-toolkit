@@ -122,6 +122,14 @@ func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *tes
 	if check < 0 || run < 0 || check > run {
 		t.Errorf("toleo-build.yml must compare the goreleaser digest before running goreleaser")
 	}
+
+	steps := loadWorkflow(t, "toleo-build.yml").Jobs["build"].Steps
+	test := stepIndex(steps, "git config --global init.defaultBranch main", "go -C source/toolkit test ./...")
+	install := stepIndex(steps, `"$got" != "$GORELEASER_SHA256"`)
+	build := stepIndex(steps, "release --clean --skip=publish")
+	if test < 0 || install < 0 || build < 0 || test > install || test > build {
+		t.Errorf("toleo-build.yml must run the Go suite before installing and running goreleaser: test %d, install %d, goreleaser %d", test, install, build)
+	}
 }
 
 // The checksum signature is made by the ship stage, so a goreleaser `signs` block would

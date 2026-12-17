@@ -118,6 +118,15 @@ jobs:
           go-version-file: source/toolkit/go.mod
           cache: false
 
+      # The Go suite runs at the release commit, so a failing test fails the build before toleo tags
+      # anything. The tests shell out to git against file:// fixture repos, which `git init -b main`
+      # matches only with a pinned default branch.
+      - id: test
+        name: Run the Go suite
+        run: |
+          git config --global init.defaultBranch main
+          go -C source/toolkit test ./...
+
       # goreleaser builds a tagged checkout, and a pending release has no tag yet: a lightweight
       # tag at the release commit, local to this job and never pushed, stands in for it. An
       # unfinished release is already tagged, and its tag must be on the release commit.

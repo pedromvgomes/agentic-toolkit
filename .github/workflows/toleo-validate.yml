@@ -32,4 +32,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Nothing to validate
-        run: echo "toleo-validate.yml validates nothing beyond toleo check --release."
+        run: echo "toleo-validate.yml validates nothing beyond toleo check --release; toleo-build.yml runs the Go suite at the release commit."
