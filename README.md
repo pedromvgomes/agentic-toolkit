@@ -21,10 +21,10 @@ The script also installs shell completion for the shell named by `$SHELL` (`zsh`
 
 Environment overrides:
 
-- `AGTK_VERSION=v0.1.0` — pin a specific tag instead of the latest release. Releases older than v0.22.1 carry no signature, so installing one also needs `AGTK_ALLOW_UNSIGNED=1`.
+- `AGTK_VERSION=v0.1.0` — pin a specific tag instead of the latest release. Releases older than v0.22.1 carry no signature, which this installer requires, so it cannot install them; download the archive from the release page and check it against `checksums.txt` by hand.
 - `AGTK_INSTALL_DIR=$HOME/bin` — pick the install dir. Default: `~/.local/bin`.
 - `AGTK_BASE_URL=https://github.example.com` — the server releases are downloaded from. Default: `https://github.com`.
-- `AGTK_ALLOW_UNSIGNED=1` — install on the checksum alone when `minisign` is not installed.
+- `AGTK_ALLOW_UNSIGNED=1` — install on the checksum alone when `minisign` is not installed. It does not skip a missing signature file.
 - `AGTK_NO_COMPLETION=1` — skip the shell-completion install.
 
 After install, `agtk update` upgrades in place from the same release archives — no `curl | sh` needed for follow-ups.
