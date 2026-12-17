@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // completionCleanupEnv is a hermetic environment for cleanUpEarlierCompletion:
@@ -335,11 +336,122 @@ func TestCompletionCleanupWaitsForTheTargetToExist(t *testing.T) {
 	assertMarker(t, e, false)
 
 	writeCompletionFile(t, target, bashScript)
+	backDateWaiting(t, e)
 	e.run(t)
 
 	assertGone(t, earlier)
 	assertPresent(t, target)
 	assertMarker(t, e, true)
+}
+
+// backDateWaiting sets the waiting file's modification time one retry interval
+// and a minute into the past, failing when there is no waiting file.
+func backDateWaiting(t *testing.T, e *completionCleanupEnv) {
+	t.Helper()
+	then := time.Now().Add(-completionCleanupRetryInterval - time.Minute)
+	if err := os.Chtimes(filepath.Join(e.stateDir, completionCleanupWaiting), then, then); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertWaiting(t *testing.T, e *completionCleanupEnv, want bool) {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(e.stateDir, completionCleanupWaiting))
+	if got := err == nil; got != want {
+		t.Fatalf("waiting file present = %v, want %v (err %v)", got, want, err)
+	}
+	if want && info.Mode().Perm() != 0o600 {
+		t.Errorf("waiting file mode = %v, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestCompletionCleanupWaitingForTheTargetRetriesOnlyAfterTheInterval(t *testing.T) {
+	for _, tc := range []struct {
+		shell             string
+		setup             func(*testing.T, *completionCleanupEnv) (earlier, target, content string)
+		wantFirstBrewRuns int
+	}{
+		{"bash", func(_ *testing.T, e *completionCleanupEnv) (string, string, string) {
+			e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+			return filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk"),
+				filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk"), bashScript
+		}, 0},
+		{"fish", func(_ *testing.T, e *completionCleanupEnv) (string, string, string) {
+			e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
+			return filepath.Join(e.home(), ".config", "fish", "completions", "agtk.fish"),
+				filepath.Join(e.home(), "cfg", "fish", "completions", "agtk.fish"), fishScript
+		}, 0},
+		{"zsh", func(t *testing.T, e *completionCleanupEnv) (string, string, string) {
+			prefix := filepath.Join(filepath.Dir(e.home()), "brew")
+			e.vars["HOMEBREW_PREFIX"] = prefix
+			site := filepath.Join(prefix, "share", "zsh", "site-functions")
+			if err := os.MkdirAll(site, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return filepath.Join(e.home(), ".zsh", "completions", "_agtk"), filepath.Join(site, "_agtk"), zshScript
+		}, 1},
+	} {
+		t.Run(tc.shell, func(t *testing.T) {
+			e := newCompletionCleanupEnv(t, tc.shell)
+			earlier, target, content := tc.setup(t, e)
+			writeCompletionFile(t, earlier, content)
+
+			e.run(t)
+			assertMarker(t, e, false)
+			assertWaiting(t, e, true)
+			if e.brewRuns != tc.wantFirstBrewRuns {
+				t.Fatalf("brew ran %d times, want %d", e.brewRuns, tc.wantFirstBrewRuns)
+			}
+
+			writeCompletionFile(t, target, content)
+			e.run(t)
+			assertPresent(t, earlier)
+			assertMarker(t, e, false)
+			if e.brewRuns != tc.wantFirstBrewRuns {
+				t.Errorf("brew ran again within the retry interval")
+			}
+
+			backDateWaiting(t, e)
+			e.run(t)
+			assertGone(t, earlier)
+			assertPresent(t, target)
+			assertMarker(t, e, true)
+			assertWaiting(t, e, false)
+		})
+	}
+}
+
+func TestCompletionCleanupWaitingForABrewPrefixRetriesOnlyAfterTheInterval(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "zsh")
+	prefix := filepath.Join(filepath.Dir(e.home()), "brew")
+	brewFile := filepath.Join(prefix, "share", "zsh", "site-functions", "_agtk")
+	writeCompletionFile(t, brewFile, zshScript)
+	zshBrewPrefixes = []string{prefix}
+
+	e.run(t)
+	assertMarker(t, e, false)
+	assertWaiting(t, e, true)
+	if e.brewRuns != 1 {
+		t.Fatalf("brew ran %d times, want 1", e.brewRuns)
+	}
+
+	e.run(t)
+	assertMarker(t, e, false)
+	if e.brewRuns != 1 {
+		t.Errorf("brew ran again within the retry interval")
+	}
+
+	// With brew on PATH the brew file is both the earlier file and the target,
+	// so it stays and the cleanup finishes.
+	e.brew = prefix
+	backDateWaiting(t, e)
+	e.run(t)
+	if e.brewRuns != 2 {
+		t.Errorf("brew ran %d times after the interval, want 2", e.brewRuns)
+	}
+	assertPresent(t, brewFile)
+	assertMarker(t, e, true)
+	assertWaiting(t, e, false)
 }
 
 func TestCompletionCleanupWritesTheMarkerWithNoEarlierFileAndNoTarget(t *testing.T) {

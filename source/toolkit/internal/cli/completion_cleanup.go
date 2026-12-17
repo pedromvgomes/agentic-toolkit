@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	vcli "go.vipengele.org/cli/core"
 	"go.vipengele.org/cli/spec"
@@ -24,6 +25,16 @@ import (
 // records that the earlier completion file has been dealt with, so a command
 // costs one stat once it exists.
 const completionCleanupMarker = "completion-cleanup-done"
+
+// completionCleanupWaiting is the file in agtk's state directory whose
+// modification time records the last run that ended waiting, for the target or
+// for a brew prefix, without writing the marker.
+const completionCleanupWaiting = "completion-cleanup-waiting"
+
+// completionCleanupRetryInterval is how long after a waiting run every run
+// returns at once, so waiting costs one stat per command rather than a brew
+// fork and directory probes.
+const completionCleanupRetryInterval = 24 * time.Hour
 
 // completionHeaderLimit bounds how much of a candidate file is read for its
 // first line.
@@ -75,11 +86,21 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 // site-functions directory of $HOMEBREW_PREFIX or of one of zshBrewPrefixes
 // holds a file isOwnedCompletion accepts: that file is the earlier one of a brew
 // not on PATH, so a later run with brew on PATH decides with the real location.
-// The error is a removal or a marker write that failed.
+// A run that ends waiting in either way touches the waiting file in stateDir,
+// and for completionCleanupRetryInterval after its modification time every run
+// returns before brew is run or any directory is probed. Writing the marker
+// removes the waiting file.
+// The error is a removal, a marker write or a waiting-file write that failed.
 func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
 	marker := filepath.Join(stateDir, completionCleanupMarker)
 	if _, err := os.Lstat(marker); err == nil {
 		return nil
+	}
+	waiting := filepath.Join(stateDir, completionCleanupWaiting)
+	if info, err := os.Lstat(waiting); err == nil && info.Mode().IsRegular() {
+		if age := time.Since(info.ModTime()); age >= 0 && age < completionCleanupRetryInterval {
+			return nil
+		}
 	}
 	env := func(key string) string {
 		v, _ := lookupEnv(key)
@@ -150,18 +171,15 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		resolved = !brewDirHoldsCompletion(append([]string{env("HOMEBREW_PREFIX")}, zshBrewPrefixes...), "_"+id.Name, target, header)
 	}
 	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
-		if isOwnedCompletion(earlier, target, header) {
-			return nil
-		}
-		if !resolved {
-			return nil
+		if isOwnedCompletion(earlier, target, header) || !resolved {
+			return touchCompletionCleanupWaiting(stateDir, waiting)
 		}
 		return writeCompletionCleanupMarker(stateDir, marker)
 	}
 
 	removeErr := removeOwnedCompletion(earlier, target, header)
 	if !resolved {
-		return removeErr
+		return errors.Join(removeErr, touchCompletionCleanupWaiting(stateDir, waiting))
 	}
 	return errors.Join(removeErr, writeCompletionCleanupMarker(stateDir, marker))
 }
@@ -245,12 +263,31 @@ func hasCompletionHeader(path string, info fs.FileInfo, header string) bool {
 }
 
 // writeCompletionCleanupMarker creates the marker, and stateDir if missing,
-// owner-only.
+// owner-only, and removes the waiting file.
 func writeCompletionCleanupMarker(stateDir, marker string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(marker, nil, 0o600)
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		return err
+	}
+	// A waiting file left behind is never read once the marker exists.
+	_ = os.Remove(filepath.Join(stateDir, completionCleanupWaiting))
+	return nil
+}
+
+// touchCompletionCleanupWaiting creates the waiting file, and stateDir if
+// missing, owner-only, and sets its modification time to now. Truncating an
+// empty file need not change its modification time, so it is set explicitly.
+func touchCompletionCleanupWaiting(stateDir, waiting string) error {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(waiting, nil, 0o600); err != nil {
+		return err
+	}
+	now := time.Now()
+	return os.Chtimes(waiting, now, now)
 }
 
 // completionDirWritable reports that dir is a directory a file can be created
