@@ -21,14 +21,15 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/identity"
 )
 
-// completionCleanupMarker is the file in agtk's state directory whose presence
-// records that the earlier completion file has been dealt with, so a command
-// costs one stat once it exists.
+// completionCleanupMarker, followed by "-" and the shell, is the file in agtk's
+// state directory whose presence records that the shell's earlier completion
+// file has been dealt with, so a command costs one stat once it exists.
 const completionCleanupMarker = "completion-cleanup-done"
 
-// completionCleanupWaiting is the file in agtk's state directory whose
-// modification time records the last run that ended waiting, for the target or
-// for a brew prefix, without writing the marker.
+// completionCleanupWaiting, followed by "-" and the shell, is the file in agtk's
+// state directory whose modification time records the shell's last run that
+// ended waiting, for the target, for a brew prefix or after a failed removal,
+// without writing the marker.
 const completionCleanupWaiting = "completion-cleanup-waiting"
 
 // completionCleanupRetryInterval is how long after a waiting run every run
@@ -73,7 +74,7 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 //   - fish: $HOME/.config/fish/completions/agtk.fish.
 //
 // The file is removed only once the file completioninstall.Target chooses for
-// the shell exists as a regular file, and only when the earlier file is a
+// the shell exists as a non-empty regular file, and only when the earlier file is a
 // regular file, is not that target, and its first line is the header agtk's
 // completion script for that shell starts with. Anything else — a symlink, a
 // directory, a foreign file, the target itself — is left alone. Nothing
@@ -86,22 +87,14 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 // site-functions directory of $HOMEBREW_PREFIX or of one of zshBrewPrefixes
 // holds a file isOwnedCompletion accepts: that file is the earlier one of a brew
 // not on PATH, so a later run with brew on PATH decides with the real location.
-// A run that ends waiting in either way touches the waiting file in stateDir,
-// and for completionCleanupRetryInterval after its modification time every run
-// returns before brew is run or any directory is probed. Writing the marker
-// removes the waiting file.
+// A removal that fails writes no marker either, so a later run retries it.
+// A run that ends waiting in any of these ways touches the waiting file in
+// stateDir, and for completionCleanupRetryInterval after its modification time
+// every run returns before brew is run or any directory is probed. Writing the
+// marker removes the waiting file. The marker and the waiting file are named
+// per shell.
 // The error is a removal, a marker write or a waiting-file write that failed.
 func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
-	marker := filepath.Join(stateDir, completionCleanupMarker)
-	if _, err := os.Lstat(marker); err == nil {
-		return nil
-	}
-	waiting := filepath.Join(stateDir, completionCleanupWaiting)
-	if info, err := os.Lstat(waiting); err == nil && info.Mode().IsRegular() {
-		if age := time.Since(info.ModTime()); age >= 0 && age < completionCleanupRetryInterval {
-			return nil
-		}
-	}
 	env := func(key string) string {
 		v, _ := lookupEnv(key)
 		return v
@@ -117,6 +110,18 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 	header, ok := completionHeaders[shell]
 	if !ok {
 		return nil
+	}
+	// Each shell has its own earlier file, so a marker or waiting file written
+	// for one shell says nothing about another's.
+	marker := filepath.Join(stateDir, completionCleanupMarker+"-"+string(shell))
+	if _, err := os.Lstat(marker); err == nil {
+		return nil
+	}
+	waiting := filepath.Join(stateDir, completionCleanupWaiting+"-"+string(shell))
+	if info, err := os.Lstat(waiting); err == nil && info.Mode().IsRegular() {
+		if age := time.Since(info.ModTime()); age >= 0 && age < completionCleanupRetryInterval {
+			return nil
+		}
 	}
 	home := env("HOME")
 	if home == "" {
@@ -170,18 +175,18 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 	if shell == completioninstall.Zsh && brewOut == "" {
 		resolved = !brewDirHoldsCompletion(append([]string{env("HOMEBREW_PREFIX")}, zshBrewPrefixes...), "_"+id.Name, target, header)
 	}
-	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		if isOwnedCompletion(earlier, target, header) || !resolved {
 			return touchCompletionCleanupWaiting(stateDir, waiting)
 		}
-		return writeCompletionCleanupMarker(stateDir, marker)
+		return writeCompletionCleanupMarker(stateDir, marker, waiting)
 	}
 
 	removeErr := removeOwnedCompletion(earlier, target, header)
-	if !resolved {
+	if removeErr != nil || !resolved {
 		return errors.Join(removeErr, touchCompletionCleanupWaiting(stateDir, waiting))
 	}
-	return errors.Join(removeErr, writeCompletionCleanupMarker(stateDir, marker))
+	return writeCompletionCleanupMarker(stateDir, marker, waiting)
 }
 
 // zshBrewPrefixes are the Homebrew prefixes whose site-functions directory may
@@ -264,7 +269,7 @@ func hasCompletionHeader(path string, info fs.FileInfo, header string) bool {
 
 // writeCompletionCleanupMarker creates the marker, and stateDir if missing,
 // owner-only, and removes the waiting file.
-func writeCompletionCleanupMarker(stateDir, marker string) error {
+func writeCompletionCleanupMarker(stateDir, marker, waiting string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
@@ -272,18 +277,27 @@ func writeCompletionCleanupMarker(stateDir, marker string) error {
 		return err
 	}
 	// A waiting file left behind is never read once the marker exists.
-	_ = os.Remove(filepath.Join(stateDir, completionCleanupWaiting))
+	_ = os.Remove(waiting)
 	return nil
 }
 
-// touchCompletionCleanupWaiting creates the waiting file, and stateDir if
-// missing, owner-only, and sets its modification time to now. Truncating an
-// empty file need not change its modification time, so it is set explicitly.
+// touchCompletionCleanupWaiting creates the waiting file afresh, and stateDir if
+// missing, owner-only, and sets its modification time to now. Whatever is at
+// the waiting path is removed first and the file is created exclusively, so a
+// symlink there is never followed. Creating an empty file need not change an
+// inherited modification time, so it is set explicitly.
 func touchCompletionCleanupWaiting(stateDir, waiting string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(waiting, nil, 0o600); err != nil {
+	if err := os.Remove(waiting); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(waiting, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- waiting is a fixed name in agtk's state directory
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -307,9 +321,15 @@ func completionDirWritable(dir string) bool {
 }
 
 // brewPrefix is what `brew --prefix` prints, trimmed, and "" when brew is
-// missing or fails.
+// missing, fails or takes longer than two seconds.
 func brewPrefix() string {
-	out, err := exec.Command("brew", "--prefix").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "brew", "--prefix")
+	// brew is a script; a child it started can hold stdout open after the kill,
+	// and Output waits for that pipe unless WaitDelay bounds it.
+	cmd.WaitDelay = 500 * time.Millisecond
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}

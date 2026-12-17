@@ -42,6 +42,12 @@ func (e *completionCleanupEnv) home() string { return e.vars["HOME"] }
 
 func (e *completionCleanupEnv) run(t *testing.T) {
 	t.Helper()
+	if err := e.runErr(); err != nil {
+		t.Fatalf("cleanUpEarlierCompletion: %v", err)
+	}
+}
+
+func (e *completionCleanupEnv) runErr() error {
 	lookup := func(k string) (string, bool) {
 		v, ok := e.vars[k]
 		return v, ok
@@ -50,9 +56,12 @@ func (e *completionCleanupEnv) run(t *testing.T) {
 		e.brewRuns++
 		return e.brew
 	}
-	if err := cleanUpEarlierCompletion(lookup, e.stateDir, brew); err != nil {
-		t.Fatalf("cleanUpEarlierCompletion: %v", err)
-	}
+	return cleanUpEarlierCompletion(lookup, e.stateDir, brew)
+}
+
+// stateFile is the per-shell state file named base for the shell $SHELL names.
+func (e *completionCleanupEnv) stateFile(base string) string {
+	return filepath.Join(e.stateDir, base+"-"+filepath.Base(e.vars["SHELL"]))
 }
 
 func writeCompletionFile(t *testing.T, path, content string) {
@@ -81,7 +90,7 @@ func assertPresent(t *testing.T, path string) {
 
 func assertMarker(t *testing.T, e *completionCleanupEnv, want bool) {
 	t.Helper()
-	_, err := os.Stat(filepath.Join(e.stateDir, completionCleanupMarker))
+	_, err := os.Stat(e.stateFile(completionCleanupMarker))
 	if got := err == nil; got != want {
 		t.Errorf("marker present = %v, want %v (err %v)", got, want, err)
 	}
@@ -349,16 +358,19 @@ func TestCompletionCleanupWaitsForTheTargetToExist(t *testing.T) {
 func backDateWaiting(t *testing.T, e *completionCleanupEnv) {
 	t.Helper()
 	then := time.Now().Add(-completionCleanupRetryInterval - time.Minute)
-	if err := os.Chtimes(filepath.Join(e.stateDir, completionCleanupWaiting), then, then); err != nil {
+	if err := os.Chtimes(e.stateFile(completionCleanupWaiting), then, then); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func assertWaiting(t *testing.T, e *completionCleanupEnv, want bool) {
 	t.Helper()
-	info, err := os.Stat(filepath.Join(e.stateDir, completionCleanupWaiting))
+	info, err := os.Lstat(e.stateFile(completionCleanupWaiting))
 	if got := err == nil; got != want {
 		t.Fatalf("waiting file present = %v, want %v (err %v)", got, want, err)
+	}
+	if want && !info.Mode().IsRegular() {
+		t.Errorf("waiting file mode = %v, want a regular file", info.Mode())
 	}
 	if want && info.Mode().Perm() != 0o600 {
 		t.Errorf("waiting file mode = %v, want 0600", info.Mode().Perm())
@@ -525,4 +537,85 @@ func TestCompletionCleanupSkipsAnUnsupportedShellAndTheOptOut(t *testing.T) {
 			assertMarker(t, e, false)
 		})
 	}
+}
+
+func TestCompletionCleanupMarkerForOneShellLeavesAnotherShellToRun(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	e.run(t)
+	assertMarker(t, e, true)
+
+	e.vars["SHELL"] = "/bin/fish"
+	e.vars["XDG_CONFIG_HOME"] = filepath.Join(e.home(), "cfg")
+	earlier := filepath.Join(e.home(), ".config", "fish", "completions", "agtk.fish")
+	writeCompletionFile(t, earlier, fishScript)
+	writeCompletionFile(t, filepath.Join(e.home(), "cfg", "fish", "completions", "agtk.fish"), fishScript)
+
+	e.run(t)
+
+	assertGone(t, earlier)
+	assertMarker(t, e, true)
+}
+
+func TestCompletionCleanupWaitsWhileTheTargetIsEmpty(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+	writeCompletionFile(t, filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk"), "")
+
+	e.run(t)
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, false)
+	assertWaiting(t, e, true)
+}
+
+func TestCompletionCleanupWaitsAfterARemovalFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove from a read-only directory")
+	}
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	earlier := filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk")
+	writeCompletionFile(t, earlier, bashScript)
+	writeCompletionFile(t, filepath.Join(e.home(), "data", "bash-completion", "completions", "agtk"), bashScript)
+	dir := filepath.Dir(earlier)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	if err := e.runErr(); err == nil {
+		t.Error("a failed removal returned no error")
+	}
+
+	assertPresent(t, earlier)
+	assertMarker(t, e, false)
+	assertWaiting(t, e, true)
+}
+
+func TestCompletionCleanupWaitingReplacesASymlinkWithoutFollowingIt(t *testing.T) {
+	e := newCompletionCleanupEnv(t, "bash")
+	e.vars["XDG_DATA_HOME"] = filepath.Join(e.home(), "data")
+	writeCompletionFile(t, filepath.Join(e.home(), ".local", "share", "bash-completion", "completions", "agtk"), bashScript)
+	victim := filepath.Join(e.home(), "victim")
+	writeCompletionFile(t, victim, "keep me\n")
+	if err := os.MkdirAll(e.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, e.stateFile(completionCleanupWaiting)); err != nil {
+		t.Fatal(err)
+	}
+
+	e.run(t)
+
+	got, err := os.ReadFile(victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "keep me\n" {
+		t.Errorf("the symlink's target was written: %q", got)
+	}
+	assertWaiting(t, e, true)
 }
