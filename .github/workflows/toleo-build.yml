@@ -107,8 +107,12 @@ jobs:
           echo "path=${dir}/goreleaser" >> "$GITHUB_OUTPUT"
 
       # Every entry of the plan, pending and unfinished, is built at its own release commit in a
-      # detached worktree, so one failed release never blocks the one merged after it. The plan is
-      # validated whole before anything is built, and an empty plan is an error.
+      # detached worktree. The first entry whose tests or build fail fails the step, so the
+      # module's release stops before anything is tagged: skipping a failed entry would let the tag
+      # stage release a version without its files. Once that release commit is repaired or
+      # superseded, a workflow_dispatch run from the default branch rebuilds every pending and
+      # unfinished entry. The plan is validated whole before anything is built, and an empty plan
+      # is an error.
       #
       # The Go suite runs at each release commit, so a failing test fails the build before toleo
       # tags anything. The tests shell out to git against file:// fixture repos, which
