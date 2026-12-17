@@ -71,9 +71,10 @@ func removeEarlierCompletion(ctx context.Context, inv *spec.Invocation, _ spec.C
 // While the target is absent and the earlier file is agtk's, no marker is
 // written either, so a later run retries once something has written the
 // target; when the earlier file is not agtk's, the marker is written at once.
-// For zsh no marker is written while `brew --prefix` gives nothing: the earlier
-// file may sit in the brew site-functions directory, which cannot be located
-// then, so a later run with brew on PATH decides with the real location.
+// For zsh no marker is written while `brew --prefix` gives nothing and the
+// site-functions directory of $HOMEBREW_PREFIX or of one of zshBrewPrefixes
+// holds a file isOwnedCompletion accepts: that file is the earlier one of a brew
+// not on PATH, so a later run with brew on PATH decides with the real location.
 // The error is a removal or a marker write that failed.
 func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir string, brew func() string) error {
 	marker := filepath.Join(stateDir, completionCleanupMarker)
@@ -107,14 +108,12 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		XDGDataHome:   filepath.ToSlash(env("XDG_DATA_HOME")),
 		XDGConfigHome: filepath.ToSlash(env("XDG_CONFIG_HOME")),
 	}
-	var earlier string
-	resolved := true
+	var earlier, brewOut string
 	switch shell {
 	case completioninstall.Zsh:
 		// The earlier location reads only `brew --prefix`; the target prefers
 		// HOMEBREW_PREFIX and falls back to the same lookup.
-		brewOut := brew()
-		resolved = brewOut != ""
+		brewOut = brew()
 		earlier = filepath.Join(home, ".zsh", "completions", "_"+id.Name)
 		if brewOut != "" {
 			site := filepath.FromSlash(completioninstall.ZshBrewDir(filepath.ToSlash(brewOut)))
@@ -146,6 +145,10 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 	// something writes the target, so while the target is absent it stays and the
 	// marker is not written. With no such file there is nothing to wait for.
 	target := filepath.FromSlash(loc.Path)
+	resolved := true
+	if shell == completioninstall.Zsh && brewOut == "" {
+		resolved = !brewDirHoldsCompletion(append([]string{env("HOMEBREW_PREFIX")}, zshBrewPrefixes...), "_"+id.Name, target, header)
+	}
 	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
 		if isOwnedCompletion(earlier, target, header) {
 			return nil
@@ -161,6 +164,26 @@ func cleanUpEarlierCompletion(lookupEnv func(string) (string, bool), stateDir st
 		return removeErr
 	}
 	return errors.Join(removeErr, writeCompletionCleanupMarker(stateDir, marker))
+}
+
+// zshBrewPrefixes are the Homebrew prefixes whose site-functions directory may
+// hold agtk's earlier zsh file while `brew --prefix` gives nothing.
+var zshBrewPrefixes = []string{"/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"}
+
+// brewDirHoldsCompletion reports that the zsh site-functions directory of one
+// of prefixes holds a file named file that isOwnedCompletion accepts. Empty
+// prefixes are skipped.
+func brewDirHoldsCompletion(prefixes []string, file, target, header string) bool {
+	for _, prefix := range prefixes {
+		if prefix == "" {
+			continue
+		}
+		site := filepath.FromSlash(completioninstall.ZshBrewDir(filepath.ToSlash(prefix)))
+		if isOwnedCompletion(filepath.Join(site, file), target, header) {
+			return true
+		}
+	}
+	return false
 }
 
 // completionHeaders is the first line of agtk's completion script per shell,

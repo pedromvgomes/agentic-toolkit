@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -8,7 +9,8 @@ import (
 )
 
 // completionCleanupEnv is a hermetic environment for cleanUpEarlierCompletion:
-// a home and a state directory under t.TempDir, and a brew that is not run.
+// a home and a state directory under t.TempDir, a brew that is not run, and no
+// fixed Homebrew prefixes.
 type completionCleanupEnv struct {
 	vars     map[string]string
 	stateDir string
@@ -26,6 +28,9 @@ func newCompletionCleanupEnv(t *testing.T, shell string) *completionCleanupEnv {
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	prefixes := zshBrewPrefixes
+	zshBrewPrefixes = nil
+	t.Cleanup(func() { zshBrewPrefixes = prefixes })
 	return &completionCleanupEnv{
 		vars:     map[string]string{"HOME": home, "SHELL": "/bin/" + shell},
 		stateDir: filepath.Join(root, "state", "agentic-toolkit"),
@@ -120,23 +125,91 @@ func TestCompletionCleanupRemovesTheZshFileUnderTheOtherBrewPrefix(t *testing.T)
 	assertMarker(t, e, true)
 }
 
+const zshScript = "#compdef agtk\ncompdef _agtk agtk\n"
+
+// readOnlyBrewDir creates prefix's zsh site-functions directory holding agtk's
+// file and makes it unwritable, so the target falls back to ~/.zsh/completions.
+func readOnlyBrewDir(t *testing.T, prefix string) string {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	file := filepath.Join(prefix, "share", "zsh", "site-functions", "_agtk")
+	writeCompletionFile(t, file, zshScript)
+	dir := filepath.Dir(file)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	return file
+}
+
 func TestCompletionCleanupWritesNoZshMarkerWithoutABrewPrefix(t *testing.T) {
-	for _, targetExists := range []bool{true, false} {
-		e := newCompletionCleanupEnv(t, "zsh")
-		prefix := filepath.Join(filepath.Dir(e.home()), "brew")
-		e.vars["HOMEBREW_PREFIX"] = prefix
-		if err := os.MkdirAll(filepath.Join(prefix, "share", "zsh", "site-functions"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		earlier := filepath.Join(e.home(), ".zsh", "completions", "_agtk")
-		writeCompletionFile(t, earlier, "#compdef agtk\n")
-		if targetExists {
-			writeCompletionFile(t, filepath.Join(prefix, "share", "zsh", "site-functions", "_agtk"), "#compdef agtk\n")
-		}
+	for name, place := range map[string]func(*completionCleanupEnv, string){
+		"HOMEBREW_PREFIX": func(e *completionCleanupEnv, prefix string) { e.vars["HOMEBREW_PREFIX"] = prefix },
+		"fixed prefix":    func(_ *completionCleanupEnv, prefix string) { zshBrewPrefixes = []string{prefix} },
+	} {
+		for _, targetExists := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/target exists %v", name, targetExists), func(t *testing.T) {
+				e := newCompletionCleanupEnv(t, "zsh")
+				prefix := filepath.Join(filepath.Dir(e.home()), "brew")
+				brewFile := readOnlyBrewDir(t, prefix)
+				place(e, prefix)
+				target := filepath.Join(e.home(), ".zsh", "completions", "_agtk")
+				if targetExists {
+					writeCompletionFile(t, target, zshScript)
+				}
 
-		e.run(t)
+				e.run(t)
 
-		assertMarker(t, e, false)
+				assertMarker(t, e, false)
+				assertPresent(t, brewFile)
+				if targetExists {
+					assertPresent(t, target)
+				}
+			})
+		}
+	}
+}
+
+func TestCompletionCleanupWritesTheZshMarkerWhenNoBrewDirectoryHoldsAgtksFile(t *testing.T) {
+	for name, setup := range map[string]func(*testing.T, *completionCleanupEnv, string){
+		"no file": func(t *testing.T, _ *completionCleanupEnv, prefix string) {
+			if err := os.MkdirAll(filepath.Join(prefix, "share", "zsh", "site-functions"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"foreign file": func(t *testing.T, _ *completionCleanupEnv, prefix string) {
+			writeCompletionFile(t, filepath.Join(prefix, "share", "zsh", "site-functions", "_agtk"), "#compdef agtkx\n")
+		},
+		"the target itself": func(t *testing.T, e *completionCleanupEnv, prefix string) {
+			e.vars["HOMEBREW_PREFIX"] = prefix
+			writeCompletionFile(t, filepath.Join(prefix, "share", "zsh", "site-functions", "_agtk"), zshScript)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCompletionCleanupEnv(t, "zsh")
+			prefix := filepath.Join(filepath.Dir(e.home()), "brew")
+			zshBrewPrefixes = []string{prefix}
+			setup(t, e, prefix)
+			earlier := filepath.Join(e.home(), ".zsh", "completions", "_agtk")
+			writeCompletionFile(t, earlier, zshScript)
+			entries, err := os.ReadDir(filepath.Join(prefix, "share", "zsh", "site-functions"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			e.run(t)
+
+			assertMarker(t, e, true)
+			after, err := os.ReadDir(filepath.Join(prefix, "share", "zsh", "site-functions"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(after) != len(entries) {
+				t.Errorf("the brew directory changed: %v, want %v", after, entries)
+			}
+		})
 	}
 }
 
