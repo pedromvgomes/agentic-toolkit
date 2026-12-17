@@ -1,6 +1,6 @@
 # A release is the merge of its notes
 
-Status: accepted.
+Status: superseded by ADR-0059.
 
 A version is released when a pull request that adds `docs/releases/vX.Y.Z.md` merges to `main`.
 The workflow `auto-release.yml` then tags that commit `vX.Y.Z` and publishes the GitHub Release with

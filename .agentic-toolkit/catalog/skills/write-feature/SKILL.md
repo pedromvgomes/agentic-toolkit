@@ -144,6 +144,13 @@ that writes it follows the `issue-diagrams` skill's fresh-delimiter rule: a deli
 Bash call of its own once the body is final, matching no line of it, used for that one heredoc and
 never a fixed word. The same holds each time the body is written back.
 
+Every write to GitHub is one plain `gh` call in a Bash call of its own, with the body or title read
+from a file. Never wrap it in a script: an interpreter that rewrites the body, a chain of several
+writes, a loop over issues. The `gh issue edit`, `create` and `comment` grants match a command that
+starts with that call, so a script around it matches none, and auto mode refuses it as an
+unreviewed write even after the plan was approved. Change a body by editing its file with the file
+tools, then write it; several issues are several calls.
+
 The title is what the product does after this Feature, written to a file under its own fresh
 delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
 `MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the title is final:
