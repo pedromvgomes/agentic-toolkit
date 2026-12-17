@@ -113,8 +113,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   on the signing key and asset names. Tests compare the committed files with the render;
   `go -C source/toolkit test ./internal/cli/tests -run InstallScript -update-install-script`
   rewrites `install.sh`. Shell completion is installed through the library's `completioninstall`,
-  which also removes the completion file agtk used to own once the new target exists
-  (`internal/cli/completion_cleanup.go`)
+  and a pre-run hook (`internal/cli/completion_cleanup.go`) removes agtk's completion file at the
+  location agtk's own installer chose, once the `completioninstall` target exists
 - `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
   `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
 
