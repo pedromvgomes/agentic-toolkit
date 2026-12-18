@@ -183,7 +183,7 @@ func ownDirsOnly(t *testing.T) func(string) (string, bool) {
 // them from AGTK_HOME, then XDG_CONFIG_HOME and XDG_STATE_HOME and, with those
 // unset, from the home directory of the user running the test, so a run
 // without this would read the developer's own config.yaml. It also leaves
-// SHELL unset, so no shell-completion cleanup touches the real home directory.
+// SHELL unset, so no shell-completion install touches the real home directory.
 func isolatedLookupEnv(t *testing.T) func(string) (string, bool) {
 	t.Helper()
 	dir := t.TempDir()

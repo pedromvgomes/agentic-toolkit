@@ -53,7 +53,6 @@ func NewApp(o Options) *vcli.App {
 		vcli.WithPathsLayout(paths.LayoutXDG),
 		vcli.WithConfig(config.Default()),
 		vcli.WithPreRun(removeRetiredUpdateState),
-		vcli.WithPreRun(removeEarlierCompletion),
 		vcli.WithPreRun(preCheck),
 		vcli.WithPostRun(postCheck),
 		vcli.WithErrorRenderer(renderParseError),

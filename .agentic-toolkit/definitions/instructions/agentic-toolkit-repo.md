@@ -112,13 +112,9 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   the `go.vipengele.org/update` library, so the installer, the updater and the release build agree
   on the signing key and asset names. Tests compare the committed files with the render;
   `go -C source/toolkit test ./internal/cli/tests -run InstallScript -update-install-script`
-  rewrites `install.sh`. Shell completion is installed through the library's `completioninstall`,
-  and a pre-run hook (`internal/cli/completion_cleanup.go`) removes agtk's completion file at the
-  location agtk's own installer chose, once the `completioninstall` target exists. It retries, at
-  most once a day per shell, only while an earlier agtk-owned file waits for the target or the zsh
-  brew prefix is unresolved; with no earlier agtk-owned file it records the shell done in its
-  state directory and does not look again (commands started together, or a state directory it
-  cannot write, can check more often)
+  rewrites `install.sh`. Shell completion is installed through the library's `completioninstall`;
+  agtk removes no completion file an earlier installer wrote, so a file at another location stays
+  until the user deletes it
 - `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
   `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
 
