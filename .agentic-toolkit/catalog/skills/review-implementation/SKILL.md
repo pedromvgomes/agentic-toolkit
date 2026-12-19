@@ -91,7 +91,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
 3. If the run reached no verdict, stop (see "Stopping").
-4. Dispatch `review-triager` with this pass's RED and AMBER findings, nothing else.
+4. Dispatch `review-triager` with this pass's RED and AMBER findings and the output of
+   `git diff --name-only <origin_base>..HEAD`, nothing else.
 5. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
    project's own checks and committing each fix — "Resolving an escalation" and "Applying
    fixes" in `triage.md`.

@@ -618,7 +618,8 @@ once:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
-   `dismissal_check` is `null`. It
+   `dismissal_check` is `null`, and the names of the files the change touches
+   (`git diff --name-only <origin_base>..HEAD`, as "Roles and what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
    once:** it is handed once, with every pass's reason and evidence, and `record` writes its

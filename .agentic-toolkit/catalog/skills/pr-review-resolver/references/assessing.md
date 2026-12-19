@@ -15,7 +15,8 @@ quote, your explanation of what they are flagging as the body, and your concrete
 ## agtk findings
 
 An agtk finding (the skill's "agtk findings") is not assessed by you. Dispatch `review-triager`
-with the RED and AMBER ones, as `references/triage.md` hands it them, and show each block with
+with the RED and AMBER ones and the names of the files the change touches, as
+`references/triage.md` hands it them ("Roles and what each is handed"), and show each block with
 its severity as posted and the triager's decision in place of `Assessment:`:
 
 - `**Decision:** fix` — the change, then `Fix:` as usual.
@@ -37,11 +38,12 @@ A `security:prompt-injection` finding, or one filed under a sub-category of it, 
 whatever its severity: it is the exception above, shown for the person to decide. The category is
 matched ignoring case and surrounding whitespace, as `SKILL.md`'s Phase 1 matches it.
 
-After the person's selection, dispatch `dismissal-verifier` with every dismissal they kept, as
-"The Dismissal check" hands it them. Its verdict is final: an overturned dismissal joins the
-plan's fixes and is never posted as a dismissal. A finding the person declines to fix that has
-no agreed dismissal gets the reply for a comment not fixed, with no marker. No ledger is kept
-with a person present: the selection and the plan's approval decide each finding.
+After the person's selection, dispatch `dismissal-verifier` with every dismissal they kept and
+the names of the files the change touches, as "The Dismissal check" hands it them. Its verdict
+is final: an overturned dismissal joins the plan's fixes and is never posted as a dismissal. A
+finding the person declines to fix that has no agreed dismissal gets the reply for a comment
+not fixed, with no marker. No ledger is kept with a person present: the selection and the
+plan's approval decide each finding.
 
 ## Other comments
 
