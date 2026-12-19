@@ -103,9 +103,18 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   GitHub-issue backlog as an Initiative, its Features written in full and their items as stubs;
   `/detail-feature` details a Feature's items; `implement-backlog-item` implements an item
   verified by `agtk backlog verify` → review → open PR)
-- `docs/releases/` — one `vX.Y.Z.md` per release. Merging a new one to `main` is the release:
-  `.github/workflows/auto-release.yml` dispatches `release.yml`, which tags and publishes.
-  Nobody pushes a tag (ADR 0030, 0035); the repo-local `release` skill under `.agentic-toolkit/definitions/skills/` carries the procedure
+- `docs/releases/` — the notes of the releases made before toleo; history, not a trigger. A release
+  is the merge of the release pull request `toleo release` opens from the Conventional Commit
+  history: a build stage runs GoReleaser, toleo tags and drafts the GitHub Release, and a ship
+  stage signs `checksums.txt` with minisign in the `release` environment. Nobody pushes a tag, and
+  a pull request title is release-note text (ADR 0059)
+- `install.sh` and `source/toolkit/.goreleaser.yaml` — rendered from `selfupdate.Config` through
+  the `go.vipengele.org/update` library, so the installer, the updater and the release build agree
+  on the signing key and asset names. Tests compare the committed files with the render;
+  `go -C source/toolkit test ./internal/cli/tests -run InstallScript -update-install-script`
+  rewrites `install.sh`. Shell completion is installed through the library's `completioninstall`;
+  agtk removes no completion file an earlier installer wrote, so a file at another location stays
+  until the user deletes it
 - `source/toolkit/internal/cli/tests/` — stack-render tests (e.g. `default_stack_render_test.go`,
   `feature_flow_stack_render_test.go`) that assert what `agtk render` writes for a given stack
 

@@ -8,249 +8,238 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-type releaseJob struct {
-	Needs       any    `yaml:"needs"`
-	If          string `yaml:"if"`
-	Environment any    `yaml:"environment"`
+type toleoModule struct {
+	Path         string `yaml:"path"`
+	Language     string `yaml:"language"`
+	TagPrefix    string `yaml:"tag_prefix"`
+	Distribution string `yaml:"distribution"`
 }
 
-type releaseWorkflow struct {
-	On   map[string]any        `yaml:"on"`
-	Jobs map[string]releaseJob `yaml:"jobs"`
+type toleoConfig struct {
+	Pipeline struct {
+		Stages map[string]struct {
+			Permissions map[string]string `yaml:"permissions"`
+		} `yaml:"stages"`
+	} `yaml:"pipeline"`
+	Modules []toleoModule `yaml:"modules"`
 }
 
-type dispatcherJob struct {
+type workflowStep struct {
+	ID   string            `yaml:"id"`
+	Name string            `yaml:"name"`
+	Uses string            `yaml:"uses"`
+	Env  map[string]string `yaml:"env"`
+	Run  string            `yaml:"run"`
+}
+
+type workflowJob struct {
+	Environment string            `yaml:"environment"`
+	Permissions any               `yaml:"permissions"`
+	Steps       []workflowStep    `yaml:"steps"`
+	With        map[string]string `yaml:"with"`
 	Uses        string            `yaml:"uses"`
-	Environment any               `yaml:"environment"`
 	Secrets     any               `yaml:"secrets"`
-	Permissions map[string]string `yaml:"permissions"`
-	Steps       []struct {
-		Uses string `yaml:"uses"`
-	} `yaml:"steps"`
 }
 
-type autoReleaseWorkflow struct {
-	Jobs map[string]dispatcherJob `yaml:"jobs"`
+type workflow struct {
+	Permissions any                    `yaml:"permissions"`
+	Jobs        map[string]workflowJob `yaml:"jobs"`
 }
 
-type goreleaserConfig struct {
-	Checksum struct {
-		NameTemplate string `yaml:"name_template"`
-	} `yaml:"checksum"`
-	Signs []struct {
-		Artifacts string `yaml:"artifacts"`
-		Signature string `yaml:"signature"`
-	} `yaml:"signs"`
+type goreleaserSigns struct {
+	Signs []map[string]any `yaml:"signs"`
 }
 
-func loadReleaseWorkflow(t *testing.T) (releaseWorkflow, string) {
+func loadToleoConfig(t *testing.T) toleoConfig {
 	t.Helper()
-	raw := readFile(t, filepath.Join(repoRoot(t), ".github", "workflows", "release.yml"))
-	var wf releaseWorkflow
+	raw := readFile(t, filepath.Join(repoRoot(t), ".toleo.yaml"))
+	var cfg toleoConfig
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatalf("unmarshal .toleo.yaml: %v", err)
+	}
+	return cfg
+}
+
+func loadWorkflow(t *testing.T, name string) workflow {
+	t.Helper()
+	raw := readFile(t, filepath.Join(repoRoot(t), ".github", "workflows", name))
+	var wf workflow
 	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
-		t.Fatalf("unmarshal release.yml: %v", err)
+		t.Fatalf("unmarshal %s: %v", name, err)
 	}
-	return wf, raw
+	return wf
 }
 
-func (j releaseJob) needs() []string {
-	switch n := j.Needs.(type) {
-	case string:
-		return []string{n}
-	case []any:
-		var out []string
-		for _, v := range n {
-			if s, ok := v.(string); ok {
-				out = append(out, s)
+// stepIndex returns the index of the first step whose run script contains every one of want,
+// or -1.
+func stepIndex(steps []workflowStep, want ...string) int {
+	for i, s := range steps {
+		all := true
+		for _, w := range want {
+			if !strings.Contains(s.Run, w) {
+				all = false
+				break
 			}
 		}
-		return out
-	}
-	return nil
-}
-
-func (j releaseJob) needsJob(name string) bool {
-	for _, n := range j.needs() {
-		if n == name {
-			return true
+		if all {
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
-func environmentName(env any) string {
-	switch e := env.(type) {
-	case string:
-		return e
-	case map[string]any:
-		if n, ok := e["name"].(string); ok {
-			return n
-		}
+func TestToleo_ReleasesTheToolkitModuleAsAssetsUnderBareVersionTags(t *testing.T) {
+	cfg := loadToleoConfig(t)
+	if len(cfg.Modules) != 1 {
+		t.Fatalf(".toleo.yaml lists %d modules, want 1: %+v", len(cfg.Modules), cfg.Modules)
 	}
-	return ""
-}
-
-// jobSource returns the text of one top-level job, from its key to the next
-// line indented by two spaces, a comment introducing the next job included.
-func jobSource(t *testing.T, raw, name string) string {
-	t.Helper()
-	start := strings.Index(raw, "\n  "+name+":\n")
-	if start < 0 {
-		t.Fatalf("job %q not found in release.yml", name)
-	}
-	body := raw[start+1:]
-	lines := strings.Split(body, "\n")
-	var out []string
-	for i, l := range lines {
-		if i > 0 && len(l) > 2 && l[0] == ' ' && l[1] == ' ' && l[2] != ' ' {
-			break
-		}
-		out = append(out, l)
-	}
-	return strings.Join(out, "\n")
-}
-
-func TestReleaseWorkflow_OnlySigningKeyAndReleaseHoldTheEnvironment(t *testing.T) {
-	wf, _ := loadReleaseWorkflow(t)
-	for name, job := range wf.Jobs {
-		got := environmentName(job.Environment)
-		switch name {
-		case "signing-key", "release":
-			if got != "release" {
-				t.Errorf("job %s environment = %q, want release", name, got)
-			}
-		default:
-			if got != "" {
-				t.Errorf("job %s holds environment %q, want none", name, got)
-			}
-		}
+	want := toleoModule{Path: "source/toolkit", Language: "go", TagPrefix: "", Distribution: "assets"}
+	if got := cfg.Modules[0]; got != want {
+		t.Errorf("module = %+v, want %+v", got, want)
 	}
 }
 
-func TestReleaseWorkflow_UnkeyedJobsReferenceNoSecret(t *testing.T) {
-	_, raw := loadReleaseWorkflow(t)
-	for _, name := range []string{"verify", "tag"} {
-		if strings.Contains(jobSource(t, raw, name), "secrets.") {
-			t.Errorf("job %s references a secret", name)
+func TestToleoBuild_RunsGoreleaserWithoutPublishingFromTheModuleDirectory(t *testing.T) {
+	raw := readFile(t, filepath.Join(repoRoot(t), ".github", "workflows", "toleo-build.yml"))
+	for _, want := range []string{
+		"GORELEASER_SHA256: ",
+		`"$got" != "$GORELEASER_SHA256"`,
+		`release --clean --skip=publish`,
+		"go-version-file: source/toolkit/go.mod",
+		`dist="${worktree}/source/toolkit/dist"`,
+		"${dist}/checksums.txt",
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("toleo-build.yml does not contain %q", want)
 		}
+	}
+	if strings.Contains(raw, "goreleaser-action") {
+		t.Errorf("toleo-build.yml installs goreleaser through an action instead of a pinned digest")
+	}
+
+	steps := loadWorkflow(t, "toleo-build.yml").Jobs["build"].Steps
+	install := stepIndex(steps, `"$got" != "$GORELEASER_SHA256"`)
+	build := stepIndex(steps, "release --clean --skip=publish")
+	if install < 0 || build < 0 || install > build {
+		t.Fatalf("toleo-build.yml must install goreleaser, digest-checked, before running it: install %d, goreleaser %d", install, build)
+	}
+	script := steps[build].Run
+	test := strings.Index(script, "test ./...")
+	run := strings.Index(script, "release --clean --skip=publish")
+	if test < 0 || test > run {
+		t.Errorf("toleo-build.yml must run the Go suite before goreleaser in the build loop")
+	}
+	for _, want := range []string{
+		"git config --global init.defaultBranch main",
+		`go -C "${worktree}/source/toolkit" test ./...`,
+		`cd "${worktree}/source/toolkit" && GORELEASER_CURRENT_TAG="$tag"`,
+		"git worktree add --detach",
+		`cp "${dist}"/agtk_*.tar.gz "${dist}/checksums.txt" "${root}/${tag}/"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("toleo-build.yml build step does not contain %q", want)
+		}
+	}
+	if strings.Contains(script, "-ne 1") {
+		t.Errorf("toleo-build.yml must build every entry of the plan, not exactly one")
 	}
 }
 
-func TestReleaseWorkflow_TagAndReleaseNeedTheSigningKeyCheck(t *testing.T) {
-	wf, _ := loadReleaseWorkflow(t)
-	for _, name := range []string{"tag", "release"} {
-		if !wf.Jobs[name].needsJob("signing-key") {
-			t.Errorf("job %s does not need signing-key", name)
-		}
-	}
-}
-
-func TestReleaseWorkflow_ReleaseRequiresTheSigningKeyResultExplicitly(t *testing.T) {
-	wf, _ := loadReleaseWorkflow(t)
-	cond := strings.Join(strings.Fields(wf.Jobs["release"].If), " ")
-	if !strings.Contains(cond, "needs.signing-key.result == 'success'") {
-		t.Errorf("release's if does not require the signing-key result: %q", cond)
-	}
-}
-
-func TestReleaseWorkflow_SigningKeyRunsOnADryRun(t *testing.T) {
-	wf, _ := loadReleaseWorkflow(t)
-	job, ok := wf.Jobs["signing-key"]
-	if !ok {
-		t.Fatal("release.yml has no signing-key job")
-	}
-	if strings.Contains(job.If, "dry_run") {
-		t.Errorf("signing-key is conditioned on dry_run: %q", job.If)
-	}
-}
-
-func loadAutoReleaseWorkflow(t *testing.T) (autoReleaseWorkflow, string) {
-	t.Helper()
-	raw := readFile(t, filepath.Join(repoRoot(t), ".github", "workflows", "auto-release.yml"))
-	var wf autoReleaseWorkflow
-	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
-		t.Fatalf("unmarshal auto-release.yml: %v", err)
-	}
-	return wf, raw
-}
-
-// A called workflow cannot read the release environment's secret, so release.yml
-// is run on its own and has no workflow_call trigger.
-func TestReleaseWorkflow_IsDispatchedAndNeverCalled(t *testing.T) {
-	wf, _ := loadReleaseWorkflow(t)
-	if _, ok := wf.On["workflow_call"]; ok {
-		t.Error("release.yml declares workflow_call: a called workflow cannot read the release environment's secret")
-	}
-	dispatch, ok := wf.On["workflow_dispatch"].(map[string]any)
-	if !ok {
-		t.Fatalf("release.yml has no workflow_dispatch trigger: %v", wf.On)
-	}
-	inputs, _ := dispatch["inputs"].(map[string]any)
-	for _, name := range []string{"version", "mode", "sha", "dry_run"} {
-		if _, ok := inputs[name]; !ok {
-			t.Errorf("release.yml workflow_dispatch has no input %q", name)
-		}
-	}
-	if _, ok := inputs["tag"]; ok {
-		t.Error("release.yml workflow_dispatch still takes a tag input")
-	}
-}
-
-func TestAutoReleaseWorkflow_DispatchesReleaseWithoutCallingIt(t *testing.T) {
-	wf, raw := loadAutoReleaseWorkflow(t)
-	for name, job := range wf.Jobs {
-		if job.Uses != "" {
-			t.Errorf("auto-release job %s calls %q with uses:", name, job.Uses)
-		}
-	}
-	for _, name := range []string{"release", "finish"} {
-		if !strings.Contains(jobSource(t, raw, name), "gh workflow run release.yml --ref main") {
-			t.Errorf("auto-release job %s does not dispatch release.yml on main", name)
-		}
-	}
-}
-
-func TestAutoReleaseWorkflow_DispatcherJobsHoldNoKeyAndNoWrite(t *testing.T) {
-	wf, raw := loadAutoReleaseWorkflow(t)
-	for _, name := range []string{"release", "finish"} {
-		job, ok := wf.Jobs[name]
-		if !ok {
-			t.Fatalf("auto-release.yml has no %s job", name)
-		}
-		if environmentName(job.Environment) != "" {
-			t.Errorf("job %s holds an environment", name)
-		}
-		if job.Secrets != nil || strings.Contains(jobSource(t, raw, name), "secrets.") {
-			t.Errorf("job %s references a secret", name)
-		}
-		if got := job.Permissions["actions"]; got != "write" {
-			t.Errorf("job %s actions permission = %q, want write", name, got)
-		}
-		if got := job.Permissions["contents"]; got != "read" {
-			t.Errorf("job %s contents permission = %q, want read", name, got)
-		}
-		if len(job.Steps) != 1 || job.Steps[0].Uses != "" {
-			t.Errorf("job %s is not a single run: step: %+v", name, job.Steps)
-		}
-	}
-}
-
-func TestGoreleaser_SignsTheChecksumFileWithoutRenamingIt(t *testing.T) {
-	raw := readFile(t, filepath.Join(repoRoot(t), ".goreleaser.yaml"))
-	var cfg goreleaserConfig
+// The checksum signature is made by the ship stage, so a goreleaser `signs` block would
+// sign a second time and attach a file the release already has.
+func TestGoreleaser_HasNoSignsBlock(t *testing.T) {
+	raw := readFile(t, filepath.Join(repoRoot(t), "source", "toolkit", ".goreleaser.yaml"))
+	var cfg goreleaserSigns
 	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
 		t.Fatalf("unmarshal .goreleaser.yaml: %v", err)
 	}
-	signed := false
-	for _, s := range cfg.Signs {
-		if s.Artifacts == "checksum" && strings.HasSuffix(s.Signature, ".minisig") {
-			signed = true
+	if len(cfg.Signs) != 0 {
+		t.Errorf(".goreleaser.yaml has a signs block: %+v", cfg.Signs)
+	}
+}
+
+// Uploading the signature to a draft Release takes contents: write, and toleo.yml grants the ship
+// stage only what .toleo.yaml adds to contents: read.
+func TestToleo_GrantsTheShipStageContentsWrite(t *testing.T) {
+	cfg := loadToleoConfig(t)
+	if got := cfg.Pipeline.Stages["ship"].Permissions["contents"]; got != "write" {
+		t.Errorf(".toleo.yaml pipeline.stages.ship.permissions.contents = %q, want write", got)
+	}
+	ship := loadWorkflow(t, "toleo.yml").Jobs["ship-source-toolkit"]
+	if ship.Uses != "./.github/workflows/toleo-ship.yml" {
+		t.Fatalf("toleo.yml ship-source-toolkit uses %q, want ./.github/workflows/toleo-ship.yml", ship.Uses)
+	}
+	if ship.Secrets != "inherit" {
+		t.Errorf("toleo.yml ship-source-toolkit secrets = %v, want inherit", ship.Secrets)
+	}
+	if perms, _ := ship.Permissions.(map[string]any); perms["contents"] != "write" {
+		t.Errorf("toleo.yml ship-source-toolkit permissions = %v, want contents: write", ship.Permissions)
+	}
+}
+
+// MINISIGN_KEY is a secret of the `release` environment: a ship job outside it reads the secret
+// as empty, and a signature no one verified could be made by a key agtk does not trust. Both
+// fail only at a real release, after the tag exists.
+func TestToleoShip_SignsInTheReleaseEnvironmentAndVerifiesBeforeUploading(t *testing.T) {
+	wf := loadWorkflow(t, "toleo-ship.yml")
+	if wf.Permissions != nil {
+		t.Errorf("toleo-ship.yml declares permissions %v; its grant comes from .toleo.yaml", wf.Permissions)
+	}
+	job, ok := wf.Jobs["ship"]
+	if !ok {
+		t.Fatalf("toleo-ship.yml has no ship job: %v", wf.Jobs)
+	}
+	if job.Environment != "release" {
+		t.Errorf("ship job environment = %q, want release", job.Environment)
+	}
+	if job.Permissions != nil {
+		t.Errorf("ship job declares permissions %v; its grant comes from .toleo.yaml", job.Permissions)
+	}
+
+	steps := job.Steps
+	guard := stepIndex(steps, `[[ -z "$MINISIGN_KEY" ]]`, "::error::", "exit 1")
+	writeKey := stepIndex(steps, `"$MINISIGN_KEY" > "$key"`)
+	sign := stepIndex(steps, `"$MINISIGN" -S `, "checksums.txt.minisig")
+	verify := stepIndex(steps, `"$MINISIGN" -V `, "-p source/toolkit/internal/selfupdate/minisign.pub", "checksums.txt.minisig")
+	upload := stepIndex(steps, "gh release upload", "checksums.txt.minisig")
+	for name, i := range map[string]int{"empty-key guard": guard, "key write": writeKey, "sign": sign, "verify": verify, "upload": upload} {
+		if i < 0 {
+			t.Errorf("toleo-ship.yml has no %s step", name)
 		}
 	}
-	if !signed {
-		t.Errorf("no signs entry signs the checksum to a .minisig: %+v", cfg.Signs)
+	if t.Failed() {
+		return
 	}
-	if cfg.Checksum.NameTemplate != "checksums.txt" {
-		t.Errorf("checksum name_template = %q, want checksums.txt", cfg.Checksum.NameTemplate)
+
+	if sign != guard || writeKey != guard {
+		t.Errorf("the empty-key guard (step %d), key write (step %d) and sign (step %d) are not one step", guard, writeKey, sign)
+	}
+	run := steps[sign].Run
+	if g, w, s := strings.Index(run, `[[ -z "$MINISIGN_KEY" ]]`), strings.Index(run, `"$MINISIGN_KEY" > "$key"`), strings.Index(run, `"$MINISIGN" -S `); !(g < w && w < s) {
+		t.Errorf("the sign step does not refuse an empty key before writing and using it: guard %d, write %d, sign %d", g, w, s)
+	}
+	if got := steps[sign].Env["MINISIGN_KEY"]; got != "${{ secrets.MINISIGN_KEY }}" {
+		t.Errorf("the sign step's MINISIGN_KEY = %q, want ${{ secrets.MINISIGN_KEY }}", got)
+	}
+	for i, s := range steps {
+		if i != sign && strings.Contains(s.Env["MINISIGN_KEY"]+s.Run, "secrets.MINISIGN_KEY") {
+			t.Errorf("step %d (%s) reads MINISIGN_KEY; only the sign step may", i, s.Name)
+		}
+		if strings.Contains(s.Run, "secrets.") {
+			t.Errorf("step %d (%s) expands a secret into its script", i, s.Name)
+		}
+	}
+	if !(sign < verify && verify < upload) {
+		t.Errorf("steps are not sign < verify < upload: sign %d, verify %d, upload %d", sign, verify, upload)
+	}
+
+	checkout := -1
+	for i, s := range steps {
+		if strings.HasPrefix(s.Uses, "actions/checkout@") {
+			checkout = i
+		}
+	}
+	if checkout < 0 || checkout > verify {
+		t.Errorf("no checkout before the verify step puts minisign.pub on disk: checkout %d, verify %d", checkout, verify)
 	}
 }

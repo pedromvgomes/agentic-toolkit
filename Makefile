@@ -1,5 +1,5 @@
 # Convenience targets for local agtk builds. Release builds go through
-# .goreleaser.yaml when a release's notes merge (see .github/workflows/auto-release.yml).
+# source/toolkit/.goreleaser.yaml, which holds the release build matrix.
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X go.vipengele.org/cli/core/buildinfo.version=$(VERSION)

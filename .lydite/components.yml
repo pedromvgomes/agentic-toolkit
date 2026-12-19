@@ -13,9 +13,9 @@ components:
     runner: go-test
     args: ["./..."]
 
-# The installer that ships with every release. It is exercised by the
-# workflow that invokes it, not by a suite, and declaring a component over it
-# would have lydite try to build a Go module that isn't one.
+# The installer that ships with every release. It is generated and compared
+# byte-for-byte by a test, and declaring a component over it would have lydite
+# try to build a Go module that isn't one.
 excludes:
   - "install.sh"
 
@@ -26,7 +26,3 @@ excludes:
 # The toolkit component's render tests run it in scratch repositories, and no
 # lydite component builds Python.
   - ".agentic-toolkit/catalog/skills/pr-review-resolver/scripts/**"
-
-# The release scripts are shell, planned and tested by the release workflow's
-# verify job (pending_test.sh), and no lydite component builds shell.
-  - ".github/scripts/**"
