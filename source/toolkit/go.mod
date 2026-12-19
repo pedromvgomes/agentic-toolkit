@@ -14,13 +14,13 @@ require (
 	github.com/pedromvgomes/agentic-driver v0.10.1
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	go.vipengele.org/cli/core v0.5.0
-	go.vipengele.org/cli/spec v0.4.0
+	go.vipengele.org/cli/core v0.6.0
+	go.vipengele.org/cli/spec v0.4.1
 	go.vipengele.org/config v0.2.1
-	go.vipengele.org/update v0.2.2
-	golang.org/x/mod v0.43.0
+	go.vipengele.org/update v0.2.3
+	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 	hatua.dev/go v0.1.1
 	mvdan.cc/sh/v3 v3.15.0
 )
@@ -30,10 +30,10 @@ require (
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	go.vipengele.org/cli/state v0.1.1 // indirect
-	go.vipengele.org/commons v0.3.0 // indirect
+	go.vipengele.org/commons v0.4.0 // indirect
 	go.vipengele.org/filelock v0.1.1 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
