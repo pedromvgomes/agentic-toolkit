@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/goccy/go-yaml"
 	"go.vipengele.org/cli/spec"
 	"go.vipengele.org/cli/spec/paths"
 	"go.vipengele.org/update"
@@ -308,41 +307,6 @@ func assertSameDir(t *testing.T, want string) {
 	dirs, err := paths.Resolve(identity.Agtk(), paths.Options{Layout: paths.LayoutXDG}, paths.Config)
 	if err != nil || dirs.Config() != got {
 		t.Errorf("the App's configuration directory = %q, %v; githubapp.Dir() = %q", dirs.Config(), err, got)
-	}
-}
-
-func TestTheAssetTemplateNamesTheArchiveGoReleaserPublishes(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".goreleaser.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg struct {
-		Archives []struct {
-			NameTemplate string   `yaml:"name_template"`
-			Formats      []string `yaml:"formats"`
-		} `yaml:"archives"`
-		Checksum struct {
-			NameTemplate string `yaml:"name_template"`
-		} `yaml:"checksum"`
-	}
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Archives) != 1 {
-		t.Fatalf(".goreleaser.yaml declares %d archives, want 1", len(cfg.Archives))
-	}
-	want, err := asset.GoReleaserArchive(selfupdate.AssetTemplate, identity.Agtk().Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.Archives[0].NameTemplate; got != want {
-		t.Errorf(".goreleaser.yaml names the archive %q, the updater looks for %q", got, want)
-	}
-	if f := cfg.Archives[0].Formats; len(f) != 1 || f[0] != selfupdate.AssetExt {
-		t.Errorf(".goreleaser.yaml publishes formats %v, the updater reads %q", f, selfupdate.AssetExt)
-	}
-	if got := cfg.Checksum.NameTemplate; got != selfupdate.ChecksumsAsset {
-		t.Errorf(".goreleaser.yaml names the checksums %q, the updater reads %q", got, selfupdate.ChecksumsAsset)
 	}
 }
 

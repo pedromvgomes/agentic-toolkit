@@ -1,6 +1,7 @@
 /agtk
 /bin/
 /dist/
+/source/toolkit/dist/
 *.exe
 *.test
 *.out

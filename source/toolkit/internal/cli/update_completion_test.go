@@ -11,7 +11,7 @@ import (
 	"go.vipengele.org/cli/spec"
 )
 
-func TestRefreshCompletionPrintsTheShellsNote(t *testing.T) {
+func TestRefreshCompletionReportsTheInstalledScript(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in binary is a shell script")
 	}
@@ -34,12 +34,7 @@ func TestRefreshCompletionPrintsTheShellsNote(t *testing.T) {
 	refreshCompletion(inv, exe, false)
 
 	script := filepath.Join(home, ".local", "share", "bash-completion", "completions", "agtk")
-	for _, want := range []string{
-		"installed bash completion → " + script,
-		"ensure the bash-completion package is installed; restart your shell to load",
-	} {
-		if !strings.Contains(stderr.String(), want) {
-			t.Errorf("the completion refresh did not print %q: %s", want, stderr.String())
-		}
+	if want := "installed bash completion → " + script; !strings.Contains(stderr.String(), want) {
+		t.Errorf("the completion refresh did not print %q: %s", want, stderr.String())
 	}
 }

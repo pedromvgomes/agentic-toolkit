@@ -1,6 +1,6 @@
 # Release checksums are signed with minisign
 
-Status: accepted.
+Status: accepted. Amended by ADR-0059.
 
 Every release publishes `checksums.txt.minisig`, a minisign signature over `checksums.txt`, next to
 the archives and `checksums.txt` itself. The public key is committed at
