@@ -211,8 +211,10 @@ The `write-less-code` and `proportionate-defenses` instructions render into `CLA
 (Claude-only, `platforms: [claude]`, Claude Code 2.1.237 or later). To keep your own style,
 set `outputStyle` in a settings definition of your own or in `.claude/settings.local.json`,
 which render never touches; render overwrites a value hand-written into `settings.json`. To drop
-an instruction, shadow `write-less-code` or `proportionate-defenses` with one of your own. No syntax excludes a single
-definition from a stack. Output styles do not reach subagents other than forks. The style files you
+an instruction, shadow `write-less-code` or `proportionate-defenses` with one of your own. A shadowing
+`proportionate-defenses` does not reach reviews, whose stack note includes the stack's own instruction:
+add a repo review note of that name under `.agentic-toolkit/code-review/notes/` to replace it too. No
+syntax excludes a single definition from a stack. Output styles do not reach subagents other than forks. The style files you
 wrote are untouched, but the project selection in `settings.json` becomes `Concise` (a selection
 in `settings.local.json` has higher precedence and stays), so a style selected in the project
 file or in the user-level `~/.claude/settings.json` stops applying, along with any instructions

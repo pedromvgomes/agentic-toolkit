@@ -1172,6 +1172,10 @@ To keep your own choice:
   `.claude/settings.local.json`, which `agtk render` never reads or writes.
 - **No instruction.** Shadow `write-less-code` or `proportionate-defenses` with an instruction
   of your own under your convention root. A same-named definition there replaces the stack's.
+  It does not reach reviews: the stack's `proportionate-defenses` review note includes the
+  stack's own instruction. To change what a review holds a change to as well, add a repo review
+  note of that name under `.agentic-toolkit/code-review/notes/`, which replaces the stack's
+  note (see [Notes a stack carries](#notes-a-stack-carries)).
 - **Neither.** List the stacks you want instead of the default stack. There is no syntax that
   excludes one definition from a stack.
 
