@@ -116,8 +116,12 @@ A scenario that needs a hostile input names who can write that input and what th
 them that writing it did not already. Who can write a value is decided by its contents, not its
 channel: a file or variable the runner sets can still carry a pull request author's text. When
 writing the input already needs access equal to or greater than what the failure yields, on the
-same axis (the same tenant, user, host and credential scope), and the failure exposes, corrupts
-and executes nothing, the finding is GREEN: still filed, with that reasoning in its issue.
+same axis (the same tenant, user, host and credential scope), and the failure exposes, corrupts and
+executes nothing and fails nothing silently, the finding is GREEN: still filed, and its issue
+cites, by path:line, the line where the input is set and names who can write it there. An argument
+that rests on a file the change itself edits, such as a workflow the change touches, does not
+qualify, since the person it guards against may have written the change: such a finding keeps the
+severity its harm calls for.
 
 # Confidence
 
