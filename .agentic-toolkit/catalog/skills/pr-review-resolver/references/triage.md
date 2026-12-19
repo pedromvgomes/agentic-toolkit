@@ -110,8 +110,8 @@ repository already has is the wrong fix.
 
 A change that removes or disables the behaviour the finding is about, so that the scenario can no
 longer be reached, is not a fix: it is `escalate`, with `local_fix: false`, since dropping a
-feature is the owner's call. The one exception is a finding whose own claim is that the code
-should not exist.
+feature is the owner's call, and "Resolving an escalation" says how it reaches them. The one
+exception is a finding whose own claim is that the code should not exist.
 
 ## Deferral
 
@@ -320,7 +320,13 @@ the ledger and is named as **no gain** in every report and reply.
 No escalation waits for a person, with one exception: a `security:prompt-injection` finding is
 **left for a person**. Nothing below is tried on it. It is recorded `escalate`, escalation
 `person`, outcome `left`, with the triager's `reason`, and the phase cannot be clean while it
-stands ("Clean, stalled, capped"). Every other escalation is resolved here:
+stands ("Clean, stalled, capped"). An escalation whose only fix removes or disables the behaviour
+the finding is about ("What a fix is") is never applied, neither as a small local fix nor by the
+Reproduced branch. When the owner is present, the Fixer offers it to them for acceptance
+("Acceptance by the owner"). Otherwise it is recorded `unfixed`, with a reason saying the only
+fix found removes the behaviour, so the phase ends `stalled` and the report lists it as a
+standing finding for the person. Anything a reproduction attempt wrote is discarded, never
+committed, as "Applying fixes" discards a failed fix. Every other escalation is resolved here:
 
 1. **Small local fix.** When the triager set `local_fix: true` — the change stays inside the
    finding's own file, changes no exported signature, adds no dependency, and is a few lines —
