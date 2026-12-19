@@ -53,6 +53,9 @@ Dismissal check: agreed
 - **Improbable.** The reason says it is improbable, and `Improbable because:` replaces
   `Impossible because:`, citing by `path:line` the callers that cannot produce the input, or the
   code behind each independent condition the scenario needs.
+- **No gain.** The reason says the failure yields nothing, and `No gain because:` replaces
+  `Impossible because:`, citing by `path:line` where the input is set, who can write it there,
+  and why that access already covers what the failure gives.
 - **No repro.** The reason is `no repro: <what was tried>`, and `Exercised:` replaces
   `Impossible because:`, naming the `path:line` the attempt ran and how.
 

@@ -15,15 +15,23 @@ import (
 
 const leanInstructionHeading = "Write the least code that fully solves the task"
 
-// leanInstructionBudget bounds the instruction's size: it lands in CLAUDE.md and AGENTS.md
+// leanInstructionBudget bounds each instruction's size: it lands in CLAUDE.md and AGENTS.md
 // on every session of every consumer on the default stack.
-const leanInstructionBudget = 2500
+const leanInstructionBudget = 2600
+
+// The lean stack's second instruction keeps defensive code proportionate to what an attacker
+// could gain, and fixes a finding through the repository's own mechanism.
+const (
+	proportionateInstruction        = "instructions/proportionate-defenses.md"
+	proportionateInstructionHeading = "Proportionate defenses"
+)
 
 func TestTheLeanStackSelectsTheConciseOutputStyleAndCarriesTheInstruction(t *testing.T) {
 	apply := renderStack(t, "lean")
 
 	assertOutputStyle(t, filepath.Join(apply, ".claude/settings.json"), "Concise")
 	assertLeanInstruction(t, filepath.Join(apply, "CLAUDE.md"))
+	assertInstructionBody(t, filepath.Join(apply, "CLAUDE.md"), proportionateInstruction, proportionateInstructionHeading)
 }
 
 // The default stack extends the lean stack, so a consumer on the default stack gets both.
@@ -32,6 +40,7 @@ func TestTheDefaultStackSelectsTheConciseOutputStyleAndCarriesTheInstruction(t *
 
 	assertOutputStyle(t, filepath.Join(apply, ".claude/settings.json"), "Concise")
 	assertLeanInstruction(t, filepath.Join(apply, "CLAUDE.md"))
+	assertInstructionBody(t, filepath.Join(apply, "CLAUDE.md"), proportionateInstruction, proportionateInstructionHeading)
 }
 
 func TestTheLeanStacksOutputStyleDoesNotReachCodexButItsInstructionDoes(t *testing.T) {
@@ -53,6 +62,7 @@ func TestTheLeanStacksOutputStyleDoesNotReachCodexButItsInstructionDoes(t *testi
 
 	assertOutputStyle(t, filepath.Join(work, ".claude/settings.json"), "Concise")
 	assertLeanInstruction(t, filepath.Join(work, "AGENTS.md"))
+	assertInstructionBody(t, filepath.Join(work, "AGENTS.md"), proportionateInstruction, proportionateInstructionHeading)
 }
 
 // A settings definition the consumer owns sorts after every stack, so its `outputStyle` wins.
@@ -127,30 +137,40 @@ func TestRenderRemovesTheManagedOutputStyleWhenTheStackIsNoLongerListed(t *testi
 	}
 }
 
-func TestTheLeanInstructionStaysWithinItsSizeBudget(t *testing.T) {
-	body := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit/catalog/instructions/write-less-code.md"))
-	if len(body) > leanInstructionBudget {
-		t.Errorf("write-less-code.md is %d bytes, over its %d-byte budget", len(body), leanInstructionBudget)
+func TestTheLeanInstructionsStayWithinTheirSizeBudget(t *testing.T) {
+	for _, name := range []string{"instructions/write-less-code.md", proportionateInstruction} {
+		body := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit/catalog", name))
+		if len(body) > leanInstructionBudget {
+			t.Errorf("%s is %d bytes, over its %d-byte budget", name, len(body), leanInstructionBudget)
+		}
 	}
 }
 
 // assertLeanInstruction checks that a rendered instruction file carries the whole body of the
-// instruction as one contiguous block, so a render that truncates or reorders it does not pass.
+// write-less-code instruction as one contiguous block.
 func assertLeanInstruction(t *testing.T, path string) {
 	t.Helper()
+	assertInstructionBody(t, path, "instructions/write-less-code.md", leanInstructionHeading)
+}
 
-	source := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit/catalog/instructions/write-less-code.md"))
+// assertInstructionBody checks that a rendered instruction file carries the whole body of the
+// catalog instruction at name as one contiguous block, so a render that truncates or reorders it
+// does not pass.
+func assertInstructionBody(t *testing.T, path, name, heading string) {
+	t.Helper()
+
+	source := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit/catalog", name))
 	parts := strings.SplitN(source, "\n---\n", 2)
 	if len(parts) != 2 || !strings.HasPrefix(source, "---\n") {
-		t.Fatalf("write-less-code.md has no frontmatter block:\n%s", source)
+		t.Fatalf("%s has no frontmatter block:\n%s", name, source)
 	}
 	body := strings.TrimSpace(parts[1])
-	if !strings.Contains(body, leanInstructionHeading) {
-		t.Fatalf("the instruction's body has no %q heading:\n%s", leanInstructionHeading, body)
+	if !strings.Contains(body, heading) {
+		t.Fatalf("%s's body has no %q heading:\n%s", name, heading, body)
 	}
 
 	if got := readFile(t, path); !strings.Contains(got, body) {
-		t.Errorf("%s does not carry the instruction's whole body as one block:\n%s", filepath.Base(path), got)
+		t.Errorf("%s does not carry %s's whole body as one block:\n%s", filepath.Base(path), name, got)
 	}
 }
 
@@ -201,6 +221,8 @@ func leanAndSharedWorkdir(t *testing.T, extra map[string]string) (work, cache st
 		"stacks/lean.yaml",
 		"settings/output-style-concise.yaml",
 		"instructions/write-less-code.md",
+		proportionateInstruction,
+		"review-notes/proportionate-defenses.md",
 	} {
 		writeFile(t, filepath.Join(src, catalog, f), readFile(t, filepath.Join(repo, catalog, f)))
 	}

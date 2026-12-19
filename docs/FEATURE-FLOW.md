@@ -288,9 +288,12 @@ five passes by default and ten at most. Every pass is the same three roles, each
   applied, and anything else goes to a fresh run that tries to reproduce the failure — reproduced,
   it is fixed with the reproducing test kept; not reproduced, it is dismissed. An improbable
   dismissal is judged by impact, not by category: one whose scenario would breach security, lose
-  or corrupt data, or fail silently is never dismissed as improbable. The one exception is a
+  or corrupt data, or fail silently is never dismissed as improbable, nor as yielding nothing
+  (whoever can write the input already holding what the failure gives). The one exception is a
   `security:prompt-injection` finding: never dismissed or fixed, it is left for a person, and the
-  loop ends **left for a person** rather than clean while one stands. Fixes land one implementer at a time,
+  loop ends **left for a person** rather than clean while one stands. A fix goes through the
+  mechanism the repository already has for its concern, and removing the behaviour is escalated,
+  never a fix. Fixes land one implementer at a time,
   one commit per finding. A GREEN remark is not triaged, but once the pass's fixes are recorded and
   another pass remains, the Fixer fixes the small, certain, behaviour-neutral ones (a comment, a
   doc line, a typo, an unexported name) so that pass reviews them; any other GREEN remark is left.

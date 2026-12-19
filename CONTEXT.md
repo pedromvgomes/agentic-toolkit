@@ -555,7 +555,10 @@ limited impact, judged by what the **Failure scenario** would do rather than by 
 category: one that would let an unprivileged party read or change data they may not, bypass
 authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail
 silently in production is never dismissed as improbable, and a `security:prompt-injection`
-finding is never dismissed at all.
+finding is never dismissed at all. A finding dismissed for yielding nothing needs the same limited
+impact, a cited line showing where its hostile input is set and who can write it there, and that
+writer already holding at least what the failure would give them, on the same axis. A change
+that removes the behaviour a finding concerns is never its fix.
 Never handed to a **Reviewer**. On a pull request a dismissal is
 published as a **False positive** marking, an `agtk: false positive` reply on the finding's
 **Comment thread**, which is what clears it for **Approval**; a local one lives in a run-state

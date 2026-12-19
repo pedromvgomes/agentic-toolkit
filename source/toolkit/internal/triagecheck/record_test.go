@@ -115,6 +115,10 @@ func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
 	improbable := func(set obj) obj {
 		return with(dismissal("fp-1"), with(obj{"improbable": true, "improbable_because": "only a root user reaches it"}, set))
 	}
+	noGain := func(set obj) obj {
+		return with(dismissal("fp-1"), with(obj{"no_gain": true,
+			"no_gain_because": "only a maintainer edits the workflow, and they already run code"}, set))
+	}
 	cites := func(evidence ...any) obj { return improbable(obj{"evidence": evidence}) }
 	for _, c := range []struct {
 		name     string
@@ -151,6 +155,16 @@ func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
 			[]string{"fp-1: dismissed as improbable with harm 'data'; only harm none may be"}},
 		{"improbable without preconditions", nil, []any{improbable(obj{"improbable_because": " "})},
 			[]string{"fp-1: dismissed as improbable with no improbable_because naming its unlikely preconditions"}},
+		{"no gain but not dismissed", nil,
+			[]any{noGain(obj{"decision": "escalate", "escalation": "local-fix", "outcome": "unfixed"})},
+			[]string{"fp-1: no gain is only a reason to dismiss"}},
+		{"no gain with harm", nil, []any{noGain(obj{"harm": "security"})},
+			[]string{"fp-1: dismissed as no gain with harm 'security'; only harm none may be"}},
+		{"no gain without its grounds", nil, []any{noGain(obj{"no_gain_because": ""})},
+			[]string{"fp-1: dismissed as no gain with no no_gain_because naming who writes the input and what the failure gives them"}},
+		{"no gain that is not a boolean", nil, []any{noGain(obj{"no_gain": "yes"})},
+			[]string{"report entries 0 'no_gain' is str"}},
+		{"no gain with no evidence", nil, []any{without(noGain(obj{}), "evidence")}, []string{"fp-1: a dismissal cites no code"}},
 		{"an unknown harm", nil, []any{with(dismissal("fp-1"), obj{"harm": "mild"})},
 			[]string{"fp-1: harm 'mild' is not one of none|security|data|silent"}},
 		{"a form error beside a contradiction",
@@ -212,6 +226,19 @@ func TestEvidenceIsHeldToTheLinesAtHead(t *testing.T) {
 	wantFields(t, "the improbable dismissal", e, map[string]any{"improbable": true, "harm": "none",
 		"improbable_because": "only a root user reaches it", "outcome": "dismissed", "dismissal_check": nil,
 		"evidence": []any{"a.go:1-10", "a.go:3-3", "a.go:10", "n.go:2", "a.go:0010\n"}})
+}
+
+// A no-gain dismissal with harm none, its grounds and its evidence is recorded
+// with both fields in the ledger, where the Dismissal check reads them.
+func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	because := "the workflow at a.go:3 is edited only by maintainers, who already run code on the runner"
+	r.mustRecordPass([]any{finding("fp-1", "AMBER")},
+		[]any{with(dismissal("fp-1"), obj{"no_gain": true, "no_gain_because": because})})
+	e := entry(t, r.ledger(), 1, "fp-1")
+	wantFields(t, "the no-gain dismissal", e, map[string]any{"no_gain": true, "no_gain_because": because,
+		"improbable": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
 }
 
 // Every commit a step landed is a reported fix, every fix is a commit in the

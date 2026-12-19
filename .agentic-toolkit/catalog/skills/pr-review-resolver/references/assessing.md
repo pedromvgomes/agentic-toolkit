@@ -20,7 +20,7 @@ its severity as posted and the triager's decision in place of `Assessment:`:
 
 - `**Decision:** fix` — the change, then `Fix:` as usual.
 - `**Decision:** dismiss` — the reason and every `path:line` the evidence cites, marked
-  **improbable** when it is one, with the callers or conditions it cites. A dismissal is a
+  **improbable** or **no gain** when it is one, with the callers, conditions or writers it cites. A dismissal is a
   first-class answer, shown as fully as a fix: the person is agreeing to it, and it becomes the
   reply that clears the finding for approval.
 - `**Decision:** escalate` — what the code did not settle. Selected for fixing, it is settled

@@ -43,6 +43,11 @@ check, a missing validation or a broken rule the change's feature depends on, wh
 line. The finding's origin says whether the change introduced the defect or only relies on
 it, decided as the "Origin" section below describes.
 
+A change that closes a defect is itself in scope. One that removes or disables the behaviour the
+defect concerns, so the failure can no longer be reached, or that adds its own version of a
+mechanism the repository already has for the concern (redaction, escaping, authorisation,
+validation), is a finding: name the behaviour lost or the mechanism it should have used.
+
 # The failure scenario
 
 Every finding carries a failure scenario: the concrete inputs or state, and the sequence of
@@ -89,6 +94,13 @@ failure that needs several independent unlikely conditions at once is not RED, a
 one confined to test code, documentation or developer tooling that never runs in production —
 except a test that passes whether or not the code it covers is correct, which is at least AMBER
 because it hides the next defect.
+
+A scenario that needs a hostile input names who can write that input and what the failure gives
+them that writing it did not already. Who can write a value is decided by its contents, not its
+channel: a file or variable the runner sets can still carry a pull request author's text. When
+writing the input already needs access equal to or greater than what the failure yields, on the
+same axis (the same tenant, user, host and credential scope), and the failure exposes, corrupts
+and executes nothing, the finding is GREEN: still filed, with that reasoning in its issue.
 
 A broken review-note rule is never GREEN: a written rule is either broken or it is not.
 

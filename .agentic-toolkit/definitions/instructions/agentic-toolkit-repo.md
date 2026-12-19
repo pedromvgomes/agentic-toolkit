@@ -93,7 +93,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   `no-attribution.yaml` and `lean.yaml`, and listing the `git`, `comments` and `footers` review notes), `memory.yaml` (the store, its commands and the memory-first
   instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
   commit, PR and session-link attribution; Claude-only, adoptable on its own), `lean.yaml` (the
-  write-less-code instruction and Claude Code's Concise output style, adoptable on its own), `maintenance.yaml`
+  write-less-code and proportionate-defenses instructions, the proportionate-defenses review note and Claude Code's Concise output style, adoptable on its own), `maintenance.yaml`
   (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
   `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills

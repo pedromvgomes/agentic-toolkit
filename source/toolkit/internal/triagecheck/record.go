@@ -43,6 +43,7 @@ var (
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"improbable", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"improbable_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"no_gain", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"no_gain_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -814,23 +815,33 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 	}
 }
 
-// checkHarm holds a decision's harm to the contract: improbable is a reason
-// only to dismiss, only with harm none and only with its unlikely
-// preconditions named, and a harm is one of harms.
+// checkHarm holds a decision's harm to the contract: improbable and no gain
+// are each a reason only to dismiss, only with harm none and only with their
+// grounds named, and a harm is one of harms.
 func checkHarm(fp string, e obj, errs *[]string) {
-	if ledgerdoc.Truthy(e["improbable"]) {
-		if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
-			*errs = append(*errs, fp+": improbable is only a reason to dismiss")
-		}
-		if e["harm"] != "none" {
-			*errs = append(*errs, fmt.Sprintf("%s: dismissed as improbable with harm %s; only harm none may be", fp, ledgerdoc.Repr(e["harm"])))
-		}
-		if strings.TrimSpace(ledgerdoc.AsString(e["improbable_because"])) == "" {
-			*errs = append(*errs, fp+": dismissed as improbable with no improbable_because naming its unlikely preconditions")
-		}
-	}
+	checkHarmlessDismissal(fp, e, errs, "improbable", "improbable_because", "its unlikely preconditions")
+	checkHarmlessDismissal(fp, e, errs, "no_gain", "no_gain_because", "who writes the input and what the failure gives them")
 	if harm := e["harm"]; harm != nil && !slices.Contains(harms, ledgerdoc.AsString(harm)) {
 		*errs = append(*errs, fmt.Sprintf("%s: harm %s is not one of %s", fp, ledgerdoc.Repr(harm), strings.Join(harms, "|")))
+	}
+}
+
+// checkHarmlessDismissal holds one reason a dismissal may rest on only when
+// its scenario harms nothing: the flag key is a reason only to dismiss, only
+// with harm none, and only with the because key naming what grounds names.
+func checkHarmlessDismissal(fp string, e obj, errs *[]string, key, because, grounds string) {
+	if !ledgerdoc.Truthy(e[key]) {
+		return
+	}
+	label := strings.ReplaceAll(key, "_", " ")
+	if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
+		*errs = append(*errs, fmt.Sprintf("%s: %s is only a reason to dismiss", fp, label))
+	}
+	if e["harm"] != "none" {
+		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with harm %s; only harm none may be", fp, label, ledgerdoc.Repr(e["harm"])))
+	}
+	if strings.TrimSpace(ledgerdoc.AsString(e[because])) == "" {
+		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with no %s naming %s", fp, label, because, grounds))
 	}
 }
 
@@ -873,6 +884,8 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			"reason":             reason,
 			"improbable":         ledgerdoc.Truthy(e["improbable"]),
 			"improbable_because": e["improbable_because"],
+			"no_gain":            ledgerdoc.Truthy(e["no_gain"]),
+			"no_gain_because":    e["no_gain_because"],
 			"harm":               e["harm"],
 			"commit":             commit,
 			"test":               e["test"],

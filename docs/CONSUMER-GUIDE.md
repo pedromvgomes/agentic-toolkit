@@ -1142,14 +1142,19 @@ Limits of the stack:
 
 ### Recipe 7 — keep a session's output small
 
-The `lean` stack lists two definitions. The `write-less-code` instruction renders into
+The `lean` stack lists three definitions. The `write-less-code` instruction renders into
 `CLAUDE.md` (and `AGENTS.md` on the `codex` platform) and tells the agent to take the first
 option that fully works (nothing, the existing code, the standard library, an installed
-dependency, one line) before writing new code. The `output-style-concise` setting renders
+dependency, one line) before writing new code. The `proportionate-defenses` instruction renders
+beside it and tells the agent to add a guard only where whoever can write the input would gain
+from the failure, to decide who writes a value by its contents rather than its channel, and to
+fix a review finding through the mechanism the repository already has for its concern, never by
+removing the behaviour. The stack also lists the `proportionate-defenses` review note, which
+holds a review to the same rule. The `output-style-concise` setting renders
 `outputStyle: Concise` into `.claude/settings.json`, which selects Claude Code's built-in
 Concise style: replies lead with the result and skip preamble, narration and recaps.
 
-The default stack extends it, so a consumer on the default stack already has both. To adopt it
+The default stack extends it, so a consumer on the default stack already has all three. To adopt it
 without the default stack, list it like any other stack:
 
 ```yaml
@@ -1158,15 +1163,15 @@ stacks:
 ```
 
 The setting carries `platforms: [claude]`, so the `codex` platform renders nothing for it; the
-instruction reaches both platforms.
+instructions reach both platforms.
 
 To keep your own choice:
 
 - **A different output style.** Set `outputStyle` in a settings definition of your own: your
   entry manifest's definitions sort after every stack, so yours wins. Or set it in
   `.claude/settings.local.json`, which `agtk render` never reads or writes.
-- **No instruction.** Shadow `write-less-code` with an instruction of your own under your
-  convention root. A same-named definition there replaces the stack's.
+- **No instruction.** Shadow `write-less-code` or `proportionate-defenses` with an instruction
+  of your own under your convention root. A same-named definition there replaces the stack's.
 - **Neither.** List the stacks you want instead of the default stack. There is no syntax that
   excludes one definition from a stack.
 
