@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -107,8 +108,45 @@ func New(opts Options) *Server {
 	mux.HandleFunc("POST /v1/logs", s.handleLogs)
 	mux.HandleFunc("POST /v1/sessions", s.handleSessions)
 	mux.HandleFunc("GET /v1/identity", s.handleIdentity)
-	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: opts.RequestTimeout}
+	s.http = &http.Server{Handler: loopbackHostOnly(mux), ReadHeaderTimeout: opts.RequestTimeout}
 	return s
+}
+
+// loopbackHostOnly refuses, before any route runs, a request whose Host is not
+// a loopback name. A web page whose hostname was DNS-rebound to 127.0.0.1
+// reaches the daemon same-origin and can POST application/json without a CORS
+// preflight; its Host is the attacker's name, which no local client sends.
+func loopbackHostOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		} else {
+			host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+		}
+		if !loopbackHost(host) {
+			http.Error(w, "Host must be a loopback address", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// loopbackHost reports whether host is localhost, an IPv4 address in
+// 127.0.0.0/8, or ::1. A name that only starts like one, such as
+// 127.0.0.1.example.com, is not, and neither is an IPv4-mapped IPv6 address.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if strings.Contains(host, ":") {
+		return ip.Equal(net.IPv6loopback)
+	}
+	return ip.IsLoopback()
 }
 
 // Listen listens on the loopback interface at port.

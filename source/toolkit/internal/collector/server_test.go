@@ -248,3 +248,38 @@ func TestShutdownWaitsForARequestInFlight(t *testing.T) {
 	}
 	<-reqDone
 }
+
+func TestForeignHostIsRefusedBeforeAnyRoute(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(r.base, "http://"))
+	do := func(method, path, host string, body []byte) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, r.base+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	foreign := "attacker.example:" + port
+	reg := []byte(`{"session_id":"evil","monitoring_environment":"LOCAL"}`)
+	want(t, do(http.MethodPost, "/v1/sessions", foreign, reg), 403)
+	want(t, do(http.MethodPost, "/v1/logs", foreign, logsJSON(api("r1", "evil"))), 403)
+	want(t, do(http.MethodGet, "/v1/identity", foreign, nil), 403)
+	if _, ok, err := r.store.GetSession("evil"); err != nil || ok {
+		t.Fatalf("a refused registration was stored: ok=%v err=%v", ok, err)
+	}
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Fatalf("a refused request reached the Sender: %q", got)
+	}
+
+	for _, host := range []string{"127.0.0.1:" + port, "localhost:" + port, "LOCALHOST:" + port, "[::1]:" + port, "127.0.0.1"} {
+		want(t, do(http.MethodGet, "/v1/identity", host, nil), 200)
+	}
+}
