@@ -72,6 +72,33 @@ func (s *Store) TouchSession(id string, at time.Time) (ok bool, err error) {
 	return ok, err
 }
 
+// SeeSessions returns the registered, unexpired sessions among ids and sets
+// their last-seen time to now. A session last seen SessionIdle or more before
+// now is expired: it is absent from the result and removed. The table is
+// written once, and only when a session was refreshed or removed.
+func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, error) {
+	seen := map[string]Session{}
+	_, err := s.updateSessions(func(m map[string]Session) bool {
+		changed := false
+		for _, id := range ids {
+			sess, ok := m[id]
+			if !ok {
+				continue
+			}
+			changed = true
+			if now.Sub(sess.LastSeen) >= SessionIdle {
+				delete(m, id)
+				continue
+			}
+			sess.LastSeen = now
+			m[id] = sess
+			seen[id] = sess
+		}
+		return changed
+	})
+	return seen, err
+}
+
 // EvictSessions removes every session last seen SessionIdle or more before
 // now and returns how many it removed.
 func (s *Store) EvictSessions(now time.Time) (n int, err error) {

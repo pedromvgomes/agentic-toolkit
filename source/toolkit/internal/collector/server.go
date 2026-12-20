@@ -241,23 +241,33 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delta := usagestate.Counters{IgnoredEvents: int64(ignored)}
-	regs := map[string]*registration{}
+	var ids []string
+	asked := map[string]bool{}
+	for _, e := range events {
+		if !asked[e.sessionID] {
+			asked[e.sessionID] = true
+			ids = append(ids, e.sessionID)
+		}
+	}
+	seen, err := s.store.SeeSessions(ids, s.now())
+	if err != nil {
+		http.Error(w, "session table unreadable", http.StatusInternalServerError)
+		return
+	}
 	var rows []usagerow.Row
 	for _, e := range events {
-		reg, seen := regs[e.sessionID]
-		if !seen {
-			reg, err = s.lookup(e.sessionID)
-			if err != nil {
-				http.Error(w, "session table unreadable", http.StatusInternalServerError)
-				return
-			}
-			regs[e.sessionID] = reg
-		}
-		if reg == nil {
+		sess, ok := seen[e.sessionID]
+		if !ok {
 			delta.UnregisteredDrops++
 			continue
 		}
-		rows = append(rows, e.row(*reg, s.version))
+		reg := registration{
+			project:               optional(sess.Project),
+			repo:                  optional(sess.Repo),
+			parentSessionID:       optional(sess.ParentSessionID),
+			monitoringEnvironment: sess.MonitoringEnvironment,
+		}
+		rows = append(rows, e.row(reg, s.version))
 	}
 	status := s.forward(r.Context(), rows, &delta)
 	s.count(delta)
@@ -266,22 +276,4 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-}
-
-// lookup reads a session's registration and refreshes its last-seen time. A
-// session nobody registered gives nil.
-func (s *Server) lookup(id string) (*registration, error) {
-	sess, ok, err := s.store.GetSession(id)
-	if err != nil || !ok {
-		return nil, err
-	}
-	if _, err := s.store.TouchSession(id, s.now()); err != nil {
-		return nil, err
-	}
-	return &registration{
-		project:               optional(sess.Project),
-		repo:                  optional(sess.Repo),
-		parentSessionID:       optional(sess.ParentSessionID),
-		monitoringEnvironment: sess.MonitoringEnvironment,
-	}, nil
 }

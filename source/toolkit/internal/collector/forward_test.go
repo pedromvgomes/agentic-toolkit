@@ -811,12 +811,26 @@ func TestShutdownCancelsAFlushInFlight(t *testing.T) {
 	eventually(t, "the Server's goroutines to end", func() bool { return runtime.NumGoroutine() <= before })
 }
 
+// idleSender is a Sender that is never expected to send.
+func idleSender(t *testing.T) *usageingest.Sender {
+	t.Helper()
+	tok, err := usagetoken.Parse(testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, err := usageingest.NewSender(tok, usageingest.Options{Doer: &wire{answer: acceptAll}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sender
+}
+
 func TestShutdownWithoutServeReturns(t *testing.T) {
 	store, err := usagestate.Open(t.TempDir(), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := New(Options{Store: store}).Shutdown(context.Background()); err != nil {
+	if err := New(Options{Sender: idleSender(t), Store: store}).Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }

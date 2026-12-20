@@ -206,6 +206,20 @@ func TestLogsAreSentOnlyForRegisteredSessions(t *testing.T) {
 	}
 }
 
+func TestLogsOfASessionIdleForADayAreDropped(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	if err := r.store.PutSession("stale", usagestate.Session{MonitoringEnvironment: "LOCAL", LastSeen: fixedNow.Add(-25 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, postLogs(t, r.base, api("r1", "stale")), 200)
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Fatalf("expired session sent: %q", got)
+	}
+	if c := r.counters(t); c.UnregisteredDrops != 1 {
+		t.Errorf("UnregisteredDrops = %d, want 1", c.UnregisteredDrops)
+	}
+}
+
 func TestServeRefusesANonLoopbackListener(t *testing.T) {
 	store, err := usagestate.Open(t.TempDir(), 1<<20)
 	if err != nil {
@@ -216,7 +230,7 @@ func TestServeRefusesANonLoopbackListener(t *testing.T) {
 		t.Skipf("no wildcard listener: %v", err)
 	}
 	defer l.Close()
-	if err := New(Options{Store: store}).Serve(l); err == nil || !strings.Contains(err.Error(), "loopback") {
+	if err := New(Options{Sender: idleSender(t), Store: store}).Serve(l); err == nil || !strings.Contains(err.Error(), "loopback") {
 		t.Errorf("Serve = %v, want a loopback refusal", err)
 	}
 }

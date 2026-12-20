@@ -134,6 +134,53 @@ func TestTouchSessionSetsLastSeenOfARegisteredSessionOnly(t *testing.T) {
 	}
 }
 
+func TestSeeSessionsRefreshesRegisteredSessionsAndRemovesExpiredOnes(t *testing.T) {
+	s, dir := newStore(t)
+	now := t0.Add(48 * time.Hour)
+	for id, seen := range map[string]time.Time{
+		"a":         now.Add(-time.Hour),
+		"b":         now.Add(-2 * time.Hour),
+		"justUnder": now.Add(-usagestate.SessionIdle + time.Nanosecond),
+		"boundary":  now.Add(-usagestate.SessionIdle),
+		"untouched": now.Add(-time.Hour),
+	} {
+		if err := s.PutSession(id, usagestate.Session{Project: id, LastSeen: seen}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.SeeSessions([]string{"a", "b", "justUnder", "boundary", "none"}, now)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("SeeSessions = %+v, %v, want a, b and justUnder", got, err)
+	}
+	for _, id := range []string{"a", "b", "justUnder"} {
+		if got[id].Project != id || !got[id].LastSeen.Equal(now) {
+			t.Errorf("result %q = %+v", id, got[id])
+		}
+		if stored, ok, _ := s.GetSession(id); !ok || !stored.LastSeen.Equal(now) {
+			t.Errorf("stored %q = %+v, %v", id, stored, ok)
+		}
+	}
+	if _, ok, _ := s.GetSession("boundary"); ok {
+		t.Error("a session idle exactly SessionIdle was kept")
+	}
+	if stored, ok, _ := s.GetSession("untouched"); !ok || !stored.LastSeen.Equal(now.Add(-time.Hour)) {
+		t.Errorf("a session not asked for changed: %+v, %v", stored, ok)
+	}
+
+	path := filepath.Join(dir, "sessions.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SeeSessions([]string{"none", "boundary"}, now.Add(time.Hour)); err != nil || len(got) != 0 {
+		t.Fatalf("SeeSessions(no match) = %+v, %v", got, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("a call matching nothing rewrote the file: %v", err)
+	}
+}
+
 func TestEvictSessionsRemovesEntriesIdleAtLeastTwentyFourHours(t *testing.T) {
 	s, _ := newStore(t)
 	now := t0.Add(48 * time.Hour)
