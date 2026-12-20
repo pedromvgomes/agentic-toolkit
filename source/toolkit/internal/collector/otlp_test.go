@@ -1,0 +1,88 @@
+package collector
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
+)
+
+func TestParseLogsMapsOnlyAPIRequests(t *testing.T) {
+	body, err := os.ReadFile("testdata/mixed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, ignored, err := parseLogs(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || ignored != 2 {
+		t.Fatalf("events=%d ignored=%d, want 2 and 2", len(events), ignored)
+	}
+
+	project, repo, parent := "proj", "o/r", "parent-sess"
+	reg := registration{project: &project, repo: &repo, parentSessionID: &parent, monitoringEnvironment: "LOCAL"}
+	got := events[0].row(reg, "0.9.0")
+
+	s := func(v string) *string { return &v }
+	want := usagerow.Row{
+		RequestID: "req_1", SessionID: "sess-1", ParentSessionID: &parent,
+		PromptID: s("prompt-1"), AgentName: s("probe-agent"), AgentID: s("agent-1"),
+		Harness: usagerow.Harness, HarnessVersion: "2.1.348", AgtkVersion: "0.9.0",
+		Timestamp:   time.Date(2026, 12, 16, 10, 20, 30, 123000000, time.UTC),
+		Model:       "claude-haiku-4-5-20251001",
+		InputTokens: 11, OutputTokens: 22, CacheReadTokens: 33, CacheWriteTokens: 44,
+		MonitoringEnvironment: "LOCAL", Project: &project, Repo: &repo,
+		AccountUUID: s("acct-1"), OrganizationUUID: s("org-1"), UserEmail: s("a@example.com"),
+	}
+	gj, _ := json.Marshal(got)
+	wj, _ := json.Marshal(want)
+	if string(gj) != string(wj) {
+		t.Errorf("row mismatch\n got %s\nwant %s", gj, wj)
+	}
+
+	// An event without the optional attributes leaves them null, and takes
+	// its timestamp from the record.
+	second := events[1].row(registration{monitoringEnvironment: "GHA"}, "0.9.0")
+	if second.PromptID != nil || second.AgentName != nil || second.AccountUUID != nil || second.Skill != nil {
+		t.Errorf("absent attributes must be nil: %+v", second)
+	}
+	if second.InputTokens != 5 || second.Timestamp.UnixNano() != 1797000001000000000 {
+		t.Errorf("second row: %+v", second)
+	}
+}
+
+func TestParseLogsDropsEveryAttributeOutsideTheAllowlist(t *testing.T) {
+	forbidden := []string{"prompt", "tool_input", "tool_parameters", "file_contents", "cwd", "tool_name", "user.id", "user.account_id", "client_request_id", "skill.name"}
+	var attrs []string
+	attrs = append(attrs,
+		`{"key":"event.name","value":{"stringValue":"api_request"}}`,
+		`{"key":"request_id","value":{"stringValue":"req_x"}}`,
+		`{"key":"session.id","value":{"stringValue":"sess_x"}}`)
+	for _, k := range forbidden {
+		attrs = append(attrs, `{"key":"`+k+`","value":{"stringValue":"SECRET-`+k+`"}}`)
+	}
+	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"host.name","value":{"stringValue":"SECRET-host"}},{"key":"working_dir","value":{"stringValue":"SECRET-resource"}}]},"scopeLogs":[{"logRecords":[{"attributes":[` +
+		strings.Join(attrs, ",") + `]}]}]}]}`
+
+	events, _, err := parseLogs([]byte(body))
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%d err=%v", len(events), err)
+	}
+	out, err := json.Marshal(events[0].row(registration{monitoringEnvironment: "LOCAL"}, "v"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "SECRET") {
+		t.Errorf("a forbidden value reached the row: %s", out)
+	}
+}
+
+func TestParseLogsRejectsMalformedJSON(t *testing.T) {
+	if _, _, err := parseLogs([]byte(`{"resourceLogs":[`)); err == nil {
+		t.Error("malformed JSON returned no error")
+	}
+}
