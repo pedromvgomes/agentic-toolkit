@@ -121,7 +121,10 @@ executes nothing and fails nothing silently, the finding is GREEN: still filed, 
 cites, by path:line, the line where the input is set and names who can write it there. An argument
 that rests on a file the change itself edits, such as a workflow the change touches, does not
 qualify, since the person it guards against may have written the change: such a finding keeps the
-severity its harm calls for.
+severity its harm calls for. A finding at a sink that is always guarded (authorisation, secrets in
+logs or output, untrusted data reaching a shell, query, eval, template or path, outbound URLs,
+deserialisation, archive extraction, redirects, code fetched and then run, tenant isolation) is
+never downgraded on this ground: it keeps the severity its harm calls for.
 
 # Confidence
 
