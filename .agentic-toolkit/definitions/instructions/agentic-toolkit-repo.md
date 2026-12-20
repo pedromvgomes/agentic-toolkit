@@ -62,8 +62,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   environment variables), `usagerow` (the ingest row, one model request keyed by `request_id`), `usageidentity` (resolves
   a working directory to its Project and repo), `usagestate` (the Collector's per-machine Outbox under
   the XDG state directory, keyed by `request_id` and bounded in bytes by `usage.outbox_max_bytes`,
-  dropping its oldest batches when full, behind a flock lock, plus the flush stamps and the
-  rejected-row logs; unix only), `usagetoken` (the ingest token: format, file and
+  dropping its oldest batches when full, behind a flock lock, plus the flush stamps, the
+  rejected-row logs, the persisted counters and the registered-session table; unix only), `usagetoken` (the ingest token: format, file and
   `AGTK_USAGE_TOKEN`; `Withhold` and `DenyTools` keep it out of spawned model runs), `usageingest`
   (the Sender: wire format, retries, acknowledgement and classification of
   responses under the contract in `contracts/usage-ingest/`; also the device-flow client behind
