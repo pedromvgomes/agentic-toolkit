@@ -105,7 +105,11 @@ func TestParseLogsKeepsSkillNameOnlyWhenPresent(t *testing.T) {
 }
 
 func TestParseLogsRejectsMalformedJSON(t *testing.T) {
-	if _, _, err := parseLogs([]byte(`{"resourceLogs":[`)); err == nil {
+	events, ignored, err := parseLogs([]byte(`{"resourceLogs":[`))
+	if err == nil {
 		t.Error("malformed JSON returned no error")
+	}
+	if events != nil || ignored != 0 {
+		t.Errorf("malformed JSON returned events=%d ignored=%d, want none", len(events), ignored)
 	}
 }

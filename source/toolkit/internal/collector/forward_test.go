@@ -168,6 +168,9 @@ type rigOpts struct {
 	answer   answerFunc
 	resolve  ResolveFunc
 	token    string
+	// noTimeout leaves the Server's RequestTimeout at zero, which is no bound,
+	// instead of the rig's one second.
+	noTimeout bool
 }
 
 // rig is a served Server whose Sender posts to a wire.
@@ -181,10 +184,38 @@ type rig struct {
 
 func newRig(t *testing.T, o rigOpts) *rig {
 	t.Helper()
+	r := newUnservedRig(t, o)
+	r.serve(t)
+	return r
+}
+
+// serve serves r.s on a loopback listener until the test ends and sets
+// r.base.
+func (r *rig) serve(t *testing.T) {
+	t.Helper()
+	l, err := Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.s.Serve(l) }()
+	t.Cleanup(func() {
+		_ = r.s.Shutdown(context.Background())
+		if err := <-done; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
+	r.base = "http://" + l.Addr().String()
+}
+
+// newUnservedRig is newRig without Serve: no flush loop runs and base is
+// empty.
+func newUnservedRig(t *testing.T, o rigOpts) *rig {
+	t.Helper()
 	if o.dir == "" {
 		o.dir = t.TempDir()
 	}
-	if o.timeout == 0 {
+	if o.timeout == 0 && !o.noTimeout {
 		o.timeout = time.Second
 	}
 	if o.answer == nil {
@@ -210,19 +241,7 @@ func newRig(t *testing.T, o rigOpts) *rig {
 	if o.interval > 0 {
 		s.interval = o.interval
 	}
-	l, err := Listen(0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- s.Serve(l) }()
-	t.Cleanup(func() {
-		_ = s.Shutdown(context.Background())
-		if err := <-done; err != nil {
-			t.Errorf("Serve: %v", err)
-		}
-	})
-	return &rig{s: s, base: "http://" + l.Addr().String(), dir: o.dir, store: store, wire: w}
+	return &rig{s: s, dir: o.dir, store: store, wire: w}
 }
 
 func (r *rig) register(t *testing.T, ids ...string) {
@@ -852,5 +871,95 @@ func TestAnUnheldSendThatFailsPartwayCountsOnlyTheUnansweredRowsLost(t *testing.
 	want(t, postLogs(t, r.base, evs...), 503)
 	if c := r.counters(t); c != (usagestate.Counters{LostRows: 1, RejectedRows: 1}) {
 		t.Errorf("counters %+v", c)
+	}
+}
+
+// testRows returns the rows the receiver makes of an api_request event of the
+// session "known" for each id.
+func testRows(t *testing.T, ids ...string) []usagerow.Row {
+	t.Helper()
+	evs := make([]event, 0, len(ids))
+	for _, id := range ids {
+		evs = append(evs, api(id, "known"))
+	}
+	parsed, _, err := parseLogs(logsJSON(evs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := make([]usagerow.Row, 0, len(parsed))
+	for _, e := range parsed {
+		rs = append(rs, e.row(registration{monitoringEnvironment: "LOCAL"}, "9.9.9"))
+	}
+	return rs
+}
+
+func TestAStagedRowTriggersAFlushAndARowSentAtOnceDoesNot(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		bound   int64
+		trigger int
+	}{
+		{"held", 1 << 20, 1},
+		{"sent at once", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newUnservedRig(t, rigOpts{bound: tc.bound})
+			var delta usagestate.Counters
+			if code := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusOK {
+				t.Fatalf("forward = %d, want 200", code)
+			}
+			if got := len(r.s.kick); got != tc.trigger {
+				t.Errorf("flush triggers %d, want %d", got, tc.trigger)
+			}
+		})
+	}
+}
+
+func TestServeFlushesWhatTheOutboxAlreadyHolds(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
+	if r.s.interval < time.Minute/2 {
+		t.Fatalf("interval %v would flush without the start's trigger", r.s.interval)
+	}
+	if res, err := r.s.store.Stage(testRows(t, "r1")); err != nil || res.Staged != 1 {
+		t.Fatalf("Stage = %+v, %v", res, err)
+	}
+	if n := r.pending(t); n != 1 {
+		t.Fatalf("pending %d, want 1", n)
+	}
+	r.serve(t)
+	eventually(t, "the held row to be sent", func() bool { return r.pending(t) == 0 })
+	if got := r.wire.sent(); got["r1"] != 1 {
+		t.Errorf("sent %v, want r1 once", got)
+	}
+}
+
+func TestAnUnheldSendIsBoundedOnlyByASetRequestTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		o       rigOpts
+		bounded bool
+	}{
+		{"zero", rigOpts{noTimeout: true}, false},
+		{"set", rigOpts{timeout: time.Second}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The Sender bounds each request by DefaultRequestTimeout, so only a
+			// deadline within the RequestTimeout is the Server's.
+			var bounded atomic.Bool
+			tc.o.answer = func(ctx context.Context, ids []string) (int, string, error) {
+				d, ok := ctx.Deadline()
+				bounded.Store(ok && time.Until(d) <= time.Second)
+				return acceptAll(ctx, ids)
+			}
+			r := newRig(t, tc.o)
+			r.register(t, "known")
+			want(t, postLogs(t, r.base, api("r1", "known")), 200)
+			if got := bounded.Load(); got != tc.bounded {
+				t.Errorf("send bounded by the RequestTimeout: %v, want %v", got, tc.bounded)
+			}
+			if c := r.counters(t); c != (usagestate.Counters{}) {
+				t.Errorf("counters %+v, want none", c)
+			}
+		})
 	}
 }

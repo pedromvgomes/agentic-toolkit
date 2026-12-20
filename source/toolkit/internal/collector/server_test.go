@@ -83,6 +83,9 @@ func TestRoutesAndStatuses(t *testing.T) {
 	if string(got) != `{"daemon":"agtk-collector","agtk_version":"9.9.9"}` {
 		t.Errorf("identity body %q", got)
 	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("identity Content-Type %q", ct)
+	}
 
 	if r, _ := http.Get(base + "/nope"); r.StatusCode != 404 {
 		t.Errorf("unknown path: %d", r.StatusCode)
@@ -324,6 +327,75 @@ func TestAStalledRequestBodyIsCutOffAndShutdownCompletes(t *testing.T) {
 			defer cancel()
 			if err := r.s.Shutdown(ctx); err != nil {
 				t.Fatalf("Shutdown did not complete: %v", err)
+			}
+		})
+	}
+}
+
+// wantError asserts resp is code and its body is msg alone: a refused body
+// ends the request before any handler reads it.
+func wantError(t *testing.T, resp *http.Response, code int, msg string) {
+	t.Helper()
+	want(t, resp, code)
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != msg+"\n" {
+		t.Errorf("body %q, want %q", got, msg+"\n")
+	}
+}
+
+func TestARefusedBodyIsAnsweredWithItsOwnErrorAlone(t *testing.T) {
+	_, base := start(t, t.TempDir(), nil)
+	big := []byte(`{"x":"` + strings.Repeat("a", 4<<20) + `"}`)
+	gzipped := map[string]string{"Content-Encoding": "gzip"}
+	for _, path := range []string{"/v1/logs", "/v1/sessions"} {
+		t.Run(path, func(t *testing.T) {
+			wantError(t, post(t, base+path, "text/plain", []byte(`{}`), nil), 415, "Content-Type must be application/json")
+			wantError(t, post(t, base+path, "application/json", []byte(`{}`), map[string]string{"Content-Encoding": "br"}), 415, "unsupported Content-Encoding")
+			wantError(t, post(t, base+path, "application/json", []byte(`not gzip`), gzipped), 400, "invalid gzip body")
+			wantError(t, post(t, base+path, "application/json", gz(t, big), gzipped), 413, "body too large")
+		})
+	}
+}
+
+func TestRegistrationHandsResolveOnlyTheBodysProjectAndItsRequestTimeout(t *testing.T) {
+	t.Setenv(usageidentity.ProjectEnv, "daemon-env")
+	t.Setenv("HOME", "/daemon/home")
+	type seen struct {
+		project, home       string
+		projectOK, homeOK   bool
+		bounded, ctxExpired bool
+	}
+	for _, tc := range []struct {
+		name string
+		o    rigOpts
+		body string
+		want seen
+	}{
+		{"with project", rigOpts{timeout: time.Second}, `{"session_id":"a","monitoring_environment":"LOCAL","project":"from-body"}`,
+			seen{project: "from-body", projectOK: true, bounded: true}},
+		{"without project", rigOpts{timeout: time.Second}, `{"session_id":"a","monitoring_environment":"LOCAL"}`,
+			seen{bounded: true}},
+		{"no timeout", rigOpts{noTimeout: true}, `{"session_id":"a","monitoring_environment":"LOCAL"}`,
+			seen{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saw := make(chan seen, 1)
+			tc.o.resolve = func(ctx context.Context, _ string, lookup usageidentity.LookupEnv) usageidentity.Identity {
+				var got seen
+				got.project, got.projectOK = lookup(usageidentity.ProjectEnv)
+				got.home, got.homeOK = lookup("HOME")
+				_, got.bounded = ctx.Deadline()
+				got.ctxExpired = ctx.Err() != nil
+				saw <- got
+				return usageidentity.Identity{}
+			}
+			r := newRig(t, tc.o)
+			want(t, register(t, r.base, tc.body), 204)
+			if got := <-saw; got != tc.want {
+				t.Errorf("resolve saw %+v, want %+v", got, tc.want)
 			}
 		})
 	}

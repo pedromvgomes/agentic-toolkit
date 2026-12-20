@@ -42,16 +42,15 @@ type sessionsDoc struct {
 
 // PutSession stores sess under id, replacing any entry already there.
 func (s *Store) PutSession(id string, sess Session) error {
-	_, err := s.updateSessions(func(m map[string]Session) bool {
+	return s.updateSessions(func(m map[string]Session) bool {
 		m[id] = sess
 		return true
 	})
-	return err
 }
 
 // GetSession returns the session stored under id and whether there is one.
 func (s *Store) GetSession(id string) (sess Session, ok bool, err error) {
-	_, err = s.updateSessions(func(m map[string]Session) bool {
+	err = s.updateSessions(func(m map[string]Session) bool {
 		sess, ok = m[id]
 		return false
 	})
@@ -61,7 +60,7 @@ func (s *Store) GetSession(id string) (sess Session, ok bool, err error) {
 // TouchSession sets the last-seen time of the session under id to at and
 // reports whether there is one.
 func (s *Store) TouchSession(id string, at time.Time) (ok bool, err error) {
-	_, err = s.updateSessions(func(m map[string]Session) bool {
+	err = s.updateSessions(func(m map[string]Session) bool {
 		var sess Session
 		if sess, ok = m[id]; ok {
 			sess.LastSeen = at
@@ -78,7 +77,7 @@ func (s *Store) TouchSession(id string, at time.Time) (ok bool, err error) {
 // written once, and only when a session was refreshed or removed.
 func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, error) {
 	seen := map[string]Session{}
-	_, err := s.updateSessions(func(m map[string]Session) bool {
+	err := s.updateSessions(func(m map[string]Session) bool {
 		changed := false
 		for _, id := range ids {
 			sess, ok := m[id]
@@ -102,7 +101,7 @@ func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, er
 // EvictSessions removes every session last seen SessionIdle or more before
 // now and returns how many it removed.
 func (s *Store) EvictSessions(now time.Time) (n int, err error) {
-	_, err = s.updateSessions(func(m map[string]Session) bool {
+	err = s.updateSessions(func(m map[string]Session) bool {
 		for id, sess := range m {
 			if now.Sub(sess.LastSeen) >= SessionIdle {
 				delete(m, id)
@@ -117,10 +116,10 @@ func (s *Store) EvictSessions(now time.Time) (n int, err error) {
 // updateSessions applies change to the session table under the lock and
 // replaces the file atomically when change reports true. A corrupt file is
 // moved aside and the table starts empty.
-func (s *Store) updateSessions(change func(map[string]Session) bool) (written bool, err error) {
+func (s *Store) updateSessions(change func(map[string]Session) bool) (err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() {
 		if rerr := lk.release(); rerr != nil && err == nil {
@@ -137,19 +136,19 @@ func (s *Store) updateSessions(change func(map[string]Session) bool) (written bo
 				m = doc.Sessions
 			}
 		} else if _, err := quarantine(path); err != nil {
-			return false, err
+			return err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		if _, err := quarantine(path); err != nil {
-			return false, err
+			return err
 		}
 	}
 	if !change(m) {
-		return false, nil
+		return nil
 	}
 	out, err := json.MarshalIndent(sessionsDoc{Version: sessionsVersion, Sessions: m}, "", "  ")
 	if err != nil {
-		return false, fmt.Errorf("usagestate: marshal sessions: %w", err)
+		return fmt.Errorf("usagestate: marshal sessions: %w", err)
 	}
-	return true, writeFileAtomic(path, append(out, '\n'))
+	return writeFileAtomic(path, append(out, '\n'))
 }

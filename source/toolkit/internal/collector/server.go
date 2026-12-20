@@ -273,7 +273,5 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	s.count(delta)
 	if status != http.StatusOK {
 		http.Error(w, "rows not forwarded", status)
-		return
 	}
-	w.WriteHeader(http.StatusOK)
 }

@@ -5,7 +5,9 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -225,5 +227,101 @@ func TestConcurrentRegistrationsAreNotLost(t *testing.T) {
 		if got, ok, _ := s.GetSession(id); !ok || got.Project != id {
 			t.Errorf("session %q lost: %+v, %v", id, got, ok)
 		}
+	}
+}
+
+func TestReadingTheSessionTableWritesNothing(t *testing.T) {
+	s, dir := newStore(t)
+	path := filepath.Join(dir, "sessions.json")
+	if _, ok, err := s.GetSession("none"); err != nil || ok {
+		t.Fatalf("GetSession = %v, %v", ok, err)
+	}
+	if n, err := s.EvictSessions(t0); err != nil || n != 0 {
+		t.Fatalf("EvictSessions = %d, %v", n, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("a read of an empty table wrote sessions.json: %v", err)
+	}
+
+	if err := s.PutSession("s1", usagestate.Session{Project: "p", LastSeen: t0}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.GetSession("s1"); err != nil || !ok {
+		t.Fatalf("GetSession = %v, %v", ok, err)
+	}
+	if n, err := s.EvictSessions(t0.Add(time.Hour)); err != nil || n != 0 {
+		t.Fatalf("EvictSessions = %d, %v", n, err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every write replaces the file by rename, so a write changes its identity.
+	if !os.SameFile(before, after) {
+		t.Error("a read that changed nothing replaced sessions.json")
+	}
+}
+
+// failReleaseDuring runs op with a FIFO at stateDir/name, which holds op
+// inside its read of that file with the lock taken, closes the lock's
+// descriptor so that releasing it fails, then lets op go on and returns its
+// error.
+func failReleaseDuring(t *testing.T, stateDir, name string, op func() error) error {
+	t.Helper()
+	fifo := filepath.Join(stateDir, name)
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- op() }()
+	deadline := time.Now().Add(10 * time.Second)
+	for !closeLockDescriptor(stateDir) {
+		if time.Now().After(deadline) {
+			t.Fatal("the lock descriptor was never found")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open fifo: %v", err)
+	}
+	_ = w.Close()
+	return <-done
+}
+
+func TestAddCountersReturnsTheErrorOfReleasingTheLock(t *testing.T) {
+	s, dir := newStore(t)
+	err := failReleaseDuring(t, dir, "counters.json", func() error {
+		return s.AddCounters(usagestate.Counters{IgnoredEvents: 1})
+	})
+	if err == nil || !strings.Contains(err.Error(), "release lock") {
+		t.Errorf("AddCounters = %v, want the release lock error", err)
+	}
+}
+
+func TestPutSessionReturnsTheErrorOfReleasingTheLock(t *testing.T) {
+	s, dir := newStore(t)
+	err := failReleaseDuring(t, dir, "sessions.json", func() error {
+		return s.PutSession("s1", usagestate.Session{LastSeen: t0})
+	})
+	if err == nil || !strings.Contains(err.Error(), "release lock") {
+		t.Errorf("PutSession = %v, want the release lock error", err)
+	}
+}
+
+func TestACorruptCountersFileThatCannotBeMovedAsideFailsTheRead(t *testing.T) {
+	s, dir := newStore(t)
+	writeFile(t, filepath.Join(dir, "counters.json"), "{nope")
+	readOnlyState(t, dir)
+
+	if _, err := s.Stats(); err == nil || !strings.Contains(err.Error(), "quarantine") {
+		t.Errorf("Stats = %v, want the quarantine error", err)
+	}
+	if err := s.AddCounters(usagestate.Counters{IgnoredEvents: 1}); err == nil || !strings.Contains(err.Error(), "quarantine") {
+		t.Errorf("AddCounters = %v, want the quarantine error", err)
 	}
 }
