@@ -30,10 +30,9 @@
     "rejection": {
       "description": "A row the endpoint refuses. It is invalid for this contract version, so re-sending it cannot succeed.",
       "type": "object",
-      "required": ["session_id", "message_id", "reason"],
+      "required": ["request_id", "reason"],
       "properties": {
-        "session_id": { "type": "string" },
-        "message_id": { "type": "string" },
+        "request_id": { "type": "string" },
         "reason": { "type": "string" }
       }
     },

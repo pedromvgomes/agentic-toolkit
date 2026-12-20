@@ -17,8 +17,8 @@ import (
 // returns the one line it wrote.
 func ackOne(t *testing.T, r usagestate.Rejected) rejectedLine {
 	t.Helper()
-	s, stateDir, tdir := newStore(t)
-	b := onePending(t, s, transcript(t, tdir, "a.jsonl"), "msg_1")
+	s, stateDir := newStore(t)
+	b := onePending(t, s, "req_1")
 	if err := s.AckRejected(b, []usagestate.Rejected{r}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
@@ -31,7 +31,7 @@ func ackOne(t *testing.T, r usagestate.Rejected) rejectedLine {
 
 func TestARejectReasonOfExactlyTheBoundIsKeptWhole(t *testing.T) {
 	reason := strings.Repeat("r", 4096)
-	if got := ackOne(t, usagestate.Rejected{SessionID: "s", MessageID: "m", Reason: reason}).Reason; got != reason {
+	if got := ackOne(t, usagestate.Rejected{RequestID: "m", Reason: reason}).Reason; got != reason {
 		t.Errorf("a reason of 4096 bytes was logged as %d bytes, want it kept whole", len(got))
 	}
 }
@@ -39,23 +39,23 @@ func TestARejectReasonOfExactlyTheBoundIsKeptWhole(t *testing.T) {
 func TestARejectReasonIsCutBeforeARuneItWouldSplit(t *testing.T) {
 	reason := strings.Repeat("a", 4095) + strings.Repeat("é", 3)
 	want := strings.Repeat("a", 4095)
-	if got := ackOne(t, usagestate.Rejected{SessionID: "s", MessageID: "m", Reason: reason}).Reason; got != want {
+	if got := ackOne(t, usagestate.Rejected{RequestID: "m", Reason: reason}).Reason; got != want {
 		t.Errorf("reason = %d bytes, want the 4095 bytes before the split rune", len(got))
 	}
 }
 
 func TestARejectReasonWithNoRuneStartInItsBoundIsCutToNothing(t *testing.T) {
 	reason := strings.Repeat("\x80", 5000)
-	if got := ackOne(t, usagestate.Rejected{SessionID: "s", MessageID: "m", Reason: reason}).Reason; got != "" {
+	if got := ackOne(t, usagestate.Rejected{RequestID: "m", Reason: reason}).Reason; got != "" {
 		t.Errorf("reason = %q, want it cut to nothing", got)
 	}
 }
 
 func TestARejectIdentifierOfExactlyTheBoundIsKeptWhole(t *testing.T) {
 	id := strings.Repeat("i", 256)
-	got := ackOne(t, usagestate.Rejected{SessionID: id, MessageID: id, Reason: "r"})
-	if got.SessionID != id || got.MessageID != id {
-		t.Errorf("identifiers of 256 bytes were logged as %d and %d bytes, want them kept whole", len(got.SessionID), len(got.MessageID))
+	got := ackOne(t, usagestate.Rejected{RequestID: id, Reason: "r"})
+	if got.RequestID != id {
+		t.Errorf("an identifier of 256 bytes was logged as %d bytes, want it kept whole", len(got.RequestID))
 	}
 }
 
@@ -65,7 +65,7 @@ func TestARejectIdentifierIsCutBeforeARuneItWouldSplit(t *testing.T) {
 	id := strings.Repeat("a", 238) + "é" + strings.Repeat("b", 100)
 	sum := sha256.Sum256([]byte(id))
 	want := strings.Repeat("a", 238) + "~" + hex.EncodeToString(sum[:8])
-	if got := ackOne(t, usagestate.Rejected{SessionID: id, MessageID: id, Reason: "r"}).SessionID; got != want {
+	if got := ackOne(t, usagestate.Rejected{RequestID: id, Reason: "r"}).RequestID; got != want {
 		t.Errorf("identifier = %q, want %q", got, want)
 	}
 }
@@ -74,7 +74,7 @@ func TestARejectIdentifierWithNoRuneStartInItsBoundKeepsOnlyItsHash(t *testing.T
 	id := strings.Repeat("\x80", 300)
 	sum := sha256.Sum256([]byte(id))
 	want := "~" + hex.EncodeToString(sum[:8])
-	if got := ackOne(t, usagestate.Rejected{SessionID: id, MessageID: id, Reason: "r"}).SessionID; got != want {
+	if got := ackOne(t, usagestate.Rejected{RequestID: id, Reason: "r"}).RequestID; got != want {
 		t.Errorf("identifier = %q, want %q", got, want)
 	}
 }
@@ -132,7 +132,7 @@ func closeWhenOpened(path string) (stop func()) {
 func manyRejected() []usagestate.Rejected {
 	out := make([]usagestate.Rejected, 20_000)
 	for i := range out {
-		out[i] = usagestate.Rejected{SessionID: "sess-1", MessageID: fmt.Sprintf("msg_%05d", i), Reason: "bad"}
+		out[i] = usagestate.Rejected{RequestID: fmt.Sprintf("req_%05d", i), Reason: "bad"}
 	}
 	return out
 }
@@ -140,10 +140,9 @@ func manyRejected() []usagestate.Rejected {
 // ackWhileClosing acks a fresh batch with manyRejected while a goroutine closes
 // the descriptor the process opens on stateDir/closing, and returns the
 // error.
-func ackWhileClosing(t *testing.T, s *usagestate.Store, stateDir, tdir, closing string, attempt int) error {
+func ackWhileClosing(t *testing.T, s *usagestate.Store, stateDir, closing string, attempt int) error {
 	t.Helper()
-	file := transcript(t, tdir, fmt.Sprintf("t%d.jsonl", attempt))
-	mustStage(t, s, file, rows(fmt.Sprintf("msg_a%d", attempt)))
+	mustStage(t, s, rows(fmt.Sprintf("req_a%d", attempt)))
 	bs := mustPending(t, s)
 	b := bs[len(bs)-1]
 	stop := closeWhenOpened(stateDir + "/" + closing)
@@ -152,10 +151,10 @@ func ackWhileClosing(t *testing.T, s *usagestate.Store, stateDir, tdir, closing 
 }
 
 func TestAppendingToALogReturnsTheErrorOfReleasingTheLogLock(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
+	s, stateDir := newStore(t)
 	var last error
 	for attempt := range 40 {
-		last = ackWhileClosing(t, s, stateDir, tdir, "log.lock", attempt)
+		last = ackWhileClosing(t, s, stateDir, "log.lock", attempt)
 		if last != nil && strings.Contains(last.Error(), "release log lock") {
 			return
 		}
@@ -164,10 +163,10 @@ func TestAppendingToALogReturnsTheErrorOfReleasingTheLogLock(t *testing.T) {
 }
 
 func TestAppendingToALogKeepsTheWriteErrorWhenClosingTheLogAlsoFails(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
+	s, stateDir := newStore(t)
 	var last error
 	for attempt := range 40 {
-		last = ackWhileClosing(t, s, stateDir, tdir, "rejected.log", attempt)
+		last = ackWhileClosing(t, s, stateDir, "rejected.log", attempt)
 		if last != nil && strings.Contains(last.Error(), "usagestate: write") {
 			return
 		}
@@ -176,15 +175,12 @@ func TestAppendingToALogKeepsTheWriteErrorWhenClosingTheLogAlsoFails(t *testing.
 }
 
 func TestAppendingToALogLeavesNoDescriptorOnIt(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	b := onePending(t, s, transcript(t, tdir, "a.jsonl"), "msg_1")
-	if err := s.AckRejected(b, []usagestate.Rejected{{SessionID: "s", MessageID: "m", Reason: "bad"}}); err != nil {
+	s, stateDir := newStore(t)
+	b := onePending(t, s, "req_1")
+	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m", Reason: "bad"}}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
-	if err := s.LogHook("x"); err != nil {
-		t.Fatalf("LogHook: %v", err)
-	}
-	for _, name := range []string{"rejected.log", "hook.log", "log.lock"} {
+	for _, name := range []string{"rejected.log", "log.lock"} {
 		if fds := descriptorsOf(stateDir + "/" + name); len(fds) != 0 {
 			t.Errorf("%s is still open on descriptors %v after the append returned", name, fds)
 		}

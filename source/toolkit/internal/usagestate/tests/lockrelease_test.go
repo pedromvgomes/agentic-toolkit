@@ -36,7 +36,7 @@ func closeLockDescriptor(stateDir string) bool {
 
 func TestAckRejectedReturnsTheErrorOfReleasingTheLock(t *testing.T) {
 	_, stateDir, b, _ := stagedBatch(t)
-	s, err := usagestate.OpenWith(stateDir, usagestate.Hooks{AfterRejectLog: func() error {
+	s, err := usagestate.OpenWith(stateDir, testBound, usagestate.Hooks{AfterRejectLog: func() error {
 		if !closeLockDescriptor(stateDir) {
 			t.Error("the lock descriptor was not found")
 		}
@@ -46,14 +46,14 @@ func TestAckRejectedReturnsTheErrorOfReleasingTheLock(t *testing.T) {
 		t.Fatalf("OpenWith: %v", err)
 	}
 
-	err = s.AckRejected(b, []usagestate.Rejected{{SessionID: "s", MessageID: "m1", Reason: "bad"}})
+	err = s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}})
 	if err == nil || !strings.Contains(err.Error(), "release lock") {
 		t.Errorf("AckRejected = %v, want the release lock error", err)
 	}
 }
 
 func TestAFlushStampReturnsTheErrorOfReleasingTheLock(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	// A FIFO at the stamp path holds the update inside its read, with the lock
 	// taken, until a writer opens it.
 	fifo := filepath.Join(stateDir, "flush.json")
@@ -83,8 +83,8 @@ func TestAFlushStampReturnsTheErrorOfReleasingTheLock(t *testing.T) {
 }
 
 func TestRecordFlushIfDrainedWritesNoStampFileWhileABatchIsPending(t *testing.T) {
-	s, stateDir, transcripts := newStore(t)
-	mustStage(t, s, transcript(t, transcripts, "a.jsonl"), rows("msg_1"))
+	s, stateDir := newStore(t)
+	mustStage(t, s, rows("req_1"))
 
 	drained, err := s.RecordFlushIfDrained(time.Now())
 	if err != nil {

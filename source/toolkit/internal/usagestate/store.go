@@ -1,7 +1,6 @@
 package usagestate
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,15 +9,16 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
 
 // Hooks is a test seam: it lets a test interrupt a Store between the steps of
 // an operation. Production callers use Open, which sets none.
 type Hooks struct {
-	// AfterBatchWrite runs in Stage once the batch file is written and before
-	// the Ledger is. A non-nil error makes Stage return it there, leaving the
-	// rows in the Outbox but not the Ledger, as a crash between the two would.
+	// AfterBatchWrite runs in Stage once the new batch file is written and
+	// before the batches it displaces are deleted. A non-nil error makes Stage
+	// return it there, leaving the Outbox over its bound, as a crash between
+	// the two would.
 	AfterBatchWrite func() error
 	// AfterRejectLog runs in AckRejected once the rejected rows are logged and
 	// before the batch is removed. A non-nil error makes AckRejected return it
@@ -26,29 +26,37 @@ type Hooks struct {
 	AfterRejectLog func() error
 }
 
-// Store is the Ledger and Outbox in one state directory. Every method but
-// FlushState and LogHook takes the directory's lock for its whole duration, so
-// concurrent callers in this process or any other see each operation whole.
+// Store is the Outbox in one state directory. Every method but FlushState
+// takes the directory's lock for its whole duration, so concurrent callers in
+// this process or any other see each operation whole.
 type Store struct {
 	dir   string
 	hooks Hooks
+	// maxBytes bounds the serialised size of every batch in the Outbox
+	// together; 0 holds nothing.
+	maxBytes int64
 	// dest is the destination every batch this Store stages is bound to; ""
 	// stages unbound batches.
 	dest string
 }
 
-// Open returns the Store in dir, creating dir when absent. dir is usually
-// what Dir returns.
-func Open(dir string) (*Store, error) {
-	return OpenWith(dir, Hooks{})
+// Open returns the Store in dir, creating dir when absent, holding at most
+// maxBytes of serialised batches. dir is usually what Dir returns and
+// maxBytes is usage.outbox_max_bytes. A maxBytes of 0 holds nothing; a
+// negative one is an error.
+func Open(dir string, maxBytes int64) (*Store, error) {
+	return OpenWith(dir, maxBytes, Hooks{})
 }
 
 // OpenWith is Open with hooks set. See Hooks.
-func OpenWith(dir string, h Hooks) (*Store, error) {
+func OpenWith(dir string, maxBytes int64, h Hooks) (*Store, error) {
+	if maxBytes < 0 {
+		return nil, fmt.Errorf("usagestate: outbox bound %d is negative", maxBytes)
+	}
 	if err := ensureDir(dir); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, hooks: h}, nil
+	return &Store{dir: dir, hooks: h, maxBytes: maxBytes}, nil
 }
 
 // WithDestination returns a Store over the same directory that binds every
@@ -69,92 +77,51 @@ type StageResult struct {
 	Batch int
 	// Staged is how many rows the batch holds.
 	Staged int
-	// Skipped is how many rows were already recorded in the Ledger, already
-	// pending in the Outbox, or repeated a message id earlier in the input.
+	// Skipped is how many rows were already pending in a batch that survives
+	// the call, or repeated a request id earlier in the input.
 	Skipped int
-	// Deferred is how many new rows did not fit in the Outbox. They are in
-	// neither the Ledger nor the Outbox, so a later Stage offers them again.
-	Deferred int
+	// NotHeld is how many rows the Outbox did not take because its bound is
+	// 0: every row given. The caller forwards them itself.
+	NotHeld int
+	// Dropped is how many rows were let go to keep the Outbox within its
+	// bound: those of the older batches deleted to make room that the new
+	// batch does not hold, and the oldest of the given rows when they do not
+	// fit the bound together.
+	Dropped int
 	// Rejected is how many rows were too large for a batch of their own to
-	// fit an empty Outbox. Each is logged to rejected.log and recorded in the
-	// Ledger, so it is never offered again.
+	// fit the bound. Each is logged to rejected.log.
 	Rejected int
-	// Pruned is how many Ledger entries were dropped because their transcript
-	// no longer exists.
-	Pruned int
 	// Quarantined names the corrupt files this call moved aside.
 	Quarantined []string
 }
 
-// Stage records rows, all read from the transcript fileKey, as handed off:
-// every row whose message id is neither in the Ledger nor pending in the
-// Outbox is written to a new Outbox batch, and the Ledger then records those
-// ids. The batch is always written before the Ledger, so a crash between the
-// two leaves rows pending but unrecorded, and the next Stage skips them
-// because they are pending. Rows found pending but unrecorded are recorded in
-// the Ledger by that next Stage.
+// Stage writes every row whose request id is not already pending in the
+// Outbox to one new batch, first occurrence of each id only. A row counts as
+// pending only when the batch holding its id survives the call: a row whose
+// batch is deleted to make room is staged in the new batch like a new one.
+// When nothing is new, no batch is written. There is no record of rows already delivered: a
+// row the Outbox no longer holds is staged again if it is given again.
 //
-// When nothing is new, no batch is written. A row whose batch alone would
-// exceed the Outbox's bound even when the Outbox is empty can never be staged:
-// it is logged to rejected.log, recorded in the Ledger, and the rows after it
-// are staged as if it were absent. When the Outbox cannot take every other new
-// row within its bound, Stage stages the longest prefix that fits, records
-// exactly those, and returns ErrOutboxFull beside a result saying so.
+// The Outbox holds at most the Store's bound of serialised batches. A row
+// whose batch alone would exceed the bound is logged to rejected.log and left
+// out. When the new batch does not fit beside the batches already pending,
+// whole batches are deleted oldest first until it does, also when the bound
+// was lowered below what they hold; when it does not fit the bound even alone,
+// its oldest rows are left out until it does. Either way the rows let go are
+// counted in StageResult.Dropped and not recorded anywhere. The new batch is
+// written before any batch is deleted, so a crash between the two leaves
+// every file whole and the Outbox over its bound until the next Stage. It can
+// also leave a row given again in two batches, the new one and a displaced
+// one, until the older is displaced or acknowledged; Pending returns both
+// copies meanwhile, and Stage and Stats count the row once.
 //
-// Stage also drops Ledger entries whose transcript no longer exists.
-func (s *Store) Stage(fileKey string, rows []usage.Row) (StageResult, error) {
-	return s.stageFiles(context.Background(), []ScannedFile{{FileKey: fileKey, Rows: rows}}, false)
-}
-
-// StageScanned is Stage for rows parsed from fileKey when it had stamp, and
-// records stamp for fileKey once every row is in the Ledger, so a later scan
-// that finds the transcript unchanged skips it. The stamp is written after the
-// Ledger and only when Stage succeeds whole: a crash, an error or a full
-// Outbox leaves the earlier stamp, and the next scan parses the transcript
-// again. It never stats a transcript, so stamps of deleted transcripts stay
-// until PruneScanStamps runs.
-func (s *Store) StageScanned(fileKey string, stamp ScanStamp, rows []usage.Row) (StageResult, error) {
-	return s.StageScannedSession(context.Background(), []ScannedFile{{FileKey: fileKey, Stamp: stamp, Rows: rows}})
-}
-
-// StageScannedFrom is StageScanned that also records resume, where the next
-// parse of fileKey may start, beside stamp. rows must hold every row the
-// transcript's lines before resume.Offset complete, apart from those already
-// in the Ledger: a later parse that starts there never sees those lines again.
-func (s *Store) StageScannedFrom(fileKey string, stamp ScanStamp, resume usage.Resume, rows []usage.Row) (StageResult, error) {
-	return s.StageScannedSession(context.Background(), []ScannedFile{{FileKey: fileKey, Stamp: stamp, Resume: resume, Rows: rows}})
-}
-
-// ScannedFile is one transcript handed to StageScannedSession: the rows parsed
-// from FileKey when it had Stamp, and Resume, where its next parse may start.
-// Rows must hold every row the transcript's lines before Resume.Offset
-// complete, apart from those already in the Ledger.
-type ScannedFile struct {
-	FileKey string
-	Stamp   ScanStamp
-	Resume  usage.Resume
-	Rows    []usage.Row
-}
-
-// StageScannedSession is StageScannedFrom for several transcripts under one
-// lock: the Ledger, the Outbox and the scan stamps are each read once, every
-// file's rows are staged in order, each to a batch of its own, and the Ledger
-// and then the scan stamps are each written once at the end. The result sums
-// the files' counts; Batch is the last batch written.
-//
-// A file's stamp is recorded only when every one of its rows is in the
-// Ledger. Staging stops at the first file the Outbox cannot take whole, at
-// the first error, and when ctx ends between files; the Ledger and then the
-// stamps of the files before it are still written, and the error
-// (ErrOutboxFull for a full Outbox) is returned. The file it stopped at and
-// those after it keep their earlier stamps, so the next scan parses them
-// again, and a crash between the Ledger write and the stamp write only makes
-// that parse offer rows the Ledger already skips.
-func (s *Store) StageScannedSession(ctx context.Context, files []ScannedFile) (StageResult, error) {
-	return s.stageFiles(ctx, files, true)
-}
-
-func (s *Store) stageFiles(ctx context.Context, files []ScannedFile, stamp bool) (res StageResult, err error) {
+// A bound of 0 holds nothing: Stage reads and writes nothing and reports
+// every row as NotHeld.
+func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
+	if s.maxBytes == 0 {
+		res.NotHeld = len(rows)
+		return res, nil
+	}
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return res, err
@@ -165,159 +132,129 @@ func (s *Store) stageFiles(ctx context.Context, files []ScannedFile, stamp bool)
 		}
 	}()
 
-	led, q, err := loadLedger(s.dir)
-	if err != nil {
-		return res, err
-	}
-	if q != "" {
-		res.Quarantined = append(res.Quarantined, q)
-	}
 	ob, qs, err := readOutbox(s.dir, true, false)
 	res.Quarantined = append(res.Quarantined, qs...)
 	if err != nil {
 		return res, err
 	}
 
-	res.Pruned = led.pruneMissing()
-	changed := res.Pruned > 0
-
-	var done []ScannedFile
-	var stop error
-	for _, f := range files {
-		if stop = ctx.Err(); stop != nil {
-			break
-		}
-		recorded, full, err := s.stageFile(f.FileKey, f.Rows, led, ob, &res)
-		changed = changed || recorded
-		if err != nil {
-			stop = err
-			break
-		}
-		if full {
-			stop = ErrOutboxFull
-			break
-		}
-		done = append(done, f)
-	}
-
-	if changed {
-		if err := saveLedger(s.dir, led); err != nil {
-			return res, err
-		}
-	}
-	if stamp && len(done) > 0 {
-		recs := make(map[string]ScanRecord, len(done))
-		for _, f := range done {
-			recs[f.FileKey] = ScanRecord{Stamp: f.Stamp, Resume: f.Resume}
-		}
-		q, err := recordScans(s.dir, recs)
-		if q != "" {
-			res.Quarantined = append(res.Quarantined, q)
-		}
-		if err != nil {
-			return res, err
-		}
-	}
-	return res, stop
-}
-
-// stageFile stages rows, all read from the transcript fileKey, against led and
-// ob in memory, adding its counts to res. It writes the file's batch and logs
-// its oversize rows, but saves neither the Ledger nor anything else: ob gains
-// the batch once it is written, and led gains the file's ids only when the
-// file's step returns no error, so an error leaves led as it was before the
-// file. recorded says whether led gained any id; full says the Outbox could
-// not take every new row, and led then records exactly the staged prefix.
-func (s *Store) stageFile(fileKey string, rows []usage.Row, led *ledger, ob *outbox, res *StageResult) (recorded, full bool, err error) {
-	var record []string
-	var keys []Key
-	var fresh []usage.Row
+	var given []usagerow.Row
 	seen := map[string]struct{}{}
 	for _, r := range rows {
-		k := Key{FileKey: fileKey, MessageID: r.MessageID}
-		if _, dup := seen[k.MessageID]; dup {
+		if _, dup := seen[r.RequestID]; dup {
 			res.Skipped++
 			continue
 		}
-		seen[k.MessageID] = struct{}{}
-		if led.has(fileKey, k.MessageID) {
-			res.Skipped++
-			continue
-		}
-		if _, ok := ob.pending[k]; ok {
-			record = append(record, k.MessageID)
-			res.Skipped++
-			continue
-		}
-		keys = append(keys, k)
-		fresh = append(fresh, r)
+		seen[r.RequestID] = struct{}{}
+		given = append(given, r)
 	}
 
-	if len(fresh) > 0 { // [lydite:exclude_from_mutation][with no fresh rows fitBatch returns 0, so neither the deferred nor the write branch runs and the outcome is identical]
-		id, err := newBatchID()
+	// A given row is already pending only while a batch holding its id
+	// survives this call: ob.pending counts the surviving batches holding each
+	// id. Displacing the last of them re-admits a given row, which can grow
+	// the new batch and displace more. Displaced batches are a prefix of
+	// ob.batches that only grows, so the loop ends.
+	var (
+		id         string
+		candidates []usagerow.Row
+		fresh      []usagerow.Row
+		oversize   []usagerow.Row
+		raw        []byte
+		fitDropped int
+		displaced  int
+	)
+	for {
+		candidates = nil
+		for _, r := range given {
+			if ob.pending[r.RequestID] == 0 {
+				candidates = append(candidates, r)
+			}
+		}
+		if len(candidates) == 0 {
+			break
+		}
+		if id == "" {
+			if id, err = newBatchID(); err != nil {
+				return res, err
+			}
+		}
+		fresh, oversize, raw, fitDropped, err = fitBatch(id, s.dest, candidates, s.maxBytes)
 		if err != nil {
-			return false, false, err
+			return res, err
 		}
-		var n int
-		var raw []byte
-		var oversize []usage.Row
-		for {
-			n, raw, err = fitBatch(id, s.dest, keys, fresh, outboxLimit-ob.bytes)
-			if err != nil {
-				return false, false, err
-			}
-			if n == len(fresh) {
+		if len(fresh) == 0 {
+			break
+		}
+		held := ob.bytes
+		for _, b := range ob.batches[:displaced] {
+			held -= b.Bytes
+		}
+		// The candidates change, and the batch has to be fitted again, only
+		// when a displaced batch held the last surviving copy of a given id.
+		readmitted := false
+		for _, b := range ob.batches[displaced:] {
+			if held+int64(len(raw)) <= s.maxBytes {
 				break
 			}
-			alone, err := marshalBatch(id, s.dest, keys[n:n+1], fresh[n:n+1])
-			if err != nil {
-				return false, false, err
-			}
-			if int64(len(alone)) <= outboxLimit {
-				break
-			}
-			oversize = append(oversize, fresh[n])
-			record = append(record, keys[n].MessageID)
-			keys = append(keys[:n:n], keys[n+1:]...)
-			fresh = append(fresh[:n:n], fresh[n+1:]...)
-		}
-		if len(oversize) > 0 {
-			if err := logOversize(s.dir, oversize); err != nil {
-				return false, false, err
-			}
-			res.Rejected += len(oversize)
-		}
-		if n < len(fresh) {
-			full = true
-			res.Deferred += len(fresh) - n
-		}
-		if n > 0 {
-			number := ob.highest + 1
-			if err := writeBatch(s.dir, number, raw); err != nil {
-				return false, false, err
-			}
-			ob.highest = number
-			ob.bytes += int64(len(raw))
-			for _, k := range keys[:n] {
-				ob.pending[k] = struct{}{}
-			}
-			res.Batch = number
-			res.Staged += n
-			if s.hooks.AfterBatchWrite != nil {
-				if err := s.hooks.AfterBatchWrite(); err != nil {
-					return false, false, fmt.Errorf("usagestate: after batch write: %w", err)
+			held -= b.Bytes
+			displaced++
+			for _, rid := range b.requestIDs {
+				ob.pending[rid]--
+				if _, given := seen[rid]; given && ob.pending[rid] == 0 {
+					readmitted = true
 				}
 			}
-			for _, k := range keys[:n] {
-				record = append(record, k.MessageID)
+		}
+		if !readmitted {
+			break
+		}
+	}
+	res.Skipped += len(given) - len(candidates)
+	if len(oversize) > 0 {
+		if err := logOversize(s.dir, oversize); err != nil {
+			return res, err
+		}
+		res.Rejected += len(oversize)
+	}
+	if len(fresh) == 0 {
+		return res, nil
+	}
+
+	// A displaced row given in this call is counted where it ended: staged,
+	// rejected or, in fitDropped, left out of the new batch. Any other id of a
+	// displaced batch is dropped once, unless a surviving batch still holds it.
+	considered := make(map[string]struct{}, len(candidates))
+	for _, r := range candidates {
+		considered[r.RequestID] = struct{}{}
+	}
+	res.Dropped += fitDropped
+	for _, b := range ob.batches[:displaced] {
+		for _, rid := range b.requestIDs {
+			if _, ok := considered[rid]; ok || ob.pending[rid] > 0 {
+				continue
 			}
+			considered[rid] = struct{}{}
+			res.Dropped++
 		}
 	}
 
-	for _, id := range record {
-		led.add(fileKey, id)
+	number := ob.highest + 1
+	if err := writeBatch(s.dir, number, raw); err != nil {
+		return res, err
 	}
-	return len(record) > 0, full, nil
+	res.Batch = number
+	res.Staged = len(fresh)
+	if s.hooks.AfterBatchWrite != nil {
+		if err := s.hooks.AfterBatchWrite(); err != nil {
+			return res, fmt.Errorf("usagestate: after batch write: %w", err)
+		}
+	}
+	for _, b := range ob.batches[:displaced] {
+		if err := removeBatch(s.dir, b); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
 }
 
 // ReasonOversize is the rejected.log reason of a row too large for a batch of
@@ -325,13 +262,12 @@ func (s *Store) stageFile(fileKey string, rows []usage.Row, led *ledger, ob *out
 const ReasonOversize = "row exceeds the outbox limit"
 
 // logOversize appends one rejected.log line per row, under no batch, giving
-// ReasonOversize. It runs before the Ledger records the rows, so a crash
-// between the two logs them again on the next Stage rather than never.
-func logOversize(dir string, rows []usage.Row) error {
+// ReasonOversize.
+func logOversize(dir string, rows []usagerow.Row) error {
 	at := time.Now().UTC().Format(time.RFC3339)
 	entries := make([][]byte, 0, len(rows))
 	for _, r := range rows {
-		raw, err := json.Marshal(rejectedEntry{At: at, SessionID: clipID(r.SessionID), MessageID: clipID(r.MessageID), Reason: ReasonOversize})
+		raw, err := json.Marshal(rejectedEntry{At: at, RequestID: clipID(r.RequestID), Reason: ReasonOversize})
 		if err != nil {
 			return fmt.Errorf("usagestate: marshal rejected row: %w", err)
 		}
@@ -340,23 +276,50 @@ func logOversize(dir string, rows []usage.Row) error {
 	return appendLog(dir, rejectedLogName, entries)
 }
 
-// fitBatch returns how many leading rows a new batch can hold within room
-// bytes, and that batch serialised. When even one row does not fit it returns
-// 0 and no bytes.
-func fitBatch(id, dest string, keys []Key, rows []usage.Row, room int64) (int, []byte, error) {
-	raw, err := marshalBatch(id, dest, keys, rows)
+// fitBatch returns the rows of a batch built from rows within room bytes,
+// the rows too large for a batch of their own to fit, the batch serialised,
+// and how many of the other rows were left out, oldest first, to fit it.
+func fitBatch(id, dest string, rows []usagerow.Row, room int64) (kept, oversize []usagerow.Row, raw []byte, left int, err error) {
+	raw, err = marshalBatch(id, dest, rows)
 	if err != nil {
-		return 0, nil, err // [lydite:exclude_from_mutation][the count is read only when the error is nil, and the caller returns on error before using it]
+		return nil, nil, nil, 0, err
 	}
 	if int64(len(raw)) <= room {
-		return len(rows), raw, nil
+		return rows, nil, raw, 0, nil
 	}
-	// The serialised size grows with the prefix length, so bisection finds
-	// the longest prefix that fits. lo always fits; hi+1 never does.
-	lo, hi := 0, len(rows)-1 // [lydite:exclude_from_mutation][the full set of rows is already known not to fit, so any upper bound at or above len(rows)-1 bisects to the same longest prefix]
+	// Every row fits a batch of its own whenever the whole batch fits, so
+	// rows are measured alone only when it does not.
+	for _, r := range rows {
+		alone, err := marshalBatch(id, dest, []usagerow.Row{r})
+		if err != nil {
+			return nil, nil, nil, 0, err
+		}
+		if int64(len(alone)) > room {
+			oversize = append(oversize, r)
+			continue
+		}
+		kept = append(kept, r)
+	}
+	if len(kept) == 0 {
+		return nil, oversize, nil, 0, nil
+	}
+	n, raw, err := fitNewest(id, dest, kept, room)
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	return kept[len(kept)-n:], oversize, raw, len(kept) - n, nil
+}
+
+// fitNewest returns how many trailing rows a batch can hold within room
+// bytes, and that batch serialised. Every row must fit a batch of its own, so
+// it returns at least one.
+func fitNewest(id, dest string, rows []usagerow.Row, room int64) (int, []byte, error) {
+	// The serialised size grows with the suffix length, so bisection finds
+	// the longest suffix that fits. lo always fits; hi+1 never does.
+	lo, hi := 1, len(rows)
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
-		b, err := marshalBatch(id, dest, keys[:mid], rows[:mid])
+		b, err := marshalBatch(id, dest, rows[len(rows)-mid:])
 		if err != nil {
 			return 0, nil, err
 		}
@@ -366,10 +329,7 @@ func fitBatch(id, dest string, keys []Key, rows []usage.Row, room int64) (int, [
 			hi = mid - 1
 		}
 	}
-	if lo == 0 {
-		return 0, nil, nil
-	}
-	raw, err = marshalBatch(id, dest, keys[:lo], rows[:lo])
+	raw, err := marshalBatch(id, dest, rows[len(rows)-lo:])
 	if err != nil {
 		return 0, nil, err
 	}
@@ -397,10 +357,10 @@ func (s *Store) Pending() (batches []Batch, err error) {
 	return ob.batches, nil
 }
 
-// Bind binds b to dest, rewriting its file with the same id, keys and rows,
-// and returns the batch as rewritten. It reports false, writing nothing, when
-// b's number no longer holds b: it was acknowledged, or a later batch reuses
-// the number. A batch already bound to dest is returned as it is.
+// Bind binds b to dest, rewriting its file with the same id and rows, and
+// returns the batch as rewritten. It reports false, writing nothing, when b's
+// number no longer holds b: it was acknowledged or dropped, or a later batch
+// reuses the number. A batch already bound to dest is returned as it is.
 func (s *Store) Bind(b Batch, dest string) (out Batch, ok bool, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
@@ -445,7 +405,8 @@ func (s *Store) Bind(b Batch, dest string) (out Batch, ok bool, err error) {
 }
 
 // Ack removes b from the Outbox once Ingest has accepted it. Acknowledging a
-// batch that is already gone is not an error, and a later batch that reuses
+// batch that is already gone, acknowledged or dropped by a Stage after b was
+// read, is not an error, and a later batch that reuses
 // b's number is never removed in b's place. A batch with rejected rows is
 // acknowledged through AckRejected, which also logs them.
 func (s *Store) Ack(b Batch) error {
@@ -454,11 +415,8 @@ func (s *Store) Ack(b Batch) error {
 
 // Stats describes the state directory.
 type Stats struct {
-	// LedgerFiles is how many transcripts the Ledger has an entry for.
-	LedgerFiles int
-	// SentIDs is how many message ids the Ledger records across them.
-	SentIDs int
 	// PendingBatches, PendingRows and PendingBytes describe the Outbox.
+	// PendingRows counts each request id once, however many batches hold it.
 	PendingBatches int
 	PendingRows    int
 	PendingBytes   int64
@@ -467,8 +425,8 @@ type Stats struct {
 	Quarantined []string
 }
 
-// Stats reports the size of the Ledger and the Outbox. Like Pending, it moves
-// a corrupt Ledger or batch aside, and lists every quarantined file present.
+// Stats reports the size of the Outbox. Like Pending, it moves a corrupt
+// batch aside, and lists every quarantined file present.
 func (s *Store) Stats() (st Stats, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
@@ -479,76 +437,16 @@ func (s *Store) Stats() (st Stats, err error) {
 			err = fmt.Errorf("usagestate: release lock: %w", rerr)
 		}
 	}()
-	led, _, err := loadLedger(s.dir)
-	if err != nil {
-		return st, err
-	}
 	ob, _, err := readOutbox(s.dir, true, false)
 	if err != nil {
 		return st, err
 	}
-	st.LedgerFiles = len(led.files)
-	st.SentIDs = led.sentCount()
 	st.PendingBatches = len(ob.batches)
-	for _, b := range ob.batches {
-		st.PendingRows += b.rowCount
-	}
+	st.PendingRows = len(ob.pending)
 	st.PendingBytes = ob.bytes
 	st.Quarantined, err = quarantinedFiles(s.dir)
 	if err != nil {
 		return st, err
 	}
 	return st, nil
-}
-
-// Unsent returns the rows of fileKey that a Stage would stage now: those whose
-// message id is neither in the Ledger nor pending in the Outbox, first
-// occurrence of each id only, in input order. It writes nothing: a corrupt
-// Ledger reads as empty and a corrupt batch is skipped, both left in place for
-// the next Stage to move aside. It is a preview; Stage filters again under
-// its own lock.
-func (s *Store) Unsent(fileKey string, rows []usage.Row) (out []usage.Row, err error) {
-	lk, err := acquire(s.dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if rerr := lk.release(); rerr != nil && err == nil { // [lydite:exclude_from_mutation][the operator matters only when closing the lock descriptor fails, which needs fault injection to provoke]
-			err = fmt.Errorf("usagestate: release lock: %w", rerr)
-		}
-	}()
-	led := peekLedger(s.dir)
-	ob, _, err := readOutbox(s.dir, false, false)
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]struct{}{}
-	for _, r := range rows {
-		if _, dup := seen[r.MessageID]; dup {
-			continue
-		}
-		seen[r.MessageID] = struct{}{}
-		if led.has(fileKey, r.MessageID) {
-			continue
-		}
-		if _, ok := ob.pending[Key{FileKey: fileKey, MessageID: r.MessageID}]; ok {
-			continue
-		}
-		out = append(out, r)
-	}
-	return out, nil
-}
-
-// peekLedger reads dir's Ledger without moving a corrupt one aside: a missing,
-// unreadable or unparsable Ledger reads as empty.
-func peekLedger(dir string) *ledger {
-	raw, err := os.ReadFile(filepath.Join(dir, ledgerFileName)) // #nosec G304 -- agtk's own Ledger in its state directory
-	if err != nil {
-		return newLedger()
-	}
-	l, err := parseLedger(raw)
-	if err != nil {
-		return newLedger()
-	}
-	return l
 }

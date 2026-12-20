@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
 
 // SchemaVersion is the contract version every batch is written to and every
@@ -35,67 +35,11 @@ const (
 // The schema requires one, so the row is rejected before it is sent.
 const ReasonNoTimestamp = "no timestamp"
 
-// Row is one row on the wire. It is usage.Row without the working directory,
-// which never leaves the machine, and with an empty branch sent as null.
-type Row struct {
-	Harness            string  `json:"harness"`
-	HarnessVersion     string  `json:"harness_version"`
-	SessionID          string  `json:"session_id"`
-	MessageID          string  `json:"message_id"`
-	Timestamp          string  `json:"timestamp"`
-	Model              string  `json:"model"`
-	InputTokens        int64   `json:"input_tokens"`
-	OutputTokens       int64   `json:"output_tokens"`
-	ThinkingTokens     int64   `json:"thinking_tokens"`
-	CacheReadTokens    int64   `json:"cache_read_tokens"`
-	CacheWrite5mTokens int64   `json:"cache_write_5m_tokens"`
-	CacheWrite1hTokens int64   `json:"cache_write_1h_tokens"`
-	IsSidechain        bool    `json:"is_sidechain"`
-	Entrypoint         string  `json:"entrypoint"`
-	GitBranch          *string `json:"git_branch"`
-	AgtkVersion        string  `json:"agtk_version"`
-	Project            *string `json:"project"`
-	Repo               *string `json:"repo"`
-	AccountUUID        *string `json:"account_uuid"`
-	OrganizationUUID   *string `json:"organization_uuid"`
-	UserEmail          *string `json:"user_email"`
-	Host               string  `json:"host"`
-}
-
-// WireRow converts r to its wire form, reporting false when r has no
-// timestamp. The timestamp is RFC 3339 in UTC, ending in Z.
-func WireRow(r usage.Row) (Row, bool) {
-	if r.Timestamp.IsZero() {
-		return Row{}, false
-	}
-	w := Row{
-		Harness:            r.Harness,
-		HarnessVersion:     r.HarnessVersion,
-		SessionID:          r.SessionID,
-		MessageID:          r.MessageID,
-		Timestamp:          r.Timestamp.UTC().Format(time.RFC3339Nano),
-		Model:              r.Model,
-		InputTokens:        r.InputTokens,
-		OutputTokens:       r.OutputTokens,
-		ThinkingTokens:     r.ThinkingTokens,
-		CacheReadTokens:    r.CacheReadTokens,
-		CacheWrite5mTokens: r.CacheWrite5mTokens,
-		CacheWrite1hTokens: r.CacheWrite1hTokens,
-		IsSidechain:        r.IsSidechain,
-		Entrypoint:         r.Entrypoint,
-		AgtkVersion:        r.AgtkVersion,
-		Project:            r.Project,
-		Repo:               r.Repo,
-		AccountUUID:        r.AccountUUID,
-		OrganizationUUID:   r.OrganizationUUID,
-		UserEmail:          r.UserEmail,
-		Host:               r.Host,
-	}
-	if r.GitBranch != "" {
-		branch := r.GitBranch
-		w.GitBranch = &branch
-	}
-	return w, true
+// encodeRow marshals r for the wire. The timestamp is written in UTC, ending
+// in Z, whatever location r carries; a nil nullable field is written as null.
+func encodeRow(r usagerow.Row) ([]byte, error) {
+	r.Timestamp = r.Timestamp.UTC()
+	return json.Marshal(r)
 }
 
 // Envelope bytes around the rows of a batch body. A body is
@@ -105,11 +49,11 @@ var (
 	bodySuffix = []byte(`]}`)
 )
 
-// encodedRow is one row marshalled once, with the reference a rejection of it
+// encodedRow is one row marshalled once, with the request id a rejection of it
 // names.
 type encodedRow struct {
-	ref  usage.MessageRef
-	json []byte
+	requestID string
+	json      []byte
 }
 
 // body returns the batch body holding rows.
@@ -182,8 +126,7 @@ type TokenState struct {
 // Rejection is a row that is acknowledged without being stored: the endpoint
 // refused it, or it was never sendable. Re-sending it cannot succeed.
 type Rejection struct {
-	SessionID string
-	MessageID string
+	RequestID string
 	Reason    string
 }
 
@@ -204,8 +147,7 @@ type responseDoc struct {
 }
 
 type rejectionDoc struct {
-	SessionID *string `json:"session_id"`
-	MessageID *string `json:"message_id"`
+	RequestID *string `json:"request_id"`
 	Reason    *string `json:"reason"`
 }
 
@@ -356,10 +298,10 @@ func checkVersion(v json.RawMessage) error {
 func rejections(docs []rejectionDoc) ([]Rejection, error) {
 	out := make([]Rejection, 0, len(docs))
 	for i, d := range docs {
-		if d.SessionID == nil || d.MessageID == nil || d.Reason == nil {
-			return nil, fmt.Errorf("not a response: rejected[%d] lacks session_id, message_id or reason", i)
+		if d.RequestID == nil || d.Reason == nil {
+			return nil, fmt.Errorf("not a response: rejected[%d] lacks request_id or reason", i)
 		}
-		out = append(out, Rejection{SessionID: *d.SessionID, MessageID: *d.MessageID, Reason: *d.Reason})
+		out = append(out, Rejection{RequestID: *d.RequestID, Reason: *d.Reason})
 	}
 	return out, nil
 }

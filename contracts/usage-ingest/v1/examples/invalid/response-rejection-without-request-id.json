@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "accepted": 0,
+  "rejected": [
+    {
+      "reason": "model is empty"
+    }
+  ],
+  "token": {
+    "state": "active",
+    "expires_at": null
+  }
+}

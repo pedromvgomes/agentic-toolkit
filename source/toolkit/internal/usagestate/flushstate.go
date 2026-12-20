@@ -76,7 +76,7 @@ func (st FlushState) marshal() ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
-// FlushState reads the flush stamps without taking the lock, so a hook can
+// FlushState reads the flush stamps without taking the lock, so a caller can
 // decide to return at once without waiting behind a running flush. The file
 // is only ever replaced whole, so the read sees one complete version of it. A
 // missing, unreadable or unparsable file reads as the zero FlushState: losing

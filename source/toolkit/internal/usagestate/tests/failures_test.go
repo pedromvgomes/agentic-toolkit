@@ -3,7 +3,6 @@
 package tests
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,8 +55,8 @@ func occupy(t *testing.T, path string) {
 // stagedBatch stages one batch and returns it with the path of its file.
 func stagedBatch(t *testing.T) (*usagestate.Store, string, usagestate.Batch, string) {
 	t.Helper()
-	s, dir, tr := newStore(t)
-	mustStage(t, s, transcript(t, tr, "a.jsonl"), rows("m1"))
+	s, dir := newStore(t)
+	mustStage(t, s, rows("m1"))
 	bs := mustPending(t, s)
 	if len(bs) != 1 {
 		t.Fatalf("%d batches pending, want 1", len(bs))
@@ -89,7 +88,7 @@ func TestAckRejectedFailsWhenTheBatchFileCannotBeRead(t *testing.T) {
 	s, _, b, file := stagedBatch(t)
 	replaceWithDir(t, file)
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{SessionID: "s", MessageID: "m1", Reason: "bad"}}); err == nil {
+	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
 		t.Error("AckRejected returned no error")
 	}
 }
@@ -98,7 +97,7 @@ func TestAnIdentifierCutInsideARuneIsCutBeforeIt(t *testing.T) {
 	s, dir, b, _ := stagedBatch(t)
 	long := strings.Repeat("é", 200)
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{SessionID: long, MessageID: "m1", Reason: "bad"}}); err != nil {
+	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: long, Reason: "bad"}}); err != nil {
 		t.Fatal(err)
 	}
 	logged, err := os.ReadFile(filepath.Join(dir, "rejected.log"))
@@ -111,35 +110,35 @@ func TestAnIdentifierCutInsideARuneIsCutBeforeIt(t *testing.T) {
 }
 
 func TestALogThatCannotBeRotatedIsNotWrittenPastItsBound(t *testing.T) {
-	s, dir, _ := newStore(t)
-	log := filepath.Join(dir, "hook.log")
+	s, dir, b, _ := stagedBatch(t)
+	log := filepath.Join(dir, "rejected.log")
 	writeFile(t, log, strings.Repeat("x", 256<<10-1)+"\n")
 	occupy(t, log+".1")
 
-	if err := s.LogHook("one more line"); err == nil {
-		t.Error("LogHook returned no error")
+	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
+		t.Error("AckRejected returned no error")
 	}
 	if fi, err := os.Stat(log); err != nil || fi.Size() != 256<<10 {
-		t.Errorf("hook.log = %v, %v; want it left at its bound", fi, err)
+		t.Errorf("rejected.log = %v, %v; want it left at its bound", fi, err)
 	}
 }
 
 func TestALogThatIsNotARegularFileIsRefused(t *testing.T) {
-	s, dir, _ := newStore(t)
-	if err := syscall.Mkfifo(filepath.Join(dir, "hook.log"), 0o600); err != nil {
+	s, dir, b, _ := stagedBatch(t)
+	if err := syscall.Mkfifo(filepath.Join(dir, "rejected.log"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LogHook("line"); err == nil {
-		t.Error("LogHook into a FIFO returned no error")
+	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
+		t.Error("AckRejected into a FIFO returned no error")
 	}
 }
 
 func TestStageFailsWhenTheOutboxCannotBeWritten(t *testing.T) {
-	s, dir, tr := newStore(t)
-	mustStage(t, s, transcript(t, tr, "a.jsonl"), rows("m1"))
+	s, dir := newStore(t)
+	mustStage(t, s, rows("m1"))
 	readOnly(t, filepath.Join(dir, "outbox"))
 
-	if _, err := s.Stage(transcript(t, tr, "b.jsonl"), rows("m2")); err == nil {
+	if _, err := s.Stage(rows("m2")); err == nil {
 		t.Error("Stage returned no error")
 	}
 }
@@ -187,18 +186,8 @@ func TestBindingABatchToItsOwnDestinationAgainKeepsIt(t *testing.T) {
 	}
 }
 
-func TestPruningFailsWhenACorruptScanFileCannotBeMovedAside(t *testing.T) {
-	s, dir, _ := newStore(t)
-	writeFile(t, filepath.Join(dir, "scan.json"), "not json")
-	readOnlyState(t, dir)
-
-	if _, err := s.PruneScanStamps(); err == nil {
-		t.Error("PruneScanStamps returned no error")
-	}
-}
-
 func TestRecordingAFlushFailsWhenTheOutboxCannotBeRead(t *testing.T) {
-	s, dir, _ := newStore(t)
+	s, dir := newStore(t)
 	writeFile(t, filepath.Join(dir, "outbox"), "")
 	if _, err := s.RecordFlushIfDrained(time.Now()); err == nil {
 		t.Error("RecordFlushIfDrained returned no error")
@@ -206,7 +195,7 @@ func TestRecordingAFlushFailsWhenTheOutboxCannotBeRead(t *testing.T) {
 }
 
 func TestRecordingAFailureFailsWithoutTheUsageLock(t *testing.T) {
-	s, dir, _ := newStore(t)
+	s, dir := newStore(t)
 	breakUsageLock(t, dir)
 	if err := s.RecordFailure(time.Now(), "reason"); err == nil {
 		t.Error("RecordFailure returned no error")
@@ -214,7 +203,7 @@ func TestRecordingAFailureFailsWithoutTheUsageLock(t *testing.T) {
 }
 
 func TestRecordingAFailureFailsWhenACorruptFlushFileCannotBeMovedAside(t *testing.T) {
-	s, dir, _ := newStore(t)
+	s, dir := newStore(t)
 	writeFile(t, filepath.Join(dir, "flush.json"), "not json")
 	readOnlyState(t, dir)
 
@@ -224,31 +213,11 @@ func TestRecordingAFailureFailsWhenACorruptFlushFileCannotBeMovedAside(t *testin
 }
 
 func TestRecordingAFailureFailsWhenAnUnreadableFlushFileCannotBeMovedAside(t *testing.T) {
-	s, dir, _ := newStore(t)
+	s, dir := newStore(t)
 	occupy(t, filepath.Join(dir, "flush.json"))
 	readOnlyState(t, dir)
 
 	if err := s.RecordFailure(time.Now(), "reason"); err == nil {
 		t.Error("RecordFailure returned no error")
-	}
-}
-
-// bareInfo is file info carrying no system data.
-type bareInfo struct{}
-
-func (bareInfo) Name() string       { return "t.jsonl" }
-func (bareInfo) Size() int64        { return 7 }
-func (bareInfo) Mode() fs.FileMode  { return 0o600 }
-func (bareInfo) ModTime() time.Time { return time.Unix(1, 0) }
-func (bareInfo) IsDir() bool        { return false }
-func (bareInfo) Sys() any           { return nil }
-
-func TestAStampOfFileInfoWithNoSystemDataHasNoIdentity(t *testing.T) {
-	st := usagestate.StampOf(bareInfo{})
-	if st.Dev != 0 || st.Ino != 0 || st.Size != 7 {
-		t.Errorf("StampOf = %+v, want size 7 and no identity", st)
-	}
-	if st.GrownFrom(st) {
-		t.Error("a stamp with no identity counts as grown from itself")
 	}
 }

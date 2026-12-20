@@ -5,6 +5,7 @@ package tests
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,121 +14,68 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
-func TestFlushingTheSameRowsTwiceStagesThemOnce(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+func TestRowsAlreadyPendingAreSkipped(t *testing.T) {
+	s, _ := newStore(t)
 	ids := idRange(0, 5)
 
-	first := mustStage(t, s, file, rows(ids...))
+	first := mustStage(t, s, rows(ids...))
 	if first.Staged != 5 || first.Skipped != 0 || first.Batch == 0 {
-		t.Fatalf("first flush = %+v, want 5 staged in a batch", first)
+		t.Fatalf("first Stage = %+v, want 5 staged in a batch", first)
 	}
-	second := mustStage(t, s, file, rows(ids...))
-	if second.Staged != 0 || second.Skipped != 5 || second.Batch != 0 {
-		t.Errorf("second flush = %+v, want nothing staged, 5 skipped, no batch", second)
+	second := mustStage(t, s, rows(append(ids, "req_new")...))
+	if second.Staged != 1 || second.Skipped != 5 {
+		t.Errorf("second Stage = %+v, want only the new row staged and 5 skipped", second)
 	}
-
-	bs := mustPending(t, s)
-	if len(bs) != 1 {
-		t.Fatalf("pending batches = %d, want 1", len(bs))
-	}
-	assertExactlyOnce(t, "pending", pendingIDs(t, bs, file), ids)
-
-	if err := s.Ack(bs[0]); err != nil {
-		t.Fatalf("Ack: %v", err)
-	}
-	third := mustStage(t, s, file, rows(ids...))
-	if third.Staged != 0 || third.Batch != 0 {
-		t.Errorf("flush after ack = %+v, want nothing staged", third)
-	}
-	if got := mustPending(t, s); len(got) != 0 {
-		t.Errorf("pending after ack and re-flush = %d batches, want none", len(got))
-	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), append(ids, "req_new"))
 }
 
-func TestRepeatedMessageIDInOneFlushIsStagedOnce(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-
-	res := mustStage(t, s, file, rows("msg_1", "msg_2", "msg_1"))
-	if res.Staged != 2 || res.Skipped != 1 {
-		t.Errorf("Stage = %+v, want 2 staged and 1 skipped", res)
-	}
-	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), []string{"msg_1", "msg_2"})
-}
-
-func TestCrashBetweenBatchAndLedgerWriteLosesAndDuplicatesNothing(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	tdir := t.TempDir()
-	file := transcript(t, tdir, "a.jsonl")
-	ids := idRange(0, 4)
-
-	crash := errors.New("simulated crash")
-	crashing, err := usagestate.OpenWith(stateDir, usagestate.Hooks{AfterBatchWrite: func() error { return crash }})
-	if err != nil {
-		t.Fatalf("OpenWith: %v", err)
-	}
-	res, err := crashing.Stage(file, rows(ids...))
-	if !errors.Is(err, crash) {
-		t.Fatalf("Stage error = %v, want the hook's error", err)
-	}
-	if res.Batch == 0 || res.Staged != 4 {
-		t.Errorf("interrupted Stage = %+v, want a batch of 4 written", res)
-	}
-
-	s, err := usagestate.Open(stateDir)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	st := mustStats(t, s)
-	if st.SentIDs != 0 || st.PendingRows != 4 {
-		t.Fatalf("after the crash: %+v, want 4 rows pending and none in the Ledger", st)
-	}
-	if unsent, err := s.Unsent(file, rows(ids...)); err != nil || len(unsent) != 0 {
-		t.Errorf("Unsent after the crash = %v, %v; want nothing, the rows are pending", unsent, err)
-	}
-
-	// The next flush re-derives the same rows plus one new one.
-	next := mustStage(t, s, file, rows(append(ids, "msg_new")...))
-	if next.Staged != 1 || next.Skipped != 4 {
-		t.Errorf("next Stage = %+v, want only the new row staged", next)
-	}
-	st = mustStats(t, s)
-	if st.SentIDs != 5 {
-		t.Errorf("Ledger records %d ids, want all 5", st.SentIDs)
-	}
-	bs := mustPending(t, s)
-	assertExactlyOnce(t, "pending", pendingIDs(t, bs, file), append(ids, "msg_new"))
-
-	for _, b := range bs {
+func TestARowGivenAgainAfterItsBatchIsAcknowledgedIsStagedAgain(t *testing.T) {
+	s, _ := newStore(t)
+	mustStage(t, s, rows("req_1", "req_2"))
+	for _, b := range mustPending(t, s) {
 		if err := s.Ack(b); err != nil {
 			t.Fatalf("Ack: %v", err)
 		}
 	}
-	again := mustStage(t, s, file, rows(append(ids, "msg_new")...))
-	if again.Staged != 0 || again.Batch != 0 {
-		t.Errorf("Stage after ack = %+v, want nothing re-sent", again)
+	res := mustStage(t, s, rows("req_1", "req_2"))
+	if res.Staged != 2 || res.Skipped != 0 {
+		t.Errorf("Stage after ack = %+v, want both rows staged again", res)
 	}
-	if got := mustPending(t, s); len(got) != 0 {
-		t.Errorf("pending after ack = %d batches, want none", len(got))
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1", "req_2"})
+}
+
+func TestARepeatedRequestIDInOneCallIsStagedOnce(t *testing.T) {
+	s, _ := newStore(t)
+
+	in := rows("req_1", "req_2", "req_1")
+	in[2].OutputTokens = 99
+	res := mustStage(t, s, in)
+	if res.Staged != 2 || res.Skipped != 1 {
+		t.Errorf("Stage = %+v, want 2 staged and 1 skipped", res)
+	}
+	bs := mustPending(t, s)
+	assertExactlyOnce(t, "pending", pendingIDs(t, bs), []string{"req_1", "req_2"})
+	for _, r := range bs[0].Rows {
+		if r.RequestID == "req_1" && r.OutputTokens != 7 {
+			t.Errorf("req_1 output = %d, want the first occurrence's 7", r.OutputTokens)
+		}
 	}
 }
 
 func TestUnacknowledgedBatchIsPendingAgainOnTheNextCycle(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, _ := newStore(t)
 
-	mustStage(t, s, file, rows("msg_1", "msg_2"))
+	mustStage(t, s, rows("req_1", "req_2"))
 	first := mustPending(t, s)
 	if len(first) != 1 {
 		t.Fatalf("pending = %d batches, want 1", len(first))
 	}
 	// The send fails: no Ack. The next cycle stages more and reads the Outbox again.
-	mustStage(t, s, file, rows("msg_1", "msg_2", "msg_3"))
+	mustStage(t, s, rows("req_1", "req_2", "req_3"))
 	second := mustPending(t, s)
 	if len(second) != 2 {
 		t.Fatalf("pending on the next cycle = %d batches, want 2", len(second))
@@ -138,7 +86,7 @@ func TestUnacknowledgedBatchIsPendingAgainOnTheNextCycle(t *testing.T) {
 	if second[0].Number >= second[1].Number {
 		t.Errorf("batches not oldest first: %d then %d", second[0].Number, second[1].Number)
 	}
-	assertExactlyOnce(t, "pending", pendingIDs(t, second, file), []string{"msg_1", "msg_2", "msg_3"})
+	assertExactlyOnce(t, "pending", pendingIDs(t, second), []string{"req_1", "req_2", "req_3"})
 
 	if err := s.Ack(second[0]); err != nil {
 		t.Fatalf("Ack: %v", err)
@@ -150,10 +98,9 @@ func TestUnacknowledgedBatchIsPendingAgainOnTheNextCycle(t *testing.T) {
 }
 
 func TestAckingAnAlreadyAcknowledgedBatchIsHarmless(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, _ := newStore(t)
 
-	mustStage(t, s, file, rows("msg_1"))
+	mustStage(t, s, rows("req_1"))
 	b := mustPending(t, s)[0]
 	if err := s.Ack(b); err != nil {
 		t.Fatalf("Ack: %v", err)
@@ -164,15 +111,14 @@ func TestAckingAnAlreadyAcknowledgedBatchIsHarmless(t *testing.T) {
 }
 
 func TestAckLeavesALaterBatchThatReusesTheNumber(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, _ := newStore(t)
 
-	mustStage(t, s, file, rows("msg_1"))
+	mustStage(t, s, rows("req_1"))
 	old := mustPending(t, s)[0]
 	if err := s.Ack(old); err != nil {
 		t.Fatalf("Ack: %v", err)
 	}
-	mustStage(t, s, file, rows("msg_2"))
+	mustStage(t, s, rows("req_2"))
 	later := mustPending(t, s)
 	if len(later) != 1 {
 		t.Fatalf("pending = %d batches, want 1", len(later))
@@ -193,66 +139,6 @@ func TestAckLeavesALaterBatchThatReusesTheNumber(t *testing.T) {
 	}
 }
 
-// heldTranscript is a transcript whose last assistant message, msg_2, has no
-// stop_reason yet, so usage.ParseFile holds it.
-const heldTranscript = `{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:42:53.777Z","isSidechain":false,"entrypoint":"cli","cwd":"/work/example","gitBranch":"main","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":7,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens_details":{"thinking_tokens":0}}}}
-{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:43:10.000Z","isSidechain":false,"entrypoint":"cli","cwd":"/work/example","gitBranch":"main","message":{"id":"msg_2","model":"claude-opus-5-5","stop_reason":null,"usage":{"input_tokens":5,"output_tokens":11,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens_details":{"thinking_tokens":0}}}}
-`
-
-// heldCompletion is msg_2's final record, carrying its stop_reason.
-const heldCompletion = `{"type":"assistant","sessionId":"sess-1","version":"2.0.0","timestamp":"2026-10-10T06:43:11.000Z","isSidechain":false,"entrypoint":"cli","cwd":"/work/example","gitBranch":"main","message":{"id":"msg_2","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":13,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens_details":{"thinking_tokens":0}}}}
-`
-
-func TestHeldMessageShipsOnlyOnceALaterFlushCompletesIt(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := filepath.Join(tdir, "session.jsonl")
-	if err := os.WriteFile(file, []byte(heldTranscript), 0o600); err != nil {
-		t.Fatalf("write transcript: %v", err)
-	}
-
-	parsed, err := usage.ParseFile(file, usage.Options{})
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	if len(parsed.Held) != 1 || parsed.Held[0].MessageID != "msg_2" {
-		t.Fatalf("held = %v, want msg_2", parsed.Held)
-	}
-	mustStage(t, s, file, parsed.Rows)
-	got := pendingIDs(t, mustPending(t, s), file)
-	if !reflect.DeepEqual(got, []string{"msg_1"}) {
-		t.Fatalf("pending while msg_2 is held = %v, want only msg_1", got)
-	}
-
-	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatalf("open transcript: %v", err)
-	}
-	if _, err := f.WriteString(heldCompletion); err != nil {
-		t.Fatalf("append: %v", err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-
-	parsed, err = usage.ParseFile(file, usage.Options{})
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	res := mustStage(t, s, file, parsed.Rows)
-	if res.Staged != 1 || res.Skipped != 1 {
-		t.Errorf("Stage once msg_2 completes = %+v, want 1 staged and 1 skipped", res)
-	}
-	bs := mustPending(t, s)
-	assertExactlyOnce(t, "pending", pendingIDs(t, bs, file), []string{"msg_1", "msg_2"})
-	for _, b := range bs {
-		for _, r := range b.Rows {
-			if r.MessageID == "msg_2" && r.OutputTokens != 13 {
-				t.Errorf("msg_2 output = %d, want the completed record's 13", r.OutputTokens)
-			}
-		}
-	}
-}
-
 func TestStateUnderXDGStateHomeLeavesTheWorkingTreeUntouched(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -269,15 +155,14 @@ func TestStateUnderXDGStateHomeLeavesTheWorkingTreeUntouched(t *testing.T) {
 	if want := filepath.Join(home, "agentic-toolkit", "usage"); dir != want {
 		t.Fatalf("Dir = %q, want %q", dir, want)
 	}
-	s, err := usagestate.Open(dir)
+	s, err := usagestate.Open(dir, testBound)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	file := transcript(t, t.TempDir(), "a.jsonl")
-	mustStage(t, s, file, rows("msg_1", "msg_2"))
+	res := mustStage(t, s, rows("req_1", "req_2"))
 	mustStats(t, s)
 
-	for _, name := range []string{"usage.lock", "ledger.json", "outbox"} {
+	for _, name := range []string{"usage.lock", "outbox"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("%s not under XDG_STATE_HOME: %v", name, err)
 		}
@@ -289,12 +174,12 @@ func TestStateUnderXDGStateHomeLeavesTheWorkingTreeUntouched(t *testing.T) {
 	if perm := info.Mode().Perm(); perm != 0o700 {
 		t.Errorf("state dir mode = %o, want 700", perm)
 	}
-	ledgerInfo, err := os.Stat(filepath.Join(dir, "ledger.json"))
+	batchInfo, err := os.Stat(filepath.Join(dir, "outbox", fmt.Sprintf("%08d.json", res.Batch)))
 	if err != nil {
-		t.Fatalf("stat ledger: %v", err)
+		t.Fatalf("stat batch: %v", err)
 	}
-	if perm := ledgerInfo.Mode().Perm(); perm != 0o600 {
-		t.Errorf("ledger mode = %o, want 600", perm)
+	if perm := batchInfo.Mode().Perm(); perm != 0o600 {
+		t.Errorf("batch mode = %o, want 600", perm)
 	}
 
 	after := treeListing(t, wd)
@@ -322,100 +207,39 @@ func treeListing(t *testing.T, root string) []string {
 	return out
 }
 
-func TestVanishedTranscriptIsPrunedFromTheLedger(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	gone := transcript(t, tdir, "gone.jsonl")
-	kept := transcript(t, tdir, "kept.jsonl")
-	other := transcript(t, tdir, "other.jsonl")
+func TestStageOverASoundOutboxQuarantinesNothing(t *testing.T) {
+	s, _ := newStore(t)
 
-	mustStage(t, s, gone, rows("msg_1", "msg_2"))
-	mustStage(t, s, kept, rows("msg_3"))
-	if st := mustStats(t, s); st.LedgerFiles != 2 || st.SentIDs != 3 {
-		t.Fatalf("before pruning: %+v, want 2 files and 3 ids", st)
-	}
-
-	if err := os.Remove(gone); err != nil {
-		t.Fatalf("remove transcript: %v", err)
-	}
-	res := mustStage(t, s, other, rows("msg_4"))
-	if res.Pruned != 1 {
-		t.Errorf("Pruned = %d, want 1", res.Pruned)
-	}
-	st := mustStats(t, s)
-	if st.LedgerFiles != 2 || st.SentIDs != 2 {
-		t.Errorf("after pruning: %+v, want the kept and the other transcript, 2 ids", st)
-	}
-	led := ledgerOnDisk(t, stateDir)
-	if _, ok := led[gone]; ok {
-		t.Errorf("the Ledger still has an entry for %s", gone)
-	}
-	for _, k := range []string{kept, other} {
-		if _, ok := led[k]; !ok {
-			t.Errorf("the Ledger lost the entry for %s", k)
-		}
-	}
-	// The pruned transcript's rows are still pending: pruning touches the
-	// Ledger, not the Outbox.
-	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), gone), []string{"msg_1", "msg_2"})
-}
-
-func TestStageOverASoundLedgerQuarantinesNothing(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-
-	mustStage(t, s, file, rows("msg_1"))
-	res := mustStage(t, s, file, rows("msg_1", "msg_2"))
+	mustStage(t, s, rows("req_1"))
+	res := mustStage(t, s, rows("req_1", "req_2"))
 	if len(res.Quarantined) != 0 {
-		t.Errorf("Stage over a sound Ledger quarantined %v, want nothing", res.Quarantined)
+		t.Errorf("Stage over a sound Outbox quarantined %v, want nothing", res.Quarantined)
 	}
 	if st := mustStats(t, s); len(st.Quarantined) != 0 {
 		t.Errorf("Stats.Quarantined = %v, want nothing", st.Quarantined)
 	}
 }
 
-func TestStageWithNothingToRecordWritesNothing(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+func TestStageWithNothingToStageWritesNothing(t *testing.T) {
+	s, stateDir := newStore(t)
 
-	res := mustStage(t, s, file, nil)
-	if res.Batch != 0 || res.Staged != 0 || res.Pruned != 0 {
+	res := mustStage(t, s, nil)
+	if res.Batch != 0 || res.Staged != 0 {
 		t.Errorf("Stage of no rows = %+v, want nothing done", res)
 	}
-	for _, name := range []string{"ledger.json", "outbox"} {
-		if _, err := os.Stat(filepath.Join(stateDir, name)); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Stage of no rows created %s: %v", name, err)
-		}
-	}
-}
-
-func TestUnsentLeavesOutRowsTheLedgerRecordsOnceTheirBatchIsAcknowledged(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-
-	mustStage(t, s, file, rows("msg_1", "msg_2"))
-	for _, b := range mustPending(t, s) {
-		if err := s.Ack(b); err != nil {
-			t.Fatalf("Ack: %v", err)
-		}
-	}
-	unsent, err := s.Unsent(file, rows("msg_1", "msg_2", "msg_3"))
-	if err != nil {
-		t.Fatalf("Unsent: %v", err)
-	}
-	if len(unsent) != 1 || unsent[0].MessageID != "msg_3" {
-		t.Errorf("Unsent = %v, want only msg_3", unsent)
+	if _, err := os.Stat(filepath.Join(stateDir, "outbox")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stage of no rows created the Outbox: %v", err)
 	}
 }
 
 // writeBatchFile writes a well-formed batch document named name into the
-// Outbox, holding one row of fileKey with message id.
-func writeBatchFile(t *testing.T, stateDir, name, id, fileKey, messageID string) {
+// Outbox, holding one row with request id.
+func writeBatchFile(t *testing.T, stateDir, name, id, requestID string) {
 	t.Helper()
 	doc := map[string]any{
-		"version": 1,
+		"version": 2,
 		"id":      id,
-		"keys":    []usagestate.Key{{FileKey: fileKey, MessageID: messageID}},
-		"rows":    []usage.Row{row(messageID)},
+		"rows":    []usagerow.Row{row(requestID)},
 	}
 	raw, err := json.Marshal(doc)
 	if err != nil {
@@ -431,19 +255,18 @@ func writeBatchFile(t *testing.T, stateDir, name, id, fileKey, messageID string)
 }
 
 func TestOutboxFilesWithoutABatchNumberAreIgnoredAndKept(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
+	s, stateDir := newStore(t)
+	mustStage(t, s, rows("req_1"))
 
 	// Well-formed batch documents under names that carry no batch number.
 	strays := []string{".json", "notes.txt"}
 	for i, name := range strays {
-		writeBatchFile(t, stateDir, name, "stray"+strconv.Itoa(i), file, "msg_stray"+strconv.Itoa(i))
+		writeBatchFile(t, stateDir, name, "stray"+strconv.Itoa(i), "req_stray"+strconv.Itoa(i))
 	}
 
 	bs := mustPending(t, s)
-	if got := pendingIDs(t, bs, file); !reflect.DeepEqual(got, []string{"msg_1"}) {
-		t.Errorf("pending beside stray files = %v, want only msg_1", got)
+	if got := pendingIDs(t, bs); !reflect.DeepEqual(got, []string{"req_1"}) {
+		t.Errorf("pending beside stray files = %v, want only req_1", got)
 	}
 	if st := mustStats(t, s); st.PendingBatches != 1 || len(st.Quarantined) != 0 {
 		t.Errorf("Stats = %+v, want 1 batch pending and nothing quarantined", st)
@@ -456,11 +279,10 @@ func TestOutboxFilesWithoutABatchNumberAreIgnoredAndKept(t *testing.T) {
 }
 
 func TestPendingOrdersBatchesByNumberNotByFileName(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, stateDir := newStore(t)
 	// "10.json" sorts before "2.json" by name.
-	writeBatchFile(t, stateDir, "10.json", "ten", file, "msg_10")
-	writeBatchFile(t, stateDir, "2.json", "two", file, "msg_2")
+	writeBatchFile(t, stateDir, "10.json", "ten", "req_10")
+	writeBatchFile(t, stateDir, "2.json", "two", "req_2")
 
 	bs := mustPending(t, s)
 	var numbers []int
@@ -470,15 +292,14 @@ func TestPendingOrdersBatchesByNumberNotByFileName(t *testing.T) {
 	if !reflect.DeepEqual(numbers, []int{2, 10}) {
 		t.Errorf("pending batch numbers = %v, want [2 10]", numbers)
 	}
-	if res := mustStage(t, s, file, rows("msg_new")); res.Batch != 11 {
+	if res := mustStage(t, s, rows("req_new")); res.Batch != 11 {
 		t.Errorf("new batch number = %d, want 11, one past the highest", res.Batch)
 	}
 }
 
 func TestStatsListsQuarantinedFilesSortedByPath(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
+	s, stateDir := newStore(t)
+	mustStage(t, s, rows("req_1"))
 
 	// The state directory is listed before its Outbox, and this name sorts
 	// after every path under outbox/.

@@ -3,26 +3,17 @@
 package usagestate
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
 
-func testRow(id string) usage.Row {
-	return usage.Row{Harness: usage.Harness, SessionID: "sess-1", MessageID: id, Model: "m"}
-}
-
-// unmarshalableRow holds a timestamp JSON cannot encode.
-func unmarshalableRow(id string) usage.Row {
-	r := testRow(id)
-	r.Timestamp = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
-	return r
+func testRow(id string) usagerow.Row {
+	return usagerow.Row{RequestID: id, Harness: usagerow.Harness, SessionID: "sess-1", Model: "m", MonitoringEnvironment: "LOCAL"}
 }
 
 func notRoot(t *testing.T) {
@@ -41,22 +32,17 @@ func readOnlyDir(t *testing.T, dir string) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }
 
-// rowOfBatchSize returns a row whose batch, alone, serialises to exactly size
-// bytes.
-func rowOfBatchSize(t *testing.T, size int) usage.Row {
+// rowOfBatchSize returns a row whose batch, under id, alone serialises to
+// exactly size bytes.
+func rowOfBatchSize(t *testing.T, id string, size int) usagerow.Row {
 	t.Helper()
-	id, err := newBatchID()
-	if err != nil {
-		t.Fatal(err)
-	}
 	r := testRow("m1")
-	k := []Key{{FileKey: "f", MessageID: "m1"}}
-	base, err := marshalBatch(id, "", k, []usage.Row{r})
+	base, err := marshalBatch(id, "", []usagerow.Row{r})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Cwd = strings.Repeat("x", size-len(base))
-	raw, err := marshalBatch(id, "", k, []usage.Row{r})
+	r.Model += strings.Repeat("x", size-len(base))
+	raw, err := marshalBatch(id, "", []usagerow.Row{r})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,94 +52,56 @@ func rowOfBatchSize(t *testing.T, size int) usage.Row {
 	return r
 }
 
-func TestStageFileReportsNothingRecordedOrFullWhenABatchCannotBeSerialised(t *testing.T) {
-	s := &Store{dir: t.TempDir()}
-	recorded, full, err := s.stageFile("f", []usage.Row{unmarshalableRow("m1")}, newLedger(), &outbox{pending: map[Key]struct{}{}}, &StageResult{})
-	if err == nil {
-		t.Fatal("stageFile returned no error")
-	}
-	if recorded || full {
-		t.Errorf("stageFile = (recorded %v, full %v), want neither beside the error", recorded, full)
-	}
-}
-
-func TestStageFileReportsNothingRecordedOrFullWhenTheBatchCannotBeWritten(t *testing.T) {
-	notRoot(t)
-	dir := t.TempDir()
-	if err := os.Mkdir(outboxDir(dir), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	readOnlyDir(t, outboxDir(dir))
-	s := &Store{dir: dir}
-	led := newLedger()
-	recorded, full, err := s.stageFile("f", []usage.Row{testRow("m1")}, led, &outbox{pending: map[Key]struct{}{}}, &StageResult{})
-	if err == nil {
-		t.Fatal("stageFile returned no error")
-	}
-	if recorded || full {
-		t.Errorf("stageFile = (recorded %v, full %v), want neither beside the error", recorded, full)
-	}
-	if led.has("f", "m1") {
-		t.Error("the Ledger recorded a row whose batch was not written")
-	}
-}
-
-func TestStageFileReportsNothingRecordedOrFullWhenTheAfterBatchWriteHookFails(t *testing.T) {
-	hookErr := errors.New("hook")
-	s := &Store{dir: t.TempDir(), hooks: Hooks{AfterBatchWrite: func() error { return hookErr }}}
-	led := newLedger()
-	recorded, full, err := s.stageFile("f", []usage.Row{testRow("m1")}, led, &outbox{pending: map[Key]struct{}{}}, &StageResult{})
-	if !errors.Is(err, hookErr) {
-		t.Fatalf("stageFile error = %v, want the hook's", err)
-	}
-	if recorded || full {
-		t.Errorf("stageFile = (recorded %v, full %v), want neither beside the error", recorded, full)
-	}
-	if led.has("f", "m1") {
-		t.Error("the Ledger recorded a row whose hook failed")
-	}
-}
-
-func TestARowWhoseBatchAloneFillsTheOutboxLimitExactlyIsDeferredNotRejected(t *testing.T) {
-	s := &Store{dir: t.TempDir()}
-	ob := &outbox{pending: map[Key]struct{}{}, bytes: 1}
-	var res StageResult
-	recorded, full, err := s.stageFile("f", []usage.Row{rowOfBatchSize(t, int(outboxLimit))}, newLedger(), ob, &res)
+func mustBatchID(t *testing.T) string {
+	t.Helper()
+	id, err := newBatchID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !full || recorded || res.Deferred != 1 || res.Rejected != 0 {
-		t.Errorf("stageFile = (recorded %v, full %v), result %+v, want the row deferred and not rejected", recorded, full, res)
-	}
+	return id
 }
 
-func TestARowWhoseBatchAloneExceedsTheOutboxLimitByOneByteIsRejected(t *testing.T) {
-	s := &Store{dir: t.TempDir()}
-	ob := &outbox{pending: map[Key]struct{}{}, bytes: 1}
-	var res StageResult
-	recorded, full, err := s.stageFile("f", []usage.Row{rowOfBatchSize(t, int(outboxLimit)+1)}, newLedger(), ob, &res)
+func TestARowWhoseBatchAloneFillsTheBoundExactlyIsStaged(t *testing.T) {
+	const bound = 4096
+	s := &Store{dir: t.TempDir(), maxBytes: bound}
+	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, mustBatchID(t), bound)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if full || !recorded || res.Deferred != 0 || res.Rejected != 1 {
-		t.Errorf("stageFile = (recorded %v, full %v), result %+v, want the row rejected and recorded", recorded, full, res)
+	if res.Staged != 1 || res.Rejected != 0 || res.Dropped != 0 {
+		t.Errorf("result %+v, want the row staged", res)
 	}
 }
 
-func TestAStageThatHandsOffNoFileWritesNoScanStamps(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir)
+func TestARowWhoseBatchAloneExceedsTheBoundByOneByteIsRejected(t *testing.T) {
+	const bound = 4096
+	s := &Store{dir: t.TempDir(), maxBytes: bound}
+	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, mustBatchID(t), bound+1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	f := ScannedFile{FileKey: "f", Rows: []usage.Row{testRow("m1")}}
-	if _, err := s.StageScannedSession(ctx, []ScannedFile{f}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("StageScannedSession error = %v, want the context's", err)
+	if res.Staged != 0 || res.Rejected != 1 || res.Batch != 0 {
+		t.Errorf("result %+v, want the row rejected and no batch", res)
 	}
-	if _, err := os.Stat(filepath.Join(dir, scanFileName)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("stat scan file: %v, want it absent", err)
+}
+
+func TestFitNewestKeepsEveryRowWhenTheyFitTogether(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), testRow("b"), testRow("c")}
+	raw, err := marshalBatch("id", "", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, got, err := fitNewest("id", "", rows, int64(len(raw)))
+	if err != nil || n != 3 || string(got) != string(raw) {
+		t.Errorf("fitNewest = %d, %v; want all 3 rows", n, err)
+	}
+	one, err := marshalBatch("id", "", rows[2:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, got, err = fitNewest("id", "", rows, int64(len(one)))
+	if err != nil || n != 1 || string(got) != string(one) {
+		t.Errorf("fitNewest at one row's size = %d, %v; want the newest row alone", n, err)
 	}
 }
 
@@ -164,16 +112,6 @@ func unlockableStore(t *testing.T) *Store {
 	dir := t.TempDir()
 	readOnlyDir(t, dir)
 	return &Store{dir: dir}
-}
-
-func TestPruneScanStampsDropsNothingWhenTheLockCannotBeTaken(t *testing.T) {
-	dropped, err := unlockableStore(t).PruneScanStamps()
-	if err == nil {
-		t.Fatal("PruneScanStamps returned no error")
-	}
-	if dropped != 0 {
-		t.Errorf("dropped = %d, want 0 beside the error", dropped)
-	}
 }
 
 func TestBindReportsNotBoundWhenTheLockCannotBeTaken(t *testing.T) {
@@ -189,7 +127,7 @@ func TestBindReportsNotBoundWhenTheLockCannotBeTaken(t *testing.T) {
 
 func TestBindReportsNotBoundWhenTheBatchFileCannotBeRead(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +146,11 @@ func TestBindReportsNotBoundWhenTheBatchFileCannotBeRead(t *testing.T) {
 func TestBindReportsNotBoundWhenTheReboundBatchCannotBeWritten(t *testing.T) {
 	notRoot(t)
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Stage("f", []usage.Row{testRow("m1")}); err != nil {
+	if _, err := s.Stage([]usagerow.Row{testRow("m1")}); err != nil {
 		t.Fatal(err)
 	}
 	bs, err := s.Pending()
@@ -226,5 +164,70 @@ func TestBindReportsNotBoundWhenTheReboundBatchCannotBeWritten(t *testing.T) {
 	}
 	if ok {
 		t.Error("Bind reported the batch bound beside the error")
+	}
+}
+
+func TestFitBatchLeavesNothingOutWhenTheWholeBatchFits(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), testRow("b")}
+	raw, err := marshalBatch("id", "", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, oversize, got, left, err := fitBatch("id", "", rows, int64(len(raw)))
+	if err != nil || len(kept) != 2 || len(oversize) != 0 || left != 0 || string(got) != string(raw) {
+		t.Errorf("fitBatch = %d kept, %d oversize, left %d, %v; want both rows kept and none left out", len(kept), len(oversize), left, err)
+	}
+}
+
+func TestFitBatchHoldsARowWhoseBatchAloneFillsTheRoomExactly(t *testing.T) {
+	const room = 4096
+	exact := rowOfBatchSize(t, "id", room)
+	rows := []usagerow.Row{testRow("b"), exact}
+	kept, oversize, raw, left, err := fitBatch("id", "", rows, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oversize) != 0 {
+		t.Errorf("oversize = %d rows, want the row that fills the room held", len(oversize))
+	}
+	if len(kept) != 1 || kept[0].RequestID != exact.RequestID || left != 1 || int64(len(raw)) != room {
+		t.Errorf("fitBatch kept %d, left %d, %d bytes; want the exact row kept, one left out, %d bytes", len(kept), left, len(raw), room)
+	}
+}
+
+func TestFitBatchReportsEveryRowOversizeWithNoneLeftOut(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), testRow("b")}
+	kept, oversize, raw, left, err := fitBatch("id", "", rows, 10)
+	if err != nil || len(kept) != 0 || len(oversize) != 2 || raw != nil || left != 0 {
+		t.Errorf("fitBatch = %d kept, %d oversize, left %d, %v; want every row oversize and none left out", len(kept), len(oversize), left, err)
+	}
+}
+
+// unmarshalable is a row encoding/json refuses: a year past 9999 has no RFC 3339 form.
+func unmarshalable() usagerow.Row {
+	r := testRow("bad")
+	r.Timestamp = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	return r
+}
+
+func TestFitBatchReturnsTheMarshalErrorWithNothingKept(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), unmarshalable()}
+	kept, oversize, raw, left, err := fitBatch("id", "", rows, 1<<20)
+	if err == nil || kept != nil || oversize != nil || raw != nil || left != 0 {
+		t.Errorf("fitBatch = %v kept, %v oversize, %q, left %d, %v; want the error and nothing else", kept, oversize, raw, left, err)
+	}
+}
+
+func TestFitNewestReturnsTheMarshalError(t *testing.T) {
+	good := testRow("a")
+	// The bisection's probe marshals a two-row suffix that holds the bad row.
+	n, raw, err := fitNewest("id", "", []usagerow.Row{good, unmarshalable(), good}, 1<<20)
+	if err == nil || n != 0 || raw != nil {
+		t.Errorf("fitNewest = %d, %q, %v; want the error and nothing else", n, raw, err)
+	}
+	// With one row the bisection never probes; the final marshal reports it.
+	n, raw, err = fitNewest("id", "", []usagerow.Row{unmarshalable()}, 1<<20)
+	if err == nil || n != 0 || raw != nil {
+		t.Errorf("fitNewest of one bad row = %d, %q, %v; want the error and nothing else", n, raw, err)
 	}
 }

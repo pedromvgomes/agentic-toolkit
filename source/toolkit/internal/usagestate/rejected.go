@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -20,11 +19,10 @@ import (
 
 const (
 	rejectedLogName = "rejected.log"
-	hookLogName     = "hook.log"
 
 	// logLockName is the flock target serialising appends to, and rotation
-	// of, both logs. It is separate from the usage lock so a hook that finds
-	// the usage lock held can still log that it skipped.
+	// of, the log. An append takes it while holding the usage lock, never the
+	// other way round.
 	logLockName = "log.lock"
 
 	// logLimit bounds each log. An append that would take a non-empty log
@@ -37,21 +35,19 @@ const (
 	// rotatedSuffix ends the name of a log's rotated generation.
 	rotatedSuffix = ".1"
 
-	// maxLogText bounds a hook message and a rejection reason. Longer text is
-	// cut on a rune boundary.
+	// maxLogText bounds a rejection reason and a recorded failure reason.
+	// Longer text is cut on a rune boundary.
 	maxLogText = 4 << 10
 
-	// maxLogID bounds a rejected row's session and message identifiers. A
-	// longer one is cut and ends in a hash of the whole, so it can still be
-	// correlated.
+	// maxLogID bounds a rejected row's request id. A longer one is cut and
+	// ends in a hash of the whole, so it can still be correlated.
 	maxLogID = 256
 )
 
 // Rejected is a row Ingest acknowledged without storing: re-sending it cannot
 // succeed, so it is logged rather than retried.
 type Rejected struct {
-	SessionID string
-	MessageID string
+	RequestID string
 	Reason    string
 }
 
@@ -59,8 +55,7 @@ type Rejected struct {
 type rejectedEntry struct {
 	At        string `json:"at"`
 	Batch     string `json:"batch"`
-	SessionID string `json:"session_id"`
-	MessageID string `json:"message_id"`
+	RequestID string `json:"request_id"`
 	Reason    string `json:"reason"`
 }
 
@@ -70,7 +65,8 @@ type rejectedEntry struct {
 // leaves b pending and its rejects logged again by the next flush: a reject
 // can appear twice in the log, never not at all. When b is already gone, or a
 // later batch holds its number, nothing is logged and nothing removed, so two
-// flushers answering the same batch log its rejects once.
+// flushers answering the same batch log its rejects once, and a batch a Stage
+// dropped after it was read is answered without a trace.
 func (s *Store) AckRejected(b Batch, rejected []Rejected) (err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
@@ -92,7 +88,7 @@ func (s *Store) AckRejected(b Batch, rejected []Rejected) (err error) {
 		at := time.Now().UTC().Format(time.RFC3339)
 		entries := make([][]byte, 0, len(rejected))
 		for _, r := range rejected {
-			raw, err := json.Marshal(rejectedEntry{At: at, Batch: b.ID, SessionID: clipID(r.SessionID), MessageID: clipID(r.MessageID), Reason: clip(r.Reason)})
+			raw, err := json.Marshal(rejectedEntry{At: at, Batch: b.ID, RequestID: clipID(r.RequestID), Reason: clip(r.Reason)})
 			if err != nil {
 				return fmt.Errorf("usagestate: marshal rejected row: %w", err)
 			}
@@ -123,15 +119,6 @@ func batchPresent(dir string, b Batch) (bool, error) {
 	}
 	on, perr := parseBatch(b.Number, raw, false)
 	return perr == nil && on.ID == b.ID, nil
-}
-
-// LogHook appends one line, a UTC timestamp and msg, to hook.log. It does not
-// take the usage lock, so a hook that found the lock held can still say so.
-// Newlines in msg become spaces, keeping one entry to a line.
-func (s *Store) LogHook(msg string) error {
-	msg = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(clip(msg))
-	line := time.Now().UTC().Format(time.RFC3339) + " " + msg + "\n"
-	return appendLog(s.dir, hookLogName, [][]byte{[]byte(line)})
 }
 
 // clip cuts text to maxLogText bytes on a rune boundary.

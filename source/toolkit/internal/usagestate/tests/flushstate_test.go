@@ -40,14 +40,14 @@ func mustFlushState(t *testing.T, s *usagestate.Store) usagestate.FlushState {
 }
 
 func TestFlushStateIsZeroBeforeAnyFlush(t *testing.T) {
-	s, _, _ := newStore(t)
+	s, _ := newStore(t)
 	if st := mustFlushState(t, s); !reflect.DeepEqual(st, usagestate.FlushState{}) {
 		t.Errorf("FlushState = %+v, want zero", st)
 	}
 }
 
 func TestFlushAndFailureStampsAreKeptApart(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	flushed := time.Date(2026, 12, 6, 10, 0, 0, 123, time.UTC)
 	failed := flushed.Add(time.Minute)
 
@@ -74,7 +74,7 @@ func TestFlushAndFailureStampsAreKeptApart(t *testing.T) {
 }
 
 func TestRecordFlushIfDrainedStampsAnEmptyOutbox(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
 	drained, err := s.RecordFlushIfDrained(at)
@@ -91,7 +91,7 @@ func TestRecordFlushIfDrainedStampsAnEmptyOutbox(t *testing.T) {
 }
 
 func TestRecordFlushIfDrainedStampsNothingWhileABatchIsPending(t *testing.T) {
-	s, _, transcripts := newStore(t)
+	s, _ := newStore(t)
 	earlier := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	if err := s.RecordFlush(earlier); err != nil {
 		t.Fatalf("RecordFlush: %v", err)
@@ -99,7 +99,7 @@ func TestRecordFlushIfDrainedStampsNothingWhileABatchIsPending(t *testing.T) {
 	if err := s.RecordFailure(earlier.Add(time.Minute), "HTTP 503"); err != nil {
 		t.Fatalf("RecordFailure: %v", err)
 	}
-	mustStage(t, s, transcript(t, transcripts, "a.jsonl"), rows("msg_1"))
+	mustStage(t, s, rows("req_1"))
 
 	drained, err := s.RecordFlushIfDrained(earlier.Add(time.Hour))
 	if err != nil {
@@ -118,7 +118,7 @@ func TestRecordFlushIfDrainedStampsNothingWhileABatchIsPending(t *testing.T) {
 }
 
 func TestRecordFlushIfDrainedReturnsErrBusyWhileAnotherHolderKeepsTheLock(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	holdLock(t, filepath.Join(stateDir, "usage.lock"))
 	if _, err := s.RecordFlushIfDrained(time.Now()); !errors.Is(err, usagestate.ErrBusy) {
 		t.Fatalf("RecordFlushIfDrained under a held lock: err = %v, want ErrBusy", err)
@@ -126,7 +126,7 @@ func TestRecordFlushIfDrainedReturnsErrBusyWhileAnotherHolderKeepsTheLock(t *tes
 }
 
 func TestFlushStateIsReadableWhileAnotherHolderKeepsTheLock(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	if err := s.RecordFlush(at); err != nil {
 		t.Fatalf("RecordFlush: %v", err)
@@ -144,7 +144,7 @@ func TestFlushStateIsReadableWhileAnotherHolderKeepsTheLock(t *testing.T) {
 }
 
 func TestFailureReasonIsCutToABound(t *testing.T) {
-	s, _, _ := newStore(t)
+	s, _ := newStore(t)
 	// A multi-byte rune straddles the bound, so a byte cut would split it.
 	reason := strings.Repeat("a", 4095) + "é" + strings.Repeat("b", 10_000)
 	if err := s.RecordFailure(time.Now(), reason); err != nil {
@@ -162,7 +162,7 @@ func TestCorruptFlushFileReadsAsZeroAndIsQuarantinedByTheNextWrite(t *testing.T)
 		"other version": `{"version": 2}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, stateDir, _ := newStore(t)
+			s, stateDir := newStore(t)
 			path := filepath.Join(stateDir, "flush.json")
 			writeFile(t, path, content)
 
@@ -188,7 +188,7 @@ func TestCorruptFlushFileReadsAsZeroAndIsQuarantinedByTheNextWrite(t *testing.T)
 }
 
 func TestRecordFlushReturnsErrBusyWhileAnotherHolderKeepsTheLock(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	holdLock(t, filepath.Join(stateDir, "usage.lock"))
 	if err := s.RecordFlush(time.Now()); !errors.Is(err, usagestate.ErrBusy) {
 		t.Fatalf("RecordFlush under a held lock: err = %v, want ErrBusy", err)

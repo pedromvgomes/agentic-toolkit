@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,130 +17,107 @@ import (
 )
 
 const (
-	killEnvDir  = "USAGESTATE_TEST_KILL_DIR"
-	killEnvFile = "USAGESTATE_TEST_KILL_FILE"
+	killEnvDir   = "USAGESTATE_TEST_KILL_DIR"
+	killEnvBound = "USAGESTATE_TEST_KILL_BOUND"
 )
 
-// TestHelperProcessKilledBetweenBatchAndLedgerWrite is the body of a child
-// process started by TestFlusherKilledBetweenBatchAndLedgerWriteLeavesTheStateConsistent.
-// It stages rows with a scan stamp and sends itself SIGKILL once the batch is
-// written and before the Ledger is. Run directly it does nothing.
-func TestHelperProcessKilledBetweenBatchAndLedgerWrite(t *testing.T) {
+// TestHelperProcessKilledBetweenBatchWriteAndDrop is the body of a child
+// process started by TestStagerKilledBeforeDroppingLeavesEveryFileWhole. It
+// stages a batch that displaces the one already pending and sends itself
+// SIGKILL once the new batch is written and before the old one is deleted.
+// Run directly it does nothing.
+func TestHelperProcessKilledBetweenBatchWriteAndDrop(t *testing.T) {
 	dir := os.Getenv(killEnvDir)
 	if dir == "" {
 		return
 	}
-	file := os.Getenv(killEnvFile)
+	bound, err := strconv.ParseInt(os.Getenv(killEnvBound), 10, 64)
+	if err != nil {
+		t.Fatalf("bound: %v", err)
+	}
 	kill := func() error {
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		select {}
 	}
-	s, err := usagestate.OpenWith(dir, usagestate.Hooks{AfterBatchWrite: kill})
+	s, err := usagestate.OpenWith(dir, bound, usagestate.Hooks{AfterBatchWrite: kill})
 	if err != nil {
 		t.Fatalf("OpenWith: %v", err)
-	}
-	if err := s.LogHook("flushing"); err != nil {
-		t.Fatalf("LogHook: %v", err)
 	}
 	if err := s.RecordFlush(time.Now()); err != nil {
 		t.Fatalf("RecordFlush: %v", err)
 	}
-	fi, err := os.Stat(file)
-	if err != nil {
-		t.Fatalf("stat: %v", err)
+	if _, err := s.Stage(rows(idRange(4, 8)...)); err != nil {
+		t.Fatalf("Stage: %v", err)
 	}
-	if _, err := s.StageScanned(file, usagestate.StampOf(fi), rows(idRange(0, 4)...)); err != nil {
-		t.Fatalf("StageScanned: %v", err)
-	}
-	t.Fatal("the flusher survived its own SIGKILL")
+	t.Fatal("the stager survived its own SIGKILL")
 }
 
-func TestFlusherKilledBetweenBatchAndLedgerWriteLeavesTheStateConsistent(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	file := transcript(t, t.TempDir(), "a.jsonl")
-	writeFile(t, file, "line\n")
-	ids := idRange(0, 4)
+func TestStagerKilledBeforeDroppingLeavesEveryFileWhole(t *testing.T) {
+	probe, stateDir := newStore(t)
+	first := onePending(t, probe, idRange(0, 4)...)
+	// One batch of four rows fits; two do not.
+	bound := first.Bytes + first.Bytes/2
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcessKilledBetweenBatchAndLedgerWrite$", "-test.count=1")
-	cmd.Env = append(os.Environ(), killEnvDir+"="+stateDir, killEnvFile+"="+file)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcessKilledBetweenBatchWriteAndDrop$", "-test.count=1")
+	cmd.Env = append(os.Environ(), killEnvDir+"="+stateDir, killEnvBound+"="+strconv.FormatInt(bound, 10))
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
-		t.Fatalf("the flusher was not killed: %v\n%s", err, out)
+		t.Fatalf("the stager was not killed: %v\n%s", err, out)
 	}
 	if ws, ok := exit.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
-		t.Fatalf("the flusher ended with %v, want SIGKILL\n%s", err, out)
+		t.Fatalf("the stager ended with %v, want SIGKILL\n%s", err, out)
 	}
 
-	// The kernel dropped the dead flusher's lock, every file it replaced is
-	// whole, and no temporary file is left behind.
-	s, err := usagestate.Open(stateDir)
+	// The kernel dropped the dead stager's lock, every file is whole, no
+	// temporary file is left behind, and the batch it was to drop is still
+	// pending beside the one it wrote.
+	s, err := usagestate.Open(stateDir, bound)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	assertNoLeftovers(t, stateDir)
 	assertNoLeftovers(t, filepath.Join(stateDir, "outbox"))
 	st := mustStats(t, s)
-	if st.SentIDs != 0 || st.PendingRows != 4 || len(st.Quarantined) != 0 {
-		t.Fatalf("after the kill: %+v, want 4 rows pending, none in the Ledger, nothing corrupt", st)
-	}
-	assertAbsent(t, filepath.Join(stateDir, "ledger.json"))
-	if stamps := mustStamps(t, s); len(stamps) != 0 {
-		t.Errorf("stamps after the kill = %v, want none, so the next scan parses the transcript", stamps)
+	if st.PendingBatches != 2 || st.PendingRows != 8 || len(st.Quarantined) != 0 {
+		t.Fatalf("after the kill: %+v, want both batches pending and nothing corrupt", st)
 	}
 	if fs := mustFlushState(t, s); fs.LastFlush.IsZero() {
 		t.Error("the flush stamp written before the kill is gone")
 	}
-	if lines := logLines(t, filepath.Join(stateDir, "hook.log")); len(lines) != 1 {
-		t.Errorf("hook.log = %q, want the line written before the kill", lines)
-	}
 
-	// The next flush re-derives the same rows, stages none of them again,
-	// records them all and stamps the transcript.
-	next := mustStageScanned(t, s, file, append(ids, "msg_new")...)
-	if next.Staged != 1 || next.Skipped != 4 {
-		t.Errorf("next StageScanned = %+v, want only the new row staged", next)
+	// The next Stage brings the Outbox back within its bound, dropping both
+	// older batches to fit its own.
+	next := mustStage(t, s, rows(idRange(8, 12)...))
+	if next.Staged != 4 || next.Dropped != 8 {
+		t.Errorf("next Stage = %+v, want 4 staged and 8 dropped", next)
 	}
-	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], append(ids, "msg_new"))
 	bs := mustPending(t, s)
-	assertExactlyOnce(t, "pending", pendingIDs(t, bs, file), append(ids, "msg_new"))
-	if mustStamps(t, s)[file] != stampOf(t, file) {
-		t.Error("the next flush recorded no stamp")
+	assertExactlyOnce(t, "pending", pendingIDs(t, bs), idRange(8, 12))
+	if st := mustStats(t, s); st.PendingBytes > bound {
+		t.Errorf("the Outbox holds %d bytes, want at most %d", st.PendingBytes, bound)
 	}
 
-	// Ingest answers both batches, rejecting one row of the first.
-	rejected := []usagestate.Rejected{{SessionID: "sess-1", MessageID: ids[0], Reason: "bad"}}
-	for i, b := range bs {
-		var rs []usagestate.Rejected
-		if i == 0 {
-			rs = rejected
-		}
-		if err := s.AckRejected(b, rs); err != nil {
-			t.Fatalf("AckRejected: %v", err)
-		}
-	}
-	if got := mustPending(t, s); len(got) != 0 {
-		t.Errorf("pending after the acks = %d batches, want none", len(got))
+	// Ingest answers the batch, rejecting one row.
+	rejected := []usagestate.Rejected{{RequestID: "req_0008", Reason: "bad"}}
+	if err := s.AckRejected(bs[0], rejected); err != nil {
+		t.Fatalf("AckRejected: %v", err)
 	}
 	got := rejectedLog(t, stateDir)
-	if len(got) != 1 || got[0].MessageID != ids[0] || got[0].Batch != bs[0].ID {
-		t.Errorf("rejected.log = %+v, want %s of batch %s", got, ids[0], bs[0].ID)
+	if len(got) != 1 || got[0].RequestID != "req_0008" || got[0].Batch != bs[0].ID {
+		t.Errorf("rejected.log = %+v, want req_0008 of batch %s", got, bs[0].ID)
 	}
 }
 
 func TestEveryStateOperationFailsWhenTheStateDirectoryIsAFile(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, stateDir := newStore(t)
 	if err := os.RemoveAll(stateDir); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 	writeFile(t, stateDir, "keep")
 
-	if _, err := s.StageScanned(file, stampOf(t, file), rows("msg_1")); err == nil {
-		t.Error("StageScanned returned no error")
-	}
-	if _, err := s.ScanStamps(); err == nil {
-		t.Error("ScanStamps returned no error")
+	if _, err := s.Stage(rows("req_1")); err == nil {
+		t.Error("Stage returned no error")
 	}
 	if err := s.RecordFlush(time.Now()); err == nil {
 		t.Error("RecordFlush returned no error")
@@ -147,42 +125,28 @@ func TestEveryStateOperationFailsWhenTheStateDirectoryIsAFile(t *testing.T) {
 	if err := s.RecordFailure(time.Now(), "x"); err == nil {
 		t.Error("RecordFailure returned no error")
 	}
-	if err := s.LogHook("x"); err == nil {
-		t.Error("LogHook returned no error")
-	}
-	if err := s.AckRejected(usagestate.Batch{Number: 1, ID: "x"}, []usagestate.Rejected{{MessageID: "m"}}); err == nil {
+	if err := s.AckRejected(usagestate.Batch{Number: 1, ID: "x"}, []usagestate.Rejected{{RequestID: "m"}}); err == nil {
 		t.Error("AckRejected returned no error")
 	}
 	assertFileHolds(t, stateDir, "keep")
 }
 
-func TestStateFileUnderADirectoryNameIsQuarantinedLikeTheLedger(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	for _, name := range []string{"scan.json", "flush.json"} {
-		if err := os.Mkdir(filepath.Join(stateDir, name), 0o700); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
+func TestAFlushFileUnderADirectoryNameIsQuarantined(t *testing.T) {
+	s, stateDir := newStore(t)
+	flushPath := filepath.Join(stateDir, "flush.json")
+	if err := os.Mkdir(flushPath, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
 	}
 	if st, err := s.FlushState(); err != nil || !st.LastFlush.IsZero() {
 		t.Errorf("FlushState over a directory = %+v, %v, want the zero state and no error", st, err)
 	}
-	if stamps, err := s.ScanStamps(); err != nil || len(stamps) != 0 {
-		t.Errorf("ScanStamps over a directory = %v, %v, want no stamps and no error", stamps, err)
-	}
-
-	res := mustStageScanned(t, s, file, "msg_1")
 	if err := s.RecordFlush(time.Now()); err != nil {
 		t.Fatalf("RecordFlush: %v", err)
 	}
-	if mustStamps(t, s)[file] != stampOf(t, file) || mustFlushState(t, s).LastFlush.IsZero() {
-		t.Error("the stamps were not written once the directories were moved aside")
+	if mustFlushState(t, s).LastFlush.IsZero() {
+		t.Error("the stamp was not written once the directory was moved aside")
 	}
-	scanPath := filepath.Join(stateDir, "scan.json")
-	if len(res.Quarantined) != 1 || !strings.HasPrefix(res.Quarantined[0], scanPath+".corrupt-") {
-		t.Errorf("StageScanned Quarantined = %v, want the directory under the scan file's name", res.Quarantined)
-	}
-	if q := mustStats(t, s).Quarantined; len(q) != 2 {
-		t.Errorf("Stats.Quarantined = %v, want both directories", q)
+	if q := mustStats(t, s).Quarantined; len(q) != 1 || !strings.HasPrefix(q[0], flushPath+".corrupt-") {
+		t.Errorf("Stats.Quarantined = %v, want the directory under the flush file's name", q)
 	}
 }

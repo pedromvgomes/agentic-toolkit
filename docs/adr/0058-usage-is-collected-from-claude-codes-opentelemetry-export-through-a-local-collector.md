@@ -24,7 +24,8 @@ tool input or a working directory leave the machine.
 
 **Rows are keyed on `request_id`.** The ingest contract v1 changes in place, because nothing deployed
 consumes the earlier shape. It drops `message_id`, `is_sidechain`, `entrypoint`, `git_branch`,
-`thinking_tokens` and `host`, and carries the session, parent session, prompt, parent prompt, skill,
+`thinking_tokens` and `host`, folds `cache_write_5m_tokens` and `cache_write_1h_tokens` into one
+`cache_write_tokens` because the export carries one cache-creation count, and carries the session, parent session, prompt, parent prompt, skill,
 parent skill, agent name and id, monitoring environment and harness. A rejected entry is keyed by
 `request_id`, and a rejection is no longer recoverable from a transcript.
 

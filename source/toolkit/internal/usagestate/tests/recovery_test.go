@@ -10,53 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
-func TestCorruptLedgerIsQuarantinedAndStagingContinues(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	ledgerPath := filepath.Join(stateDir, "ledger.json")
-	if err := os.WriteFile(ledgerPath, []byte("{not json"), 0o600); err != nil {
-		t.Fatalf("write ledger: %v", err)
-	}
-
-	res := mustStage(t, s, file, rows("msg_1"))
-	if res.Staged != 1 {
-		t.Errorf("Stage over a corrupt Ledger = %+v, want 1 staged", res)
-	}
-	if len(res.Quarantined) != 1 || !strings.HasPrefix(res.Quarantined[0], ledgerPath+".corrupt-") {
-		t.Fatalf("Quarantined = %v, want the Ledger moved aside", res.Quarantined)
-	}
-	raw, err := os.ReadFile(res.Quarantined[0])
-	if err != nil || string(raw) != "{not json" {
-		t.Errorf("quarantined Ledger = %q, %v; want the corrupt bytes kept", raw, err)
-	}
-	if got := ledgerOnDisk(t, stateDir)[file]; !reflect.DeepEqual(got, []string{"msg_1"}) {
-		t.Errorf("fresh Ledger records %v, want [msg_1]", got)
-	}
-	if st := mustStats(t, s); !reflect.DeepEqual(st.Quarantined, res.Quarantined) {
-		t.Errorf("Stats.Quarantined = %v, want %v", st.Quarantined, res.Quarantined)
-	}
-}
-
-func TestLedgerOfAnotherVersionIsQuarantined(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	if err := os.WriteFile(filepath.Join(stateDir, "ledger.json"), []byte(`{"version": 2, "files": {}}`), 0o600); err != nil {
-		t.Fatalf("write ledger: %v", err)
-	}
-	res := mustStage(t, s, file, rows("msg_1"))
-	if len(res.Quarantined) != 1 {
-		t.Errorf("Quarantined = %v, want the Ledger moved aside", res.Quarantined)
-	}
-}
-
 func TestCorruptBatchIsQuarantinedAndPendingContinues(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
+	s, stateDir := newStore(t)
+	mustStage(t, s, rows("req_1"))
 
 	outbox := filepath.Join(stateDir, "outbox")
 	corrupt := filepath.Join(outbox, "00000099.json")
@@ -65,7 +25,7 @@ func TestCorruptBatchIsQuarantinedAndPendingContinues(t *testing.T) {
 	}
 
 	bs := mustPending(t, s)
-	if len(bs) != 1 || !reflect.DeepEqual(pendingIDs(t, bs, file), []string{"msg_1"}) {
+	if len(bs) != 1 || !reflect.DeepEqual(pendingIDs(t, bs), []string{"req_1"}) {
 		t.Errorf("Pending beside a corrupt batch = %+v, want only the sound batch", bs)
 	}
 	if _, err := os.Stat(corrupt); !errors.Is(err, os.ErrNotExist) {
@@ -82,242 +42,300 @@ func TestCorruptBatchIsQuarantinedAndPendingContinues(t *testing.T) {
 		t.Errorf("Stats = %+v, want 1 batch of 1 row pending", st)
 	}
 
-	res := mustStage(t, s, file, rows("msg_1", "msg_2"))
+	res := mustStage(t, s, rows("req_1", "req_2"))
 	if res.Staged != 1 {
-		t.Errorf("Stage after the quarantine = %+v, want only msg_2 staged", res)
+		t.Errorf("Stage after the quarantine = %+v, want only req_2 staged", res)
 	}
 }
 
 func TestCorruptBatchFoundByStageIsQuarantinedAndReported(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, stateDir := newStore(t)
 	outbox := filepath.Join(stateDir, "outbox")
 	if err := os.MkdirAll(outbox, 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	corrupt := filepath.Join(outbox, "00000001.json")
-	// Keys and rows of different lengths make a batch unreadable even though
-	// it is valid JSON.
-	if err := os.WriteFile(corrupt, []byte(`{"version":1,"id":"ab","keys":[{"file":"x","message_id":"m"}],"rows":[]}`), 0o600); err != nil {
+	// Rows that are not a list make a batch unreadable even though it is
+	// valid JSON.
+	if err := os.WriteFile(corrupt, []byte(`{"version":2,"id":"ab","rows":"m"}`), 0o600); err != nil {
 		t.Fatalf("write batch: %v", err)
 	}
 
-	res := mustStage(t, s, file, rows("msg_1"))
+	res := mustStage(t, s, rows("req_1"))
 	if res.Staged != 1 {
 		t.Errorf("Stage beside a corrupt batch = %+v, want 1 staged", res)
 	}
 	if len(res.Quarantined) != 1 || !strings.HasPrefix(res.Quarantined[0], corrupt+".corrupt-") {
 		t.Errorf("Quarantined = %v, want the corrupt batch", res.Quarantined)
 	}
-	if got := pendingIDs(t, mustPending(t, s), file); !reflect.DeepEqual(got, []string{"msg_1"}) {
-		t.Errorf("pending = %v, want [msg_1]", got)
+	if got := pendingIDs(t, mustPending(t, s)); !reflect.DeepEqual(got, []string{"req_1"}) {
+		t.Errorf("pending = %v, want [req_1]", got)
 	}
 }
 
-// bulkyRows returns n rows each carrying size bytes in a string field, so a
-// handful of rows fill the Outbox's bound.
-func bulkyRows(n, size int) []usage.Row {
-	pad := strings.Repeat("x", size)
-	out := rows(idRange(0, n)...)
-	for i := range out {
-		out[i].Cwd = pad
+func TestABatchOfTheEarlierVersionIsQuarantined(t *testing.T) {
+	s, stateDir := newStore(t)
+	old := `{"version":1,"id":"ab","keys":[{"file":"/t/a.jsonl","message_id":"msg_1"}],"rows":[{"session_id":"sess-1","message_id":"msg_1"}]}` + "\n"
+	path := filepath.Join(stateDir, "outbox", "00000001.json")
+	writeFile(t, path, old)
+
+	res := mustStage(t, s, rows("req_1"))
+	if res.Staged != 1 || len(res.Quarantined) != 1 || !strings.HasPrefix(res.Quarantined[0], path+".corrupt-") {
+		t.Fatalf("Stage = %+v, want req_1 staged and the old batch moved aside", res)
 	}
-	return out
+	if raw, err := os.ReadFile(res.Quarantined[0]); err != nil || string(raw) != old {
+		t.Errorf("quarantined batch = %q, %v; want the old bytes kept", raw, err)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1"})
 }
 
-func TestFullOutboxStagesThePrefixThatFitsAndRecordsOnlyThose(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+// batchSize is the serialised size of a batch holding a row per id. Rows
+// with ids of one length make batches of one size.
+func batchSize(t *testing.T, ids ...string) int64 {
+	t.Helper()
+	s, _ := newStore(t)
+	return onePending(t, s, ids...).Bytes
+}
 
-	// The Outbox holds 32 MiB of batches: two 11 MiB rows fit with their
-	// overhead, a third does not.
-	const rowSize = 11 << 20
-	in := bulkyRows(4, rowSize)
-	ids := idRange(0, 4)
-
-	res, err := s.Stage(file, in)
-	if !errors.Is(err, usagestate.ErrOutboxFull) {
-		t.Fatalf("Stage err = %v, want ErrOutboxFull", err)
-	}
-	if res.Staged != 2 || res.Deferred != 2 || res.Batch == 0 {
-		t.Fatalf("Stage = %+v, want 2 staged in a batch and 2 deferred", res)
-	}
-	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], ids[:2])
-	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), ids[:2])
-
-	unsent, err := s.Unsent(file, in)
+func TestABoundOfZeroHoldsNothing(t *testing.T) {
+	big, stateDir := newStore(t)
+	mustStage(t, big, rows("req_held"))
+	s, err := usagestate.Open(stateDir, 0)
 	if err != nil {
-		t.Fatalf("Unsent: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
-	var unsentIDs []string
-	for _, r := range unsent {
-		unsentIDs = append(unsentIDs, r.MessageID)
-	}
-	assertExactlyOnce(t, "unsent", unsentIDs, ids[2:])
 
-	// With the Outbox still full, a retry stages nothing and records nothing.
-	res, err = s.Stage(file, in)
-	if !errors.Is(err, usagestate.ErrOutboxFull) {
-		t.Fatalf("retry err = %v, want ErrOutboxFull", err)
+	res := mustStage(t, s, rows("req_1", "req_2", "req_1"))
+	if res.NotHeld != 3 || res.Staged != 0 || res.Batch != 0 || res.Dropped != 0 {
+		t.Errorf("Stage at a bound of 0 = %+v, want every row not held and nothing written", res)
 	}
-	if res.Staged != 0 || res.Batch != 0 || res.Deferred != 2 || res.Skipped != 2 {
-		t.Errorf("retry = %+v, want 2 skipped, 2 deferred, no batch", res)
-	}
-	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], ids[:2])
+	// A batch held under an earlier bound is left for a flusher to send.
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_held"})
 
-	// Once Ingest accepts the pending batch, the deferred rows land.
-	for _, b := range mustPending(t, s) {
-		if err := s.Ack(b); err != nil {
-			t.Fatalf("Ack: %v", err)
+	fresh, freshDir := newStoreBound(t, 0)
+	if res := mustStage(t, fresh, rows("req_1")); res.NotHeld != 1 {
+		t.Errorf("Stage at a bound of 0 = %+v, want the row not held", res)
+	}
+	assertAbsent(t, filepath.Join(freshDir, "outbox"))
+}
+
+func TestOpenRefusesANegativeBound(t *testing.T) {
+	if _, err := usagestate.Open(filepath.Join(t.TempDir(), "state"), -1); err == nil {
+		t.Error("Open with a bound of -1 returned no error")
+	}
+}
+
+func TestAFullOutboxDropsItsOldestBatchAndCountsItsRows(t *testing.T) {
+	size := batchSize(t, idRange(0, 4)...)
+	s, _ := newStoreBound(t, size*5/2)
+	oldest := onePending(t, s, idRange(0, 4)...)
+	mustStage(t, s, rows(idRange(4, 8)...))
+
+	res := mustStage(t, s, rows(idRange(8, 12)...))
+	if res.Staged != 4 || res.Dropped != 4 {
+		t.Fatalf("Stage into a full Outbox = %+v, want 4 staged and the oldest batch's 4 rows dropped", res)
+	}
+	bs := mustPending(t, s)
+	assertExactlyOnce(t, "pending", pendingIDs(t, bs), idRange(4, 12))
+	for _, b := range bs {
+		if b.ID == oldest.ID {
+			t.Errorf("the oldest batch %d is still pending", oldest.Number)
 		}
 	}
-	res = mustStage(t, s, file, in)
-	if res.Staged != 2 || res.Deferred != 0 {
-		t.Errorf("Stage after ack = %+v, want the 2 deferred rows staged", res)
+	if st := mustStats(t, s); st.PendingBytes > size*5/2 {
+		t.Errorf("the Outbox holds %d bytes, want at most %d", st.PendingBytes, size*5/2)
 	}
-	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], ids)
-	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), ids[2:])
 }
 
-// outboxLimit mirrors the bound the package documents for the Outbox.
-const outboxLimit = 32 << 20
-
-// rowFillingTheOutbox returns a row with message id whose one-row batch
-// serialises to exactly the Outbox's bound. It measures the batch overhead by
-// staging and acknowledging a probe row with an id of the same length, so s's
-// Outbox is empty again when it returns.
-func rowFillingTheOutbox(t *testing.T, s *usagestate.Store, file, probeID, id string) usage.Row {
-	t.Helper()
-	if len(probeID) != len(id) {
-		t.Fatalf("probe id %q and id %q differ in length", probeID, id)
+func TestABoundLoweredBelowWhatIsHeldDropsUntilTheNewBatchFits(t *testing.T) {
+	size := batchSize(t, idRange(0, 4)...)
+	big, stateDir := newStore(t)
+	for i := range 3 {
+		mustStage(t, big, rows(idRange(i*4, i*4+4)...))
 	}
-	probe := row(probeID)
-	probe.Cwd = "x"
-	mustStage(t, s, file, []usage.Row{probe})
+	bound := size * 6 / 5
+	s, err := usagestate.Open(stateDir, bound)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	res := mustStage(t, s, rows(idRange(12, 16)...))
+	if res.Staged != 4 || res.Dropped != 12 {
+		t.Fatalf("Stage under a lowered bound = %+v, want 4 staged and all 12 held rows dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), idRange(12, 16))
+	if st := mustStats(t, s); st.PendingBytes > bound {
+		t.Errorf("the Outbox holds %d bytes, want at most %d", st.PendingBytes, bound)
+	}
+}
+
+func TestRowsThatDoNotFitTheBoundTogetherKeepTheNewest(t *testing.T) {
+	two := batchSize(t, idRange(0, 2)...)
+	three := batchSize(t, idRange(0, 3)...)
+	s, _ := newStoreBound(t, (two+three)/2)
+
+	res := mustStage(t, s, rows(idRange(0, 4)...))
+	if res.Staged != 2 || res.Dropped != 2 || res.Rejected != 0 {
+		t.Fatalf("Stage = %+v, want the newest 2 staged and the oldest 2 dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), idRange(2, 4))
+}
+
+func TestARowGivenAgainWhoseBatchIsDisplacedIsStagedInTheNewBatch(t *testing.T) {
+	one := batchSize(t, "req_A")
+	two := batchSize(t, "req_A", "req_C")
+	s, _ := newStoreBound(t, one+two)
+	mustStage(t, s, rows("req_A"))
+	mustStage(t, s, rows("req_B"))
+
+	res := mustStage(t, s, rows("req_A", "req_C"))
+	if res.Staged != 2 || res.Skipped != 0 || res.Dropped != 0 {
+		t.Fatalf("Stage = %+v, want req_A and req_C staged, nothing skipped or dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_A", "req_B", "req_C"})
+	if st := mustStats(t, s); st.PendingBytes > one+two {
+		t.Errorf("the Outbox holds %d bytes, want at most %d", st.PendingBytes, one+two)
+	}
+}
+
+// interruptedReadmit leaves req_A in two batches, [req_A] and [req_A, req_C],
+// beside [req_B], as a Stage interrupted between writing its batch and
+// deleting the one it displaced does. It returns a Store over that state that
+// is not interrupted.
+func interruptedReadmit(t *testing.T) *usagestate.Store {
+	t.Helper()
+	one := batchSize(t, "req_A")
+	two := batchSize(t, "req_A", "req_C")
+	s, stateDir := newStoreBound(t, one+two)
+	mustStage(t, s, rows("req_A"))
+	mustStage(t, s, rows("req_B"))
+
+	failing, err := usagestate.OpenWith(stateDir, one+two, usagestate.Hooks{
+		AfterBatchWrite: func() error { return errors.New("interrupted") },
+	})
+	if err != nil {
+		t.Fatalf("OpenWith: %v", err)
+	}
+	if _, err := failing.Stage(rows("req_A", "req_C")); err == nil {
+		t.Fatal("Stage succeeded past a failing AfterBatchWrite")
+	}
+	if got := pendingIDs(t, mustPending(t, s)); !reflect.DeepEqual(got, []string{"req_A", "req_A", "req_B", "req_C"}) {
+		t.Fatalf("pending = %v, want req_A in two batches beside req_B and req_C", got)
+	}
+	return s
+}
+
+func TestARowInTwoBatchesIsCountedOnceAndNotDroppedWithItsOlderCopy(t *testing.T) {
+	s := interruptedReadmit(t)
+	if st := mustStats(t, s); st.PendingRows != 3 {
+		t.Errorf("Stats.PendingRows = %d, want 3: req_A counted once", st.PendingRows)
+	}
+
+	// [req_D] displaces [req_A] and [req_B]; req_A survives in [req_A, req_C].
+	res := mustStage(t, s, rows("req_D"))
+	if res.Staged != 1 || res.Dropped != 1 {
+		t.Fatalf("Stage = %+v, want req_D staged and only req_B dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_A", "req_C", "req_D"})
+
+	res = mustStage(t, s, rows("req_A"))
+	if res.Batch != 0 || res.Staged != 0 || res.Skipped != 1 {
+		t.Errorf("Stage = %+v, want req_A skipped as already pending", res)
+	}
+}
+
+func TestARowGivenAgainWhoseOlderCopyIsDisplacedIsNotStagedAgain(t *testing.T) {
+	s := interruptedReadmit(t)
+
+	// req_A survives in [req_A, req_C] when [req_A] is displaced to make room
+	// for req_D, so it is still pending.
+	res := mustStage(t, s, rows("req_A", "req_D"))
+	if res.Staged != 1 || res.Skipped != 1 || res.Dropped != 1 {
+		t.Fatalf("Stage = %+v, want req_D staged, req_A skipped and req_B dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_A", "req_C", "req_D"})
+}
+
+func TestARowReadmittedFromADisplacedBatchCanDisplaceTheNextOne(t *testing.T) {
+	one := batchSize(t, "req_A")
+	s, _ := newStoreBound(t, 2*one)
+	mustStage(t, s, rows("req_A"))
+	mustStage(t, s, rows("req_B"))
+
+	// [req_C] alone displaces only req_A's batch; [req_A, req_C] then no
+	// longer fits beside req_B's.
+	res := mustStage(t, s, rows("req_A", "req_C"))
+	if res.Staged != 2 || res.Skipped != 0 || res.Dropped != 1 {
+		t.Fatalf("Stage = %+v, want req_A and req_C staged and req_B dropped", res)
+	}
 	bs := mustPending(t, s)
 	if len(bs) != 1 {
-		t.Fatalf("pending after the probe = %d batches, want 1", len(bs))
+		t.Fatalf("pending = %d batches, want only the new one", len(bs))
 	}
-	overhead := int(bs[0].Bytes) - len(probe.Cwd)
-	if err := s.Ack(bs[0]); err != nil {
-		t.Fatalf("Ack: %v", err)
-	}
-	r := row(id)
-	r.Cwd = strings.Repeat("x", outboxLimit-overhead)
-	return r
+	assertExactlyOnce(t, "pending", pendingIDs(t, bs), []string{"req_A", "req_C"})
 }
 
-func TestBatchOfExactlyTheOutboxBoundIsStaged(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	r := rowFillingTheOutbox(t, s, file, "msg_0000", "msg_0001")
+func TestARowLargerThanTheBoundIsRejectedAndTheOthersStaged(t *testing.T) {
+	bound := batchSize(t, idRange(0, 4)...)
+	s, stateDir := newStoreBound(t, bound)
+	huge := row("req_0000")
+	huge.Model += strings.Repeat("x", int(bound))
+	in := []usagerow.Row{huge, row("req_0001"), row("req_0002")}
 
-	res, err := s.Stage(file, []usage.Row{r})
-	if err != nil {
-		t.Fatalf("Stage of a batch exactly at the bound: %v", err)
+	res := mustStage(t, s, in)
+	if res.Staged != 2 || res.Rejected != 1 || res.Dropped != 0 || res.Batch == 0 {
+		t.Fatalf("Stage = %+v, want 2 staged and 1 rejected", res)
 	}
-	if res.Staged != 1 || res.Deferred != 0 {
-		t.Errorf("Stage = %+v, want the row staged", res)
-	}
-	bs := mustPending(t, s)
-	if len(bs) != 1 || bs[0].Bytes != outboxLimit {
-		t.Errorf("pending = %d batches, want 1 of %d bytes", len(bs), outboxLimit)
-	}
-}
-
-func TestPrefixOfExactlyTheOutboxBoundIsStagedAndTheRestDeferred(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	r := rowFillingTheOutbox(t, s, file, "msg_0000", "msg_0001")
-
-	res, err := s.Stage(file, []usage.Row{r, row("msg_0002")})
-	if !errors.Is(err, usagestate.ErrOutboxFull) {
-		t.Fatalf("Stage err = %v, want ErrOutboxFull", err)
-	}
-	if res.Staged != 1 || res.Deferred != 1 {
-		t.Errorf("Stage = %+v, want the first row staged and the second deferred", res)
-	}
-	got := ledgerOnDisk(t, stateDir)[file]
-	if !reflect.DeepEqual(got, []string{"msg_0000", "msg_0001"}) {
-		t.Errorf("Ledger = %v, want the probe and the staged row", got)
-	}
-}
-
-// oversizeRow returns a row with message id whose one-row batch exceeds the
-// Outbox's bound however empty the Outbox is.
-func oversizeRow(id string) usage.Row {
-	r := row(id)
-	r.Cwd = strings.Repeat("x", outboxLimit+1)
-	return r
-}
-
-func TestARowTooLargeForAnEmptyOutboxIsRejectedAndTheRowsAfterItAreStaged(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	in := []usage.Row{oversizeRow("msg_0000"), row("msg_0001"), oversizeRow("msg_0002"), row("msg_0003")}
-
-	res, err := s.StageScanned(file, usagestate.ScanStamp{Size: 1}, in)
-	if err != nil {
-		t.Fatalf("Stage with oversize rows: %v", err)
-	}
-	if res.Staged != 2 || res.Rejected != 2 || res.Deferred != 0 || res.Batch == 0 {
-		t.Errorf("Stage = %+v, want 2 staged and 2 rejected", res)
-	}
-	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), []string{"msg_0001", "msg_0003"})
-	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], idRange(0, 4))
-	stamps, err := s.ScanStamps()
-	if err != nil {
-		t.Fatalf("ScanStamps: %v", err)
-	}
-	if stamps[file] != (usagestate.ScanStamp{Size: 1}) {
-		t.Errorf("scan stamp = %+v, want the transcript's stamp recorded", stamps[file])
-	}
-
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_0001", "req_0002"})
 	got := rejectedLog(t, stateDir)
-	if len(got) != 2 || got[0].MessageID != "msg_0000" || got[1].MessageID != "msg_0002" {
-		t.Fatalf("rejected.log = %+v, want msg_0000 and msg_0002", got)
-	}
-	for _, e := range got {
-		if e.Reason != usagestate.ReasonOversize || e.SessionID != "sess-1" || e.Batch != "" {
-			t.Errorf("rejected.log entry %+v, want %q under no batch", e, usagestate.ReasonOversize)
-		}
+	if len(got) != 1 || got[0].RequestID != "req_0000" || got[0].Reason != usagestate.ReasonOversize || got[0].Batch != "" {
+		t.Fatalf("rejected.log = %+v, want req_0000 rejected as oversize under no batch", got)
 	}
 
-	res = mustStage(t, s, file, in)
-	if res.Staged != 0 || res.Rejected != 0 || res.Skipped != 4 {
-		t.Errorf("restage = %+v, want every row skipped", res)
-	}
-	if n := len(rejectedLog(t, stateDir)); n != 2 {
-		t.Errorf("rejected.log holds %d entries after a restage, want 2", n)
+	// Nothing records the rejected row, so it is rejected again when given again.
+	res = mustStage(t, s, in)
+	if res.Staged != 0 || res.Rejected != 1 || res.Skipped != 2 {
+		t.Errorf("restage = %+v, want the pending rows skipped and the oversize row rejected again", res)
 	}
 }
 
-func TestARowThatFitsAnEmptyOutboxButNotTheRoomLeftIsDeferredNotRejected(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	fill := rowFillingTheOutbox(t, s, file, "msg_0000", "msg_0001")
-	mustStage(t, s, file, []usage.Row{fill})
+func TestAFlusherAcknowledgingADroppedBatchChangesNothing(t *testing.T) {
+	size := batchSize(t, idRange(0, 4)...)
+	s, stateDir := newStoreBound(t, size*3/2)
+	mustStage(t, s, rows(idRange(0, 4)...))
+	read := mustPending(t, s)
+	if len(read) != 1 {
+		t.Fatalf("pending = %d batches, want 1", len(read))
+	}
+	dropped := read[0]
 
-	res, err := s.Stage(file, bulkyRows(3, 1<<20)[2:])
-	if !errors.Is(err, usagestate.ErrOutboxFull) {
-		t.Fatalf("Stage err = %v, want ErrOutboxFull", err)
+	// A Stage drops the batch while the flusher is sending its copy.
+	if res := mustStage(t, s, rows(idRange(4, 8)...)); res.Dropped != 4 {
+		t.Fatalf("Stage = %+v, want the flusher's batch dropped", res)
 	}
-	if res.Staged != 0 || res.Deferred != 1 || res.Rejected != 0 {
-		t.Errorf("Stage = %+v, want the row deferred", res)
+	later := mustPending(t, s)
+
+	if _, ok, err := s.Bind(dropped, "sha256:aa"); err != nil || ok {
+		t.Errorf("Bind of the dropped batch = %v, %v; want not bound and no error", ok, err)
 	}
-	if got := rejectedLog(t, stateDir); len(got) != 0 {
-		t.Errorf("rejected.log = %+v, want nothing logged", got)
+	if err := s.AckRejected(dropped, []usagestate.Rejected{{RequestID: "req_0000", Reason: "bad"}}); err != nil {
+		t.Errorf("AckRejected of the dropped batch: %v", err)
 	}
-	assertExactlyOnce(t, "ledger", ledgerOnDisk(t, stateDir)[file], []string{"msg_0000", "msg_0001"})
+	if err := s.Ack(dropped); err != nil {
+		t.Errorf("Ack of the dropped batch: %v", err)
+	}
+	if got := mustPending(t, s); !reflect.DeepEqual(got, later) {
+		t.Errorf("pending after acknowledging the dropped batch = %+v, want %+v unchanged", got, later)
+	}
+	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
 }
 
 func TestStatsReportsAStateDirectoryItCannotList(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a directory whatever its mode")
 	}
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
+	s, stateDir := newStore(t)
+	mustStage(t, s, rows("req_1"))
 
 	// Search permission without read: every file in the directory opens, but
 	// the directory itself cannot be listed.

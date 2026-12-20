@@ -14,8 +14,8 @@ import (
 const (
 	lockFileName = "usage.lock"
 
-	// lockWait bounds how long acquire retries before giving up. A Stop hook
-	// must not hang behind another flush.
+	// lockWait bounds how long acquire retries before giving up. A caller must not
+	// hang behind another flush.
 	lockWait = 2 * time.Second
 
 	// lockPoll is the pause between non-blocking attempts.
