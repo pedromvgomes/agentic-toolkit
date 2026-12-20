@@ -31,14 +31,10 @@ func readOnlyDir(t *testing.T, dir string) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }
 
-// rowOfBatchSize returns a row whose batch, alone, serialises to exactly size
-// bytes.
-func rowOfBatchSize(t *testing.T, size int) usagerow.Row {
+// rowOfBatchSize returns a row whose batch, under id, alone serialises to
+// exactly size bytes.
+func rowOfBatchSize(t *testing.T, id string, size int) usagerow.Row {
 	t.Helper()
-	id, err := newBatchID()
-	if err != nil {
-		t.Fatal(err)
-	}
 	r := testRow("m1")
 	base, err := marshalBatch(id, "", []usagerow.Row{r})
 	if err != nil {
@@ -55,10 +51,19 @@ func rowOfBatchSize(t *testing.T, size int) usagerow.Row {
 	return r
 }
 
+func mustBatchID(t *testing.T) string {
+	t.Helper()
+	id, err := newBatchID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestARowWhoseBatchAloneFillsTheBoundExactlyIsStaged(t *testing.T) {
 	const bound = 4096
 	s := &Store{dir: t.TempDir(), maxBytes: bound}
-	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, bound)})
+	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, mustBatchID(t), bound)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +75,7 @@ func TestARowWhoseBatchAloneFillsTheBoundExactlyIsStaged(t *testing.T) {
 func TestARowWhoseBatchAloneExceedsTheBoundByOneByteIsRejected(t *testing.T) {
 	const bound = 4096
 	s := &Store{dir: t.TempDir(), maxBytes: bound}
-	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, bound+1)})
+	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, mustBatchID(t), bound+1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,9 +180,8 @@ func TestFitBatchLeavesNothingOutWhenTheWholeBatchFits(t *testing.T) {
 
 func TestFitBatchHoldsARowWhoseBatchAloneFillsTheRoomExactly(t *testing.T) {
 	const room = 4096
-	exact := rowOfBatchSize(t, room)
-	exact.RequestID = "exact"
-	rows := []usagerow.Row{exact, testRow("b")}
+	exact := rowOfBatchSize(t, "id", room)
+	rows := []usagerow.Row{testRow("b"), exact}
 	kept, oversize, raw, left, err := fitBatch("id", "", rows, room)
 	if err != nil {
 		t.Fatal(err)
@@ -185,8 +189,8 @@ func TestFitBatchHoldsARowWhoseBatchAloneFillsTheRoomExactly(t *testing.T) {
 	if len(oversize) != 0 {
 		t.Errorf("oversize = %d rows, want the row that fills the room held", len(oversize))
 	}
-	if len(kept) != 1 || left != 1 || int64(len(raw)) > room {
-		t.Errorf("fitBatch kept %d, left %d, %d bytes; want one row kept, one left out, within %d", len(kept), left, len(raw), room)
+	if len(kept) != 1 || kept[0].RequestID != exact.RequestID || left != 1 || int64(len(raw)) != room {
+		t.Errorf("fitBatch kept %d, left %d, %d bytes; want the exact row kept, one left out, %d bytes", len(kept), left, len(raw), room)
 	}
 }
 
