@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
@@ -100,7 +100,7 @@ func TestOpenFailsWhenTheStateDirectoryCannotBeADirectory(t *testing.T) {
 	writeFile(t, file, "keep")
 
 	for _, dir := range []string{file, filepath.Join(file, "state")} {
-		if _, err := usagestate.Open(dir); err == nil {
+		if _, err := usagestate.Open(dir, testBound); err == nil {
 			t.Errorf("Open(%s) under a regular file returned no error", dir)
 		}
 	}
@@ -108,14 +108,13 @@ func TestOpenFailsWhenTheStateDirectoryCannotBeADirectory(t *testing.T) {
 }
 
 func TestEveryOperationFailsWhenTheStateDirectoryIsReplacedByAFile(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, stateDir := newStore(t)
 	if err := os.RemoveAll(stateDir); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 	writeFile(t, stateDir, "keep")
 
-	if _, err := s.Stage(file, rows("msg_1")); err == nil {
+	if _, err := s.Stage(rows("req_1")); err == nil {
 		t.Error("Stage returned no error")
 	}
 	if _, err := s.Pending(); err == nil {
@@ -127,34 +126,28 @@ func TestEveryOperationFailsWhenTheStateDirectoryIsReplacedByAFile(t *testing.T)
 	if _, err := s.Stats(); err == nil {
 		t.Error("Stats returned no error")
 	}
-	if _, err := s.Unsent(file, rows("msg_1")); err == nil {
-		t.Error("Unsent returned no error")
-	}
 	assertFileHolds(t, stateDir, "keep")
 }
 
 func TestStageFailsWithoutWaitingWhenTheLockFileIsADirectory(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, stateDir := newStore(t)
 	if err := os.Mkdir(filepath.Join(stateDir, "usage.lock"), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	_, err := s.Stage(file, rows("msg_1"))
+	_, err := s.Stage(rows("req_1"))
 	if err == nil || errors.Is(err, usagestate.ErrBusy) {
 		t.Fatalf("Stage error = %v, want a failure to open the lock, not ErrBusy", err)
 	}
-	assertAbsent(t, filepath.Join(stateDir, "ledger.json"))
 	assertAbsent(t, filepath.Join(stateDir, "outbox"))
 }
 
 func TestOperationsReadingTheOutboxFailWhenItIsARegularFile(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, stateDir := newStore(t)
 	outbox := filepath.Join(stateDir, "outbox")
 	writeFile(t, outbox, "keep")
 
-	if res, err := s.Stage(file, rows("msg_1")); err == nil || res.Batch != 0 {
+	if res, err := s.Stage(rows("req_1")); err == nil || res.Batch != 0 {
 		t.Errorf("Stage = %+v, %v; want an error and no batch", res, err)
 	}
 	if _, err := s.Pending(); err == nil {
@@ -163,16 +156,11 @@ func TestOperationsReadingTheOutboxFailWhenItIsARegularFile(t *testing.T) {
 	if _, err := s.Stats(); err == nil {
 		t.Error("Stats returned no error")
 	}
-	if _, err := s.Unsent(file, rows("msg_1")); err == nil {
-		t.Error("Unsent returned no error")
-	}
 	assertFileHolds(t, outbox, "keep")
-	assertAbsent(t, filepath.Join(stateDir, "ledger.json"))
 }
 
-func TestStageRecordsNothingWhenTheOutboxCannotBeCreated(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+func TestStageStagesNothingWhenTheOutboxCannotBeCreated(t *testing.T) {
+	s, stateDir := newStore(t)
 	// A dangling symlink in the Outbox's place blocks creating it, and is
 	// refused as an Outbox to read.
 	outbox := filepath.Join(stateDir, "outbox")
@@ -183,94 +171,29 @@ func TestStageRecordsNothingWhenTheOutboxCannotBeCreated(t *testing.T) {
 	if bs, err := s.Pending(); err == nil {
 		t.Errorf("Pending = %+v and no error through a symlinked Outbox", bs)
 	}
-	res, err := s.Stage(file, rows("msg_1"))
+	res, err := s.Stage(rows("req_1"))
 	if err == nil || res.Batch != 0 || res.Staged != 0 {
 		t.Fatalf("Stage = %+v, %v; want an error and nothing staged", res, err)
 	}
-	assertAbsent(t, filepath.Join(stateDir, "ledger.json"))
 	assertAbsent(t, filepath.Join(stateDir, "nowhere"))
 	assertNoLeftovers(t, stateDir)
 }
 
-func TestStageThatCannotReplaceTheLedgerKeepsTheBatchPendingAndLeavesNoTempFile(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	file := transcript(t, t.TempDir(), "a.jsonl")
-	ledgerPath := filepath.Join(stateDir, "ledger.json")
-	// A non-empty directory under the Ledger's name refuses the rename.
-	block := func() error { return os.MkdirAll(filepath.Join(ledgerPath, "x"), 0o700) }
-	blocked, err := usagestate.OpenWith(stateDir, usagestate.Hooks{AfterBatchWrite: block})
-	if err != nil {
-		t.Fatalf("OpenWith: %v", err)
-	}
-
-	res, err := blocked.Stage(file, rows("msg_1"))
-	if err == nil {
-		t.Fatal("Stage over an unreplaceable Ledger returned no error")
-	}
-	if res.Batch == 0 || res.Staged != 1 {
-		t.Errorf("Stage = %+v, want the batch written before the Ledger failed", res)
-	}
-	assertNoLeftovers(t, stateDir)
-	if fi, err := os.Stat(ledgerPath); err != nil || !fi.IsDir() {
-		t.Errorf("the directory under the Ledger's name was disturbed: %v", err)
-	}
-
-	if err := os.RemoveAll(ledgerPath); err != nil {
-		t.Fatalf("remove: %v", err)
-	}
-	s, err := usagestate.Open(stateDir)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	next := mustStage(t, s, file, rows("msg_1"))
-	if next.Staged != 0 || next.Skipped != 1 {
-		t.Errorf("next Stage = %+v, want the pending row skipped", next)
-	}
-	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s), file), []string{"msg_1"})
-	if got := ledgerOnDisk(t, stateDir)[file]; !reflect.DeepEqual(got, []string{"msg_1"}) {
-		t.Errorf("Ledger = %v, want [msg_1] recorded by the next Stage", got)
-	}
-}
-
-func TestStageReportsAStateDirectoryThatVanishesBeforeTheLedgerWrite(t *testing.T) {
-	root := t.TempDir()
-	stateDir := filepath.Join(root, "state")
-	moved := filepath.Join(root, "moved")
-	file := transcript(t, t.TempDir(), "a.jsonl")
-	vanish := func() error { return os.Rename(stateDir, moved) }
-	s, err := usagestate.OpenWith(stateDir, usagestate.Hooks{AfterBatchWrite: vanish})
-	if err != nil {
-		t.Fatalf("OpenWith: %v", err)
-	}
-
-	if _, err := s.Stage(file, rows("msg_1")); err == nil {
-		t.Fatal("Stage into a vanished state directory returned no error")
-	}
-	assertAbsent(t, stateDir)
-	assertAbsent(t, filepath.Join(moved, "ledger.json"))
-	assertNoLeftovers(t, moved)
-	if entries, err := os.ReadDir(filepath.Join(moved, "outbox")); err != nil || len(entries) != 1 {
-		t.Errorf("outbox = %v, %v; want the one batch written before the failure", entries, err)
-	}
-}
-
 func TestStageRejectsARowThatCannotBeSerialisedAndWritesNothing(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	bad := row("msg_bad")
+	s, stateDir := newStore(t)
+	bad := row("req_bad")
 	// encoding/json refuses a time outside years 0-9999.
 	bad.Timestamp = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	res, err := s.Stage(file, []usage.Row{row("msg_1"), bad})
+	res, err := s.Stage([]usagerow.Row{row("req_1"), bad})
 	if err == nil || res.Batch != 0 || res.Staged != 0 {
 		t.Fatalf("Stage = %+v, %v; want an error and nothing staged", res, err)
 	}
 	assertAbsent(t, filepath.Join(stateDir, "outbox"))
-	assertAbsent(t, filepath.Join(stateDir, "ledger.json"))
 }
 
 func TestDirectoryNamedLikeABatchIsIgnoredByPendingAndRefusedByAck(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	dir := filepath.Join(stateDir, "outbox", "00000005.json")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -291,20 +214,19 @@ func TestDirectoryNamedLikeABatchIsIgnoredByPendingAndRefusedByAck(t *testing.T)
 }
 
 func TestBatchFileNamesThatAreNotBatchNumbersAreIgnoredAndKept(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
+	s, stateDir := newStore(t)
+	mustStage(t, s, rows("req_1"))
 
 	// A non-digit, and a number past the range of an int.
 	strays := []string{"12a.json", "99999999999999999999999.json"}
 	for i, name := range strays {
-		writeBatchFile(t, stateDir, name, "stray"+name, file, "msg_stray"+string(rune('a'+i)))
+		writeBatchFile(t, stateDir, name, "stray"+name, "req_stray"+string(rune('a'+i)))
 	}
 
-	if got := pendingIDs(t, mustPending(t, s), file); !reflect.DeepEqual(got, []string{"msg_1"}) {
-		t.Errorf("pending beside stray files = %v, want only msg_1", got)
+	if got := pendingIDs(t, mustPending(t, s)); !reflect.DeepEqual(got, []string{"req_1"}) {
+		t.Errorf("pending beside stray files = %v, want only req_1", got)
 	}
-	if res := mustStage(t, s, file, rows("msg_2")); res.Batch != 2 {
+	if res := mustStage(t, s, rows("req_2")); res.Batch != 2 {
 		t.Errorf("new batch number = %d, want 2: stray names carry no number", res.Batch)
 	}
 	if st := mustStats(t, s); len(st.Quarantined) != 0 {
@@ -320,21 +242,18 @@ func TestBatchFileNamesThatAreNotBatchNumbersAreIgnoredAndKept(t *testing.T) {
 func TestMalformedBatchIsQuarantinedByPendingAndStats(t *testing.T) {
 	malformed := map[string]map[string]any{
 		"another version": {
-			"version": 2,
+			"version": 3,
 			"id":      "abc",
-			"keys":    []usagestate.Key{{FileKey: "f", MessageID: "msg_1"}},
-			"rows":    []usage.Row{row("msg_1")},
+			"rows":    []usagerow.Row{row("req_1")},
 		},
 		"no id": {
-			"version": 1,
-			"keys":    []usagestate.Key{{FileKey: "f", MessageID: "msg_1"}},
-			"rows":    []usage.Row{row("msg_1")},
+			"version": 2,
+			"rows":    []usagerow.Row{row("req_1")},
 		},
-		"more keys than rows": {
-			"version": 1,
+		"rows that are not a list": {
+			"version": 2,
 			"id":      "abc",
-			"keys":    []usagestate.Key{{FileKey: "f", MessageID: "msg_1"}, {FileKey: "f", MessageID: "msg_2"}},
-			"rows":    []usage.Row{row("msg_1")},
+			"rows":    "req_1",
 		},
 	}
 	reads := map[string]func(*usagestate.Store) (int, error){
@@ -350,7 +269,7 @@ func TestMalformedBatchIsQuarantinedByPendingAndStats(t *testing.T) {
 	for docName, doc := range malformed {
 		for readName, read := range reads {
 			t.Run(docName+"/"+readName, func(t *testing.T) {
-				s, stateDir, _ := newStore(t)
+				s, stateDir := newStore(t)
 				path := writeBatchDoc(t, stateDir, "00000001.json", doc)
 
 				n, err := read(s)
@@ -367,53 +286,8 @@ func TestMalformedBatchIsQuarantinedByPendingAndStats(t *testing.T) {
 	}
 }
 
-func TestUnsentSkipsACorruptBatchAndLeavesItInPlace(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
-	corrupt := filepath.Join(stateDir, "outbox", "00000007.json")
-	writeFile(t, corrupt, "garbage")
-
-	unsent, err := s.Unsent(file, rows("msg_1", "msg_2"))
-	if err != nil {
-		t.Fatalf("Unsent: %v", err)
-	}
-	if len(unsent) != 1 || unsent[0].MessageID != "msg_2" {
-		t.Errorf("Unsent = %v, want only msg_2", unsent)
-	}
-	assertFileHolds(t, corrupt, "garbage")
-	assertNoLeftovers(t, filepath.Join(stateDir, "outbox"))
-}
-
-func TestUnsentReadsACorruptLedgerAsEmptyAndLeavesItInPlace(t *testing.T) {
-	s, stateDir, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
-	mustStage(t, s, file, rows("msg_1"))
-	for _, b := range mustPending(t, s) {
-		if err := s.Ack(b); err != nil {
-			t.Fatalf("Ack: %v", err)
-		}
-	}
-	ledgerPath := filepath.Join(stateDir, "ledger.json")
-	writeFile(t, ledgerPath, "{not json")
-
-	unsent, err := s.Unsent(file, rows("msg_1", "msg_1", "msg_2"))
-	if err != nil {
-		t.Fatalf("Unsent: %v", err)
-	}
-	var ids []string
-	for _, r := range unsent {
-		ids = append(ids, r.MessageID)
-	}
-	if !reflect.DeepEqual(ids, []string{"msg_1", "msg_2"}) {
-		t.Errorf("Unsent = %v, want [msg_1 msg_2]: the Ledger reads as empty and a repeat is dropped", ids)
-	}
-	assertFileHolds(t, ledgerPath, "{not json")
-	assertNoLeftovers(t, stateDir)
-}
-
 func TestStatsOfAFreshStateDirectoryIsEmpty(t *testing.T) {
-	s, _, _ := newStore(t)
+	s, _ := newStore(t)
 	if st := mustStats(t, s); !reflect.DeepEqual(st, usagestate.Stats{}) {
 		t.Errorf("Stats = %+v, want all zero", st)
 	}
@@ -458,30 +332,9 @@ func dirForFileAtPathMax(t *testing.T, name string) string {
 	return dir
 }
 
-func TestALedgerThatCannotBeMovedAsideFailsStageAndStatsAndStaysPut(t *testing.T) {
-	stateDir := dirForFileAtPathMax(t, "ledger.json")
-	s, err := usagestate.Open(stateDir)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	ledgerPath := filepath.Join(stateDir, "ledger.json")
-	writeFile(t, ledgerPath, "{not json")
-	file := transcript(t, t.TempDir(), "a.jsonl")
-
-	if res, err := s.Stage(file, rows("msg_1")); err == nil || res.Batch != 0 || len(res.Quarantined) != 0 {
-		t.Errorf("Stage = %+v, %v; want an error, no batch and nothing quarantined", res, err)
-	}
-	if _, err := s.Stats(); err == nil {
-		t.Error("Stats returned no error")
-	}
-	assertFileHolds(t, ledgerPath, "{not json")
-	assertAbsent(t, filepath.Join(stateDir, "outbox"))
-	assertNoLeftovers(t, stateDir)
-}
-
 func TestABatchThatCannotBeMovedAsideFailsPendingAndStaysPut(t *testing.T) {
 	stateDir := dirForFileAtPathMax(t, filepath.Join("outbox", "00000001.json"))
-	s, err := usagestate.Open(stateDir)
+	s, err := usagestate.Open(stateDir, testBound)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

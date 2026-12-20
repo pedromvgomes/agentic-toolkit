@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
 
 const (
@@ -26,61 +26,42 @@ const (
 
 	// batchVersion is the `version` a batch document carries. A document with
 	// any other version is corrupt, not guessed at.
-	batchVersion = 1
-
-	// outboxLimit bounds the serialised size of every batch in the Outbox
-	// together. Past it Stage stages what fits and returns ErrOutboxFull, so
-	// an Ingest that stays unreachable cannot fill the disk.
-	outboxLimit int64 = 32 << 20
+	batchVersion = 2
 )
 
-// ErrOutboxFull is returned by Stage when the Outbox cannot take every row it
-// was given. It comes with a StageResult saying what did land. Test for it
-// with errors.Is.
-var ErrOutboxFull = errors.New("usagestate: the outbox is full")
-
-// Key identifies one pending row: the transcript it came from and its message
-// id.
-type Key struct {
-	FileKey   string `json:"file"`
-	MessageID string `json:"message_id"`
-}
-
-// Batch is one file of the Outbox. Rows[i] is the row whose key is Keys[i].
+// Batch is one file of the Outbox.
 type Batch struct {
 	// Number orders batches: a new batch is numbered one past the highest in
 	// the Outbox when it is written.
 	Number int
 	// ID tells this batch apart from a later one written under the same
-	// Number after this one was acknowledged. Ack removes only the batch
-	// whose ID it is given.
+	// Number after this one was acknowledged or dropped. Ack removes only the
+	// batch whose ID it is given.
 	ID string
 	// Destination is the ingest destination the batch was staged for, as
 	// usagetoken.Token.Destination gives it, or "" for an unbound batch
 	// staged by a Store given none. It names no secret.
 	Destination string
-	Keys        []Key
-	Rows        []usage.Row
+	Rows        []usagerow.Row
 	// Bytes is the batch file's serialised size.
 	Bytes int64
 
-	// rowCount is the number of rows in the file, set whether or not Rows was
-	// decoded.
-	rowCount int
+	// requestIDs are the request ids of the file's rows, in order, set
+	// whether or not Rows was decoded.
+	requestIDs []string
 }
 
 // batchDoc is the on-disk form:
 //
-//	{"version": 1, "id": "<hex>", "destination": "<destination>", "keys": [{"file": ..., "message_id": ...}], "rows": [...]}
+//	{"version": 2, "id": "<hex>", "destination": "<destination>", "rows": [{"request_id": ..., ...}]}
 //
-// keys and rows are parallel and must be the same length. destination is
-// left out of an unbound batch, so a document without it reads as unbound.
+// destination is left out of an unbound batch, so a document without it
+// reads as unbound.
 type batchDoc struct {
-	Version     int         `json:"version"`
-	ID          string      `json:"id"`
-	Destination string      `json:"destination,omitempty"`
-	Keys        []Key       `json:"keys"`
-	Rows        []usage.Row `json:"rows"`
+	Version     int            `json:"version"`
+	ID          string         `json:"id"`
+	Destination string         `json:"destination,omitempty"`
+	Rows        []usagerow.Row `json:"rows"`
 }
 
 func outboxDir(dir string) string {
@@ -118,55 +99,71 @@ func newBatchID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func marshalBatch(id, dest string, keys []Key, rows []usage.Row) ([]byte, error) {
-	raw, err := json.Marshal(batchDoc{Version: batchVersion, ID: id, Destination: dest, Keys: keys, Rows: rows})
+func marshalBatch(id, dest string, rows []usagerow.Row) ([]byte, error) {
+	raw, err := json.Marshal(batchDoc{Version: batchVersion, ID: id, Destination: dest, Rows: rows})
 	if err != nil {
 		return nil, fmt.Errorf("usagestate: marshal batch: %w", err)
 	}
 	return append(raw, '\n'), nil
 }
 
-// batchHeadDoc is batchDoc with the rows left undecoded, for callers that need
-// a batch's id, keys and row count and not the rows themselves.
+// batchHeadDoc is batchDoc with the rows left undecoded, so Bind rewrites a
+// batch's destination without re-encoding its rows.
 type batchHeadDoc struct {
 	Version     int               `json:"version"`
 	ID          string            `json:"id"`
 	Destination string            `json:"destination,omitempty"`
-	Keys        []Key             `json:"keys"`
 	Rows        []json.RawMessage `json:"rows"`
+}
+
+// batchKeysDoc is batchDoc with only each row's request id decoded, for
+// callers that need a batch's keys and not its rows.
+type batchKeysDoc struct {
+	Version     int    `json:"version"`
+	ID          string `json:"id"`
+	Destination string `json:"destination,omitempty"`
+	Rows        []struct {
+		RequestID string `json:"request_id"`
+	} `json:"rows"`
 }
 
 // parseBatch decodes a batch file. The rows are decoded into Batch.Rows only
 // when withRows is true; the document is validated the same way either way.
 func parseBatch(number int, raw []byte, withRows bool) (Batch, error) {
-	var head batchHeadDoc
-	var rows []usage.Row
+	var doc batchKeysDoc
+	var rows []usagerow.Row
+	var ids []string
 	if withRows {
-		var doc batchDoc
+		var full batchDoc
+		if err := json.Unmarshal(raw, &full); err != nil {
+			return Batch{}, err
+		}
+		doc = batchKeysDoc{Version: full.Version, ID: full.ID, Destination: full.Destination}
+		rows = full.Rows
+		for _, r := range rows {
+			ids = append(ids, r.RequestID)
+		}
+	} else {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			return Batch{}, err
 		}
-		head = batchHeadDoc{Version: doc.Version, ID: doc.ID, Destination: doc.Destination, Keys: doc.Keys, Rows: make([]json.RawMessage, len(doc.Rows))}
-		rows = doc.Rows
-	} else if err := json.Unmarshal(raw, &head); err != nil {
-		return Batch{}, err
+		for _, r := range doc.Rows {
+			ids = append(ids, r.RequestID)
+		}
 	}
-	if head.Version != batchVersion {
-		return Batch{}, fmt.Errorf("version %d, want %d", head.Version, batchVersion)
+	if doc.Version != batchVersion {
+		return Batch{}, fmt.Errorf("version %d, want %d", doc.Version, batchVersion)
 	}
-	if head.ID == "" {
+	if doc.ID == "" {
 		return Batch{}, errors.New("no batch id")
 	}
-	if len(head.Keys) != len(head.Rows) {
-		return Batch{}, fmt.Errorf("%d keys for %d rows", len(head.Keys), len(head.Rows))
-	}
-	return Batch{Number: number, ID: head.ID, Destination: head.Destination, Keys: head.Keys, Rows: rows, Bytes: int64(len(raw)), rowCount: len(head.Rows)}, nil
+	return Batch{Number: number, ID: doc.ID, Destination: doc.Destination, Rows: rows, Bytes: int64(len(raw)), requestIDs: ids}, nil
 }
 
 // outbox is the Outbox as one scan of its directory found it.
 type outbox struct {
-	batches []Batch // ordered by Number
-	pending map[Key]struct{}
+	batches []Batch             // ordered by Number
+	pending map[string]struct{} // request ids
 	bytes   int64
 	highest int // highest batch number seen, 0 when there is none
 }
@@ -177,12 +174,12 @@ type outbox struct {
 // left in place and skipped, so the scan writes nothing. Either way a corrupt
 // batch never stops the scan. A skipped or quarantined batch still counts
 // towards highest, so a new batch is never written over it. Batch.Rows is
-// filled only when withRows is true; the keys and row counts come either way.
+// filled only when withRows is true; the request ids come either way.
 // An Outbox directory that is a symlink, is owned by another account or is
 // writable by one is an error, as it is to writeBatch: a batch planted there
 // would be sent under the operator's credential.
 func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
-	ob = &outbox{pending: map[Key]struct{}{}}
+	ob = &outbox{pending: map[string]struct{}{}}
 	odir := outboxDir(dir)
 	fi, err := os.Lstat(odir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -234,8 +231,8 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 		}
 		ob.batches = append(ob.batches, b)
 		ob.bytes += b.Bytes
-		for _, k := range b.Keys {
-			ob.pending[k] = struct{}{}
+		for _, id := range b.requestIDs {
+			ob.pending[id] = struct{}{}
 		}
 	}
 	sort.Slice(ob.batches, func(i, j int) bool { return ob.batches[i].Number < ob.batches[j].Number }) // [lydite:exclude_from_mutation][the comparator differs between < and <= only for two batches with the same number, whose relative order sort.Slice leaves unspecified either way]
@@ -253,8 +250,9 @@ func writeBatch(dir string, number int, raw []byte) error {
 }
 
 // removeBatch deletes b's file from dir's Outbox when the file there is still
-// b. A file already gone, or one holding a later batch under the same number,
-// is left alone and is not an error. A file that no longer parses is left for
+// b. A file already gone, because it was acknowledged or dropped, or one
+// holding a later batch under the same number, is left alone and is not an
+// error. A file that no longer parses is left for
 // the next scan to quarantine.
 func removeBatch(dir string, b Batch) error {
 	path := filepath.Join(outboxDir(dir), batchFileName(b.Number))

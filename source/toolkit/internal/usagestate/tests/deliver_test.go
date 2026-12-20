@@ -12,8 +12,8 @@ import (
 )
 
 func TestASecondDeliveryCannotStartUntilTheFirstReleases(t *testing.T) {
-	s, stateDir, _ := newStore(t)
-	other, err := usagestate.Open(stateDir)
+	s, stateDir := newStore(t)
+	other, err := usagestate.Open(stateDir, testBound)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -38,8 +38,7 @@ func TestASecondDeliveryCannotStartUntilTheFirstReleases(t *testing.T) {
 }
 
 func TestStagingGoesOnWhileADeliveryHoldsItsLock(t *testing.T) {
-	s, _, tdir := newStore(t)
-	file := transcript(t, tdir, "a.jsonl")
+	s, _ := newStore(t)
 
 	release, ok, err := s.TryDeliver()
 	if err != nil || !ok {
@@ -47,7 +46,7 @@ func TestStagingGoesOnWhileADeliveryHoldsItsLock(t *testing.T) {
 	}
 	defer func() { _ = release() }()
 
-	mustStage(t, s, file, rows("m1"))
+	mustStage(t, s, rows("m1"))
 	if got := len(mustPending(t, s)); got != 1 {
 		t.Fatalf("%d batches pending, want 1", got)
 	}
@@ -57,7 +56,7 @@ func TestStagingGoesOnWhileADeliveryHoldsItsLock(t *testing.T) {
 }
 
 func TestTryDeliverRefusesASymlinkAtTheLockPath(t *testing.T) {
-	s, stateDir, _ := newStore(t)
+	s, stateDir := newStore(t)
 	target := filepath.Join(t.TempDir(), "elsewhere")
 	if err := os.Symlink(target, filepath.Join(stateDir, "deliver.lock")); err != nil {
 		t.Fatal(err)

@@ -27,100 +27,6 @@ func TestValidateRejectsACheckIntervalUnderTheMinimumNamingTheKey(t *testing.T) 
 	}
 }
 
-func validAccount(root string) Account {
-	return Account{
-		Harness:          HarnessClaudeCode,
-		Root:             root,
-		AccountUUID:      "a",
-		OrganizationUUID: "o",
-		UserEmail:        "me@example.com",
-	}
-}
-
-func accountsKey(t *testing.T, accounts ...Account) string {
-	t.Helper()
-	c := Default()
-	c.Usage.Accounts = accounts
-	var fe *vconfig.FieldError
-	if err := c.Validate(); err != nil {
-		t.Fatalf("Validate rejected usage accounts: %v", err)
-	}
-	if err := c.Usage.CheckRoots(os.UserHomeDir); !errors.As(err, &fe) {
-		t.Fatalf("got %v, want a field error", err)
-	}
-	return fe.Key
-}
-
-func TestCheckRootsRejectsAnAccountWithAnUnknownHarnessNamingTheKey(t *testing.T) {
-	a := validAccount("/x")
-	a.Harness = "codex"
-	if got := accountsKey(t, a); got != "usage.accounts.0.harness" {
-		t.Errorf("key = %q", got)
-	}
-}
-
-func TestCheckRootsRejectsAnAccountRootThatIsNotAbsoluteNamingTheKey(t *testing.T) {
-	if got := accountsKey(t, validAccount("/x"), validAccount("relative/dir")); got != "usage.accounts.1.root" {
-		t.Errorf("key = %q", got)
-	}
-}
-
-func TestCheckRootsRejectsTwoAccountsForOneRootAfterTildeExpansion(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	if got := accountsKey(t, validAccount("~/.claude"), validAccount(home+"/.claude")); got != "usage.accounts.1.root" {
-		t.Errorf("key = %q", got)
-	}
-}
-
-func TestValidateAcceptsAccountsOnDistinctAbsoluteRoots(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	c := Default()
-	c.Usage.Accounts = []Account{validAccount("~/.claude"), validAccount("/work/.claude")}
-	if err := c.Validate(); err != nil {
-		t.Errorf("valid accounts refused: %v", err)
-	}
-	if err := c.Usage.CheckRoots(os.UserHomeDir); err != nil {
-		t.Errorf("valid accounts refused by CheckRoots: %v", err)
-	}
-}
-
-func TestAccountsRoundTripThroughTheFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	body := "usage:\n  accounts:\n    - harness: claude-code\n      root: ~/.claude\n      account_uuid: a\n      organization_uuid: o\n      user_email: me@example.com\n"
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	res, err := vconfig.Load(Default(), vconfig.File(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := validAccount("~/.claude")
-	if got := res.Value().Usage.Accounts; len(got) != 1 || got[0] != want {
-		t.Errorf("accounts = %+v, want [%+v]", got, want)
-	}
-}
-
-func TestValidateLoadsATildeRootWhenHomeCannotBeDetermined(t *testing.T) {
-	t.Setenv("HOME", "")
-	c := Default()
-	c.Usage.Accounts = []Account{validAccount("~/.claude-work"), validAccount("/work/.claude")}
-	if err := c.Validate(); err != nil {
-		t.Errorf("a ~ root failed the load without HOME: %v", err)
-	}
-	if err := c.Usage.CheckRoots(os.UserHomeDir); err == nil {
-		t.Error("CheckRoots with an unresolvable home accepted a ~ root")
-	}
-}
-
-func TestCheckRootsRejectsRootsThatCollideUnderTheGivenHome(t *testing.T) {
-	u := Usage{Accounts: []Account{validAccount("~/.claude"), validAccount("/h/.claude")}}
-	home := func() (string, error) { return "/h", nil }
-	if err := u.CheckRoots(home); err == nil {
-		t.Error("two roots for /h/.claude accepted")
-	}
-}
-
 func TestTheDefaultRequestTimeoutIsTenSeconds(t *testing.T) {
 	if got := Default().Usage.RequestTimeout; got != 10*time.Second {
 		t.Errorf("default request timeout = %v, want 10s", got)
@@ -152,5 +58,42 @@ func TestARequestTimeoutRoundTripsThroughTheFile(t *testing.T) {
 	}
 	if got := res.Value().Usage.RequestTimeout; got != 200*time.Millisecond {
 		t.Errorf("request timeout = %v, want 200ms", got)
+	}
+}
+
+func TestTheDefaultOutboxBoundIs32MiB(t *testing.T) {
+	if got := Default().Usage.OutboxMaxBytes; got != 32<<20 {
+		t.Errorf("default outbox bound = %d, want %d", got, 32<<20)
+	}
+}
+
+func TestValidateAcceptsAnOutboxBoundOfZero(t *testing.T) {
+	c := Default()
+	c.Usage.OutboxMaxBytes = 0
+	if err := c.Validate(); err != nil {
+		t.Errorf("an outbox bound of 0 was refused: %v", err)
+	}
+}
+
+func TestValidateRejectsANegativeOutboxBoundNamingTheKey(t *testing.T) {
+	c := Default()
+	c.Usage.OutboxMaxBytes = -1
+	var fe *vconfig.FieldError
+	if err := c.Validate(); !errors.As(err, &fe) || fe.Key != "usage.outbox_max_bytes" {
+		t.Errorf("an outbox bound of -1 gave %v, want a field error on usage.outbox_max_bytes", err)
+	}
+}
+
+func TestAnOutboxBoundRoundTripsThroughTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("usage:\n  outbox_max_bytes: 4096\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := vconfig.Load(Default(), vconfig.File(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Value().Usage.OutboxMaxBytes; got != 4096 {
+		t.Errorf("outbox bound = %d, want 4096", got)
 	}
 }
