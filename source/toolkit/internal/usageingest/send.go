@@ -181,6 +181,10 @@ type Sender struct {
 	now      func() time.Time
 }
 
+// Destination is the destination s's token names, as
+// usagetoken.Token.Destination gives it. It is not secret.
+func (s *Sender) Destination() string { return s.token.Destination() }
+
 // NewSender returns a Sender for token, which must not be the zero Token.
 func NewSender(token usagetoken.Token, opts Options) (*Sender, error) {
 	if token.IsZero() {

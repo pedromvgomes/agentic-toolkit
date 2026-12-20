@@ -2,6 +2,9 @@ package collector
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -149,6 +152,13 @@ func (w *wire) rows() []map[string]any {
 	return out
 }
 
+func (o rigOpts) tokenText() string {
+	if o.token != "" {
+		return o.token
+	}
+	return testToken
+}
+
 type rigOpts struct {
 	dir      string
 	bound    int64
@@ -156,6 +166,7 @@ type rigOpts struct {
 	interval time.Duration
 	answer   answerFunc
 	resolve  ResolveFunc
+	token    string
 }
 
 // rig is a served Server whose Sender posts to a wire.
@@ -182,7 +193,7 @@ func newRig(t *testing.T, o rigOpts) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := usagetoken.Parse(testToken)
+	tok, err := usagetoken.Parse(o.tokenText())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +205,7 @@ func newRig(t *testing.T, o rigOpts) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Options{Sender: sender, Store: store, Destination: tok.Destination(), Resolve: o.resolve, Now: func() time.Time { return fixedNow }, AgtkVersion: "9.9.9", RequestTimeout: o.timeout})
+	s := New(Options{Sender: sender, Store: store, Resolve: o.resolve, Now: func() time.Time { return fixedNow }, AgtkVersion: "9.9.9", RequestTimeout: o.timeout})
 	if o.interval > 0 {
 		s.interval = o.interval
 	}
@@ -601,6 +612,35 @@ func TestAFlushSendsOnlyBatchesBoundToItsDestination(t *testing.T) {
 	}
 	if fs, _ := r.store.FlushState(); !fs.LastFlush.IsZero() {
 		t.Error("a flush that left a batch pending was stamped as drained")
+	}
+}
+
+func TestAServerSendsNothingStagedForAnotherTokensDestination(t *testing.T) {
+	tokA, err := usagetoken.Parse(testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.RawURLEncoding
+	body := "agtk_v1." + b64.EncodeToString([]byte("https://example.com/agtk/usage")) + ".k_Other-02." + b64.EncodeToString(make([]byte, 32))
+	sum := sha256.Sum256([]byte(body))
+	tokB := body + "." + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:]))[:6]
+	dir := t.TempDir()
+	staging, err := usagestate.Open(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := staging.WithDestination(tokA.Destination()).Stage([]usagerow.Row{{RequestID: "a1", SessionID: "s", Harness: usagerow.Harness, MonitoringEnvironment: "LOCAL", Timestamp: fixedNow}}); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, rigOpts{dir: dir, bound: 1 << 20, interval: 10 * time.Millisecond, token: tokB})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("b1", "known")), 200)
+	eventually(t, "the batch bound to the Sender's destination to be sent", func() bool { return r.wire.sent()["b1"] == 1 })
+	if got := r.wire.sent(); got["a1"] != 0 {
+		t.Errorf("a batch staged for another token's destination was sent: %v", got)
+	}
+	if n := r.pending(t); n != 1 {
+		t.Errorf("pending rows %d, want the other destination's one", n)
 	}
 }
 

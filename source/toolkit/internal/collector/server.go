@@ -35,15 +35,13 @@ type ResolveFunc func(ctx context.Context, cwd string, lookup usageidentity.Look
 // Options configures a Server.
 type Options struct {
 	// Sender delivers rows to the ingest endpoint. The Server never reads the
-	// ingest token or sets a credential itself.
+	// ingest token or sets a credential itself. Batches are staged bound to
+	// Sender.Destination, and a flush sends only the batches bound to it, so
+	// no batch is sent with another destination's credential.
 	Sender *usageingest.Sender
 	// Store holds the registered sessions and the Outbox. Its bound,
 	// usage.outbox_max_bytes, decides whether a row is held or sent at once.
 	Store *usagestate.Store
-	// Destination is the destination the Sender's token names, as
-	// usagetoken.Token.Destination gives it. Batches are staged bound to it,
-	// and a flush sends only the batches bound to it.
-	Destination string
 	// Resolve resolves a registration's working directory. Nil is
 	// usageidentity.ResolveIdentity.
 	Resolve ResolveFunc
@@ -67,7 +65,7 @@ type Server struct {
 	timeout time.Duration
 	http    *http.Server
 
-	// dest is Options.Destination; store stages batches bound to it.
+	// dest is the Sender's destination; store stages batches bound to it.
 	dest string
 	// interval is the time between two flushes nothing triggered.
 	interval time.Duration
@@ -88,12 +86,12 @@ type Server struct {
 func New(opts Options) *Server {
 	s := &Server{
 		sender:    opts.Sender,
-		store:     opts.Store.WithDestination(opts.Destination),
+		store:     opts.Store.WithDestination(opts.Sender.Destination()),
 		resolve:   opts.Resolve,
 		now:       opts.Now,
 		version:   opts.AgtkVersion,
 		timeout:   opts.RequestTimeout,
-		dest:      opts.Destination,
+		dest:      opts.Sender.Destination(),
 		interval:  flushInterval,
 		kick:      make(chan struct{}, 1),
 		flushDone: make(chan struct{}),
