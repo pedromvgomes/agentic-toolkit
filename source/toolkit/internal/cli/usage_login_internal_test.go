@@ -35,3 +35,11 @@ func TestReadUntilDoneReadsAClosedStream(t *testing.T) {
 		t.Fatalf("readUntilDone = %q, %v; want %q", raw, err, "abcd")
 	}
 }
+
+func TestLoginFromStdinRefusesAnEnvironmentWithoutStdin(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	err := loginFromStdin(context.Background(), &Env{})
+	if err == nil || !strings.Contains(err.Error(), "no token on stdin") {
+		t.Errorf("loginFromStdin = %v; want the missing stdin refused", err)
+	}
+}

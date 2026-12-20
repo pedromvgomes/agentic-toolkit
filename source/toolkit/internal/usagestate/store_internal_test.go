@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
@@ -199,5 +200,34 @@ func TestFitBatchReportsEveryRowOversizeWithNoneLeftOut(t *testing.T) {
 	kept, oversize, raw, left, err := fitBatch("id", "", rows, 10)
 	if err != nil || len(kept) != 0 || len(oversize) != 2 || raw != nil || left != 0 {
 		t.Errorf("fitBatch = %d kept, %d oversize, left %d, %v; want every row oversize and none left out", len(kept), len(oversize), left, err)
+	}
+}
+
+// unmarshalable is a row encoding/json refuses: a year past 9999 has no RFC 3339 form.
+func unmarshalable() usagerow.Row {
+	r := testRow("bad")
+	r.Timestamp = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	return r
+}
+
+func TestFitBatchReturnsTheMarshalErrorWithNothingKept(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), unmarshalable()}
+	kept, oversize, raw, left, err := fitBatch("id", "", rows, 1<<20)
+	if err == nil || kept != nil || oversize != nil || raw != nil || left != 0 {
+		t.Errorf("fitBatch = %v kept, %v oversize, %q, left %d, %v; want the error and nothing else", kept, oversize, raw, left, err)
+	}
+}
+
+func TestFitNewestReturnsTheMarshalError(t *testing.T) {
+	good := testRow("a")
+	// The bisection's probe marshals a two-row suffix that holds the bad row.
+	n, raw, err := fitNewest("id", "", []usagerow.Row{good, unmarshalable(), good}, 1<<20)
+	if err == nil || n != 0 || raw != nil {
+		t.Errorf("fitNewest = %d, %q, %v; want the error and nothing else", n, raw, err)
+	}
+	// With one row the bisection never probes; the final marshal reports it.
+	n, raw, err = fitNewest("id", "", []usagerow.Row{unmarshalable()}, 1<<20)
+	if err == nil || n != 0 || raw != nil {
+		t.Errorf("fitNewest of one bad row = %d, %q, %v; want the error and nothing else", n, raw, err)
 	}
 }
