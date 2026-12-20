@@ -1,5 +1,5 @@
 ---
-description: internal/usagetoken and internal/usageingest must never import internal/githubapp, and only usagetoken reads the ingest token.
+description: internal/usagetoken, internal/usageingest and internal/collector must never import internal/githubapp, and only usagetoken reads the ingest token.
 ---
 
 # The ingest token packages must never import `internal/githubapp`
@@ -11,8 +11,9 @@ forgetting to remove one.
 
 ## Applies to
 
-`source/toolkit/internal/usagetoken` and `source/toolkit/internal/usageingest`, and any file added
-to either. Only `usagetoken` reads the token; only `usageingest` sends a credential off GitHub.
+`source/toolkit/internal/usagetoken`, `source/toolkit/internal/usageingest` and
+`source/toolkit/internal/collector`, and any file added to any of them. Only `usagetoken` reads the token; only `usageingest` sends a credential off GitHub. The `collector` does neither:
+it holds a `usageingest.Sender` and never sees the token.
 
 ## Example
 
