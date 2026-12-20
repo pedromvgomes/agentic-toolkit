@@ -100,7 +100,7 @@ func TestStagerKilledBeforeDroppingLeavesEveryFileWhole(t *testing.T) {
 
 	// Ingest answers the batch, rejecting one row.
 	rejected := []usagestate.Rejected{{RequestID: "req_0008", Reason: "bad"}}
-	if err := s.AckRejected(bs[0], rejected); err != nil {
+	if _, err := s.AckRejected(bs[0], rejected); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	got := rejectedLog(t, stateDir)
@@ -125,7 +125,7 @@ func TestEveryStateOperationFailsWhenTheStateDirectoryIsAFile(t *testing.T) {
 	if err := s.RecordFailure(time.Now(), "x"); err == nil {
 		t.Error("RecordFailure returned no error")
 	}
-	if err := s.AckRejected(usagestate.Batch{Number: 1, ID: "x"}, []usagestate.Rejected{{RequestID: "m"}}); err == nil {
+	if _, err := s.AckRejected(usagestate.Batch{Number: 1, ID: "x"}, []usagestate.Rejected{{RequestID: "m"}}); err == nil {
 		t.Error("AckRejected returned no error")
 	}
 	assertFileHolds(t, stateDir, "keep")

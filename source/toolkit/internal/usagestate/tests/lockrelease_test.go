@@ -46,7 +46,7 @@ func TestAckRejectedReturnsTheErrorOfReleasingTheLock(t *testing.T) {
 		t.Fatalf("OpenWith: %v", err)
 	}
 
-	err = s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}})
+	_, err = s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}})
 	if err == nil || !strings.Contains(err.Error(), "release lock") {
 		t.Errorf("AckRejected = %v, want the release lock error", err)
 	}

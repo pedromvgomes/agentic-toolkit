@@ -64,46 +64,69 @@ type rejectedEntry struct {
 // logged before b is removed, both under the lock, so a crash between the two
 // leaves b pending and its rejects logged again by the next flush: a reject
 // can appear twice in the log, never not at all. When b is already gone, or a
-// later batch holds its number, nothing is logged and nothing removed, so two
-// flushers answering the same batch log its rejects once, and a batch a Stage
-// dropped after it was read is answered without a trace.
-func (s *Store) AckRejected(b Batch, rejected []Rejected) (err error) {
+// later batch holds its number, nothing is logged and nothing removed.
+//
+// A batch the one holder of the delivery lock answers is gone only because a
+// Stage displaced it after it was read, and that Stage counted in Dropped
+// each of b's rows no surviving batch held. gone is how many of b's rows no
+// batch in the Outbox holds now: the rows Ingest answered that a Stage
+// counted as let go. It is 0 when b was still present. A row a Stage counted
+// once that two displaced batches both held, which only a crash between
+// writing a batch and displacing others leaves, is counted in gone once per
+// batch answered.
+func (s *Store) AckRejected(b Batch, rejected []Rejected) (gone int, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() {
 		if rerr := lk.release(); rerr != nil && err == nil {
 			err = fmt.Errorf("usagestate: release lock: %w", rerr)
 		}
 	}()
+	present, err := batchPresent(s.dir, b)
+	if err != nil {
+		return 0, err
+	}
+	if !present {
+		return unheldRows(s.dir, b)
+	}
 	if len(rejected) > 0 {
-		present, err := batchPresent(s.dir, b)
-		if err != nil {
-			return err
-		}
-		if !present {
-			return nil
-		}
 		at := time.Now().UTC().Format(time.RFC3339)
 		entries := make([][]byte, 0, len(rejected))
 		for _, r := range rejected {
 			raw, err := json.Marshal(rejectedEntry{At: at, Batch: b.ID, RequestID: clipID(r.RequestID), Reason: clip(r.Reason)})
 			if err != nil {
-				return fmt.Errorf("usagestate: marshal rejected row: %w", err)
+				return 0, fmt.Errorf("usagestate: marshal rejected row: %w", err)
 			}
 			entries = append(entries, append(raw, '\n'))
 		}
 		if err := appendLog(s.dir, rejectedLogName, entries); err != nil {
-			return err
+			return 0, err
 		}
 		if s.hooks.AfterRejectLog != nil {
 			if err := s.hooks.AfterRejectLog(); err != nil {
-				return fmt.Errorf("usagestate: after reject log: %w", err)
+				return 0, fmt.Errorf("usagestate: after reject log: %w", err)
 			}
 		}
 	}
-	return removeBatch(s.dir, b)
+	return 0, removeBatch(s.dir, b)
+}
+
+// unheldRows counts b's rows whose request id no batch in dir's Outbox holds.
+// It reads without mending, so it writes nothing.
+func unheldRows(dir string, b Batch) (int, error) {
+	ob, _, err := readOutbox(dir, false, false)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range b.Rows {
+		if ob.pending[r.RequestID] == 0 {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // batchPresent reports whether dir's Outbox still holds b under its number. A

@@ -77,15 +77,23 @@ func (s *Server) flush(ctx context.Context) error {
 
 // ack removes a batch ingest answered, logging its rejected rows to
 // rejected.log and counting them.
+//
+// A Stage that displaces a batch this flush is already sending counts the
+// batch's rows as overflow drops, and ingest receives them all the same. The
+// rows AckRejected reports gone are taken back out of OverflowDrops, so a row
+// ingest answered is never counted as let go. They were each added once by
+// that Stage, so OverflowDrops never ends below zero; it can read -n for the
+// moment between this ack and the receiver adding the Stage's count.
 func (s *Server) ack(b usagestate.Batch, rejected []usageingest.Rejection) error {
 	rs := make([]usagestate.Rejected, 0, len(rejected))
 	for _, r := range rejected {
 		rs = append(rs, usagestate.Rejected{RequestID: r.RequestID, Reason: r.Reason})
 	}
-	if err := s.store.AckRejected(b, rs); err != nil {
+	gone, err := s.store.AckRejected(b, rs)
+	if err != nil {
 		return err
 	}
-	s.count(usagestate.Counters{RejectedRows: int64(len(rs))})
+	s.count(usagestate.Counters{RejectedRows: int64(len(rs)), OverflowDrops: -int64(gone)})
 	return nil
 }
 

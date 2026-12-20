@@ -410,7 +410,8 @@ func (s *Store) Bind(b Batch, dest string) (out Batch, ok bool, err error) {
 // b's number is never removed in b's place. A batch with rejected rows is
 // acknowledged through AckRejected, which also logs them.
 func (s *Store) Ack(b Batch) error {
-	return s.AckRejected(b, nil)
+	_, err := s.AckRejected(b, nil)
+	return err
 }
 
 // Stats describes the state directory.

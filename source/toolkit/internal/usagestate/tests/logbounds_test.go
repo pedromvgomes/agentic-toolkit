@@ -19,7 +19,7 @@ func ackOne(t *testing.T, r usagestate.Rejected) rejectedLine {
 	t.Helper()
 	s, stateDir := newStore(t)
 	b := onePending(t, s, "req_1")
-	if err := s.AckRejected(b, []usagestate.Rejected{r}); err != nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{r}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	got := rejectedLog(t, stateDir)
@@ -147,7 +147,8 @@ func ackWhileClosing(t *testing.T, s *usagestate.Store, stateDir, closing string
 	b := bs[len(bs)-1]
 	stop := closeWhenOpened(stateDir + "/" + closing)
 	defer stop()
-	return s.AckRejected(b, manyRejected())
+	_, err := s.AckRejected(b, manyRejected())
+	return err
 }
 
 func TestAppendingToALogReturnsTheErrorOfReleasingTheLogLock(t *testing.T) {
@@ -177,7 +178,7 @@ func TestAppendingToALogKeepsTheWriteErrorWhenClosingTheLogAlsoFails(t *testing.
 func TestAppendingToALogLeavesNoDescriptorOnIt(t *testing.T) {
 	s, stateDir := newStore(t)
 	b := onePending(t, s, "req_1")
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m", Reason: "bad"}}); err != nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m", Reason: "bad"}}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	for _, name := range []string{"rejected.log", "log.lock"} {
