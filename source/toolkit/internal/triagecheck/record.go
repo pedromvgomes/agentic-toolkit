@@ -873,11 +873,7 @@ func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pas
 	if len(noGain) == 0 {
 		return nil
 	}
-	summary, err := ledger.Summary(nil)
-	if err != nil {
-		return err
-	}
-	base := ledgerdoc.AsString(summary["origin_base"])
+	base := ledger.OriginBase()
 	if m, ok := review.(obj); ok && base == "" && pass == 1 {
 		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
 	}
@@ -887,14 +883,9 @@ func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pas
 		}
 		return nil
 	}
-	// Resolving first hands git diff a sha, never a base that reads as an option.
-	sha := c.git.ResolveCommit(base)
-	if sha == "" {
-		return ledgerdoc.Refuse("origin_base %s names no commit to compare no-gain evidence against", ledgerdoc.Repr(base))
-	}
-	changed, err := c.git.ChangedSince(sha)
+	changed, err := c.git.ChangedSince(base)
 	if err != nil {
-		return ledgerdoc.Refuse("origin_base %s: %v", ledgerdoc.Repr(base), err)
+		return ledgerdoc.Refuse("origin_base %s names no commit to compare no-gain evidence against: %v", ledgerdoc.Repr(base), err)
 	}
 	for _, fp := range noGain {
 		reported := map[string]bool{}

@@ -111,6 +111,12 @@ func (l *Ledger) state() (obj, error) {
 	return obj{"next": "clean"}, nil
 }
 
+// OriginBase is the base the phase's first pass recorded, or "" when it
+// recorded none.
+func (l *Ledger) OriginBase() string {
+	return ledgerdoc.AsString(l.doc["origin_base"])
+}
+
 // Summary is what status prints of the ledger and what the phase does next,
 // with extra's fields added.
 func (l *Ledger) Summary(extra obj) (obj, error) {

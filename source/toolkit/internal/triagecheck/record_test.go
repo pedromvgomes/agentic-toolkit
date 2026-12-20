@@ -308,6 +308,16 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 				[]any{noGain("défaut.go:1")}),
 			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: défaut.go"))
 	})
+	t.Run("evidence that is not a citation", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.head()
+		r.commit("a.go", 1)
+		r.mustBegin("pass")
+		wantFailure(t, "a malformed citation",
+			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
+				[]any{noGain("a.go")}),
+			unreliable("fp-1: evidence 'a.go' is not path:line or path:start-end"))
+	})
 	t.Run("evidence in a changed file cited by a non-canonical path", func(t *testing.T) {
 		r := newRepo(t)
 		base := r.head()

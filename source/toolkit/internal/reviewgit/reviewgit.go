@@ -109,11 +109,13 @@ func (r Repo) Touched(commit string) (map[string]bool, error) {
 	return files, nil
 }
 
-// ChangedSince is the set of files that differ between base and HEAD, named
-// as written. `-z` leaves names unquoted, so a non-ASCII name or one holding a
-// tab, quote or newline matches the path a citation spells.
+// ChangedSince is the set of files that differ between the commit base names
+// and HEAD, named as written, and an error when base names no commit. `-z`
+// leaves names unquoted, so a non-ASCII name or one holding a tab, quote or
+// newline matches the path a citation spells. `--end-of-options` keeps a base
+// that reads as an option from being taken as one.
 func (r Repo) ChangedSince(base string) (map[string]bool, error) {
-	out, err := r.Git("diff", "--name-only", "-z", base+"..HEAD")
+	out, err := r.Git("diff", "--name-only", "-z", "--end-of-options", base+"^{commit}..HEAD")
 	if err != nil {
 		return nil, err
 	}
