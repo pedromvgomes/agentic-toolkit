@@ -298,6 +298,16 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 				[]any{noGain("a.go:3")}),
 			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
 	})
+	t.Run("evidence in a changed file with a non-ASCII name", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.head()
+		r.commitFile("défaut.go", "// 1\n")
+		r.mustBegin("pass")
+		wantFailure(t, "evidence the change wrote",
+			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
+				[]any{noGain("défaut.go:1")}),
+			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: défaut.go"))
+	})
 	t.Run("evidence in a changed file cited by a non-canonical path", func(t *testing.T) {
 		r := newRepo(t)
 		base := r.head()
