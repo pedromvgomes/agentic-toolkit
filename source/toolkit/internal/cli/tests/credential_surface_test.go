@@ -24,8 +24,8 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -949,7 +949,7 @@ func (d *recordingDoer) Do(req *http.Request) (*http.Response, error) {
 	n := 0
 	if req.Body != nil {
 		raw, _ := io.ReadAll(req.Body)
-		n = strings.Count(string(raw), `"message_id"`)
+		n = strings.Count(string(raw), `"request_id"`)
 	}
 	body := `{"schema_version":1,"accepted":` + strconv.Itoa(n) + `,"rejected":[],"token":{"state":"active","expires_at":null}}`
 	return &http.Response{
@@ -982,12 +982,12 @@ func ingestToken(t *testing.T, endpoint string) usagetoken.Token {
 // naming two hosts send to two hosts, each with its own token, so the host is
 // read from the token and not from anything the sender holds.
 func TestTheIngestTokenGoesToTheHostItNames(t *testing.T) {
-	row := usage.Row{
-		Harness:   usage.Harness,
-		SessionID: "s",
-		MessageID: "m",
-		Timestamp: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		Identity:  usage.Identity{Host: usage.HostLocal},
+	row := usagerow.Row{
+		RequestID:             "req_1",
+		SessionID:             "s",
+		Harness:               usagerow.Harness,
+		Timestamp:             time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		MonitoringEnvironment: "LOCAL",
 	}
 	for _, endpoint := range []string{"https://ingest.example.com", "https://usage.example.org/prefix"} {
 		tok := ingestToken(t, endpoint)
@@ -996,7 +996,7 @@ func TestTheIngestTokenGoesToTheHostItNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := sender.Send(context.Background(), []usage.Row{row}); err != nil {
+		if _, err := sender.Send(context.Background(), []usagerow.Row{row}); err != nil {
 			t.Fatalf("send to %s: %v", endpoint, err)
 		}
 		if len(doer.urls) == 0 {

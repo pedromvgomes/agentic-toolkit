@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -243,5 +244,26 @@ func logout(env *Env) error {
 func warnIfEnvironmentWins(env *Env) {
 	if _, source, _ := usagetoken.Resolve(); source == usagetoken.SourceEnv {
 		fmt.Fprintf(env.Stderr, "warning: %s is set and wins over the token file\n", usagetoken.EnvVar)
+	}
+}
+
+// readUntilDone reads at most limit bytes from r, returning ctx's error when
+// ctx ends first. A blocking read cannot be interrupted, so it runs in a
+// goroutine that is abandoned on cancellation; the process exits soon after.
+func readUntilDone(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
+	type result struct {
+		raw []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		raw, err := io.ReadAll(io.LimitReader(r, limit))
+		done <- result{raw, err}
+	}()
+	select {
+	case res := <-done:
+		return res.raw, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }

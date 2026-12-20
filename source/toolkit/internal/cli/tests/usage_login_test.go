@@ -396,8 +396,6 @@ func TestUsageLoginKeepsTheSecretOutOfStderrAndTheUsageAndConfigReports(t *testi
 		"login stderr": login.Stderr,
 	}
 	for _, args := range [][]string{
-		{"usage", "account", "list"},
-		{"usage", "account", "list", "--json"},
 		{"config", "show"},
 	} {
 		run := runBinaryWith(t, binaryOptions{Home: login.Home}, args...)
