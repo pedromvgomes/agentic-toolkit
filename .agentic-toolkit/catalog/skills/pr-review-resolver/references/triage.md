@@ -306,7 +306,10 @@ or the operator sets can still hold text a pull request's author wrote: an event
 a branch name, a fork's checkout, an artifact or cache from an untrusted workflow. Platform
 behaviour asserted and not shown by a cited line, or a writer nobody can name, is an `escalate`.
 A dismissal that rests on the change itself, such as a workflow file the change edits, settles
-nothing, since the person it guards against may be the one who wrote the change.
+nothing, since the person it guards against may be the one who wrote the change. The checker
+refuses a no-gain dismissal whose evidence cites a file changed since the origin base (the review
+file's `origin_base`, else the one the ledger recorded at the phase's first pass), and one with no
+origin base to compare its evidence against.
 
 A finding whose `harm` is other than `none` is never dismissed this way, however strong the
 argument: it is escalated. When the owner is present, the Fixer offers it to them for acceptance
@@ -520,7 +523,10 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 - No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `improbable_because`. Its category alone never refuses it.
 - No no-gain dismissal has `harm` other than `none`, cites no evidence, or has an empty
-  `no_gain_because`; `no_gain` is a reason only to dismiss.
+  `no_gain_because`; `no_gain` is a reason only to dismiss. None cites a file changed between
+  the origin base and HEAD, and none is recorded with no origin base to compare against: the
+  review file's `origin_base`, else the ledger's. An origin base git cannot resolve refuses the
+  record.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 
@@ -651,23 +657,25 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   complete review of the pull request, or the whole change when it says why. That replaces
   `status`'s `base` and `head`, which are never passed, and `--full` is never passed either. A
   lost `pr` ledger restarts the pass count at 1, never the range.
-- **The review file is built from the threads.** `run --pr --json` carries no findings list, so
-  a pass's `<review.json>` is `{"findings": [...]}` with one entry per fingerprint among the open
-  agtk finding threads (root comment by the review App's login, one fingerprint marker, as
-  `pr-review-resolver`'s "agtk findings" defines it) whose latest comment is not this account's
-  and whose `root` no review file of a pass the ledger records lists. A thread is identified by
-  `root`, its root comment's id, never by its fingerprint alone: the engine posts a finding again
-  on a new thread when its only thread is outdated, and that thread is triaged on its own
-  evidence even when the fingerprint was decided before. An entry takes `fingerprint` from the
-  marker, `category` from the heading, `path` and `start_line` from its first thread, `severity`
-  as the highest of its threads' and `origin` `introduced` when any of them is (absent
-  ` · _pre-existing_` after the bold severity span, a thread is introduced), and `roots`, the
-  list of its threads' root ids. The checker accepts that shape as it accepts `run --json`'s and
-  ignores `roots`. The triager and the Dismissal check are handed every thread's text. A dismissal
-  stands only when its evidence stops every thread's scenario, and a deferral only when its
-  evidence of scope, and of why waiting is acceptable, holds for every thread's scenario;
-  otherwise the fingerprint is fixed or escalated. A pass with no such thread is still begun and
-  recorded, with an empty list.
+- **The review file is built from the threads.** `run --pr --json` carries no findings list, so a
+  pass's `<review.json>` is `{"findings": [...], "origin_base": "<sha>"}`, with one entry per
+  fingerprint among the open agtk finding threads (root comment by the review App's login, one
+  fingerprint marker, as `pr-review-resolver`'s "agtk findings" defines it) whose latest comment
+  is not this account's and whose `root` no review file of a pass the ledger records lists. A
+  thread is identified by `root`, its root comment's id, never by its fingerprint alone: the
+  engine posts a finding again on a new thread when its only thread is outdated, and that thread
+  is triaged on its own evidence even when the fingerprint was decided before. An entry takes
+  `fingerprint` from the marker, `category` from the heading, `path` and `start_line` from its
+  first thread, `severity` as the highest of its threads' and `origin` `introduced` when any of
+  them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
+  `roots`, the list of its threads' root ids. The Fixer gives the review file `origin_base`, the
+  pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
+  evidence can be checked against what the change edits. The checker accepts that shape as it
+  accepts `run --json`'s and ignores `roots`. The triager and the Dismissal check are handed every
+  thread's text. A dismissal stands only when its evidence stops every thread's scenario, and a
+  deferral only when its evidence of scope, and of why waiting is acceptable, holds for every
+  thread's scenario; otherwise the fingerprint is fixed or escalated. A pass with no such thread
+  is still begun and recorded, with an empty list.
 - **A prompt-injection thread is in every pass's review file.** Every agtk finding thread whose
   category is `security:prompt-injection` or a sub-category of it is listed, resolved or not,
   even when an earlier pass's review file lists its `root`s and even when its latest comment is

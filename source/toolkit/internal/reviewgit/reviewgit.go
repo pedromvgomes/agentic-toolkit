@@ -109,6 +109,19 @@ func (r Repo) Touched(commit string) (map[string]bool, error) {
 	return files, nil
 }
 
+// ChangedSince is the set of files that differ between base and HEAD.
+func (r Repo) ChangedSince(base string) (map[string]bool, error) {
+	out, err := r.Git("diff", "--name-only", base+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, line := range SplitLines(out) {
+		files[line] = true
+	}
+	return files, nil
+}
+
 // ResolveCommit is the full sha of the commit ref names, or "" when it names
 // none.
 func (r Repo) ResolveCommit(ref string) string {

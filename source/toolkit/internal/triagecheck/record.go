@@ -575,6 +575,9 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 			fixes = append(fixes, *f)
 		}
 	}
+	if err := c.checkNoGainEvidence(ledger, review, seen, &errs); err != nil {
+		return nil, err
+	}
 
 	if c.allForm(errs) {
 		return errs, nil
@@ -590,8 +593,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	entriesOut, unfixed := c.passEntries(open.Pass, want, seen)
 	// The first pass reviews the whole change, so its origin base is the
 	// phase's; a later pass's is whatever it was handed, and records nothing.
-	// A review document without one (a pull request's, transcribed from
-	// threads) records nothing either.
+	// A review document without one records nothing either.
 	originBase := ""
 	if base, ok := review.(obj)["origin_base"].(string); ok && open.Pass == 1 {
 		originBase = strings.TrimSpace(base)
@@ -843,6 +845,61 @@ func checkHarmlessDismissal(fp string, e obj, errs *[]string, key, because, grou
 	if strings.TrimSpace(ledgerdoc.AsString(e[because])) == "" {
 		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with no %s naming %s", fp, label, because, grounds))
 	}
+}
+
+// checkNoGainEvidence holds each no-gain dismissal to evidence the change did
+// not write: who can write an input is settled only by code outside the
+// change, since the change's author writes everything inside it. The change
+// is every file that differs between its origin base and HEAD; the base is
+// the review document's origin_base, else the one the phase's first pass
+// recorded. A no-gain dismissal with no base to compare against is refused.
+func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, seen orderedFindings, errs *[]string) error {
+	var noGain []string
+	for _, fp := range seen.order {
+		if ledgerdoc.Truthy(seen.byFP[fp]["no_gain"]) {
+			noGain = append(noGain, fp)
+		}
+	}
+	if len(noGain) == 0 {
+		return nil
+	}
+	base := ""
+	if m, ok := review.(obj); ok {
+		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
+	}
+	if base == "" {
+		summary, err := ledger.Summary(nil)
+		if err != nil {
+			return err
+		}
+		base = ledgerdoc.AsString(summary["origin_base"])
+	}
+	if base == "" {
+		for _, fp := range noGain {
+			*errs = append(*errs, fp+": dismissed as no gain with no origin_base to compare its evidence against; the review file names none")
+		}
+		return nil
+	}
+	// Resolving first hands git diff a sha, never a base that reads as an option.
+	sha := c.git.ResolveCommit(base)
+	if sha == "" {
+		return ledgerdoc.Refuse("origin_base %s names no commit to compare no-gain evidence against", ledgerdoc.Repr(base))
+	}
+	changed, err := c.git.ChangedSince(sha)
+	if err != nil {
+		return ledgerdoc.Refuse("origin_base %s: %v", ledgerdoc.Repr(base), err)
+	}
+	for _, fp := range noGain {
+		reported := map[string]bool{}
+		for _, cite := range ledgerdoc.AsList(seen.byFP[fp]["evidence"]) {
+			path, _, _ := strings.Cut(ledgerdoc.Str(cite), ":")
+			if changed[path] && !reported[path] {
+				reported[path] = true
+				*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain on evidence the change itself wrote: %s", fp, path))
+			}
+		}
+	}
+	return nil
 }
 
 // passEntries is the ledger entry of each decision a pass recorded, in the

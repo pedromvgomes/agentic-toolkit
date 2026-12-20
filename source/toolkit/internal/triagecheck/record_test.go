@@ -182,12 +182,14 @@ func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRepo(t)
+			base := r.head()
 			r.mustBegin("pass")
 			findings := c.findings
 			if findings == nil {
 				findings = []any{finding("fp-1", "RED")}
 			}
-			wantFailure(t, c.name, r.recordPass(findings, c.entries), unreliable(c.errs...))
+			wantFailure(t, c.name, r.recordReview(obj{"findings": findings, "origin_base": base}, c.entries),
+				unreliable(c.errs...))
 			wantFields(t, "status", r.status(), map[string]any{"next": "unreliable",
 				"reason": "pass 1: " + strings.Join(c.errs, "; ")})
 		})
@@ -232,13 +234,71 @@ func TestEvidenceIsHeldToTheLinesAtHead(t *testing.T) {
 // with both fields in the ledger, where the Dismissal check reads them.
 func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 	r := newRepo(t)
+	base := r.commit("b.go", 0)
 	r.mustBegin("pass")
 	because := "the workflow at a.go:3 is edited only by maintainers, who already run code on the runner"
-	r.mustRecordPass([]any{finding("fp-1", "AMBER")},
-		[]any{with(dismissal("fp-1"), obj{"no_gain": true, "no_gain_because": because})})
+	mustHold(t, r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
+		[]any{with(dismissal("fp-1"), obj{"no_gain": true, "no_gain_because": because})}))
 	e := entry(t, r.ledger(), 1, "fp-1")
 	wantFields(t, "the no-gain dismissal", e, map[string]any{"no_gain": true, "no_gain_because": because,
 		"improbable": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
+}
+
+// A no-gain dismissal rests on who can write an input, which only code
+// outside the change settles: evidence in a file the change edits is refused,
+// and so is a dismissal with no origin base to tell what the change edits.
+func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
+	noGain := func(evidence ...any) obj {
+		return with(dismissal("fp-1"), obj{"no_gain": true, "evidence": evidence,
+			"no_gain_because": "only a maintainer edits the workflow, and they already run code"})
+	}
+	t.Run("evidence in a file changed since the origin base", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.head()
+		r.commitFile("b.go", "// 1\n// 2\n")
+		r.mustBegin("pass")
+		wantFailure(t, "evidence the change wrote",
+			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
+				[]any{noGain("a.go:3", "b.go:1", "b.go:2")}),
+			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: b.go"))
+	})
+	t.Run("evidence in a file unchanged since the ledger's origin base", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.commitFile("b.go", "// 1\n")
+		r.mustBegin("pass")
+		mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": base}, []any{}))
+		r.commitFile("b.go", "// 1\n// 2\n")
+		r.mustBegin("pass")
+		mustHold(t, r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}))
+	})
+	t.Run("evidence in a file changed since the ledger's origin base", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.head()
+		r.mustBegin("pass")
+		mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": base}, []any{}))
+		r.commit("a.go", 1)
+		r.mustBegin("pass")
+		wantFailure(t, "evidence the change wrote", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}),
+			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
+	})
+	t.Run("no origin base", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		wantFailure(t, "no origin base", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}),
+			unreliable("fp-1: dismissed as no gain with no origin_base to compare its evidence against; the review file names none"))
+	})
+	t.Run("an origin base that names no commit", func(t *testing.T) {
+		r := newRepo(t)
+		r.mustBegin("pass")
+		res := r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": "nope"},
+			[]any{noGain("a.go:3")})
+		if res.code == 0 || !strings.Contains(res.stderr, "origin_base 'nope' names no commit") {
+			t.Errorf("an origin base naming no commit exited %d:\n%s", res.code, res.stderr)
+		}
+		if r.ledger()["unreliable"] != nil {
+			t.Errorf("a base git cannot resolve marked the step unreliable: %v", r.ledger()["unreliable"])
+		}
+	})
 }
 
 // Every commit a step landed is a reported fix, every fix is a commit in the
