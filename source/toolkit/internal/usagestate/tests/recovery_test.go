@@ -198,6 +198,64 @@ func TestARowGivenAgainWhoseBatchIsDisplacedIsStagedInTheNewBatch(t *testing.T) 
 	}
 }
 
+// interruptedReadmit leaves req_A in two batches, [req_A] and [req_A, req_C],
+// beside [req_B], as a Stage interrupted between writing its batch and
+// deleting the one it displaced does. It returns a Store over that state that
+// is not interrupted.
+func interruptedReadmit(t *testing.T) *usagestate.Store {
+	t.Helper()
+	one := batchSize(t, "req_A")
+	two := batchSize(t, "req_A", "req_C")
+	s, stateDir := newStoreBound(t, one+two)
+	mustStage(t, s, rows("req_A"))
+	mustStage(t, s, rows("req_B"))
+
+	failing, err := usagestate.OpenWith(stateDir, one+two, usagestate.Hooks{
+		AfterBatchWrite: func() error { return errors.New("interrupted") },
+	})
+	if err != nil {
+		t.Fatalf("OpenWith: %v", err)
+	}
+	if _, err := failing.Stage(rows("req_A", "req_C")); err == nil {
+		t.Fatal("Stage succeeded past a failing AfterBatchWrite")
+	}
+	if got := pendingIDs(t, mustPending(t, s)); !reflect.DeepEqual(got, []string{"req_A", "req_A", "req_B", "req_C"}) {
+		t.Fatalf("pending = %v, want req_A in two batches beside req_B and req_C", got)
+	}
+	return s
+}
+
+func TestARowInTwoBatchesIsCountedOnceAndNotDroppedWithItsOlderCopy(t *testing.T) {
+	s := interruptedReadmit(t)
+	if st := mustStats(t, s); st.PendingRows != 3 {
+		t.Errorf("Stats.PendingRows = %d, want 3: req_A counted once", st.PendingRows)
+	}
+
+	// [req_D] displaces [req_A] and [req_B]; req_A survives in [req_A, req_C].
+	res := mustStage(t, s, rows("req_D"))
+	if res.Staged != 1 || res.Dropped != 1 {
+		t.Fatalf("Stage = %+v, want req_D staged and only req_B dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_A", "req_C", "req_D"})
+
+	res = mustStage(t, s, rows("req_A"))
+	if res.Batch != 0 || res.Staged != 0 || res.Skipped != 1 {
+		t.Errorf("Stage = %+v, want req_A skipped as already pending", res)
+	}
+}
+
+func TestARowGivenAgainWhoseOlderCopyIsDisplacedIsNotStagedAgain(t *testing.T) {
+	s := interruptedReadmit(t)
+
+	// req_A survives in [req_A, req_C] when [req_A] is displaced to make room
+	// for req_D, so it is still pending.
+	res := mustStage(t, s, rows("req_A", "req_D"))
+	if res.Staged != 1 || res.Skipped != 1 || res.Dropped != 1 {
+		t.Fatalf("Stage = %+v, want req_D staged, req_A skipped and req_B dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_A", "req_C", "req_D"})
+}
+
 func TestARowReadmittedFromADisplacedBatchCanDisplaceTheNextOne(t *testing.T) {
 	one := batchSize(t, "req_A")
 	s, _ := newStoreBound(t, 2*one)

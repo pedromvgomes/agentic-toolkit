@@ -162,8 +162,11 @@ func parseBatch(number int, raw []byte, withRows bool) (Batch, error) {
 
 // outbox is the Outbox as one scan of its directory found it.
 type outbox struct {
-	batches []Batch             // ordered by Number
-	pending map[string]struct{} // request ids
+	batches []Batch // ordered by Number
+	// pending counts the batches holding each request id. A Stage that ends
+	// between writing its batch and deleting the ones it displaces can leave
+	// an id in two.
+	pending map[string]int
 	bytes   int64
 	highest int // highest batch number seen, 0 when there is none
 }
@@ -179,7 +182,7 @@ type outbox struct {
 // writable by one is an error, as it is to writeBatch: a batch planted there
 // would be sent under the operator's credential.
 func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
-	ob = &outbox{pending: map[string]struct{}{}}
+	ob = &outbox{pending: map[string]int{}}
 	odir := outboxDir(dir)
 	fi, err := os.Lstat(odir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -232,7 +235,7 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 		ob.batches = append(ob.batches, b)
 		ob.bytes += b.Bytes
 		for _, id := range b.requestIDs {
-			ob.pending[id] = struct{}{}
+			ob.pending[id]++
 		}
 	}
 	sort.Slice(ob.batches, func(i, j int) bool { return ob.batches[i].Number < ob.batches[j].Number }) // [lydite:exclude_from_mutation][the comparator differs between < and <= only for two batches with the same number, whose relative order sort.Slice leaves unspecified either way]

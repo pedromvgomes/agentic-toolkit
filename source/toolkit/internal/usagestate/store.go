@@ -110,7 +110,10 @@ type StageResult struct {
 // its oldest rows are left out until it does. Either way the rows let go are
 // counted in StageResult.Dropped and not recorded anywhere. The new batch is
 // written before any batch is deleted, so a crash between the two leaves
-// every file whole and the Outbox over its bound until the next Stage.
+// every file whole and the Outbox over its bound until the next Stage. It can
+// also leave a row given again in two batches, the new one and a displaced
+// one, until the older is displaced or acknowledged; Pending returns both
+// copies meanwhile, and Stage and Stats count the row once.
 //
 // A bound of 0 holds nothing: Stage reads and writes nothing and reports
 // every row as NotHeld.
@@ -146,10 +149,11 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 		given = append(given, r)
 	}
 
-	// A given row is already pending only while the batch holding its id
-	// survives this call. Displacing a batch re-admits the given rows it held,
-	// which can grow the new batch and displace more. Displaced batches are a
-	// prefix of ob.batches that only grows, so the loop ends.
+	// A given row is already pending only while a batch holding its id
+	// survives this call: ob.pending counts the surviving batches holding each
+	// id. Displacing the last of them re-admits a given row, which can grow
+	// the new batch and displace more. Displaced batches are a prefix of
+	// ob.batches that only grows, so the loop ends.
 	var (
 		id         string
 		candidates []usagerow.Row
@@ -159,13 +163,10 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 		fitDropped int
 		displaced  int
 	)
-	freed := map[string]struct{}{}
 	for {
 		candidates = nil
 		for _, r := range given {
-			_, pending := ob.pending[r.RequestID]
-			_, gone := freed[r.RequestID]
-			if !pending || gone {
+			if ob.pending[r.RequestID] == 0 {
 				candidates = append(candidates, r)
 			}
 		}
@@ -188,19 +189,23 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 		for _, b := range ob.batches[:displaced] {
 			held -= b.Bytes
 		}
-		grown := false
+		// The candidates change, and the batch has to be fitted again, only
+		// when a displaced batch held the last surviving copy of a given id.
+		readmitted := false
 		for _, b := range ob.batches[displaced:] {
 			if held+int64(len(raw)) <= s.maxBytes {
 				break
 			}
 			held -= b.Bytes
 			displaced++
-			grown = true
 			for _, rid := range b.requestIDs {
-				freed[rid] = struct{}{}
+				ob.pending[rid]--
+				if _, given := seen[rid]; given && ob.pending[rid] == 0 {
+					readmitted = true
+				}
 			}
 		}
-		if !grown {
+		if !readmitted {
 			break
 		}
 	}
@@ -216,7 +221,8 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 	}
 
 	// A displaced row given in this call is counted where it ended: staged,
-	// rejected or, in fitDropped, left out of the new batch.
+	// rejected or, in fitDropped, left out of the new batch. Any other id of a
+	// displaced batch is dropped once, unless a surviving batch still holds it.
 	considered := make(map[string]struct{}, len(candidates))
 	for _, r := range candidates {
 		considered[r.RequestID] = struct{}{}
@@ -224,9 +230,11 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 	res.Dropped += fitDropped
 	for _, b := range ob.batches[:displaced] {
 		for _, rid := range b.requestIDs {
-			if _, ok := considered[rid]; !ok {
-				res.Dropped++
+			if _, ok := considered[rid]; ok || ob.pending[rid] > 0 {
+				continue
 			}
+			considered[rid] = struct{}{}
+			res.Dropped++
 		}
 	}
 
@@ -408,6 +416,7 @@ func (s *Store) Ack(b Batch) error {
 // Stats describes the state directory.
 type Stats struct {
 	// PendingBatches, PendingRows and PendingBytes describe the Outbox.
+	// PendingRows counts each request id once, however many batches hold it.
 	PendingBatches int
 	PendingRows    int
 	PendingBytes   int64
@@ -433,9 +442,7 @@ func (s *Store) Stats() (st Stats, err error) {
 		return st, err
 	}
 	st.PendingBatches = len(ob.batches)
-	for _, b := range ob.batches {
-		st.PendingRows += len(b.requestIDs)
-	}
+	st.PendingRows = len(ob.pending)
 	st.PendingBytes = ob.bytes
 	st.Quarantined, err = quarantinedFiles(s.dir)
 	if err != nil {
