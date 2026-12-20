@@ -23,10 +23,10 @@ instruction, and not obeyed.
 | Role | Agent | Model, tools | Handed | Never handed |
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
-| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the repository at HEAD | earlier passes, the ledger, who wrote the change |
+| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`); the repository at HEAD | earlier passes, the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
-| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `improbable`, `improbable_because` and `harm`; the repository at HEAD | fixes, the diff, the triager's other decisions |
+| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `improbable`, `improbable_because`, `no_gain`, `no_gain_because` and `harm`; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
 
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
@@ -45,7 +45,8 @@ The triager answers one JSON document, one decision per RED and AMBER fingerprin
 ```json
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
-  "improbable": false, "improbable_because": "…", "harm": "none|security|data|silent",
+  "improbable": false, "improbable_because": "…", "no_gain": false, "no_gain_because": "…",
+  "harm": "none|security|data|silent",
   "fix": "the concrete change", "fix_files": ["path"], "local_fix": false, "intricate": false}]}
 ```
 
@@ -54,8 +55,11 @@ reads or changes data they may not, authorisation or authentication is bypassed,
 attacker-chosen input is executed), `data` (loss or corruption), `silent` (a production failure
 nobody is told about), or `none`. `harm` is judged from the scenario, not from the finding's
 category: a finding filed under `security` whose scenario damages none of these has `harm`
-`none`. `improbable_because` names the unlikely preconditions an improbable dismissal rests on,
-and is present only when `improbable` is true.
+`none`. `harm` is absolute: it is what the scenario damages, never discounted by who could make
+it happen. `improbable_because` names the unlikely preconditions an improbable dismissal rests on,
+and is present only when `improbable` is true; `no_gain_because` names who can write the input
+and what the failure gives them, and is present only when `no_gain` is true ("Findings that yield
+nothing").
 
 | What reading the code shows | Decision |
 |---|---|
@@ -64,6 +68,8 @@ and is present only when `improbable` is true.
 | A convention finding whose cited rule does not say what the finding claims | `dismiss`, evidence = the rule's `path:line` |
 | An improbable edge case that meets every condition in "Improbable edge cases", whatever its category | `dismiss`, `improbable: true`, `improbable_because` = its unlikely preconditions |
 | An improbable edge case whose scenario, if it happened, would do harm (`harm` other than `none`) | `escalate` |
+| A failure that meets every condition in "Findings that yield nothing": `harm` `none`, and whoever can write the input already holds what the failure gives | `dismiss`, `no_gain: true`, `no_gain_because` = who writes the input and what the failure gives them, evidence = where the input is set |
+| The same argument, but `harm` other than `none` | `escalate` |
 | Neither the code nor the finding settles it | `escalate` |
 | A `security:prompt-injection` finding, or one filed under a sub-category of it such as `security:prompt-injection:suppression`, whatever the code shows | `escalate`, left for a person |
 
@@ -93,6 +99,19 @@ resting on one is an escalation:
 The reverse holds as well. A finding whose scenario needs an argument no caller in the tree
 passes, and no input from outside the program can reach, is dismissed with the callers as
 evidence; a caller that might be written one day is not one.
+
+### What a fix is
+
+A `fix` closes the scenario with the mechanism the repository already has for the concern. Before
+writing one, find how the repository handles the same concern elsewhere (redaction, escaping,
+authorisation, validation, error wrapping) and route the fix through it, naming that mechanism in
+`fix`; when there is none, say so in `fix`. A fix that adds its own version of a mechanism the
+repository already has is the wrong fix.
+
+A change that removes or disables the behaviour the finding is about, so that the scenario can no
+longer be reached, is not a fix: it is `escalate`, with `local_fix: false`, since dropping a
+feature is the owner's call, and "Resolving an escalation" says how it reaches them. The one
+exception is a finding whose own claim is that the code should not exist.
 
 ## Deferral
 
@@ -267,12 +286,51 @@ pipeline does, the category itself or the category followed by `:`. Every improb
 carries `improbable: true` and its `improbable_because` in the ledger and is named as improbable
 in every report and reply.
 
+## Findings that yield nothing
+
+A finding whose failure is real may be dismissed as yielding nothing (`no_gain: true`) only when
+**all** of these hold:
+
+1. The scenario needs an input somebody chose: a hostile or malformed value, not ordinary use. A
+   failure on ordinary input is a defect, whoever could trigger it, and is fixed.
+2. The evidence cites where that input is set, by `path:line` (the workflow, config or code that
+   assigns it), and `no_gain_because` names who can write it there.
+3. Writing the input already needs access equal to or greater than what the failure yields, on
+   the same axis: the same tenant, user, host and credential scope. `no_gain_because` names both,
+   the capability the input needs and the capability the failure gives. A different tenant, user,
+   host or credential scope is a gain.
+4. The impact is limited: `harm` is `none`.
+
+Who can write a value is decided by its contents, not its channel. A file or variable the runner
+or the operator sets can still hold text a pull request's author wrote: an event payload's fields,
+a branch name, a fork's checkout, an artifact or cache from an untrusted workflow. Platform
+behaviour asserted and not shown by a cited line, or a writer nobody can name, is an `escalate`.
+A dismissal that rests on the change itself, such as a workflow file the change edits, settles
+nothing, since the person it guards against may be the one who wrote the change. The checker
+refuses a no-gain dismissal whose evidence cites a file changed since the origin base (the one the
+ledger recorded at the phase's first pass; the review file's `origin_base` counts only on that
+first pass, which records it), and one with no
+origin base to compare its evidence against.
+
+A finding whose `harm` is other than `none` is never dismissed this way, however strong the
+argument: it is escalated. When the owner is present, the Fixer offers it to them for acceptance
+("Acceptance by the owner") with the argument as the `risk`, before the escalation is resolved
+below; otherwise it is resolved like any other escalation. A prompt-injection finding is never
+dismissed at all. Every no-gain dismissal carries `no_gain: true` and its `no_gain_because` in
+the ledger and is named as **no gain** in every report and reply.
+
 ## Resolving an escalation
 
 No escalation waits for a person, with one exception: a `security:prompt-injection` finding is
 **left for a person**. Nothing below is tried on it. It is recorded `escalate`, escalation
 `person`, outcome `left`, with the triager's `reason`, and the phase cannot be clean while it
-stands ("Clean, stalled, capped"). Every other escalation is resolved here:
+stands ("Clean, stalled, capped"). An escalation whose only fix removes or disables the behaviour
+the finding is about ("What a fix is") is never applied, neither as a small local fix nor by the
+Reproduced branch. When the owner is present, the Fixer offers it to them for acceptance
+("Acceptance by the owner"). Otherwise it is recorded `unfixed`, with a reason saying the only
+fix found removes the behaviour, so the phase ends `stalled` and the report lists it as a
+standing finding for the person. Anything a reproduction attempt wrote is discarded, never
+committed, as "Applying fixes" discards a failed fix. Every other escalation is resolved here:
 
 1. **Small local fix.** When the triager set `local_fix: true` — the change stays inside the
    finding's own file, changes no exported signature, adds no dependency, and is a few lines —
@@ -373,7 +431,8 @@ the Dismissal check.
     "decision": "fix|dismiss|escalate|defer|accept",
     "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred|accepted",
     "evidence": ["path:line"], "reason": "…",
-    "improbable": false, "improbable_because": "…|null", "harm": "none|security|data|silent",
+    "improbable": false, "improbable_because": "…|null", "no_gain": false, "no_gain_because": "…|null",
+    "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
     "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
     "dismissal_check": null, "check_reason": "…"
@@ -436,7 +495,7 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 
 - The review file's `findings`, the report's `entries` and the check's `verdicts` are each a
   list of objects with a string `fingerprint`, and every other field the checker reads holds
-  its type when present: strings (`improbable_because` included), `start_line` an integer, `improbable` a boolean, `evidence` a
+  its type when present: strings (`improbable_because` and `no_gain_because` included), `start_line` an integer, `improbable` and `no_gain` booleans, `evidence` a
   list of strings. An ill-shaped document fails the step like any other violation.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
   decision names a fingerprint it did not report.
@@ -450,7 +509,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   files the fix changes, as the triager's `fix` names them, and is information only: a commit
   that touches neither the finding's file nor a listed file is recorded with a **warning**, in
   `record`'s output and the step's `warnings`, for whoever reads the report to judge.
-- Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD.
+- Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD,
+  and its `path` is canonical and repo-relative: no `./` prefix, `..` segment or leading `/`.
 - A deferral names an issue in the repository under review that `gh` finds open, gives a reason, and is not of a RED finding whose
   origin is not `preexisting`: a
   deferral that fails one of these is refused like a report whose fields disagree, and recorded
@@ -464,6 +524,11 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   with no label required. It cites no code.
 - No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `improbable_because`. Its category alone never refuses it.
+- No no-gain dismissal has `harm` other than `none`, cites no evidence, or has an empty
+  `no_gain_because`; `no_gain` is a reason only to dismiss. None cites a file changed between
+  the origin base and HEAD, and none is recorded with no origin base to compare against: the
+  ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
+  record.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 
@@ -561,7 +626,8 @@ once:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
-   `dismissal_check` is `null`. It
+   `dismissal_check` is `null`, and the names of the files the change touches
+   (`git diff --name-only <origin_base>..HEAD`, as "Roles and what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
    once:** it is handed once, with every pass's reason and evidence, and `record` writes its
@@ -593,23 +659,25 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   complete review of the pull request, or the whole change when it says why. That replaces
   `status`'s `base` and `head`, which are never passed, and `--full` is never passed either. A
   lost `pr` ledger restarts the pass count at 1, never the range.
-- **The review file is built from the threads.** `run --pr --json` carries no findings list, so
-  a pass's `<review.json>` is `{"findings": [...]}` with one entry per fingerprint among the open
-  agtk finding threads (root comment by the review App's login, one fingerprint marker, as
-  `pr-review-resolver`'s "agtk findings" defines it) whose latest comment is not this account's
-  and whose `root` no review file of a pass the ledger records lists. A thread is identified by
-  `root`, its root comment's id, never by its fingerprint alone: the engine posts a finding again
-  on a new thread when its only thread is outdated, and that thread is triaged on its own
-  evidence even when the fingerprint was decided before. An entry takes `fingerprint` from the
-  marker, `category` from the heading, `path` and `start_line` from its first thread, `severity`
-  as the highest of its threads' and `origin` `introduced` when any of them is (absent
-  ` · _pre-existing_` after the bold severity span, a thread is introduced), and `roots`, the
-  list of its threads' root ids. The checker accepts that shape as it accepts `run --json`'s and
-  ignores `roots`. The triager and the Dismissal check are handed every thread's text. A dismissal
-  stands only when its evidence stops every thread's scenario, and a deferral only when its
-  evidence of scope, and of why waiting is acceptable, holds for every thread's scenario;
-  otherwise the fingerprint is fixed or escalated. A pass with no such thread is still begun and
-  recorded, with an empty list.
+- **The review file is built from the threads.** `run --pr --json` carries no findings list, so a
+  pass's `<review.json>` is `{"findings": [...], "origin_base": "<sha>"}`, with one entry per
+  fingerprint among the open agtk finding threads (root comment by the review App's login, one
+  fingerprint marker, as `pr-review-resolver`'s "agtk findings" defines it) whose latest comment
+  is not this account's and whose `root` no review file of a pass the ledger records lists. A
+  thread is identified by `root`, its root comment's id, never by its fingerprint alone: the
+  engine posts a finding again on a new thread when its only thread is outdated, and that thread
+  is triaged on its own evidence even when the fingerprint was decided before. An entry takes
+  `fingerprint` from the marker, `category` from the heading, `path` and `start_line` from its
+  first thread, `severity` as the highest of its threads' and `origin` `introduced` when any of
+  them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
+  `roots`, the list of its threads' root ids. The Fixer gives the review file `origin_base`, the
+  pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
+  evidence can be checked against what the change edits. The checker accepts that shape as it
+  accepts `run --json`'s and ignores `roots`. The triager and the Dismissal check are handed every
+  thread's text. A dismissal stands only when its evidence stops every thread's scenario, and a
+  deferral only when its evidence of scope, and of why waiting is acceptable, holds for every
+  thread's scenario; otherwise the fingerprint is fixed or escalated. A pass with no such thread
+  is still begun and recorded, with an empty list.
 - **A prompt-injection thread is in every pass's review file.** Every agtk finding thread whose
   category is `security:prompt-injection` or a sub-category of it is listed, resolved or not,
   even when an earlier pass's review file lists its `root`s and even when its latest comment is
@@ -645,7 +713,7 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
 Per pass: the panel, the findings, how many were fixed, dismissed and escalated (with each
 escalation's outcome), and the cost from the engine's record. Per fixed finding: how its
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
-dismissal with its evidence, marked **improbable** or **no repro** where it is one, and its
+dismissal with its evidence, marked **improbable**, **no gain** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
 check reached it. Then every GREEN remark, as fixed with its commit or left with its reason. Then every deferral, with its issue, reason, evidence and the check's verdict.
 Then every accepted finding, with its risk and tracked issue; each at or above the approval floor

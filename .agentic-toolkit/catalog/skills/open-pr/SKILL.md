@@ -223,7 +223,7 @@ adds the argument on its own; the caller knows whether anybody is there to appro
 
 Report its outcome as it gave it: the passes, what each cost, what was fixed and how, each
 escalation's outcome, every dismissal posted as a false-positive marking with its evidence
-(the improbable ones marked so), and the threads waiting for a person to resolve. Anything but
+(the improbable and no-gain ones marked so), and the threads waiting for a person to resolve. Anything but
 clean means the pull request is open and not ready, so say that and do not describe the branch
 as shipped.
 

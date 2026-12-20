@@ -96,9 +96,10 @@ var (
 	// of the finding's severity, so the open deferrals of a repository and how
 	// much each matters are read off its labels.
 	severities = []string{"RED", "AMBER", "GREEN"}
-	// What a failure scenario damages if it happens. An improbable dismissal
-	// is judged by this, never by the finding's category: only harm none may
-	// be dismissed as improbable, whatever the finding is filed under.
+	// What a failure scenario damages if it happens, never discounted by who
+	// could make it happen. An improbable or no-gain dismissal is judged by
+	// this, never by the finding's category: only harm none may be dismissed
+	// as either, whatever the finding is filed under.
 	harms = []string{"none", "security", "data", "silent"}
 )
 

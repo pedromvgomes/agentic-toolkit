@@ -62,6 +62,11 @@ check, a missing validation or a broken rule the change's feature depends on, wh
 line. The finding's origin says whether the change introduced the defect or only relies on
 it, decided as the "Origin" section below describes.
 
+A change that closes a defect is itself in scope. One that removes or disables the behaviour the
+defect concerns, so the failure can no longer be reached, or that adds its own version of a
+mechanism the repository already has for the concern (redaction, escaping, authorisation,
+validation), is a finding: name the behaviour lost or the mechanism it should have used.
+
 # The failure scenario
 
 Every finding carries a failure scenario: the concrete inputs or state, and the sequence of
@@ -106,6 +111,20 @@ failure that needs several independent unlikely conditions at once is not RED, a
 one confined to test code, documentation or developer tooling that never runs in production —
 except a test that passes whether or not the code it covers is correct, which is at least AMBER
 because it hides the next defect.
+
+A scenario that needs a hostile input names who can write that input and what the failure gives
+them that writing it did not already. Who can write a value is decided by its contents, not its
+channel: a file or variable the runner sets can still carry a pull request author's text. When
+writing the input already needs access equal to or greater than what the failure yields, on the
+same axis (the same tenant, user, host and credential scope), and the failure exposes, corrupts and
+executes nothing and fails nothing silently, the finding is GREEN: still filed, and its issue
+cites, by path:line, the line where the input is set and names who can write it there. An argument
+that rests on a file the change itself edits, such as a workflow the change touches, does not
+qualify, since the person it guards against may have written the change: such a finding keeps the
+severity its harm calls for. A finding at a sink that is always guarded (authorisation, secrets in
+logs or output, untrusted data reaching a shell, query, eval, template or path, outbound URLs,
+deserialisation, archive extraction, redirects, code fetched and then run, tenant isolation) is
+never downgraded on this ground: it keeps the severity its harm calls for.
 
 # Confidence
 
@@ -161,6 +180,7 @@ Attack questions:
 - Which value here can somebody outside the program choose, and where does it end up?
 - What does the change do when that value carries a quote, a newline, `..` or another host?
 - Which entry point reaches this code without passing the check that guards its siblings?
+- Whoever can set that value: what does the failure give them that setting it did not already?
 - What credential is in scope while this runs, and what could the code it runs do with it?
 
 Easy to miss:

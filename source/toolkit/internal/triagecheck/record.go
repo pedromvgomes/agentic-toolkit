@@ -3,6 +3,7 @@ package triagecheck
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -43,6 +44,7 @@ var (
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"improbable", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"improbable_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"no_gain", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"no_gain_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -154,8 +156,14 @@ func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what s
 			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not path:line or path:start-end", fp, ledgerdoc.Repr(cite)))
 			continue
 		}
-		path := group(citation, m, "path")
-		body, ok := c.git.FileAtHead(path)
+		file := group(citation, m, "path")
+		// The HEAD lookup and the changed-file lookup key on the same string only
+		// when it is canonical: ./a.go reads at HEAD and is never a changed name.
+		if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not a repo-relative path", fp, ledgerdoc.Repr(cite)))
+			continue
+		}
+		body, ok := c.git.FileAtHead(file)
 		if !ok {
 			*errs = append(*errs, fmt.Sprintf("%s: evidence %s names a file absent at HEAD", fp, ledgerdoc.Repr(cite)))
 			continue
@@ -169,7 +177,7 @@ func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what s
 			end, _ = strconv.ParseInt(e, 10, 64)
 		}
 		if start < 1 || end < start || end > count {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, ledgerdoc.Repr(cite), path, count))
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, ledgerdoc.Repr(cite), file, count))
 		}
 	}
 }
@@ -574,6 +582,9 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 			fixes = append(fixes, *f)
 		}
 	}
+	if err := c.checkNoGainEvidence(ledger, review, open.Pass, seen, &errs); err != nil {
+		return nil, err
+	}
 
 	if c.allForm(errs) {
 		return errs, nil
@@ -589,8 +600,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	entriesOut, unfixed := c.passEntries(open.Pass, want, seen)
 	// The first pass reviews the whole change, so its origin base is the
 	// phase's; a later pass's is whatever it was handed, and records nothing.
-	// A review document without one (a pull request's, transcribed from
-	// threads) records nothing either.
+	// A review document without one records nothing either.
 	originBase := ""
 	if base, ok := review.(obj)["origin_base"].(string); ok && open.Pass == 1 {
 		originBase = strings.TrimSpace(base)
@@ -814,24 +824,84 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 	}
 }
 
-// checkHarm holds a decision's harm to the contract: improbable is a reason
-// only to dismiss, only with harm none and only with its unlikely
-// preconditions named, and a harm is one of harms.
+// checkHarm holds a decision's harm to the contract: improbable and no gain
+// are each a reason only to dismiss, only with harm none and only with their
+// grounds named, and a harm is one of harms.
 func checkHarm(fp string, e obj, errs *[]string) {
-	if ledgerdoc.Truthy(e["improbable"]) {
-		if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
-			*errs = append(*errs, fp+": improbable is only a reason to dismiss")
-		}
-		if e["harm"] != "none" {
-			*errs = append(*errs, fmt.Sprintf("%s: dismissed as improbable with harm %s; only harm none may be", fp, ledgerdoc.Repr(e["harm"])))
-		}
-		if strings.TrimSpace(ledgerdoc.AsString(e["improbable_because"])) == "" {
-			*errs = append(*errs, fp+": dismissed as improbable with no improbable_because naming its unlikely preconditions")
-		}
-	}
+	checkHarmlessDismissal(fp, e, errs, "improbable", "improbable_because", "its unlikely preconditions")
+	checkHarmlessDismissal(fp, e, errs, "no_gain", "no_gain_because", "who writes the input and what the failure gives them")
 	if harm := e["harm"]; harm != nil && !slices.Contains(harms, ledgerdoc.AsString(harm)) {
 		*errs = append(*errs, fmt.Sprintf("%s: harm %s is not one of %s", fp, ledgerdoc.Repr(harm), strings.Join(harms, "|")))
 	}
+}
+
+// checkHarmlessDismissal holds one reason a dismissal may rest on only when
+// its scenario harms nothing: the flag key is a reason only to dismiss, only
+// with harm none, and only with the because key naming what grounds names.
+func checkHarmlessDismissal(fp string, e obj, errs *[]string, key, because, grounds string) {
+	if !ledgerdoc.Truthy(e[key]) {
+		return
+	}
+	label := strings.ReplaceAll(key, "_", " ")
+	if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
+		*errs = append(*errs, fmt.Sprintf("%s: %s is only a reason to dismiss", fp, label))
+	}
+	if e["harm"] != "none" {
+		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with harm %s; only harm none may be", fp, label, ledgerdoc.Repr(e["harm"])))
+	}
+	if strings.TrimSpace(ledgerdoc.AsString(e[because])) == "" {
+		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with no %s naming %s", fp, label, because, grounds))
+	}
+}
+
+// checkNoGainEvidence holds each no-gain dismissal to evidence the change did
+// not write: who can write an input is settled only by code outside the
+// change, since the change's author writes everything inside it. The change
+// is every file that differs between its origin base and HEAD; the base is
+// the one the phase's first pass recorded. Only the first pass, which records
+// its document's origin_base, may take it from the review document: a later
+// pass's document is whatever it was handed, and a base at or after the change
+// would narrow the changed set to nothing. A no-gain dismissal with no base to
+// compare against is refused.
+func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pass int64, seen orderedFindings, errs *[]string) error {
+	var noGain []string
+	for _, fp := range seen.order {
+		if ledgerdoc.Truthy(seen.byFP[fp]["no_gain"]) {
+			noGain = append(noGain, fp)
+		}
+	}
+	if len(noGain) == 0 {
+		return nil
+	}
+	base := ledger.OriginBase()
+	if m, ok := review.(obj); ok && base == "" && pass == 1 {
+		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
+	}
+	if base == "" {
+		for _, fp := range noGain {
+			*errs = append(*errs, fp+": dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none")
+		}
+		return nil
+	}
+	changed, err := c.git.ChangedSince(base)
+	if err != nil {
+		return ledgerdoc.Refuse("origin_base %s names no commit to compare no-gain evidence against: %v", ledgerdoc.Repr(base), err)
+	}
+	for _, fp := range noGain {
+		reported := map[string]bool{}
+		for _, cite := range ledgerdoc.AsList(seen.byFP[fp]["evidence"]) {
+			m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
+			if m == nil {
+				continue
+			}
+			file := group(citation, m, "path")
+			if changed[file] && !reported[file] {
+				reported[file] = true
+				*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain on evidence the change itself wrote: %s", fp, file))
+			}
+		}
+	}
+	return nil
 }
 
 // passEntries is the ledger entry of each decision a pass recorded, in the
@@ -873,6 +943,8 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			"reason":             reason,
 			"improbable":         ledgerdoc.Truthy(e["improbable"]),
 			"improbable_because": e["improbable_because"],
+			"no_gain":            ledgerdoc.Truthy(e["no_gain"]),
+			"no_gain_because":    e["no_gain_because"],
 			"harm":               e["harm"],
 			"commit":             commit,
 			"test":               e["test"],

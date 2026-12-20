@@ -292,7 +292,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   estimate it.
 - The outcome, whether the ledger was lost, and the total spent across every pass.
 - **Every dismissal**, with its finding, its `path:line` evidence, its reason and its reply's
-  link, marked **improbable** or **no repro** where it is one, with the Dismissal check's
+  link, marked **improbable**, **no gain** or **no repro** where it is one, with the Dismissal check's
   verdict. These are the agent's own judgements that a finding is not a defect, and whoever
   resolves the thread is agreeing with them. A dismissal the check has not reached (the loop
   stopped first) is listed as unchecked, with no reply posted.

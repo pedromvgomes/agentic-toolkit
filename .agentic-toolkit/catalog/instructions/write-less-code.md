@@ -12,7 +12,7 @@ Take the first option that fully works:
 
 1. It does not need to exist. Skip what nobody asked for, and say so in one line.
 2. The codebase already has it. Use the existing helper, component or pattern the way its
-   neighbours do.
+   neighbours do. A fix for a review finding starts here too.
 3. The standard library or the platform does it. Use that, unless the project has its own.
 4. An installed dependency does it. Never add a dependency for a few lines.
 5. It fits in one line a reader takes in at a glance.
@@ -29,7 +29,7 @@ Rules:
   assertion.
 - A shortcut with a known limit gets a one-line comment naming the limit and when to outgrow it.
 
-Never cut validation at trust boundaries, error handling that prevents data loss, security,
+Never cut validation at trust boundaries (as "Proportionate defenses" defines them), error handling that prevents data loss, security,
 accessibility, or anything the user asked for. Writing less never means leaving part of the
 change undone.
 

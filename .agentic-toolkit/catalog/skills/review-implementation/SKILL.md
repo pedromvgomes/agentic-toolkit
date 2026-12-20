@@ -91,7 +91,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
 3. If the run reached no verdict, stop (see "Stopping").
-4. Dispatch `review-triager` with this pass's RED and AMBER findings, nothing else.
+4. Dispatch `review-triager` with this pass's RED and AMBER findings and the output of
+   `git diff --name-only <origin_base>..HEAD`, nothing else.
 5. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
    project's own checks and committing each fix — "Resolving an escalation" and "Applying
    fixes" in `triage.md`.
@@ -177,7 +178,7 @@ impossible — and the test that would fail if it returned. A fix that cannot sa
 closed the scenario.
 
 Then the dismissals: each with its finding, its `path:line` evidence and its reason, marked
-**improbable** or **no repro** where it is one, and the Dismissal check's verdict. Then the
+**improbable**, **no gain** or **no repro** where it is one, and the Dismissal check's verdict. Then the
 roles the session played itself, if any; whether the ledger was lost; the outcome; and the total
 spent across every pass. A loop is the one place where the cost of a review is not obvious from
 a single number, and somebody deciding whether to raise `--max` needs it.

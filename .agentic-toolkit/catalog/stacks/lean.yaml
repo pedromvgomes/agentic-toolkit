@@ -1,8 +1,14 @@
 description: |
   Lean stack — keeps a session's output small. An instruction to write the least code that
-  fully solves the task shrinks the diff, and Claude Code's built-in Concise output style
-  shrinks the replies.
+  fully solves the task shrinks the diff, an instruction to add a guard only where someone could
+  gain from the input it stops (and to fix a finding with the repository's own mechanism, never
+  by removing the behaviour) keeps defensive code proportionate, and Claude Code's built-in
+  Concise output style shrinks the replies. A review note holds a change to the
+  proportionate-defenses instruction, so a review asks the same questions the author did.
 instructions:
   - write-less-code
+  - proportionate-defenses
+review-notes:
+  - proportionate-defenses
 settings:
   - output-style-concise

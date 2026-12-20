@@ -63,7 +63,8 @@ the worktree. Each run:
    prompt-injection thread, resolved or not, even one whose latest comment is this account's: a
    ledger lost since its left-for-a-person reply then records it left again, and one its author
    resolved is still left, not clean. That is this pass's review.
-3. Dispatch `review-triager` with its RED and AMBER findings, settle every escalation and apply
+3. Dispatch `review-triager` with its RED and AMBER findings and the names of the files the
+   change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
    Exit 1 is one of two things, told apart by the first line of stderr. `triage unreliable:` is
@@ -111,7 +112,7 @@ and so does the report.
 End with the Phase 5.4 table, then everything `triage.md`'s "Reporting" lists for this run:
 each fix with how its `Fails when:` scenario was closed and its test; each escalation's outcome;
 and **every dismissal posted as an `agtk: false positive` marking**, with its reason and its
-`path:line` evidence, marked **improbable** or **no repro** where it is one. Whoever resolves
+`path:line` evidence, marked **improbable**, **no gain** or **no repro** where it is one. Whoever resolves
 those threads is agreeing with them, so they need to see each one. Then every finding left for
 a person, by its thread's link, noting each whose thread someone resolved: resolving it settled
 nothing, and it still stands. Then the ledger's `next`, and
