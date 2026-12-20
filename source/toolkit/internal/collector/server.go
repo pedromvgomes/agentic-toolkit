@@ -18,6 +18,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 // maxBody bounds a request body after gzip decoding.
@@ -124,29 +125,12 @@ func loopbackHostOnly(next http.Handler) http.Handler {
 		} else {
 			host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 		}
-		if !loopbackHost(host) {
+		if !usagetoken.IsLoopback(host) {
 			http.Error(w, "Host must be a loopback address", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// loopbackHost reports whether host is localhost, an IPv4 address in
-// 127.0.0.0/8, or ::1. A name that only starts like one, such as
-// 127.0.0.1.example.com, is not, and neither is an IPv4-mapped IPv6 address.
-func loopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
-	if strings.Contains(host, ":") {
-		return ip.Equal(net.IPv6loopback)
-	}
-	return ip.IsLoopback()
 }
 
 // Listen listens on the loopback interface at port.

@@ -207,15 +207,15 @@ func validEndpoint(s string) bool {
 	case "https":
 		return true
 	case "http":
-		return isLoopback(u.Hostname())
+		return IsLoopback(u.Hostname())
 	}
 	return false
 }
 
-// isLoopback reports whether host is localhost, an IPv4 address in
+// IsLoopback reports whether host is localhost, an IPv4 address in
 // 127.0.0.0/8, or ::1. A name that only starts like one, such as
 // 127.0.0.1.example.com, is not, and neither is an IPv4-mapped IPv6 address.
-func isLoopback(host string) bool {
+func IsLoopback(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}
