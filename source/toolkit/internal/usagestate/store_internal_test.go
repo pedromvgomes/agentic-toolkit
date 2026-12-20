@@ -160,3 +160,40 @@ func TestBindReportsNotBoundWhenTheReboundBatchCannotBeWritten(t *testing.T) {
 		t.Error("Bind reported the batch bound beside the error")
 	}
 }
+
+func TestFitBatchLeavesNothingOutWhenTheWholeBatchFits(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), testRow("b")}
+	raw, err := marshalBatch("id", "", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, oversize, got, left, err := fitBatch("id", "", rows, int64(len(raw)))
+	if err != nil || len(kept) != 2 || len(oversize) != 0 || left != 0 || string(got) != string(raw) {
+		t.Errorf("fitBatch = %d kept, %d oversize, left %d, %v; want both rows kept and none left out", len(kept), len(oversize), left, err)
+	}
+}
+
+func TestFitBatchHoldsARowWhoseBatchAloneFillsTheRoomExactly(t *testing.T) {
+	const room = 4096
+	exact := rowOfBatchSize(t, room)
+	exact.RequestID = "exact"
+	rows := []usagerow.Row{exact, testRow("b")}
+	kept, oversize, raw, left, err := fitBatch("id", "", rows, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oversize) != 0 {
+		t.Errorf("oversize = %d rows, want the row that fills the room held", len(oversize))
+	}
+	if len(kept) != 1 || left != 1 || int64(len(raw)) > room {
+		t.Errorf("fitBatch kept %d, left %d, %d bytes; want one row kept, one left out, within %d", len(kept), left, len(raw), room)
+	}
+}
+
+func TestFitBatchReportsEveryRowOversizeWithNoneLeftOut(t *testing.T) {
+	rows := []usagerow.Row{testRow("a"), testRow("b")}
+	kept, oversize, raw, left, err := fitBatch("id", "", rows, 10)
+	if err != nil || len(kept) != 0 || len(oversize) != 2 || raw != nil || left != 0 {
+		t.Errorf("fitBatch = %d kept, %d oversize, left %d, %v; want every row oversize and none left out", len(kept), len(oversize), left, err)
+	}
+}
