@@ -963,3 +963,73 @@ func TestAnUnheldSendIsBoundedOnlyByASetRequestTimeout(t *testing.T) {
 		})
 	}
 }
+
+// breakOutbox puts a regular file where dir's Outbox directory goes, so every
+// store operation that reads or writes the Outbox fails.
+func breakOutbox(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "outbox"), []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRowsTheOutboxCannotTakeAreAnswered503AndNotSent(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
+	breakOutbox(t, r.dir)
+	var delta usagestate.Counters
+	if code := r.s.forward(context.Background(), testRows(t, "r1"), &delta); code != http.StatusServiceUnavailable {
+		t.Errorf("forward = %d, want 503", code)
+	}
+	if delta != (usagestate.Counters{}) {
+		t.Errorf("delta %+v, want none", delta)
+	}
+	if got := len(r.s.kick); got != 0 {
+		t.Errorf("flush triggers %d, want 0", got)
+	}
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestAFlushThatCannotReadTheOutboxIsStampedAsFailed(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
+	breakOutbox(t, r.dir)
+	if err := r.s.flush(context.Background()); err == nil {
+		t.Fatal("flush returned no error")
+	}
+	fs, err := r.store.FlushState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fs.LastFailure.Equal(fixedNow) || fs.FailureReason == "" {
+		t.Errorf("flush state %+v, want a failure stamped at %v", fs, fixedNow)
+	}
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestAnAcknowledgementTheStoreRefusesKeepsTheBatchAndCountsNothing(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
+	if res, err := r.store.Stage(testRows(t, "r1")); err != nil || res.Staged != 1 {
+		t.Fatalf("Stage = %+v, %v", res, err)
+	}
+	bs, err := r.store.Pending()
+	if err != nil || len(bs) != 1 {
+		t.Fatalf("Pending = %+v, %v", bs, err)
+	}
+	breakUsageLock(t, r.dir)
+	lock := filepath.Join(r.dir, "usage.lock")
+	if err := r.s.ack(bs[0], []usageingest.Rejection{{RequestID: "r1", Reason: "nope"}}); err == nil {
+		t.Fatal("ack returned no error")
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.pending(t); n != 1 {
+		t.Errorf("pending rows %d, want the batch kept", n)
+	}
+	if c := r.counters(t); c != (usagestate.Counters{}) {
+		t.Errorf("counters %+v, want none", c)
+	}
+}

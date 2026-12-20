@@ -64,11 +64,11 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if id.Repo != nil {
 		sess.Repo = *id.Repo
 	}
-	if err := s.store.PutSession(b.SessionID, sess); err != nil {
-		http.Error(w, "session table unwritable", http.StatusInternalServerError)
-		return
+	err := s.store.PutSession(b.SessionID, sess)
+	if err == nil {
+		_, err = s.store.EvictSessions(s.now())
 	}
-	if _, err := s.store.EvictSessions(s.now()); err != nil {
+	if err != nil {
 		http.Error(w, "session table unwritable", http.StatusInternalServerError)
 		return
 	}

@@ -95,10 +95,8 @@ func (s *Store) AckRejected(b Batch, rejected []Rejected) (gone int, err error) 
 		at := time.Now().UTC().Format(time.RFC3339)
 		entries := make([][]byte, 0, len(rejected))
 		for _, r := range rejected {
-			raw, err := json.Marshal(rejectedEntry{At: at, Batch: b.ID, RequestID: clipID(r.RequestID), Reason: clip(r.Reason)})
-			if err != nil {
-				return 0, fmt.Errorf("usagestate: marshal rejected row: %w", err)
-			}
+			// An entry of strings always marshals.
+			raw, _ := json.Marshal(rejectedEntry{At: at, Batch: b.ID, RequestID: clipID(r.RequestID), Reason: clip(r.Reason)})
 			entries = append(entries, append(raw, '\n'))
 		}
 		if err := appendLog(s.dir, rejectedLogName, entries); err != nil {

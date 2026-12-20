@@ -3,6 +3,7 @@ package collector
 import (
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -187,7 +188,10 @@ func (s *Server) Stats() (usagestate.Stats, error) {
 
 func (s *Server) handleIdentity(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = fmt.Fprintf(w, `{"daemon":%q,"agtk_version":%q}`, IdentityName, s.version)
+	_ = json.NewEncoder(w).Encode(struct {
+		Daemon      string `json:"daemon"`
+		AgtkVersion string `json:"agtk_version"`
+	}{IdentityName, s.version})
 }
 
 // readBody returns the request's JSON body, gzip decoded, writing the error

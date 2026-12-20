@@ -104,6 +104,25 @@ func TestParseLogsKeepsSkillNameOnlyWhenPresent(t *testing.T) {
 	}
 }
 
+func TestParseLogsReadsAnUnreadableTokenCountAsZero(t *testing.T) {
+	body := `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"attributes":[` +
+		`{"key":"event.name","value":{"stringValue":"api_request"}},` +
+		`{"key":"request_id","value":{"stringValue":"req_c"}},` +
+		`{"key":"session.id","value":{"stringValue":"sess_c"}},` +
+		`{"key":"input_tokens","value":{"intValue":1.5}},` +
+		`{"key":"output_tokens","value":{"stringValue":"9"}},` +
+		`{"key":"cache_read_tokens","value":{"intValue":"99999999999999999999"}},` +
+		`{"key":"cache_creation_tokens","value":{"intValue":"4"}}]}]}]}]}`
+	events, _, err := parseLogs([]byte(body))
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%d err=%v", len(events), err)
+	}
+	row := events[0].row(registration{}, "v")
+	if row.InputTokens != 0 || row.OutputTokens != 0 || row.CacheReadTokens != 0 || row.CacheWriteTokens != 4 {
+		t.Errorf("token counts %d %d %d %d, want 0 0 0 4", row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheWriteTokens)
+	}
+}
+
 func TestParseLogsRejectsMalformedJSON(t *testing.T) {
 	events, ignored, err := parseLogs([]byte(`{"resourceLogs":[`))
 	if err == nil {

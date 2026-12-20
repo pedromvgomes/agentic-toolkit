@@ -274,7 +274,7 @@ func failReleaseDuring(t *testing.T, stateDir, name string, op func() error) err
 	t.Helper()
 	fifo := filepath.Join(stateDir, name)
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Skipf("mkfifo: %v", err)
+		t.Fatalf("mkfifo: %v", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- op() }()
@@ -323,5 +323,73 @@ func TestACorruptCountersFileThatCannotBeMovedAsideFailsTheRead(t *testing.T) {
 	}
 	if err := s.AddCounters(usagestate.Counters{IgnoredEvents: 1}); err == nil || !strings.Contains(err.Error(), "quarantine") {
 		t.Errorf("AddCounters = %v, want the quarantine error", err)
+	}
+}
+
+func TestCountersAndSessionsFailWithoutTheUsageLock(t *testing.T) {
+	s, dir := newStore(t)
+	breakUsageLock(t, dir)
+	if err := s.AddCounters(usagestate.Counters{IgnoredEvents: 1}); err == nil {
+		t.Error("AddCounters returned no error")
+	}
+	if err := s.PutSession("s1", usagestate.Session{LastSeen: t0}); err == nil {
+		t.Error("PutSession returned no error")
+	}
+	assertAbsent(t, filepath.Join(dir, "counters.json"))
+	assertAbsent(t, filepath.Join(dir, "sessions.json"))
+}
+
+func TestAnUnreadableSessionTableThatCannotBeMovedAsideFailsTheUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(t *testing.T, path string)
+	}{
+		{"corrupt", func(t *testing.T, path string) { writeFile(t, path, "{nope") }},
+		{"not a file", occupy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, dir := newStore(t)
+			tc.spoil(t, filepath.Join(dir, "sessions.json"))
+			readOnlyState(t, dir)
+			if err := s.PutSession("s1", usagestate.Session{LastSeen: t0}); err == nil || !strings.Contains(err.Error(), "quarantine") {
+				t.Errorf("PutSession = %v, want the quarantine error", err)
+			}
+		})
+	}
+}
+
+func TestASessionWhoseTimeCannotBeWrittenIsRefusedAndTheTableKept(t *testing.T) {
+	s, dir := newStore(t)
+	if err := s.PutSession("s1", usagestate.Session{Project: "p", LastSeen: t0}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "sessions.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	far := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.PutSession("s2", usagestate.Session{LastSeen: far}); err == nil || !strings.Contains(err.Error(), "marshal sessions") {
+		t.Errorf("PutSession = %v, want the marshal error", err)
+	}
+	assertFileHolds(t, path, string(before))
+}
+
+func TestAnsweringAGoneBatchFailsWhenTheOutboxCannotBeRead(t *testing.T) {
+	s, dir := newStore(t)
+	mustStage(t, s, rows("m1"))
+	b := mustPending(t, s)[0]
+	if err := s.Ack(b); err != nil {
+		t.Fatal(err)
+	}
+	// A group-writable Outbox is refused when it is read, while a batch file
+	// absent from it still reads as gone.
+	outbox := filepath.Join(dir, "outbox")
+	if err := os.Chmod(outbox, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(outbox, 0o700) })
+	if gone, err := s.AckRejected(b, nil); err == nil || gone != 0 {
+		t.Errorf("AckRejected = %d, %v; want an error", gone, err)
 	}
 }

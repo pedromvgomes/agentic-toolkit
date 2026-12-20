@@ -61,10 +61,8 @@ func (s *Store) AddCounters(delta Counters) (err error) {
 	c.IgnoredEvents += delta.IgnoredEvents
 	c.RejectedRows += delta.RejectedRows
 	c.LostRows += delta.LostRows
-	raw, err := json.MarshalIndent(countersDoc{Version: countersVersion, Counters: c}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("usagestate: marshal counters: %w", err)
-	}
+	// A document of integers always marshals.
+	raw, _ := json.MarshalIndent(countersDoc{Version: countersVersion, Counters: c}, "", "  ")
 	return writeFileAtomic(filepath.Join(s.dir, countersFileName), append(raw, '\n'))
 }
 

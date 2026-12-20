@@ -44,13 +44,13 @@ func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usages
 		ctx, cancel = context.WithTimeout(ctx, s.timeout)
 		defer cancel()
 	}
-	answer, err := s.sender.Send(ctx, send)
-	if err != nil {
-		delta.RejectedRows += int64(len(answer.Rejected))
-		delta.LostRows += int64(len(send) - answer.Accepted - len(answer.Rejected))
+	answer, sendErr := s.sender.Send(ctx, send)
+	answered := answer.Accepted + len(answer.Rejected)
+	delta.RejectedRows += int64(len(answer.Rejected))
+	if sendErr != nil {
+		delta.LostRows += int64(len(send) - answered)
 		return http.StatusServiceUnavailable
 	}
-	delta.RejectedRows += int64(len(answer.Rejected))
 	return http.StatusOK
 }
 

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,7 +83,7 @@ func TestRoutesAndStatuses(t *testing.T) {
 	defer resp.Body.Close()
 	want(t, resp, 200)
 	got, _ := io.ReadAll(resp.Body)
-	if string(got) != `{"daemon":"agtk-collector","agtk_version":"9.9.9"}` {
+	if string(got) != `{"daemon":"agtk-collector","agtk_version":"9.9.9"}`+"\n" {
 		t.Errorf("identity body %q", got)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
@@ -225,18 +226,140 @@ func TestLogsOfASessionIdleForADayAreDropped(t *testing.T) {
 	}
 }
 
+// fakeListener reports addr as its address and fails every Accept with
+// acceptErr.
+type fakeListener struct {
+	addr      net.Addr
+	acceptErr error
+}
+
+func (l fakeListener) Accept() (net.Conn, error) { return nil, l.acceptErr }
+func (fakeListener) Close() error                { return nil }
+func (l fakeListener) Addr() net.Addr            { return l.addr }
+
 func TestServeRefusesANonLoopbackListener(t *testing.T) {
 	store, err := usagestate.Open(t.TempDir(), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", "0.0.0.0:0")
-	if err != nil {
-		t.Skipf("no wildcard listener: %v", err)
+	for _, addr := range []net.Addr{
+		&net.TCPAddr{IP: net.IPv4zero, Port: 43180},
+		&net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 43180},
+		&net.UnixAddr{Name: "/tmp/collector.sock", Net: "unix"},
+	} {
+		s := New(Options{Sender: idleSender(t), Store: store})
+		l := fakeListener{addr: addr, acceptErr: errors.New("accepted a connection")}
+		if err := s.Serve(l); err == nil || !strings.Contains(err.Error(), "loopback") {
+			t.Errorf("Serve(%s) = %v, want a loopback refusal", addr, err)
+		}
+		if s.loopStarted {
+			t.Errorf("Serve(%s) started the flush loop", addr)
+		}
 	}
-	defer l.Close()
-	if err := New(Options{Sender: idleSender(t), Store: store}).Serve(l); err == nil || !strings.Contains(err.Error(), "loopback") {
-		t.Errorf("Serve = %v, want a loopback refusal", err)
+}
+
+func TestServeReturnsTheErrorThatEndsItsListener(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{})
+	acceptErr := errors.New("listener gone")
+	l := fakeListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 43180}, acceptErr: acceptErr}
+	if err := r.s.Serve(l); !errors.Is(err, acceptErr) {
+		t.Errorf("Serve = %v, want %v", err, acceptErr)
+	}
+	if err := r.s.Shutdown(context.Background()); err != nil {
+		t.Errorf("Shutdown = %v", err)
+	}
+}
+
+func TestShutdownReturnsWhenItsContextEndsBeforeAFlushDoes(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	r := newRig(t, rigOpts{bound: 1 << 20, answer: func(ctx context.Context, ids []string) (int, string, error) {
+		once.Do(func() { close(entered) })
+		<-release
+		return acceptAll(ctx, ids)
+	}})
+	t.Cleanup(func() { close(release) })
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	<-entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := r.s.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Shutdown = %v, want %v", err, context.DeadlineExceeded)
+	}
+}
+
+func TestStatsReportsTheOutboxAndTheCounters(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{bound: 1 << 20})
+	var delta usagestate.Counters
+	if code := r.s.forward(context.Background(), testRows(t, "r1", "r2"), &delta); code != http.StatusOK {
+		t.Fatalf("forward = %d, want 200", code)
+	}
+	r.s.count(usagestate.Counters{IgnoredEvents: 3})
+	st, err := r.s.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.PendingRows != 2 || st.Counters != (usagestate.Counters{IgnoredEvents: 3}) {
+		t.Errorf("Stats = %+v, want 2 pending rows and 3 ignored events", st)
+	}
+}
+
+// breakUsageLock puts a directory where the state directory's usage lock
+// file goes, so every store operation that takes the lock fails.
+func breakUsageLock(t *testing.T, dir string) {
+	t.Helper()
+	path := filepath.Join(dir, "usage.lock")
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(path) })
+}
+
+func TestAnUnreadableSessionTableIsAnswered500(t *testing.T) {
+	r := newUnservedRig(t, rigOpts{})
+	breakUsageLock(t, r.dir)
+	for _, tc := range []struct {
+		path, body, msg string
+	}{
+		{"/v1/logs", string(logsJSON(api("r1", "known"))), "session table unreadable"},
+		{"/v1/sessions", `{"session_id":"s","monitoring_environment":"LOCAL"}`, "session table unwritable"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.s.http.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusInternalServerError || rec.Body.String() != tc.msg+"\n" {
+				t.Errorf("answer = %d %q, want 500 %q", rec.Code, rec.Body.String(), tc.msg+"\n")
+			}
+		})
+	}
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Errorf("sent %q with the session table unreadable", got)
+	}
+}
+
+func TestRegistrationStoresTheResolvedProjectAndRepo(t *testing.T) {
+	project, repo := "proj", "owner/repo"
+	r := newRig(t, rigOpts{resolve: func(context.Context, string, usageidentity.LookupEnv) usageidentity.Identity {
+		return usageidentity.Identity{Project: &project, Repo: &repo}
+	}})
+	r.register(t, "known")
+	sess, ok, err := r.store.GetSession("known")
+	if err != nil || !ok {
+		t.Fatalf("session known: %v %v", ok, err)
+	}
+	if sess.Project != project || sess.Repo != repo {
+		t.Errorf("session = %+v, want project %q and repo %q", sess, project, repo)
+	}
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	if rows := r.wire.rows(); len(rows) != 1 || rows[0]["project"] != project || rows[0]["repo"] != repo {
+		t.Errorf("sent %+v", rows)
 	}
 }
 
