@@ -269,7 +269,8 @@ func TestReadingTheSessionTableWritesNothing(t *testing.T) {
 // failReleaseDuring runs op with a FIFO at stateDir/name, which holds op
 // inside its read of that file with the lock taken, closes the lock's
 // descriptor so that releasing it fails, then lets op go on and returns its
-// error.
+// error. The descriptor is closed only once op is waiting on the FIFO: closing
+// it earlier can fail op inside acquiring the lock, which never reaches the FIFO.
 func failReleaseDuring(t *testing.T, stateDir, name string, op func() error) error {
 	t.Helper()
 	fifo := filepath.Join(stateDir, name)
@@ -278,16 +279,22 @@ func failReleaseDuring(t *testing.T, stateDir, name string, op func() error) err
 	}
 	done := make(chan error, 1)
 	go func() { done <- op() }()
+	// A non-blocking write open succeeds only once a reader has the FIFO open.
+	var w *os.File
 	deadline := time.Now().Add(10 * time.Second)
-	for !closeLockDescriptor(stateDir) {
+	for w == nil {
+		f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err == nil {
+			w = f
+			break
+		}
 		if time.Now().After(deadline) {
-			t.Fatal("the lock descriptor was never found")
+			t.Fatalf("the operation never reached the FIFO: %v", err)
 		}
 		time.Sleep(time.Millisecond)
 	}
-	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatalf("open fifo: %v", err)
+	if !closeLockDescriptor(stateDir) {
+		t.Error("the lock descriptor was not found")
 	}
 	_ = w.Close()
 	return <-done
@@ -353,6 +360,32 @@ func TestAnUnreadableSessionTableThatCannotBeMovedAsideFailsTheUpdate(t *testing
 			readOnlyState(t, dir)
 			if err := s.PutSession("s1", usagestate.Session{LastSeen: t0}); err == nil || !strings.Contains(err.Error(), "quarantine") {
 				t.Errorf("PutSession = %v, want the quarantine error", err)
+			}
+		})
+	}
+}
+
+func TestAnUnreadableSessionTableIsMovedAsideAndTheUpdateStillApplies(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(t *testing.T, path string)
+	}{
+		{"corrupt", func(t *testing.T, path string) { writeFile(t, path, "{nope") }},
+		{"another version", func(t *testing.T, path string) { writeFile(t, path, `{"version": 999, "sessions": {}}`) }},
+		{"not a file", occupy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, dir := newStore(t)
+			tc.spoil(t, filepath.Join(dir, "sessions.json"))
+			if err := s.PutSession("s1", usagestate.Session{Project: "p", LastSeen: t0}); err != nil {
+				t.Fatalf("PutSession = %v", err)
+			}
+			got, ok, err := s.GetSession("s1")
+			if err != nil || !ok || got.Project != "p" {
+				t.Fatalf("GetSession = %+v, %v, %v", got, ok, err)
+			}
+			if st := mustStats(t, s); len(st.Quarantined) != 1 {
+				t.Fatalf("quarantined = %v, want the old table moved aside", st.Quarantined)
 			}
 		})
 	}
