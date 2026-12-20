@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -832,5 +833,24 @@ func TestShutdownWithoutServeReturns(t *testing.T) {
 	}
 	if err := New(Options{Sender: idleSender(t), Store: store}).Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnUnheldSendThatFailsPartwayCountsOnlyTheUnansweredRowsLost(t *testing.T) {
+	var calls atomic.Int32
+	r := newRig(t, rigOpts{answer: func(_ context.Context, ids []string) (int, string, error) {
+		if calls.Add(1) == 1 {
+			return 200, answerBody(len(ids)-1, ids[0]), nil
+		}
+		return 500, "", nil
+	}})
+	r.register(t, "known")
+	evs := make([]event, 0, usageingest.MaxRows+1)
+	for i := 0; i <= usageingest.MaxRows; i++ {
+		evs = append(evs, api(fmt.Sprintf("r%d", i), "known"))
+	}
+	want(t, postLogs(t, r.base, evs...), 503)
+	if c := r.counters(t); c != (usagestate.Counters{LostRows: 1, RejectedRows: 1}) {
+		t.Errorf("counters %+v", c)
 	}
 }

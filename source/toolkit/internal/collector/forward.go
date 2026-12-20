@@ -17,8 +17,9 @@ import (
 // before the reply, under a context bounded by the request timeout and not
 // cancelled by the exporter hanging up: ingest may store a row whose request
 // was abandoned, and a send cut short would count it lost. A send that fails
-// answers 503 and counts every row it carried as lost, also when ingest
-// stored some of them, since none may be acknowledged.
+// answers 503, since the exporter may not treat the export as delivered; the
+// rows of the requests ingest answered before it failed are counted as
+// accepted or rejected, and only the rest are counted lost.
 func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usagestate.Counters) int {
 	if len(rows) == 0 {
 		return http.StatusOK
@@ -45,7 +46,8 @@ func (s *Server) forward(ctx context.Context, rows []usagerow.Row, delta *usages
 	}
 	answer, err := s.sender.Send(ctx, send)
 	if err != nil {
-		delta.LostRows += int64(len(send))
+		delta.RejectedRows += int64(len(answer.Rejected))
+		delta.LostRows += int64(len(send) - answer.Accepted - len(answer.Rejected))
 		return http.StatusServiceUnavailable
 	}
 	delta.RejectedRows += int64(len(answer.Rejected))
