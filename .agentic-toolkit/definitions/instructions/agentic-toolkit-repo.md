@@ -59,13 +59,13 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   nothing; ADR-0029), `reviewloop` (behind `agtk code-review loop begin|status|path|raise|run`: the review loop's ledger per branch and phase, its pass cap (five by default, ten at most, ADR 0052) and the next-step state machine; every ledger writer holds a flock on `<phase>.json.lock` from read to save, apart from `loop run`'s `<phase>.review.lock` held across a panel; `loop run` gates a review on the ledger and records the reviewed head; `loop raise` lifts a capped phase's cap and refuses unless stdin and stdout are terminals), `triagecheck` (the triage contract's checker behind `agtk code-review triage`: the checks a triage step must pass before it is recorded in the ledger, and the owner acceptance `agtk code-review accept` records in it (trust-based, ADR 0051); shells out to git and gh), `reviewgit` (reads git for the loop and the checker) and `ledgerdoc` (the untyped JSON layer both read and write their documents through), `relay` (dispatches a registered repository's own GitHub Actions workflow to
   post or approve on behalf of a machine holding no App registration; never imports `githubapp`),
   `cloudinit` (`agtk cloud init`: git identity and the user's own SSH signing key from `AGTK_*`
-  environment variables), `usage` (parses Claude Code session and subagent transcripts into
-  token-count rows deterministically, with no model call, and stamps each row with the Project,
-  repo, Claude account and host of the session's cwd), `usagestate` (the Collector's per-machine
-  Ledger and Outbox under the XDG state directory, behind a flock lock, plus the scan and flush
-  stamps and the rejected-row logs; unix only), `usagetoken` (the ingest token: format, file and
+  environment variables), `usagerow` (the ingest row, one model request keyed by `request_id`), `usageidentity` (resolves
+  a working directory to its Project and repo), `usagestate` (the Collector's per-machine Outbox under
+  the XDG state directory, keyed by `request_id` and bounded in bytes by `usage.outbox_max_bytes`,
+  dropping its oldest batches when full, behind a flock lock, plus the flush stamps and the
+  rejected-row logs; unix only), `usagetoken` (the ingest token: format, file and
   `AGTK_USAGE_TOKEN`; `Withhold` and `DenyTools` keep it out of spawned model runs), `usageingest`
-  (`agtk usage push`'s sender: wire format, retries, acknowledgement and classification of
+  (the Sender: wire format, retries, acknowledgement and classification of
   responses under the contract in `contracts/usage-ingest/`; also the device-flow client behind
   `agtk usage login`, whose token reaches `usagetoken`'s file and never stderr or a report), `gitremote`
   (stdlib-only strict `owner/repo` parser for a checkout's remote URL, shared by `review` and
