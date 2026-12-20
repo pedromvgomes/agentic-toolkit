@@ -60,11 +60,16 @@ bytes) of body. The byte bound is not expressible in the schema; a sender splits
 exceeds either bound. A batch of zero rows is valid and authenticated: it proves reachability and
 the token, and stores nothing.
 
-A row never carries `cwd`, and the schema rejects a row that does. `project`, `repo`,
-`git_branch`, `account_uuid`, `organization_uuid` and `user_email` are present and may be null.
+A row is one API request, keyed by `request_id`, a non-empty string. `request_id`, `session_id`,
+`harness`, `harness_version`, `agtk_version`, `timestamp`, `model`, the four token counts
+(`input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`) and
+`monitoring_environment` (`LOCAL`, `GHA`, `CLAUDE_CLOUD` or `AGENTIC_FACTORY`) are never null.
+`parent_session_id`, `prompt_id`, `parent_prompt_id`, `skill`, `parent_skill`, `agent_name`,
+`agent_id`, `project`, `repo`, `account_uuid`, `organization_uuid` and `user_email` are present
+and null when unknown. A row never carries `cwd`, and the schema rejects a row that does.
 `timestamp` is RFC 3339 in UTC, ending in `Z`.
 
-Every 2xx body is `{schema_version, accepted, rejected: [{session_id, message_id, reason}],
+Every 2xx body is `{schema_version, accepted, rejected: [{request_id, reason}],
 token: {state, expires_at}}`, with `state` `active` or `expiring` and `expires_at` an RFC 3339
 time or null. A 2xx body that does not validate, or whose `accepted` plus the number of
 `rejected` differs from the rows sent, is not an answer: a proxy or captive portal can answer
