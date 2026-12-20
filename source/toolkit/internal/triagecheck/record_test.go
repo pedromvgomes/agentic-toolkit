@@ -135,6 +135,11 @@ func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
 		{"evidence that is not a citation", nil, []any{cites("a.go", "a.go:x")},
 			[]string{"fp-1: evidence 'a.go' is not path:line or path:start-end",
 				"fp-1: evidence 'a.go:x' is not path:line or path:start-end"}},
+		{"evidence that is not a canonical repo-relative path", nil, []any{cites("./a.go:3", "a/../a.go:3", "/a.go:3", "../a.go:3")},
+			[]string{"fp-1: evidence './a.go:3' is not a repo-relative path",
+				"fp-1: evidence 'a/../a.go:3' is not a repo-relative path",
+				"fp-1: evidence '/a.go:3' is not a repo-relative path",
+				"fp-1: evidence '../a.go:3' is not a repo-relative path"}},
 		{"evidence in a missing file", nil, []any{cites("b.go:1")},
 			[]string{"fp-1: evidence 'b.go:1' names a file absent at HEAD"}},
 		{"evidence outside the file", nil,
@@ -292,6 +297,16 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": r.head()},
 				[]any{noGain("a.go:3")}),
 			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
+	})
+	t.Run("evidence in a changed file cited by a non-canonical path", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.head()
+		r.commit("a.go", 1)
+		r.mustBegin("pass")
+		wantFailure(t, "evidence the change wrote",
+			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
+				[]any{noGain("./a.go:1")}),
+			unreliable("fp-1: evidence './a.go:1' is not a repo-relative path"))
 	})
 	t.Run("no origin base", func(t *testing.T) {
 		r := newRepo(t)

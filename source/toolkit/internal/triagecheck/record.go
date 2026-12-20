@@ -3,6 +3,7 @@ package triagecheck
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -155,8 +156,14 @@ func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what s
 			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not path:line or path:start-end", fp, ledgerdoc.Repr(cite)))
 			continue
 		}
-		path := group(citation, m, "path")
-		body, ok := c.git.FileAtHead(path)
+		file := group(citation, m, "path")
+		// The HEAD lookup and the changed-file lookup key on the same string only
+		// when it is canonical: ./a.go reads at HEAD and is never a changed name.
+		if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not a repo-relative path", fp, ledgerdoc.Repr(cite)))
+			continue
+		}
+		body, ok := c.git.FileAtHead(file)
 		if !ok {
 			*errs = append(*errs, fmt.Sprintf("%s: evidence %s names a file absent at HEAD", fp, ledgerdoc.Repr(cite)))
 			continue
@@ -170,7 +177,7 @@ func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what s
 			end, _ = strconv.ParseInt(e, 10, 64)
 		}
 		if start < 1 || end < start || end > count {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, ledgerdoc.Repr(cite), path, count))
+			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, ledgerdoc.Repr(cite), file, count))
 		}
 	}
 }
@@ -892,10 +899,14 @@ func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pas
 	for _, fp := range noGain {
 		reported := map[string]bool{}
 		for _, cite := range ledgerdoc.AsList(seen.byFP[fp]["evidence"]) {
-			path, _, _ := strings.Cut(ledgerdoc.Str(cite), ":")
-			if changed[path] && !reported[path] {
-				reported[path] = true
-				*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain on evidence the change itself wrote: %s", fp, path))
+			m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
+			if m == nil {
+				continue
+			}
+			file := group(citation, m, "path")
+			if changed[file] && !reported[file] {
+				reported[file] = true
+				*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain on evidence the change itself wrote: %s", fp, file))
 			}
 		}
 	}

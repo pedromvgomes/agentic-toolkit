@@ -509,7 +509,8 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   files the fix changes, as the triager's `fix` names them, and is information only: a commit
   that touches neither the finding's file nor a listed file is recorded with a **warning**, in
   `record`'s output and the step's `warnings`, for whoever reads the report to judge.
-- Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD.
+- Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD,
+  and its `path` is canonical and repo-relative: no `./` prefix, `..` segment or leading `/`.
 - A deferral names an issue in the repository under review that `gh` finds open, gives a reason, and is not of a RED finding whose
   origin is not `preexisting`: a
   deferral that fails one of these is refused like a report whose fields disagree, and recorded
