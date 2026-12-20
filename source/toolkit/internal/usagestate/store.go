@@ -423,6 +423,8 @@ type Stats struct {
 	// Quarantined names every corrupt file moved aside in the directory, by
 	// this call or an earlier one.
 	Quarantined []string
+	// Counters are the Collector's counters.
+	Counters Counters
 }
 
 // Stats reports the size of the Outbox. Like Pending, it moves a corrupt
@@ -444,6 +446,9 @@ func (s *Store) Stats() (st Stats, err error) {
 	st.PendingBatches = len(ob.batches)
 	st.PendingRows = len(ob.pending)
 	st.PendingBytes = ob.bytes
+	if st.Counters, err = readCounters(s.dir); err != nil {
+		return st, err
+	}
 	st.Quarantined, err = quarantinedFiles(s.dir)
 	if err != nil {
 		return st, err

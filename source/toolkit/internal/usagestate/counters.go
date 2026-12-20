@@ -1,0 +1,89 @@
+package usagestate
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+const (
+	countersFileName = "counters.json"
+
+	// countersVersion is the `version` the counters document carries. A
+	// document with any other version is unreadable, not guessed at.
+	countersVersion = 1
+)
+
+// Counters are the events the Collector let go or set aside, counted since
+// the state directory was created. They are kept beside the Outbox so a
+// restart does not lose them.
+type Counters struct {
+	// UnregisteredDrops are events of a session that never registered.
+	UnregisteredDrops int64 `json:"unregistered_drops"`
+	// OverflowDrops are rows let go because the Outbox was full.
+	OverflowDrops int64 `json:"overflow_drops"`
+	// IgnoredEvents are events that are not API requests.
+	IgnoredEvents int64 `json:"ignored_events"`
+	// RejectedRows are rows Ingest acknowledged without storing.
+	RejectedRows int64 `json:"rejected_rows"`
+	// LostRows are rows lost when a send failed while the Outbox held nothing.
+	LostRows int64 `json:"lost_rows"`
+}
+
+// countersDoc is the on-disk form: {"version": 1, "unregistered_drops": n, ...}.
+type countersDoc struct {
+	Version int `json:"version"`
+	Counters
+}
+
+// AddCounters adds each field of delta to the stored counters under the lock,
+// so concurrent callers in this process or any other lose no increment. A
+// corrupt file is moved aside and the counters start from zero.
+func (s *Store) AddCounters(delta Counters) (err error) {
+	lk, err := acquire(s.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rerr := lk.release(); rerr != nil && err == nil {
+			err = fmt.Errorf("usagestate: release lock: %w", rerr)
+		}
+	}()
+	c, err := readCounters(s.dir)
+	if err != nil {
+		return err
+	}
+	c.UnregisteredDrops += delta.UnregisteredDrops
+	c.OverflowDrops += delta.OverflowDrops
+	c.IgnoredEvents += delta.IgnoredEvents
+	c.RejectedRows += delta.RejectedRows
+	c.LostRows += delta.LostRows
+	raw, err := json.MarshalIndent(countersDoc{Version: countersVersion, Counters: c}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("usagestate: marshal counters: %w", err)
+	}
+	return writeFileAtomic(filepath.Join(s.dir, countersFileName), append(raw, '\n'))
+}
+
+// readCounters reads the counters; the caller holds the lock. A missing file
+// reads as zero, and a corrupt one is moved aside and reads as zero.
+func readCounters(dir string) (Counters, error) {
+	path := filepath.Join(dir, countersFileName)
+	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own counters in its state directory
+	if errors.Is(err, fs.ErrNotExist) {
+		return Counters{}, nil
+	}
+	if err == nil {
+		var doc countersDoc
+		if json.Unmarshal(raw, &doc) == nil && doc.Version == countersVersion {
+			return doc.Counters, nil
+		}
+	}
+	if _, err := quarantine(path); err != nil {
+		return Counters{}, err
+	}
+	return Counters{}, nil
+}

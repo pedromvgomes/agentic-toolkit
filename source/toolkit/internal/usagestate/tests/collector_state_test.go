@@ -1,0 +1,182 @@
+//go:build unix
+
+package tests
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+)
+
+var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func TestCountersAccumulateAndSurviveReopening(t *testing.T) {
+	s, dir := newStore(t)
+	if err := s.AddCounters(usagestate.Counters{UnregisteredDrops: 1, OverflowDrops: 2, IgnoredEvents: 3, RejectedRows: 4, LostRows: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddCounters(usagestate.Counters{IgnoredEvents: 10}); err != nil {
+		t.Fatal(err)
+	}
+	re, err := usagestate.Open(dir, testBound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := re.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := usagestate.Counters{UnregisteredDrops: 1, OverflowDrops: 2, IgnoredEvents: 13, RejectedRows: 4, LostRows: 5}
+	if st.Counters != want {
+		t.Fatalf("counters = %+v, want %+v", st.Counters, want)
+	}
+}
+
+func TestConcurrentCounterIncrementsAreNotLost(t *testing.T) {
+	s, _ := newStore(t)
+	const n = 20
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := s.AddCounters(usagestate.Counters{OverflowDrops: 1, LostRows: 2}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	st, err := s.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Counters.OverflowDrops != n || st.Counters.LostRows != 2*n {
+		t.Fatalf("counters = %+v, want %d and %d", st.Counters, n, 2*n)
+	}
+}
+
+func TestACorruptCountersFileIsMovedAsideAndCountingRestarts(t *testing.T) {
+	s, dir := newStore(t)
+	if err := os.WriteFile(filepath.Join(dir, "counters.json"), []byte("{nope"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddCounters(usagestate.Counters{IgnoredEvents: 1}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Counters.IgnoredEvents != 1 || len(st.Quarantined) != 1 {
+		t.Fatalf("stats = %+v, want one ignored event and one quarantined file", st)
+	}
+}
+
+func TestAHeldRowStagingTouchesNoCounter(t *testing.T) {
+	s, dir := newStoreBound(t, 0)
+	if _, err := s.Stage(rows("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "counters.json")); !os.IsNotExist(err) {
+		t.Fatalf("a bound-0 Stage wrote counters.json: %v", err)
+	}
+}
+
+func TestRegisteringASessionAgainReplacesItAndItSurvivesReopening(t *testing.T) {
+	s, dir := newStore(t)
+	first := usagestate.Session{Project: "p1", Repo: "o/r", MonitoringEnvironment: "LOCAL", ParentSessionID: "par", LastSeen: t0}
+	second := usagestate.Session{Project: "p2", Repo: "o/r2", MonitoringEnvironment: "CLOUD", LastSeen: t0.Add(time.Minute)}
+	if err := s.PutSession("s1", first); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.GetSession("s1")
+	if err != nil || !ok || !got.LastSeen.Equal(first.LastSeen) || got.Project != "p1" || got.ParentSessionID != "par" {
+		t.Fatalf("GetSession = %+v, %v, %v", got, ok, err)
+	}
+	if err := s.PutSession("s1", second); err != nil {
+		t.Fatal(err)
+	}
+	re, err := usagestate.Open(dir, testBound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err = re.GetSession("s1")
+	if err != nil || !ok {
+		t.Fatalf("GetSession after reopen = %v, %v", ok, err)
+	}
+	if got.Project != "p2" || got.Repo != "o/r2" || got.MonitoringEnvironment != "CLOUD" || got.ParentSessionID != "" || !got.LastSeen.Equal(second.LastSeen) {
+		t.Fatalf("session = %+v, want the second registration", got)
+	}
+	if _, ok, _ := re.GetSession("other"); ok {
+		t.Fatal("an unregistered id was found")
+	}
+}
+
+func TestTouchSessionSetsLastSeenOfARegisteredSessionOnly(t *testing.T) {
+	s, _ := newStore(t)
+	if ok, err := s.TouchSession("none", t0); err != nil || ok {
+		t.Fatalf("TouchSession(unregistered) = %v, %v", ok, err)
+	}
+	if err := s.PutSession("s1", usagestate.Session{Project: "p", LastSeen: t0}); err != nil {
+		t.Fatal(err)
+	}
+	later := t0.Add(5 * time.Hour)
+	if ok, err := s.TouchSession("s1", later); err != nil || !ok {
+		t.Fatalf("TouchSession = %v, %v", ok, err)
+	}
+	got, _, _ := s.GetSession("s1")
+	if !got.LastSeen.Equal(later) || got.Project != "p" {
+		t.Fatalf("session = %+v", got)
+	}
+}
+
+func TestEvictSessionsRemovesEntriesIdleAtLeastTwentyFourHours(t *testing.T) {
+	s, _ := newStore(t)
+	now := t0.Add(48 * time.Hour)
+	for id, seen := range map[string]time.Time{
+		"fresh":     now.Add(-time.Hour),
+		"justUnder": now.Add(-usagestate.SessionIdle + time.Nanosecond),
+		"boundary":  now.Add(-usagestate.SessionIdle),
+		"old":       now.Add(-30 * time.Hour),
+	} {
+		if err := s.PutSession(id, usagestate.Session{LastSeen: seen}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := s.EvictSessions(now)
+	if err != nil || n != 2 {
+		t.Fatalf("EvictSessions = %d, %v, want 2", n, err)
+	}
+	for id, want := range map[string]bool{"fresh": true, "justUnder": true, "boundary": false, "old": false} {
+		if _, ok, _ := s.GetSession(id); ok != want {
+			t.Errorf("session %q present = %v, want %v", id, ok, want)
+		}
+	}
+}
+
+func TestConcurrentRegistrationsAreNotLost(t *testing.T) {
+	s, _ := newStore(t)
+	const n = 20
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id := string(rune('a' + i))
+			if err := s.PutSession(id, usagestate.Session{Project: id, LastSeen: t0}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	for i := 0; i < n; i++ {
+		id := string(rune('a' + i))
+		if got, ok, _ := s.GetSession(id); !ok || got.Project != id {
+			t.Errorf("session %q lost: %+v, %v", id, got, ok)
+		}
+	}
+}

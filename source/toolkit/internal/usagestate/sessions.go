@@ -1,0 +1,128 @@
+package usagestate
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const (
+	sessionsFileName = "sessions.json"
+
+	// sessionsVersion is the `version` the sessions document carries. A
+	// document with any other version is unreadable, not guessed at.
+	sessionsVersion = 1
+
+	// SessionIdle is how long a session may go unseen before EvictSessions
+	// removes it.
+	SessionIdle = 24 * time.Hour
+)
+
+// Session is what the Collector knows of a registered session. The working
+// directory it was resolved from is never stored.
+type Session struct {
+	Project               string    `json:"project"`
+	Repo                  string    `json:"repo"`
+	MonitoringEnvironment string    `json:"monitoring_environment"`
+	ParentSessionID       string    `json:"parent_session_id,omitempty"`
+	LastSeen              time.Time `json:"last_seen"`
+}
+
+// sessionsDoc is the on-disk form:
+//
+//	{"version": 1, "sessions": {"<session id>": {"project": "...", "repo": "...", ...}}}
+type sessionsDoc struct {
+	Version  int                `json:"version"`
+	Sessions map[string]Session `json:"sessions"`
+}
+
+// PutSession stores sess under id, replacing any entry already there.
+func (s *Store) PutSession(id string, sess Session) error {
+	_, err := s.updateSessions(func(m map[string]Session) bool {
+		m[id] = sess
+		return true
+	})
+	return err
+}
+
+// GetSession returns the session stored under id and whether there is one.
+func (s *Store) GetSession(id string) (sess Session, ok bool, err error) {
+	_, err = s.updateSessions(func(m map[string]Session) bool {
+		sess, ok = m[id]
+		return false
+	})
+	return sess, ok, err
+}
+
+// TouchSession sets the last-seen time of the session under id to at and
+// reports whether there is one.
+func (s *Store) TouchSession(id string, at time.Time) (ok bool, err error) {
+	_, err = s.updateSessions(func(m map[string]Session) bool {
+		var sess Session
+		if sess, ok = m[id]; ok {
+			sess.LastSeen = at
+			m[id] = sess
+		}
+		return ok
+	})
+	return ok, err
+}
+
+// EvictSessions removes every session last seen SessionIdle or more before
+// now and returns how many it removed.
+func (s *Store) EvictSessions(now time.Time) (n int, err error) {
+	_, err = s.updateSessions(func(m map[string]Session) bool {
+		for id, sess := range m {
+			if now.Sub(sess.LastSeen) >= SessionIdle {
+				delete(m, id)
+				n++
+			}
+		}
+		return n > 0
+	})
+	return n, err
+}
+
+// updateSessions applies change to the session table under the lock and
+// replaces the file atomically when change reports true. A corrupt file is
+// moved aside and the table starts empty.
+func (s *Store) updateSessions(change func(map[string]Session) bool) (written bool, err error) {
+	lk, err := acquire(s.dir)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if rerr := lk.release(); rerr != nil && err == nil {
+			err = fmt.Errorf("usagestate: release lock: %w", rerr)
+		}
+	}()
+	path := filepath.Join(s.dir, sessionsFileName)
+	m := map[string]Session{}
+	raw, err := os.ReadFile(path) // #nosec G304 -- agtk's own session table in its state directory
+	if err == nil {
+		var doc sessionsDoc
+		if json.Unmarshal(raw, &doc) == nil && doc.Version == sessionsVersion {
+			if doc.Sessions != nil {
+				m = doc.Sessions
+			}
+		} else if _, err := quarantine(path); err != nil {
+			return false, err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		if _, err := quarantine(path); err != nil {
+			return false, err
+		}
+	}
+	if !change(m) {
+		return false, nil
+	}
+	out, err := json.MarshalIndent(sessionsDoc{Version: sessionsVersion, Sessions: m}, "", "  ")
+	if err != nil {
+		return false, fmt.Errorf("usagestate: marshal sessions: %w", err)
+	}
+	return true, writeFileAtomic(path, append(out, '\n'))
+}
