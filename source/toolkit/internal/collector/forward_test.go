@@ -1,0 +1,782 @@
+package collector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+// testToken is a valid ingest token; no request leaves the test's Doer.
+const testToken = "agtk_v1.aHR0cHM6Ly9leGFtcGxlLmNvbS9hZ3RrL3VzYWdl.k_Prefix-01.-wTctpcOTD0Yc95R_VpQ17tGszgxE2AmZcNQ7EC1-ZA.fgfoyz"
+
+// answerFunc answers one ingest request carrying the rows ids, with an HTTP
+// status and body, or with err for a request that got no response.
+type answerFunc func(ctx context.Context, ids []string) (status int, body string, err error)
+
+func answerBody(accepted int, rejected ...string) string {
+	rs := make([]string, 0, len(rejected))
+	for _, id := range rejected {
+		rs = append(rs, fmt.Sprintf(`{"request_id":%q,"reason":"nope"}`, id))
+	}
+	return fmt.Sprintf(`{"schema_version":1,"accepted":%d,"rejected":[%s],"token":{"state":"active","expires_at":null}}`, accepted, strings.Join(rs, ","))
+}
+
+func acceptAll(_ context.Context, ids []string) (int, string, error) {
+	return 200, answerBody(len(ids)), nil
+}
+
+// rejecting accepts every row but bad, which it rejects.
+func rejecting(bad string) answerFunc {
+	return func(_ context.Context, ids []string) (int, string, error) {
+		var rej []string
+		for _, id := range ids {
+			if id == bad {
+				rej = append(rej, id)
+			}
+		}
+		return 200, answerBody(len(ids)-len(rej), rej...), nil
+	}
+}
+
+func status(code int) answerFunc {
+	return func(context.Context, []string) (int, string, error) { return code, "", nil }
+}
+
+// blockUntilCancelled answers nothing until the request's context ends.
+func blockUntilCancelled(entered chan<- struct{}) answerFunc {
+	var once sync.Once
+	return func(ctx context.Context, _ []string) (int, string, error) {
+		once.Do(func() { close(entered) })
+		<-ctx.Done()
+		return 0, "", ctx.Err()
+	}
+}
+
+// wire is the ingest endpoint as the Sender's Doer: it records every request
+// and answers it through answer.
+type wire struct {
+	mu     sync.Mutex
+	answer answerFunc
+	bodies [][]byte
+	ids    [][]string
+}
+
+func (w *wire) Do(req *http.Request) (*http.Response, error) {
+	data, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Rows []struct {
+			RequestID string `json:"request_id"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(doc.Rows))
+	for _, r := range doc.Rows {
+		ids = append(ids, r.RequestID)
+	}
+	w.mu.Lock()
+	w.bodies = append(w.bodies, data)
+	w.ids = append(w.ids, ids)
+	answer := w.answer
+	w.mu.Unlock()
+	code, body, err := answer(req.Context(), ids)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+// requests returns the request ids of every request, in order.
+func (w *wire) requests() [][]string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([][]string(nil), w.ids...)
+}
+
+// sent counts how many requests carried each request id.
+func (w *wire) sent() map[string]int {
+	n := map[string]int{}
+	for _, ids := range w.requests() {
+		for _, id := range ids {
+			n[id]++
+		}
+	}
+	return n
+}
+
+func (w *wire) body() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var b strings.Builder
+	for _, x := range w.bodies {
+		b.Write(x)
+	}
+	return b.String()
+}
+
+// rows decodes every row of every request.
+func (w *wire) rows() []map[string]any {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []map[string]any
+	for _, b := range w.bodies {
+		var doc struct {
+			Rows []map[string]any `json:"rows"`
+		}
+		_ = json.Unmarshal(b, &doc)
+		out = append(out, doc.Rows...)
+	}
+	return out
+}
+
+type rigOpts struct {
+	dir      string
+	bound    int64
+	timeout  time.Duration
+	interval time.Duration
+	answer   answerFunc
+	resolve  ResolveFunc
+}
+
+// rig is a served Server whose Sender posts to a wire.
+type rig struct {
+	s     *Server
+	base  string
+	dir   string
+	store *usagestate.Store
+	wire  *wire
+}
+
+func newRig(t *testing.T, o rigOpts) *rig {
+	t.Helper()
+	if o.dir == "" {
+		o.dir = t.TempDir()
+	}
+	if o.timeout == 0 {
+		o.timeout = time.Second
+	}
+	if o.answer == nil {
+		o.answer = acceptAll
+	}
+	store, err := usagestate.Open(o.dir, o.bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := usagetoken.Parse(testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &wire{answer: o.answer}
+	sender, err := usageingest.NewSender(tok, usageingest.Options{
+		Doer:  w,
+		Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{Sender: sender, Store: store, Destination: tok.Destination(), Resolve: o.resolve, Now: func() time.Time { return fixedNow }, AgtkVersion: "9.9.9", RequestTimeout: o.timeout})
+	if o.interval > 0 {
+		s.interval = o.interval
+	}
+	l, err := Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(l) }()
+	t.Cleanup(func() {
+		_ = s.Shutdown(context.Background())
+		if err := <-done; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
+	return &rig{s: s, base: "http://" + l.Addr().String(), dir: o.dir, store: store, wire: w}
+}
+
+func (r *rig) register(t *testing.T, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		want(t, register(t, r.base, `{"session_id":"`+id+`","monitoring_environment":"LOCAL"}`), 204)
+	}
+}
+
+func (r *rig) counters(t *testing.T) usagestate.Counters {
+	t.Helper()
+	st, err := r.store.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Counters
+}
+
+func (r *rig) pending(t *testing.T) int {
+	t.Helper()
+	st, err := r.store.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.PendingRows
+}
+
+// holdDelivery takes the delivery lock through a second open of the state
+// directory, as another flusher would, and returns its release.
+func (r *rig) holdDelivery(t *testing.T) func() {
+	t.Helper()
+	other, err := usagestate.Open(r.dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Server's own flush holds the lock for a moment after Serve.
+	var release func() error
+	eventually(t, "the delivery lock", func() bool {
+		r, ok, err := other.TryDeliver()
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = r
+		return ok
+	})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { _ = release() }) })
+	return func() { once.Do(func() { _ = release() }) }
+}
+
+// event is one OTLP log record.
+type event struct {
+	name, requestID, sessionID string
+	extra                      map[string]string
+}
+
+func api(requestID, sessionID string) event {
+	return event{name: "api_request", requestID: requestID, sessionID: sessionID}
+}
+
+func logsJSON(evs ...event) []byte {
+	recs := make([]string, 0, len(evs))
+	for _, e := range evs {
+		attrs := []string{
+			`{"key":"event.name","value":{"stringValue":"` + e.name + `"}}`,
+			`{"key":"request_id","value":{"stringValue":"` + e.requestID + `"}}`,
+			`{"key":"session.id","value":{"stringValue":"` + e.sessionID + `"}}`,
+			`{"key":"event.timestamp","value":{"stringValue":"2026-12-20T09:00:00Z"}}`,
+			`{"key":"model","value":{"stringValue":"claude-haiku-4-5-20251001"}}`,
+			`{"key":"input_tokens","value":{"intValue":"7"}}`,
+		}
+		for k, v := range e.extra {
+			attrs = append(attrs, `{"key":"`+k+`","value":{"stringValue":"`+v+`"}}`)
+		}
+		recs = append(recs, `{"attributes":[`+strings.Join(attrs, ",")+`]}`)
+	}
+	return []byte(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[` + strings.Join(recs, ",") + `]}]}]}`)
+}
+
+func postLogs(t *testing.T, base string, evs ...event) *http.Response {
+	t.Helper()
+	return post(t, base+"/v1/logs", "application/json", logsJSON(evs...), nil)
+}
+
+// eventually polls cond until it holds or five seconds pass.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func exists(t *testing.T, path string) bool {
+	t.Helper()
+	_, err := os.Stat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+func TestUnregisteredEventsAreCountedAndNeitherHeldNorSent(t *testing.T) {
+	for _, bound := range []int64{0, 1 << 20} {
+		t.Run(fmt.Sprint("bound ", bound), func(t *testing.T) {
+			r := newRig(t, rigOpts{bound: bound, interval: 10 * time.Millisecond})
+			release := r.holdDelivery(t)
+			r.register(t, "known")
+			want(t, postLogs(t, r.base,
+				api("r-ghost", "ghost"),
+				api("r-known", "known"),
+				api("r-ghost2", "ghost"),
+				event{name: "user_prompt", sessionID: "known"},
+			), 200)
+			c := r.counters(t)
+			if c != (usagestate.Counters{UnregisteredDrops: 2, IgnoredEvents: 1}) {
+				t.Errorf("counters %+v", c)
+			}
+			if bound > 0 {
+				batches, err := r.store.Pending()
+				if err != nil || len(batches) != 1 || len(batches[0].Rows) != 1 || batches[0].Rows[0].RequestID != "r-known" {
+					t.Fatalf("pending %+v %v", batches, err)
+				}
+				release()
+				eventually(t, "the held row to be sent", func() bool { return r.pending(t) == 0 })
+			}
+			if got := r.wire.sent(); len(got) != 1 || got["r-known"] != 1 {
+				t.Errorf("sent %v, want r-known once", got)
+			}
+		})
+	}
+}
+
+func TestARequestWithNothingToCountWritesNoCounters(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known"), api("r2", "known")), 200)
+	if got := r.wire.requests(); len(got) != 1 || strings.Join(got[0], ",") != "r1,r2" {
+		t.Errorf("requests %q, want one carrying r1,r2", got)
+	}
+	if exists(t, filepath.Join(r.dir, "counters.json")) || exists(t, filepath.Join(r.dir, "outbox")) {
+		t.Error("a row sent at once wrote counters or an Outbox")
+	}
+}
+
+func TestUnheldRowsAreAnsweredByIngestBeforeTheReply(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer answerFunc
+		code   int
+		want   usagestate.Counters
+	}{
+		{"accepted", acceptAll, 200, usagestate.Counters{}},
+		{"partly rejected", rejecting("r2"), 200, usagestate.Counters{RejectedRows: 1}},
+		{"token refused", status(401), 503, usagestate.Counters{LostRows: 2}},
+		{"token forbidden", status(403), 503, usagestate.Counters{LostRows: 2}},
+		{"endpoint wrong", status(404), 503, usagestate.Counters{LostRows: 2}},
+		{"server failing", status(500), 503, usagestate.Counters{LostRows: 2}},
+		{"invalid answer", func(context.Context, []string) (int, string, error) { return 200, "{}", nil }, 503, usagestate.Counters{LostRows: 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, rigOpts{answer: tc.answer})
+			r.register(t, "known")
+			want(t, postLogs(t, r.base, api("r1", "known"), api("r2", "known")), tc.code)
+			if c := r.counters(t); c != tc.want {
+				t.Errorf("counters %+v, want %+v", c, tc.want)
+			}
+			if got := r.wire.sent(); got["r1"] == 0 || got["r2"] == 0 {
+				t.Errorf("sent %v", got)
+			}
+			if exists(t, filepath.Join(r.dir, "rejected.log")) {
+				t.Error("a rejection of a row sent at once was logged")
+			}
+		})
+	}
+}
+
+func TestAnUnheldSendPastTheRequestTimeoutIsLost(t *testing.T) {
+	entered := make(chan struct{})
+	r := newRig(t, rigOpts{timeout: 100 * time.Millisecond, answer: blockUntilCancelled(entered)})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 503)
+	if c := r.counters(t); c != (usagestate.Counters{LostRows: 1}) {
+		t.Errorf("counters %+v", c)
+	}
+}
+
+func TestAnUnheldSendOutlivesTheExporterHangingUp(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	sendCtxErr := make(chan error, 1)
+	r := newRig(t, rigOpts{timeout: 5 * time.Second, answer: func(ctx context.Context, ids []string) (int, string, error) {
+		close(entered)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		sendCtxErr <- ctx.Err()
+		return acceptAll(ctx, ids)
+	}})
+	r.register(t, "known")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.base+"/v1/logs", strings.NewReader(string(logsJSON(api("r1", "known")))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	clientDone := make(chan struct{})
+	go func() {
+		defer close(clientDone)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-entered
+	cancel()
+	<-clientDone
+	// The server sees the connection close a moment after the client does.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	if err := <-sendCtxErr; err != nil {
+		t.Fatalf("the send was cancelled with the exporter's request: %v", err)
+	}
+	if err := r.s.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c := r.counters(t); c != (usagestate.Counters{}) {
+		t.Errorf("counters %+v, want none", c)
+	}
+}
+
+func TestARepeatedRequestIDIsSentOnce(t *testing.T) {
+	t.Run("bound 0", func(t *testing.T) {
+		r := newRig(t, rigOpts{})
+		r.register(t, "known")
+		want(t, postLogs(t, r.base, api("r1", "known"), api("r1", "known"), api("r2", "known")), 200)
+		if got := r.wire.requests(); len(got) != 1 || strings.Join(got[0], ",") != "r1,r2" {
+			t.Errorf("requests %q", got)
+		}
+	})
+	t.Run("held", func(t *testing.T) {
+		r := newRig(t, rigOpts{bound: 1 << 20, interval: 10 * time.Millisecond})
+		release := r.holdDelivery(t)
+		r.register(t, "known")
+		want(t, postLogs(t, r.base, api("r1", "known"), api("r1", "known")), 200)
+		want(t, postLogs(t, r.base, api("r1", "known"), api("r2", "known")), 200)
+		release()
+		eventually(t, "the Outbox to drain", func() bool { return r.pending(t) == 0 })
+		if got := r.wire.sent(); len(got) != 2 || got["r1"] != 1 || got["r2"] != 1 {
+			t.Errorf("sent %v, want r1 and r2 once each", got)
+		}
+	})
+}
+
+func TestHeldRowsAreAnsweredBeforeTheyAreSent(t *testing.T) {
+	release := make(chan struct{})
+	r := newRig(t, rigOpts{bound: 1 << 20, answer: func(ctx context.Context, ids []string) (int, string, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return 0, "", ctx.Err()
+		}
+		return acceptAll(ctx, ids)
+	}})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	if fs, _ := r.store.FlushState(); !fs.LastFlush.IsZero() {
+		t.Fatal("a flush finished before the send was answered")
+	}
+	close(release)
+	eventually(t, "the flush to drain the Outbox", func() bool { return r.pending(t) == 0 })
+	if got := r.wire.sent(); got["r1"] != 1 {
+		t.Errorf("sent %v", got)
+	}
+	eventually(t, "the flush to be stamped", func() bool {
+		fs, _ := r.store.FlushState()
+		return fs.LastFlush.Equal(fixedNow)
+	})
+	if c := r.counters(t); c != (usagestate.Counters{}) {
+		t.Errorf("counters %+v", c)
+	}
+}
+
+func TestAFlushLogsRejectedRows(t *testing.T) {
+	r := newRig(t, rigOpts{bound: 1 << 20, answer: rejecting("bad")})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("good", "known"), api("bad", "known")), 200)
+	eventually(t, "the flush to drain the Outbox", func() bool { return r.pending(t) == 0 })
+	raw, err := os.ReadFile(filepath.Join(r.dir, "rejected.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := string(raw)
+	if strings.Count(log, "\n") != 1 || !strings.Contains(log, `"request_id":"bad"`) || !strings.Contains(log, "nope") {
+		t.Errorf("rejected.log %q", log)
+	}
+	eventually(t, "the rejection to be counted", func() bool {
+		return r.counters(t) == usagestate.Counters{RejectedRows: 1}
+	})
+}
+
+func TestAFlushTheEndpointRefusesKeepsItsBatchesForTheNextInterval(t *testing.T) {
+	for _, code := range []int{401, 404} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			var mu sync.Mutex
+			calls := 0
+			r := newRig(t, rigOpts{bound: 1 << 20, interval: 20 * time.Millisecond, answer: func(ctx context.Context, ids []string) (int, string, error) {
+				mu.Lock()
+				calls++
+				first := calls == 1
+				mu.Unlock()
+				if first {
+					return code, "", nil
+				}
+				return acceptAll(ctx, ids)
+			}})
+			r.register(t, "known")
+			want(t, postLogs(t, r.base, api("r1", "known")), 200)
+			eventually(t, "the retry to drain the Outbox", func() bool { return r.pending(t) == 0 })
+			if got := r.wire.requests(); len(got) != 2 || strings.Join(got[0], ",") != "r1" || strings.Join(got[1], ",") != "r1" {
+				t.Errorf("requests %q, want r1 refused then sent again", got)
+			}
+			fs, _ := r.store.FlushState()
+			if !fs.LastFailure.Equal(fixedNow) || !strings.Contains(fs.FailureReason, fmt.Sprint(code)) || strings.Contains(fs.FailureReason, "-wTctpc") {
+				t.Errorf("failure stamp %+v", fs)
+			}
+			eventually(t, "the flush to be stamped", func() bool {
+				fs, _ := r.store.FlushState()
+				return fs.LastFlush.Equal(fixedNow)
+			})
+		})
+	}
+}
+
+func TestAFailedFlushIgnoresTriggersUntilTheInterval(t *testing.T) {
+	r := newRig(t, rigOpts{bound: 1 << 20, interval: time.Hour, answer: status(401)})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	eventually(t, "the failure to be stamped", func() bool {
+		fs, _ := r.store.FlushState()
+		return !fs.LastFailure.IsZero()
+	})
+	want(t, postLogs(t, r.base, api("r2", "known")), 200)
+	time.Sleep(150 * time.Millisecond)
+	if got := r.wire.requests(); len(got) != 1 {
+		t.Errorf("requests %q, want only the refused one", got)
+	}
+	if n := r.pending(t); n != 2 {
+		t.Errorf("pending rows %d, want 2", n)
+	}
+}
+
+func TestAFlushWaitsForTheDeliveryLock(t *testing.T) {
+	r := newRig(t, rigOpts{bound: 1 << 20, interval: 10 * time.Millisecond})
+	release := r.holdDelivery(t)
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	time.Sleep(100 * time.Millisecond)
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Fatalf("sent %q while another flusher held the delivery lock", got)
+	}
+	release()
+	eventually(t, "the flush after the lock is released", func() bool { return r.wire.sent()["r1"] == 1 })
+}
+
+func TestAFlushSendsOnlyBatchesBoundToItsDestination(t *testing.T) {
+	r := newRig(t, rigOpts{bound: 1 << 20, interval: 10 * time.Millisecond})
+	release := r.holdDelivery(t)
+	foreign, err := usagestate.Open(r.dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := foreign.WithDestination("sha256:other").Stage([]usagerow.Row{{RequestID: "other", SessionID: "s", Harness: usagerow.Harness, MonitoringEnvironment: "LOCAL", Timestamp: fixedNow}}); err != nil {
+		t.Fatal(err)
+	}
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("mine", "known")), 200)
+	release()
+	eventually(t, "the bound batch to be sent", func() bool { return r.wire.sent()["mine"] == 1 })
+	if got := r.wire.sent(); got["other"] != 0 {
+		t.Errorf("a batch bound to another destination was sent: %v", got)
+	}
+	if n := r.pending(t); n != 1 {
+		t.Errorf("pending rows %d, want the foreign one", n)
+	}
+	if fs, _ := r.store.FlushState(); !fs.LastFlush.IsZero() {
+		t.Error("a flush that left a batch pending was stamped as drained")
+	}
+}
+
+func TestAFullOutboxDropsItsOldestRowsAndCountsThem(t *testing.T) {
+	probe := newRig(t, rigOpts{bound: 1 << 20})
+	probe.holdDelivery(t)
+	probe.register(t, "known")
+	want(t, postLogs(t, probe.base, api("r1", "known")), 200)
+	st, err := probe.store.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := st.PendingBytes
+
+	r := newRig(t, rigOpts{bound: one + one/2, interval: 10 * time.Millisecond})
+	release := r.holdDelivery(t)
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	want(t, postLogs(t, r.base, api("r2", "known")), 200)
+	if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1}) {
+		t.Errorf("counters %+v", c)
+	}
+	release()
+	eventually(t, "the Outbox to drain", func() bool { return r.pending(t) == 0 })
+	if got := r.wire.sent(); len(got) != 1 || got["r2"] != 1 {
+		t.Errorf("sent %v, want only the newer row", got)
+	}
+}
+
+func TestARowTooLargeForTheOutboxIsCountedAndNotSent(t *testing.T) {
+	r := newRig(t, rigOpts{bound: 16, interval: 10 * time.Millisecond})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	if c := r.counters(t); c != (usagestate.Counters{OverflowDrops: 1}) {
+		t.Errorf("counters %+v", c)
+	}
+	if raw, err := os.ReadFile(filepath.Join(r.dir, "rejected.log")); err != nil || !strings.Contains(string(raw), `"request_id":"r1"`) {
+		t.Errorf("rejected.log %q %v", raw, err)
+	}
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestNoDroppedFieldReachesTheWireOrTheOutbox(t *testing.T) {
+	extra := map[string]string{
+		"prompt":          "SENTINEL-prompt",
+		"tool_input":      "SENTINEL-tool-input",
+		"tool_parameters": "SENTINEL-tool-parameters",
+		"file_contents":   "SENTINEL-file-contents",
+		"cwd":             "SENTINEL-cwd",
+	}
+	ev := api("r1", "known")
+	ev.extra = extra
+	for _, bound := range []int64{0, 1 << 20} {
+		t.Run(fmt.Sprint("bound ", bound), func(t *testing.T) {
+			r := newRig(t, rigOpts{bound: bound, interval: 10 * time.Millisecond})
+			release := r.holdDelivery(t)
+			r.register(t, "known")
+			want(t, postLogs(t, r.base, ev), 200)
+			err := filepath.WalkDir(r.dir, func(path string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if strings.Contains(string(raw), "SENTINEL") {
+					t.Errorf("%s holds a dropped field: %s", path, raw)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bound > 0 && r.pending(t) != 1 {
+				t.Fatal("the row was not held")
+			}
+			release()
+			eventually(t, "the row to be sent", func() bool { return r.wire.sent()["r1"] == 1 })
+			if body := r.wire.body(); strings.Contains(body, "SENTINEL") {
+				t.Errorf("a dropped field reached the wire: %s", body)
+			}
+		})
+	}
+}
+
+func TestConcurrentExportsReachIngestExactlyOnce(t *testing.T) {
+	const workers, posts = 8, 10
+	for _, bound := range []int64{0, 1 << 20} {
+		t.Run(fmt.Sprint("bound ", bound), func(t *testing.T) {
+			r := newRig(t, rigOpts{bound: bound, interval: 5 * time.Millisecond})
+			var wg sync.WaitGroup
+			codes := make(chan int, workers*(posts+1))
+			for w := range workers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					sess := fmt.Sprintf("s%d", w)
+					resp := register(t, r.base, `{"session_id":"`+sess+`","monitoring_environment":"LOCAL"}`)
+					codes <- resp.StatusCode
+					for p := range posts {
+						resp := postLogs(t, r.base,
+							api(fmt.Sprintf("%s-%d-a", sess, p), sess),
+							api(fmt.Sprintf("%s-%d-b", sess, p), sess),
+							api(fmt.Sprintf("%s-%d-ghost", sess, p), "ghost"),
+							event{name: "tool_result", sessionID: sess},
+						)
+						codes <- resp.StatusCode
+					}
+				}()
+			}
+			wg.Wait()
+			close(codes)
+			for c := range codes {
+				if c != 200 && c != 204 {
+					t.Fatalf("status %d", c)
+				}
+			}
+			if bound > 0 {
+				eventually(t, "the Outbox to drain", func() bool { return r.pending(t) == 0 })
+			}
+			if err := r.s.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			sent := r.wire.sent()
+			if len(sent) != workers*posts*2 {
+				t.Errorf("%d distinct rows sent, want %d", len(sent), workers*posts*2)
+			}
+			for id, n := range sent {
+				if n != 1 || strings.HasSuffix(id, "-ghost") {
+					t.Errorf("%s sent %d times", id, n)
+				}
+			}
+			wantCounters := usagestate.Counters{UnregisteredDrops: workers * posts, IgnoredEvents: workers * posts}
+			if c := r.counters(t); c != wantCounters {
+				t.Errorf("counters %+v, want %+v", c, wantCounters)
+			}
+		})
+	}
+}
+
+func TestShutdownCancelsAFlushInFlight(t *testing.T) {
+	before := runtime.NumGoroutine()
+	entered := make(chan struct{})
+	r := newRig(t, rigOpts{bound: 1 << 20, answer: blockUntilCancelled(entered)})
+	r.register(t, "known")
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	<-entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	began := time.Now()
+	if err := r.s.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("Shutdown took %v with a flush in flight", took)
+	}
+	if fs, _ := r.store.FlushState(); !fs.LastFailure.IsZero() {
+		t.Errorf("a flush Shutdown cancelled was stamped as failed: %+v", fs)
+	}
+	if n := r.pending(t); n != 1 {
+		t.Errorf("pending rows %d, want the batch kept", n)
+	}
+	http.DefaultClient.CloseIdleConnections()
+	eventually(t, "the Server's goroutines to end", func() bool { return runtime.NumGoroutine() <= before })
+}
+
+func TestShutdownWithoutServeReturns(t *testing.T) {
+	store, err := usagestate.Open(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := New(Options{Store: store}).Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

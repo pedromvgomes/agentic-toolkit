@@ -14,34 +14,17 @@ import (
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
-	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
 var fixedNow = time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
 
-// start serves a new Server over dir on a loopback listener and returns its
-// base URL.
+// start serves a new Server over dir on a loopback listener, sending through
+// a Doer that accepts every row, and returns its base URL.
 func start(t *testing.T, dir string, resolve ResolveFunc) (*Server, string) {
 	t.Helper()
-	store, err := usagestate.Open(dir, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := New(Options{Store: store, Resolve: resolve, Now: func() time.Time { return fixedNow }, AgtkVersion: "9.9.9", RequestTimeout: time.Second})
-	l, err := Listen(0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- s.Serve(l) }()
-	t.Cleanup(func() {
-		_ = s.Shutdown(context.Background())
-		if err := <-done; err != nil {
-			t.Errorf("Serve: %v", err)
-		}
-	})
-	return s, "http://" + l.Addr().String()
+	r := newRig(t, rigOpts{dir: dir, bound: 1 << 20, resolve: resolve})
+	return r.s, r.base
 }
 
 func post(t *testing.T, url, ctype string, body []byte, hdr map[string]string) *http.Response {
@@ -208,24 +191,18 @@ func TestRegistrationEvictsIdleSessions(t *testing.T) {
 	}
 }
 
-const logsBody = `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"attributes":[
-{"key":"event.name","value":{"stringValue":"api_request"}},
-{"key":"request_id","value":{"stringValue":"r1"}},
-{"key":"session.id","value":{"stringValue":"%s"}}]}]}]}]}`
+func TestLogsAreSentOnlyForRegisteredSessions(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	want(t, register(t, r.base, `{"session_id":"known","monitoring_environment":"GHA","project":"p"}`), 204)
 
-func TestLogsReachDeliverOnlyForRegisteredSessions(t *testing.T) {
-	s, base := start(t, t.TempDir(), nil)
-	var got []usagerow.Row
-	s.deliver = func(_ context.Context, rows []usagerow.Row) { got = append(got, rows...) }
-	want(t, register(t, base, `{"session_id":"known","monitoring_environment":"GHA","project":"p"}`), 204)
-
-	want(t, post(t, base+"/v1/logs", "application/json", []byte(strings.Replace(logsBody, "%s", "stranger", 1)), nil), 200)
-	if len(got) != 0 {
-		t.Fatalf("unregistered session delivered: %+v", got)
+	want(t, postLogs(t, r.base, api("r1", "stranger")), 200)
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Fatalf("unregistered session sent: %q", got)
 	}
-	want(t, post(t, base+"/v1/logs", "application/json", []byte(strings.Replace(logsBody, "%s", "known", 1)), nil), 200)
-	if len(got) != 1 || got[0].MonitoringEnvironment != "GHA" || *got[0].Project != "p" || got[0].AgtkVersion != "9.9.9" {
-		t.Errorf("delivered %+v", got)
+	want(t, postLogs(t, r.base, api("r1", "known")), 200)
+	rows := r.wire.rows()
+	if len(rows) != 1 || rows[0]["monitoring_environment"] != "GHA" || rows[0]["project"] != "p" || rows[0]["agtk_version"] != "9.9.9" {
+		t.Errorf("sent %+v", rows)
 	}
 }
 
@@ -245,21 +222,21 @@ func TestServeRefusesANonLoopbackListener(t *testing.T) {
 }
 
 func TestShutdownWaitsForARequestInFlight(t *testing.T) {
-	s, base := start(t, t.TempDir(), nil)
 	entered, release := make(chan struct{}), make(chan struct{})
-	s.deliver = func(context.Context, []usagerow.Row) {
+	r := newRig(t, rigOpts{answer: func(ctx context.Context, ids []string) (int, string, error) {
 		close(entered)
 		<-release
-	}
-	want(t, register(t, base, `{"session_id":"known","monitoring_environment":"LOCAL"}`), 204)
+		return acceptAll(ctx, ids)
+	}})
+	want(t, register(t, r.base, `{"session_id":"known","monitoring_environment":"LOCAL"}`), 204)
 	reqDone := make(chan struct{})
 	go func() {
 		defer close(reqDone)
-		post(t, base+"/v1/logs", "application/json", []byte(strings.Replace(logsBody, "%s", "known", 1)), nil)
+		post(t, r.base+"/v1/logs", "application/json", logsJSON(api("r1", "known")), nil)
 	}()
 	<-entered
 	shut := make(chan error, 1)
-	go func() { shut <- s.Shutdown(context.Background()) }()
+	go func() { shut <- r.s.Shutdown(context.Background()) }()
 	select {
 	case <-shut:
 		t.Fatal("Shutdown returned with a request in flight")
