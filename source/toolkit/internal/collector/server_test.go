@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -356,6 +358,34 @@ func TestARefusedBodyIsAnsweredWithItsOwnErrorAlone(t *testing.T) {
 			wantError(t, post(t, base+path, "application/json", []byte(`{}`), map[string]string{"Content-Encoding": "br"}), 415, "unsupported Content-Encoding")
 			wantError(t, post(t, base+path, "application/json", []byte(`not gzip`), gzipped), 400, "invalid gzip body")
 			wantError(t, post(t, base+path, "application/json", gz(t, big), gzipped), 413, "body too large")
+		})
+	}
+}
+
+// failingBody yields a prefix of a JSON body and then a read error.
+type failingBody struct{ sent bool }
+
+func (b *failingBody) Read(p []byte) (int, error) {
+	if b.sent {
+		return 0, errors.New("connection reset")
+	}
+	b.sent = true
+	return copy(p, `{"resourceLogs":[`), nil
+}
+
+func (*failingBody) Close() error { return nil }
+
+func TestABodyWhoseReadFailsIsAnsweredUnreadableAlone(t *testing.T) {
+	s, _ := start(t, t.TempDir(), nil)
+	for _, path := range []string{"/v1/logs", "/v1/sessions"} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+path, &failingBody{})
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			s.http.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest || rec.Body.String() != "unreadable body\n" {
+				t.Errorf("answer = %d %q, want 400 %q", rec.Code, rec.Body.String(), "unreadable body\n")
+			}
 		})
 	}
 }

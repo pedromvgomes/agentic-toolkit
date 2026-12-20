@@ -134,8 +134,8 @@ func TestAckRejectedThatCannotLogKeepsTheBatchPending(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
-		t.Fatal("AckRejected with an unwritable log returned no error")
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil || gone != 0 {
+		t.Fatalf("AckRejected with an unwritable log = %d, %v; want 0 and an error", gone, err)
 	}
 	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1"})
 }
@@ -150,8 +150,8 @@ func TestAckRejectedInterruptedAfterLoggingLogsAgainAndNeverLoses(t *testing.T) 
 	b := onePending(t, crashing, "req_1")
 	rejected := []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}
 
-	if _, err := crashing.AckRejected(b, rejected); !errors.Is(err, crash) {
-		t.Fatalf("AckRejected err = %v, want the hook's error", err)
+	if gone, err := crashing.AckRejected(b, rejected); !errors.Is(err, crash) || gone != 0 {
+		t.Fatalf("AckRejected = %d, %v; want 0 and the hook's error", gone, err)
 	}
 	s, err := usagestate.Open(stateDir, testBound)
 	if err != nil {
@@ -188,11 +188,38 @@ func TestAckRejectedReturnsErrBusyWhileAnotherHolderKeepsTheLogLock(t *testing.T
 	s, stateDir := newStore(t)
 	b := onePending(t, s, "req_1")
 	holdLock(t, filepath.Join(stateDir, "log.lock"))
-	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); !errors.Is(err, usagestate.ErrBusy) {
-		t.Errorf("AckRejected under a held log lock: err = %v, want ErrBusy", err)
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); !errors.Is(err, usagestate.ErrBusy) || gone != 0 {
+		t.Errorf("AckRejected under a held log lock = %d, %v; want 0 and ErrBusy", gone, err)
 	}
 	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
 	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1"})
+}
+
+func TestAckRejectedReturnsErrBusyAndCountsNothingGoneWhileAnotherHolderKeepsTheStoreLock(t *testing.T) {
+	s, stateDir := newStore(t)
+	b := onePending(t, s, "req_1")
+	holdLock(t, filepath.Join(stateDir, "usage.lock"))
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); !errors.Is(err, usagestate.ErrBusy) || gone != 0 {
+		t.Errorf("AckRejected under a held store lock = %d, %v; want 0 and ErrBusy", gone, err)
+	}
+	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
+}
+
+func TestAckRejectedThatCannotReadItsBatchLogsNothingAndCountsNothingGone(t *testing.T) {
+	s, stateDir := newStore(t)
+	b := onePending(t, s, "req_1")
+	path := filepath.Join(stateDir, "outbox", fmt.Sprintf("%08d.json", b.Number))
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil || gone != 0 {
+		t.Fatalf("AckRejected of an unreadable batch = %d, %v; want 0 and an error", gone, err)
+	}
+	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
 }
 
 func TestATornLastLineIsEndedBeforeTheNextEntry(t *testing.T) {
