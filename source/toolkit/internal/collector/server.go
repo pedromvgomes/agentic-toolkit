@@ -51,7 +51,7 @@ type Options struct {
 	Now func() time.Time
 	// AgtkVersion is stamped on every row and reported by GET /v1/identity.
 	AgtkVersion string
-	// RequestTimeout bounds reading a request's header, resolving an
+	// RequestTimeout bounds reading a request's header and body, resolving an
 	// identity and sending the rows of a request the Outbox does not hold.
 	// Zero is no bound.
 	RequestTimeout time.Duration
@@ -109,7 +109,7 @@ func New(opts Options) *Server {
 	mux.HandleFunc("POST /v1/logs", s.handleLogs)
 	mux.HandleFunc("POST /v1/sessions", s.handleSessions)
 	mux.HandleFunc("GET /v1/identity", s.handleIdentity)
-	s.http = &http.Server{Handler: loopbackHostOnly(mux), ReadHeaderTimeout: opts.RequestTimeout}
+	s.http = &http.Server{Handler: loopbackHostOnly(mux), ReadHeaderTimeout: opts.RequestTimeout, ReadTimeout: opts.RequestTimeout}
 	return s
 }
 

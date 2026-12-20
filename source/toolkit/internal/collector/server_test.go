@@ -283,3 +283,34 @@ func TestForeignHostIsRefusedBeforeAnyRoute(t *testing.T) {
 		want(t, do(http.MethodGet, "/v1/identity", host, nil), 200)
 	}
 }
+
+func TestAStalledRequestBodyIsCutOffAndShutdownCompletes(t *testing.T) {
+	for _, route := range []string{"/v1/logs", "/v1/sessions"} {
+		t.Run(route, func(t *testing.T) {
+			r := newRig(t, rigOpts{timeout: 200 * time.Millisecond})
+			conn, err := net.Dial("tcp", strings.TrimPrefix(r.base, "http://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			host := strings.TrimPrefix(r.base, "http://")
+			head := "POST " + route + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"partial\":"
+			if _, err := conn.Write([]byte(head)); err != nil {
+				t.Fatal(err)
+			}
+			// The server answers or closes once the read deadline passes; a
+			// handler held on the stalled body would leave this read waiting.
+			if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.ReadAll(conn); err != nil {
+				t.Fatalf("the stalled connection was not closed by the server: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := r.s.Shutdown(ctx); err != nil {
+				t.Fatalf("Shutdown did not complete: %v", err)
+			}
+		})
+	}
+}
