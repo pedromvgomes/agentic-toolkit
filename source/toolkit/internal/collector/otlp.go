@@ -32,6 +32,7 @@ type apiRequest struct {
 	organizationUUID string
 	agentName        string
 	agentID          string
+	skill            string
 	harnessVersion   string
 }
 
@@ -119,6 +120,8 @@ func parseLogs(body []byte) (events []apiRequest, ignored int, err error) {
 						e.agentName = v.StringValue
 					case "agent_id":
 						e.agentID = v.StringValue
+					case "skill.name":
+						e.skill = v.StringValue
 					}
 				}
 				if name != apiRequestEvent || e.requestID == "" || e.sessionID == "" {
@@ -149,8 +152,8 @@ func count(n json.Number) int64 {
 }
 
 // row builds the usage row for the event under its session's registration.
-// Skill, parent skill and parent prompt are not known from the event and stay
-// nil.
+// Skill is the event's skill.name, nil when the prompt has no active skill.
+// Parent skill and parent prompt are not known from the event and stay nil.
 func (e apiRequest) row(reg registration, agtkVersion string) usagerow.Row {
 	return usagerow.Row{
 		RequestID:             e.requestID,
@@ -159,6 +162,7 @@ func (e apiRequest) row(reg registration, agtkVersion string) usagerow.Row {
 		PromptID:              optional(e.promptID),
 		AgentName:             optional(e.agentName),
 		AgentID:               optional(e.agentID),
+		Skill:                 optional(e.skill),
 		Harness:               usagerow.Harness,
 		HarnessVersion:        e.harnessVersion,
 		AgtkVersion:           agtkVersion,

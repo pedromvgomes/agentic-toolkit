@@ -56,7 +56,7 @@ func TestParseLogsMapsOnlyAPIRequests(t *testing.T) {
 }
 
 func TestParseLogsDropsEveryAttributeOutsideTheAllowlist(t *testing.T) {
-	forbidden := []string{"prompt", "tool_input", "tool_parameters", "file_contents", "cwd", "tool_name", "user.id", "user.account_id", "client_request_id", "skill.name"}
+	forbidden := []string{"prompt", "tool_input", "tool_parameters", "file_contents", "cwd", "tool_name", "user.id", "user.account_id", "client_request_id"}
 	var attrs []string
 	attrs = append(attrs,
 		`{"key":"event.name","value":{"stringValue":"api_request"}}`,
@@ -78,6 +78,29 @@ func TestParseLogsDropsEveryAttributeOutsideTheAllowlist(t *testing.T) {
 	}
 	if strings.Contains(string(out), "SECRET") {
 		t.Errorf("a forbidden value reached the row: %s", out)
+	}
+}
+
+func TestParseLogsKeepsSkillNameOnlyWhenPresent(t *testing.T) {
+	record := func(extra string) string {
+		return `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"attributes":[` +
+			`{"key":"event.name","value":{"stringValue":"api_request"}},` +
+			`{"key":"request_id","value":{"stringValue":"req_s"}},` +
+			`{"key":"session.id","value":{"stringValue":"sess_s"}}` + extra + `]}]}]}]}`
+	}
+	with, _, err := parseLogs([]byte(record(`,{"key":"skill.name","value":{"stringValue":"review"}}`)))
+	if err != nil || len(with) != 1 {
+		t.Fatalf("events=%d err=%v", len(with), err)
+	}
+	if got := with[0].row(registration{}, "v").Skill; got == nil || *got != "review" {
+		t.Errorf("skill = %v, want review", got)
+	}
+	without, _, err := parseLogs([]byte(record("")))
+	if err != nil || len(without) != 1 {
+		t.Fatalf("events=%d err=%v", len(without), err)
+	}
+	if got := without[0].row(registration{}, "v").Skill; got != nil {
+		t.Errorf("skill = %q, want nil", *got)
 	}
 }
 
