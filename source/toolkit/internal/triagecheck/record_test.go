@@ -281,11 +281,23 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		wantFailure(t, "evidence the change wrote", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}),
 			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
 	})
+	t.Run("a later pass's document base does not replace the ledger's", func(t *testing.T) {
+		r := newRepo(t)
+		base := r.head()
+		r.mustBegin("pass")
+		mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": base}, []any{}))
+		r.commit("a.go", 1)
+		r.mustBegin("pass")
+		wantFailure(t, "evidence the change wrote",
+			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": r.head()},
+				[]any{noGain("a.go:3")}),
+			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
+	})
 	t.Run("no origin base", func(t *testing.T) {
 		r := newRepo(t)
 		r.mustBegin("pass")
 		wantFailure(t, "no origin base", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}),
-			unreliable("fp-1: dismissed as no gain with no origin_base to compare its evidence against; the review file names none"))
+			unreliable("fp-1: dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none"))
 	})
 	t.Run("an origin base that names no commit", func(t *testing.T) {
 		r := newRepo(t)

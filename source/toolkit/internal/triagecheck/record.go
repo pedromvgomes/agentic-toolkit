@@ -575,7 +575,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 			fixes = append(fixes, *f)
 		}
 	}
-	if err := c.checkNoGainEvidence(ledger, review, seen, &errs); err != nil {
+	if err := c.checkNoGainEvidence(ledger, review, open.Pass, seen, &errs); err != nil {
 		return nil, err
 	}
 
@@ -851,9 +851,12 @@ func checkHarmlessDismissal(fp string, e obj, errs *[]string, key, because, grou
 // not write: who can write an input is settled only by code outside the
 // change, since the change's author writes everything inside it. The change
 // is every file that differs between its origin base and HEAD; the base is
-// the review document's origin_base, else the one the phase's first pass
-// recorded. A no-gain dismissal with no base to compare against is refused.
-func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, seen orderedFindings, errs *[]string) error {
+// the one the phase's first pass recorded. Only the first pass, which records
+// its document's origin_base, may take it from the review document: a later
+// pass's document is whatever it was handed, and a base at or after the change
+// would narrow the changed set to nothing. A no-gain dismissal with no base to
+// compare against is refused.
+func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pass int64, seen orderedFindings, errs *[]string) error {
 	var noGain []string
 	for _, fp := range seen.order {
 		if ledgerdoc.Truthy(seen.byFP[fp]["no_gain"]) {
@@ -863,20 +866,17 @@ func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, see
 	if len(noGain) == 0 {
 		return nil
 	}
-	base := ""
-	if m, ok := review.(obj); ok {
+	summary, err := ledger.Summary(nil)
+	if err != nil {
+		return err
+	}
+	base := ledgerdoc.AsString(summary["origin_base"])
+	if m, ok := review.(obj); ok && base == "" && pass == 1 {
 		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
 	}
 	if base == "" {
-		summary, err := ledger.Summary(nil)
-		if err != nil {
-			return err
-		}
-		base = ledgerdoc.AsString(summary["origin_base"])
-	}
-	if base == "" {
 		for _, fp := range noGain {
-			*errs = append(*errs, fp+": dismissed as no gain with no origin_base to compare its evidence against; the review file names none")
+			*errs = append(*errs, fp+": dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none")
 		}
 		return nil
 	}

@@ -307,8 +307,9 @@ a branch name, a fork's checkout, an artifact or cache from an untrusted workflo
 behaviour asserted and not shown by a cited line, or a writer nobody can name, is an `escalate`.
 A dismissal that rests on the change itself, such as a workflow file the change edits, settles
 nothing, since the person it guards against may be the one who wrote the change. The checker
-refuses a no-gain dismissal whose evidence cites a file changed since the origin base (the review
-file's `origin_base`, else the one the ledger recorded at the phase's first pass), and one with no
+refuses a no-gain dismissal whose evidence cites a file changed since the origin base (the one the
+ledger recorded at the phase's first pass; the review file's `origin_base` counts only on that
+first pass, which records it), and one with no
 origin base to compare its evidence against.
 
 A finding whose `harm` is other than `none` is never dismissed this way, however strong the
@@ -525,7 +526,7 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
 - No no-gain dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `no_gain_because`; `no_gain` is a reason only to dismiss. None cites a file changed between
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
-  review file's `origin_base`, else the ledger's. An origin base git cannot resolve refuses the
+  ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
   record.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
