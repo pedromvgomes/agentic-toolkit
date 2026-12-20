@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
@@ -127,10 +127,10 @@ func (s *sleeps) sleep(ctx context.Context, d time.Duration) error {
 
 // newTestSender is a sender over doer that records its sleeps and jitters by
 // half the range.
-func newTestSender(t *testing.T, doer Doer, hook bool) (*Sender, *sleeps) {
+func newTestSender(t *testing.T, doer Doer) (*Sender, *sleeps) {
 	t.Helper()
 	sl := &sleeps{}
-	s, err := NewSender(testToken(t), Options{Doer: doer, Hook: hook, Sleep: sl.sleep, Rand: func() float64 { return 0.5 }})
+	s, err := NewSender(testToken(t), Options{Doer: doer, Sleep: sl.sleep, Rand: func() float64 { return 0.5 }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,35 +140,28 @@ func newTestSender(t *testing.T, doer Doer, hook bool) (*Sender, *sleeps) {
 func ptr(s string) *string { return &s }
 
 // testRow is a complete row; n makes its message id unique.
-func testRow(n int) usage.Row {
-	return usage.Row{
-		Harness:            "claude-code",
-		HarnessVersion:     "2.1.4",
-		SessionID:          "5f0c2a8e-7d1b-4c3a-9e2f-1b6d8a4c0e77",
-		MessageID:          fmt.Sprintf("msg_%06d", n),
-		Timestamp:          time.Date(2026, 12, 5, 14, 3, 27, 512000000, time.FixedZone("x", 3600)),
-		Model:              "claude-opus-4-1-20250805",
-		InputTokens:        1204,
-		OutputTokens:       812,
-		ThinkingTokens:     300,
-		CacheReadTokens:    48211,
-		CacheWrite5mTokens: 1500,
-		IsSidechain:        n%2 == 1,
-		Entrypoint:         "cli",
-		Cwd:                "/Users/someone/private/project",
-		GitBranch:          "feat/usage-push",
-		AgtkVersion:        "v0.27.0",
-		Identity: usage.Identity{
-			Project:     ptr("agentic-toolkit"),
-			Repo:        ptr("example-org/agentic-toolkit"),
-			AccountUUID: ptr("0b7e8d3a-55c1-4f4e-a0f1-2d9c6e1b8a90"),
-			Host:        usage.HostLocal,
-		},
+func testRow(n int) usagerow.Row {
+	return usagerow.Row{
+		RequestID:             fmt.Sprintf("req_%06d", n),
+		SessionID:             "5f0c2a8e-7d1b-4c3a-9e2f-1b6d8a4c0e77",
+		Harness:               usagerow.Harness,
+		HarnessVersion:        "2.1.4",
+		AgtkVersion:           "v0.27.0",
+		Timestamp:             time.Date(2026, 12, 5, 14, 3, 27, 512000000, time.FixedZone("x", 3600)),
+		Model:                 "claude-opus-4-1-20250805",
+		InputTokens:           1204,
+		OutputTokens:          812,
+		CacheReadTokens:       48211,
+		CacheWriteTokens:      1500,
+		MonitoringEnvironment: "LOCAL",
+		Project:               ptr("agentic-toolkit"),
+		Repo:                  ptr("example-org/agentic-toolkit"),
+		AccountUUID:           ptr("0b7e8d3a-55c1-4f4e-a0f1-2d9c6e1b8a90"),
 	}
 }
 
-func testRows(n int) []usage.Row {
-	rows := make([]usage.Row, n)
+func testRows(n int) []usagerow.Row {
+	rows := make([]usagerow.Row, n)
 	for i := range rows {
 		rows[i] = testRow(i)
 	}

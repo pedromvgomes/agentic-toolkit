@@ -65,7 +65,7 @@ func TestAStatusWithNoTextIsNamedByItsNumber(t *testing.T) {
 
 func TestAProbeThatIsRefusedReportsTheEndpointMisconfigured(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: http.StatusBadRequest, body: `{}`}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	_, err := s.Probe(context.Background())
 	sendError(t, err, KindMisconfigured)
 }
@@ -75,7 +75,7 @@ func TestAFailureWhileBisectingARefusedRequestStopsTheSend(t *testing.T) {
 		{status: http.StatusUnprocessableEntity, body: `{}`},
 		{status: http.StatusUnauthorized},
 	}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(2))
 	sendError(t, err, KindAuth)
 	if len(doer.requests) != 2 {
@@ -99,7 +99,7 @@ func TestAWaitThatFailsBetweenAttemptsStopsTheRetries(t *testing.T) {
 }
 
 func TestARequestThatCannotBeBuiltIsAFailure(t *testing.T) {
-	s, _ := newTestSender(t, &fakeDoer{}, true)
+	s, _ := newTestSender(t, &fakeDoer{})
 	s.url = "http://bad host/v1/ingest"
 	_, err := s.Send(context.Background(), testRows(1))
 	sendError(t, err, KindFailed)
@@ -108,13 +108,13 @@ func TestARequestThatCannotBeBuiltIsAFailure(t *testing.T) {
 func TestAnAnswerLargerThanTheBoundIsNotAnAnswer(t *testing.T) {
 	big := strings.Repeat(" ", maxResponseBytes) + accepted(1)
 	doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: http.StatusOK, body: big} }}
-	s, _ := newTestSender(t, doer, true)
+	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(1))
 	sendError(t, err, KindInvalidAnswer)
 }
 
 func TestAReasonIsCutOnARuneBoundary(t *testing.T) {
-	s, _ := newTestSender(t, &fakeDoer{}, false)
+	s, _ := newTestSender(t, &fakeDoer{})
 	got := s.reason("a" + strings.Repeat("é", maxReasonBytes))
 	if len(got) > maxReasonBytes || !utf8.ValidString(got) {
 		t.Errorf("reason = %d bytes, valid UTF-8 %v; want at most %d bytes of valid UTF-8", len(got), utf8.ValidString(got), maxReasonBytes)

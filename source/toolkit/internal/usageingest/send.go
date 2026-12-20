@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -27,10 +26,8 @@ const (
 	// Options sets none.
 	DefaultRequestTimeout = 10 * time.Second
 	// DefaultAttempts is how many times one request is made before the run
-	// gives up on it; HookAttempts is the same in hook mode, which must not
-	// hold a session up.
+	// gives up on it.
 	DefaultAttempts = 4
-	HookAttempts    = 2
 	// baseBackoff is the wait before the second attempt; each later wait
 	// doubles it. The wait is jittered to between half of it and all of it.
 	baseBackoff = time.Second
@@ -161,8 +158,6 @@ type Options struct {
 	// RequestTimeout bounds one request. Zero or negative is
 	// DefaultRequestTimeout.
 	RequestTimeout time.Duration
-	// Hook makes HookAttempts attempts rather than DefaultAttempts.
-	Hook bool
 	// Sleep waits d, returning early with ctx's error when ctx is done. Nil
 	// sleeps for real.
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -206,9 +201,6 @@ func NewSender(token usagetoken.Token, opts Options) (*Sender, error) {
 	}
 	if s.timeout <= 0 {
 		s.timeout = DefaultRequestTimeout
-	}
-	if opts.Hook {
-		s.attempts = HookAttempts
 	}
 	if s.sleep == nil {
 		s.sleep = sleep
@@ -284,17 +276,17 @@ const ReasonInvalid = "invalid row"
 // only retry.
 const ReasonTooLarge = "row too large"
 
+// environments are the monitoring_environment values the contract admits.
+var environments = map[string]bool{"LOCAL": true, "GHA": true, "CLAUDE_CLOUD": true, "AGENTIC_FACTORY": true}
+
 // validRow reports whether r meets the schema's per-row constraints: a
-// non-empty harness, session_id and message_id, a host of cloud or local, and
-// non-negative counts.
-func validRow(r usage.Row) bool {
-	if r.Harness == "" || r.SessionID == "" || r.MessageID == "" {
+// non-empty request_id, session_id and harness, a known
+// monitoring_environment, and non-negative counts.
+func validRow(r usagerow.Row) bool {
+	if r.RequestID == "" || r.SessionID == "" || r.Harness == "" || !environments[r.MonitoringEnvironment] {
 		return false
 	}
-	if r.Host != usage.HostCloud && r.Host != usage.HostLocal {
-		return false
-	}
-	for _, n := range []int64{r.InputTokens, r.OutputTokens, r.ThinkingTokens, r.CacheReadTokens, r.CacheWrite5mTokens, r.CacheWrite1hTokens} {
+	for _, n := range []int64{r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheWriteTokens} {
 		if n < 0 {
 			return false
 		}
@@ -309,29 +301,27 @@ func validRow(r usage.Row) bool {
 // for a request of its own with ReasonTooLarge; when no row is
 // left, nothing is sent. On an error no part of rows may be acknowledged: rows
 // already stored are stored again when re-sent, which the endpoint counts once.
-func (s *Sender) Send(ctx context.Context, rows []usage.Row) (Result, error) {
+func (s *Sender) Send(ctx context.Context, rows []usagerow.Row) (Result, error) {
 	var res Result
 	encoded := make([]encodedRow, 0, len(rows))
 	for _, r := range rows {
-		ref := usage.MessageRef{SessionID: r.SessionID, MessageID: r.MessageID}
 		if !validRow(r) {
-			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonInvalid})
+			res.Rejected = append(res.Rejected, Rejection{RequestID: r.RequestID, Reason: ReasonInvalid})
 			continue
 		}
-		w, ok := WireRow(r)
-		if !ok {
-			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonNoTimestamp})
+		if r.Timestamp.IsZero() {
+			res.Rejected = append(res.Rejected, Rejection{RequestID: r.RequestID, Reason: ReasonNoTimestamp})
 			continue
 		}
-		raw, err := json.Marshal(w)
+		raw, err := encodeRow(r)
 		if err != nil {
 			return Result{}, fmt.Errorf("usageingest: marshal row: %w", err)
 		}
 		if len(bodyPrefix)+len(raw)+len(bodySuffix) > MaxBodyBytes {
-			res.Rejected = append(res.Rejected, Rejection{SessionID: r.SessionID, MessageID: r.MessageID, Reason: ReasonTooLarge})
+			res.Rejected = append(res.Rejected, Rejection{RequestID: r.RequestID, Reason: ReasonTooLarge})
 			continue
 		}
-		encoded = append(encoded, encodedRow{ref: ref, json: raw})
+		encoded = append(encoded, encodedRow{requestID: r.RequestID, json: raw})
 	}
 	for _, part := range split(encoded) {
 		if err := s.sendPart(ctx, part, &res); err != nil {
@@ -485,26 +475,25 @@ func (s *Sender) sendPart(ctx context.Context, rows []encodedRow, res *Result) e
 }
 
 // matchRejections pairs each rejection of an answer with a distinct row of the
-// request it answers, and returns them carrying that row's own identifiers
+// request it answers, and returns them carrying that row's own request id
 // and the reason prepared by reason. A rejection naming a row that was not
 // sent, or one already rejected, is an error: without it a rejection could
 // stand in for a row the endpoint never stored, and that row would be
-// acknowledged and lost. Every identifier returned is therefore one of a row
+// acknowledged and lost. Every request id returned is therefore one of a row
 // that was sent, and the endpoint's own text reaches nothing written but the
 // reason.
 func (s *Sender) matchRejections(rows []encodedRow, rejected []Rejection) ([]Rejection, error) {
-	unused := make(map[usage.MessageRef]int, len(rows))
+	unused := make(map[string]int, len(rows))
 	for _, r := range rows {
-		unused[r.ref]++
+		unused[r.requestID]++
 	}
 	out := make([]Rejection, 0, len(rejected))
 	for i, r := range rejected {
-		ref := usage.MessageRef{SessionID: r.SessionID, MessageID: r.MessageID}
-		if unused[ref] == 0 {
+		if unused[r.RequestID] == 0 {
 			return nil, fmt.Errorf("rejection %d names a row not sent in the request, or one already rejected", i)
 		}
-		unused[ref]--
-		out = append(out, Rejection{SessionID: ref.SessionID, MessageID: ref.MessageID, Reason: s.reason(r.Reason)})
+		unused[r.RequestID]--
+		out = append(out, Rejection{RequestID: r.RequestID, Reason: s.reason(r.Reason)})
 	}
 	return out, nil
 }
@@ -512,7 +501,7 @@ func (s *Sender) matchRejections(rows []encodedRow, rejected []Rejection) ([]Rej
 // reject adds every row of a request the endpoint refused by status to res.
 func (s *Sender) reject(rows []encodedRow, status int, res *Result) {
 	for _, r := range rows {
-		res.Rejected = append(res.Rejected, Rejection{SessionID: r.ref.SessionID, MessageID: r.ref.MessageID, Reason: statusReason(status)})
+		res.Rejected = append(res.Rejected, Rejection{RequestID: r.requestID, Reason: statusReason(status)})
 	}
 }
 

@@ -3,14 +3,13 @@ package usageingest
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
 
 func TestARetryAfterDateEqualToNowLeavesTheWaitToTheBackoff(t *testing.T) {
@@ -22,7 +21,7 @@ func TestARetryAfterDateEqualToNowLeavesTheWaitToTheBackoff(t *testing.T) {
 
 func TestARequestCarriesAcceptJSON(t *testing.T) {
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	if _, err := s.Send(context.Background(), testRows(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +31,7 @@ func TestARequestCarriesAcceptJSON(t *testing.T) {
 }
 
 func TestARequestThatCannotBeBuiltReportsNoStatus(t *testing.T) {
-	s, _ := newTestSender(t, &fakeDoer{}, true)
+	s, _ := newTestSender(t, &fakeDoer{})
 	s.url = "http://bad host/v1/ingest"
 	_, err := s.Send(context.Background(), testRows(1))
 	if e := sendError(t, err, KindFailed); e.Status != 0 {
@@ -41,14 +40,10 @@ func TestARequestThatCannotBeBuiltReportsNoStatus(t *testing.T) {
 }
 
 func TestARowFillingARequestExactlyIsSentAndOneByteMoreIsTooLarge(t *testing.T) {
-	bodyLen := func(branch int) int {
+	bodyLen := func(model int) int {
 		r := testRow(0)
-		r.GitBranch = strings.Repeat("a", branch)
-		w, ok := WireRow(r)
-		if !ok {
-			t.Fatal("test row has no timestamp")
-		}
-		raw, err := json.Marshal(w)
+		r.Model = strings.Repeat("a", model)
+		raw, err := encodeRow(r)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,14 +51,14 @@ func TestARowFillingARequestExactlyIsSentAndOneByteMoreIsTooLarge(t *testing.T) 
 	}
 	fit := MaxBodyBytes - (bodyLen(1) - 1)
 	if got := bodyLen(fit); got != MaxBodyBytes {
-		t.Fatalf("a branch of %d bytes makes a body of %d, want %d", fit, got, MaxBodyBytes)
+		t.Fatalf("a model of %d bytes makes a body of %d, want %d", fit, got, MaxBodyBytes)
 	}
 
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	row := testRow(0)
-	row.GitBranch = strings.Repeat("a", fit)
-	res, err := s.Send(context.Background(), []usage.Row{row})
+	row.Model = strings.Repeat("a", fit)
+	res, err := s.Send(context.Background(), []usagerow.Row{row})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +67,13 @@ func TestARowFillingARequestExactlyIsSentAndOneByteMoreIsTooLarge(t *testing.T) 
 	}
 
 	doer = &fakeDoer{answer: acceptAll}
-	s, _ = newTestSender(t, doer, false)
-	row.GitBranch += "a"
-	res, err = s.Send(context.Background(), []usage.Row{row})
+	s, _ = newTestSender(t, doer)
+	row.Model += "a"
+	res, err = s.Send(context.Background(), []usagerow.Row{row})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Rejection{{SessionID: row.SessionID, MessageID: row.MessageID, Reason: ReasonTooLarge}}
+	want := []Rejection{{RequestID: row.RequestID, Reason: ReasonTooLarge}}
 	if len(doer.requests) != 0 || !reflect.DeepEqual(res.Rejected, want) {
 		t.Errorf("a body of %d bytes: result %+v, %d requests; want it rejected as too large and not sent", MaxBodyBytes+1, res, len(doer.requests))
 	}
@@ -88,7 +83,7 @@ func TestAnAnswerOfExactlyTheBoundIsRead(t *testing.T) {
 	answer := accepted(1)
 	exact := strings.Repeat(" ", maxResponseBytes-len(answer)) + answer
 	doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: http.StatusOK, body: exact} }}
-	s, _ := newTestSender(t, doer, true)
+	s, _ := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), testRows(1))
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +94,7 @@ func TestAnAnswerOfExactlyTheBoundIsRead(t *testing.T) {
 }
 
 func TestAReasonOfExactlyTheBoundIsKeptWhole(t *testing.T) {
-	s, _ := newTestSender(t, &fakeDoer{}, false)
+	s, _ := newTestSender(t, &fakeDoer{})
 	text := strings.Repeat("a", maxReasonBytes)
 	if got := s.reason(text); got != text {
 		t.Errorf("reason of %d bytes came back as %d bytes", len(text), len(got))
@@ -107,7 +102,7 @@ func TestAReasonOfExactlyTheBoundIsKeptWhole(t *testing.T) {
 }
 
 func TestAReasonOfOnlyContinuationBytesIsCutToNothing(t *testing.T) {
-	s, _ := newTestSender(t, &fakeDoer{}, false)
+	s, _ := newTestSender(t, &fakeDoer{})
 	if got := s.reason(strings.Repeat("\x80", maxReasonBytes+44)); got != "" {
 		t.Errorf("reason = %q, want it cut to nothing", got)
 	}

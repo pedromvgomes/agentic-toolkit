@@ -16,14 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pedromvgomes/agentic-toolkit/internal/usage"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 func TestASentBatchGoesToTheTokensEndpointWithTheTokenAsBearer(t *testing.T) {
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), testRows(2))
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestASentBatchGoesToTheTokensEndpointWithTheTokenAsBearer(t *testing.T) {
 
 func TestTheAnswersTokenStateIsReturned(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: 200, body: `{"schema_version":1,"accepted":1,"rejected":[],"token":{"state":"expiring","expires_at":"2026-12-20T09:30:00+01:00"}}`}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), testRows(1))
 	if err != nil {
 		t.Fatal(err)
@@ -61,14 +61,14 @@ func TestTheAnswersTokenStateIsReturned(t *testing.T) {
 
 func TestARowWithNoTimestampIsRejectedAndNotSent(t *testing.T) {
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	rows := testRows(2)
 	rows[1].Timestamp = time.Time{}
 	res, err := s.Send(context.Background(), rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Rejection{{SessionID: rows[1].SessionID, MessageID: rows[1].MessageID, Reason: ReasonNoTimestamp}}
+	want := []Rejection{{RequestID: rows[1].RequestID, Reason: ReasonNoTimestamp}}
 	if res.Accepted != 1 || !reflect.DeepEqual(res.Rejected, want) {
 		t.Errorf("result %+v, want 1 accepted and %+v", res, want)
 	}
@@ -79,31 +79,56 @@ func TestARowWithNoTimestampIsRejectedAndNotSent(t *testing.T) {
 
 func TestARowBreakingASchemaConstraintIsRejectedAndTheValidRowsAreStillSent(t *testing.T) {
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	rows := testRows(5)
 	rows[1].SessionID = ""
-	rows[2].Host = "elsewhere"
+	rows[2].RequestID = ""
 	rows[3].InputTokens = -1
+	rows[4].MonitoringEnvironment = "ELSEWHERE"
 	res, err := s.Send(context.Background(), rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Accepted != 2 || len(res.Rejected) != 3 {
-		t.Fatalf("result %+v, want 2 accepted and 3 rejected", res)
+	if res.Accepted != 1 || len(res.Rejected) != 4 {
+		t.Fatalf("result %+v, want 1 accepted and 4 rejected", res)
 	}
 	for _, rj := range res.Rejected {
 		if rj.Reason != ReasonInvalid {
 			t.Errorf("rejection %+v, want reason %q", rj, ReasonInvalid)
 		}
 	}
-	if len(doer.requests) != 1 || doer.requests[0].rows != 2 {
-		t.Errorf("requests %+v, want one of 2 rows", doer.requests)
+	if len(doer.requests) != 1 || doer.requests[0].rows != 1 {
+		t.Errorf("requests %+v, want one of 1 row", doer.requests)
+	}
+}
+
+func TestARowWithNoRequestIDOrAnUnknownEnvironmentIsRefusedBeforeSending(t *testing.T) {
+	for name, mutate := range map[string]func(*usagerow.Row){
+		"empty request_id":                  func(r *usagerow.Row) { r.RequestID = "" },
+		"unknown monitoring_environment":    func(r *usagerow.Row) { r.MonitoringEnvironment = "ELSEWHERE" },
+		"empty monitoring_environment":      func(r *usagerow.Row) { r.MonitoringEnvironment = "" },
+		"lower-case monitoring_environment": func(r *usagerow.Row) { r.MonitoringEnvironment = "local" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			doer := &fakeDoer{}
+			s, _ := newTestSender(t, doer)
+			row := testRow(0)
+			mutate(&row)
+			res, err := s.Send(context.Background(), []usagerow.Row{row})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []Rejection{{RequestID: row.RequestID, Reason: ReasonInvalid}}
+			if !reflect.DeepEqual(res.Rejected, want) || len(doer.requests) != 0 {
+				t.Errorf("result %+v, %d requests; want %+v and nothing sent", res, len(doer.requests), want)
+			}
+		})
 	}
 }
 
 func TestNothingIsSentWhenNoRowIsSendable(t *testing.T) {
 	doer := &fakeDoer{}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	rows := testRows(1)
 	rows[0].Timestamp = time.Time{}
 	res, err := s.Send(context.Background(), rows)
@@ -120,7 +145,7 @@ func TestNothingIsSentWhenNoRowIsSendable(t *testing.T) {
 
 func TestAProbeSendsAnEmptyBatchAndReturnsTheTokenState(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: 200, body: accepted(0)}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	tok, err := s.Probe(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -135,14 +160,13 @@ func TestAProbeSendsAnEmptyBatchAndReturnsTheTokenState(t *testing.T) {
 
 func TestTheEndpointsRejectionsAreReturnedScrubbedAndTruncated(t *testing.T) {
 	long := strings.Repeat("é", maxReasonBytes)
-	sid := testRow(0).SessionID
 	body := fmt.Sprintf(`{"schema_version":1,"accepted":0,"rejected":[
-		{"session_id":%[1]q,"message_id":"msg_000000","reason":"bad token %[2]s here"},
-		{"session_id":%[1]q,"message_id":"msg_000001","reason":"secret %[3]s"},
-		{"session_id":%[1]q,"message_id":"msg_000002","reason":%[4]q}],
-		"token":{"state":"active","expires_at":null}}`, sid, prefixToken, prefixSecret, long)
+		{"request_id":"req_000000","reason":"bad token %[1]s here"},
+		{"request_id":"req_000001","reason":"secret %[2]s"},
+		{"request_id":"req_000002","reason":%[3]q}],
+		"token":{"state":"active","expires_at":null}}`, prefixToken, prefixSecret, long)
 	doer := &fakeDoer{replies: []reply{{status: 200, body: body}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), testRows(3))
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +189,7 @@ func TestA400Or422OnEveryRowRejectsEachRowWithoutRetrying(t *testing.T) {
 	for _, status := range []int{400, 422} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			doer := &fakeDoer{replies: []reply{{status: status, body: "nope"}, {status: status}, {status: status}}}
-			s, sl := newTestSender(t, doer, false)
+			s, sl := newTestSender(t, doer)
 			rows := testRows(2)
 			res, err := s.Send(context.Background(), rows)
 			if err != nil {
@@ -173,8 +197,8 @@ func TestA400Or422OnEveryRowRejectsEachRowWithoutRetrying(t *testing.T) {
 			}
 			reason := fmt.Sprintf("HTTP %d %s", status, http.StatusText(status))
 			want := []Rejection{
-				{SessionID: rows[0].SessionID, MessageID: rows[0].MessageID, Reason: reason},
-				{SessionID: rows[1].SessionID, MessageID: rows[1].MessageID, Reason: reason},
+				{RequestID: rows[0].RequestID, Reason: reason},
+				{RequestID: rows[1].RequestID, Reason: reason},
 			}
 			if !reflect.DeepEqual(res.Rejected, want) || res.Accepted != 0 {
 				t.Errorf("result %+v, want %+v", res, want)
@@ -190,7 +214,7 @@ func TestA400Or422RejectsOnlyTheRowItRefusesByHalvingTheRequest(t *testing.T) {
 	for _, status := range []int{400, 422} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			rows := testRows(4)
-			bad := rows[2].MessageID
+			bad := rows[2].RequestID
 			doer := &fakeDoer{}
 			doer.answer = func(req *http.Request, n int) reply {
 				last := doer.requests[len(doer.requests)-1]
@@ -199,13 +223,13 @@ func TestA400Or422RejectsOnlyTheRowItRefusesByHalvingTheRequest(t *testing.T) {
 				}
 				return reply{status: 200, body: accepted(last.rows)}
 			}
-			s, _ := newTestSender(t, doer, false)
+			s, _ := newTestSender(t, doer)
 			res, err := s.Send(context.Background(), rows)
 			if err != nil {
 				t.Fatal(err)
 			}
 			reason := fmt.Sprintf("HTTP %d %s", status, http.StatusText(status))
-			want := []Rejection{{SessionID: rows[2].SessionID, MessageID: bad, Reason: reason}}
+			want := []Rejection{{RequestID: bad, Reason: reason}}
 			if res.Accepted != 3 || !reflect.DeepEqual(res.Rejected, want) {
 				t.Errorf("result %+v, want 3 accepted and %+v", res, want)
 			}
@@ -216,7 +240,7 @@ func TestA400Or422RejectsOnlyTheRowItRefusesByHalvingTheRequest(t *testing.T) {
 func TestAnEndpointAnswering400ToEverythingIsNotBisectedToSingleRows(t *testing.T) {
 	doer := &fakeDoer{}
 	doer.answer = func(req *http.Request, n int) reply { return reply{status: 400} }
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	rows := testRows(500)
 	res, err := s.Send(context.Background(), rows)
 	if err != nil {
@@ -234,7 +258,7 @@ func TestA401Or403StopsWithoutRetryingOrNamingTheToken(t *testing.T) {
 	for _, status := range []int{401, 403} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			doer := &fakeDoer{replies: []reply{{status: status, body: "token " + prefixToken + " is bad"}}}
-			s, sl := newTestSender(t, doer, false)
+			s, sl := newTestSender(t, doer)
 			_, err := s.Send(context.Background(), testRows(1))
 			e := sendError(t, err, KindAuth)
 			if e.Status != status || e.Token != nil {
@@ -255,7 +279,7 @@ func TestA401Or403StopsWithoutRetryingOrNamingTheToken(t *testing.T) {
 
 func TestA401CarryingARevokedTokenReturnsItsState(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: 401, body: `{"schema_version":1,"token":{"state":"revoked","expires_at":"2026-11-30T00:00:00Z"}}`}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(1))
 	e := sendError(t, err, KindAuth)
 	if e.Token == nil || e.Token.State != TokenRevoked || e.Token.ExpiresAt == nil {
@@ -270,7 +294,7 @@ func TestA404Or405StopsAsMisconfigured(t *testing.T) {
 	for _, status := range []int{404, 405} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			doer := &fakeDoer{replies: []reply{{status: status}}}
-			s, sl := newTestSender(t, doer, false)
+			s, sl := newTestSender(t, doer)
 			_, err := s.Send(context.Background(), testRows(1))
 			if e := sendError(t, err, KindMisconfigured); e.Status != status {
 				t.Errorf("status %d", e.Status)
@@ -314,7 +338,7 @@ func TestAnAuthOrMisconfiguredStatusStopsAsSuchWhenItsBodyCannotBeRead(t *testin
 	}{{401, KindAuth}, {403, KindAuth}, {404, KindMisconfigured}, {405, KindMisconfigured}} {
 		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
 			doer := &unreadableBodyDoer{status: tc.status}
-			s, sl := newTestSender(t, doer, false)
+			s, sl := newTestSender(t, doer)
 			_, err := s.Send(context.Background(), testRows(1))
 			e := sendError(t, err, tc.kind)
 			if e.Status != tc.status || e.Token != nil {
@@ -331,7 +355,7 @@ func TestARefusalWhoseBodyCannotBeReadIsRetriedNotRejected(t *testing.T) {
 	for _, status := range []int{400, 413, 422} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			doer := &unreadableBodyDoer{status: status}
-			s, _ := newTestSender(t, doer, false)
+			s, _ := newTestSender(t, doer)
 			res, err := s.Send(context.Background(), testRows(1))
 			if e := sendError(t, err, KindFailed); e.Status != status {
 				t.Errorf("status %d, want %d", e.Status, status)
@@ -348,7 +372,7 @@ func TestARefusalWhoseBodyCannotBeReadIsRetriedNotRejected(t *testing.T) {
 
 func TestA2xxWhoseBodyCannotBeReadIsAnInvalidAnswer(t *testing.T) {
 	doer := &unreadableBodyDoer{status: 200}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(1))
 	if e := sendError(t, err, KindInvalidAnswer); e.Status != 200 {
 		t.Errorf("status %d, want 200", e.Status)
@@ -360,7 +384,7 @@ func TestA2xxWhoseBodyCannotBeReadIsAnInvalidAnswer(t *testing.T) {
 
 func TestA413HalvesTheRequestDownToOneRowAndRejectsARowStillTooLarge(t *testing.T) {
 	rows := testRows(5)
-	tooLarge := rows[3].MessageID
+	tooLarge := rows[3].RequestID
 	doer := &fakeDoer{answer: func(req *http.Request, n int) reply {
 		if n > 1 {
 			return reply{status: 413}
@@ -376,12 +400,12 @@ func TestA413HalvesTheRequestDownToOneRowAndRejectsARowStillTooLarge(t *testing.
 			return base(req, n)
 		}
 	}(doer.answer)
-	s, sl := newTestSender(t, doer, false)
+	s, sl := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Rejection{{SessionID: rows[3].SessionID, MessageID: tooLarge, Reason: "HTTP 413 Request Entity Too Large"}}
+	want := []Rejection{{RequestID: tooLarge, Reason: "HTTP 413 Request Entity Too Large"}}
 	if res.Accepted != 4 || !reflect.DeepEqual(res.Rejected, want) {
 		t.Errorf("result %+v, want 4 accepted and %+v", res, want)
 	}
@@ -400,7 +424,7 @@ func TestA413HalvesTheRequestDownToOneRowAndRejectsARowStillTooLarge(t *testing.
 
 func TestA5xxIsRetriedWithJitteredExponentialBackoff(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: 500}, {status: 503}, {status: 502}, {status: 200, body: accepted(1)}}}
-	s, sl := newTestSender(t, doer, false)
+	s, sl := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), testRows(1))
 	if err != nil {
 		t.Fatal(err)
@@ -448,29 +472,22 @@ func TestTheDefaultJitterIsUniformInZeroToOneAndZeroWhenRandomnessFails(t *testi
 	}
 }
 
-func TestAFailureIsGivenUpAfterFourAttemptsOrTwoInHookMode(t *testing.T) {
-	for _, tc := range []struct {
-		hook     bool
-		attempts int
-	}{{false, DefaultAttempts}, {true, HookAttempts}} {
-		t.Run(fmt.Sprintf("hook=%v", tc.hook), func(t *testing.T) {
-			doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: 500} }}
-			s, sl := newTestSender(t, doer, tc.hook)
-			_, err := s.Send(context.Background(), testRows(1))
-			if e := sendError(t, err, KindFailed); e.Status != 500 {
-				t.Errorf("status %d", e.Status)
-			}
-			if len(doer.requests) != tc.attempts || len(sl.waits) != tc.attempts-1 {
-				t.Errorf("%d requests and %d waits, want %d and %d", len(doer.requests), len(sl.waits), tc.attempts, tc.attempts-1)
-			}
-		})
+func TestAFailureIsGivenUpAfterFourAttempts(t *testing.T) {
+	doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: 500} }}
+	s, sl := newTestSender(t, doer)
+	_, err := s.Send(context.Background(), testRows(1))
+	if e := sendError(t, err, KindFailed); e.Status != 500 {
+		t.Errorf("status %d", e.Status)
+	}
+	if len(doer.requests) != DefaultAttempts || len(sl.waits) != DefaultAttempts-1 {
+		t.Errorf("%d requests and %d waits, want %d and %d", len(doer.requests), len(sl.waits), DefaultAttempts, DefaultAttempts-1)
 	}
 }
 
 func TestA429WaitsForRetryAfterCappedAtThirtySeconds(t *testing.T) {
 	limited := func(v string) reply { return reply{status: 429, header: http.Header{"Retry-After": {v}}} }
 	doer := &fakeDoer{replies: []reply{limited("5"), limited("120"), limited("soon"), {status: 200, body: accepted(1)}}}
-	s, sl := newTestSender(t, doer, false)
+	s, sl := newTestSender(t, doer)
 	if _, err := s.Send(context.Background(), testRows(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +499,7 @@ func TestA429WaitsForRetryAfterCappedAtThirtySeconds(t *testing.T) {
 
 func TestA429OnTheLastAttemptKeepsTheBatch(t *testing.T) {
 	doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: 429} }}
-	s, _ := newTestSender(t, doer, true)
+	s, _ := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(1))
 	if e := sendError(t, err, KindFailed); e.Status != 429 {
 		t.Errorf("status %d", e.Status)
@@ -498,7 +515,7 @@ func TestAnInvalidAnswerIsRetriedThenReported(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: 200, body: body} }}
-			s, sl := newTestSender(t, doer, false)
+			s, sl := newTestSender(t, doer)
 			_, err := s.Send(context.Background(), testRows(2))
 			if e := sendError(t, err, KindInvalidAnswer); e.Status != 200 {
 				t.Errorf("status %d", e.Status)
@@ -510,27 +527,26 @@ func TestAnInvalidAnswerIsRetriedThenReported(t *testing.T) {
 	}
 }
 
-// rejecting is a 2xx body accepting accepted rows and rejecting each of refs,
-// given as session and message id pairs.
-func rejecting(accepted int, refs ...[2]string) string {
-	items := make([]string, len(refs))
-	for i, r := range refs {
-		items[i] = fmt.Sprintf(`{"session_id":%q,"message_id":%q,"reason":"no"}`, r[0], r[1])
+// rejecting is a 2xx body accepting accepted rows and rejecting each of ids,
+// given as request ids.
+func rejecting(accepted int, ids ...string) string {
+	items := make([]string, len(ids))
+	for i, id := range ids {
+		items[i] = fmt.Sprintf(`{"request_id":%q,"reason":"no"}`, id)
 	}
 	return fmt.Sprintf(`{"schema_version":1,"accepted":%d,"rejected":[%s],"token":{"state":"active","expires_at":null}}`, accepted, strings.Join(items, ","))
 }
 
 func TestARejectionThatDoesNotNameADistinctSentRowIsAnInvalidAnswer(t *testing.T) {
-	sid := testRow(0).SessionID
 	for name, body := range map[string]string{
-		"the same row twice": rejecting(0, [2]string{sid, "msg_000000"}, [2]string{sid, "msg_000000"}),
-		"an unknown row":     rejecting(1, [2]string{sid, "msg_999999"}),
-		"another session":    rejecting(1, [2]string{"other-session", "msg_000000"}),
-		"the token as an id": rejecting(1, [2]string{sid, prefixToken}),
+		"the same row twice": rejecting(0, "req_000000", "req_000000"),
+		"an unknown row":     rejecting(1, "req_999999"),
+		"an empty id":        rejecting(1, ""),
+		"the token as an id": rejecting(1, prefixToken),
 	} {
 		t.Run(name, func(t *testing.T) {
 			doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{status: 200, body: body} }}
-			s, _ := newTestSender(t, doer, false)
+			s, _ := newTestSender(t, doer)
 			res, err := s.Send(context.Background(), testRows(2))
 			e := sendError(t, err, KindInvalidAnswer)
 			if strings.Contains(e.Error(), prefixSecret) {
@@ -544,11 +560,10 @@ func TestARejectionThatDoesNotNameADistinctSentRowIsAnInvalidAnswer(t *testing.T
 }
 
 func TestFlushKeepsABatchWhoseAnswerRejectsOneRowTwice(t *testing.T) {
-	sid := testRow(0).SessionID
 	doer := &fakeDoer{answer: func(*http.Request, int) reply {
-		return reply{status: 200, body: rejecting(0, [2]string{sid, "msg_000000"}, [2]string{sid, "msg_000000"})}
+		return reply{status: 200, body: rejecting(0, "req_000000", "req_000000")}
 	}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	acked := 0
 	fr, err := s.Flush(context.Background(), []usagestate.Batch{{Rows: testRows(2)}}, func(usagestate.Batch, []Rejection) error {
 		acked++
@@ -560,10 +575,10 @@ func TestFlushKeepsABatchWhoseAnswerRejectsOneRowTwice(t *testing.T) {
 	}
 }
 
-func TestARejectionCarriesTheSentRowsIdentifiers(t *testing.T) {
+func TestARejectionCarriesTheSentRowsRequestID(t *testing.T) {
 	rows := testRows(3)
-	doer := &fakeDoer{replies: []reply{{status: 200, body: rejecting(1, [2]string{rows[2].SessionID, rows[2].MessageID}, [2]string{rows[0].SessionID, rows[0].MessageID})}}}
-	s, _ := newTestSender(t, doer, false)
+	doer := &fakeDoer{replies: []reply{{status: 200, body: rejecting(1, rows[2].RequestID, rows[0].RequestID)}}}
+	s, _ := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), rows)
 	if err != nil {
 		t.Fatal(err)
@@ -571,16 +586,16 @@ func TestARejectionCarriesTheSentRowsIdentifiers(t *testing.T) {
 	if res.Accepted != 1 || len(res.Rejected) != 2 {
 		t.Fatalf("result %+v", res)
 	}
-	for i, want := range []usage.Row{rows[2], rows[0]} {
-		if got := res.Rejected[i]; got.SessionID != want.SessionID || got.MessageID != want.MessageID {
-			t.Errorf("rejection %d names %s/%s, want %s/%s", i, got.SessionID, got.MessageID, want.SessionID, want.MessageID)
+	for i, want := range []usagerow.Row{rows[2], rows[0]} {
+		if got := res.Rejected[i]; got.RequestID != want.RequestID {
+			t.Errorf("rejection %d names %s, want %s", i, got.RequestID, want.RequestID)
 		}
 	}
 }
 
 func TestAnInvalidAnswerThenAValidOneIsAnAnswer(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: 200, body: "{}"}, {status: 200, body: accepted(1)}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	if res, err := s.Send(context.Background(), testRows(1)); err != nil || res.Accepted != 1 {
 		t.Errorf("result %+v, error %v", res, err)
 	}
@@ -588,7 +603,7 @@ func TestAnInvalidAnswerThenAValidOneIsAnAnswer(t *testing.T) {
 
 func TestAnUnnamedStatusIsRetriedAsAFailure(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{status: 302, header: http.Header{"Location": {"https://elsewhere.example"}}}, {status: 409}, {status: 200, body: accepted(1)}}}
-	s, sl := newTestSender(t, doer, false)
+	s, sl := newTestSender(t, doer)
 	if _, err := s.Send(context.Background(), testRows(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -600,7 +615,7 @@ func TestAnUnnamedStatusIsRetriedAsAFailure(t *testing.T) {
 func TestATransportErrorIsRetriedAndReportedWithoutTheToken(t *testing.T) {
 	leak := errors.New("dial failed for " + prefixToken + " and " + prefixSecret)
 	doer := &fakeDoer{answer: func(*http.Request, int) reply { return reply{err: leak} }}
-	s, sl := newTestSender(t, doer, false)
+	s, sl := newTestSender(t, doer)
 	_, err := s.Send(context.Background(), testRows(1))
 	e := sendError(t, err, KindFailed)
 	if e.Status != 0 || len(sl.waits) != DefaultAttempts-1 {
@@ -613,7 +628,7 @@ func TestATransportErrorIsRetriedAndReportedWithoutTheToken(t *testing.T) {
 
 func TestATransportErrorThenSuccessIsAnAnswer(t *testing.T) {
 	doer := &fakeDoer{replies: []reply{{err: errors.New("connection reset")}, {status: 200, body: accepted(1)}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	if res, err := s.Send(context.Background(), testRows(1)); err != nil || res.Accepted != 1 {
 		t.Errorf("result %+v, error %v", res, err)
 	}
@@ -625,7 +640,7 @@ func TestACancelledContextStopsTheRetries(t *testing.T) {
 		cancel()
 		return reply{status: 503}
 	}}
-	s, sl := newTestSender(t, doer, false)
+	s, sl := newTestSender(t, doer)
 	_, err := s.Send(ctx, testRows(1))
 	sendError(t, err, KindFailed)
 	if len(doer.requests) != 1 || len(sl.waits) != 0 {
@@ -645,18 +660,18 @@ func (d *stallingDoer) Do(req *http.Request) (*http.Response, error) {
 func TestEachRequestIsBoundedByTheRequestTimeout(t *testing.T) {
 	doer := &stallingDoer{}
 	sl := &sleeps{}
-	s, err := NewSender(testToken(t), Options{Doer: doer, RequestTimeout: 20 * time.Millisecond, Hook: true, Sleep: sl.sleep})
+	s, err := NewSender(testToken(t), Options{Doer: doer, RequestTimeout: 20 * time.Millisecond, Sleep: sl.sleep})
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
 	_, err = s.Send(context.Background(), testRows(1))
 	sendError(t, err, KindFailed)
-	if doer.calls != HookAttempts {
-		t.Errorf("%d calls, want %d", doer.calls, HookAttempts)
+	if doer.calls != DefaultAttempts {
+		t.Errorf("%d calls, want %d", doer.calls, DefaultAttempts)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("two stalled requests took %v", elapsed)
+		t.Errorf("stalled requests took %v", elapsed)
 	}
 }
 
@@ -678,7 +693,7 @@ func TestASenderNeedsAToken(t *testing.T) {
 
 func TestRowsBeyondTheRequestBoundsAreSplitIntoSeveralRequests(t *testing.T) {
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	res, err := s.Send(context.Background(), testRows(1201))
 	if err != nil {
 		t.Fatal(err)
@@ -706,7 +721,7 @@ func TestFlushAcknowledgesABatchOnlyOnceEveryPartIsAnswered(t *testing.T) {
 		{status: 200, body: accepted(500)},
 		{status: 500}, {status: 500}, {status: 500}, {status: 500},
 	}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	var acked []string
 	fr, err := s.Flush(context.Background(), batches, func(b usagestate.Batch, _ []Rejection) error {
 		acked = append(acked, b.ID)
@@ -726,7 +741,7 @@ func TestFlushHandsEachBatchsRejectionsToAckAndStopsWhenAckFails(t *testing.T) {
 	first[0].Timestamp = time.Time{}
 	batches := []usagestate.Batch{{ID: "a", Rows: first}, {ID: "b", Rows: testRows(2)}, {ID: "c", Rows: testRows(1)}}
 	doer := &fakeDoer{replies: []reply{{status: 200, body: accepted(1)}, {status: 422}, {status: 422}, {status: 422}}}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	got := map[string][]Rejection{}
 	stop := errors.New("disk full")
 	fr, err := s.Flush(context.Background(), batches, func(b usagestate.Batch, rej []Rejection) error {
@@ -762,7 +777,7 @@ func TestTheDefaultClientFollowsNoRedirect(t *testing.T) {
 	}))
 	defer srv.Close()
 	sl := &sleeps{}
-	s, err := NewSender(mintToken(t, srv.URL), Options{Hook: true, Sleep: sl.sleep})
+	s, err := NewSender(mintToken(t, srv.URL), Options{Sleep: sl.sleep})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -926,7 +941,7 @@ func TestASenderTalksToARealServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.Send(context.Background(), []usage.Row{testRow(1)})
+	res, err := s.Send(context.Background(), []usagerow.Row{testRow(1)})
 	if err != nil || res.Accepted != 1 {
 		t.Fatalf("result %+v, error %v", res, err)
 	}
@@ -940,14 +955,14 @@ func TestASenderTalksToARealServer(t *testing.T) {
 
 func TestARowTooLargeForARequestIsRejectedLocallyAndNoBodyExceedsTheBound(t *testing.T) {
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	rows := testRows(3)
-	rows[1].GitBranch = strings.Repeat("a", MaxBodyBytes)
+	rows[1].Model = strings.Repeat("a", MaxBodyBytes)
 	res, err := s.Send(context.Background(), rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Rejection{{SessionID: rows[1].SessionID, MessageID: rows[1].MessageID, Reason: ReasonTooLarge}}
+	want := []Rejection{{RequestID: rows[1].RequestID, Reason: ReasonTooLarge}}
 	if res.Accepted != 2 || !reflect.DeepEqual(res.Rejected, want) {
 		t.Errorf("result %+v, want 2 accepted and %+v", res, want)
 	}

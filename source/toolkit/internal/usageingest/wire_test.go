@@ -12,50 +12,43 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-func TestAWireRowOmitsTheWorkingDirectory(t *testing.T) {
-	w, ok := WireRow(testRow(0))
-	if !ok {
-		t.Fatal("a row with a timestamp was not sendable")
+func TestAnEncodedRowsTimestampIsUTCWithZ(t *testing.T) {
+	timestamp := func(r usagerow.Row) string {
+		raw, err := encodeRow(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Timestamp string `json:"timestamp"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Timestamp
 	}
-	raw, err := json.Marshal(w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "cwd") || strings.Contains(string(raw), "/Users/someone") {
-		t.Errorf("the wire row carries the working directory: %s", raw)
-	}
-}
-
-func TestAWireRowsTimestampIsUTCWithZ(t *testing.T) {
-	w, _ := WireRow(testRow(0))
-	if w.Timestamp != "2026-12-05T13:03:27.512Z" {
-		t.Errorf("timestamp %q", w.Timestamp)
+	if got := timestamp(testRow(0)); got != "2026-12-05T13:03:27.512Z" {
+		t.Errorf("timestamp %q", got)
 	}
 	r := testRow(0)
 	r.Timestamp = time.Date(2026, 12, 5, 14, 4, 1, 0, time.UTC)
-	if w, _ := WireRow(r); w.Timestamp != "2026-12-05T14:04:01Z" {
-		t.Errorf("timestamp %q", w.Timestamp)
+	if got := timestamp(r); got != "2026-12-05T14:04:01Z" {
+		t.Errorf("timestamp %q", got)
 	}
 }
 
-func TestAnEmptyBranchIsSentAsNull(t *testing.T) {
+func TestAnEncodedRowSendsAnUnknownNullableFieldAsNull(t *testing.T) {
 	r := testRow(0)
-	r.GitBranch = ""
-	w, _ := WireRow(r)
-	raw, _ := json.Marshal(w)
-	if !strings.Contains(string(raw), `"git_branch":null`) {
-		t.Errorf("an empty branch is not null: %s", raw)
+	r.Project = nil
+	raw, err := encodeRow(r)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestARowWithNoTimestampIsNotSendable(t *testing.T) {
-	r := testRow(0)
-	r.Timestamp = time.Time{}
-	if _, ok := WireRow(r); ok {
-		t.Error("a row with no timestamp is sendable")
+	if !strings.Contains(string(raw), `"project":null`) {
+		t.Errorf("a nil project is not null: %s", raw)
 	}
 }
 
@@ -172,11 +165,10 @@ func TestAnHTTPDateRetryAfterIsMeasuredFromNow(t *testing.T) {
 func TestTheSendersBodiesValidateAgainstTheBatchSchema(t *testing.T) {
 	schema := compileContract(t)["batch-"]
 	doer := &fakeDoer{answer: acceptAll}
-	s, _ := newTestSender(t, doer, false)
+	s, _ := newTestSender(t, doer)
 	rows := testRows(3)
-	rows[1].GitBranch = ""
-	rows[1].Identity.Project, rows[1].Identity.Repo, rows[1].Identity.AccountUUID = nil, nil, nil
-	rows[1].Identity.Host = "cloud"
+	rows[1].Project, rows[1].Repo, rows[1].AccountUUID = nil, nil, nil
+	rows[1].MonitoringEnvironment = "CLAUDE_CLOUD"
 	rows[2].Timestamp = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if _, err := s.Send(context.Background(), rows); err != nil {
 		t.Fatal(err)
@@ -256,7 +248,7 @@ func TestTheSomeRejectedFixtureParsesToItsRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Accepted != 1 || len(resp.Rejected) != 1 || resp.Rejected[0].Reason != "model is empty" || resp.Token.ExpiresAt == nil {
+	if resp.Accepted != 1 || len(resp.Rejected) != 1 || resp.Rejected[0].RequestID != "req_011CWxYzAbc124" || resp.Rejected[0].Reason != "model is empty" || resp.Token.ExpiresAt == nil {
 		t.Errorf("parsed %+v", resp)
 	}
 }
