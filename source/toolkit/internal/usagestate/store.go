@@ -77,15 +77,16 @@ type StageResult struct {
 	Batch int
 	// Staged is how many rows the batch holds.
 	Staged int
-	// Skipped is how many rows were already pending in the Outbox or repeated
-	// a request id earlier in the input.
+	// Skipped is how many rows were already pending in a batch that survives
+	// the call, or repeated a request id earlier in the input.
 	Skipped int
 	// NotHeld is how many rows the Outbox did not take because its bound is
 	// 0: every row given. The caller forwards them itself.
 	NotHeld int
 	// Dropped is how many rows were let go to keep the Outbox within its
-	// bound: those of the older batches deleted to make room, and the oldest
-	// of the given rows when they do not fit the bound together.
+	// bound: those of the older batches deleted to make room that the new
+	// batch does not hold, and the oldest of the given rows when they do not
+	// fit the bound together.
 	Dropped int
 	// Rejected is how many rows were too large for a batch of their own to
 	// fit the bound. Each is logged to rejected.log.
@@ -95,8 +96,10 @@ type StageResult struct {
 }
 
 // Stage writes every row whose request id is not already pending in the
-// Outbox to one new batch, first occurrence of each id only. When nothing is
-// new, no batch is written. There is no record of rows already delivered: a
+// Outbox to one new batch, first occurrence of each id only. A row counts as
+// pending only when the batch holding its id survives the call: a row whose
+// batch is deleted to make room is staged in the new batch like a new one.
+// When nothing is new, no batch is written. There is no record of rows already delivered: a
 // row the Outbox no longer holds is staged again if it is given again.
 //
 // The Outbox holds at most the Store's bound of serialised batches. A row
@@ -132,7 +135,7 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 		return res, err
 	}
 
-	var fresh []usagerow.Row
+	var given []usagerow.Row
 	seen := map[string]struct{}{}
 	for _, r := range rows {
 		if _, dup := seen[r.RequestID]; dup {
@@ -140,68 +143,91 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 			continue
 		}
 		seen[r.RequestID] = struct{}{}
-		if _, ok := ob.pending[r.RequestID]; ok {
-			res.Skipped++
-			continue
+		given = append(given, r)
+	}
+
+	// A given row is already pending only while the batch holding its id
+	// survives this call. Displacing a batch re-admits the given rows it held,
+	// which can grow the new batch and displace more. Displaced batches are a
+	// prefix of ob.batches that only grows, so the loop ends.
+	var (
+		id         string
+		candidates []usagerow.Row
+		fresh      []usagerow.Row
+		oversize   []usagerow.Row
+		raw        []byte
+		fitDropped int
+		displaced  int
+	)
+	freed := map[string]struct{}{}
+	for {
+		candidates = nil
+		for _, r := range given {
+			_, pending := ob.pending[r.RequestID]
+			_, gone := freed[r.RequestID]
+			if !pending || gone {
+				candidates = append(candidates, r)
+			}
 		}
-		fresh = append(fresh, r)
+		if len(candidates) == 0 {
+			break
+		}
+		if id == "" {
+			if id, err = newBatchID(); err != nil {
+				return res, err
+			}
+		}
+		fresh, oversize, raw, fitDropped, err = fitBatch(id, s.dest, candidates, s.maxBytes)
+		if err != nil {
+			return res, err
+		}
+		if len(fresh) == 0 {
+			break
+		}
+		held := ob.bytes
+		for _, b := range ob.batches[:displaced] {
+			held -= b.Bytes
+		}
+		grown := false
+		for _, b := range ob.batches[displaced:] {
+			if held+int64(len(raw)) <= s.maxBytes {
+				break
+			}
+			held -= b.Bytes
+			displaced++
+			grown = true
+			for _, rid := range b.requestIDs {
+				freed[rid] = struct{}{}
+			}
+		}
+		if !grown {
+			break
+		}
+	}
+	res.Skipped += len(given) - len(candidates)
+	if len(oversize) > 0 {
+		if err := logOversize(s.dir, oversize); err != nil {
+			return res, err
+		}
+		res.Rejected += len(oversize)
 	}
 	if len(fresh) == 0 {
 		return res, nil
 	}
 
-	id, err := newBatchID()
-	if err != nil {
-		return res, err
+	// A displaced row given in this call is counted where it ended: staged,
+	// rejected or, in fitDropped, left out of the new batch.
+	considered := make(map[string]struct{}, len(candidates))
+	for _, r := range candidates {
+		considered[r.RequestID] = struct{}{}
 	}
-	raw, err := marshalBatch(id, s.dest, fresh)
-	if err != nil {
-		return res, err
-	}
-	if int64(len(raw)) > s.maxBytes {
-		// Every row fits a batch of its own whenever the whole batch fits, so
-		// rows are measured alone only when it does not.
-		var oversize []usagerow.Row
-		kept := fresh[:0:0]
-		for _, r := range fresh {
-			alone, err := marshalBatch(id, s.dest, []usagerow.Row{r})
-			if err != nil {
-				return res, err
+	res.Dropped += fitDropped
+	for _, b := range ob.batches[:displaced] {
+		for _, rid := range b.requestIDs {
+			if _, ok := considered[rid]; !ok {
+				res.Dropped++
 			}
-			if int64(len(alone)) > s.maxBytes {
-				oversize = append(oversize, r)
-				continue
-			}
-			kept = append(kept, r)
 		}
-		if len(oversize) > 0 {
-			if err := logOversize(s.dir, oversize); err != nil {
-				return res, err
-			}
-			res.Rejected += len(oversize)
-		}
-		fresh = kept
-		if len(fresh) == 0 {
-			return res, nil
-		}
-		var n int
-		n, raw, err = fitNewest(id, s.dest, fresh, s.maxBytes)
-		if err != nil {
-			return res, err
-		}
-		res.Dropped += len(fresh) - n
-		fresh = fresh[len(fresh)-n:]
-	}
-
-	var displaced []Batch
-	held := ob.bytes
-	for _, b := range ob.batches {
-		if held+int64(len(raw)) <= s.maxBytes {
-			break
-		}
-		displaced = append(displaced, b)
-		held -= b.Bytes
-		res.Dropped += len(b.requestIDs)
 	}
 
 	number := ob.highest + 1
@@ -215,7 +241,7 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 			return res, fmt.Errorf("usagestate: after batch write: %w", err)
 		}
 	}
-	for _, b := range displaced {
+	for _, b := range ob.batches[:displaced] {
 		if err := removeBatch(s.dir, b); err != nil {
 			return res, err
 		}
@@ -240,6 +266,40 @@ func logOversize(dir string, rows []usagerow.Row) error {
 		entries = append(entries, append(raw, '\n'))
 	}
 	return appendLog(dir, rejectedLogName, entries)
+}
+
+// fitBatch returns the rows of a batch built from rows within room bytes,
+// the rows too large for a batch of their own to fit, the batch serialised,
+// and how many of the other rows were left out, oldest first, to fit it.
+func fitBatch(id, dest string, rows []usagerow.Row, room int64) (kept, oversize []usagerow.Row, raw []byte, left int, err error) {
+	raw, err = marshalBatch(id, dest, rows)
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	if int64(len(raw)) <= room {
+		return rows, nil, raw, 0, nil
+	}
+	// Every row fits a batch of its own whenever the whole batch fits, so
+	// rows are measured alone only when it does not.
+	for _, r := range rows {
+		alone, err := marshalBatch(id, dest, []usagerow.Row{r})
+		if err != nil {
+			return nil, nil, nil, 0, err
+		}
+		if int64(len(alone)) > room {
+			oversize = append(oversize, r)
+			continue
+		}
+		kept = append(kept, r)
+	}
+	if len(kept) == 0 {
+		return nil, oversize, nil, 0, nil
+	}
+	n, raw, err := fitNewest(id, dest, kept, room)
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	return kept[len(kept)-n:], oversize, raw, len(kept) - n, nil
 }
 
 // fitNewest returns how many trailing rows a batch can hold within room

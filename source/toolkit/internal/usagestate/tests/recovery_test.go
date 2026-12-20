@@ -181,6 +181,42 @@ func TestRowsThatDoNotFitTheBoundTogetherKeepTheNewest(t *testing.T) {
 	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), idRange(2, 4))
 }
 
+func TestARowGivenAgainWhoseBatchIsDisplacedIsStagedInTheNewBatch(t *testing.T) {
+	one := batchSize(t, "req_A")
+	two := batchSize(t, "req_A", "req_C")
+	s, _ := newStoreBound(t, one+two)
+	mustStage(t, s, rows("req_A"))
+	mustStage(t, s, rows("req_B"))
+
+	res := mustStage(t, s, rows("req_A", "req_C"))
+	if res.Staged != 2 || res.Skipped != 0 || res.Dropped != 0 {
+		t.Fatalf("Stage = %+v, want req_A and req_C staged, nothing skipped or dropped", res)
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_A", "req_B", "req_C"})
+	if st := mustStats(t, s); st.PendingBytes > one+two {
+		t.Errorf("the Outbox holds %d bytes, want at most %d", st.PendingBytes, one+two)
+	}
+}
+
+func TestARowReadmittedFromADisplacedBatchCanDisplaceTheNextOne(t *testing.T) {
+	one := batchSize(t, "req_A")
+	s, _ := newStoreBound(t, 2*one)
+	mustStage(t, s, rows("req_A"))
+	mustStage(t, s, rows("req_B"))
+
+	// [req_C] alone displaces only req_A's batch; [req_A, req_C] then no
+	// longer fits beside req_B's.
+	res := mustStage(t, s, rows("req_A", "req_C"))
+	if res.Staged != 2 || res.Skipped != 0 || res.Dropped != 1 {
+		t.Fatalf("Stage = %+v, want req_A and req_C staged and req_B dropped", res)
+	}
+	bs := mustPending(t, s)
+	if len(bs) != 1 {
+		t.Fatalf("pending = %d batches, want only the new one", len(bs))
+	}
+	assertExactlyOnce(t, "pending", pendingIDs(t, bs), []string{"req_A", "req_C"})
+}
+
 func TestARowLargerThanTheBoundIsRejectedAndTheOthersStaged(t *testing.T) {
 	bound := batchSize(t, idRange(0, 4)...)
 	s, stateDir := newStoreBound(t, bound)
