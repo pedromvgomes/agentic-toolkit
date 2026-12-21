@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.34.0 - 2026-12-21
+
+### Breaking changes
+
+- **instructions:** merge and trim the default instructions (#463) (f250af6)
+- **usage:** key the ingest contract and outbox on request_id and remove the transcript parser (#460) (221484b)
+
+### Features
+
+- **usage:** add the collector's loopback receiver (#461) (f0ae9c4)
+
 ## v0.33.0 - 2026-12-20
 
 ### Breaking changes
