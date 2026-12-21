@@ -410,7 +410,8 @@ func (s *Store) Bind(b Batch, dest string) (out Batch, ok bool, err error) {
 // b's number is never removed in b's place. A batch with rejected rows is
 // acknowledged through AckRejected, which also logs them.
 func (s *Store) Ack(b Batch) error {
-	return s.AckRejected(b, nil)
+	_, err := s.AckRejected(b, nil)
+	return err
 }
 
 // Stats describes the state directory.
@@ -423,6 +424,8 @@ type Stats struct {
 	// Quarantined names every corrupt file moved aside in the directory, by
 	// this call or an earlier one.
 	Quarantined []string
+	// Counters are the Collector's counters.
+	Counters Counters
 }
 
 // Stats reports the size of the Outbox. Like Pending, it moves a corrupt
@@ -444,6 +447,9 @@ func (s *Store) Stats() (st Stats, err error) {
 	st.PendingBatches = len(ob.batches)
 	st.PendingRows = len(ob.pending)
 	st.PendingBytes = ob.bytes
+	if st.Counters, err = readCounters(s.dir); err != nil {
+		return st, err
+	}
 	st.Quarantined, err = quarantinedFiles(s.dir)
 	if err != nil {
 		return st, err

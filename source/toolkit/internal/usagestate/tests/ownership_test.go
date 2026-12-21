@@ -28,7 +28,7 @@ func TestAckRejectedRefusesASymlinkedRejectedLogAndKeepsTheBatchPending(t *testi
 	b := onePending(t, s, "req_1")
 	target := symlinkTo(t, filepath.Join(stateDir, "rejected.log"))
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
 		t.Fatal("AckRejected through a symlinked rejected.log returned no error")
 	}
 	assertFileHolds(t, target, "keep")
@@ -40,7 +40,7 @@ func TestAckRejectedRefusesASymlinkedLogLock(t *testing.T) {
 	b := onePending(t, s, "req_1")
 	target := symlinkTo(t, filepath.Join(stateDir, "log.lock"))
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
 		t.Fatal("AckRejected through a symlinked log.lock returned no error")
 	}
 	assertFileHolds(t, target, "keep")
@@ -72,7 +72,7 @@ func TestEveryWriteFailsOnceTheStateDirectoryBecomesGroupWritable(t *testing.T) 
 	if _, err := s.Stage(rows("req_1")); err == nil {
 		t.Error("Stage in a group-writable state directory returned no error")
 	}
-	if err := s.AckRejected(usagestate.Batch{Number: 1, ID: "x"}, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
+	if _, err := s.AckRejected(usagestate.Batch{Number: 1, ID: "x"}, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
 		t.Error("AckRejected in a group-writable state directory returned no error")
 	}
 	if err := s.RecordFlush(time.Now()); err == nil {
@@ -112,7 +112,7 @@ func TestAnExistingOwnerOnlyStateDirectoryIsUsed(t *testing.T) {
 	if len(b) != 1 {
 		t.Fatalf("pending = %d batches, want 1", len(b))
 	}
-	if err := s.AckRejected(b[0], []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err != nil {
+	if _, err := s.AckRejected(b[0], []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	if got := len(rejectedLog(t, dir)); got != 1 {

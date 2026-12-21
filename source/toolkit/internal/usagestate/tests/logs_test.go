@@ -79,7 +79,7 @@ func TestAckRejectedLogsEachRejectedRowAndRemovesTheBatch(t *testing.T) {
 		{RequestID: "req_2", Reason: "model: unknown"},
 		{RequestID: "req_3", Reason: "no timestamp"},
 	}
-	if err := s.AckRejected(b, rejected); err != nil {
+	if _, err := s.AckRejected(b, rejected); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	if bs := mustPending(t, s); len(bs) != 0 {
@@ -105,7 +105,7 @@ func TestAckRejectedLogsEachRejectedRowAndRemovesTheBatch(t *testing.T) {
 
 func TestAckWithNoRejectsWritesNoLog(t *testing.T) {
 	s, stateDir := newStore(t)
-	if err := s.AckRejected(onePending(t, s, "req_1"), nil); err != nil {
+	if _, err := s.AckRejected(onePending(t, s, "req_1"), nil); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
@@ -116,10 +116,10 @@ func TestAckRejectedOfAnAlreadyAcknowledgedBatchLogsNothing(t *testing.T) {
 	b := onePending(t, s, "req_1")
 	rejected := []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}
 
-	if err := s.AckRejected(b, rejected); err != nil {
+	if _, err := s.AckRejected(b, rejected); err != nil {
 		t.Fatalf("first AckRejected: %v", err)
 	}
-	if err := s.AckRejected(b, rejected); err != nil {
+	if _, err := s.AckRejected(b, rejected); err != nil {
 		t.Fatalf("second AckRejected: %v", err)
 	}
 	if got := rejectedLog(t, stateDir); len(got) != 1 {
@@ -134,8 +134,8 @@ func TestAckRejectedThatCannotLogKeepsTheBatchPending(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil {
-		t.Fatal("AckRejected with an unwritable log returned no error")
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil || gone != 0 {
+		t.Fatalf("AckRejected with an unwritable log = %d, %v; want 0 and an error", gone, err)
 	}
 	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1"})
 }
@@ -150,8 +150,8 @@ func TestAckRejectedInterruptedAfterLoggingLogsAgainAndNeverLoses(t *testing.T) 
 	b := onePending(t, crashing, "req_1")
 	rejected := []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}
 
-	if err := crashing.AckRejected(b, rejected); !errors.Is(err, crash) {
-		t.Fatalf("AckRejected err = %v, want the hook's error", err)
+	if gone, err := crashing.AckRejected(b, rejected); !errors.Is(err, crash) || gone != 0 {
+		t.Fatalf("AckRejected = %d, %v; want 0 and the hook's error", gone, err)
 	}
 	s, err := usagestate.Open(stateDir, testBound)
 	if err != nil {
@@ -162,7 +162,7 @@ func TestAckRejectedInterruptedAfterLoggingLogsAgainAndNeverLoses(t *testing.T) 
 	}
 	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1"})
 
-	if err := s.AckRejected(b, rejected); err != nil {
+	if _, err := s.AckRejected(b, rejected); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	if got := rejectedLog(t, stateDir); len(got) != 2 {
@@ -176,7 +176,7 @@ func TestAckRejectedInterruptedAfterLoggingLogsAgainAndNeverLoses(t *testing.T) 
 func TestRejectReasonIsCutToABound(t *testing.T) {
 	s, stateDir := newStore(t)
 	b := onePending(t, s, "req_1")
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: strings.Repeat("r", 10_000)}}); err != nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: strings.Repeat("r", 10_000)}}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	if got := rejectedLog(t, stateDir); len(got) != 1 || len(got[0].Reason) != 4096 {
@@ -188,11 +188,38 @@ func TestAckRejectedReturnsErrBusyWhileAnotherHolderKeepsTheLogLock(t *testing.T
 	s, stateDir := newStore(t)
 	b := onePending(t, s, "req_1")
 	holdLock(t, filepath.Join(stateDir, "log.lock"))
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); !errors.Is(err, usagestate.ErrBusy) {
-		t.Errorf("AckRejected under a held log lock: err = %v, want ErrBusy", err)
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); !errors.Is(err, usagestate.ErrBusy) || gone != 0 {
+		t.Errorf("AckRejected under a held log lock = %d, %v; want 0 and ErrBusy", gone, err)
 	}
 	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
 	assertExactlyOnce(t, "pending", pendingIDs(t, mustPending(t, s)), []string{"req_1"})
+}
+
+func TestAckRejectedReturnsErrBusyAndCountsNothingGoneWhileAnotherHolderKeepsTheStoreLock(t *testing.T) {
+	s, stateDir := newStore(t)
+	b := onePending(t, s, "req_1")
+	holdLock(t, filepath.Join(stateDir, "usage.lock"))
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); !errors.Is(err, usagestate.ErrBusy) || gone != 0 {
+		t.Errorf("AckRejected under a held store lock = %d, %v; want 0 and ErrBusy", gone, err)
+	}
+	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
+}
+
+func TestAckRejectedThatCannotReadItsBatchLogsNothingAndCountsNothingGone(t *testing.T) {
+	s, stateDir := newStore(t)
+	b := onePending(t, s, "req_1")
+	path := filepath.Join(stateDir, "outbox", fmt.Sprintf("%08d.json", b.Number))
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	if gone, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "bad"}}); err == nil || gone != 0 {
+		t.Fatalf("AckRejected of an unreadable batch = %d, %v; want 0 and an error", gone, err)
+	}
+	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
 }
 
 func TestATornLastLineIsEndedBeforeTheNextEntry(t *testing.T) {
@@ -201,7 +228,7 @@ func TestATornLastLineIsEndedBeforeTheNextEntry(t *testing.T) {
 	path := filepath.Join(stateDir, "rejected.log")
 	writeFile(t, path, `{"at":"2026-12-06T10:00:00Z","req`)
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "whole"}}); err != nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "req_1", Reason: "whole"}}); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	lines := logLines(t, path)
@@ -218,7 +245,7 @@ func TestRejectedIdentifiersAreCutToABoundAndStayDistinguishable(t *testing.T) {
 		{RequestID: long + "a", Reason: "r"},
 		{RequestID: long + "b", Reason: "r"},
 	}
-	if err := s.AckRejected(b, rejected); err != nil {
+	if _, err := s.AckRejected(b, rejected); err != nil {
 		t.Fatalf("AckRejected: %v", err)
 	}
 	got := rejectedLog(t, stateDir)
@@ -252,7 +279,7 @@ func TestTheLogIsCappedWithOneRotatedGeneration(t *testing.T) {
 		for _, r := range b.Rows {
 			rejected = append(rejected, usagestate.Rejected{RequestID: r.RequestID, Reason: reason})
 		}
-		if err := s.AckRejected(b, rejected); err != nil {
+		if _, err := s.AckRejected(b, rejected); err != nil {
 			t.Fatalf("AckRejected %d: %v", i, err)
 		}
 	}

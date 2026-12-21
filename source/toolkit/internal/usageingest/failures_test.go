@@ -156,3 +156,21 @@ func TestAPlainHTTPDialThatFailsReturnsItsError(t *testing.T) {
 		t.Errorf("dial = %v, want the dial's own error", err)
 	}
 }
+
+func TestASendErrorReturnsTheCountsOfThePartsAnswered(t *testing.T) {
+	doer := &fakeDoer{}
+	doer.answer = func(_ *http.Request, n int) reply {
+		if len(doer.requests) == 1 {
+			return reply{status: 200, body: accepted(n)}
+		}
+		return reply{status: 500}
+	}
+	s, _ := newTestSender(t, doer)
+	res, err := s.Send(context.Background(), testRows(MaxRows+1))
+	if err == nil {
+		t.Fatal("Send succeeded")
+	}
+	if res.Accepted != MaxRows || len(res.Rejected) != 0 || res.Token == nil {
+		t.Errorf("result %+v, want %d accepted and a token", res, MaxRows)
+	}
+}

@@ -88,7 +88,7 @@ func TestAckRejectedFailsWhenTheBatchFileCannotBeRead(t *testing.T) {
 	s, _, b, file := stagedBatch(t)
 	replaceWithDir(t, file)
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
 		t.Error("AckRejected returned no error")
 	}
 }
@@ -97,7 +97,7 @@ func TestAnIdentifierCutInsideARuneIsCutBeforeIt(t *testing.T) {
 	s, dir, b, _ := stagedBatch(t)
 	long := strings.Repeat("é", 200)
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: long, Reason: "bad"}}); err != nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: long, Reason: "bad"}}); err != nil {
 		t.Fatal(err)
 	}
 	logged, err := os.ReadFile(filepath.Join(dir, "rejected.log"))
@@ -115,7 +115,7 @@ func TestALogThatCannotBeRotatedIsNotWrittenPastItsBound(t *testing.T) {
 	writeFile(t, log, strings.Repeat("x", 256<<10-1)+"\n")
 	occupy(t, log+".1")
 
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
 		t.Error("AckRejected returned no error")
 	}
 	if fi, err := os.Stat(log); err != nil || fi.Size() != 256<<10 {
@@ -128,7 +128,7 @@ func TestALogThatIsNotARegularFileIsRefused(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(dir, "rejected.log"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
+	if _, err := s.AckRejected(b, []usagestate.Rejected{{RequestID: "m1", Reason: "bad"}}); err == nil {
 		t.Error("AckRejected into a FIFO returned no error")
 	}
 }

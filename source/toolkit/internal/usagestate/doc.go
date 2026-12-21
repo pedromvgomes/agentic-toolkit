@@ -10,6 +10,8 @@
 //	deliver.lock    flock target held by the one flusher posting the Outbox and stamping its outcome
 //	outbox/         one file per pending batch: {"version": 2, "id": "<hex>", "destination": "...", "rows": [...]}
 //	flush.json      {"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
+//	counters.json   {"version": 1, "unregistered_drops": n, "overflow_drops": n, "ignored_events": n, "rejected_rows": n, "lost_rows": n}
+//	sessions.json   {"version": 1, "sessions": {"<session id>": {"project": "...", "repo": "...", "monitoring_environment": "...", "parent_session_id": "...", "last_seen": "<RFC 3339>"}}}
 //	log.lock        flock target serialising appends to, and rotation of, the log
 //	rejected.log    one JSON line per rejected row, keyed by request_id; rejected.log.1 the generation before
 //
@@ -32,6 +34,10 @@
 // last that failed, and are read without the lock so a caller can decide to
 // return before waiting for it. The log is capped at 256 KiB with one rotated
 // generation.
+//
+// The counters and the session table are read and written under the same lock.
+// A session idle for SessionIdle is removed by EvictSessions; times are passed
+// in by the caller, as with the flush stamps.
 //
 // Caller contract:
 //

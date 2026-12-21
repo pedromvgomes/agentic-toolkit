@@ -97,3 +97,30 @@ func TestAnOutboxBoundRoundTripsThroughTheFile(t *testing.T) {
 		t.Errorf("outbox bound = %d, want 4096", got)
 	}
 }
+
+func TestTheDefaultCollectorPortIs43180(t *testing.T) {
+	if got := Default().Usage.CollectorPort; got != 43180 {
+		t.Errorf("default collector port = %d, want 43180", got)
+	}
+}
+
+func TestValidateAcceptsTheCollectorPortBounds(t *testing.T) {
+	for _, port := range []int{1, 65535} {
+		c := Default()
+		c.Usage.CollectorPort = port
+		if err := c.Validate(); err != nil {
+			t.Errorf("collector port %d was refused: %v", port, err)
+		}
+	}
+}
+
+func TestValidateRejectsACollectorPortOutOfRangeNamingTheKey(t *testing.T) {
+	for _, port := range []int{0, 65536, -1} {
+		c := Default()
+		c.Usage.CollectorPort = port
+		var fe *vconfig.FieldError
+		if err := c.Validate(); !errors.As(err, &fe) || fe.Key != "usage.collector_port" {
+			t.Errorf("collector port %d gave %v, want a field error on usage.collector_port", port, err)
+		}
+	}
+}

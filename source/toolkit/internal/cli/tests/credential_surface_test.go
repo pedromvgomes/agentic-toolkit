@@ -731,6 +731,7 @@ const (
 	usageIngestPackage    = "source/toolkit/internal/usageingest"
 	usageTokenImportPath  = "github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 	usageIngestImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	collectorImportPath   = "github.com/pedromvgomes/agentic-toolkit/internal/collector"
 )
 
 // The ingest token is a credential of its own, sent to a host that is not
@@ -740,7 +741,7 @@ const (
 // import rather than forgetting to remove one.
 func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 	mustResolve(t, credentialPackage)
-	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath} {
+	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath, collectorImportPath} {
 		mustResolve(t, pkg)
 		out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
 		if err != nil {

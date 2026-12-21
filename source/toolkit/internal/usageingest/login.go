@@ -519,29 +519,12 @@ func CheckEndpoint(endpoint string) error {
 	case "https":
 		return nil
 	case "http":
-		if loopbackHost(u.Hostname()) {
+		if usagetoken.IsLoopback(u.Hostname()) {
 			return nil
 		}
 		return errors.New("usageingest: the endpoint is http to a host that is not loopback; use https")
 	}
 	return errors.New("usageingest: the endpoint's scheme is not https")
-}
-
-// loopbackHost reports whether host is localhost, an IPv4 address in
-// 127.0.0.0/8, or ::1, as the token format admits for http. An IPv4-mapped
-// IPv6 address is not.
-func loopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
-	if strings.Contains(host, ":") {
-		return ip.Equal(net.IPv6loopback)
-	}
-	return ip.IsLoopback()
 }
 
 // The login schema's two patterns for a verification page, which webURL

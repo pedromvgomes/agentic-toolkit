@@ -318,8 +318,8 @@ func TestAFlusherAcknowledgingADroppedBatchChangesNothing(t *testing.T) {
 	if _, ok, err := s.Bind(dropped, "sha256:aa"); err != nil || ok {
 		t.Errorf("Bind of the dropped batch = %v, %v; want not bound and no error", ok, err)
 	}
-	if err := s.AckRejected(dropped, []usagestate.Rejected{{RequestID: "req_0000", Reason: "bad"}}); err != nil {
-		t.Errorf("AckRejected of the dropped batch: %v", err)
+	if gone, err := s.AckRejected(dropped, []usagestate.Rejected{{RequestID: "req_0000", Reason: "bad"}}); err != nil || gone != 4 {
+		t.Errorf("AckRejected of the dropped batch = %d, %v; want its 4 rows gone and no error", gone, err)
 	}
 	if err := s.Ack(dropped); err != nil {
 		t.Errorf("Ack of the dropped batch: %v", err)
@@ -328,6 +328,19 @@ func TestAFlusherAcknowledgingADroppedBatchChangesNothing(t *testing.T) {
 		t.Errorf("pending after acknowledging the dropped batch = %+v, want %+v unchanged", got, later)
 	}
 	assertAbsent(t, filepath.Join(stateDir, "rejected.log"))
+}
+
+func TestAcknowledgingABatchReportsGoneOnlyTheRowsNoBatchHolds(t *testing.T) {
+	s, _ := newStore(t)
+	mustStage(t, s, rows("req_1", "req_2"))
+	b := mustPending(t, s)[0]
+	if gone, err := s.AckRejected(b, nil); err != nil || gone != 0 {
+		t.Fatalf("AckRejected of a present batch = %d, %v; want 0 gone", gone, err)
+	}
+	mustStage(t, s, rows("req_2"))
+	if gone, err := s.AckRejected(b, nil); err != nil || gone != 1 {
+		t.Errorf("AckRejected of a gone batch = %d, %v; want req_1 gone and req_2 held by a later batch", gone, err)
+	}
 }
 
 func TestStatsReportsAStateDirectoryItCannotList(t *testing.T) {

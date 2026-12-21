@@ -181,6 +181,10 @@ type Sender struct {
 	now      func() time.Time
 }
 
+// Destination is the destination s's token names, as
+// usagetoken.Token.Destination gives it. It is not secret.
+func (s *Sender) Destination() string { return s.token.Destination() }
+
 // NewSender returns a Sender for token, which must not be the zero Token.
 func NewSender(token usagetoken.Token, opts Options) (*Sender, error) {
 	if token.IsZero() {
@@ -301,6 +305,8 @@ func validRow(r usagerow.Row) bool {
 // for a request of its own with ReasonTooLarge; when no row is
 // left, nothing is sent. On an error no part of rows may be acknowledged: rows
 // already stored are stored again when re-sent, which the endpoint counts once.
+// The Result returned with an error counts only the requests ingest answered
+// before it, so a caller can tell the rows ingest saw from those it did not.
 func (s *Sender) Send(ctx context.Context, rows []usagerow.Row) (Result, error) {
 	var res Result
 	encoded := make([]encodedRow, 0, len(rows))
@@ -325,7 +331,7 @@ func (s *Sender) Send(ctx context.Context, rows []usagerow.Row) (Result, error) 
 	}
 	for _, part := range split(encoded) {
 		if err := s.sendPart(ctx, part, &res); err != nil {
-			return Result{Token: res.Token}, err
+			return Result{Token: res.Token, Accepted: res.Accepted, Rejected: res.Rejected}, err
 		}
 	}
 	return res, nil
