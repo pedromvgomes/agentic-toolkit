@@ -280,13 +280,31 @@ file, and a `../` leaving the root is refused.
 
 agtk's own preferences are `${XDG_CONFIG_HOME:-~/.config}/agentic-toolkit/config.yaml` (`AGTK_HOME`
 relocates agtk's directories), optional, with an unknown key an error. Keys: `auto_update.enabled`
-(default `true`) and `auto_update.check_interval` (default `24h`, at least `1h`); each has an
+(default `true`), `auto_update.check_interval` (default `24h`, at least `1h`), `usage.collector_port` (default `43180`) and `usage.outbox_max_bytes` (default 32 MiB; `0` holds nothing); each has an
 `AGTK_<KEY>` environment override. The background check runs only for a release build, outside
 `CI`, with a terminal on stderr, with `auto_update.enabled` true, `AGTK_NO_UPDATE_CHECK` unset and
 at most once per interval. `agtk config show|path|edit|validate` shows each value with its origin,
 prints the file's path, opens it in an editor and checks it. `agtk update --check` exits 10 when a
 newer release exists, 0 when up to date and 1 for a dev build. Usage errors exit 2 everywhere but
 `guard footers`; a command that fails with empty stdout did not start.
+
+### The Collector
+
+The Collector receives Claude Code's OTLP logs and forwards token-usage rows to the ingest endpoint
+of the token `agtk usage login` stores. It listens, unauthenticated, on the loopback port
+`usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
+oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply.
+It keeps only `api_request` events of registered sessions (the other sessions' events are dropped
+and counted): request, session and prompt ids, model, the four token counts, timestamp, account,
+email and organization ids, agent name and id, skill name and the harness version. Prompts, tool
+inputs and parameters, file contents and the working directory are dropped while the record is
+parsed, before anything is buffered or sent.
+
+`agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
+token (`agtk usage login`), replaces a Collector of a different agtk version and prints
+`already running` when the running one is current. `agtk monitor stop` waits for the exports in
+flight. The files `collector.pid`, `collector.log` and `monitor.lock` are in the usage state
+directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`.
 
 ## 3d. Retire a label
 
