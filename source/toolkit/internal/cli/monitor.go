@@ -87,10 +87,11 @@ func newMonitorStartSpec() *spec.Command {
 				return err
 			}
 			out, err := monitor.Start(ctx, monitor.StartConfig{
-				Dir:      dir,
-				Port:     usage.CollectorPort,
-				Version:  buildinfo.Read().Version,
-				StopWait: monitor.StopWaitFor(usage.RequestTimeout),
+				Dir:       dir,
+				Port:      usage.CollectorPort,
+				Version:   buildinfo.Read().Version,
+				StopWait:  monitor.StopWaitFor(usage.RequestTimeout),
+				LockBound: monitor.LockBoundFor(usage.RequestTimeout),
 			})
 			if err != nil {
 				return err
@@ -112,7 +113,7 @@ func newMonitorStopSpec() *spec.Command {
 			if err != nil {
 				return err
 			}
-			out, err := monitor.Stop(ctx, monitor.StopConfig{Dir: dir, Port: usage.CollectorPort, Wait: monitor.StopWaitFor(usage.RequestTimeout)})
+			out, err := monitor.Stop(ctx, monitor.StopConfig{Dir: dir, Port: usage.CollectorPort, Wait: monitor.StopWaitFor(usage.RequestTimeout), LockBound: monitor.LockBoundFor(usage.RequestTimeout)})
 			if err != nil {
 				return err
 			}

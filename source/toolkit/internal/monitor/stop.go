@@ -159,3 +159,12 @@ func processAlive(pid int) bool {
 func StopWaitFor(requestTimeout time.Duration) time.Duration {
 	return ShutdownTimeoutFor(requestTimeout) + 10*time.Second
 }
+
+// LockBoundFor is how long a waiter holds out for the monitor lock when the
+// daemon's requests take up to requestTimeout. The longest hold is a replacing
+// Start, which waits out the old daemon's stop and then the new one's start, so
+// a waiter has to outlast both or it gives up with ErrBusy while the holder is
+// still working. It is never below DefaultLockBound.
+func LockBoundFor(requestTimeout time.Duration) time.Duration {
+	return max(DefaultLockBound, StopWaitFor(requestTimeout)+DefaultStartWait+10*time.Second)
+}

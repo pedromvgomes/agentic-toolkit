@@ -250,4 +250,10 @@ func TestShutdownAndStopBoundsCoverAHandlersWorstCase(t *testing.T) {
 	if got := StopWaitFor(rt); got <= ShutdownTimeoutFor(rt) {
 		t.Errorf("stop wait %v does not outlast the shutdown bound %v", got, ShutdownTimeoutFor(rt))
 	}
+	if got := LockBoundFor(0); got != DefaultLockBound {
+		t.Errorf("zero request timeout: lock bound %v, want %v", got, DefaultLockBound)
+	}
+	if got := LockBoundFor(rt); got <= StopWaitFor(rt)+DefaultStartWait {
+		t.Errorf("lock bound %v does not outlast a replacing Start's hold %v", got, StopWaitFor(rt)+DefaultStartWait)
+	}
 }
