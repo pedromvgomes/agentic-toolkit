@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -83,7 +84,7 @@ func TestRoutesAndStatuses(t *testing.T) {
 	defer resp.Body.Close()
 	want(t, resp, 200)
 	got, _ := io.ReadAll(resp.Body)
-	if string(got) != `{"daemon":"agtk-collector","agtk_version":"9.9.9"}`+"\n" {
+	if string(got) != fmt.Sprintf(`{"daemon":"agtk-collector","agtk_version":"9.9.9","pid":%d}`+"\n", os.Getpid()) {
 		t.Errorf("identity body %q", got)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {

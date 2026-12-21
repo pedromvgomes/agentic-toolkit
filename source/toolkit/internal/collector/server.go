@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -191,7 +192,8 @@ func (s *Server) handleIdentity(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(struct {
 		Daemon      string `json:"daemon"`
 		AgtkVersion string `json:"agtk_version"`
-	}{IdentityName, s.version})
+		PID         int    `json:"pid"`
+	}{IdentityName, s.version, os.Getpid()})
 }
 
 // readBody returns the request's JSON body, gzip decoded, writing the error
