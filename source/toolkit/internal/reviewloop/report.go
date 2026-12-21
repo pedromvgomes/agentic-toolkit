@@ -1,0 +1,473 @@
+package reviewloop
+
+import (
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+)
+
+// ReportOptions are the phase a report is made of and how it is printed.
+type ReportOptions struct {
+	Phase string
+	// JSON prints the report's data rather than its markdown.
+	JSON bool
+}
+
+// reportListCap is the most rows the markdown lists of one kind. The rows past
+// it are counted on a line of their own, so none is dropped silently.
+const reportListCap = 50
+
+// reportSeverities are the severities a pass's findings are counted by.
+var reportSeverities = []string{"RED", "AMBER", "GREEN"}
+
+// reportOutcomes are the outcomes a pass's entries are counted by, in the
+// order the table prints them. escalated is a finding left for a person; left
+// and noted are a GREEN remark's. A GREEN remark fixed counts as fixed.
+var reportOutcomes = []string{"fixed", "unfixed", "dismissed", "deferred", "accepted", "escalated", "left", "noted"}
+
+// reportOutcomeHeads are the table's headings for reportOutcomes.
+var reportOutcomeHeads = []string{"fixed", "unfixed", "dismissed", "deferred", "accepted", "left for a person", "GREEN left", "GREEN noted"}
+
+// report is the account `loop report` prints of a phase's ledger. Every field
+// is read from the ledger, or from git for an unreviewed commit's subject.
+type report struct {
+	Phase   string `json:"phase"`
+	Outcome string `json:"outcome"`
+	// Then is the outcome a phase due the Dismissal check answers once the
+	// check is recorded, and empty when it answers none.
+	Then string `json:"then,omitempty"`
+	// Step is the open step's name when the outcome is open.
+	Step  string `json:"step,omitempty"`
+	Clean bool   `json:"clean"`
+	// Reason is why an unreliable phase is unreliable.
+	Reason     string             `json:"reason,omitempty"`
+	Max        int64              `json:"max"`
+	Taken      int64              `json:"passes_taken"`
+	Passes     []reportPass       `json:"passes"`
+	Unreviewed []reportCommit     `json:"unreviewed"`
+	Dismissals []reportDismissal  `json:"dismissals"`
+	Deferrals  []reportDeferral   `json:"deferrals"`
+	Accepted   []reportAcceptance `json:"accepted"`
+	// Standing is the findings left for a person.
+	Standing []reportFinding `json:"standing"`
+	// Unfixed is the findings a stalled phase's last step left unfixed.
+	Unfixed []string `json:"unfixed"`
+}
+
+type reportPass struct {
+	Pass     int64            `json:"pass"`
+	Found    map[string]int64 `json:"found"`
+	Outcomes map[string]int64 `json:"outcomes"`
+}
+
+type reportCommit struct {
+	SHA     string `json:"sha"`
+	Subject string `json:"subject,omitempty"`
+}
+
+type reportFinding struct {
+	Fingerprint string `json:"fingerprint"`
+	Pass        int64  `json:"pass"`
+	Path        string `json:"path,omitempty"`
+	Line        int64  `json:"line,omitempty"`
+}
+
+type reportDismissal struct {
+	reportFinding
+	Reason   string   `json:"reason"`
+	Evidence []string `json:"evidence"`
+	// Check is the Dismissal check's verdict: agree, overturn, superseded, or
+	// unchecked when no check reached it.
+	Check string `json:"check"`
+}
+
+type reportDeferral struct {
+	reportFinding
+	Issue string `json:"issue"`
+	Check string `json:"check"`
+}
+
+type reportAcceptance struct {
+	Fingerprint string `json:"fingerprint"`
+	Risk        string `json:"risk"`
+	Tracked     string `json:"tracked"`
+}
+
+// Report prints an account of the phase's ledger: what the phase does next,
+// what each pass found and how each finding ended, and every decision that
+// leaves the phase short of clean. It reads the ledger without its lock, as
+// Status does, and writes nothing. A phase with no ledger, or a lost one, has
+// nothing to report and is refused.
+func Report(o Options, r ReportOptions) (int, error) {
+	lp := newLoop(o)
+	return lp.finish(lp.report(r))
+}
+
+func (lp *loop) report(r ReportOptions) error {
+	path, _, err := ledgerPath(lp.git, r.Phase)
+	if err != nil {
+		return err
+	}
+	doc, lost, err := load(lp.git, path)
+	if err != nil {
+		return err
+	}
+	if doc == nil {
+		if lost == "" {
+			lost = "absent"
+		}
+		return ledgerdoc.Refuse("no ledger to report (%s)", lost)
+	}
+	ledger := &Ledger{path: path, git: lp.git, doc: doc}
+	rep, err := ledger.report(r.Phase)
+	if err != nil {
+		return err
+	}
+	if r.JSON {
+		return ledgerdoc.Print(lp.Stdout, rep)
+	}
+	_, err = io.WriteString(lp.Stdout, rep.markdown())
+	return err
+}
+
+// report is the ledger's report for phase.
+func (l *Ledger) report(phase string) (report, error) {
+	st, err := l.state()
+	if err != nil {
+		return report{}, err
+	}
+	entries := l.Entries()
+	rep := report{
+		Phase:      phase,
+		Outcome:    ledgerdoc.AsString(st["next"]),
+		Then:       ledgerdoc.AsString(st["then"]),
+		Reason:     ledgerdoc.AsString(st["reason"]),
+		Max:        ledgerdoc.AsInt(l.doc["max"]),
+		Taken:      passes(l.doc),
+		Passes:     reportPasses(l.doc, entries),
+		Unreviewed: []reportCommit{},
+		Dismissals: []reportDismissal{},
+		Deferrals:  []reportDeferral{},
+		Accepted:   reportAcceptances(l.doc, entries),
+		Standing:   reportStanding(entries),
+		Unfixed:    []string{},
+	}
+	rep.Clean = rep.Outcome == "clean"
+	if rep.Outcome == "open" {
+		rep.Step = ledgerdoc.AsString(st["step"])
+	}
+	if rep.Outcome == "stalled" || rep.Then == "stalled" {
+		rep.Unfixed = append(rep.Unfixed, ledgerdoc.AsStrings(st["standing"])...)
+	}
+	for _, sha := range ledgerdoc.AsStrings(st["unreviewed"]) {
+		subject := l.git.GitQuiet("log", "-1", "--format=%s", sha)
+		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
+	}
+	for _, e := range entries {
+		check := ledgerdoc.AsString(e["dismissal_check"])
+		if check == "" {
+			check = "unchecked"
+		}
+		// A dismissal or deferral the check overturned ends fixed or unfixed and
+		// keeps its decision, so it is still listed with the verdict that
+		// overturned it.
+		overturned := check == "overturn"
+		switch {
+		case e["outcome"] == "deferred" || (overturned && e["decision"] == "defer"):
+			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
+		case e["outcome"] == "dismissed" || overturned:
+			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e),
+				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
+		}
+	}
+	return rep, nil
+}
+
+// reportPasses counts, for every pass the ledger records, the findings its
+// entries hold by severity and by how each ended. A pass with no entries is
+// listed with every count zero.
+func reportPasses(ledger obj, entries []obj) []reportPass {
+	var numbers []int64
+	for _, s := range ledgerdoc.AsList(ledger["steps"]) {
+		if step := s.(obj); step["step"] == "pass" {
+			numbers = append(numbers, ledgerdoc.AsInt(step["pass"]))
+		}
+	}
+	for _, e := range entries {
+		numbers = append(numbers, ledgerdoc.AsInt(e["pass"]))
+	}
+	slices.Sort(numbers)
+	numbers = slices.Compact(numbers)
+	out := make([]reportPass, 0, len(numbers))
+	at := map[int64]int{}
+	for _, n := range numbers {
+		p := reportPass{Pass: n, Found: map[string]int64{}, Outcomes: map[string]int64{}}
+		for _, sev := range reportSeverities {
+			p.Found[sev] = 0
+		}
+		for _, o := range reportOutcomes {
+			p.Outcomes[o] = 0
+		}
+		at[n] = len(out)
+		out = append(out, p)
+	}
+	for _, e := range entries {
+		p := out[at[ledgerdoc.AsInt(e["pass"])]]
+		if sev := ledgerdoc.AsString(e["severity"]); slices.Contains(reportSeverities, sev) {
+			p.Found[sev]++
+		}
+		if key := outcomeKey(e); key != "" {
+			p.Outcomes[key]++
+		}
+	}
+	return out
+}
+
+// outcomeKey is the column of reportOutcomes entry is counted in, and "" for
+// an outcome the report does not count.
+func outcomeKey(e obj) string {
+	outcome := ledgerdoc.AsString(e["outcome"])
+	switch outcome {
+	case "fixed", "unfixed", "dismissed", "deferred", "accepted":
+		return outcome
+	case "left":
+		if !Remark(e) {
+			return "escalated"
+		}
+		return outcome
+	case "noted":
+		if Remark(e) {
+			return outcome
+		}
+	}
+	return ""
+}
+
+// reportAcceptances is every finding that stands accepted, with the risk and
+// tracked issue of the entry that accepted it last.
+func reportAcceptances(ledger obj, entries []obj) []reportAcceptance {
+	out := []reportAcceptance{}
+	for _, raw := range standingAcceptances(ledger) {
+		a := raw.(obj)
+		fp := ledgerdoc.AsString(a["fingerprint"])
+		var risk string
+		for _, e := range entries {
+			if !Remark(e) && e["fingerprint"] == fp && e["outcome"] == "accepted" {
+				risk = ledgerdoc.AsString(e["risk"])
+			}
+		}
+		out = append(out, reportAcceptance{Fingerprint: fp, Risk: risk, Tracked: issueText(a["tracked"])})
+	}
+	return out
+}
+
+// reportStanding is every finding left for a person, once, in the order each
+// was first recorded: the findings that keep a phase left rather than clean.
+func reportStanding(entries []obj) []reportFinding {
+	out, seen := []reportFinding{}, map[string]bool{}
+	for _, e := range entries {
+		fp := ledgerdoc.AsString(e["fingerprint"])
+		if e["outcome"] != "left" || Remark(e) || seen[fp] {
+			continue
+		}
+		seen[fp] = true
+		out = append(out, findingOf(e))
+	}
+	return out
+}
+
+func findingOf(e obj) reportFinding {
+	return reportFinding{Fingerprint: ledgerdoc.AsString(e["fingerprint"]), Pass: ledgerdoc.AsInt(e["pass"]),
+		Path: ledgerdoc.AsString(e["path"]), Line: ledgerdoc.AsInt(e["line"])}
+}
+
+func evidenceOf(e obj) []string {
+	out := []string{}
+	for _, item := range ledgerdoc.AsList(e["evidence"]) {
+		out = append(out, ledgerdoc.Str(item))
+	}
+	return out
+}
+
+// issueText is an issue or tracked field as the report prints it, and none
+// when the entry names none.
+func issueText(v any) string {
+	if v == nil || v == "" {
+		return "none"
+	}
+	return ledgerdoc.Str(v)
+}
+
+// markdown is the report as one pull request comment. Its first line marks
+// the comment, so a later report of the same phase finds and replaces it.
+func (r report) markdown() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "<!-- agtk:loop-report %s -->\n", r.Phase)
+	fmt.Fprintf(&b, "## Review loop (%s): %s\n\n", r.Phase, r.outcomeName())
+	fmt.Fprintf(&b, "%s\n\n", r.sentence())
+	fmt.Fprintf(&b, "Passes taken: %d of %d.\n\n", r.Taken, r.Max)
+	r.writeTable(&b)
+	if len(r.Unreviewed) > 0 {
+		b.WriteString("\n### Unreviewed commits\n\n")
+		writeCapped(&b, r.Unreviewed, func(c reportCommit) string {
+			if c.Subject == "" {
+				return code(ledgerdoc.Prefix(c.SHA, 12))
+			}
+			return code(ledgerdoc.Prefix(c.SHA, 12)) + " " + oneLine(c.Subject)
+		})
+	}
+	if len(r.Dismissals) > 0 {
+		b.WriteString("\n### Dismissals\n\n")
+		writeCapped(&b, r.Dismissals, func(d reportDismissal) string {
+			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), d.Check)
+			if d.Reason != "" {
+				line += ". " + oneLine(d.Reason)
+			}
+			if len(d.Evidence) > 0 {
+				cites := make([]string, len(d.Evidence))
+				for i, c := range d.Evidence {
+					cites[i] = code(oneLine(c))
+				}
+				line += "\n  - Evidence: " + strings.Join(cites, ", ")
+			}
+			return line
+		})
+	}
+	if len(r.Deferrals) > 0 {
+		b.WriteString("\n### Deferrals\n\n")
+		writeCapped(&b, r.Deferrals, func(d reportDeferral) string {
+			return fmt.Sprintf("%s, issue: %s, Dismissal check: %s", findingText(d.reportFinding), oneLine(d.Issue), d.Check)
+		})
+	}
+	if len(r.Accepted) > 0 {
+		b.WriteString("\n### Accepted by the owner\n\n")
+		writeCapped(&b, r.Accepted, func(a reportAcceptance) string {
+			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), oneLine(a.Risk), oneLine(a.Tracked))
+		})
+	}
+	if len(r.Standing) > 0 {
+		b.WriteString("\n### Left for a person\n\n")
+		writeCapped(&b, r.Standing, findingText)
+	}
+	if len(r.Unfixed) > 0 {
+		b.WriteString("\n### Left unfixed\n\n")
+		writeCapped(&b, r.Unfixed, code)
+	}
+	fmt.Fprintf(&b, "\n%s\n", r.footer())
+	return b.String()
+}
+
+func (r report) outcomeName() string {
+	if r.Outcome == "check" && r.Then != "" {
+		return "check, then " + r.Then
+	}
+	return r.Outcome
+}
+
+// sentence says whether the phase is clean and, when it is not, why.
+func (r report) sentence() string {
+	why := map[string]string{
+		"left":       "findings are left for a person",
+		"stalled":    "its last step left findings unfixed",
+		"capped":     "the pass cap was reached with fixes no review has read",
+		"review":     "commits await a review pass",
+		"unreliable": "the ledger is unreliable: " + oneLine(r.Reason),
+		"open":       "a " + r.Step + " step is open and not yet recorded",
+	}
+	switch r.Outcome {
+	case "clean":
+		return "The phase is clean: every finding is settled and every commit has been reviewed."
+	case "check":
+		s := "The phase is not clean: dismissals or deferrals await the Dismissal check"
+		if r.Then != "" {
+			s += ", and once it is recorded the phase is " + r.Then
+		}
+		return s + "."
+	}
+	if reason, ok := why[r.Outcome]; ok {
+		return "The phase is not clean: " + reason + "."
+	}
+	return "The phase is not clean: it is " + r.Outcome + "."
+}
+
+// footer says what the owner can do about the outcome.
+func (r report) footer() string {
+	ending := r.Outcome
+	if ending == "check" && r.Then != "" {
+		ending = r.Then
+	}
+	switch ending {
+	case "clean":
+		return "Nothing is left for the owner to decide."
+	case "capped":
+		if r.Max >= RaiseCeiling {
+			return fmt.Sprintf("The cap is already %d, the most passes a phase takes: no raise is left.", RaiseCeiling)
+		}
+		return fmt.Sprintf("To let the phase take another pass, the owner runs `agtk code-review loop raise --phase %s --max %d` in a terminal.",
+			r.Phase, r.Max+1)
+	case "stalled":
+		return "Stalled: the findings left unfixed stand until a fix for each is committed and a pass records it."
+	case "left":
+		return "Left: nothing more is reviewed; the findings left for a person stand until a person settles them."
+	case "unreliable":
+		return "Unreliable: the ledger can no longer be trusted, and the loop takes no further step in this phase."
+	}
+	return "The loop has not finished this phase."
+}
+
+func (r report) writeTable(b *strings.Builder) {
+	b.WriteString("| Pass | RED | AMBER | GREEN | " + strings.Join(reportOutcomeHeads, " | ") + " |\n")
+	b.WriteString("|---" + strings.Repeat("|--:", len(reportSeverities)+len(reportOutcomes)) + "|\n")
+	found, outcomes := map[string]int64{}, map[string]int64{}
+	for _, p := range r.Passes {
+		fmt.Fprintf(b, "| %d", p.Pass)
+		for _, sev := range reportSeverities {
+			fmt.Fprintf(b, " | %d", p.Found[sev])
+			found[sev] += p.Found[sev]
+		}
+		for _, o := range reportOutcomes {
+			fmt.Fprintf(b, " | %d", p.Outcomes[o])
+			outcomes[o] += p.Outcomes[o]
+		}
+		b.WriteString(" |\n")
+	}
+	b.WriteString("| **Total**")
+	for _, sev := range reportSeverities {
+		fmt.Fprintf(b, " | %d", found[sev])
+	}
+	for _, o := range reportOutcomes {
+		fmt.Fprintf(b, " | %d", outcomes[o])
+	}
+	b.WriteString(" |\n")
+}
+
+// writeCapped writes items as a markdown list, at most reportListCap of them,
+// and a line counting the rest.
+func writeCapped[T any](b *strings.Builder, items []T, line func(T) string) {
+	for _, item := range items[:min(len(items), reportListCap)] {
+		fmt.Fprintf(b, "- %s\n", line(item))
+	}
+	if rest := len(items) - reportListCap; rest > 0 {
+		fmt.Fprintf(b, "- … and %d more\n", rest)
+	}
+}
+
+func findingText(f reportFinding) string {
+	where := f.Path
+	if where != "" && f.Line > 0 {
+		where = fmt.Sprintf("%s:%d", where, f.Line)
+	}
+	if where == "" {
+		return fmt.Sprintf("%s (pass %d)", code(f.Fingerprint), f.Pass)
+	}
+	return fmt.Sprintf("%s at %s (pass %d)", code(f.Fingerprint), code(where), f.Pass)
+}
+
+func code(s string) string { return "`" + s + "`" }
+
+// oneLine is s with every run of whitespace, line breaks included, folded to
+// one space, so a ledger field cannot break the list item it is printed in.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

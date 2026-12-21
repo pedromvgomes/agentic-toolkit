@@ -1,0 +1,275 @@
+package reviewloop
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// finding is a triaged ledger entry of pass at a.go's line, as the triage
+// checker records one.
+func finding(pass int64, fp, severity, decision, outcome string) obj {
+	return obj{"pass": pass, "fingerprint": fp, "path": "a.go", "line": int64(3), "severity": severity,
+		"decision": decision, "escalation": nil, "outcome": outcome, "reason": "", "evidence": []any{},
+		"dismissal_check": nil}
+}
+
+// remark is a GREEN remark of pass, ending outcome.
+func remark(pass int64, fp, outcome string) obj {
+	return obj{"pass": pass, "fingerprint": fp, "path": "a.go", "line": int64(5), "severity": "GREEN",
+		"decision": nil, "escalation": nil, "outcome": outcome, "reason": "", "dismissal_check": nil}
+}
+
+// recordStep records the open step as the triage checker does: a pass with
+// its entries, or a check with its verdicts set on the entries at their
+// indexes. The commits are those made since the step began.
+func (r *repo) recordStep(entries []obj, unfixed []string, verdicts map[int]obj) {
+	r.t.Helper()
+	ledger, lost, err := Load(r.dir, "local")
+	if err != nil || ledger == nil {
+		r.t.Fatalf("the ledger did not load: %v %q", err, lost)
+	}
+	defer ledger.Release()
+	open, _ := ledger.Open()
+	commits, err := ledger.git.CommitsBetween(open.Head, r.head())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	s := Step{HeadAfter: r.head(), Commits: commits, Unfixed: unfixed}
+	if open.Step == "pass" {
+		ledger.AppendPass(s, entries, "")
+	} else {
+		ledger.ApplyVerdicts(verdicts)
+		ledger.AppendCheck(s)
+	}
+	ledger.ClearOpen()
+	if err := ledger.Save(); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *repo) report(json bool) result {
+	r.t.Helper()
+	return r.run(func(o Options) (int, error) { return Report(o, ReportOptions{Phase: "local", JSON: json}) })
+}
+
+// mustReport is the phase's markdown report, and fails the test unless it
+// printed one, silently.
+func (r *repo) mustReport() string {
+	r.t.Helper()
+	res := r.report(false)
+	if res.code != 0 || res.stderr != "" {
+		r.t.Fatalf("report exited %d:\n%s", res.code, res.stderr)
+	}
+	return res.stdout
+}
+
+// cappedAfterTheCheck is a phase capped at two passes: the first fixed a RED
+// finding and dismissed two AMBER ones, the second fixed a GREEN remark and
+// noted another, and the Dismissal check agreed with one dismissal and
+// overturned the other, whose fix no review has read.
+func cappedAfterTheCheck(t *testing.T) *repo {
+	r := newRepo(t)
+	r.begin(BeginOptions{Max: 2})
+	r.commit("a.go", 1)
+	dismissed := finding(1, "fp-amber-1", "AMBER", "dismiss", "dismissed")
+	dismissed["reason"] = "the caller\nchecks it"
+	dismissed["evidence"] = []any{"a.go:1-2", "b.go:4"}
+	r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "fixed"), dismissed,
+		finding(1, "fp-amber-2", "AMBER", "dismiss", "dismissed"), remark(1, "fp-green-1", "left")}, nil, nil)
+	r.mustBegin("pass")
+	r.commit("a.go", 2)
+	r.recordStep([]obj{remark(2, "fp-green-2", "fixed"), remark(2, "fp-green-3", "noted")}, nil, nil)
+	r.mustBegin("check")
+	r.commit("a.go", 3)
+	r.recordStep(nil, nil, map[int]obj{
+		1: {"dismissal_check": "agree", "check_reason": ""},
+		2: {"dismissal_check": "overturn", "check_reason": "", "outcome": "fixed"},
+	})
+	return r
+}
+
+// The report of a capped phase names it not clean and why, counts every
+// pass's findings by severity and outcome, lists the commits no review read
+// and each dismissal with the check's verdict, and gives the owner the raise
+// that lets one more pass run.
+func TestReportAccountsForACappedPhase(t *testing.T) {
+	r := cappedAfterTheCheck(t)
+	unreviewed := strings.Fields(r.git("rev-list", "--reverse", "HEAD~2..HEAD"))
+	want := "<!-- agtk:loop-report local -->\n" +
+		"## Review loop (local): capped\n\n" +
+		"The phase is not clean: the pass cap was reached with fixes no review has read.\n\n" +
+		"Passes taken: 2 of 2.\n\n" +
+		"| Pass | RED | AMBER | GREEN | fixed | unfixed | dismissed | deferred | accepted | left for a person | GREEN left | GREEN noted |\n" +
+		"|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n" +
+		"| 1 | 1 | 2 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |\n" +
+		"| 2 | 0 | 0 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |\n" +
+		"| **Total** | 1 | 2 | 3 | 3 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |\n" +
+		"\n### Unreviewed commits\n\n" +
+		"- `" + unreviewed[0][:12] + "` fix: change a.go\n" +
+		"- `" + unreviewed[1][:12] + "` fix: change a.go\n" +
+		"\n### Dismissals\n\n" +
+		"- `fp-amber-1` at `a.go:3` (pass 1), Dismissal check: agree. the caller checks it\n" +
+		"  - Evidence: `a.go:1-2`, `b.go:4`\n" +
+		"- `fp-amber-2` at `a.go:3` (pass 1), Dismissal check: overturn\n" +
+		"\nTo let the phase take another pass, the owner runs `agtk code-review loop raise --phase local --max 3` in a terminal.\n"
+	if got := r.mustReport(); got != want {
+		t.Errorf("report =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A report reads the ledger and nothing that changes between two runs, so
+// the same ledger prints the same bytes, and the report writes nothing.
+func TestReportIsTheSameForTheSameLedger(t *testing.T) {
+	r := cappedAfterTheCheck(t)
+	before := r.ledger()
+	for _, asJSON := range []bool{false, true} {
+		first, second := r.report(asJSON), r.report(asJSON)
+		if first.code != 0 || first.stdout == "" || first.stdout != second.stdout {
+			t.Errorf("two reports (json %v) differ:\n%s\n%s", asJSON, first.stdout, second.stdout)
+		}
+	}
+	if after := r.ledger(); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("report changed the ledger:\n%v\n%v", before, after)
+	}
+}
+
+// --json carries the same account as data.
+func TestReportAsJSON(t *testing.T) {
+	r := cappedAfterTheCheck(t)
+	var got struct {
+		Outcome string `json:"outcome"`
+		Clean   bool   `json:"clean"`
+		Passes  []struct {
+			Pass     int            `json:"pass"`
+			Found    map[string]int `json:"found"`
+			Outcomes map[string]int `json:"outcomes"`
+		} `json:"passes"`
+		Unreviewed []map[string]string `json:"unreviewed"`
+		Dismissals []map[string]any    `json:"dismissals"`
+		Deferrals  []any               `json:"deferrals"`
+		Accepted   []any               `json:"accepted"`
+		Standing   []any               `json:"standing"`
+	}
+	if err := json.Unmarshal([]byte(r.report(true).stdout), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Outcome != "capped" || got.Clean || len(got.Passes) != 2 || len(got.Unreviewed) != 2 ||
+		len(got.Dismissals) != 2 || got.Deferrals == nil || got.Accepted == nil || got.Standing == nil {
+		t.Fatalf("report --json = %+v", got)
+	}
+	if p := got.Passes[1]; p.Pass != 2 || p.Found["GREEN"] != 2 || p.Found["RED"] != 0 || p.Outcomes["fixed"] != 1 || p.Outcomes["noted"] != 1 {
+		t.Errorf("pass 2 = %+v", p)
+	}
+	if d := got.Dismissals[1]; d["fingerprint"] != "fp-amber-2" || d["check"] != "overturn" {
+		t.Errorf("the overturned dismissal = %v", d)
+	}
+}
+
+// Each outcome the phase can end in is named, with whether it is clean, and
+// the lists that keep it from clean.
+func TestReportNamesEachOutcome(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(r *repo)
+		want  []string
+	}{
+		{"clean", func(r *repo) {
+			r.begin(BeginOptions{})
+			r.recordStep([]obj{remark(1, "fp-green", "left")}, nil, nil)
+		}, []string{
+			"## Review loop (local): clean\n\nThe phase is clean: every finding is settled and every commit has been reviewed.\n",
+			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n",
+			"\nNothing is left for the owner to decide.\n",
+		}},
+		{"dismissals unchecked at the cap", func(r *repo) {
+			r.begin(BeginOptions{Max: 1})
+			r.commit("a.go", 1)
+			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "fixed"), finding(1, "fp-amber", "AMBER", "dismiss", "dismissed")}, nil, nil)
+		}, []string{
+			"## Review loop (local): check, then capped\n\n" +
+				"The phase is not clean: dismissals or deferrals await the Dismissal check, and once it is recorded the phase is capped.\n",
+			"- `fp-amber` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
+			"### Unreviewed commits\n",
+			"`agtk code-review loop raise --phase local --max 2`",
+		}},
+		{"stalled", func(r *repo) {
+			r.begin(BeginOptions{})
+			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "unfixed")}, []string{"fp-red"}, nil)
+		}, []string{
+			"## Review loop (local): stalled\n\nThe phase is not clean: its last step left findings unfixed.\n",
+			"### Left unfixed\n\n- `fp-red`\n",
+			"\nStalled: ",
+		}},
+		{"left for a person", func(r *repo) {
+			r.begin(BeginOptions{})
+			r.recordStep([]obj{finding(1, "fp-inject", "GREEN", "escalate", "left")}, nil, nil)
+		}, []string{
+			"## Review loop (local): left\n\nThe phase is not clean: findings are left for a person.\n",
+			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |\n",
+			"### Left for a person\n\n- `fp-inject` at `a.go:3` (pass 1)\n",
+		}},
+		{"deferred and accepted", func(r *repo) {
+			r.begin(BeginOptions{})
+			deferred := finding(1, "fp-defer", "AMBER", "defer", "deferred")
+			deferred["issue"] = "#12"
+			accepted := finding(1, "fp-accept", "RED", "accept", "accepted")
+			accepted["risk"], accepted["tracked"] = "it fails", "none"
+			r.recordStep([]obj{deferred, accepted}, nil, nil)
+		}, []string{
+			"## Review loop (local): check\n",
+			"### Deferrals\n\n- `fp-defer` at `a.go:3` (pass 1), issue: #12, Dismissal check: unchecked\n",
+			"### Accepted by the owner\n\n- `fp-accept`, risk: it fails, tracked: none\n",
+		}},
+		{"at the ceiling", func(r *repo) {
+			r.begin(BeginOptions{Max: Cap})
+			ledger := r.ledger()
+			ledger["max"] = Cap
+			for n := 1; n <= Cap; n++ {
+				ledger["steps"] = append(ledger["steps"].([]any), obj{"step": "pass", "pass": n, "head_before": r.head(),
+					"head_after": r.head(), "commits": []any{}, "unfixed": []any{}})
+			}
+			ledger["open"] = nil
+			if err := save(r.ledgerFile(), ledger); err != nil {
+				r.t.Fatal(err)
+			}
+			r.commit("a.go", 1)
+		}, []string{
+			"## Review loop (local): capped\n",
+			"\nThe cap is already 10, the most passes a phase takes: no raise is left.\n",
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			c.setup(r)
+			got := r.mustReport()
+			if !strings.HasPrefix(got, "<!-- agtk:loop-report local -->\n") {
+				t.Errorf("the report does not start with its marker:\n%s", got)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("the report does not hold %q:\n%s", want, got)
+				}
+			}
+		})
+	}
+}
+
+// A phase with no ledger, or a lost one, has nothing to report.
+func TestReportRefusesAPhaseWithNoLedger(t *testing.T) {
+	r := newRepo(t)
+	wantFailure(t, "a report with no ledger", r.report(false), "refused: no ledger to report (absent)\n")
+	r.writeFile(".git/agtk-review-ledger/feat/local.json", "{")
+	wantFailure(t, "a report of a lost ledger", r.report(false), "refused: no ledger to report (unreadable: unexpected EOF)\n")
+}
+
+// A list longer than the report prints says how many it left out.
+func TestReportCountsTheRowsPastItsListCap(t *testing.T) {
+	items := make([]string, reportListCap+2)
+	var b strings.Builder
+	writeCapped(&b, items, func(string) string { return "row" })
+	if got := strings.Count(b.String(), "- row\n"); got != reportListCap || !strings.HasSuffix(b.String(), "- … and 2 more\n") {
+		t.Errorf("a list of %d printed %d rows:\n%s", len(items), got, b.String())
+	}
+}

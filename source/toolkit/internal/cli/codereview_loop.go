@@ -28,12 +28,14 @@ const (
 	codeReviewLoopBeginSummary  = "Snapshot HEAD and open a step of the loop; refuses modified tracked files"
 	codeReviewLoopStatusSummary = "Print the ledger and what the phase does next"
 	codeReviewLoopRaiseSummary  = "Raise a phase's pass cap; run by a person at a terminal"
+	codeReviewLoopReportSummary = "Print a markdown account of the phase's ledger, for a pull request comment; writes nothing"
 
 	codeReviewLoopPhaseUsage    = "the review phase: local (before the pull request) or pr (after it); required"
 	codeReviewLoopStepUsage     = "the step to open: pass, or check for the Dismissal check (default pass)"
 	codeReviewLoopMaxUsage      = "the most passes the phase may take, 1 to 10; sets a new phase's cap, and a phase that has a ledger refuses one above its stored cap (default 5)"
 	codeReviewLoopResumeUsage   = "resume the open step HEAD has moved past"
 	codeReviewLoopRaiseMaxUsage = "the phase's new cap: above its current one, and at most 10; required"
+	codeReviewLoopReportJSON    = "print the report's data as JSON instead of markdown"
 
 	// codeReviewLoopRaiseNoTerminal is raise's refusal when stdin or stdout is
 	// not a terminal.
@@ -46,7 +48,8 @@ const (
 // nothing more is printed for it.
 var errLedgerStatus = errors.New("the command was refused or the step is unreliable")
 
-// newCodeReviewLoopSpec is the loop group: path, begin, status, raise, run.
+// newCodeReviewLoopSpec is the loop group: path, begin, status, report, raise,
+// run.
 func newCodeReviewLoopSpec() *spec.Command {
 	return &spec.Command{
 		Name:        "loop",
@@ -54,8 +57,8 @@ func newCodeReviewLoopSpec() *spec.Command {
 		Description: codeReviewLoopLong,
 		Commands: []*spec.Command{
 			newCodeReviewLoopPathSpec(), newCodeReviewLoopBeginSpec(),
-			newCodeReviewLoopStatusSpec(), newCodeReviewLoopRaiseSpec(),
-			newCodeReviewLoopRunSpec(),
+			newCodeReviewLoopStatusSpec(), newCodeReviewLoopReportSpec(),
+			newCodeReviewLoopRaiseSpec(), newCodeReviewLoopRunSpec(),
 		},
 	}
 }
@@ -152,6 +155,20 @@ func newCodeReviewLoopStatusSpec() *spec.Command {
 				return nil, err
 			}
 			return func(o reviewloop.Options) (int, error) { return reviewloop.Status(o, p) }, nil
+		})
+}
+
+func newCodeReviewLoopReportSpec() *spec.Command {
+	phase := reviewPhaseFlag()
+	jsonOut := spec.BoolFlag("json", codeReviewLoopReportJSON)
+	return ledgerSubcommand("report", codeReviewLoopReportSummary, codeReviewLoopLong, []spec.Flag{phase, jsonOut},
+		func(inv *spec.Invocation) (ledgerCall, error) {
+			p, err := flagChoice(inv, phase, reviewloop.Phases, "")
+			if err != nil {
+				return nil, err
+			}
+			r := reviewloop.ReportOptions{Phase: p, JSON: jsonOut.Get(inv)}
+			return func(o reviewloop.Options) (int, error) { return reviewloop.Report(o, r) }, nil
 		})
 }
 

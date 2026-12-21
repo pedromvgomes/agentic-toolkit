@@ -23,6 +23,8 @@ func TestCodeReviewLoopReadsItsFlagsAsUsage(t *testing.T) {
 		{"begin", "--phase", "local", "--step", "neither"},
 		{"status"},
 		{"status", "--phase", "neither"},
+		{"report"},
+		{"report", "--phase", "neither"},
 		{"raise"},
 		{"raise", "--phase", "local"},
 		{"raise", "--phase", "neither", "--max", "6"},
@@ -84,6 +86,28 @@ func TestCodeReviewLoopBeginsAPassAndReportsIt(t *testing.T) {
 	stdout, stderr, err = runCLI(t, work, "code-review", "loop", "status", "--phase", "local")
 	if err != nil || !strings.Contains(stdout, `"next": "open"`) || !strings.Contains(stdout, strings.TrimSpace(path)) {
 		t.Errorf("status after begin: %v\n%s%s", err, stdout, stderr)
+	}
+}
+
+// report reads the ledger status reads and prints its markdown account,
+// marked for the comment it is posted as, or its data with --json; a phase
+// with no ledger is refused with 1.
+func TestCodeReviewLoopReportPrintsTheLedgersAccount(t *testing.T) {
+	work := gitProject(t, nil)
+	if res := runBinaryIn(t, work, "", "code-review", "loop", "report", "--phase", "local"); res.Code != 1 ||
+		res.Stderr != "refused: no ledger to report (absent)\n" {
+		t.Errorf("a report with no ledger exited %d:\n%s", res.Code, res.Stderr)
+	}
+	if _, stderr, err := runCLI(t, work, "code-review", "loop", "begin", "--phase", "local"); err != nil {
+		t.Fatalf("begin failed: %v\n%s", err, stderr)
+	}
+	stdout, stderr, err := runCLI(t, work, "code-review", "loop", "report", "--phase", "local")
+	if err != nil || !strings.HasPrefix(stdout, "<!-- agtk:loop-report local -->\n## Review loop (local): open\n") {
+		t.Errorf("report: %v\n%s%s", err, stdout, stderr)
+	}
+	stdout, stderr, err = runCLI(t, work, "code-review", "loop", "report", "--phase", "local", "--json")
+	if err != nil || !strings.Contains(stdout, `"outcome": "open"`) || !strings.Contains(stdout, `"clean": false`) {
+		t.Errorf("report --json: %v\n%s%s", err, stdout, stderr)
 	}
 }
 
