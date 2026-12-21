@@ -17,8 +17,8 @@ func TestTheGitInstructionBranchesOnAgtkCloud(t *testing.T) {
 		"AGTK_CLOUD",
 		"agtk cloud init",
 		"git var GIT_COMMITTER_IDENT",
-		"Do not hand the identity back",
-		"1a. Working in a cloud session",
+		"--reset-author",
+		"1a. Cloud session",
 		"Claude-Session:",
 	} {
 		if !strings.Contains(claude, want) {

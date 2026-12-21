@@ -259,16 +259,16 @@ func TestDetailBacklogItemOnItsOwnSettlesReviewsAndSubmitsThroughPlanMode(t *tes
 	}
 }
 
-// Every plan, whatever produced it, is settled and reviewed on fable before
-// it is submitted through ExitPlanMode.
+// Every plan is submitted through ExitPlanMode, and is settled and reviewed
+// first when it leaves decisions open or is large.
 func TestEveryPlanIsReviewedBeforeItIsSubmitted(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	instructions := strings.Join(strings.Fields(readRendered(t, apply, "CLAUDE.md")), " ")
 	for _, want := range []string{
-		"Run the `settle-decisions` skill on the plan.",
-		"Dispatch the `plan-reviewer` agent",
-		"Submit it through `ExitPlanMode`,",
+		"Run the `settle-decisions` skill when the plan leaves decisions open",
+		"Dispatch the `plan-reviewer` agent when the plan is large",
+		"A plan goes to the user for approval through `ExitPlanMode`",
 	} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("the plan-approval instruction lacks %q", want)

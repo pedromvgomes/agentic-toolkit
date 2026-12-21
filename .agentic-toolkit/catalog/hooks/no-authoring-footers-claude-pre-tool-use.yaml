@@ -2,7 +2,7 @@ name: no-authoring-footers-claude-pre-tool-use
 description: Refuse a git commit/tag or gh pr/issue/release/api call that would publish an authoring footer.
 platforms: [claude]
 requires:
-  - instructions/no-authoring-footers
+  - instructions/git
 event: PreToolUse
 matcher: Bash
 handler:
