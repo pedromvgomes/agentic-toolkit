@@ -2,7 +2,7 @@
 name: review-pull-request
 description: |
   Review an open pull request and act on what comes back, repeatedly, until a pass leaves nothing to fix and nothing unanswered, or
-  the cap is reached. The pull-request counterpart of `review-implementation`: each pass posts a panel review, then
+  the cap is reached; a cap or a stall ends the reviews, never the replies, and leaves one loop-report comment for the owner. The pull-request counterpart of `review-implementation`: each pass posts a panel review, then
   `pr-review-resolver --unattended` triages agtk's findings (fix, dismiss with cited evidence, or escalate), answers every other
   open thread, and pushes, and the next pass reads only what that push changed. One Dismissal check before the pull request is
   called clean. Never resolves a thread, never approves, never merges. Trigger on "converge this PR", "loop the PR review",
@@ -28,7 +28,8 @@ every other thread, push, and review again. A lydite surviving-mutant thread is 
 resolver once, fixed and never replied to, and then left to lydite's own check.
 Stop when a pass leaves nothing to fix and nothing unanswered and the **Dismissal check** has
 agreed, when the pull request stops moving, or at the cap (five passes by default), whichever
-comes first.
+comes first. The cap and a stall end the reviews only: the Dismissal check, every reply and one
+comment with the loop's account still follow, so the owner can merge, raise the cap, or act.
 
 This skill owns the **loop** and nothing else, the same way `review-implementation` owns the
 local one. What a pass reviews, which panel runs, and what gets posted are `agtk`'s decisions
@@ -93,7 +94,9 @@ misreports what the pull request carries.
 
 A finding the Fixer dismissed stays **waiting** until the Dismissal check agrees: its
 `agtk: false positive` reply is posted only then, as `triage.md`'s "On a pull request" says. An
-overturned dismissal is fixed and gets the fix reply instead.
+overturned dismissal is fixed and gets the fix reply instead. A phase that ends `capped` or
+`stalled` runs the check before it ends, so no dismissal is left waiting because the passes ran
+out.
 
 Resolved threads are skipped. **This skill never resolves a thread.** Resolution is the person's
 act. It is what stands between the loop's claim that something is fixed, or is not a defect,
@@ -187,12 +190,13 @@ Each pass:
    neither is a lydite mutant thread.
 4. Read `agtk code-review loop status --phase pr`. If any
    thread is waiting, `next` is `review` (a pass is due on the ledger, even one whose review
-   posted nothing), or, without `--checked-authors`,
+   posted nothing) or `check` (with or without `then`), or, without `--checked-authors`,
    a lydite mutant thread has not been handed to the resolver yet, invoke
    `pr-review-resolver <N> --unattended [--max <n>]`, adding `--checked-authors` under it. It
    triages this pass's agtk findings and records the pass, runs the Dismissal check when the
-   ledger calls for it, answers every other waiting thread, commits and pushes, replies, and
-   verifies each reply — its `references/unattended.md`. Record every lydite mutant thread this
+   ledger calls for it, answers every other waiting thread, commits and pushes, replies, verifies
+   each reply, and on a phase ending `capped`, `stalled` or `left` publishes the loop-report
+   comment — its `references/unattended.md`. Record every lydite mutant thread this
    pass listed as handed over. When it ends with **unchecked thread**, it has acted on
    nothing: **stop** with **unchecked thread**, naming each item it listed.
 5. Read `agtk code-review loop status --phase pr` again, and
@@ -203,7 +207,10 @@ pushed reads a head that is about to change.
 
 ## Stopping
 
-Checked in this order, after each step that can produce them:
+Checked in this order, after each step that can produce them. **No verdict**, **unchecked
+thread** and **triage unreliable** stop at once. **Stalled**, **capped** and **left for a
+person** end the reviews only, and the loop finishes the phase before it stops ("Finishing a
+phase that is not clean").
 
 **No verdict.** The review could not look: a reviewer did not answer, an engine did not start,
 or every provider was blocked. Stop and say so. A review that could not look and a review that
@@ -239,26 +246,38 @@ resolve.
 
 **Stalled.** `next` is `stalled` — a decided fix landed no commit, so the same finding stands
 with nothing changed — or the same threads are waiting as after the previous pass **and** the
-head has not moved. The remaining passes would spend money to learn that again. Stop, name the
-standing findings and waiting threads, and say that the loop stalled rather than that it hit the
-cap. The two call for different things from whoever reads the report.
+head has not moved. The remaining passes would spend money to learn that again. Finish the phase,
+then stop, name the standing findings and waiting threads, and say that the loop stalled rather
+than that it hit the cap. The two call for different things from whoever reads the report.
 
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
-printed with a thread still waiting. Stop and name them. With a `--max` above the `max` `status`
-printed, the report asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the
-loop never raises the cap itself, since raising it is the owner's decision.
+printed with a thread still waiting. Finish the phase, then stop and name them. The loop-report
+comment names the raise command, and with a `--max` above the `max` `status` printed, the report
+asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises
+the cap itself, since raising it is the owner's decision.
 
 **Left for a person.** `next` is `left`: nothing else is left to do, and a
 `security:prompt-injection` finding stands. The resolver replied on its thread without the
-`agtk: false positive` line, so it keeps blocking approval and waits for a person. Stop and name
-each by its link, never its text.
+`agtk: false positive` line, so it keeps blocking approval and waits for a person. Finish the
+phase, then stop and name each by its link, never its text.
+
+`next` answering `check` with `then` `capped` or `stalled` is not yet either stop: the Dismissal
+check is due first, and the resolver runs it in step 4.
+
+### Finishing a phase that is not clean
+
+Before stopping on stalled, capped or left for a person (ADR 0061), the Dismissal check has run,
+every thread has its reply and the loop-report comment is current, as `triage.md`'s "On a pull
+request" says. The resolver does all three; when `next` still reads `check` or a thread still
+waits after its last run, run it once more. A thread still waiting for a reply after that is a
+defect of the loop, and the report lists it as one.
 
 An overturned dismissal is not a stop. Its fix is pushed, `next` is `review`, and the next pass
 reviews it; with no pass left, the phase ends `capped`.
 
-**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop and
-nothing else. An acceptance comes before `record`, in the step that decides the finding, as
+**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop's
+reviews and nothing else. An acceptance comes before `record`, in the step that decides the finding, as
 `triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
 the phase. If the owner then asks for work by hand, such as fixing a finding or answering
 threads, what the ledger still takes is decided by what `status` prints as `next` after each
@@ -279,6 +298,13 @@ commit made by hand, whatever the stop:
 
 Work by hand never ends with "done" while a commit is unreviewed.
 
+### Resuming after the owner raises the cap
+
+Raising the cap is how the owner sends the pull request into a new review loop: once they have run
+`loop raise`, run `review-pull-request <N>` again, with no `--max`. `status` reads `review`, the
+next pass reads what changed since the last complete review, unreviewed commits included, and the
+passes count on from the ledger. Whatever the phase ends on, the loop-report comment is updated.
+
 ## Reporting
 
 Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
@@ -290,14 +316,19 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   dismissed, deferred and escalated (with each escalation's outcome: `local-fix`, `reproduced` or `no-repro`), how many
   other threads were answered, and the cost. Take the cost from the engine's record; never
   estimate it.
-- The outcome, whether the ledger was lost, and the total spent across every pass.
+- The outcome, whether the ledger was lost, and the total spent across every pass. On any
+  outcome but clean, the link to the loop-report comment, and on capped the `loop raise` command
+  it names.
 - **Every dismissal**, with its finding, its `path:line` evidence, its reason and its reply's
   link, marked **improbable**, **no gain** or **no repro** where it is one, with the Dismissal check's
   verdict. These are the agent's own judgements that a finding is not a defect, and whoever
   resolves the thread is agreeing with them. A dismissal the check has not reached (the loop
-  stopped first) is listed as unchecked, with no reply posted.
+  stopped on no verdict, an unchecked thread or triage unreliable first) is listed as unchecked,
+  with no reply posted; on stalled, capped and left for a person the check has run.
 - **The threads waiting for a person to resolve**, with links. Approval needs them resolved, and
   nothing in this loop resolves them.
+- **Every thread still waiting for a reply**, with its link, as a defect of the loop. On an
+  ending that finished its phase there should be none.
 - **Every lydite mutant thread left to lydite's check**, by its link. Whether its mutant is
   killed is lydite's check's verdict, and lydite deletes the comment once it is.
 - Under `--checked-authors`, every item the resolver listed under **not read: unchecked
@@ -307,7 +338,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   `capped`, `no verdict`, `unchecked thread`, `triage unreliable` or `left for a person`) and
   quote the `next` value that `agtk code-review loop status --phase pr` printed when it ended,
   with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
-  `capped`. A stop reached before its pass read `status`, such as no verdict or an unchecked
+  `capped`. With `check`, it quotes `then` too. A stop reached before its pass read `status`, such as no verdict or an unchecked
   thread, says that pass read no status. A loop that stopped for any other reason did not
   finish: it says what it was doing and continues, or reports that it could not continue and
   why. The loop never stops because a pass found "little", because the cost is rising, or
@@ -322,10 +353,13 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
 ## When the loop does not end clean
 
 No verdict, unchecked thread, triage unreliable, stalled, capped and left for a person are
-**failures to converge**. The pull request is open, and it is
-not ready. Name what is still waiting, with its file and line, and stop. Do not tell a caller
-that the pull request is done. `implement-backlog-item` treats anything but clean as a halt, and
-leaves its backlog item where it is so the work can be picked up again.
+**failures to converge**. The pull request is open, and its review is not clean. Name what is
+still waiting, with its file and line, and do not tell a caller that the review is clean.
+
+Not clean is not abandoned. Stalled, capped and left for a person finished the phase first, and
+the loop-report comment tells the owner what stands and what they can run next. On stalled and
+capped a caller may go on past the review, reporting it not clean with the comment's link. No verdict, an
+unchecked thread and triage unreliable left the phase unfinished, and a caller stops on them.
 
 ## What this skill never does
 

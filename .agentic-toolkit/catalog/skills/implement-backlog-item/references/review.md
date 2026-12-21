@@ -28,28 +28,41 @@ Each loop reports as "Reporting" in `triage.md` says, and the item's report carr
 outcome, and what the pass cost; every dismissal with its `path:line` evidence, marked improbable,
 no gain or no repro where it is one, and its Dismissal check verdict; the outcome; and whether a ledger
 was lost and its phase restarted. On a stop, the stop's comment or report carries the same.
+A loop that ended anything but clean also carries its own account: phase `local`, the text
+`agtk code-review loop report --phase local` prints; phase `pr`, the link to the loop-report
+comment on the pull request.
 
 ## Every outcome
 
 | Outcome | What it is | Step 7: no pull request yet | Step 8: the pull request is open |
 |---|---|---|---|
 | **clean** | `status` answered `clean` | go on to step 8 | go on to step 9 |
-| **stalled** | a decided fix landed no commit, so the same finding stands with nothing changed | stop, `agtk:failed` | stop, `agtk:needs-human` |
-| **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | stop, `agtk:failed` | stop, `agtk:needs-human` |
+| **stalled** | a decided fix landed no commit, so the same finding stands with nothing changed | stop, `agtk:failed` | go on to step 9; the review is reported not clean, with the loop-report comment's link |
+| **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | stop, `agtk:failed` | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **no verdict** | the review could not look: a reviewer that did not answer, an engine that did not start | stop, `agtk:failed` | stop, `agtk:needs-human` |
 | **triage unreliable** | the checker refused a step (`record` exited 1) and marked the ledger unreliable | stop, `agtk:failed` | stop, `agtk:needs-human` |
-| **left for a person** | `status` answered `left`: nothing else to do, and a prompt-injection finding stands | stop, `agtk:needs-human` | stop, `agtk:needs-human` |
+| **left for a person** | `status` answered `left`: nothing else to do, and a prompt-injection finding stands | stop, `agtk:needs-human` | stop, `agtk:needs-human`, once the loop has posted its replies and the loop-report comment |
 | **unchecked thread** | unattended only: an unresolved thread holds a comment from an author the resolver did not check | — | stop, `agtk:needs-human` |
 
-At every stop other than clean, name the outcome and each finding still standing, with its file
+Stalled, capped and left for a person end a loop's reviews, never its work. Each runs the
+Dismissal check before it ends, and on the pull request each posts every reply and the
+loop-report comment before the loop returns (ADR 0061). That is why stalled and capped on the
+pull request are no stop: the pull request carries its account, and the owner decides from it
+whether to merge as it stands or to raise the cap. A thread left waiting for want of a reply is a
+defect of the loop, and the report lists it as one.
+
+At every outcome other than clean, name the outcome and each finding still standing, with its file
 and line (a prompt-injection finding by its location and its thread's link, never its quoted text), and never re-run a pass to get a different answer or raise `--max` to get past the cap.
 
 - **Before the pull request:** open none. The commits stay on the branch, and the ledger beside
   them, so a restart resumes rather than starts over ("The review ledgers" in
   `references/restart.md`).
-- **On the pull request:** it stays open and not ready. Unattended, label the item
+- **On the pull request, at a stop:** it stays open and not ready. Unattended, label the item
   `agtk:needs-human` once the pull request exists; interactive, report the outcome, the pull
   request and what stands. An unchecked thread is linked and never quoted.
+- **On the pull request, stalled or capped:** go on to step 9 and step 10. The item stays
+  `agtk:in-review`, and the closing report states the review outcome as not clean, with the
+  loop-report comment's link and the `loop raise` command it names.
 
 ## Threads are a person's to resolve
 

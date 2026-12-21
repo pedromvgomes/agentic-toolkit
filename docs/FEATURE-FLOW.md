@@ -65,7 +65,7 @@ through `ExitPlanMode` opens with a summary of what it covers too.
      ├─ task 2 → task-implementer    → diff + verify → commit → progress comment
      ├─ rebase onto Source: if moved → every test suite
      ├─ review-implementation        → review → triage → fix → review the fixes   (local, ≤5 passes by default)
-     │    └─ Dismissal check         → every dismissal re-read once, before clean
+     │    └─ Dismissal check         → every dismissal re-read once, before the loop ends
      ├─ open-pr                      → docs, candidates, PR (Closes #42), posted review = pass 1
      │    └─ review-pull-request     → triage, fix, reply, push, re-review   (PR, ≤5 passes by default)
      │                                 threads stay open: a person resolves them
@@ -294,11 +294,14 @@ five passes by default and ten at most. Every pass is the same three roles, each
   loop ends **left for a person** rather than clean while one stands. A fix goes through the
   mechanism the repository already has for its concern, and removing the behaviour is escalated,
   never a fix. Fixes land one implementer at a time,
-  one commit per finding. A GREEN remark is not triaged, but once the pass's fixes are recorded and
-  another pass remains, the Fixer fixes the small, certain, behaviour-neutral ones (a comment, a
-  doc line, a typo, an unexported name) so that pass reviews them; any other GREEN remark is left.
+  one commit per finding. A GREEN remark is not triaged, but the ledger records each one so the
+  loop's account counts it per pass. Once the pass's fixes are recorded and another pass remains,
+  the Fixer fixes the small, certain, behaviour-neutral ones (a comment, a doc line, a typo, an
+  unexported name) so that pass reviews them; any other GREEN remark is left. The sweep runs after
+  the pass is recorded, so the ledger keeps a swept remark as left, and the report names its
+  commit.
 - **The Dismissal check** re-reads every dismissal once, before the loop may call the branch
-  clean. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
+  clean, and before it ends capped or stalled. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
   pass.
 
 The run state lives in a **ledger** outside the worktree, one per phase, so it is never committed
@@ -312,7 +315,8 @@ found — and the Dismissal check has agreed. It is not clean when it **stalls**
 landed no commit), is **capped** (the last pass the cap allows, five by default, still landed fixes nobody reviewed), reaches
 **no verdict** (the review could not look) or is **triage unreliable**. Each of those stops the
 run without a pull request, the commits left on the branch; unattended, the item is labelled
-`agtk:failed`.
+`agtk:failed`. The report then carries the loop's own account, `agtk code-review loop report
+--phase local`.
 The report carries every pass's findings and cost, every dismissal with its evidence and its
 check verdict, and each escalation's outcome.
 
@@ -331,10 +335,19 @@ next pass reviews only what that push changed. An unattended `implement-backlog-
 only threads whose every comment is from a checked author: the review App, an account with write
 access, or the loop's own. A thread holding any other comment ends the loop as an **unchecked
 thread**, linked and never read, and a review summary or conversation comment from an unchecked
-author is left unread and listed. A resumed pull request's loop follows the same rule. A PR phase
-that ends stalled, capped, with no verdict, triage unreliable or on an unchecked thread stops the
-run with the pull request open and not ready: unattended, the item is labelled
-`agtk:needs-human`.
+author is left unread and listed. A resumed pull request's loop follows the same rule.
+
+The cap and a stall end a PR phase's reviews, never its replies (ADR 0061). A PR phase that ends
+stalled, capped or left for a person still runs the Dismissal check, answers every thread, and
+posts one comment on the pull request, marked `<!-- agtk:loop-report pr -->` and updated in
+place: the outcome, each pass's RED, AMBER and GREEN findings and how they ended, the unreviewed
+commits, the dismissals and deferrals with the check's verdicts, and what the owner can run next,
+such as `agtk code-review loop raise --phase pr --max <n>`. Stalled and capped then go on to make
+the pull request mergeable, and the closing report says the review is not clean and links that
+comment: you decide from it whether to merge as it stands or raise the cap, after which running
+`review-pull-request` again takes the next pass. Left for a person, no verdict, triage unreliable
+and an unchecked thread stop the run with the pull request open and not ready: unattended, the
+item is labelled `agtk:needs-human`.
 
 **The loop never resolves a thread, never approves and never merges. You resolve the threads.**
 Resolving is where you agree with the agent's fix or with its false-positive call, and
@@ -355,8 +368,9 @@ branch, never rebases it, when the repository requires a current branch. The one
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
 after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a
 cloud session, polls for itself on the same rules. Reaching the cap with anything else pending
-or failing, a repeated failure, or a PR review loop that did not come back clean stops the run:
-the pull request is open, and the work is not done.
+or failing, a repeated failure, or a PR review loop that stopped (left for a person, no verdict,
+triage unreliable, an unchecked thread) stops the run: the pull request is open, and the work is
+not done.
 
 **The pull request closes the item.** Its body carries `Closes #<item>`, and on the Feature's
 last item — the Feature's only open sub-issue — `Closes #<feature>` as well, and on the

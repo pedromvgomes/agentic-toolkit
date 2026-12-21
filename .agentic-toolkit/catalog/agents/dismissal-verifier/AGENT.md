@@ -1,7 +1,7 @@
 ---
 name: dismissal-verifier
 description: Runs the Dismissal check — re-reads every dismissal the fixer made in a review phase against the code and answers agree or
-  overturn for each. Read-only, one run per check, and its verdict is final. Dispatched before a phase is declared clean by
+  overturn for each. Read-only, one run per check, and its verdict is final. Dispatched before a phase ends, clean, capped or stalled, by
   review-implementation and the pull-request loop, under the contract in pr-review-resolver's references/triage.md.
 model: opus
 tools: [Read, Grep, Glob]

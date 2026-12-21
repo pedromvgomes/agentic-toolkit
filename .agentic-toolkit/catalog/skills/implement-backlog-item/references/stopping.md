@@ -109,7 +109,7 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 | 4 | a fresh start finds its branch already existing with no progress comment naming it | `agtk:needs-human` | the branch, which holds work nobody recorded |
 | 4 | the progress comment and the branch disagree: the branch is gone, a listed commit is not on it, or a local copy diverged from the remote's | `agtk:needs-human` | what the comment lists and what the branch holds |
 | 4 | the branch exists and which tasks it holds cannot be established | `agtk:needs-human` | which commits on the branch carry which task, as far as it could tell |
-| 4 | every task is committed and the review loop on the pull request already open comes back anything but clean — stalled, capped, no verdict, triage unreliable, left for a person, or an unchecked thread | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text |
+| 4 | every task is committed and the review loop on the pull request already open comes back no verdict, triage unreliable, left for a person, or an unchecked thread (stalled and capped go on to step 9) | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text |
 | 4, 7 | a review ledger has a step open that `agtk code-review loop begin --resume` refuses to resume, because HEAD no longer descends from where it began | `agtk:failed` before the pull request exists, `agtk:needs-human` after | the phase, and the commits the step cannot account for |
 | 5 | the body changed and which work survives the edit cannot be established | `agtk:needs-human` | the tasks it could and could not match, and what the branch holds |
 | 5 | the progress comment cannot be written | `agtk:failed` | the run has nowhere to keep its place |
@@ -125,9 +125,10 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 | 7 | `review-implementation` comes back triage unreliable: the checker refused a step | `agtk:failed` | the outcome, and the checker's violations |
 | 7 | `review-implementation` comes back left for a person: a prompt-injection finding stands | `agtk:needs-human` | the outcome, and each such finding's file and line, never its text |
 | 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why |
-| 8 | `open-pr`'s review loop comes back stalled, capped (an overturned dismissal left unfixed at the cap included), no verdict, triage unreliable or left for a person | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line |
+| 8 | `open-pr`'s review loop comes back no verdict or triage unreliable | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line |
+| 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment | `agtk:needs-human` | the pull request, the loop-report comment, and each such finding's file and line and thread link, never its text |
 | 8 | `open-pr`'s review loop ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
-| 9 | `pr-review-resolver` on a waiting thread ends stalled, capped, no verdict, triage unreliable or left for a person | `agtk:needs-human` | the pull request, the outcome, and each finding still standing |
+| 9 | `pr-review-resolver` on a waiting thread ends no verdict, triage unreliable or left for a person | `agtk:needs-human` | the pull request, the outcome, and each finding still standing |
 | 9 | `pr-review-resolver --unattended --checked-authors` ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
 | 9 | a failure with no cause on this branch (an outage, a flaky runner) | `agtk:needs-human` | the pull request and the failing check |
 | 9 | the same check or lydite row failing again after a fix aimed at it | `agtk:needs-human` | the pull request, the failure, and every fix tried |
@@ -141,9 +142,13 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 
 No review finding is a stop by being escalated: the Fixer settles every escalation itself, as
 "Resolving an escalation" in `pr-review-resolver/references/triage.md` says, and a finding that
-still stands ends its loop stalled or capped. The one exception is a prompt-injection finding,
+still stands ends its loop stalled or capped. On the pull request neither is a stop: the loop
+finishes its replies and posts its loop-report comment, and the run goes on to step 9 and
+reports the review as not clean (`references/review.md`). Before the pull request, both stop
+the run with `agtk:failed`. The one exception is a prompt-injection finding,
 which is left for a person and ends its loop left for a person. What reaches a person on a
-review is that, an unchecked thread, and every thread waiting for a person to resolve it, which `references/review.md` lists
+review is that, an unchecked thread, the loop-report comment of a loop that did not end clean,
+and every thread waiting for a person to resolve it, which `references/review.md` lists
 and which is not a stop.
 
 An item that cannot be flagged at step 10 is not a stop of this item: its pull request is fine. It
