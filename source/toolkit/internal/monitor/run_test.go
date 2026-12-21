@@ -1,0 +1,154 @@
+package monitor
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+// runToken is a valid ingest token; no request leaves the test's Doer.
+const runToken = "agtk_v1.aHR0cHM6Ly9leGFtcGxlLmNvbS9hZ3RrL3VzYWdl.k_Prefix-01.-wTctpcOTD0Yc95R_VpQ17tGszgxE2AmZcNQ7EC1-ZA.fgfoyz"
+
+// refusingDoer fails every ingest request, so nothing reaches a network.
+type refusingDoer struct{}
+
+func (refusingDoer) Do(*http.Request) (*http.Response, error) {
+	return nil, errors.New("no network in tests")
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := collector.Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func runConfig(t *testing.T, dir string, port int) RunConfig {
+	t.Helper()
+	tok, err := usagetoken.Parse(runToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return RunConfig{
+		Dir:            dir,
+		Port:           port,
+		Version:        "v9.9.9",
+		RequestTimeout: time.Minute,
+		OutboxMaxBytes: 1 << 20,
+		Token:          tok,
+		Doer:           refusingDoer{},
+	}
+}
+
+// start runs cfg and returns a stop function that cancels it and returns Run's result.
+func start(t *testing.T, cfg RunConfig) (stop func() error, done <-chan error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan error, 1)
+	go func() { ch <- Run(ctx, cfg) }()
+	t.Cleanup(cancel)
+	return func() error {
+		cancel()
+		select {
+		case err := <-ch:
+			return err
+		case <-time.After(10 * time.Second):
+			t.Fatal("Run did not return")
+			return nil
+		}
+	}, ch
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRunServesIdentityWithItsPidAndRemovesThePidFileOnShutdown(t *testing.T) {
+	dir := t.TempDir()
+	port := freePort(t)
+	stop, _ := start(t, runConfig(t, dir, port))
+
+	waitFor(t, "the pid file", func() bool { _, err := ReadPid(dir); return err == nil })
+	got := Probe(context.Background(), port)
+	if got.Kind != Daemon || got.PID != os.Getpid() || got.Version != "v9.9.9" {
+		t.Errorf("probe = %+v", got)
+	}
+	if pid, _ := ReadPid(dir); pid != os.Getpid() {
+		t.Errorf("pid file holds %d", pid)
+	}
+
+	if err := stop(); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("pid file survived shutdown: %v", err)
+	}
+}
+
+func TestRunLeavesAnExistingPidFileAloneWhenThePortIsHeld(t *testing.T) {
+	dir := t.TempDir()
+	held, err := collector.Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := WritePid(dir, 4242); err != nil {
+		t.Fatal(err)
+	}
+
+	err = Run(context.Background(), runConfig(t, dir, held.Addr().(*net.TCPAddr).Port))
+	if err == nil {
+		t.Fatal("Run bound a port that is held")
+	}
+	if pid, err := ReadPid(dir); err != nil || pid != 4242 {
+		t.Errorf("pid file = %d, %v", pid, err)
+	}
+}
+
+func TestRunErrorsWhenShutdownOutlivesItsDeadline(t *testing.T) {
+	dir := t.TempDir()
+	port := freePort(t)
+	cfg := runConfig(t, dir, port)
+	cfg.ShutdownTimeout = 50 * time.Millisecond
+	stop, _ := start(t, cfg)
+	waitFor(t, "the pid file", func() bool { _, err := ReadPid(dir); return err == nil })
+
+	// A request whose header never ends is in flight for as long as the
+	// connection stays open.
+	conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	err = stop()
+	if err == nil || !strings.Contains(err.Error(), "shutdown") {
+		t.Fatalf("Run = %v, want a shutdown error", err)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("pid file survived: %v", err)
+	}
+}

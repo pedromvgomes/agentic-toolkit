@@ -1,0 +1,100 @@
+package monitor
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+// DefaultShutdownTimeout bounds how long Run waits for the requests in flight
+// once it is asked to stop.
+const DefaultShutdownTimeout = 20 * time.Second
+
+// RunConfig is what Run needs to serve the collector in the foreground.
+type RunConfig struct {
+	// Dir is the usage state directory, which holds the Outbox and the pid
+	// file. It must exist.
+	Dir string
+	// Port is the loopback port to listen on.
+	Port int
+	// Version is the agtk version the collector reports and stamps on rows.
+	Version string
+	// RequestTimeout is usage.request_timeout.
+	RequestTimeout time.Duration
+	// OutboxMaxBytes is usage.outbox_max_bytes.
+	OutboxMaxBytes int64
+	// Token is the ingest token. The zero Token is resolved with
+	// usagetoken.Resolve.
+	Token usagetoken.Token
+	// Doer sends the ingest requests. Nil is the Sender's default client.
+	Doer usageingest.Doer
+	// ShutdownTimeout bounds the wait for requests in flight after Run's
+	// context ends. Zero is DefaultShutdownTimeout.
+	ShutdownTimeout time.Duration
+}
+
+// Run serves the collector on the loopback port until ctx ends, which is how
+// the caller delivers SIGTERM or SIGINT. The pid file is written once the
+// port is bound, so a Run that cannot bind leaves the pid file of the daemon
+// that holds the port alone. On ctx ending Run shuts the server down within
+// the shutdown timeout, removes the pid file when it holds this process's pid
+// and returns nil; a shutdown that outlives the timeout returns an error. The
+// token is never printed or logged.
+func Run(ctx context.Context, cfg RunConfig) error {
+	tok := cfg.Token
+	if tok.IsZero() {
+		var err error
+		if tok, _, err = usagetoken.Resolve(); err != nil {
+			return err
+		}
+	}
+	sender, err := usageingest.NewSender(tok, usageingest.Options{Doer: cfg.Doer, RequestTimeout: cfg.RequestTimeout})
+	if err != nil {
+		return err
+	}
+	store, err := usagestate.Open(cfg.Dir, cfg.OutboxMaxBytes)
+	if err != nil {
+		return err
+	}
+	srv := collector.New(collector.Options{
+		Sender:         sender,
+		Store:          store,
+		AgtkVersion:    cfg.Version,
+		RequestTimeout: cfg.RequestTimeout,
+	})
+	l, err := collector.Listen(cfg.Port)
+	if err != nil {
+		return fmt.Errorf("monitor: %w", err)
+	}
+	pid := os.Getpid()
+	if err := WritePid(cfg.Dir, pid); err != nil {
+		_ = l.Close()
+		return err
+	}
+	defer func() { _ = RemovePid(cfg.Dir, pid) }()
+
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(l) }()
+
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	timeout := cfg.ShutdownTimeout
+	if timeout <= 0 {
+		timeout = DefaultShutdownTimeout
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		return fmt.Errorf("monitor: shutdown: %w", err)
+	}
+	return <-served
+}
