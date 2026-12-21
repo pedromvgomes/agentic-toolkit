@@ -301,7 +301,7 @@ inputs and parameters, file contents and the working directory are dropped while
 parsed, before anything is buffered or sent.
 
 `agtk monitor start` starts one detached Collector per machine or container. It needs an ingest
-token (`agtk usage login`), replaces a Collector of a different agtk version and prints
+token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints
 `already running` when the running one is current. `agtk monitor stop` waits for the exports in
 flight. The files `collector.pid`, `collector.log` and `monitor.lock` are in the usage state
 directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`.

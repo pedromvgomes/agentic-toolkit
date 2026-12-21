@@ -193,7 +193,9 @@ func (s *Server) handleIdentity(w http.ResponseWriter, _ *http.Request) {
 		Daemon      string `json:"daemon"`
 		AgtkVersion string `json:"agtk_version"`
 		PID         int    `json:"pid"`
-	}{IdentityName, s.version, os.Getpid()})
+		KeyID       string `json:"key_id"`
+		Destination string `json:"destination"`
+	}{IdentityName, s.version, os.Getpid(), s.sender.KeyID(), s.dest})
 }
 
 // readBody returns the request's JSON body, gzip decoded, writing the error

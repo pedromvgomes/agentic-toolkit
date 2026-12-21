@@ -31,9 +31,9 @@ type StartConfig struct {
 	Version string
 	// Probe asks the port who answers. Nil is Probe.
 	Probe func(ctx context.Context, port int) Result
-	// ResolveToken reports whether an ingest token is available. Nil asks
-	// usagetoken.Resolve.
-	ResolveToken func() error
+	// ResolveToken returns the key id and destination of the current ingest
+	// token, or an error when none is usable. Nil asks usagetoken.Resolve.
+	ResolveToken func() (keyID, destination string, err error)
 	// Args is the collector's command line. Nil is this executable followed
 	// by "monitor run".
 	Args []string
@@ -74,20 +74,26 @@ func (e *StartError) Error() string {
 
 func (e *StartError) Unwrap() error { return e.Err }
 
-// Start ensures a collector of this binary's version serves cfg.Port, holding
+// Start ensures a collector of this binary's version, sending with the
+// current ingest token, serves cfg.Port, holding
 // the monitor lock throughout so concurrent starts and stops never race on
-// the port. A collector of another version is stopped, and its process has
+// the port. A collector of another version, or one whose reported token key id
+// or destination differs from the current token's, is stopped, and its process has
 // exited, before the replacement is spawned: two collectors overlapping on
 // one Store would forward the same rows twice. Nothing is spawned without an
-// ingest token, and the token is never read into or passed by this package:
-// the collector inherits the environment and resolves it itself.
+// ingest token. Only the token's non-secret identifiers are compared; its
+// secret is never read, printed or passed by this package: the collector
+// inherits the environment and resolves the token itself.
 func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	probe, resolve := cfg.Probe, cfg.ResolveToken
 	if probe == nil {
 		probe = Probe
 	}
 	if resolve == nil {
-		resolve = func() error { _, _, err := usagetoken.Resolve(); return err }
+		resolve = func() (string, string, error) {
+			tok, _, err := usagetoken.Resolve()
+			return tok.KeyID(), tok.Destination(), err
+		}
 	}
 	lockBound := cfg.LockBound
 	if lockBound <= 0 {
@@ -102,7 +108,8 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 
 	// The resolver's error names the token's environment variable, which
 	// this command never names, so only the remedy is reported.
-	if err := resolve(); err != nil {
+	keyID, destination, err := resolve()
+	if err != nil {
 		return Outcome{}, &StartError{Message: "monitor: no usable ingest token; run `agtk usage login`"}
 	}
 
@@ -110,7 +117,7 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	switch {
 	case res.Kind == Foreign:
 		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled (set usage.collector_port to another port)", cfg.Port)}
-	case res.Kind == Daemon && res.Version == cfg.Version:
+	case res.Kind == Daemon && res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination:
 		return Outcome{Message: "already running"}, nil
 	case res.Kind == Daemon:
 		_, err := stopLocked(ctx, StopConfig{

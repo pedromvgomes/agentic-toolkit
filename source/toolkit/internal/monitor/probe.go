@@ -25,11 +25,16 @@ const (
 	Foreign
 )
 
-// Result is what a probe found. Version and PID are set only for a Daemon.
+// Result is what a probe found. Version, PID, KeyID and Destination are set
+// only for a Daemon. KeyID and Destination identify the ingest token the
+// Daemon sends with, never its secret; a Daemon that does not report them
+// leaves them empty, which differs from every token's.
 type Result struct {
-	Kind    Kind
-	Version string
-	PID     int
+	Kind        Kind
+	Version     string
+	PID         int
+	KeyID       string
+	Destination string
 }
 
 // Probe asks the loopback port who answers GET /v1/identity. It sends no
@@ -62,9 +67,11 @@ func ProbeAt(ctx context.Context, baseURL string) Result {
 		Daemon      string `json:"daemon"`
 		AgtkVersion string `json:"agtk_version"`
 		PID         int    `json:"pid"`
+		KeyID       string `json:"key_id"`
+		Destination string `json:"destination"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != collector.IdentityName {
 		return Result{Kind: Foreign}
 	}
-	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID}
+	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination}
 }

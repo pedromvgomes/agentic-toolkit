@@ -26,8 +26,8 @@ const (
 	monitorStartSummary = "Start the collector unless it is already running"
 	monitorStartLong    = "Starts a detached collector on usage.collector_port and waits until it\n" +
 		"answers. Nothing happens, and \"already running\" is printed, when a collector\n" +
-		"of this agtk version already serves the port; a collector of another version\n" +
-		"is stopped and replaced. Without a usable ingest token nothing is started:\n" +
+		"of this agtk version already serves the port; a collector of another version,\n" +
+		"or one sending with a different ingest token, is stopped and replaced. Without a usable ingest token nothing is started:\n" +
 		"run `agtk usage login` first. The collector writes collector.log and\n" +
 		"collector.pid in the usage state directory, and monitor.lock there keeps\n" +
 		"concurrent starts and stops from racing.\n" +

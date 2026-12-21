@@ -1015,7 +1015,7 @@ on the machine can post to it.
 `agtk monitor start` starts one detached Collector per machine or container, on `usage.collector_port`,
 and waits until it answers. It needs an ingest token and refuses to start without one: run
 `agtk usage login` first. When a Collector of this agtk version already serves the port it prints
-`already running` and does nothing; a Collector of another version is stopped and replaced. It exits
+`already running` and does nothing; a Collector of another version, or one sending with a different ingest token, is stopped and replaced. It exits
 1 when the port is held by another program, the Collector does not start or another start or stop
 holds the lock. `agtk monitor stop` signals the Collector, waits for the exports in flight to be
 forwarded and for the process to exit, and succeeds when none is running. Both keep their files in

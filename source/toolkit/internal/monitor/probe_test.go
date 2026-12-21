@@ -36,6 +36,22 @@ func TestProbeReportsTheDaemonWithVersionAndPid(t *testing.T) {
 	}
 }
 
+func TestProbeReportsTheTokenIdentifiers(t *testing.T) {
+	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99,"key_id":"k1","destination":"sha256:ab"}`)
+	got := ProbeAt(context.Background(), url)
+	if got.KeyID != "k1" || got.Destination != "sha256:ab" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeLeavesTheTokenIdentifiersEmptyWhenTheDaemonDoesNotReportThem(t *testing.T) {
+	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	got := ProbeAt(context.Background(), url)
+	if got.Kind != Daemon || got.KeyID != "" || got.Destination != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestProbeReportsForeignForAnythingElse(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status int

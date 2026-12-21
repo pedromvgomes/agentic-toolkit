@@ -18,6 +18,8 @@ import (
 
 const (
 	startVersion = "v0.34.0"
+	startKeyID   = "k_current"
+	startDest    = "sha256:current"
 	startPort    = 47123
 	oldPID       = 4242
 	newPID       = 5151
@@ -51,7 +53,7 @@ func (w *fakeWorld) probe(context.Context, int) Result {
 			w.pending--
 			return Result{Kind: None}
 		}
-		w.port = Result{Kind: Daemon, Version: startVersion, PID: newPID}
+		w.port = Result{Kind: Daemon, Version: startVersion, PID: newPID, KeyID: startKeyID, Destination: startDest}
 	}
 	return w.port
 }
@@ -90,7 +92,7 @@ func (w *fakeWorld) alive(int) bool {
 	return false
 }
 
-func (w *fakeWorld) resolveToken() error { return w.tokenErr }
+func (w *fakeWorld) resolveToken() (string, string, error) { return startKeyID, startDest, w.tokenErr }
 
 func (w *fakeWorld) config(dir string) StartConfig {
 	return StartConfig{
@@ -152,7 +154,7 @@ func TestStartSpawnsOnceAndSucceedsOnlyWhenThisVersionAnswers(t *testing.T) {
 }
 
 func TestStartLeavesACollectorOfThisVersionRunning(t *testing.T) {
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID}}
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}}
 	out, err := Start(context.Background(), w.config(t.TempDir()))
 	if err != nil || out.Message != "already running" {
 		t.Fatalf("Start = %+v, %v", out, err)
@@ -179,6 +181,30 @@ func TestStartReplacesACollectorOfAnotherVersionOnlyOnceItHasExited(t *testing.T
 			}
 			if want := []string{"signal", "exited", "spawn"}; !slices.Equal(w.events, want) {
 				t.Errorf("events %v, want %v: the replacement overlapped its predecessor", w.events, want)
+			}
+		})
+	}
+}
+
+func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
+	for name, old := range map[string]Result{
+		"key id":      {KeyID: "k_old", Destination: startDest},
+		"destination": {KeyID: startKeyID, Destination: "sha256:old"},
+		"unreported":  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, oldPID); err != nil {
+				t.Fatal(err)
+			}
+			old.Kind, old.Version, old.PID = Daemon, startVersion, oldPID
+			w := &fakeWorld{port: old, aliveFor: 3}
+			out, err := Start(context.Background(), w.config(dir))
+			if err != nil || out.Message != "started (pid 5151)" {
+				t.Fatalf("Start = %+v, %v", out, err)
+			}
+			if want := []string{"signal", "exited", "spawn"}; !slices.Equal(w.events, want) {
+				t.Errorf("events %v, want %v", w.events, want)
 			}
 		})
 	}
@@ -219,7 +245,7 @@ func TestStartNamesTheLogAndLeavesTheChildRunningWhenItNeverAnswers(t *testing.T
 		Port:         startPort,
 		Version:      startVersion,
 		Probe:        func(context.Context, int) Result { return Result{Kind: None} },
-		ResolveToken: func() error { return nil },
+		ResolveToken: func() (string, string, error) { return startKeyID, startDest, nil },
 		Args:         []string{"sleep", "60"},
 		Spawn: func(cmd *exec.Cmd) error {
 			child = cmd

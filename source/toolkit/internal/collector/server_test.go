@@ -19,6 +19,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 var fixedNow = time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
@@ -84,8 +85,16 @@ func TestRoutesAndStatuses(t *testing.T) {
 	defer resp.Body.Close()
 	want(t, resp, 200)
 	got, _ := io.ReadAll(resp.Body)
-	if string(got) != fmt.Sprintf(`{"daemon":"agtk-collector","agtk_version":"9.9.9","pid":%d}`+"\n", os.Getpid()) {
-		t.Errorf("identity body %q", got)
+	tok, err := usagetoken.Parse(testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBody := fmt.Sprintf(`{"daemon":"agtk-collector","agtk_version":"9.9.9","pid":%d,"key_id":%q,"destination":%q}`+"\n", os.Getpid(), tok.KeyID(), tok.Destination())
+	if string(got) != wantBody {
+		t.Errorf("identity body %q, want %q", got, wantBody)
+	}
+	if strings.Contains(string(got), tok.String()) || strings.Contains(string(got), strings.Split(testToken, ".")[3]) {
+		t.Errorf("identity body carries the token's secret: %q", got)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
 		t.Errorf("identity Content-Type %q", ct)
