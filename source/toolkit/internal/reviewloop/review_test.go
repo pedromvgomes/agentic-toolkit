@@ -231,6 +231,29 @@ func TestOpenReviewRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 		wantFailure(t, "a review with a check due", res,
 			"refused: the phase is check: a Dismissal check is due, opened with `agtk code-review loop begin --phase local --step check`\n")
 	})
+	t.Run("check before the phase ends capped", func(t *testing.T) {
+		r := newRepo(t)
+		if res := r.begin(BeginOptions{Max: 1}); res.code != 0 {
+			t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+		}
+		fix := r.commit("a.go", 1)
+		ledger, _, err := Load(r.dir, "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ledger.AppendPass(Step{HeadAfter: fix, Commits: []string{fix}},
+			[]obj{{"fingerprint": "fp-1", "outcome": "dismissed", "dismissal_check": nil}}, "")
+		ledger.ClearOpen()
+		err = ledger.Save()
+		ledger.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, res := r.openReview(nil)
+		wantFailure(t, "a review with a check due at the cap", res,
+			"refused: the phase is check: a Dismissal check is due, opened with `agtk code-review loop begin --phase local --step check`, "+
+				"and once it is recorded the phase is capped\n")
+	})
 	t.Run("clean", func(t *testing.T) {
 		r := newRepo(t)
 		r.mustOpenReview()

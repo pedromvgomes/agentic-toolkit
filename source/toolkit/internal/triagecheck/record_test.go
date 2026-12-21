@@ -442,7 +442,7 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 		dismissal("fp-2"), with(unfixed, obj{"fingerprint": "fp-5"}), unfixed, with(dismissal("fp-4"), obj{"reason": nil})}
 	res := r.recordReview(obj{"findings": findings, "origin_base": " base-sha "}, entries)
 	out := mustHold(t, res)
-	wantFields(t, "the record", out, map[string]any{"next": "stalled", "standing": []any{"fp-1", "fp-5"}, "passes": 1.0,
+	wantFields(t, "the record", out, map[string]any{"next": "check", "then": "stalled", "standing": []any{"fp-1", "fp-5"}, "passes": 1.0,
 		"dismissals_unchecked": 2.0, "origin_base": "base-sha"})
 	ledger := r.ledger()
 	wantFields(t, "the fixed entry", entry(t, ledger, 1, "fp-3"), map[string]any{
