@@ -139,7 +139,6 @@ func (lp *loop) report(r ReportOptions) error {
 	return err
 }
 
-// report is the ledger's report for phase.
 // report reads the phase's ledger. It looks up the subject of the first
 // subjects unreviewed commits, or of all of them when subjects is negative.
 func (l *Ledger) report(phase string, subjects int) (report, error) {
@@ -340,7 +339,7 @@ func (r report) markdown() string {
 			if len(d.Evidence) > 0 {
 				cites := make([]string, len(d.Evidence))
 				for i, c := range d.Evidence {
-					cites[i] = code(mdText(c))
+					cites[i] = code(c)
 				}
 				line += "\n  - Evidence: " + strings.Join(cites, ", ")
 			}

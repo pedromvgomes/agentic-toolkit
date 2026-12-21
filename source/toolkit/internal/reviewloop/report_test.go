@@ -3,6 +3,7 @@ package reviewloop
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -292,16 +293,17 @@ func TestReportEscapesFreeText(t *testing.T) {
 	r.git("commit", "--quiet", "-m", "fix: "+hostile)
 
 	got := r.mustReport()
-	if n := strings.Count(got, "<!--"); n != 1 {
-		t.Errorf("the report opens %d HTML comments, want only its marker:\n%s", n, got)
+	outside := regexp.MustCompile("`[^`]*`").ReplaceAllString(got, "``")
+	if n := strings.Count(outside, "<!--"); n != 1 {
+		t.Errorf("the report opens %d HTML comments outside code spans, want only its marker:\n%s", n, got)
 	}
-	if strings.Contains(got, "@x") {
-		t.Errorf("the report mentions a user:\n%s", got)
+	if strings.Contains(outside, "@x") {
+		t.Errorf("the report mentions a user outside code spans:\n%s", got)
 	}
 	if n := strings.Count(got, "`"); n%2 != 0 {
 		t.Errorf("the report has %d backticks, so a code span is left open:\n%s", n, got)
 	}
-	for _, want := range []string{"&lt;!-- 'x' &#64;x", "`&lt;!-- 'x' &#64;x`"} {
+	for _, want := range []string{"&lt;!-- 'x' &#64;x", "`<!-- 'x' @x`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report does not hold %q:\n%s", want, got)
 		}
