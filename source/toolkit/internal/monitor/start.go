@@ -1,0 +1,211 @@
+package monitor
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+const (
+	// DefaultStartWait bounds how long Start waits for the spawned collector
+	// to answer on its port.
+	DefaultStartWait = 10 * time.Second
+
+	defaultStartPoll = 100 * time.Millisecond
+)
+
+// StartConfig is what Start needs. The function fields are nil outside tests.
+type StartConfig struct {
+	// Dir is the usage state directory, which holds the pid file, the log and
+	// the lock. It must exist.
+	Dir string
+	// Port is the collector's loopback port, usage.collector_port.
+	Port int
+	// Version is this binary's agtk version. A collector reporting any other
+	// string is replaced; versions are compared as strings, never parsed.
+	Version string
+	// Probe asks the port who answers. Nil is Probe.
+	Probe func(ctx context.Context, port int) Result
+	// ResolveToken reports whether an ingest token is available. Nil asks
+	// usagetoken.Resolve.
+	ResolveToken func() error
+	// Args is the collector's command line. Nil is this executable followed
+	// by "monitor run".
+	Args []string
+	// Spawn starts cmd and lets it go. Nil starts it and releases the
+	// process without waiting for it.
+	Spawn func(cmd *exec.Cmd) error
+	// Signal and Alive are StopConfig's, used to stop a collector of another
+	// version.
+	Signal func(pid int, sig syscall.Signal) error
+	Alive  func(pid int) bool
+	// StopWait and StopPoll are StopConfig's Wait and Poll.
+	StopWait time.Duration
+	StopPoll time.Duration
+	// Wait bounds the wait for the spawned collector to answer. Zero is
+	// DefaultStartWait.
+	Wait time.Duration
+	// Poll is the interval between probes of the spawned collector. Zero is
+	// 100ms.
+	Poll time.Duration
+	// LockBound bounds the wait for the monitor lock. Zero is
+	// DefaultLockBound.
+	LockBound time.Duration
+}
+
+// StartError is a start that failed; the command exits 1. Err is set when an
+// underlying error caused it, such as ErrBusy or a failed stop.
+type StartError struct {
+	Message string
+	Err     error
+}
+
+func (e *StartError) Error() string {
+	if e.Err != nil {
+		return e.Message + ": " + e.Err.Error()
+	}
+	return e.Message
+}
+
+func (e *StartError) Unwrap() error { return e.Err }
+
+// Start ensures a collector of this binary's version serves cfg.Port, holding
+// the monitor lock throughout so concurrent starts and stops never race on
+// the port. A collector of another version is stopped, and its process has
+// exited, before the replacement is spawned: two collectors overlapping on
+// one Store would forward the same rows twice. Nothing is spawned without an
+// ingest token, and the token is never read into or passed by this package:
+// the collector inherits the environment and resolves it itself.
+func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
+	probe, resolve := cfg.Probe, cfg.ResolveToken
+	if probe == nil {
+		probe = Probe
+	}
+	if resolve == nil {
+		resolve = func() error { _, _, err := usagetoken.Resolve(); return err }
+	}
+	lockBound := cfg.LockBound
+	if lockBound <= 0 {
+		lockBound = DefaultLockBound
+	}
+
+	release, err := Acquire(cfg.Dir, lockBound)
+	if err != nil {
+		return Outcome{}, &StartError{Message: "monitor: cannot start the collector", Err: err}
+	}
+	defer release()
+
+	// The resolver's error names the token's environment variable, which
+	// this command never names, so only the remedy is reported.
+	if err := resolve(); err != nil {
+		return Outcome{}, &StartError{Message: "monitor: no usable ingest token; run `agtk usage login`"}
+	}
+
+	res := probe(ctx, cfg.Port)
+	switch {
+	case res.Kind == Foreign:
+		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled (set usage.collector_port to another port)", cfg.Port)}
+	case res.Kind == Daemon && res.Version == cfg.Version:
+		return Outcome{Message: "already running"}, nil
+	case res.Kind == Daemon:
+		_, err := stopLocked(ctx, StopConfig{
+			Dir:    cfg.Dir,
+			Port:   cfg.Port,
+			Probe:  probe,
+			Signal: cfg.Signal,
+			Alive:  cfg.Alive,
+			Wait:   cfg.StopWait,
+			Poll:   cfg.StopPoll,
+		})
+		if err != nil {
+			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector of version %q", res.Version), Err: err}
+		}
+	}
+
+	if err := spawn(cfg); err != nil {
+		return Outcome{}, err
+	}
+	return awaitStarted(ctx, cfg, probe)
+}
+
+// spawn starts the collector detached from this process: in its own session,
+// reading /dev/null and writing the log. Env stays nil so the collector
+// inherits this process's environment.
+func spawn(cfg StartConfig) error {
+	args := cfg.Args
+	if args == nil {
+		exe, err := os.Executable()
+		if err != nil {
+			return &StartError{Message: "monitor: locate this executable", Err: err}
+		}
+		args = []string{exe, "monitor", "run"}
+	}
+	launch := cfg.Spawn
+	if launch == nil {
+		launch = startDetached
+	}
+
+	logFile, err := PrepareLog(cfg.Dir)
+	if err != nil {
+		return &StartError{Message: "monitor: cannot start the collector", Err: err}
+	}
+	defer func() { _ = logFile.Close() }()
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		return &StartError{Message: "monitor: cannot start the collector", Err: err}
+	}
+	defer func() { _ = devNull.Close() }()
+
+	cmd := exec.Command(args[0], args[1:]...) // #nosec G204 -- this executable or a test's command
+	cmd.Stdin = devNull
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := launch(cmd); err != nil {
+		return &StartError{Message: "monitor: spawn the collector", Err: err}
+	}
+	return nil
+}
+
+// startDetached starts cmd and releases it unwaited: the collector outlives
+// this process, and the kernel reparents it once this process exits.
+func startDetached(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// awaitStarted probes until a collector of this binary's version answers. On
+// timeout the spawned process is left alone: it may yet come up, and the log
+// says why it has not.
+func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) Result) (Outcome, error) {
+	wait, poll := cfg.Wait, cfg.Poll
+	if wait <= 0 {
+		wait = DefaultStartWait
+	}
+	if poll <= 0 {
+		poll = defaultStartPoll
+	}
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(poll)
+	defer tick.Stop()
+	for {
+		if res := probe(ctx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version {
+			return Outcome{Message: fmt.Sprintf("started (pid %d)", res.PID)}, nil
+		}
+		select {
+		case <-tick.C:
+		case <-deadline.C:
+			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: the collector did not answer on port %d within %s; see %s", cfg.Port, wait, LogPath(cfg.Dir))}
+		case <-ctx.Done():
+			return Outcome{}, &StartError{Message: "monitor: stopped waiting for the collector to answer", Err: ctx.Err()}
+		}
+	}
+}

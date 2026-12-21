@@ -1,0 +1,363 @@
+package monitor
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
+)
+
+const (
+	startVersion = "v0.34.0"
+	startPort    = 47123
+	oldPID       = 4242
+	newPID       = 5151
+)
+
+// fakeWorld is the port, the processes and the spawner Start sees. A spawn
+// brings up a collector of startVersion after answerAfter further probes; a
+// signalled daemon exits after aliveFor liveness checks and leaves the port
+// quiet.
+type fakeWorld struct {
+	mu          sync.Mutex
+	port        Result
+	answerAfter int
+	neverAnswer bool
+	aliveFor    int
+	tokenErr    error
+
+	pending   int // probes left before the spawned collector answers
+	spawned   []*exec.Cmd
+	signalled []int
+	events    []string
+	probes    int
+}
+
+func (w *fakeWorld) probe(context.Context, int) Result {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.probes++
+	if len(w.spawned) > 0 && !w.neverAnswer {
+		if w.pending > 0 {
+			w.pending--
+			return Result{Kind: None}
+		}
+		w.port = Result{Kind: Daemon, Version: startVersion, PID: newPID}
+	}
+	return w.port
+}
+
+func (w *fakeWorld) spawn(cmd *exec.Cmd) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, "spawn")
+	w.spawned = append(w.spawned, cmd)
+	w.pending = w.answerAfter
+	return nil
+}
+
+func (w *fakeWorld) signal(pid int, sig syscall.Signal) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if sig != syscall.SIGTERM {
+		panic("unexpected signal " + sig.String())
+	}
+	w.signalled = append(w.signalled, pid)
+	w.events = append(w.events, "signal")
+	w.port = Result{Kind: None}
+	return nil
+}
+
+func (w *fakeWorld) alive(int) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.aliveFor > 0 {
+		w.aliveFor--
+		return true
+	}
+	if !slices.Contains(w.events, "exited") {
+		w.events = append(w.events, "exited")
+	}
+	return false
+}
+
+func (w *fakeWorld) resolveToken() error { return w.tokenErr }
+
+func (w *fakeWorld) config(dir string) StartConfig {
+	return StartConfig{
+		Dir:          dir,
+		Port:         startPort,
+		Version:      startVersion,
+		Probe:        w.probe,
+		ResolveToken: w.resolveToken,
+		Args:         []string{"agtk", "monitor", "run"},
+		Spawn:        w.spawn,
+		Signal:       w.signal,
+		Alive:        w.alive,
+		StopWait:     time.Second,
+		StopPoll:     time.Millisecond,
+		Wait:         time.Second,
+		Poll:         time.Millisecond,
+		LockBound:    5 * time.Second,
+	}
+}
+
+func wantStartError(t *testing.T, err error, parts ...string) {
+	t.Helper()
+	var se *StartError
+	if !errors.As(err, &se) {
+		t.Fatalf("err = %v, want a *StartError", err)
+	}
+	for _, p := range parts {
+		if !strings.Contains(err.Error(), p) {
+			t.Errorf("error %q does not name %q", err, p)
+		}
+	}
+}
+
+func TestStartWithoutATokenSpawnsNothingAndNamesLogin(t *testing.T) {
+	w := &fakeWorld{port: Result{Kind: None}, tokenErr: usagetoken.ErrNoToken}
+	_, err := Start(context.Background(), w.config(t.TempDir()))
+	wantStartError(t, err, "agtk usage login")
+	if strings.Contains(err.Error(), "AGTK_USAGE_TOKEN") {
+		t.Errorf("error %q names the token's environment variable", err)
+	}
+	if len(w.spawned) != 0 || w.probes != 0 {
+		t.Errorf("spawned %d, probed %d times without a token", len(w.spawned), w.probes)
+	}
+}
+
+func TestStartSpawnsOnceAndSucceedsOnlyWhenThisVersionAnswers(t *testing.T) {
+	w := &fakeWorld{port: Result{Kind: None}, answerAfter: 3}
+	out, err := Start(context.Background(), w.config(t.TempDir()))
+	if err != nil || out.Message != "started (pid 5151)" {
+		t.Fatalf("Start = %+v, %v", out, err)
+	}
+	if len(w.spawned) != 1 {
+		t.Errorf("spawned %d times, want 1", len(w.spawned))
+	}
+	// One probe before the spawn, three unanswered, one answered.
+	if w.probes != 5 {
+		t.Errorf("probed %d times, want 5", w.probes)
+	}
+}
+
+func TestStartLeavesACollectorOfThisVersionRunning(t *testing.T) {
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID}}
+	out, err := Start(context.Background(), w.config(t.TempDir()))
+	if err != nil || out.Message != "already running" {
+		t.Fatalf("Start = %+v, %v", out, err)
+	}
+	if len(w.spawned) != 0 || len(w.signalled) != 0 {
+		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+	}
+}
+
+func TestStartReplacesACollectorOfAnotherVersionOnlyOnceItHasExited(t *testing.T) {
+	for _, old := range []string{"v0.33.0", "v1.0.0", "v0.33.1-0.20261221120000-abcdef123456-dirty"} {
+		t.Run(old, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, oldPID); err != nil {
+				t.Fatal(err)
+			}
+			w := &fakeWorld{port: Result{Kind: Daemon, Version: old, PID: oldPID}, aliveFor: 3}
+			out, err := Start(context.Background(), w.config(dir))
+			if err != nil || out.Message != "started (pid 5151)" {
+				t.Fatalf("Start = %+v, %v", out, err)
+			}
+			if !slices.Equal(w.signalled, []int{oldPID}) {
+				t.Errorf("signalled %v, want [%d]", w.signalled, oldPID)
+			}
+			if want := []string{"signal", "exited", "spawn"}; !slices.Equal(w.events, want) {
+				t.Errorf("events %v, want %v: the replacement overlapped its predecessor", w.events, want)
+			}
+		})
+	}
+}
+
+func TestStartFailsWithoutSpawningWhenTheStopFails(t *testing.T) {
+	// No pid file names the daemon, so the stop refuses to signal it.
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: "v0.33.0", PID: oldPID}}
+	_, err := Start(context.Background(), w.config(t.TempDir()))
+	wantStartError(t, err, "4242")
+	var se *StopError
+	if !errors.As(err, &se) {
+		t.Errorf("err = %v, want the stop's *StopError wrapped", err)
+	}
+	if len(w.spawned) != 0 || len(w.signalled) != 0 {
+		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+	}
+}
+
+func TestStartRefusesAForeignListener(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWorld{port: Result{Kind: Foreign}}
+	_, err := Start(context.Background(), w.config(dir))
+	wantStartError(t, err, "47123", "usage.collector_port")
+	if len(w.spawned) != 0 || len(w.signalled) != 0 {
+		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+	}
+}
+
+func TestStartNamesTheLogAndLeavesTheChildRunningWhenItNeverAnswers(t *testing.T) {
+	dir := t.TempDir()
+	var child *exec.Cmd
+	cfg := StartConfig{
+		Dir:          dir,
+		Port:         startPort,
+		Version:      startVersion,
+		Probe:        func(context.Context, int) Result { return Result{Kind: None} },
+		ResolveToken: func() error { return nil },
+		Args:         []string{"sleep", "60"},
+		Spawn: func(cmd *exec.Cmd) error {
+			child = cmd
+			return cmd.Start()
+		},
+		Wait: 30 * time.Millisecond,
+		Poll: time.Millisecond,
+	}
+	_, err := Start(context.Background(), cfg)
+	if child == nil || child.Process == nil {
+		t.Skipf("sleep unavailable: %v", err)
+	}
+	reaped := make(chan struct{})
+	go func() { _ = child.Wait(); close(reaped) }()
+	t.Cleanup(func() { _ = child.Process.Kill(); <-reaped })
+
+	wantStartError(t, err, LogPath(dir))
+	select {
+	case <-reaped:
+		t.Fatal("the child was killed")
+	case <-time.After(20 * time.Millisecond):
+	}
+}
+
+func TestStartSpawnsThisExecutableDetachedWithTheLogAndNoEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	w := &fakeWorld{port: Result{Kind: None}}
+	cfg := w.config(dir)
+	cfg.Args = nil
+	if _, err := Start(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.spawned) != 1 {
+		t.Fatalf("spawned %d times", len(w.spawned))
+	}
+	cmd := w.spawned[0]
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Path != exe || !slices.Equal(cmd.Args[1:], []string{"monitor", "run"}) {
+		t.Errorf("command = %s %v", cmd.Path, cmd.Args)
+	}
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
+		t.Errorf("SysProcAttr = %+v, want Setsid", cmd.SysProcAttr)
+	}
+	if f, ok := cmd.Stdin.(*os.File); !ok || f.Name() != os.DevNull {
+		t.Errorf("stdin = %v, want %s", cmd.Stdin, os.DevNull)
+	}
+	for name, out := range map[string]any{"stdout": cmd.Stdout, "stderr": cmd.Stderr} {
+		if f, ok := out.(*os.File); !ok || f.Name() != LogPath(dir) {
+			t.Errorf("%s = %v, want %s", name, out, LogPath(dir))
+		}
+	}
+	if cmd.Env != nil {
+		t.Errorf("Env = %v, want nil so the environment is inherited", cmd.Env)
+	}
+	if fi, err := os.Stat(LogPath(dir)); err != nil || fi.Mode().Perm() != fileMode {
+		t.Errorf("log = %v, %v", fi, err)
+	}
+}
+
+func TestStartReleasesARealChild(t *testing.T) {
+	truePath, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true unavailable: %v", err)
+	}
+	w := &fakeWorld{port: Result{Kind: None}}
+	cfg := w.config(t.TempDir())
+	cfg.Args = []string{truePath}
+	var started *exec.Cmd
+	cfg.Spawn = func(cmd *exec.Cmd) error {
+		started = cmd
+		if err := startDetached(cmd); err != nil {
+			return err
+		}
+		return w.spawn(cmd)
+	}
+	if out, err := Start(context.Background(), cfg); err != nil || out.Message != "started (pid 5151)" {
+		t.Fatalf("Start = %+v, %v", out, err)
+	}
+	if started.Process == nil || started.Process.Pid != -1 {
+		t.Errorf("the child was not released: %+v", started.Process)
+	}
+}
+
+func TestConcurrentStartsSpawnOneCollector(t *testing.T) {
+	dir := t.TempDir()
+	w := &fakeWorld{port: Result{Kind: None}, answerAfter: 5}
+	var wg sync.WaitGroup
+	outs := make([]string, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() {
+			out, err := Start(context.Background(), w.config(dir))
+			outs[i], errs[i] = out.Message, err
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(w.spawned) != 1 {
+		t.Errorf("spawned %d collectors, want 1", len(w.spawned))
+	}
+	slices.Sort(outs)
+	if want := []string{"already running", "started (pid 5151)"}; !slices.Equal(outs, want) {
+		t.Errorf("outcomes %v, want %v", outs, want)
+	}
+}
+
+func TestStartKeepsTheRegisteredSessionsAcrossAReplacement(t *testing.T) {
+	dir := t.TempDir()
+	store, err := usagestate.Open(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := usagestate.Session{Project: "p", Repo: "o/r", MonitoringEnvironment: "local", LastSeen: time.Now().UTC().Truncate(time.Second)}
+	if err := store.PutSession("s-1", sess); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePid(dir, oldPID); err != nil {
+		t.Fatal(err)
+	}
+
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: "v0.33.0", PID: oldPID}, aliveFor: 1}
+	if _, err := Start(context.Background(), w.config(dir)); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := usagestate.Open(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := reopened.GetSession("s-1")
+	if err != nil || !ok || !got.LastSeen.Equal(sess.LastSeen) || got.Repo != sess.Repo {
+		t.Errorf("session after replacement = %+v, %v, %v", got, ok, err)
+	}
+}
