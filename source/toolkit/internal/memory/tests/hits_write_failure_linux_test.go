@@ -2,8 +2,10 @@ package tests
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,8 +17,10 @@ import (
 // bytes, so a write that would grow a file past it fails with EFBIG. The
 // limit binds a process running as root as well, which a permission bit does
 // not, and the Go runtime ignores the SIGXFSZ that comes with the failure.
-// Every file the process writes is held to it while fn runs, so fn must not
-// log: no test in this package is parallel, and nothing else writes.
+// Every file the process writes is held to it while fn runs, and `go test`
+// keeps a buffered file-access log it flushes at moments the test does not
+// control, so a test that uses this runs in a child process started without
+// that log (see inChildProcess).
 func underFileSizeLimit(t *testing.T, limit uint64, fn func()) {
 	t.Helper()
 	var old syscall.Rlimit
@@ -37,6 +41,29 @@ func underFileSizeLimit(t *testing.T, limit uint64, fn func()) {
 	fn()
 }
 
+// inChildProcess re-runs the calling test in a child of the test binary and
+// reports whether it did. The child is started without `go test`'s file-access
+// log, so lowering the file size limit cannot make a flush of that log fail and
+// fail the whole package; the test body runs only in the child.
+func inChildProcess(t *testing.T) bool {
+	t.Helper()
+	const marker = "MEMORY_TESTS_CHILD"
+	if os.Getenv(marker) == "1" {
+		// The runtime opens its poller descriptors on the first file a process
+		// opens; open one now so a test that counts descriptors does not count them.
+		if f, err := os.Open(os.DevNull); err == nil {
+			_ = f.Close()
+		}
+		return false
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.v")
+	cmd.Env = append(os.Environ(), marker+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s in a child process: %v\n%s", t.Name(), err, out)
+	}
+	return true
+}
+
 // openDescriptors is how many file descriptors the process holds.
 func openDescriptors(t *testing.T) int {
 	t.Helper()
@@ -51,6 +78,9 @@ func openDescriptors(t *testing.T) int {
 // whole leaves no file at its path, so the name stays free and no reader
 // finds a truncated record, and no descriptor stays open.
 func TestWriteHitRecordRemovesAPartialWrite(t *testing.T) {
+	if inChildProcess(t) {
+		return
+	}
 	path := filepath.Join(t.TempDir(), "shard.json")
 	counts := memory.HitCounts{"a": {Count: 1, First: day(1, 0), Last: day(1, 0)}}
 	before := openDescriptors(t)
@@ -73,6 +103,9 @@ func TestWriteHitRecordRemovesAPartialWrite(t *testing.T) {
 // cannot be written leaves the old record whole, no temporary file beside it
 // and no descriptor open.
 func TestReplaceHitRecordKeepsTheOldRecordWhenTheWriteFails(t *testing.T) {
+	if inChildProcess(t) {
+		return
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, memory.CompactedHitsFile)
 	writeRecord(t, path, memory.HitCounts{"old": {Count: 1, First: day(1, 0), Last: day(1, 0)}})
@@ -103,6 +136,9 @@ func TestReplaceHitRecordKeepsTheOldRecordWhenTheWriteFails(t *testing.T) {
 // before any shard is removed, so a write that fails leaves every shard and
 // the compacted file as they were, and still reports the unreadable shards.
 func TestCompactHitsThatCannotWriteRemovesNoShard(t *testing.T) {
+	if inChildProcess(t) {
+		return
+	}
 	s := stampedStore(t)
 	writeRecord(t, s.CompactedHitsPath(), memory.HitCounts{"a": {Count: 4, First: day(3, 0), Last: day(5, 0)}})
 	compacted := read(t, s.CompactedHitsPath())
