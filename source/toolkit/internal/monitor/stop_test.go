@@ -235,3 +235,19 @@ func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
 		t.Errorf("process ended with %v, want SIGTERM", cmd.ProcessState)
 	}
 }
+
+func TestShutdownAndStopBoundsCoverAHandlersWorstCase(t *testing.T) {
+	if got := ShutdownTimeoutFor(0); got != DefaultShutdownTimeout {
+		t.Errorf("zero request timeout: shutdown %v, want %v", got, DefaultShutdownTimeout)
+	}
+	if got := StopWaitFor(0); got != DefaultStopWait {
+		t.Errorf("zero request timeout: stop wait %v, want %v", got, DefaultStopWait)
+	}
+	rt := 60 * time.Second
+	if got := ShutdownTimeoutFor(rt); got <= 2*rt {
+		t.Errorf("shutdown bound %v does not cover a handler's worst case %v", got, 2*rt)
+	}
+	if got := StopWaitFor(rt); got <= ShutdownTimeoutFor(rt) {
+		t.Errorf("stop wait %v does not outlast the shutdown bound %v", got, ShutdownTimeoutFor(rt))
+	}
+}

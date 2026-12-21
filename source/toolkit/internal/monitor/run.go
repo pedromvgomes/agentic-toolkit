@@ -16,6 +16,18 @@ import (
 // once it is asked to stop.
 const DefaultShutdownTimeout = 20 * time.Second
 
+// shutdownMargin is the slack ShutdownTimeoutFor adds beyond a handler's worst case.
+const shutdownMargin = 5 * time.Second
+
+// ShutdownTimeoutFor is the shutdown bound for a collector whose requests
+// take up to requestTimeout. One handler can spend requestTimeout reading its
+// body and requestTimeout more sending to the ingest, so a shorter bound
+// abandons a send in flight and drops its rows. It is never below
+// DefaultShutdownTimeout.
+func ShutdownTimeoutFor(requestTimeout time.Duration) time.Duration {
+	return max(DefaultShutdownTimeout, 2*requestTimeout+shutdownMargin)
+}
+
 // RunConfig is what Run needs to serve the collector in the foreground.
 type RunConfig struct {
 	// Dir is the usage state directory, which holds the Outbox and the pid
@@ -35,7 +47,7 @@ type RunConfig struct {
 	// Doer sends the ingest requests. Nil is the Sender's default client.
 	Doer usageingest.Doer
 	// ShutdownTimeout bounds the wait for requests in flight after Run's
-	// context ends. Zero is DefaultShutdownTimeout.
+	// context ends. Zero is ShutdownTimeoutFor(RequestTimeout).
 	ShutdownTimeout time.Duration
 }
 
@@ -89,7 +101,7 @@ func Run(ctx context.Context, cfg RunConfig) error {
 	}
 	timeout := cfg.ShutdownTimeout
 	if timeout <= 0 {
-		timeout = DefaultShutdownTimeout
+		timeout = ShutdownTimeoutFor(cfg.RequestTimeout)
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

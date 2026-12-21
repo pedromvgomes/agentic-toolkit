@@ -152,3 +152,10 @@ func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
+
+// StopWaitFor is how long to wait for a daemon to exit after SIGTERM when its
+// requests take up to requestTimeout: the daemon's shutdown bound plus slack
+// for it to unwind. It equals DefaultStopWait for a zero requestTimeout.
+func StopWaitFor(requestTimeout time.Duration) time.Duration {
+	return ShutdownTimeoutFor(requestTimeout) + 10*time.Second
+}
