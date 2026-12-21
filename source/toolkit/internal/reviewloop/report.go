@@ -122,7 +122,13 @@ func (lp *loop) report(r ReportOptions) error {
 		return ledgerdoc.Refuse("no ledger to report (%s)", lost)
 	}
 	ledger := &Ledger{path: path, git: lp.git, doc: doc}
-	rep, err := ledger.report(r.Phase)
+	// The markdown lists at most reportListCap commits, so only those subjects
+	// are looked up; the JSON carries them all.
+	subjects := -1
+	if !r.JSON {
+		subjects = reportListCap
+	}
+	rep, err := ledger.report(r.Phase, subjects)
 	if err != nil {
 		return err
 	}
@@ -134,7 +140,9 @@ func (lp *loop) report(r ReportOptions) error {
 }
 
 // report is the ledger's report for phase.
-func (l *Ledger) report(phase string) (report, error) {
+// report reads the phase's ledger. It looks up the subject of the first
+// subjects unreviewed commits, or of all of them when subjects is negative.
+func (l *Ledger) report(phase string, subjects int) (report, error) {
 	st, err := l.state()
 	if err != nil {
 		return report{}, err
@@ -162,8 +170,11 @@ func (l *Ledger) report(phase string) (report, error) {
 	if rep.Outcome == "stalled" || rep.Then == "stalled" {
 		rep.Unfixed = append(rep.Unfixed, ledgerdoc.AsStrings(st["standing"])...)
 	}
-	for _, sha := range ledgerdoc.AsStrings(st["unreviewed"]) {
-		subject := l.git.GitQuiet("log", "-1", "--format=%s", sha)
+	for i, sha := range ledgerdoc.AsStrings(st["unreviewed"]) {
+		var subject string
+		if subjects < 0 || i < subjects {
+			subject = l.git.GitQuiet("log", "-1", "--format=%s", sha)
+		}
 		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
 	}
 	for _, e := range entries {
@@ -316,20 +327,20 @@ func (r report) markdown() string {
 			if c.Subject == "" {
 				return code(ledgerdoc.Prefix(c.SHA, 12))
 			}
-			return code(ledgerdoc.Prefix(c.SHA, 12)) + " " + oneLine(c.Subject)
+			return code(ledgerdoc.Prefix(c.SHA, 12)) + " " + mdText(c.Subject)
 		})
 	}
 	if len(r.Dismissals) > 0 {
 		b.WriteString("\n### Dismissals\n\n")
 		writeCapped(&b, r.Dismissals, func(d reportDismissal) string {
-			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), d.Check)
+			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Check))
 			if d.Reason != "" {
-				line += ". " + oneLine(d.Reason)
+				line += ". " + mdText(d.Reason)
 			}
 			if len(d.Evidence) > 0 {
 				cites := make([]string, len(d.Evidence))
 				for i, c := range d.Evidence {
-					cites[i] = code(oneLine(c))
+					cites[i] = code(mdText(c))
 				}
 				line += "\n  - Evidence: " + strings.Join(cites, ", ")
 			}
@@ -339,13 +350,13 @@ func (r report) markdown() string {
 	if len(r.Deferrals) > 0 {
 		b.WriteString("\n### Deferrals\n\n")
 		writeCapped(&b, r.Deferrals, func(d reportDeferral) string {
-			return fmt.Sprintf("%s, issue: %s, Dismissal check: %s", findingText(d.reportFinding), oneLine(d.Issue), d.Check)
+			return fmt.Sprintf("%s, issue: %s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Issue), mdText(d.Check))
 		})
 	}
 	if len(r.Accepted) > 0 {
 		b.WriteString("\n### Accepted by the owner\n\n")
 		writeCapped(&b, r.Accepted, func(a reportAcceptance) string {
-			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), oneLine(a.Risk), oneLine(a.Tracked))
+			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
 		})
 	}
 	if len(r.Standing) > 0 {
@@ -374,8 +385,8 @@ func (r report) sentence() string {
 		"stalled":    "its last step left findings unfixed",
 		"capped":     "the pass cap was reached with fixes no review has read",
 		"review":     "commits await a review pass",
-		"unreliable": "the ledger is unreliable: " + oneLine(r.Reason),
-		"open":       "a " + r.Step + " step is open and not yet recorded",
+		"unreliable": "the ledger is unreliable: " + mdText(r.Reason),
+		"open":       "a " + mdText(r.Step) + " step is open and not yet recorded",
 	}
 	switch r.Outcome {
 	case "clean":
@@ -390,7 +401,7 @@ func (r report) sentence() string {
 	if reason, ok := why[r.Outcome]; ok {
 		return "The phase is not clean: " + reason + "."
 	}
-	return "The phase is not clean: it is " + r.Outcome + "."
+	return "The phase is not clean: it is " + mdText(r.Outcome) + "."
 }
 
 // footer says what the owner can do about the outcome.
@@ -466,8 +477,18 @@ func findingText(f reportFinding) string {
 	return fmt.Sprintf("%s at %s (pass %d)", code(f.Fingerprint), code(where), f.Pass)
 }
 
-func code(s string) string { return "`" + s + "`" }
+// code is s as a one-line code span; a backtick in s cannot close it early.
+func code(s string) string {
+	return "`" + strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "`", "'") + "`"
+}
 
-// oneLine is s with every run of whitespace, line breaks included, folded to
+// mdText is s with every run of whitespace, line breaks included, folded to
 // one space, so a ledger field cannot break the list item it is printed in.
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// Backticks, '<' and '@' are replaced as well: free text from the ledger or git
+// cannot open an HTML comment that hides the rest of the comment, close a code
+// span early or mention a user.
+func mdText(s string) string {
+	return mdEscape.Replace(strings.Join(strings.Fields(s), " "))
+}
+
+var mdEscape = strings.NewReplacer("`", "'", "<", "&lt;", "@", "&#64;")

@@ -273,3 +273,40 @@ func TestReportCountsTheRowsPastItsListCap(t *testing.T) {
 		t.Errorf("a list of %d printed %d rows:\n%s", len(items), got, b.String())
 	}
 }
+
+// Free text from the ledger and git cannot open an HTML comment, close a code
+// span early or mention a user: the footer survives and only the report's own
+// marker opens a comment.
+func TestReportEscapesFreeText(t *testing.T) {
+	const hostile = "<!-- `x` @x"
+	r := newRepo(t)
+	r.begin(BeginOptions{Max: 1})
+	dismissed := finding(1, "fp-dismiss", "AMBER", "dismiss", "dismissed")
+	dismissed["reason"] = hostile
+	dismissed["evidence"] = []any{hostile}
+	accepted := finding(1, "fp-accept", "RED", "accept", "accepted")
+	accepted["risk"], accepted["tracked"] = hostile, hostile
+	r.recordStep([]obj{dismissed, accepted}, nil, nil)
+	r.writeFile("a.go", "// 1\n")
+	r.git("add", "-A")
+	r.git("commit", "--quiet", "-m", "fix: "+hostile)
+
+	got := r.mustReport()
+	if n := strings.Count(got, "<!--"); n != 1 {
+		t.Errorf("the report opens %d HTML comments, want only its marker:\n%s", n, got)
+	}
+	if strings.Contains(got, "@x") {
+		t.Errorf("the report mentions a user:\n%s", got)
+	}
+	if n := strings.Count(got, "`"); n%2 != 0 {
+		t.Errorf("the report has %d backticks, so a code span is left open:\n%s", n, got)
+	}
+	for _, want := range []string{"&lt;!-- 'x' &#64;x", "`&lt;!-- 'x' &#64;x`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the report does not hold %q:\n%s", want, got)
+		}
+	}
+	if !strings.HasSuffix(got, "\nThe loop has not finished this phase.\n") {
+		t.Errorf("the report has no footer:\n%s", got)
+	}
+}
