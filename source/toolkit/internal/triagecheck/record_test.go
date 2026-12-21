@@ -460,8 +460,10 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 	if ledger["open"] != nil || ledger["origin_base"] != "base-sha" {
 		t.Errorf("the ledger after the pass: open %v, origin_base %v", ledger["open"], ledger["origin_base"])
 	}
-	if len(ledger["entries"].([]any)) != 5 {
-		t.Errorf("the ledger holds %d entries, want 5", len(ledger["entries"].([]any)))
+	wantFields(t, "the remark", entry(t, ledger, 1, "fp-0"), map[string]any{
+		"severity": "GREEN", "decision": nil, "outcome": "left", "dismissal_check": nil})
+	if len(ledger["entries"].([]any)) != 6 {
+		t.Errorf("the ledger holds %d entries, want 6", len(ledger["entries"].([]any)))
 	}
 }
 

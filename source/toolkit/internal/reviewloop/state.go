@@ -112,7 +112,7 @@ func (l *Ledger) state() (obj, error) {
 	}
 	left := map[string]bool{}
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
-		if e := raw.(obj); e["outcome"] == "left" {
+		if e := raw.(obj); e["outcome"] == "left" && !Remark(e) {
 			left[ledgerdoc.AsString(e["fingerprint"])] = true
 		}
 	}

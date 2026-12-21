@@ -68,3 +68,22 @@ func TestARefusedAcceptanceIsNotedOncePerHead(t *testing.T) {
 		t.Errorf("noting a claim changed the open step: %v", ledger.doc["open"])
 	}
 }
+
+// A remark decides nothing, so a remark under an accepted fingerprint leaves
+// the acceptance standing and is never one itself; a GREEN finding that
+// carries a decision is triaged and replaces it as any entry does.
+func TestARemarkNeitherReplacesNorStandsAsAnAcceptance(t *testing.T) {
+	accepted := obj{"fingerprint": "fp-1", "severity": "RED", "decision": "accept", "outcome": "accepted", "tracked": "none"}
+	remark := obj{"fingerprint": "fp-1", "severity": "GREEN", "outcome": "left"}
+	got := standingAcceptances(obj{"entries": []any{accepted, remark}})
+	if len(got) != 1 || got[0].(obj)["fingerprint"] != "fp-1" {
+		t.Errorf("a remark after an acceptance left %v standing, want fp-1", got)
+	}
+	triaged := obj{"fingerprint": "fp-1", "severity": "GREEN", "decision": "escalate", "outcome": "left"}
+	if got := standingAcceptances(obj{"entries": []any{accepted, triaged}}); len(got) != 0 {
+		t.Errorf("a triaged GREEN entry after an acceptance left %v standing, want none", got)
+	}
+	if !Remark(remark) || Remark(triaged) || Remark(accepted) {
+		t.Error("Remark does not tell a GREEN entry with no decision from a triaged one")
+	}
+}

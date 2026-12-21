@@ -160,6 +160,16 @@ func awaits(entry obj) bool {
 	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil
 }
 
+// Remark reports whether entry records a GREEN remark rather than a triaged
+// finding: severity GREEN and no decision. A remark is recorded so an account
+// of the loop counts it per pass; it is never triaged, so it takes no part in
+// what the phase does next, in the Dismissal check or in what stands accepted.
+// A GREEN prompt-injection finding is triaged and carries a decision, so it is
+// not a remark.
+func Remark(entry obj) bool {
+	return entry["severity"] == "GREEN" && entry["decision"] == nil
+}
+
 // openStep opens step number at head, with the untracked files the worktree
 // holds and the base the step's review reads from.
 func (l *Ledger) openStep(step string, number int64, head string, untracked []string, reviewBase any) {
