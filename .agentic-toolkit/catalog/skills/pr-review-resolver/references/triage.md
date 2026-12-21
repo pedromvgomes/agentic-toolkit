@@ -777,7 +777,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   replies. A phase that ends `clean` creates no report comment; when an earlier ending posted
   one, it is updated with the clean account, so it never shows an ending the pull request has
   moved past. `gh api` is never pre-approved, so reading the
-  comments and the update each raise a permission prompt where nobody has allowed them. The loop never resolves a thread, never approves and never
+  comments and the update each raise a permission prompt where nobody has allowed them. A later
+  run never reads this comment back as input, as Phase 1 of `SKILL.md` says. The loop never resolves a thread, never approves and never
   merges.
 
 ## Reporting

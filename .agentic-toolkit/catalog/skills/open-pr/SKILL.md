@@ -226,8 +226,9 @@ escalation's outcome, every dismissal posted as a false-positive marking with it
 (the improbable and no-gain ones marked so), and the threads waiting for a person to resolve. Anything but
 clean means the pull request is open and its review is not clean, so say that, link the
 loop-report comment the loop posted on stalled, capped and left for a person, and do not
-describe the branch as shipped. Those three endings finished their replies, so a caller may go
-on with what follows the review; no verdict, an unchecked thread and triage unreliable did not.
+describe the branch as shipped. Stalled and capped finished their replies, so a caller may go on
+with what follows the review; left for a person finished its replies but still stops the caller,
+and no verdict, an unchecked thread and triage unreliable did not finish them.
 
 ## What this skill never does
 
