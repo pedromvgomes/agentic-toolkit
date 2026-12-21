@@ -1,0 +1,237 @@
+package monitor
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// fakeProcs records every signal and answers liveness from a countdown, so no
+// test signals a real process it did not start.
+type fakeProcs struct {
+	mu         sync.Mutex
+	signalled  []int
+	aliveFor   int // liveness checks that answer true before the process is gone
+	aliveCalls int
+	probes     []Result
+	probeCalls int
+}
+
+func (f *fakeProcs) probe(context.Context, int) Result {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := min(f.probeCalls, len(f.probes)-1)
+	f.probeCalls++
+	return f.probes[i]
+}
+
+func (f *fakeProcs) signal(pid int, sig syscall.Signal) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if sig != syscall.SIGTERM {
+		panic("unexpected signal " + sig.String())
+	}
+	f.signalled = append(f.signalled, pid)
+	return nil
+}
+
+func (f *fakeProcs) alive(int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.aliveCalls++
+	return f.aliveCalls <= f.aliveFor
+}
+
+func (f *fakeProcs) config(dir string) StopConfig {
+	return StopConfig{
+		Dir:       dir,
+		Port:      47123,
+		Probe:     f.probe,
+		Signal:    f.signal,
+		Alive:     f.alive,
+		Wait:      time.Second,
+		Poll:      time.Millisecond,
+		LockBound: time.Second,
+	}
+}
+
+func wantStopError(t *testing.T, err error, parts ...string) {
+	t.Helper()
+	var se *StopError
+	if !errors.As(err, &se) {
+		t.Fatalf("err = %v, want a *StopError", err)
+	}
+	for _, p := range parts {
+		if !strings.Contains(err.Error(), p) {
+			t.Errorf("error %q does not name %q", err, p)
+		}
+	}
+}
+
+func TestStopSucceedsWhenNothingRuns(t *testing.T) {
+	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	out, err := Stop(context.Background(), f.config(t.TempDir()))
+	if err != nil || out.Message != "not running" {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+}
+
+func TestStopRemovesAStalePidFileWithoutSignallingIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	out, err := Stop(context.Background(), f.config(dir))
+	if err != nil || out.Message != "not running" {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("stale pid file remains: %v", err)
+	}
+}
+
+func TestStopRefusesAForeignListener(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Foreign}}}
+	_, err := Stop(context.Background(), f.config(dir))
+	wantStopError(t, err, "47123")
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+}
+
+func TestStopRefusesADaemonWithoutAPidFile(t *testing.T) {
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
+	_, err := Stop(context.Background(), f.config(t.TempDir()))
+	wantStopError(t, err, "4242", pidFileName)
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+}
+
+func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 5151); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
+	_, err := Stop(context.Background(), f.config(dir))
+	wantStopError(t, err, "4242", "5151")
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+}
+
+func TestStopSignalsTheAgreedPidOnceAndSucceedsOnlyOnceItExits(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242); err != nil {
+		t.Fatal(err)
+	}
+	// The port goes quiet straight after the signal while the process keeps
+	// running for three more checks.
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}, {Kind: None}}, aliveFor: 3}
+	out, err := Stop(context.Background(), f.config(dir))
+	if err != nil || !strings.Contains(out.Message, "4242") {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	if len(f.signalled) != 1 || f.signalled[0] != 4242 {
+		t.Errorf("signalled %v, want [4242]", f.signalled)
+	}
+	if f.probeCalls != 1 {
+		t.Errorf("probed %d times, want 1: a quiet port is not a stopped process", f.probeCalls)
+	}
+	if f.aliveCalls != 4 {
+		t.Errorf("liveness checked %d times, want 4: success came before the process exited", f.aliveCalls)
+	}
+}
+
+func TestStopLeavesADaemonThatOutlivesTheWaitRunning(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
+	cfg := f.config(dir)
+	cfg.Wait = 30 * time.Millisecond
+	_, err := Stop(context.Background(), cfg)
+	wantStopError(t, err, "4242", "left running")
+	if len(f.signalled) != 1 || f.signalled[0] != 4242 {
+		t.Errorf("signalled %v, want one SIGTERM to 4242", f.signalled)
+	}
+}
+
+func TestStopGivesUpWhenTheLockStaysHeld(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Acquire(dir, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	cfg := f.config(dir)
+	cfg.LockBound = 30 * time.Millisecond
+	_, err = Stop(context.Background(), cfg)
+	wantStopError(t, err)
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("err = %v, want ErrBusy", err)
+	}
+	if f.probeCalls != 0 {
+		t.Errorf("probed %d times without the lock", f.probeCalls)
+	}
+}
+
+func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("sleep unavailable: %v", err)
+	}
+	reaped := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(reaped) }()
+	// Process.Kill refuses once Wait has reaped the child, so it can never
+	// reach a reused pid.
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-reaped })
+
+	pid := cmd.Process.Pid
+	dir := t.TempDir()
+	if err := WritePid(dir, pid); err != nil {
+		t.Fatal(err)
+	}
+	cfg := StopConfig{
+		Dir:   dir,
+		Port:  47123,
+		Probe: func(context.Context, int) Result { return Result{Kind: Daemon, PID: pid} },
+		Wait:  10 * time.Second,
+		Poll:  5 * time.Millisecond,
+	}
+	out, err := Stop(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	// The kernel forgets the pid only once Wait has reaped it, so Stop
+	// returning means the process is gone; Wait's own bookkeeping may still
+	// be finishing.
+	select {
+	case <-reaped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop returned while the process was still running")
+	}
+	if ws := cmd.ProcessState.Sys().(syscall.WaitStatus); ws.Signal() != syscall.SIGTERM {
+		t.Errorf("process ended with %v, want SIGTERM", cmd.ProcessState)
+	}
+}
