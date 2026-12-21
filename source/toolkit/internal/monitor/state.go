@@ -1,0 +1,127 @@
+// Package monitor holds what the collector's start and stop commands share:
+// the files they keep in the usage state directory and the probe that tells
+// the collector from another program on its port.
+package monitor
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const (
+	pidFileName = "collector.pid"
+	logFileName = "collector.log"
+	lockName    = "monitor.lock"
+
+	fileMode os.FileMode = 0o600
+
+	// maxLogSize is the size above which PrepareLog truncates the log.
+	maxLogSize = 1 << 20
+
+	lockPoll = 20 * time.Millisecond
+)
+
+// ErrBusy is returned by Acquire when another monitor command holds the lock
+// for longer than the bound. Test for it with errors.Is.
+var ErrBusy = errors.New("monitor: another monitor command is running")
+
+// PidPath is the collector's pid file in dir.
+func PidPath(dir string) string { return filepath.Join(dir, pidFileName) }
+
+// LogPath is the collector's log file in dir.
+func LogPath(dir string) string { return filepath.Join(dir, logFileName) }
+
+// LockPath is the lock serialising start and stop in dir.
+func LockPath(dir string) string { return filepath.Join(dir, lockName) }
+
+// WritePid records pid in the pid file, owner-only.
+func WritePid(dir string, pid int) error {
+	path := PidPath(dir)
+	if err := os.WriteFile(path, []byte(strconv.Itoa(pid)+"\n"), fileMode); err != nil {
+		return fmt.Errorf("monitor: write %s: %w", path, err)
+	}
+	// WriteFile keeps the mode of a file that already exists.
+	return os.Chmod(path, fileMode)
+}
+
+// ReadPid returns the pid in the pid file. A missing file is an error that
+// satisfies os.IsNotExist.
+func ReadPid(dir string) (int, error) {
+	b, err := os.ReadFile(PidPath(dir)) // #nosec G304 -- agtk's own pid file in its state directory
+	if err != nil {
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("monitor: %s does not hold a pid", PidPath(dir))
+	}
+	return pid, nil
+}
+
+// RemovePid removes the pid file only when it holds pid, so a daemon that is
+// exiting never deletes the file of the one that replaced it.
+func RemovePid(dir string, pid int) error {
+	got, err := ReadPid(dir)
+	if err != nil || got != pid {
+		return nil
+	}
+	return removeIfPresent(PidPath(dir))
+}
+
+// RemoveStalePid removes the pid file whatever it holds.
+func RemoveStalePid(dir string) error { return removeIfPresent(PidPath(dir)) }
+
+func removeIfPresent(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// Acquire takes the exclusive monitor lock in dir, which must exist, retrying
+// until bound has passed and then returning ErrBusy. The returned function
+// releases it; the kernel also releases it when the process dies.
+func Acquire(dir string, bound time.Duration) (func(), error) {
+	path := LockPath(dir)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, fileMode) // #nosec G304 -- agtk's own lock file in its state directory
+	if err != nil {
+		return nil, fmt.Errorf("monitor: open %s: %w", path, err)
+	}
+	deadline := time.Now().Add(bound)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) // #nosec G115 -- a file descriptor fits an int
+		if err == nil {
+			return func() { _ = f.Close() }, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			_ = f.Close()
+			return nil, fmt.Errorf("monitor: lock %s: %w", path, err)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, ErrBusy
+		}
+		time.Sleep(lockPoll)
+	}
+}
+
+// PrepareLog opens the collector's log for appending, owner-only. A log above
+// 1 MiB is truncated first so it stays bounded across restarts.
+func PrepareLog(dir string) (*os.File, error) {
+	path := LogPath(dir)
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if fi, err := os.Stat(path); err == nil && fi.Size() > maxLogSize {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, fileMode) // #nosec G304 -- agtk's own log file in its state directory
+	if err != nil {
+		return nil, fmt.Errorf("monitor: open %s: %w", path, err)
+	}
+	return f, nil
+}

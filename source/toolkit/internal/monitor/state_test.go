@@ -1,0 +1,121 @@
+package monitor
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPidFileIsOwnerOnlyAndReadsBack(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(PidPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", fi.Mode().Perm())
+	}
+	if pid, err := ReadPid(dir); err != nil || pid != 4242 {
+		t.Errorf("ReadPid = %d, %v", pid, err)
+	}
+}
+
+func TestRemovePidOnlyRemovesItsOwn(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemovePid(dir, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPid(dir); err != nil {
+		t.Fatalf("another pid's removal deleted the file: %v", err)
+	}
+	if err := RemovePid(dir, 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("own pid not removed: %v", err)
+	}
+}
+
+func TestRemoveStalePidRemovesWhateverItHolds(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStalePid(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStalePid(dir); err != nil {
+		t.Errorf("a missing file is not an error: %v", err)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("file remains: %v", err)
+	}
+}
+
+func TestLockSerialisesHoldersAndGivesUpAfterTheBound(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Acquire(dir, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Acquire(dir, 100*time.Millisecond); !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "another monitor command") {
+		t.Fatalf("second holder: %v", err)
+	}
+	release()
+	release2, err := Acquire(dir, time.Second)
+	if err != nil {
+		t.Fatalf("after release: %v", err)
+	}
+	release2()
+}
+
+func TestPrepareLogTruncatesOnlyAboveOneMiB(t *testing.T) {
+	dir := t.TempDir()
+	write := func(n int) {
+		t.Helper()
+		if err := os.WriteFile(LogPath(dir), []byte(strings.Repeat("x", n)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	size := func() int64 {
+		fi, err := os.Stat(LogPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Size()
+	}
+
+	write(maxLogSize)
+	f, err := PrepareLog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if size() != maxLogSize {
+		t.Errorf("a log at the limit was truncated: %d", size())
+	}
+
+	write(maxLogSize + 1)
+	f, err = PrepareLog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("hi"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if size() != 2 {
+		t.Errorf("an oversized log was not truncated: %d", size())
+	}
+	if fi, _ := os.Stat(LogPath(dir)); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", fi.Mode().Perm())
+	}
+}

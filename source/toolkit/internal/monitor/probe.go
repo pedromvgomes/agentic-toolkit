@@ -1,0 +1,70 @@
+package monitor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+)
+
+const probeTimeout = 2 * time.Second
+
+// Kind says what answers on the collector's port.
+type Kind int
+
+const (
+	// None: nothing listens there.
+	None Kind = iota
+	// Daemon: the collector answers.
+	Daemon
+	// Foreign: something else answers.
+	Foreign
+)
+
+// Result is what a probe found. Version and PID are set only for a Daemon.
+type Result struct {
+	Kind    Kind
+	Version string
+	PID     int
+}
+
+// Probe asks the loopback port who answers GET /v1/identity. It sends no
+// credential.
+func Probe(ctx context.Context, port int) Result {
+	return ProbeAt(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+}
+
+// ProbeAt is Probe against baseURL.
+func ProbeAt(ctx context.Context, baseURL string) Result {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/identity", nil)
+	if err != nil {
+		return Result{Kind: Foreign}
+	}
+	resp, err := http.DefaultClient.Do(req) // #nosec G107 -- loopback or a test server
+	if err != nil {
+		// A timeout means something accepted the connection and said nothing.
+		if ctx.Err() != nil {
+			return Result{Kind: Foreign}
+		}
+		return Result{Kind: None}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return Result{Kind: Foreign}
+	}
+	var id struct {
+		Daemon      string `json:"daemon"`
+		AgtkVersion string `json:"agtk_version"`
+		PID         int    `json:"pid"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != collector.IdentityName {
+		return Result{Kind: Foreign}
+	}
+	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID}
+}

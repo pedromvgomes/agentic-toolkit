@@ -1,0 +1,54 @@
+package monitor
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+)
+
+func stub(t *testing.T, status int, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestProbeReportsNoneWhenNothingListens(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	if got := ProbeAt(context.Background(), url); got.Kind != None {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsTheDaemonWithVersionAndPid(t *testing.T) {
+	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	got := ProbeAt(context.Background(), url)
+	if got.Kind != Daemon || got.Version != "v1.2.3" || got.PID != 99 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsForeignForAnythingElse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+	}{
+		"non-JSON":     {200, "<html>hello</html>"},
+		"wrong daemon": {200, `{"daemon":"other","agtk_version":"v1","pid":1}`},
+		"non-200":      {500, `{"daemon":"` + collector.IdentityName + `"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ProbeAt(context.Background(), stub(t, tc.status, tc.body)); got.Kind != Foreign {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
