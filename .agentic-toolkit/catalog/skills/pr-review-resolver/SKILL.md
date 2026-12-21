@@ -157,9 +157,14 @@ Without `--checked-authors`, nothing here applies.
 
    The loop's report is its own output, never input. A conversation comment written by this
    account (`gh api user --jq .login`) whose body starts with `<!-- agtk:loop-report` is never
-   collected, read, assessed, replied to or listed under **not read**. Find its id without
-   loading its body, by the selection "Checked authors" gives, and drop that id from the
-   conversation listing before any comment's text is read, in either mode.
+   collected, read, assessed, replied to or listed under **not read**. With or without
+   `--checked-authors`, find its id without loading its body, where `<login>` is
+   `gh api user --jq .login`, and drop that id from the conversation listing before any
+   comment's text is read:
+
+   ```bash
+   gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select(.user.login == "<login>" and ((.body // "") | startswith("<!-- agtk:loop-report"))) | .id'
+   ```
 
    Under `--checked-authors`, read every collected item's author now, by the commands
    "Checked authors" gives, before reading any item's text, a thread comment's included. Stop

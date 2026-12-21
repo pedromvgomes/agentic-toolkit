@@ -104,7 +104,7 @@ read:
 
 ```bash
 gh api --paginate "repos/$repo/issues/<N>/comments" \
-  --jq '.[] | select(.user.login == "<login>" and (.body | startswith("<!-- agtk:loop-report"))) | .id'
+  --jq '.[] | select(.user.login == "<login>" and ((.body // "") | startswith("<!-- agtk:loop-report"))) | .id'
 ```
 
 `<login>` is `gh api user --jq .login`. A comment carrying the marker from any other account is an
