@@ -141,7 +141,7 @@ func specCommands() []*spec.Command {
 	return []*spec.Command{
 		newInitSpec(), newLockSpec(), newFetchSpec(), newPlanSpec(),
 		newRenderSpec(), newSyncSpec(), newStatusSpec(), newWorkflowSpec(),
-		newMemorySpec(), newGuardSpec(), newCloudSpec(), newBacklogSpec(), newUsageGroupSpec(),
+		newMemorySpec(), newGuardSpec(), newCloudSpec(), newBacklogSpec(), newUsageGroupSpec(), newMonitorSpec(),
 		newPRSpec(), newCodeReviewSpec(), newBumpSpec(),
 	}
 }

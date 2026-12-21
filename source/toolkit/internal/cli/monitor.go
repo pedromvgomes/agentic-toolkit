@@ -1,0 +1,149 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	vcli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/core/buildinfo"
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/config"
+	"github.com/pedromvgomes/agentic-toolkit/internal/monitor"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+)
+
+const (
+	monitorSummary = "Run the token-usage collector in the background"
+	monitorLong    = "The collector listens on the loopback port usage.collector_port (43180 by\n" +
+		"default) and forwards token-usage rows to the ingest endpoint of the stored\n" +
+		"ingest token. Its files are in the usage state directory: collector.pid,\n" +
+		"collector.log and monitor.lock."
+
+	monitorStartSummary = "Start the collector unless it is already running"
+	monitorStartLong    = "Starts a detached collector on usage.collector_port and waits until it\n" +
+		"answers. Nothing happens, and \"already running\" is printed, when a collector\n" +
+		"of this agtk version already serves the port; a collector of another version\n" +
+		"is stopped and replaced. Without a usable ingest token nothing is started:\n" +
+		"run `agtk usage login` first. The collector writes collector.log and\n" +
+		"collector.pid in the usage state directory, and monitor.lock there keeps\n" +
+		"concurrent starts and stops from racing.\n" +
+		"\n" +
+		"Exit codes:\n" +
+		"  0  the collector is running\n" +
+		"  1  no usable ingest token, the port is held by another program, the\n" +
+		"     collector did not start, or another start or stop holds the lock"
+
+	monitorStopSummary = "Stop the collector"
+	monitorStopLong    = "Signals the collector named by collector.pid in the usage state directory\n" +
+		"and waits until it exits. A collector that is not running is not an error.\n" +
+		"\n" +
+		"Exit codes:\n" +
+		"  0  the collector is not running\n" +
+		"  1  the collector could not be stopped, the port is held by another\n" +
+		"     program, or another start or stop holds the lock"
+)
+
+// newMonitorSpec is the monitor group with start, stop and the hidden run
+// that start spawns.
+func newMonitorSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "monitor",
+		Summary:     monitorSummary,
+		Description: synopsis("agtk monitor start|stop", monitorLong),
+		Commands:    []*spec.Command{newMonitorStartSpec(), newMonitorStopSpec(), newMonitorRunSpec()},
+	}
+}
+
+// monitorSettings is the usage configuration of this execution and the usage
+// state directory, created owner-only when absent.
+func monitorSettings(ctx context.Context) (config.Usage, string, error) {
+	usage := config.Default().Usage
+	if res, ok := vcli.ConfigFrom[config.Config](ctx); ok {
+		usage = res.Value().Usage
+	}
+	dir, err := usagestate.Dir()
+	if err != nil {
+		return usage, "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return usage, "", fmt.Errorf("monitor: create %s: %w", dir, err)
+	}
+	return usage, dir, nil
+}
+
+func newMonitorStartSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "start",
+		Summary:     monitorStartSummary,
+		Description: synopsis("agtk monitor start", monitorStartLong),
+		Annotations: map[string]string{spec.SkipUpdateCheck: ""},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			usage, dir, err := monitorSettings(ctx)
+			if err != nil {
+				return err
+			}
+			out, err := monitor.Start(ctx, monitor.StartConfig{
+				Dir:     dir,
+				Port:    usage.CollectorPort,
+				Version: buildinfo.Read().Version,
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(inv.Env.Stdout, out.Message)
+			return nil
+		},
+	}
+}
+
+func newMonitorStopSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "stop",
+		Summary:     monitorStopSummary,
+		Description: synopsis("agtk monitor stop", monitorStopLong),
+		Annotations: map[string]string{spec.SkipUpdateCheck: ""},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			usage, dir, err := monitorSettings(ctx)
+			if err != nil {
+				return err
+			}
+			out, err := monitor.Stop(ctx, monitor.StopConfig{Dir: dir, Port: usage.CollectorPort})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(inv.Env.Stdout, out.Message)
+			return nil
+		},
+	}
+}
+
+// newMonitorRunSpec is the collector in the foreground, the command
+// `monitor start` spawns detached. It ends cleanly on SIGTERM or SIGINT.
+func newMonitorRunSpec() *spec.Command {
+	return &spec.Command{
+		Name:        "run",
+		Summary:     "Run the collector in the foreground",
+		Description: synopsis("agtk monitor run", "Serves the collector until SIGTERM or SIGINT. `agtk monitor start` runs it detached."),
+		Hidden:      true,
+		Annotations: map[string]string{spec.SkipUpdateCheck: ""},
+		Run: func(ctx context.Context, _ *spec.Invocation) error {
+			usage, dir, err := monitorSettings(ctx)
+			if err != nil {
+				return err
+			}
+			ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
+			defer stop()
+			return monitor.Run(ctx, monitor.RunConfig{
+				Dir:            dir,
+				Port:           usage.CollectorPort,
+				Version:        buildinfo.Read().Version,
+				RequestTimeout: usage.RequestTimeout,
+				OutboxMaxBytes: usage.OutboxMaxBytes,
+			})
+		},
+	}
+}
