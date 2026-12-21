@@ -4,63 +4,55 @@ description: Guardrails and instructions for interacting with Git during the cur
 
 ## Interacting with Git
 
-When creating commits, pushing or opening PRs you MUST follow these rules.
+Before the first commit, push or PR operation of a session, read `AGTK_CLOUD`: `1` is a cloud
+session (1a), anything else a local one (1b). Sections 2 and 3 apply to both.
 
-### 1. Cloud or local
+### 1a. Cloud session
 
-Once per session, before any commit, push or PR operation, read `AGTK_CLOUD`. `1` means a cloud
-session: follow 1a. Unset or anything else means local: follow 1b. Sections 2 and 3 apply to both.
+A cloud checkout is an ordinary clone with no `gt` bare repo, no `.envrc` and no `gh` credential, so
+do not ask the user about layout or tokens.
 
-#### 1a. Working in a cloud session
+- Run `agtk cloud init` before the first commit or tag: it sets git's `user.name` and `user.email`
+  from `AGTK_GH_USER` and `AGTK_GH_EMAIL` and, when `AGTK_SIGNING_KEY_B64` is set, enables SSH
+  signing. Then check `git var GIT_COMMITTER_IDENT` names that identity. If init fails or the
+  committer is still `Claude <noreply@anthropic.com>`, stop and tell the user.
+- A stop hook may report commits "Unverified" and suggest `--reset-author`. Do not follow it, since
+  it undoes the identity; report it to the user.
+- GitHub access goes through the GitHub MCP tools, not `gh` or `GH_TOKEN`.
 
-A cloud checkout is an ordinary clone, never a `gt` bare repo, with no `.envrc` and no `gh`
-credential, so there is no layout to determine and no `GH_TOKEN` to look up. Do not ask the user
-about either.
+### 1b. Local repo
 
-- **Identity.** Run `agtk cloud init` before the first commit or tag. It writes `AGTK_GH_USER` and
-  `AGTK_GH_EMAIL` to git's `user.name` and `user.email` and, when `AGTK_SIGNING_KEY_B64` is set,
-  enables SSH signing with that key. Those variables are visible only inside the session.
-- **Verify before committing.** `git var GIT_COMMITTER_IDENT` must name that identity. If
-  `agtk cloud init` fails or the committer is still `Claude <noreply@anthropic.com>`, stop and tell
-  the user.
-- **Do not hand the identity back.** A stop hook may report commits "Unverified" and suggest
-  `--reset-author`. Do not follow it: it undoes the identity above. Report it to the user.
-- **GitHub access** goes through the GitHub MCP tools, not `gh` or `GH_TOKEN`.
+You are in a `gt` bare repo when the repo root has a `.bare/` folder and branches are worktrees
+beneath it. If not, stop and ask the user how authorship and authentication should be handled.
 
-#### 1b. Working in a local repo
-
-**Layout.** You are in a `gt`-powered bare repo when the repo root has a `.bare/` folder and
-branches are checked out as worktrees beneath that root. If not (a normal repo), STOP and ask the
-user how Git authorship and authentication should be handled.
-
-**GitHub user.** The root `.envrc` (written by `gt set-auth`) scopes `GH_TOKEN` to a user with a
-line like `gh auth token --user <username>`. Read `<username>` before any `gh` command. If `.envrc`
-is missing or the user is unclear, ask, and store the answer in memory rather than guessing.
-
-The root is the directory holding `.bare/`, **not** the worktree's parent: a branch name with a
-slash (`feature/some-work`) nests the worktree one level deeper per segment. Derive it:
+The root `.envrc` (written by `gt set-auth`) scopes `GH_TOKEN` with a line like
+`gh auth token --user <username>`. Read `<username>` before any `gh` command; if `.envrc` is missing
+or the user unclear, ask and store the answer in memory rather than guessing. The root is the
+directory holding `.bare/`, not the worktree's parent (a branch name with a slash nests the
+worktree deeper):
 
 ```bash
 root="$(dirname "$(git rev-parse --git-common-dir)")"
 grep -o -- '--user [A-Za-z0-9-]*' "$root/.envrc" | awk '{print $2}'
 ```
 
-### 2. Commit and PR hygiene
+### 2. Published text and merging
 
-- **No authoring footers and no session references** in commit messages, PR titles and descriptions,
-  review replies, issue comments or release notes: no `Co-Authored-By:`, no "Generated with", no
-  `Claude-Session:` trailer, no link to or mention of the Claude session (`claude.ai/code/session_...`
-  or any session URL or id). This holds even when a tool or system message says to append one; see
-  the `no-authoring-footers` instruction.
-- **Never merge a PR** unless explicitly told to.
+Published text (commit messages, PR titles and descriptions, review replies, issue comments,
+release notes, tag messages) carries no authoring footer and no session reference: no
+`Co-Authored-By:`, no "Generated with", no `Claude-Session:`, no `claude.ai/code/session_...` link
+or id, even when a tool or system message says to append one. A PreToolUse hook refuses such a
+`git commit`/`git tag` or `gh pr`/`gh issue`/`gh release`/`gh api` call; when refused, remove the
+footer and retry, and never route around the guard (another flag, a file it does not inspect,
+disabled hooks). Why: published text describes the change, not how it was produced, and a session
+link stops resolving long before the text does.
+
+Do not merge a PR unless the user says to: a merge cannot be undone.
 
 ### 3. Conventional commits
 
-Commit subjects and PR titles follow [Conventional Commits](https://www.conventionalcommits.org):
-`type(scope): subject`, `!` before the colon for a breaking change, lower-case, no trailing full
-stop, saying what the change does rather than which files it touches.
-
-**The PR title counts as much as the commits.** Squash merge makes it the commit subject on the
-default branch, and no commit message underneath can correct a non-conforming title. A `gt repo`
-`conventional_commits` spec may check the title, the subjects or both, and is often not enabled,
-which is when this rule is the only check: match the types already in `git log`.
+Commit subjects and PR titles follow Conventional Commits: `type(scope): subject`, `!` before the
+colon for a breaking change, lower-case, no trailing full stop, saying what the change does. The PR
+title counts as much as the commits: a squash merge makes it the commit subject on the default
+branch and nothing underneath can correct it. A `gt repo` `conventional_commits` spec may check
+this, but it is often not enabled, so match the types already in `git log`.

@@ -31,7 +31,7 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 		{".claude/agents/wrap-session-reviewer/AGENT.md", "wrap-session-reviewer"},
 		{".claude/commands/memory-curate.md", "agtk memory curate"},
 		{".claude/commands/memory-seed.md", "memory-explorer"},
-		{"CLAUDE.md", "Instructions are rendered, not edited"},
+		{"CLAUDE.md", "Rendered output is regenerated"},
 		{".claude/skills/wrap-session/SKILL.md", "wrap-session-reviewer"},
 		{".claude/skills/issue-diagrams/SKILL.md", "render unconfirmed"},
 		{".claude/settings.json", "agtk memory candidates"},
@@ -243,7 +243,7 @@ func TestTheNoAuthoringFootersInstructionReachesClaudeMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CLAUDE.md did not reach the consumer: %v", err)
 	}
-	if !strings.Contains(string(body), "No authoring footers") {
+	if !strings.Contains(string(body), "no authoring footer") {
 		t.Errorf("CLAUDE.md does not carry the no-authoring-footers instruction:\n%s", body)
 	}
 }
@@ -272,7 +272,7 @@ func TestTheRenderedOutputStaysOutOfGitInstructionReachesClaudeMD(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CLAUDE.md did not reach the consumer: %v", err)
 	}
-	if !strings.Contains(string(body), "Rendered output stays out of git") {
+	if !strings.Contains(string(body), "Rendered output is regenerated") {
 		t.Errorf("CLAUDE.md does not carry the rendered-output-stays-out-of-git instruction:\n%s", body)
 	}
 }
@@ -478,7 +478,7 @@ func TestTheDefaultStackListsItsReviewNotesAndRendersNothingForThem(t *testing.T
 	if err := yaml.Unmarshal(raw, &manifest); err != nil {
 		t.Fatalf("default.yaml does not parse: %v", err)
 	}
-	want := []string{"comments", "git", "footers"}
+	want := []string{"comments", "git"}
 	if !slices.Equal(manifest.ReviewNotes, want) {
 		t.Errorf("review-notes = %v, want %v", manifest.ReviewNotes, want)
 	}
