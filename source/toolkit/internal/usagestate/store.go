@@ -41,6 +41,9 @@ type Store struct {
 	dest string
 	// cache is shared by every copy WithDestination makes.
 	cache *batchCache
+	// turn is held by the caller that has, or is trying for, the state lock;
+	// every copy WithDestination makes shares it. See acquire.
+	turn chan struct{}
 }
 
 // Open returns the Store in dir, creating dir when absent, holding at most
@@ -59,7 +62,7 @@ func OpenWith(dir string, maxBytes int64, h Hooks) (*Store, error) {
 	if err := EnsureDir(dir); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, hooks: h, maxBytes: maxBytes, cache: &batchCache{}}, nil
+	return &Store{dir: dir, hooks: h, maxBytes: maxBytes, cache: &batchCache{}, turn: make(chan struct{}, 1)}, nil
 }
 
 // WithDestination returns a Store over the same directory that binds every
@@ -125,7 +128,7 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 		res.NotHeld = len(rows)
 		return res, nil
 	}
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return res, err
 	}
@@ -357,7 +360,7 @@ func (s *Store) PendingHere() ([]Batch, error) {
 // pending returns every batch in the Outbox, oldest first, with the rows of
 // those bound to one of dests, or of all when none is given.
 func (s *Store) pending(dests ...string) (batches []Batch, err error) {
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +381,7 @@ func (s *Store) pending(dests ...string) (batches []Batch, err error) {
 // number no longer holds b: it was acknowledged or dropped, or a later batch
 // reuses the number. A batch already bound to dest is returned as it is.
 func (s *Store) Bind(b Batch, dest string) (out Batch, ok bool, err error) {
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return b, false, err
 	}
@@ -447,7 +450,7 @@ type Stats struct {
 // Stats reports the size of the Outbox. Like Pending, it moves a corrupt
 // batch aside, and lists every quarantined file present.
 func (s *Store) Stats() (st Stats, err error) {
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return st, err
 	}

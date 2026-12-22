@@ -129,7 +129,7 @@ func (s *Store) EvictSessions(now time.Time) (n int, err error) {
 // replaces the file atomically when change reports true. A corrupt file is
 // moved aside and the table starts empty.
 func (s *Store) updateSessions(change func(map[string]Session) bool) (err error) {
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return err
 	}

@@ -43,7 +43,7 @@ type countersDoc struct {
 // so concurrent callers in this process or any other lose no increment. A
 // corrupt file is moved aside and the counters start from zero.
 func (s *Store) AddCounters(delta Counters) (err error) {
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return err
 	}

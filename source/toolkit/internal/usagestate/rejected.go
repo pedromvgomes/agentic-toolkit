@@ -75,7 +75,7 @@ type rejectedEntry struct {
 // writing a batch and displacing others leaves, is counted in gone once per
 // batch answered.
 func (s *Store) AckRejected(b Batch, rejected []Rejected) (gone int, err error) {
-	lk, err := acquire(s.dir)
+	lk, err := s.acquire()
 	if err != nil {
 		return 0, err
 	}
