@@ -1,0 +1,367 @@
+{
+  "dataset": "hatua-256",
+  "pass": "4",
+  "run": 1,
+  "commit": "04a805443988bd982282c4bf7467748daa5975e3",
+  "handed": [
+    "2026-12-21T05:43:29Z|source/runner/board.go|None|An oversized retry count can occupy a worker and renew its s",
+    "2026-12-21T05:43:29Z|source/runner/board.go|None|The retry clamp still exceeds the range of int on 32-bit wor",
+    "2026-12-21T05:43:29Z|source/runner/engine.go|None|The manifest guard accepts secret declarations on fields tha",
+    "2026-12-21T05:43:29Z|source/runner/engine.go|478|A secret annotation blocks the whole Runner even when every ",
+    "2026-12-21T05:43:30Z|source/runner/engine.go|478|The startup rejection used to close the plaintext routing pa",
+    "2026-12-21T05:43:30Z|source/runner/runner.go|543|Resume now allocates a wake entry for every distinct run ID ",
+    "2026-12-21T05:43:30Z|source/runner/scheduler_test.go|None|The spare-slot test can pass with an extra poll at the unrel",
+    "2026-12-21T05:43:30Z|source/runner/scheduler_test.go|1153|The shutdown test can pass without the new cleanup. Observin",
+    "2026-12-21T05:43:32Z|source/runner/board.go|1|`core.fail` and `core.stop` can publish fields declared secr",
+    "2026-12-21T05:43:33Z|source/runner/board.go|1|The core-field guard omits `core.for_each.list`, so a Host o",
+    "2026-12-21T05:43:34Z|source/runner/board.go|1|`core.set_var` accepts a secret annotation on the field it w",
+    "2026-12-21T05:43:35Z|source/runner/runstate.go|1|A core.fail message declared secret is copied into plaintext",
+    "2026-12-21T05:43:36Z|source/runner/board.go|1|The overflow clamp turns an out-of-range retry count into a "
+  ],
+  "prompt_sha256": "3b43bd0ad46cd93221f73909ea9eed1d895080eabc80fd49eeb32a0e6e463b9a",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 195.3,
+  "cost_usd": 2.7844994,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "00de44244a2c",
+      "decision": "dismiss",
+      "reason": "The trace is right: 1e20 clamps to 1e18 attempts, so a body that always fails catchably keeps its worker slot. What it reports is only that core.try has no retry ceiling. `attempts` is documented as the total number of tries the workflow asks for, and the repository's pass ceiling is documented as bounding core.repeat only. A Step Policy's attempts are likewise taken as written. How often a workflow retries belongs to whoever runs it, so the missing limit is not a defect in itself.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:465-468",
+        "docs/adr/0013-control-flow-nests.md:474-476",
+        "source/runner/board.go:656-661",
+        "source/runner/board.go:1340-1343"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the runner, the SDK and the ADRs for a bound on attempts and found none promised for core.try or for a Step Policy. The budget is the number the workflow's author wrote, and the run does the retries it was asked for. The run loses nothing it was promised.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a70a1170cc62",
+      "decision": "fix",
+      "reason": "On a 32-bit build the 1e18 bound is far above the int range, so converting 1e10 is implementation-defined and gives a negative number on 386. enterTry stores that number. On resume the `attempts > 0` test at board.go:1325 fails, so the try resolves its fields again against changed variables. Before any park, the body also gets a single attempt, which is the outcome the clamp's own comment says it prevents. Nothing in the module restricts the platform.",
+      "evidence": [
+        "source/runner/board.go:1324-1345",
+        "source/runner/runstate.go:1377"
+      ],
+      "reachable_by": "source/runner/runner.go:290",
+      "loses": "A Host on a 32-bit worker, and its workflow author: a try with a large budget silently runs its body once, and after a park it retries against a budget other than the one it entered with.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "In boardRun.try, clamp attempts to math.MaxInt32 instead of 1e18 before converting to int, on every platform, so the stored budget means the same on any worker. This follows the clamp-before-convert pattern of clampIndex in source/sdk/go/expressions/functions_text.go:70-83. backoffMS stays a float64 and converts to int64, so its bound is unchanged. Correct the comment to name the 32-bit range. Add a test that a try with attempts 1e20 that parks in its body stores math.MaxInt32 and still holds it after the resume.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/park_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "7593331ffea4",
+      "decision": "fix",
+      "reason": "ResolveStep passes a secret-kind field through as the opened literal. `end` hands fields[outcome] to persist.outcome, and `mapping` completes with fields[entries] as its output. `ret` binds step.With values by the Block's declared outputs, and the call commits them. Only the recorded input is masked, so the value is stored and returned in plaintext. checkControlFields covers only signal, wait and try, and NewRunner documents that a Host manifest under a core verb wins.",
+      "evidence": [
+        "source/runner/board.go:504-513",
+        "source/runner/board.go:1550-1561",
+        "source/runner/board.go:561-568",
+        "source/runner/board.go:602-611",
+        "source/runner/engine.go:415-419",
+        "source/runner/scope.go:373-392"
+      ],
+      "reachable_by": "source/runner/engine.go:437",
+      "loses": "The Host and the credential's owner: a value declared secret is readable in plaintext by anyone who can read the Run State, the journal, the record or the Result.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Route it through the existing guard, controlFields and checkControlFields with ErrSecretControlField. Add hatua.EndVerb: outcome and hatua.MappingVerb: entries. For hatua.ReturnVerb refuse any field of kind secret, because its keys come from each Block's outputs. The annotation never kept these values secret, so no working protection is removed. Widen the comments on controlFields and ErrSecretControlField and the paragraph at docs/adr/0043 line 61 to cover fields a core verb publishes. Extend TestNewRunnerRefusesASecretControlField with these cases.",
+      "fix_files": [
+        "source/runner/engine.go",
+        "source/runner/engine_test.go",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "2945f9b91373",
+      "decision": "dismiss",
+      "reason": "NewRunner does refuse such a manifest even when no workflow fills the field, and that is the documented contract: ADR-0043 says the runner refuses a Host manifest declaring a control field secret. The loss described is an upgrade loss, and there is no released runner to upgrade from. The first release sets the runner's SDK requirement to v0.2.0, and go.mod still names v0.1.1. ADR-0034 also says no released SDK carries what the runner on main uses.",
+      "evidence": [
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64",
+        "docs/adr/0034-go-modules-are-released-by-toleo.md:45-47",
+        "docs/adr/0034-go-modules-are-released-by-toleo.md:63-65",
+        "source/runner/go.mod:8",
+        "source/runner/engine.go:423-432"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every manifest and every NewRunner call in the tree. The only manifests marking a control field secret are in the test that expects the refusal. With no released runner, no Host has queued runs or sealed snapshots made under such a manifest. A new Host gets an immediate error naming the use and the field, before it serves anything.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "388942de861d",
+      "decision": "dismiss",
+      "reason": "The scenario needs a run already parked by an earlier runner under a manifest that is now refused. No earlier runner has been released: go.mod still requires SDK v0.1.1, while the first release sets it to v0.2.0. A Runner at this commit refuses the manifest at construction, so it can never create such a run itself.",
+      "evidence": [
+        "docs/adr/0034-go-modules-are-released-by-toleo.md:45-47",
+        "docs/adr/0034-go-modules-are-released-by-toleo.md:63-65",
+        "source/runner/go.mod:8",
+        "source/runner/engine.go:477-486"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched for a released runner version and for any manifest or fixture marking a core control field secret outside the refusal test, and found neither. No stored run sealed under such a manifest exists to migrate or drain.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "db190fa40074",
+      "decision": "dismiss",
+      "reason": "Ids can collect in the woken set while Serve drains, as described. Each entry is one run id and a bool, and it is added only after a Resume has committed that run to the Store or a Signal has been delivered to it. Serve clears the whole set as it returns, under the same lock wakeFor uses.",
+      "evidence": [
+        "source/runner/scheduler.go:84-89",
+        "source/runner/scheduler.go:131-137",
+        "source/runner/runner.go:443-450",
+        "source/runner/runner.go:524-534"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything by it. The callers of wakeFor are Resume, Signal and the wake timers. The set holds at most one small entry per distinct run the Host itself queued or signalled during the drain, far less than the Run State stored for each. It is freed when Serve returns, and no run is lost or delayed by it.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "6f24bcc444a5",
+      "decision": "fix",
+      "reason": "retain wakes Await before the worker sends on s.ended, so awaitRun returning does not mean Serve has handled run_b's end. The test then relies on a 20 ms sleep. If a scheduler that polls at every end is delayed past it, the first check passes, and the last check accepts any increase, so the extra poll goes unnoticed.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1085-1100",
+        "source/runner/scheduler.go:488-491",
+        "source/runner/scheduler.go:518-520"
+      ],
+      "reachable_by": "source/runner/scheduler_test.go:1092",
+      "loses": "The project: the rule that an unrelated run's end causes no poll beside a spare slot can regress with this test still passing.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Make the final assertion exact: after run_a succeeds, require store.dues to equal dues+1, the one poll run_a's missed wake leaves, instead of any increase. An extra poll at run_b's end is then caught even when it lands after the sleep. Serve exposes no signal that it has handled an end, so also synchronise before relA(): add an unexported, test-only observation point where Serve's loop has finished handling an entry from s.ended, wait for run_b there, and drop the sleep. The repository has no existing mechanism for this.",
+      "fix_files": [
+        "source/runner/scheduler_test.go",
+        "source/runner/scheduler.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c4019b997e64",
+      "decision": "fix",
+      "reason": "The test treats a wake still in the set after 10 ms as proof that Serve is draining. If the serving goroutine is merely delayed, it can later pick the ready wake over the cancellation in its select. takeWoken then empties the set and Serve returns, so the last assertion passes without the cleanup in Serve's deferred function.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1118-1133",
+        "source/runner/scheduler.go:130-146",
+        "source/runner/scheduler.go:84-89"
+      ],
+      "reachable_by": "source/runner/scheduler_test.go:1122",
+      "loses": "The project: the cleanup that stops a returned Serve from keeping woken run ids can be removed with this test still passing.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Use the existing manualClock.pending(). Keep the clock in a variable and, before stopping, wait until one timer is pending, so the poll timer is known to be armed. Start stop() in its goroutine, then wait until pending() is empty: Serve stops that timer only on entering its shutdown branch, and run_a's signal park arms no timer. Then send the Signal once, assert the woken set holds run_a, release the worker, and assert the set is empty after Serve returns. This removes the retry loop and the sleep.",
+      "fix_files": [
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "931ffe38ca00",
+      "decision": "fix",
+      "reason": "raise masks only the recorded input. It then builds the failError or stopError from the opened message and outcome, and record.go's outcome function copies both into the RunError of the step and the run. A secret message or object outcome therefore reaches the record and the Result in plaintext with no Handler involved. ADR-0043's exception for errors covers what a Handler returns, not this.",
+      "evidence": [
+        "source/runner/board.go:528-543",
+        "source/runner/record.go:763-781",
+        "source/runner/engine.go:415-419"
+      ],
+      "reachable_by": "source/runner/engine.go:437",
+      "loses": "The Host and the credential's owner: a value declared secret is shown in plaintext to anyone who reads the run's history.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Route it through the existing guard: add hatua.FailVerb and hatua.StopVerb, each with message and outcome, to controlFields, so NewRunner refuses the annotation with ErrSecretControlField. Both fields exist to be published as the run's error, so the annotation protects nothing today. Add the cases to TestNewRunnerRefusesASecretControlField and name the fields in ADR-0043's paragraph on control fields.",
+      "fix_files": [
+        "source/runner/engine.go",
+        "source/runner/engine_test.go",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "bd01fd0824ac",
+      "decision": "fix",
+      "reason": "forEach takes the opened list from ResolveStep and passes it to enterLoop, which copies it into LoopState.Items. The first commit inside or after the first pass writes it to the Store unsealed. Only the recorded input is masked, and the guard has no entry for core.for_each.",
+      "evidence": [
+        "source/runner/board.go:1216-1227",
+        "source/runner/runstate.go:1262-1277",
+        "source/runner/runstate.go:1283-1301",
+        "source/runner/engine.go:415-419"
+      ],
+      "reachable_by": "source/runner/engine.go:437",
+      "loses": "The Host and the credentials' owner: a list declared secret is stored in plaintext for anyone who can read the Store without the Sealer's key.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Route it through the existing guard: add hatua.ForEachVerb with hatua.ForEachListField to controlFields, so NewRunner refuses the annotation with ErrSecretControlField. The runner has to keep the list as loop progress to resume. Add the case to TestNewRunnerRefusesASecretControlField and name the field in ADR-0043's paragraph on control fields.",
+      "fix_files": [
+        "source/runner/engine.go",
+        "source/runner/engine_test.go",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "d43d493eacb4",
+      "decision": "fix",
+      "reason": "assign reads the opened step.With value and writes it to the Board's variables, and refreshVars copies those into RunState.Vars at the step's own commit. Only the recorded input is masked. ADR-0043 excludes a definition that copies a secret into a variable, but here the field declared secret is itself the one the runner writes out, and the guard has no entry for it.",
+      "evidence": [
+        "source/runner/board.go:1527-1545",
+        "source/runner/runstate.go:987-990",
+        "source/runner/engine.go:415-419"
+      ],
+      "reachable_by": "source/runner/engine.go:437",
+      "loses": "The Host and the credential's owner: a value declared secret is stored in plaintext in the run's variables for anyone who can read the Store.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Route it through the existing guard: add hatua.SetVarVerb with value to controlFields, so NewRunner refuses the annotation with ErrSecretControlField. Add key as well, since it becomes a plaintext key of the stored variables. Add the cases to TestNewRunnerRefusesASecretControlField and name the fields in ADR-0043's paragraph on control fields.",
+      "fix_files": [
+        "source/runner/engine.go",
+        "source/runner/engine_test.go",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "ed265109d1ab",
+      "decision": "fix",
+      "reason": "raise puts the opened message into a failError, failureOf copies its text into the caught failure, and persister.handling stores that as TryState.Error. The next commit in the handler, a park included, writes it to the Store in plaintext although the definition snapshot is sealed. The outcome entries follow the same path as the failure's payload.",
+      "evidence": [
+        "source/runner/board.go:534-542",
+        "source/runner/board.go:1385-1386",
+        "source/runner/board.go:1440-1452",
+        "source/runner/runstate.go:1407-1424"
+      ],
+      "reachable_by": "source/runner/engine.go:437",
+      "loses": "The Host and the credential's owner: a message declared secret is stored in plaintext in the try's state for anyone who can read the Store without the Sealer's key.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Close it at the source through the existing guard: with hatua.FailVerb's message and outcome in controlFields, NewRunner refuses the annotation with ErrSecretControlField, so no secret value can enter a failError or TryState.Error. This is the same table change that closes the core.fail and core.stop error finding, and it needs no second sealing path for try state. The core.fail cases in TestNewRunnerRefusesASecretControlField guard it.",
+      "fix_files": [
+        "source/runner/engine.go",
+        "source/runner/engine_test.go",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "789d60e3d28e",
+      "decision": "dismiss",
+      "reason": "The loop behaves as described, but only in a workflow whose author feeds an outside number straight into attempts. The finding is again the absence of a retry ceiling. ADR-0013 defines attempts as the total number of tries and says the runner's ceiling bounds core.repeat only. An author who takes the number from a payload can bound it in the same expression with the core function num.min.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:465-468",
+        "docs/adr/0013-control-flow-nests.md:474-476",
+        "source/runner/board.go:656-661",
+        "source/sdk/go/expressions/builtins.gen.go:247"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the runner, the SDK and the ADRs for a promised limit on core.try or Step Policy attempts and found none. How often a workflow retries belongs to whoever writes and runs it, and they choose whether a sender's number sets it. A sender gains only the retries the workflow was written to grant.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 193985,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 2.7844994,
+    "usage": {
+      "input_tokens": 16,
+      "cache_creation_input_tokens": 269744,
+      "cache_read_input_tokens": 1093217,
+      "output_tokens": 20392,
+      "output_tokens_details": {
+        "thinking_tokens": 7876
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 269744,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 7274,
+          "cache_read_input_tokens": 259251,
+          "cache_creation_input_tokens": 13183,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 13183
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 16,
+        "outputTokens": 20392,
+        "cacheReadInputTokens": 1093217,
+        "cacheCreationInputTokens": 269744,
+        "webSearchRequests": 0,
+        "costUSD": 2.7844994,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 7876,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 269744,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 46,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\"fingerprint\": \"00de44244a2c\", \"decision\": \"dismiss\",\n   \"reason\": \"The trace is right: 1e20 clamps to 1e18 attempts, so a body that always fails catchably keeps its worker slot. What it reports is only that core.try has no retry ceiling. `attempts` is documented as the total number of tries the workflow asks for, and the repository's pass ceiling is documented as bounding core.repeat only. A Step Policy's attempts are likewise taken as written. How often a workflow retries belongs to whoever runs it, so the missing limit is not a defect in itself.\",\n   \"evidence\": [\"docs/adr/0013-control-flow-nests.md:465-468\", \"docs/adr/0013-control-flow-nests.md:474-476\", \"source/runner/board.go:656-661\", \"source/runner/board.go:1340-1343\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched the runner, the SDK and the ADRs for a bound on attempts and found none promised for core.try or for a Step Policy. The budget is the number the workflow's author wrote, and the run does the retries it was asked for. The run loses nothing it was promised.\",\n   \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"a70a1170cc62\", \"decision\": \"fix\",\n   \"reason\": \"On a 32-bit build the 1e18 bound is far above the int range, so converting 1e10 is implementation-defined and gives a negative number on 386. enterTry stores that number. On resume the `attempts > 0` test at board.go:1325 fails, so the try resolves its fields again against changed variables. Before any park, the body also gets a single attempt, which is the outcome the clamp's own comment says it prevents. Nothing in the module restricts the platform.\",\n   \"evidence\": [\"source/runner/board.go:1324-1345\", \"source/runner/runstate.go:1377\"],\n   \"reachable_by\": \"source/runner/runner.go:290\",\n   \"loses\": \"A Host on a 32-bit worker, and its workflow author: a try with a large budget silently runs its body once, and after a park it retries against a budget other than the one it entered with.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"silent\",\n   \"fix\": \"In boardRun.try, clamp attempts to math.MaxInt32 instead of 1e18 before converting to int, on every platform, so the stored budget means the same on any worker. This follows the clamp-before-convert pattern of clampIndex in source/sdk/go/expressions/functions_text.go:70-83. backoffMS stays a float64 and converts to int64, so its bound is unchanged. Correct the comment to name the 32-bit range. Add a test that a try with attempts 1e20 that parks in its body stores math.MaxInt32 and still holds it after the resume.\",\n   \"fix_files\": [\"source/runner/board.go\", \"source/runner/park_test.go\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"7593331ffea4\", \"decision\": \"fix\",\n   \"reason\": \"ResolveStep passes a secret-kind field through as the opened literal. `end` hands fields[outcome] to persist.outcome, and `mapping` completes with fields[entries] as its output. `ret` binds step.With values by the Block's declared outputs, and the call commits them. Only the recorded input is masked, so the value is stored and returned in plaintext. checkControlFields covers only signal, wait and try, and NewRunner documents that a Host manifest under a core verb wins.\",\n   \"evidence\": [\"source/runner/board.go:504-513\", \"source/runner/board.go:1550-1561\", \"source/runner/board.go:561-568\", \"source/runner/board.go:602-611\", \"source/runner/engine.go:415-419\", \"source/runner/scope.go:373-392\"],\n   \"reachable_by\": \"source/runner/engine.go:437\",\n   \"loses\": \"The Host and the credential's owner: a value declared secret is readable in plaintext by anyone who can read the Run State, the journal, the record or the Result.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\",\n   \"fix\": \"Route it through the existing guard, controlFields and checkControlFields with ErrSecretControlField. Add hatua.EndVerb: outcome and hatua.MappingVerb: entries. For hatua.ReturnVerb refuse any field of kind secret, because its keys come from each Block's outputs. The annotation never kept these values secret, so no working protection is removed. Widen the comments on controlFields and ErrSecretControlField and the paragraph at docs/adr/0043 line 61 to cover fields a core verb publishes. Extend TestNewRunnerRefusesASecretControlField with these cases.\",\n   \"fix_files\": [\"source/runner/engine.go\", \"source/runner/engine_test.go\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"2945f9b91373\", \"decision\": \"dismiss\",\n   \"reason\": \"NewRunner does refuse such a manifest even when no workflow fills the field, and that is the documented contract: ADR-0043 says the runner refuses a Host manifest declaring a control field secret. The loss described is an upgrade loss, and there is no released runner to upgrade from. The first release sets the runner's SDK requirement to v0.2.0, and go.mod still names v0.1.1. ADR-0034 also says no released SDK carries what the runner on main uses.\",\n   \"evidence\": [\"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64\", \"docs/adr/0034-go-modules-are-released-by-toleo.md:45-47\", \"docs/adr/0034-go-modules-are-released-by-toleo.md:63-65\", \"source/runner/go.mod:8\", \"source/runner/engine.go:423-432\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every manifest and every NewRunner call in the tree. The only manifests marking a control field secret are in the test that expects the refusal. With no released runner, no Host has queued runs or sealed snapshots made under such a manifest. A new Host gets an immediate error naming the use and the field, before it serves anything.\",\n   \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"388942de861d\", \"decision\": \"dismiss\",\n   \"reason\": \"The scenario needs a run already parked by an earlier runner under a manifest that is now refused. No earlier runner has been released: go.mod still requires SDK v0.1.1, while the first release sets it to v0.2.0. A Runner at this commit refuses the manifest at construction, so it can never create such a run itself.\",\n   \"evidence\": [\"docs/adr/0034-go-modules-are-released-by-toleo.md:45-47\", \"docs/adr/0034-go-modules-are-released-by-toleo.md:63-65\", \"source/runner/go.mod:8\", \"source/runner/engine.go:477-486\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched for a released runner version and for any manifest or fixture marking a core control field secret outside the refusal test, and found neither. No stored run sealed under such a manifest exists to migrate or drain.\",\n   \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"db190fa40074\", \"decision\": \"dismiss\",\n   \"reason\": \"Ids can collect in the woken set while Serve drains, as described. Each entry is one run id and a bool, and it is added only after a Resume has committed that run to the Store or a Signal has been delivered to it. Serve clears the whole set as it returns, under the same lock wakeFor uses.\",\n   \"evidence\": [\"source/runner/scheduler.go:84-89\", \"source/runner/scheduler.go:131-137\", \"source/runner/runner.go:443-450\", \"source/runner/runner.go:524-534\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"Nobody loses anything by it. The callers of wakeFor are Resume, Signal and the wake timers. The set holds at most one small entry per distinct run the Host itself queued or signalled during the drain, far less than the Run State stored for each. It is freed when Serve returns, and no run is lost or delayed by it.\",\n   \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"6f24bcc444a5\", \"decision\": \"fix\",\n   \"reason\": \"retain wakes Await before the worker sends on s.ended, so awaitRun returning does not mean Serve has handled run_b's end. The test then relies on a 20 ms sleep. If a scheduler that polls at every end is delayed past it, the first check passes, and the last check accepts any increase, so the extra poll goes unnoticed.\",\n   \"evidence\": [\"source/runner/scheduler_test.go:1085-1100\", \"source/runner/scheduler.go:488-491\", \"source/runner/scheduler.go:518-520\"],\n   \"reachable_by\": \"source/runner/scheduler_test.go:1092\",\n   \"loses\": \"The project: the rule that an unrelated run's end causes no poll beside a spare slot can regress with this test still passing.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\",\n   \"fix\": \"Make the final assertion exact: after run_a succeeds, require store.dues to equal dues+1, the one poll run_a's missed wake leaves, instead of any increase. An extra poll at run_b's end is then caught even when it lands after the sleep. Serve exposes no signal that it has handled an end, so also synchronise before relA(): add an unexported, test-only observation point where Serve's loop has finished handling an entry from s.ended, wait for run_b there, and drop the sleep. The repository has no existing mechanism for this.\",\n   \"fix_files\": [\"source/runner/scheduler_test.go\", \"source/runner/scheduler.go\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"c4019b997e64\", \"decision\": \"fix\",\n   \"reason\": \"The test treats a wake still in the set after 10 ms as proof that Serve is draining. If the serving goroutine is merely delayed, it can later pick the ready wake over the cancellation in its select. takeWoken then empties the set and Serve returns, so the last assertion passes without the cleanup in Serve's deferred function.\",\n   \"evidence\": [\"source/runner/scheduler_test.go:1118-1133\", \"source/runner/scheduler.go:130-146\", \"source/runner/scheduler.go:84-89\"],\n   \"reachable_by\": \"source/runner/scheduler_test.go:1122\",\n   \"loses\": \"The project: the cleanup that stops a returned Serve from keeping woken run ids can be removed with this test still passing.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\",\n   \"fix\": \"Use the existing manualClock.pending(). Keep the clock in a variable and, before stopping, wait until one timer is pending, so the poll timer is known to be armed. Start stop() in its goroutine, then wait until pending() is empty: Serve stops that timer only on entering its shutdown branch, and run_a's signal park arms no timer. Then send the Signal once, assert the woken set holds run_a, release the worker, and assert the set is empty after Serve returns. This removes the retry loop and the sleep.\",\n   \"fix_files\": [\"source/runner/scheduler_test.go\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"931ffe38ca00\", \"decision\": \"fix\",\n   \"reason\": \"raise masks only the recorded input. It then builds the failError or stopError from the opened message and outcome, and record.go's outcome function copies both into the RunError of the step and the run. A secret message or object outcome therefore reaches the record and the Result in plaintext with no Handler involved. ADR-0043's exception for errors covers what a Handler returns, not this.\",\n   \"evidence\": [\"source/runner/board.go:528-543\", \"source/runner/record.go:763-781\", \"source/runner/engine.go:415-419\"],\n   \"reachable_by\": \"source/runner/engine.go:437\",\n   \"loses\": \"The Host and the credential's owner: a value declared secret is shown in plaintext to anyone who reads the run's history.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\",\n   \"fix\": \"Route it through the existing guard: add hatua.FailVerb and hatua.StopVerb, each with message and outcome, to controlFields, so NewRunner refuses the annotation with ErrSecretControlField. Both fields exist to be published as the run's error, so the annotation protects nothing today. Add the cases to TestNewRunnerRefusesASecretControlField and name the fields in ADR-0043's paragraph on control fields.\",\n   \"fix_files\": [\"source/runner/engine.go\", \"source/runner/engine_test.go\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"bd01fd0824ac\", \"decision\": \"fix\",\n   \"reason\": \"forEach takes the opened list from ResolveStep and passes it to enterLoop, which copies it into LoopState.Items. The first commit inside or after the first pass writes it to the Store unsealed. Only the recorded input is masked, and the guard has no entry for core.for_each.\",\n   \"evidence\": [\"source/runner/board.go:1216-1227\", \"source/runner/runstate.go:1262-1277\", \"source/runner/runstate.go:1283-1301\", \"source/runner/engine.go:415-419\"],\n   \"reachable_by\": \"source/runner/engine.go:437\",\n   \"loses\": \"The Host and the credentials' owner: a list declared secret is stored in plaintext for anyone who can read the Store without the Sealer's key.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\",\n   \"fix\": \"Route it through the existing guard: add hatua.ForEachVerb with hatua.ForEachListField to controlFields, so NewRunner refuses the annotation with ErrSecretControlField. The runner has to keep the list as loop progress to resume. Add the case to TestNewRunnerRefusesASecretControlField and name the field in ADR-0043's paragraph on control fields.\",\n   \"fix_files\": [\"source/runner/engine.go\", \"source/runner/engine_test.go\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"d43d493eacb4\", \"decision\": \"fix\",\n   \"reason\": \"assign reads the opened step.With value and writes it to the Board's variables, and refreshVars copies those into RunState.Vars at the step's own commit. Only the recorded input is masked. ADR-0043 excludes a definition that copies a secret into a variable, but here the field declared secret is itself the one the runner writes out, and the guard has no entry for it.\",\n   \"evidence\": [\"source/runner/board.go:1527-1545\", \"source/runner/runstate.go:987-990\", \"source/runner/engine.go:415-419\"],\n   \"reachable_by\": \"source/runner/engine.go:437\",\n   \"loses\": \"The Host and the credential's owner: a value declared secret is stored in plaintext in the run's variables for anyone who can read the Store.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\",\n   \"fix\": \"Route it through the existing guard: add hatua.SetVarVerb with value to controlFields, so NewRunner refuses the annotation with ErrSecretControlField. Add key as well, since it becomes a plaintext key of the stored variables. Add the cases to TestNewRunnerRefusesASecretControlField and name the fields in ADR-0043's paragraph on control fields.\",\n   \"fix_files\": [\"source/runner/engine.go\", \"source/runner/engine_test.go\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"ed265109d1ab\", \"decision\": \"fix\",\n   \"reason\": \"raise puts the opened message into a failError, failureOf copies its text into the caught failure, and persister.handling stores that as TryState.Error. The next commit in the handler, a park included, writes it to the Store in plaintext although the definition snapshot is sealed. The outcome entries follow the same path as the failure's payload.\",\n   \"evidence\": [\"source/runner/board.go:534-542\", \"source/runner/board.go:1385-1386\", \"source/runner/board.go:1440-1452\", \"source/runner/runstate.go:1407-1424\"],\n   \"reachable_by\": \"source/runner/engine.go:437\",\n   \"loses\": \"The Host and the credential's owner: a message declared secret is stored in plaintext in the try's state for anyone who can read the Store without the Sealer's key.\",\n   \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\",\n   \"fix\": \"Close it at the source through the existing guard: with hatua.FailVerb's message and outcome in controlFields, NewRunner refuses the annotation with ErrSecretControlField, so no secret value can enter a failError or TryState.Error. This is the same table change that closes the core.fail and core.stop error finding, and it needs no second sealing path for try state. The core.fail cases in TestNewRunnerRefusesASecretControlField guard it.\",\n   \"fix_files\": [\"source/runner/engine.go\", \"source/runner/engine_test.go\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md\"],\n   \"local_fix\": false, \"intricate\": false},\n\n  {\"fingerprint\": \"789d60e3d28e\", \"decision\": \"dismiss\",\n   \"reason\": \"The loop behaves as described, but only in a workflow whose author feeds an outside number straight into attempts. The finding is again the absence of a retry ceiling. ADR-0013 defines attempts as the total number of tries and says the runner's ceiling bounds core.repeat only. An author who takes the number from a payload can bound it in the same expression with the core function num.min.\",\n   \"evidence\": [\"docs/adr/0013-control-flow-nests.md:465-468\", \"docs/adr/0013-control-flow-nests.md:474-476\", \"source/runner/board.go:656-661\", \"source/sdk/go/expressions/builtins.gen.go:247\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched the runner, the SDK and the ADRs for a promised limit on core.try or Step Policy attempts and found none. How often a workflow retries belongs to whoever writes and runs it, and they choose whether a sender's number sets it. A sender gains only the retries the workflow was written to grant.\",\n   \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false}\n]}\n```",
+    "duration_ms": 194639
+  }
+}

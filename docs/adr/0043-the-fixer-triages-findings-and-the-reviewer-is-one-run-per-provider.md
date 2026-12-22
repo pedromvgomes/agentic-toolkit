@@ -1,5 +1,7 @@
 # The fixer triages findings, and the reviewer is one run per provider
 
+Amended by `docs/adr/0063-a-finding-is-weighed-before-it-is-fixed.md` for when a finding is dismissed and how a rejected report is corrected.
+
 Supersedes in part `docs/adr/0037-reviewers-attack-and-the-validator-carries-the-burden-of-proof.md`.
 
 A review exists so an agent can fix its own change and the pull request can merge without a person

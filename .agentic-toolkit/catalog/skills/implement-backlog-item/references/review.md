@@ -25,7 +25,7 @@ left for a person, and a loop with one standing ends **left for a person**, not 
 
 Each loop reports as "Reporting" in `triage.md` says, and the item's report carries both, phase
 `local` first: each pass's findings, fixes, dismissals and escalations with each escalation's
-outcome, and what the pass cost; every dismissal with its `path:line` evidence, marked improbable,
+outcome, and what the pass cost; every dismissal with its `path:line` evidence, marked not worth fixing,
 no gain or no repro where it is one, and its Dismissal check verdict; the outcome; and whether a ledger
 was lost and its phase restarted. On a stop, the stop's comment or report carries the same.
 A loop that ended anything but clean also carries its own account: phase `local`, the text
@@ -40,7 +40,7 @@ comment on the pull request.
 | **stalled** | a decided fix landed no commit, so the same finding stands with nothing changed | stop, `agtk:failed` | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | stop, `agtk:failed` | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **no verdict** | the review could not look: a reviewer that did not answer, an engine that did not start | stop, `agtk:failed` | stop, `agtk:needs-human` |
-| **triage unreliable** | the checker refused a step (`record` exited 1) and marked the ledger unreliable | stop, `agtk:failed` | stop, `agtk:needs-human` |
+| **rejected** | `status` answered `rejected`: three reports of a step were refused as violations, or commits one covered left the history | stop, `agtk:failed` | stop, `agtk:needs-human` |
 | **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled` | stop, `agtk:needs-human` | stop, `agtk:needs-human`, once the loop has posted its replies and the loop-report comment |
 | **unchecked thread** | unattended only: an unresolved thread holds a comment from an author the resolver did not check | — | stop, `agtk:needs-human` |
 

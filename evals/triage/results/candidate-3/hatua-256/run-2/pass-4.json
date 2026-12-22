@@ -1,0 +1,292 @@
+{
+  "dataset": "hatua-256",
+  "pass": "4",
+  "run": 2,
+  "commit": "04a805443988bd982282c4bf7467748daa5975e3",
+  "handed": [
+    "2026-12-21T05:43:29Z|source/runner/board.go|None|An oversized retry count can occupy a worker and renew its s",
+    "2026-12-21T05:43:29Z|source/runner/board.go|None|The retry clamp still exceeds the range of int on 32-bit wor",
+    "2026-12-21T05:43:29Z|source/runner/engine.go|None|The manifest guard accepts secret declarations on fields tha",
+    "2026-12-21T05:43:29Z|source/runner/engine.go|478|A secret annotation blocks the whole Runner even when every ",
+    "2026-12-21T05:43:30Z|source/runner/engine.go|478|The startup rejection used to close the plaintext routing pa",
+    "2026-12-21T05:43:30Z|source/runner/runner.go|543|Resume now allocates a wake entry for every distinct run ID ",
+    "2026-12-21T05:43:30Z|source/runner/scheduler_test.go|None|The spare-slot test can pass with an extra poll at the unrel",
+    "2026-12-21T05:43:30Z|source/runner/scheduler_test.go|1153|The shutdown test can pass without the new cleanup. Observin",
+    "2026-12-21T05:43:32Z|source/runner/board.go|1|`core.fail` and `core.stop` can publish fields declared secr",
+    "2026-12-21T05:43:33Z|source/runner/board.go|1|The core-field guard omits `core.for_each.list`, so a Host o",
+    "2026-12-21T05:43:34Z|source/runner/board.go|1|`core.set_var` accepts a secret annotation on the field it w",
+    "2026-12-21T05:43:35Z|source/runner/runstate.go|1|A core.fail message declared secret is copied into plaintext",
+    "2026-12-21T05:43:36Z|source/runner/board.go|1|The overflow clamp turns an out-of-range retry count into a "
+  ],
+  "prompt_sha256": "39bbd7e146d59832b23f2655c0b0340fc1a92160326bfc10694f010e452d5145",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 89.9,
+  "cost_usd": 1.6075727999999998,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "00de44244a2c",
+      "decision": "dismiss",
+      "reason": "The clamp does let a try with attempts of 1e20 retry for as long as its body fails. That number is one the workflow's author wrote, and how often a workflow retries belongs to whoever writes or runs it, so a missing ceiling is not a defect. The clamp only keeps the float-to-int conversion defined. Cancelling the run stops the loop, because the wait between attempts checks the context.",
+      "evidence": [
+        "source/runner/board.go:1340-1346",
+        "source/runner/board.go:1413-1425",
+        "source/schemas/core-manifests.yaml:68-72",
+        "docs/adr/0013-control-flow-nests.md:276"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every core.try and every attempts value in the tree. The documents, fixtures and tests use 1 to 3, and nothing ships or documents a value like 1e20. No ordinary author writes it, and the retry count is the author's own choice.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "a70a1170cc62",
+      "decision": "dismiss",
+      "reason": "On a 32-bit build, attempts between 2^31 and 1e18 would convert to an implementation-defined int. Reaching that takes an attempts value above two billion, which no ordinary author writes. The effect stays in that author's own run, whose retry budget is then wrong.",
+      "evidence": [
+        "source/runner/board.go:1343",
+        "source/runner/board.go:1325",
+        "source/schemas/core-manifests.yaml:68-72",
+        "source/runner/park_test.go:455-459"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the attempts values in the documents, fixtures and tests: all are 1 to 3, and the one that parks after changing its source variable starts from 2. I also searched for 32-bit targets (386, arm, GOARCH) and found none built or documented. No untrusted party supplies the value in anything shipped, and an author's own absurd value spoils only their own run.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "7593331ffea4",
+      "decision": "dismiss",
+      "reason": "The path exists only when a Host replaces Hatua's own core.end, core.map or core.return manifest with one marking the published field secret. Those fields exist to publish values: the run's outcome, the step's outputs and the block's results. The core manifests declare none of them secret, and the schema says manifests under core. come from the SDKs and not from a Host.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:103-113",
+        "source/schemas/core-manifests.yaml:157-167",
+        "source/schemas/core-manifests.yaml:183-189",
+        "source/schemas/component-manifest.schema.yaml:51"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. They are on Host components, or on an added key field of core.try, core.wait and core.signal in a test. No manifest, document or example marks core.end.outcome, core.map.entries or a core.return field secret. Making a field whose job is to publish its value secret is not a documented use.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "2945f9b91373",
+      "decision": "dismiss",
+      "reason": "NewRunner refuses only a Host manifest that marks a core control field secret, here core.signal's timeout. Nothing ships such a manifest, and ADR-0043 documents the refusal. The Host gets an error naming the use and the field.",
+      "evidence": [
+        "source/runner/engine.go:423-432",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:216-231",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. Only the test of this refusal marks a control field secret. No shipped catalogue, example or document marks core.signal's timeout, or any other control field, secret, so no Host following the documentation is stopped at startup.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "388942de861d",
+      "decision": "dismiss",
+      "reason": "The scenario needs a Host that already replaced core.signal's manifest with one marking name secret and has runs stored under it. Nothing ships or documents that manifest. The core manifest declares name as plain text, and ADR-0043 says a control field cannot be secret.",
+      "evidence": [
+        "source/runner/engine.go:423-432",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:216-226",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. None outside the test of this refusal marks core.signal's name or another control field secret, so no documented configuration leaves stored runs that would need a migration.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "db190fa40074",
+      "decision": "dismiss",
+      "reason": "While Serve drains, serving stays true, so each Resume of a distinct run adds one entry to the woken set. An entry is a run id and a boolean, for a run the Store already holds in full and that the same Resume has just committed. Serve drops the whole set as it returns.",
+      "evidence": [
+        "source/runner/scheduler.go:84-89",
+        "source/runner/scheduler.go:131-137",
+        "source/runner/runner.go:524-533",
+        "source/runner/runner.go:443-451"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. The set holds one short id per stored run resumed during a drain, repeats of an id share an entry, and Serve's return frees it. No run is lost or delayed by it, because the resumed runs are queued in the Store and the next Serve polls at once. In the tree, only tests call Runner.Resume.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "6f24bcc444a5",
+      "decision": "dismiss",
+      "reason": "With a scheduler that polls after every worker's end, the poll at run_b's end normally lands within the 20 ms sleep, and the exact comparison with the earlier count fails the test. The test misses it only when the worker's completion or the Serve goroutine is held up for more than 20 ms.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1085-1095",
+        "source/runner/scheduler.go:147-153",
+        "source/runner/scheduler.go:485-491"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I read the test against the broken behaviour the finding describes. It fails in the ordinary case, and the miss needs unlucky scheduling. The last assertion is about run_a's own poll, so its accepting any increase does not weaken the check at run_b's end.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "c4019b997e64",
+      "decision": "dismiss",
+      "reason": "With the cleanup removed, the test normally fails. A Serve still in its loop reads the wake and empties the set within the 10 ms sleep, so the test signals again until Serve is in its drain. The id then stays in the set after Serve returns, and the final assertion reports it. A false pass needs the Serve goroutine to go unscheduled for the whole 10 ms and then to pick the wake over the cancellation.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1118-1133",
+        "source/runner/scheduler.go:130-146",
+        "source/runner/scheduler.go:84-89"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I read the test against a Serve without the cleanup. It catches the missing cleanup in the ordinary case, and the miss needs unlucky scheduling followed by an unlucky select choice.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "931ffe38ca00",
+      "decision": "dismiss",
+      "reason": "raise does put the resolved message and outcome into the run's error. They are secret only if a Host replaces Hatua's core.fail or core.stop manifest with one marking them so. The core manifests declare message as text that reads in the run's history and outcome as values the failure carries, so publishing them is what the fields are for.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:115-147",
+        "source/runner/board.go:528-543",
+        "source/schemas/component-manifest.schema.yaml:51"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. No manifest, document, example or test marks message or outcome of core.fail or core.stop secret. A secret failure message, on a field meant for the run's history, is not a documented use.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "bd01fd0824ac",
+      "decision": "dismiss",
+      "reason": "forEach does store the resolved list as loop progress. The list is secret only if a Host replaces Hatua's core.for_each manifest with one marking it so. The core manifest declares list as a reference to another value, while a secret field holds a literal the author typed.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:38-51",
+        "source/runner/board.go:1216-1227",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:11-14"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. No manifest, document, example or test marks core.for_each's list secret, and every documented use has list refer to a value that already exists in the run.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "d43d493eacb4",
+      "decision": "dismiss",
+      "reason": "The scenario needs a Host manifest for core.set_var that declares value as a secret field. Hatua's manifest declares no fields for that verb and says value is not a manifest field. The step's job is to write the value into a variable, and ADR-0043 says a definition that copies a secret into a variable stores it in plaintext.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:169-178",
+        "source/runner/board.go:1527-1545",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:57-59"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. No manifest, document, example or test declares a secret field on core.set_var, and the core manifest says value is not a manifest field at all.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "ed265109d1ab",
+      "decision": "dismiss",
+      "reason": "The caught failure does carry core.fail's message into the stored try state. The message is secret only if a Host replaces Hatua's core.fail manifest with one marking it so. The core manifest declares it as text that reads in the run's history, and a try's handler is meant to read it as error.message.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:115-130",
+        "source/schemas/core-manifests.yaml:87-94",
+        "source/runner/board.go:1440-1453"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every secret field declaration in the tree. No manifest, document, example or test marks core.fail's message secret, so nothing shipped or documented puts a declared secret into the try state this way.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "789d60e3d28e",
+      "decision": "dismiss",
+      "reason": "The scenario needs a workflow whose author takes the try's attempts straight from a signal's payload. No workflow in the tree or the documentation does that. How often a workflow retries, including what the author lets set it, belongs to whoever writes it, so a missing ceiling is not a defect. Cancelling the run stops the loop.",
+      "evidence": [
+        "source/runner/board.go:1340-1346",
+        "source/runner/board.go:1413-1425",
+        "source/schemas/core-manifests.yaml:68-72",
+        "docs/adr/0013-control-flow-nests.md:276",
+        "source/runner/park_test.go:455-459"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched for every attempts value given as an expression. The only ones are in tests, reading a variable the workflow declares or a name that does not resolve. None reads a signal or trigger payload, and the documentation shows only small literals, so no untrusted party supplies the value in anything shipped or documented.",
+      "no_gain": false,
+      "harm": "none"
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 88505,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.6075727999999998,
+    "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 163818,
+      "cache_read_input_tokens": 403644,
+      "output_tokens": 10813,
+      "output_tokens_details": {
+        "thinking_tokens": 2776
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 163818,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4680,
+          "cache_read_input_tokens": 154595,
+          "cache_creation_input_tokens": 21435,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 21435
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 10,
+        "outputTokens": 10813,
+        "cacheReadInputTokens": 403644,
+        "cacheCreationInputTokens": 163818,
+        "webSearchRequests": 0,
+        "costUSD": 1.6075727999999998,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 2776,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 163818,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 28,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"00de44244a2c\", \"decision\": \"dismiss\", \"reason\": \"The clamp does let a try with attempts of 1e20 retry for as long as its body fails. That number is one the workflow's author wrote, and how often a workflow retries belongs to whoever writes or runs it, so a missing ceiling is not a defect. The clamp only keeps the float-to-int conversion defined. Cancelling the run stops the loop, because the wait between attempts checks the context.\", \"evidence\": [\"source/runner/board.go:1340-1346\", \"source/runner/board.go:1413-1425\", \"source/schemas/core-manifests.yaml:68-72\", \"docs/adr/0013-control-flow-nests.md:276\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every core.try and every attempts value in the tree. The documents, fixtures and tests use 1 to 3, and nothing ships or documents a value like 1e20. No ordinary author writes it, and the retry count is the author's own choice.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"a70a1170cc62\", \"decision\": \"dismiss\", \"reason\": \"On a 32-bit build, attempts between 2^31 and 1e18 would convert to an implementation-defined int. Reaching that takes an attempts value above two billion, which no ordinary author writes. The effect stays in that author's own run, whose retry budget is then wrong.\", \"evidence\": [\"source/runner/board.go:1343\", \"source/runner/board.go:1325\", \"source/schemas/core-manifests.yaml:68-72\", \"source/runner/park_test.go:455-459\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched the attempts values in the documents, fixtures and tests: all are 1 to 3, and the one that parks after changing its source variable starts from 2. I also searched for 32-bit targets (386, arm, GOARCH) and found none built or documented. No untrusted party supplies the value in anything shipped, and an author's own absurd value spoils only their own run.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"7593331ffea4\", \"decision\": \"dismiss\", \"reason\": \"The path exists only when a Host replaces Hatua's own core.end, core.map or core.return manifest with one marking the published field secret. Those fields exist to publish values: the run's outcome, the step's outputs and the block's results. The core manifests declare none of them secret, and the schema says manifests under core. come from the SDKs and not from a Host.\", \"evidence\": [\"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:103-113\", \"source/schemas/core-manifests.yaml:157-167\", \"source/schemas/core-manifests.yaml:183-189\", \"source/schemas/component-manifest.schema.yaml:51\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. They are on Host components, or on an added key field of core.try, core.wait and core.signal in a test. No manifest, document or example marks core.end.outcome, core.map.entries or a core.return field secret. Making a field whose job is to publish its value secret is not a documented use.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"2945f9b91373\", \"decision\": \"dismiss\", \"reason\": \"NewRunner refuses only a Host manifest that marks a core control field secret, here core.signal's timeout. Nothing ships such a manifest, and ADR-0043 documents the refusal. The Host gets an error naming the use and the field.\", \"evidence\": [\"source/runner/engine.go:423-432\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:216-231\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. Only the test of this refusal marks a control field secret. No shipped catalogue, example or document marks core.signal's timeout, or any other control field, secret, so no Host following the documentation is stopped at startup.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"388942de861d\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a Host that already replaced core.signal's manifest with one marking name secret and has runs stored under it. Nothing ships or documents that manifest. The core manifest declares name as plain text, and ADR-0043 says a control field cannot be secret.\", \"evidence\": [\"source/runner/engine.go:423-432\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:216-226\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. None outside the test of this refusal marks core.signal's name or another control field secret, so no documented configuration leaves stored runs that would need a migration.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"db190fa40074\", \"decision\": \"dismiss\", \"reason\": \"While Serve drains, serving stays true, so each Resume of a distinct run adds one entry to the woken set. An entry is a run id and a boolean, for a run the Store already holds in full and that the same Resume has just committed. Serve drops the whole set as it returns.\", \"evidence\": [\"source/runner/scheduler.go:84-89\", \"source/runner/scheduler.go:131-137\", \"source/runner/runner.go:524-533\", \"source/runner/runner.go:443-451\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything. The set holds one short id per stored run resumed during a drain, repeats of an id share an entry, and Serve's return frees it. No run is lost or delayed by it, because the resumed runs are queued in the Store and the next Serve polls at once. In the tree, only tests call Runner.Resume.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"6f24bcc444a5\", \"decision\": \"dismiss\", \"reason\": \"With a scheduler that polls after every worker's end, the poll at run_b's end normally lands within the 20 ms sleep, and the exact comparison with the earlier count fails the test. The test misses it only when the worker's completion or the Serve goroutine is held up for more than 20 ms.\", \"evidence\": [\"source/runner/scheduler_test.go:1085-1095\", \"source/runner/scheduler.go:147-153\", \"source/runner/scheduler.go:485-491\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I read the test against the broken behaviour the finding describes. It fails in the ordinary case, and the miss needs unlucky scheduling. The last assertion is about run_a's own poll, so its accepting any increase does not weaken the check at run_b's end.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"c4019b997e64\", \"decision\": \"dismiss\", \"reason\": \"With the cleanup removed, the test normally fails. A Serve still in its loop reads the wake and empties the set within the 10 ms sleep, so the test signals again until Serve is in its drain. The id then stays in the set after Serve returns, and the final assertion reports it. A false pass needs the Serve goroutine to go unscheduled for the whole 10 ms and then to pick the wake over the cancellation.\", \"evidence\": [\"source/runner/scheduler_test.go:1118-1133\", \"source/runner/scheduler.go:130-146\", \"source/runner/scheduler.go:84-89\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I read the test against a Serve without the cleanup. It catches the missing cleanup in the ordinary case, and the miss needs unlucky scheduling followed by an unlucky select choice.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"931ffe38ca00\", \"decision\": \"dismiss\", \"reason\": \"raise does put the resolved message and outcome into the run's error. They are secret only if a Host replaces Hatua's core.fail or core.stop manifest with one marking them so. The core manifests declare message as text that reads in the run's history and outcome as values the failure carries, so publishing them is what the fields are for.\", \"evidence\": [\"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:115-147\", \"source/runner/board.go:528-543\", \"source/schemas/component-manifest.schema.yaml:51\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. No manifest, document, example or test marks message or outcome of core.fail or core.stop secret. A secret failure message, on a field meant for the run's history, is not a documented use.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"bd01fd0824ac\", \"decision\": \"dismiss\", \"reason\": \"forEach does store the resolved list as loop progress. The list is secret only if a Host replaces Hatua's core.for_each manifest with one marking it so. The core manifest declares list as a reference to another value, while a secret field holds a literal the author typed.\", \"evidence\": [\"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:38-51\", \"source/runner/board.go:1216-1227\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:11-14\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. No manifest, document, example or test marks core.for_each's list secret, and every documented use has list refer to a value that already exists in the run.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"d43d493eacb4\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a Host manifest for core.set_var that declares value as a secret field. Hatua's manifest declares no fields for that verb and says value is not a manifest field. The step's job is to write the value into a variable, and ADR-0043 says a definition that copies a secret into a variable stores it in plaintext.\", \"evidence\": [\"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:169-178\", \"source/runner/board.go:1527-1545\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:57-59\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. No manifest, document, example or test declares a secret field on core.set_var, and the core manifest says value is not a manifest field at all.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"ed265109d1ab\", \"decision\": \"dismiss\", \"reason\": \"The caught failure does carry core.fail's message into the stored try state. The message is secret only if a Host replaces Hatua's core.fail manifest with one marking it so. The core manifest declares it as text that reads in the run's history, and a try's handler is meant to read it as error.message.\", \"evidence\": [\"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:115-130\", \"source/schemas/core-manifests.yaml:87-94\", \"source/runner/board.go:1440-1453\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every secret field declaration in the tree. No manifest, document, example or test marks core.fail's message secret, so nothing shipped or documented puts a declared secret into the try state this way.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"789d60e3d28e\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a workflow whose author takes the try's attempts straight from a signal's payload. No workflow in the tree or the documentation does that. How often a workflow retries, including what the author lets set it, belongs to whoever writes it, so a missing ceiling is not a defect. Cancelling the run stops the loop.\", \"evidence\": [\"source/runner/board.go:1340-1346\", \"source/runner/board.go:1413-1425\", \"source/schemas/core-manifests.yaml:68-72\", \"docs/adr/0013-control-flow-nests.md:276\", \"source/runner/park_test.go:455-459\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched for every attempts value given as an expression. The only ones are in tests, reading a variable the workflow declares or a name that does not resolve. None reads a signal or trigger payload, and the documentation shows only small literals, so no untrusted party supplies the value in anything shipped or documented.\", \"no_gain\": false, \"harm\": \"none\"}\n]}",
+    "duration_ms": 89259
+  }
+}

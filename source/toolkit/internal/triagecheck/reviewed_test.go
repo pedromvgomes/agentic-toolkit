@@ -81,7 +81,7 @@ func TestRecordRefusesAPassAgainstFewerFindingsThanItsReviewReported(t *testing.
 	r.reviewedPass([]string{"fp-1", "fp-2"})
 	sha := r.commit("a.go", 1)
 	wantFailure(t, "a smaller findings document", r.recordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", sha)}),
-		unreliable("the findings document leaves out findings the pass's review reported: fp-2"))
+		violating("the findings document leaves out findings the pass's review reported: fp-2"))
 }
 
 // A findings document that holds every finding the review reported records,
@@ -127,5 +127,5 @@ func TestRecordNamesTheFindingsItLeavesOutInSortedOrder(t *testing.T) {
 	})
 	sha := r.commit("a.go", 1)
 	wantFailure(t, "a smaller findings document", r.recordPass([]any{finding("fp-b", "RED")}, []any{fixedBy("fp-b", sha)}),
-		unreliable("the findings document leaves out findings the pass's review reported: fp-a, fp-c, fp-d"))
+		violating("the findings document leaves out findings the pass's review reported: fp-a, fp-c, fp-d"))
 }

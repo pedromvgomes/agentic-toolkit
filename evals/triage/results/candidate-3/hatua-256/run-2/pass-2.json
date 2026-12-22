@@ -1,0 +1,316 @@
+{
+  "dataset": "hatua-256",
+  "pass": "2",
+  "run": 2,
+  "commit": "5ed68a7542a3b67dc26786bf751d8646e0f803b7",
+  "handed": [
+    "2026-12-21T05:02:56Z|source/runner/runstate.go|811|Parking a wait writes manifest-declared secrets to the Store",
+    "2026-12-21T05:02:56Z|source/runner/runstate.go|814|Parking a wait persists plaintext from manifest-declared sec",
+    "2026-12-21T05:02:57Z|source/runner/memorystore.go|None|Inbox drops the public snapshot's payload isolation. A Host ",
+    "2026-12-21T05:02:57Z|source/runner/memorystore.go|None|MemoryStore.Inbox gives a Session reader a writable referenc",
+    "2026-12-21T05:02:57Z|source/runner/memorystore.go|338|Draining a large inbox still copies entries and scans them q",
+    "2026-12-21T05:02:57Z|source/runner/runner.go|522|Signal traverses and allocates a replacement for a large nes",
+    "2026-12-21T05:02:57Z|source/runner/runstate.go|None|Upgrading an in-flight try can silently reset its retry curs",
+    "2026-12-21T05:02:57Z|source/runner/runstate.go|None|A try's next progress commit can persist plaintext from a ma",
+    "2026-12-21T05:02:57Z|source/runner/runstate.go|None|Entering a try persists plaintext from manifest-declared sec",
+    "2026-12-21T05:02:57Z|source/runner/scheduler.go|None|An attempt that never acquires the Session cancels a valid w",
+    "2026-12-21T05:02:57Z|source/runner/scheduler.go|162|One signal or timer wake can cause a Store poll for every un",
+    "2026-12-21T05:02:57Z|source/runner/scheduler_test.go|None|The scheduler test can pass with the single missed-wake flag",
+    "2026-12-21T05:02:57Z|source/runner/scheduler_test.go|994|A scheduler test failure can hang the package until its glob",
+    "2026-12-21T05:03:00Z|source/runner/resume.go|1|The resume audit can permanently fail a concurrent fork sole"
+  ],
+  "prompt_sha256": "a4a7e26ed4f5b63776f93f4f12fea84156d1c65120aa29fea3f3c33bc4328ca1",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 182.7,
+  "cost_usd": 2.3056216000000003,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "5c1746dc6ec9",
+      "decision": "dismiss",
+      "reason": "parkAt does store the unmasked field map, but the leak needs a Host manifest that redefines core.wait@1 or core.signal@1 with an added `kind: secret` field. The shipped manifests for both verbs declare only for/until and name/timeout, none of them secret, and ResolveStep types the fields by those manifests. ADR 0014 says a Host declares none of the core manifests and that a Host redefining a core verb is the collision the decision exists to rule out.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:198-231",
+        "docs/adr/0014-namespace-roots-are-closed.md:58-71",
+        "source/runner/engine.go:443-453"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every manifest, conformance file, test, story and document in the tree for a core.wait or core.signal manifest carrying a secret field, and found none. `kind: secret` appears only on Host component manifests. The code would accept such a redefinition, but nobody ships or documents one, and a wait has no use for a credential.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "c506e8a07616",
+      "decision": "dismiss",
+      "reason": "This is the same sink as the other parkAt finding, with the same precondition: a Host-supplied core.wait@1 or core.signal@1 manifest that adds a `kind: secret` field. The manifests that ship for these verbs hold only durations, a time and a signal name, so no manifest-declared secret reaches WaitState.Input. ADR 0014 names redefining a core verb as what it exists to rule out.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:198-231",
+        "docs/adr/0014-namespace-roots-are-closed.md:58-71",
+        "source/runner/board.go:1576-1598"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched the tree's manifests, conformance scenarios, tests and documentation for a core.wait or core.signal manifest with a secret field, and found none. The only Host core-verb override in the conformance rules redefines core.for_each with no secret field.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "28f1c464a9c0",
+      "decision": "dismiss",
+      "reason": "Inbox does return the Store's own Payload maps, but nothing in the tree edits a returned payload. The Session contract says a Payload may be the map the Store holds and that a payload is immutable once delivered. The Runner's two readers only compare names, or copy the payload they consume.",
+      "evidence": [
+        "source/runner/store.go:288-291",
+        "source/runner/store.go:129-134",
+        "source/runner/board.go:1680-1688",
+        "source/runner/resume.go:411-420"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every call of Session.Inbox. The non-test callers are persister.inbox and dueSchedule, and neither writes to an entry's payload; the test callers read ids and entries. No documentation shows a Host editing a returned entry, and the interface documents the payload as immutable and possibly shared.",
+      "no_gain": false,
+      "harm": "data"
+    },
+    {
+      "fingerprint": "ebef63ffd384",
+      "decision": "dismiss",
+      "reason": "The scenario needs a Host component that takes a Session, reads the inbox and then edits a payload the interface documents as immutable and possibly the Store's own map. No such component exists. The Runner treats entries as read-only and copies the one it consumes. inboxOf, the helper the finding cites, is a test helper that only returns the slice.",
+      "evidence": [
+        "source/runner/store.go:288-291",
+        "source/runner/store.go:129-134",
+        "source/runner/board.go:1680-1688",
+        "source/runner/memorystore_test.go:989-998"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched all callers of Session.Inbox in the repository. Only persister.inbox, dueSchedule and tests call it, and none mutates a payload. Only trusted in-process Host code holding a Session could do so, against the documented contract.",
+      "no_gain": false,
+      "harm": "data"
+    },
+    {
+      "fingerprint": "fdcb3c671021",
+      "decision": "dismiss",
+      "reason": "The quadratic visit count is real, but each visit copies one small SignalEntry header (two strings and a map reference), not a payload. Every one of the N core.signal steps also makes a Commit that deep-copies the whole Run State under the same mutex, so the inbox scan is not what a drain costs. MemoryStore is documented for tests and short-lived single-process Hosts.",
+      "evidence": [
+        "source/runner/memorystore.go:335-338",
+        "source/runner/memorystore.go:295-297",
+        "source/runner/memorystore.go:18-23",
+        "source/runner/engine.go:30"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything measurable. Consuming N signals needs N core.signal steps, a core.repeat is capped at 1000 passes by default, and at that size the header copies are far smaller than the Run State clones the same steps already make. No caller in the tree builds an inbox large enough to delay other Store operations.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "cd97da78532a",
+      "decision": "dismiss",
+      "reason": "A retried Signal does normalize its payload before Deliver discards it. That work runs once per call on the caller's own goroutine, outside the Store's mutex, and is linear in a payload the caller has just built. The duplicate check then returns before anything is copied or stored.",
+      "evidence": [
+        "source/runner/runner.go:508-510",
+        "source/runner/memorystore.go:156-167"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. The retry's result is correct, no lock is held during the traversal, no other run is delayed, and the cost is no more than the caller spent building or decoding the same payload for the retry.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "e6cecf537d04",
+      "decision": "dismiss",
+      "reason": "The scenario needs a stored TryState with Attempt set and Attempts empty. In this code only enterTry, retry and handling write a TryState. try() calls enterTry, which stores a budget of at least 1, before it can call retry, and retry carries that budget forward, so Attempt is never stored without Attempts. The accepted ADR for the previous behaviour says the retry count was Go-local and not persisted, so earlier runners stored no Attempt either.",
+      "evidence": [
+        "source/runner/board.go:1334-1353",
+        "source/runner/runstate.go:1394-1395",
+        "source/runner/runstate.go:1412-1413",
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:159-161"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every writer of TryState and the documents describing stored try progress. No writer produces an Attempt without its budget, and the documented earlier format held no attempt at all, so no Store holds the legacy checkpoint the scenario starts from.",
+      "no_gain": false,
+      "harm": "data"
+    },
+    {
+      "fingerprint": "0e7561e88719",
+      "decision": "dismiss",
+      "reason": "enterTry stores the unmasked field map, but a secret reaches it only if a Host redefines core.try@1 with an added `kind: secret` field. The shipped core.try manifest declares only attempts and backoff_ms, both numbers. ADR 0014 says a Host declares none of the core manifests and that redefining a core verb is the collision it exists to rule out.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:59-77",
+        "docs/adr/0014-namespace-roots-are-closed.md:58-71",
+        "source/runner/board.go:1335-1342"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every manifest, conformance file, test and document for a core.try manifest with a secret field, and found none. The code would accept one, but nobody ships or documents it, and a retry container has no use for a credential.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "415b7e89f94e",
+      "decision": "dismiss",
+      "reason": "This is the same sink and precondition as the other enterTry finding: a Host-supplied core.try@1 manifest with an extra `kind: secret` field. The shipped manifest has two number fields and no secret, so no manifest-declared secret reaches TryState.Input in the code as it ships.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:59-77",
+        "docs/adr/0014-namespace-roots-are-closed.md:58-71",
+        "source/runner/board.go:1335-1342"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched the tree's manifests, conformance scenarios, tests and documentation for a core.try manifest declaring a secret field, and found none. No documented use adds a credential to a core verb.",
+      "no_gain": false,
+      "harm": "security"
+    },
+    {
+      "fingerprint": "d96437783411",
+      "decision": "fix",
+      "reason": "work's deferred cleanup disarms the run's timer whenever the worker did not park it, including when StartSession returned ErrSessionHeld and the worker never touched the run. The run is then still parked on the same deadline with no timer. An ErrSessionHeld run is not entered in refused, and its freed slot triggers no poll, so nothing looks at it again before the next poll interval. A short-lived Session on an existing run is ordinary: a Submit retried with the same run id takes one, finds the Run State and closes it without changing the schedule.",
+      "evidence": [
+        "source/runner/scheduler.go:474-476",
+        "source/runner/scheduler.go:526-528",
+        "source/runner/scheduler.go:138-144",
+        "source/runner/runner.go:363-384"
+      ],
+      "reachable_by": "source/runner/runner.go:363",
+      "loses": "A Host whose run waits on a core.signal with a timeout: the run is carried on up to a whole poll interval after its deadline, although Serve documents that it resumes at its wake time.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In scheduler.work, keep the run's existing wake timer when engine.resume returned an error matching ErrSessionHeld: record that in a flag beside `parked` and have the deferred cleanup call s.disarm only when the worker neither parked the run nor was refused the Session. Every other ending still disarms. If the other holder ended the run, the kept timer costs one needless wake. Reuse the existing arm/disarm mechanism, and update the comments on `parked` and `disarm`. Add a scheduler test in which a run parked on a signal with a timeout is signalled while another Session briefly holds it, asserting that its timer stays armed and that the run is carried on at the deadline with no poll interval firing.",
+      "fix_files": [
+        "source/runner/scheduler.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "7116e5acdad2",
+      "decision": "dismiss",
+      "reason": "A wake does mark every in-flight run, but each mark is deleted as that run ends, so one wake adds at most one Due call per run in flight, bounded by WithMaxConcurrentRuns (5 by default). A worker carrying a run on already makes several Store calls: StartSession, Load, commits and Close. One more bounded query as it ends does not change what the run costs the Store.",
+      "evidence": [
+        "source/runner/scheduler.go:131-144",
+        "source/runner/scheduler.go:270-283",
+        "source/runner/runner.go:22",
+        "source/runner/resume.go:240-290"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything that matters. The extra polls are capped by the number of runs in flight at the wake, are spent once each, return correct results, and are fewer than the Store calls those same runs already make. Nothing in the tree shows a Host for which they delay other work.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "fcd82f76cb42",
+      "decision": "dismiss",
+      "reason": "The interleaving described does not let the old single flag pass. When Serve polls on B's completion, A is still in inFlight until A's own end is read, so poll skips A even if Due lists it; the flag is then spent and A is never carried on, which fails the test. The test could miss the regression only if A finished its whole ending and queued on `ended` before B, whose worker has only a disarm and an abandon left after Await returns.",
+      "evidence": [
+        "source/runner/scheduler.go:300-302",
+        "source/runner/scheduler.go:138-144",
+        "source/runner/scheduler.go:474-480",
+        "source/runner/scheduler_test.go:1019-1024"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The test catches the regression its name promises in the ordering it sets up. The remaining miss needs A's worker to overtake B's last two statements, which is unlucky scheduling and not a test that passes with the behaviour broken.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "e2c0648f2f00",
+      "decision": "dismiss",
+      "reason": "If an assertion before the two closes failed, the serve cleanup would wait on workers blocked in the held Commits until the package timeout. That happens only once the test has already failed, and the package still fails. While the code works, both channels are closed on the normal path.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1015-1023",
+        "source/runner/runner_test.go:597-603"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nothing triggers it in the code as it ships, because the assertions before the closes hold. When one fails, the test still fails, only later, so no broken behaviour passes unnoticed and nobody using the runner loses anything.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "bd7ee024278c",
+      "decision": "fix",
+      "reason": "enterTry now stores a TryState as soon as a try resolves its budget, before its body runs. rederivable counts every key of state.Tries as held progress, and refuses a try holding a core.set_var in a concurrent fork's Branch. A walk cancelled between enterTry and the first child's commit therefore stores a budget-only entry, and the next resume commits the run failed through stopUnresumable, although no child ran and there is no write to re-derive. A sibling Branch's commit followed by a crash stores the same state. Every later resume is refused alike.",
+      "evidence": [
+        "source/runner/board.go:1339-1355",
+        "source/runner/runstate.go:1372-1376",
+        "source/runner/resume.go:478-513",
+        "source/runner/resume.go:383-385"
+      ],
+      "reachable_by": "source/runner/scheduler.go:52",
+      "loses": "A Host that restarts Serve while such a run is in flight: the run, which could be resumed safely, is marked failed for good, and the work its other Branches committed cannot be carried on.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "data",
+      "fix": "In rederivable, add a state.Tries path to held only when its entry shows progress: Handling is set or Attempt is above 0. An entry holding only Attempts, BackoffMS and Input is the budget resolved on entry. Leave the other sources (Outputs, Forks, Loops, Frames, Attempts) as they are: they still place any committed descendant beneath the try, so a try whose body has progressed stays refused by the existing audit. Say in the comments on rederivable and resume that a budget alone is not progress. Add tests in resume_test.go, using storeRunState and concurrentRunState: a budget-only TryState at a try holding a core.set_var in a concurrent Branch resumes to success with an uninterrupted run's variables, while the same try with Attempt 2, with Handling set, or with a committed child is still refused with an *UnresumableBranchError.",
+      "fix_files": [
+        "source/runner/resume.go",
+        "source/runner/resume_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 181314,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 2.3056216000000003,
+    "usage": {
+      "input_tokens": 16,
+      "cache_creation_input_tokens": 211609,
+      "cache_read_input_tokens": 930128,
+      "output_tokens": 21333,
+      "output_tokens_details": {
+        "thinking_tokens": 8297
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 211609,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 5429,
+          "cache_read_input_tokens": 217541,
+          "cache_creation_input_tokens": 6358,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 6358
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 16,
+        "outputTokens": 21333,
+        "cacheReadInputTokens": 930128,
+        "cacheCreationInputTokens": 211609,
+        "webSearchRequests": 0,
+        "costUSD": 2.3056216000000003,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 8297,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 211609,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 44,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"5c1746dc6ec9\", \"decision\": \"dismiss\", \"reason\": \"parkAt does store the unmasked field map, but the leak needs a Host manifest that redefines core.wait@1 or core.signal@1 with an added `kind: secret` field. The shipped manifests for both verbs declare only for/until and name/timeout, none of them secret, and ResolveStep types the fields by those manifests. ADR 0014 says a Host declares none of the core manifests and that a Host redefining a core verb is the collision the decision exists to rule out.\", \"evidence\": [\"source/schemas/core-manifests.yaml:198-231\", \"docs/adr/0014-namespace-roots-are-closed.md:58-71\", \"source/runner/engine.go:443-453\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every manifest, conformance file, test, story and document in the tree for a core.wait or core.signal manifest carrying a secret field, and found none. `kind: secret` appears only on Host component manifests. The code would accept such a redefinition, but nobody ships or documents one, and a wait has no use for a credential.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"c506e8a07616\", \"decision\": \"dismiss\", \"reason\": \"This is the same sink as the other parkAt finding, with the same precondition: a Host-supplied core.wait@1 or core.signal@1 manifest that adds a `kind: secret` field. The manifests that ship for these verbs hold only durations, a time and a signal name, so no manifest-declared secret reaches WaitState.Input. ADR 0014 names redefining a core verb as what it exists to rule out.\", \"evidence\": [\"source/schemas/core-manifests.yaml:198-231\", \"docs/adr/0014-namespace-roots-are-closed.md:58-71\", \"source/runner/board.go:1576-1598\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched the tree's manifests, conformance scenarios, tests and documentation for a core.wait or core.signal manifest with a secret field, and found none. The only Host core-verb override in the conformance rules redefines core.for_each with no secret field.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"28f1c464a9c0\", \"decision\": \"dismiss\", \"reason\": \"Inbox does return the Store's own Payload maps, but nothing in the tree edits a returned payload. The Session contract says a Payload may be the map the Store holds and that a payload is immutable once delivered. The Runner's two readers only compare names, or copy the payload they consume.\", \"evidence\": [\"source/runner/store.go:288-291\", \"source/runner/store.go:129-134\", \"source/runner/board.go:1680-1688\", \"source/runner/resume.go:411-420\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every call of Session.Inbox. The non-test callers are persister.inbox and dueSchedule, and neither writes to an entry's payload; the test callers read ids and entries. No documentation shows a Host editing a returned entry, and the interface documents the payload as immutable and possibly shared.\", \"no_gain\": false, \"harm\": \"data\"},\n{\"fingerprint\": \"ebef63ffd384\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a Host component that takes a Session, reads the inbox and then edits a payload the interface documents as immutable and possibly the Store's own map. No such component exists. The Runner treats entries as read-only and copies the one it consumes. inboxOf, the helper the finding cites, is a test helper that only returns the slice.\", \"evidence\": [\"source/runner/store.go:288-291\", \"source/runner/store.go:129-134\", \"source/runner/board.go:1680-1688\", \"source/runner/memorystore_test.go:989-998\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched all callers of Session.Inbox in the repository. Only persister.inbox, dueSchedule and tests call it, and none mutates a payload. Only trusted in-process Host code holding a Session could do so, against the documented contract.\", \"no_gain\": false, \"harm\": \"data\"},\n{\"fingerprint\": \"fdcb3c671021\", \"decision\": \"dismiss\", \"reason\": \"The quadratic visit count is real, but each visit copies one small SignalEntry header (two strings and a map reference), not a payload. Every one of the N core.signal steps also makes a Commit that deep-copies the whole Run State under the same mutex, so the inbox scan is not what a drain costs. MemoryStore is documented for tests and short-lived single-process Hosts.\", \"evidence\": [\"source/runner/memorystore.go:335-338\", \"source/runner/memorystore.go:295-297\", \"source/runner/memorystore.go:18-23\", \"source/runner/engine.go:30\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything measurable. Consuming N signals needs N core.signal steps, a core.repeat is capped at 1000 passes by default, and at that size the header copies are far smaller than the Run State clones the same steps already make. No caller in the tree builds an inbox large enough to delay other Store operations.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"cd97da78532a\", \"decision\": \"dismiss\", \"reason\": \"A retried Signal does normalize its payload before Deliver discards it. That work runs once per call on the caller's own goroutine, outside the Store's mutex, and is linear in a payload the caller has just built. The duplicate check then returns before anything is copied or stored.\", \"evidence\": [\"source/runner/runner.go:508-510\", \"source/runner/memorystore.go:156-167\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything. The retry's result is correct, no lock is held during the traversal, no other run is delayed, and the cost is no more than the caller spent building or decoding the same payload for the retry.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"e6cecf537d04\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a stored TryState with Attempt set and Attempts empty. In this code only enterTry, retry and handling write a TryState. try() calls enterTry, which stores a budget of at least 1, before it can call retry, and retry carries that budget forward, so Attempt is never stored without Attempts. The accepted ADR for the previous behaviour says the retry count was Go-local and not persisted, so earlier runners stored no Attempt either.\", \"evidence\": [\"source/runner/board.go:1334-1353\", \"source/runner/runstate.go:1394-1395\", \"source/runner/runstate.go:1412-1413\", \"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:159-161\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every writer of TryState and the documents describing stored try progress. No writer produces an Attempt without its budget, and the documented earlier format held no attempt at all, so no Store holds the legacy checkpoint the scenario starts from.\", \"no_gain\": false, \"harm\": \"data\"},\n{\"fingerprint\": \"0e7561e88719\", \"decision\": \"dismiss\", \"reason\": \"enterTry stores the unmasked field map, but a secret reaches it only if a Host redefines core.try@1 with an added `kind: secret` field. The shipped core.try manifest declares only attempts and backoff_ms, both numbers. ADR 0014 says a Host declares none of the core manifests and that redefining a core verb is the collision it exists to rule out.\", \"evidence\": [\"source/schemas/core-manifests.yaml:59-77\", \"docs/adr/0014-namespace-roots-are-closed.md:58-71\", \"source/runner/board.go:1335-1342\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every manifest, conformance file, test and document for a core.try manifest with a secret field, and found none. The code would accept one, but nobody ships or documents it, and a retry container has no use for a credential.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"415b7e89f94e\", \"decision\": \"dismiss\", \"reason\": \"This is the same sink and precondition as the other enterTry finding: a Host-supplied core.try@1 manifest with an extra `kind: secret` field. The shipped manifest has two number fields and no secret, so no manifest-declared secret reaches TryState.Input in the code as it ships.\", \"evidence\": [\"source/schemas/core-manifests.yaml:59-77\", \"docs/adr/0014-namespace-roots-are-closed.md:58-71\", \"source/runner/board.go:1335-1342\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched the tree's manifests, conformance scenarios, tests and documentation for a core.try manifest declaring a secret field, and found none. No documented use adds a credential to a core verb.\", \"no_gain\": false, \"harm\": \"security\"},\n{\"fingerprint\": \"d96437783411\", \"decision\": \"fix\", \"reason\": \"work's deferred cleanup disarms the run's timer whenever the worker did not park it, including when StartSession returned ErrSessionHeld and the worker never touched the run. The run is then still parked on the same deadline with no timer. An ErrSessionHeld run is not entered in refused, and its freed slot triggers no poll, so nothing looks at it again before the next poll interval. A short-lived Session on an existing run is ordinary: a Submit retried with the same run id takes one, finds the Run State and closes it without changing the schedule.\", \"evidence\": [\"source/runner/scheduler.go:474-476\", \"source/runner/scheduler.go:526-528\", \"source/runner/scheduler.go:138-144\", \"source/runner/runner.go:363-384\"], \"reachable_by\": \"source/runner/runner.go:363\", \"loses\": \"A Host whose run waits on a core.signal with a timeout: the run is carried on up to a whole poll interval after its deadline, although Serve documents that it resumes at its wake time.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\", \"fix\": \"In scheduler.work, keep the run's existing wake timer when engine.resume returned an error matching ErrSessionHeld: record that in a flag beside `parked` and have the deferred cleanup call s.disarm only when the worker neither parked the run nor was refused the Session. Every other ending still disarms. If the other holder ended the run, the kept timer costs one needless wake. Reuse the existing arm/disarm mechanism, and update the comments on `parked` and `disarm`. Add a scheduler test in which a run parked on a signal with a timeout is signalled while another Session briefly holds it, asserting that its timer stays armed and that the run is carried on at the deadline with no poll interval firing.\", \"fix_files\": [\"source/runner/scheduler.go\", \"source/runner/scheduler_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"7116e5acdad2\", \"decision\": \"dismiss\", \"reason\": \"A wake does mark every in-flight run, but each mark is deleted as that run ends, so one wake adds at most one Due call per run in flight, bounded by WithMaxConcurrentRuns (5 by default). A worker carrying a run on already makes several Store calls: StartSession, Load, commits and Close. One more bounded query as it ends does not change what the run costs the Store.\", \"evidence\": [\"source/runner/scheduler.go:131-144\", \"source/runner/scheduler.go:270-283\", \"source/runner/runner.go:22\", \"source/runner/resume.go:240-290\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything that matters. The extra polls are capped by the number of runs in flight at the wake, are spent once each, return correct results, and are fewer than the Store calls those same runs already make. Nothing in the tree shows a Host for which they delay other work.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"fcd82f76cb42\", \"decision\": \"dismiss\", \"reason\": \"The interleaving described does not let the old single flag pass. When Serve polls on B's completion, A is still in inFlight until A's own end is read, so poll skips A even if Due lists it; the flag is then spent and A is never carried on, which fails the test. The test could miss the regression only if A finished its whole ending and queued on `ended` before B, whose worker has only a disarm and an abandon left after Await returns.\", \"evidence\": [\"source/runner/scheduler.go:300-302\", \"source/runner/scheduler.go:138-144\", \"source/runner/scheduler.go:474-480\", \"source/runner/scheduler_test.go:1019-1024\"], \"not_worth_fixing\": true, \"not_worth_because\": \"The test catches the regression its name promises in the ordering it sets up. The remaining miss needs A's worker to overtake B's last two statements, which is unlucky scheduling and not a test that passes with the behaviour broken.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"e2c0648f2f00\", \"decision\": \"dismiss\", \"reason\": \"If an assertion before the two closes failed, the serve cleanup would wait on workers blocked in the held Commits until the package timeout. That happens only once the test has already failed, and the package still fails. While the code works, both channels are closed on the normal path.\", \"evidence\": [\"source/runner/scheduler_test.go:1015-1023\", \"source/runner/runner_test.go:597-603\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nothing triggers it in the code as it ships, because the assertions before the closes hold. When one fails, the test still fails, only later, so no broken behaviour passes unnoticed and nobody using the runner loses anything.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"bd7ee024278c\", \"decision\": \"fix\", \"reason\": \"enterTry now stores a TryState as soon as a try resolves its budget, before its body runs. rederivable counts every key of state.Tries as held progress, and refuses a try holding a core.set_var in a concurrent fork's Branch. A walk cancelled between enterTry and the first child's commit therefore stores a budget-only entry, and the next resume commits the run failed through stopUnresumable, although no child ran and there is no write to re-derive. A sibling Branch's commit followed by a crash stores the same state. Every later resume is refused alike.\", \"evidence\": [\"source/runner/board.go:1339-1355\", \"source/runner/runstate.go:1372-1376\", \"source/runner/resume.go:478-513\", \"source/runner/resume.go:383-385\"], \"reachable_by\": \"source/runner/scheduler.go:52\", \"loses\": \"A Host that restarts Serve while such a run is in flight: the run, which could be resumed safely, is marked failed for good, and the work its other Branches committed cannot be carried on.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"data\", \"fix\": \"In rederivable, add a state.Tries path to held only when its entry shows progress: Handling is set or Attempt is above 0. An entry holding only Attempts, BackoffMS and Input is the budget resolved on entry. Leave the other sources (Outputs, Forks, Loops, Frames, Attempts) as they are: they still place any committed descendant beneath the try, so a try whose body has progressed stays refused by the existing audit. Say in the comments on rederivable and resume that a budget alone is not progress. Add tests in resume_test.go, using storeRunState and concurrentRunState: a budget-only TryState at a try holding a core.set_var in a concurrent Branch resumes to success with an uninterrupted run's variables, while the same try with Attempt 2, with Handling set, or with a committed child is still refused with an *UnresumableBranchError.\", \"fix_files\": [\"source/runner/resume.go\", \"source/runner/resume_test.go\"], \"local_fix\": false, \"intricate\": false}\n]}",
+    "duration_ms": 182122
+  }
+}

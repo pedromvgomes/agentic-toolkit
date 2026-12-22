@@ -201,7 +201,52 @@ func checkOpenShape(open obj) error {
 			return err
 		}
 	}
+	if err := checkRejectedShape(open); err != nil {
+		return err
+	}
 	return checkReviewedShape(open, "the open step")
+}
+
+// checkRejectedShape fails unless the rejected reports the open step holds
+// each have their head, time and errors, and its locks are strings by name by
+// fingerprint. A step none of whose reports was rejected has neither key.
+func checkRejectedShape(open obj) error {
+	violations, err := ledgerdoc.Require(open, "violations", []string{ledgerdoc.KindList}, "the open step", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(violations) {
+		where := fmt.Sprintf("violation %d", n)
+		violation, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+		}
+		for _, key := range []string{"at", "head"} {
+			if _, err := ledgerdoc.Require(violation, key, []string{ledgerdoc.KindStr}, where, false); err != nil {
+				return err
+			}
+		}
+		if err := ledgerdoc.RequireStrings(violation, "errors", where); err != nil {
+			return err
+		}
+	}
+	locks, err := ledgerdoc.Require(open, "locks", []string{ledgerdoc.KindDict}, "the open step", true)
+	if err != nil || locks == nil {
+		return err
+	}
+	for fp, raw := range locks.(obj) {
+		where := "the lock of " + ledgerdoc.Repr(fp)
+		values, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+		}
+		for name := range values {
+			if _, err := ledgerdoc.Require(values, name, []string{ledgerdoc.KindStr}, where, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // checkReviewedShape fails unless the review a step holds, when it holds one,
@@ -263,6 +308,23 @@ func checkStepShape(n int, raw any) error {
 	for _, key := range []string{"commits", "unfixed"} {
 		if err := ledgerdoc.RequireStrings(step, key, where); err != nil {
 			return err
+		}
+	}
+	// A step whose every commit is a finding's fix has no other_commits.
+	others, err := ledgerdoc.Require(step, "other_commits", []string{ledgerdoc.KindList}, where, true)
+	if err != nil {
+		return err
+	}
+	for i, raw := range ledgerdoc.AsList(others) {
+		at := fmt.Sprintf("%s other commit %d", where, i)
+		other, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", at, ledgerdoc.KindOf(raw))
+		}
+		for _, key := range []string{"commit", "reason"} {
+			if _, err := ledgerdoc.Require(other, key, []string{ledgerdoc.KindStr}, at, false); err != nil {
+				return err
+			}
 		}
 	}
 	return checkReviewedShape(step, where)

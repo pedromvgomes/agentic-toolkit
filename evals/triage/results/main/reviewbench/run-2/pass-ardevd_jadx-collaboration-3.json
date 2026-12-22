@@ -1,0 +1,152 @@
+{
+  "dataset": "reviewbench",
+  "pass": "ardevd_jadx-collaboration-3",
+  "run": 2,
+  "commit": "853179dcb73aed6afab52d11324ea3ff3eac8b8a",
+  "handed": [
+    "ardevd_jadx-collaboration-3|d253ab53395f",
+    "ardevd_jadx-collaboration-3|bb696adfa963",
+    "ardevd_jadx-collaboration-3|f994d62a7af3"
+  ],
+  "prompt_sha256": "4e01c405cf25ffecbfa5e122980f3780d0e98cf0050ab40cac6815f7b965e4cb",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 60.1,
+  "cost_usd": 0.5658453999999999,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "d253ab53395f",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. All four triggers (two menu actions, two global key bindings) start a fresh kotlin.concurrent.thread, and nothing in src/main holds a lock, in-flight flag or single-thread executor. Overlapping runs share the same <repo>.local file, the same remote file and the same scripts. File.writer() truncates before writing, so a concurrent reader can see a partial file, which readRepository reports as corrupt. There is a second ordering hazard. pull() writes .local before the queued uiRun applies the merge to the project. A second sync starting in that gap finds merged items missing from the project, and projectToLocalRepositoryInternal records them as deletions.",
+      "evidence": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44-54",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:87-90",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:103-107",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:164-168",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:567-575"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "data",
+      "fix": "The repository has no existing mutual-exclusion mechanism, so add one in Plugin.kt. (1) Add `private val syncInProgress = AtomicBoolean(false)` and a private `startSync(name, action)` that all four triggers call. It does `compareAndSet(false, true)` before starting the thread. If a sync is already running it logs with LOG.warn and returns, without a dialog, because key auto-repeat would stack dialogs. Otherwise it starts the thread and resets the flag in a `finally` around the action, so an exception such as ProcessBuilder.start failing cannot leave it stuck. (2) Keep the flag held until the merged result has been applied to the project. Replace the final fire-and-forget `uiRun { localRepositoryToProject(...) }` in pull() and push() with a helper that wraps the action in a FutureTask, passes it to the existing uiRun and waits on `get()`. Call showInfo after that returns. The helper must only be called off the EDT, which holds because startSync always uses a background thread. Regression test: trigger the action twice while the first run is still pending and assert only one sync runs, then assert a new trigger is accepted once it finishes.",
+      "fix_files": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "bb696adfa963",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. pull() and push() read the project's renames and comments at the start on the background thread, then wait on the pre-pull script (up to 5 attempts) and, in push, the post-push script. Finally localRepositoryToProject replaces both whole lists from localRepository. It reads the current project lists at that point, but only to compute which classes to refresh, never to keep newer edits. An edit made in between is therefore overwritten, and it is in neither the .local file nor the remote. Nothing blocks the main window while the scripts run.",
+      "evidence": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:550-555",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:572-575",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:392-411",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:129-143",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:589-597",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:645-648"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "data",
+      "fix": "In Plugin.kt, keep script and file I/O off the EDT but make the snapshot and the apply safe. (1) Take the snapshot (getProjectRenames and getProjectComments) on the EDT, through a uiRun-and-wait helper (the same one the fix for d253ab53395f needs), and pass it into projectToLocalRepository. In push(), retake it on each iteration of the retry loop and keep the last one. (2) Pass that snapshot to localRepositoryToProject. On the EDT, before setProjectRenames and setProjectComments, re-read the current project items and compare them with the snapshot by `identifier` and the existing `ProjectItem.matches`. Overlay the differences on the merged list: items added or changed since the snapshot replace or join the merged item, and items deleted since the snapshot are removed. Read, overlay and assignment must happen in one EDT action. Do not re-run projectToLocalRepository on the merged repository for this, because it would record newly pulled remote items as deletions. The .local file can stay as written: the existing projectToLocalRepositoryInternal comparison will pick up the kept edits as local changes, with a version vector bump, on the next sync. The repository has no existing mechanism for merging mid-sync edits, so the overlay is new and reuses `identifier` and `matches`. Regression test: use the conflictResolver callback, which runs between snapshot and apply, to add, change and delete renames mid-sync. Assert they survive the pull and reach the remote on the next push.",
+      "fix_files": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "f994d62a7af3",
+      "decision": "fix",
+      "reason": "The claim holds. PluginMockery captures the Pull and Push Runnables, but every helper calls plugin.pull() or plugin.push() directly and nothing reads the captured fields. The mock does not capture registerGlobalKeyBinding at all. Replacing the registered actions with empty lambdas would leave every test's result unchanged, and no test starts overlapping syncs.",
+      "evidence": [
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:32-49",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:126-146",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44-54"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Make the background launch injectable, following the existing pattern of the `conflictResolver` constructor parameter ('Pluggable for testing'). Add a second Plugin constructor parameter such as `launch: (() -> Unit) -> Unit = { kotlin.concurrent.thread(block = it) }`. Keep defaults on every parameter so the no-argument constructor used by service loading still exists. In PluginMockery, also capture the two registerGlobalKeyBinding Runnables by id, and pass a launcher the test controls. Route leftPull, rightPull, leftPush and rightPush through the captured menu Runnables with a launcher that runs inline, so the captured fields are used and an empty menu action fails the suite. Add a test that the key-binding Runnables start the same syncs. Add a test with a launcher that queues instead of running: trigger twice, assert one queued sync, run it, then assert a new trigger is accepted. That test depends on the guard from d253ab53395f. While there, check the completion dialogs: the mocked uiRun runs showInfo synchronously, so pull() and push() reach a real JOptionPane in tests. If that blocks or throws in a headless run, make the message display injectable in the same way.",
+      "fix_files": [
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 58768,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.5658453999999999,
+    "usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 51487,
+      "cache_read_input_tokens": 64827,
+      "output_tokens": 7048,
+      "output_tokens_details": {
+        "thinking_tokens": 2819
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 51487,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 3427,
+          "cache_read_input_tokens": 49201,
+          "cache_creation_input_tokens": 10099,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 10099
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 6,
+        "outputTokens": 7048,
+        "cacheReadInputTokens": 64827,
+        "cacheCreationInputTokens": 51487,
+        "webSearchRequests": 0,
+        "costUSD": 0.5658453999999999,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 2819,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 51487,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 9,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"d253ab53395f\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. All four triggers (two menu actions, two global key bindings) start a fresh kotlin.concurrent.thread, and nothing in src/main holds a lock, in-flight flag or single-thread executor. Overlapping runs share the same <repo>.local file, the same remote file and the same scripts. File.writer() truncates before writing, so a concurrent reader can see a partial file, which readRepository reports as corrupt. There is a second ordering hazard. pull() writes .local before the queued uiRun applies the merge to the project. A second sync starting in that gap finds merged items missing from the project, and projectToLocalRepositoryInternal records them as deletions.\",\n    \"evidence\": [\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44-54\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:87-90\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:103-107\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:164-168\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:567-575\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"data\",\n    \"fix\": \"The repository has no existing mutual-exclusion mechanism, so add one in Plugin.kt. (1) Add `private val syncInProgress = AtomicBoolean(false)` and a private `startSync(name, action)` that all four triggers call. It does `compareAndSet(false, true)` before starting the thread. If a sync is already running it logs with LOG.warn and returns, without a dialog, because key auto-repeat would stack dialogs. Otherwise it starts the thread and resets the flag in a `finally` around the action, so an exception such as ProcessBuilder.start failing cannot leave it stuck. (2) Keep the flag held until the merged result has been applied to the project. Replace the final fire-and-forget `uiRun { localRepositoryToProject(...) }` in pull() and push() with a helper that wraps the action in a FutureTask, passes it to the existing uiRun and waits on `get()`. Call showInfo after that returns. The helper must only be called off the EDT, which holds because startSync always uses a background thread. Regression test: trigger the action twice while the first run is still pending and assert only one sync runs, then assert a new trigger is accepted once it finishes.\",\n    \"fix_files\": [\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt\",\n      \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": true\n  },\n  {\n    \"fingerprint\": \"bb696adfa963\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. pull() and push() read the project's renames and comments at the start on the background thread, then wait on the pre-pull script (up to 5 attempts) and, in push, the post-push script. Finally localRepositoryToProject replaces both whole lists from localRepository. It reads the current project lists at that point, but only to compute which classes to refresh, never to keep newer edits. An edit made in between is therefore overwritten, and it is in neither the .local file nor the remote. Nothing blocks the main window while the scripts run.\",\n    \"evidence\": [\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:550-555\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:572-575\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:392-411\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:129-143\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:589-597\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:645-648\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"data\",\n    \"fix\": \"In Plugin.kt, keep script and file I/O off the EDT but make the snapshot and the apply safe. (1) Take the snapshot (getProjectRenames and getProjectComments) on the EDT, through a uiRun-and-wait helper (the same one the fix for d253ab53395f needs), and pass it into projectToLocalRepository. In push(), retake it on each iteration of the retry loop and keep the last one. (2) Pass that snapshot to localRepositoryToProject. On the EDT, before setProjectRenames and setProjectComments, re-read the current project items and compare them with the snapshot by `identifier` and the existing `ProjectItem.matches`. Overlay the differences on the merged list: items added or changed since the snapshot replace or join the merged item, and items deleted since the snapshot are removed. Read, overlay and assignment must happen in one EDT action. Do not re-run projectToLocalRepository on the merged repository for this, because it would record newly pulled remote items as deletions. The .local file can stay as written: the existing projectToLocalRepositoryInternal comparison will pick up the kept edits as local changes, with a version vector bump, on the next sync. The repository has no existing mechanism for merging mid-sync edits, so the overlay is new and reuses `identifier` and `matches`. Regression test: use the conflictResolver callback, which runs between snapshot and apply, to add, change and delete renames mid-sync. Assert they survive the pull and reach the remote on the next push.\",\n    \"fix_files\": [\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt\",\n      \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": true\n  },\n  {\n    \"fingerprint\": \"f994d62a7af3\",\n    \"decision\": \"fix\",\n    \"reason\": \"The claim holds. PluginMockery captures the Pull and Push Runnables, but every helper calls plugin.pull() or plugin.push() directly and nothing reads the captured fields. The mock does not capture registerGlobalKeyBinding at all. Replacing the registered actions with empty lambdas would leave every test's result unchanged, and no test starts overlapping syncs.\",\n    \"evidence\": [\n      \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:32-49\",\n      \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:126-146\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44-54\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Make the background launch injectable, following the existing pattern of the `conflictResolver` constructor parameter ('Pluggable for testing'). Add a second Plugin constructor parameter such as `launch: (() -> Unit) -> Unit = { kotlin.concurrent.thread(block = it) }`. Keep defaults on every parameter so the no-argument constructor used by service loading still exists. In PluginMockery, also capture the two registerGlobalKeyBinding Runnables by id, and pass a launcher the test controls. Route leftPull, rightPull, leftPush and rightPush through the captured menu Runnables with a launcher that runs inline, so the captured fields are used and an empty menu action fails the suite. Add a test that the key-binding Runnables start the same syncs. Add a test with a launcher that queues instead of running: trigger twice, assert one queued sync, run it, then assert a new trigger is accepted. That test depends on the guard from d253ab53395f. While there, check the completion dialogs: the mocked uiRun runs showInfo synchronously, so pull() and push() reach a real JOptionPane in tests. If that blocks or throws in a headless run, make the message display injectable in the same way.\",\n    \"fix_files\": [\n      \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt\",\n      \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 59505
+  }
+}

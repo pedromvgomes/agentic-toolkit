@@ -1,6 +1,9 @@
 package reviewloop
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
 
@@ -28,7 +31,11 @@ func awaitingCheck(ledger obj) int {
 }
 
 // state is what the phase does next: review, check, clean, left, stalled,
-// capped, unreliable or open.
+// capped, rejected or open.
+//
+// Rejected is a step whose reports a person has to look at: MaxViolations of
+// them were rejected, or commits one of them covered have left the branch's
+// history. It is answered before open, so no report is recorded into the step.
 //
 // A step stalls the phase only by the findings it left unfixed. An accepted
 // finding is not unfixed, and the Dismissal check does not judge it, so a pass
@@ -56,16 +63,30 @@ func awaitingCheck(ledger obj) int {
 // no review has read.
 func (l *Ledger) state() (obj, error) {
 	ledger := l.doc
-	if ledgerdoc.Truthy(ledger["unreliable"]) {
-		return obj{"next": "unreliable", "reason": ledger["unreliable"]}, nil
+	rejected, err := l.Rejected()
+	if err != nil {
+		return nil, err
+	}
+	if rejected != nil {
+		out := rejected.doc()
+		out["next"] = "rejected"
+		return out, nil
 	}
 	if open, ok := ledger["open"].(obj); ok {
 		current, err := l.git.Head()
 		if err != nil {
 			return nil, err
 		}
-		return obj{"next": "open", "step": open["step"], "began_at": open["head"],
-			"head_moved": current != ledgerdoc.AsString(open["head"])}, nil
+		out := obj{"next": "open", "step": open["step"], "began_at": open["head"],
+			"head_moved": current != ledgerdoc.AsString(open["head"])}
+		// A session that resumes the step reads here what its next report is
+		// held to.
+		for _, key := range []string{"violations", "locks"} {
+			if v := open[key]; v != nil {
+				out[key] = v
+			}
+		}
+		return out, nil
 	}
 	steps := ledgerdoc.AsList(ledger["steps"])
 	if len(steps) == 0 {
@@ -120,6 +141,117 @@ func (l *Ledger) state() (obj, error) {
 		return obj{"next": "left", "standing": ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(left))}, nil
 	}
 	return obj{"next": "clean"}, nil
+}
+
+// Rejection is why the open step takes no further report.
+type Rejection struct {
+	// Step is the open step, pass or check, and Began the commit it began at.
+	Step, Began string
+	Reason      string
+	// Violations is each rejected report as the ledger holds it: errors, and
+	// the head and time it was rejected at.
+	Violations []any
+	// Missing is the commits a rejected report covered that have left the
+	// branch's history, oldest first.
+	Missing []string
+}
+
+func (r *Rejection) doc() obj {
+	out := obj{"step": r.Step, "began_at": r.Began, "reason": r.Reason, "violations": r.Violations}
+	if len(r.Missing) > 0 {
+		out["missing"] = ledgerdoc.StrsToAny(r.Missing)
+	}
+	return out
+}
+
+// Errors is every violation of the rejected reports, in the order the reports
+// were rejected.
+func (r *Rejection) Errors() []string {
+	return violationErrors(r.Violations)
+}
+
+func violationErrors(violations []any) []string {
+	var out []string
+	for _, raw := range violations {
+		out = append(out, ledgerdoc.AsStrings(raw.(obj)["errors"])...)
+	}
+	return out
+}
+
+// Rejected is why the open step takes no further report, and nil while it
+// takes one: no step is open, no report of it was rejected, or the rejected
+// ones can still be corrected.
+func (l *Ledger) Rejected() (*Rejection, error) {
+	open, ok := l.doc["open"].(obj)
+	if !ok {
+		return nil, nil
+	}
+	violations := ledgerdoc.AsList(open["violations"])
+	if why := l.doc["unreliable"]; ledgerdoc.Truthy(why) {
+		violations = append([]any{obj{"errors": []any{why}}}, violations...)
+	}
+	if len(violations) == 0 {
+		return nil, nil
+	}
+	r := &Rejection{Step: ledgerdoc.AsString(open["step"]), Began: ledgerdoc.AsString(open["head"]), Violations: violations}
+	missing, err := l.missingCommits(r.Began, violations)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case len(missing) > 0:
+		short := make([]string, len(missing))
+		for i, sha := range missing {
+			short[i] = ledgerdoc.Prefix(sha, 12)
+		}
+		r.Missing = missing
+		r.Reason = "commits a rejected report covered are not in this branch's history: " + strings.Join(short, ", ")
+	case len(violations) >= MaxViolations:
+		r.Reason = fmt.Sprintf("%d reports of this %s were rejected", len(violations), r.Step)
+	default:
+		return nil, nil
+	}
+	return r, nil
+}
+
+// missingCommits is the commits the rejected reports of a step begun at start
+// covered that HEAD does not descend from, start included. A report rejected
+// at a head that does not descend from start covered none of the step's
+// commits, so going back to the step's own history leaves nothing missing. A
+// head git no longer holds is missing itself: its history cannot be read.
+func (l *Ledger) missingCommits(start string, violations []any) ([]string, error) {
+	current, err := l.git.Head()
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	seen := map[string]bool{}
+	add := func(shas ...string) {
+		for _, sha := range shas {
+			if !seen[sha] {
+				seen[sha] = true
+				missing = append(missing, sha)
+			}
+		}
+	}
+	heads := []string{start}
+	for _, raw := range violations {
+		head := ledgerdoc.AsString(raw.(obj)["head"])
+		if head != "" && (l.git.ResolveCommit(head) == "" || l.git.IsAncestor(start, head)) {
+			heads = append(heads, head)
+		}
+	}
+	for _, head := range heads {
+		if l.git.IsAncestor(head, current) {
+			continue
+		}
+		left, err := l.git.CommitsBetween(current, head)
+		if err != nil {
+			left = []string{head}
+		}
+		add(left...)
+	}
+	return missing, nil
 }
 
 // sinceLastPass is the last recorded pass and every step recorded after it,

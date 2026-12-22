@@ -24,6 +24,14 @@
 // rewritten whole, so a write landing between another writer's read and save
 // would be lost. Load hands the lock to its caller with the Ledger.
 //
+// A report the triage checker rejects leaves its step open: the step keeps the
+// violations, the HEAD each was found at and what the report validly judged
+// (its locks), and the next report is held to those locks. The phase is
+// rejected, and takes no step, once MaxViolations reports were rejected or
+// commits one of them covered have left the branch's history. A ledger whose
+// step is marked unreliable, which nothing writes, reads as that step open
+// again with nothing locked.
+//
 // A ledger that cannot be read, has the wrong shape, or whose last recorded
 // head left the branch's history is lost: status says why, and begin sets it
 // aside and starts again. Commands that only read the ledger never write it.
@@ -161,6 +169,9 @@ func (lp *loop) begin(b BeginOptions) error {
 	}
 	if current["next"] == "open" {
 		return lp.resumeStep(b, ledger, extra)
+	}
+	if current["next"] == "rejected" {
+		return refuseRejected(current)
 	}
 	if err := canOpen(b, current); err != nil {
 		return err

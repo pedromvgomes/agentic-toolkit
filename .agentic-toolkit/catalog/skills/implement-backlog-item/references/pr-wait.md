@@ -17,8 +17,8 @@ request has to be brought current with its source.
     unresolved thread it reads is from checked authors, and reads only the review summaries and
     conversation comments of checked authors, as "Whose threads are acted on, unattended" says.
     Either way it triages under "On a pull request" in `pr-review-resolver/references/triage.md`,
-    in the `pr` phase and its ledger, and replies without resolving. It ending no verdict, triage
-    unreliable or left for a person is a **stop**, as `references/review.md` says for the loop on
+    in the `pr` phase and its ledger, and replies without resolving. It ending no verdict,
+    rejected or left for a person is a **stop**, as `references/review.md` says for the loop on
     the pull request. It ending stalled or capped is not: it has run the Dismissal check, posted
     its replies and updated the loop-report comment, so push what it committed, run the wait
     again, and report the review as not clean with that comment's link.

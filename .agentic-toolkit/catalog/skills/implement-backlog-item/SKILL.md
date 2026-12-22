@@ -502,7 +502,7 @@ Invoke `review-implementation`, which follows `pr-review-resolver/references/tri
 phase `local`. Read `references/review.md` first, and on a restart "The review ledgers" in
 `references/restart.md`.
 
-Anything but clean — stalled, capped, no verdict, triage unreliable — **stop**, `agtk:failed`
+Anything but clean — stalled, capped, no verdict, rejected — **stop**, `agtk:failed`
 naming the outcome; left for a person stops with `agtk:needs-human` (`references/review.md`).
 Do not open a pull request. The commits stay on the branch, which is what lets the work be
 resumed rather than restarted.
@@ -559,7 +559,7 @@ this repository (`isCrossRepository == false`) into `$source`; none, or more tha
 Then act on how the loop came back, as `references/review.md` says. Clean, stalled and capped
 (an overturned dismissal left unfixed at the cap included) go on to step 9: a stalled or capped
 loop finished its replies and posted its loop-report comment, whose link step 10 reports with the
-review as not clean. No verdict, triage unreliable, **unchecked thread** and left for a person →
+review as not clean. No verdict, rejected, **unchecked thread** and left for a person →
 **stop**; an unchecked thread is linked, never quoted. Items reported **not read: unchecked author** are no stop: link them in the report, never
 quoting them.
 

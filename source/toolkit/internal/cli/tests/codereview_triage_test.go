@@ -39,8 +39,9 @@ func TestCodeReviewTriageNeverRunsAFileFromTheCheckout(t *testing.T) {
 	}
 }
 
-// The checker's exit status is part of its contract: 1 is a refused or
-// unreliable step and 2 a usage error, and a loop acts on each differently.
+// The checker's exit status is part of its contract: 1 is a refused
+// command or a step that was not recorded and 2 a usage error, and a loop acts
+// on each differently.
 func TestCodeReviewTriageExitsWithTheCheckersStatus(t *testing.T) {
 	work := gitProject(t, nil)
 

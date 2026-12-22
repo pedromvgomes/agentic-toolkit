@@ -12,8 +12,9 @@ whatever it calls or is called by if reachability matters to the scenario. Then 
 - `downgraded` — the scenario happens and the severity is overstated. Give the severity you
   believe it carries and say why in one sentence.
 - `rejected` — the code makes the failure scenario impossible, or the finding matches the
-  do-not-flag list below. Quote the code that rules the scenario out: the guard, the type, the
-  caller that never passes the input. A rejection that cites nothing is not a disproof.
+  do-not-flag list below. Quote the code that rules the scenario out: the guard or the type.
+  A rejection that cites nothing is not a disproof, and neither is finding no caller that passes
+  the input: whether anything reaches a finding is decided after you.
 - `unverified` — you could neither show the scenario happens nor find code that rules it out.
   The finding is kept, one severity lower, and marked as unverified.
 

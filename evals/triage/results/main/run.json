@@ -1,0 +1,15 @@
+{
+  "label": "main",
+  "ref": "origin/main",
+  "commit": "cfc544d6a6db347d12edca3314083aa8de6eb450",
+  "model": "opus",
+  "effort": "high",
+  "instructions_sha256": "e392115c1cb302cf0d2bec3bb91b01c0fbc07a269e8e72e82d96b55866af8508",
+  "contract_sha256": "acba7e6648962b310ee9be1aa4d05e9c64f9d21f9c51434c74787f28d2772a21",
+  "prompt_template_sha256": "64f39a8248fa19d69435268329cc0a3bc01e811cad3a793c2773ddb5ab625bc2",
+  "not_isolated": [
+    "the signed-in Claude account, and any settings its organisation manages",
+    "the machine: Claude Code's version, and whatever it adds to the prompt by itself",
+    "the `opus` alias, which can move to another model between two runs"
+  ]
+}

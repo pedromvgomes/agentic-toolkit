@@ -1,0 +1,221 @@
+{
+  "dataset": "hatua-256",
+  "pass": "6",
+  "run": 1,
+  "commit": "3e79877947695f5f616d41878f7801ff608d0a97",
+  "handed": [
+    "2026-12-22T01:37:50Z|source/runner/board.go|None|The change removes the operator's ability to set a lower try",
+    "2026-12-22T01:37:50Z|source/runner/board.go|1333|Upgrading the runner can send an in-flight try to its fallba",
+    "2026-12-22T01:37:50Z|source/runner/engine_test.go|2235|The new invalid-number cases pass even if `core.try` skips i",
+    "2026-12-22T01:37:51Z|source/runner/board.go|1|The retry cap bounds attempt count but leaves a worker and i",
+    "2026-12-22T01:37:52Z|source/runner/board.go|1|A boolean or other nonnumeric literal in a retry field silen",
+    "2026-12-22T01:37:53Z|source/runner/board.go|1|A caught Host error can expose a credential to workflow fall"
+  ],
+  "prompt_sha256": "25ee79a28343d79f55dc8a52710d4efb7b2de65b214112d836358fedab970bd1",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 138.6,
+  "cost_usd": 1.944958,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "d0a0c2ca19cc",
+      "decision": "dismiss",
+      "reason": "The new check does admit attempts up to 1000 whatever WithRepeatCeiling says, but that is the documented contract. ADR-0013 says the ceiling bounds core.repeat only and that a try's attempts are at most 1000 whatever the ceiling is, and WithRepeatCeiling's own documentation describes only core.repeat passes. A limit on how often a workflow is retried belongs to whoever runs it, so the lack of an operator-set try limit is not by itself a defect.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:474-477",
+        "docs/adr/0013-control-flow-nests.md:468",
+        "source/runner/engine.go:245-253",
+        "source/runner/board.go:1353-1355",
+        "source/runner/board.go:656-661"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every use of WithRepeatCeiling and repeatCeiling. The option is documented for core.repeat only and board.go reads it only in repeat, so no documented operator guarantee about tries is lost. A small ceiling would not protect workers from repeated component calls anyway: a Step's own policy.attempts is taken as max(1, policy.Attempts) with no operator option bounding it. Try budgets stay finite at 1000.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a8818f023755",
+      "decision": "dismiss",
+      "reason": "The clamp only changes a stored budget above 1000, and nothing in the code as it ships writes one. enterTry is the only place a resolved budget enters the Run State, and try calls it only after refusing attempts above maxTryAttempts. retry and handling copy the budget already stored. The scenario needs a Run State written by an earlier build that allowed more than 1000 attempts.",
+      "evidence": [
+        "source/runner/board.go:1352-1363",
+        "source/runner/runstate.go:1367-1383",
+        "source/runner/runstate.go:1399-1400",
+        "source/runner/runstate.go:1417-1418",
+        "docs/adr/0034-go-modules-are-released-by-toleo.md:63",
+        "README.md:56",
+        "docs/adr/0041-the-runner-schedules-its-runs-and-replaces-the-engine.md:47-49"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every writer of TryState.Attempts: enterTry, retry and handling. None can store more than 1000, and the only larger value in the tree is one a test builds by hand. I also looked for a released runner that could have stored one. ADR-0034 says the module has no tag, and source/runner has no CHANGELOG.md, which the README says each released module carries. ADR-0041 also documents that a behaviour-breaking verb change is unsafe for runs parked across a deploy.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "18809fb3aa2f",
+      "decision": "fix",
+      "reason": "Both cases run through runUnchecked, which builds a boardRun with no persister, so recordable returns nil at once. Both inputs are then refused by the explicit NaN guards, so deleting the recordable call from try leaves the test green. The only Store-backed test of an input that cannot be encoded uses a component Step, not a core.try. An infinite backoff_ms passes the explicit guards and is stopped only by recordable. One detail of the scenario is overstated: beginAttempt commits before a component Handler is called, so with the check gone a JSON-backed Store would more likely fail that commit as a lost session than let the Handler run. The guard is still untested.",
+      "evidence": [
+        "source/runner/engine_test.go:2226-2232",
+        "source/runner/engine_test.go:2666",
+        "source/runner/record.go:325-328",
+        "source/runner/board.go:1346-1359",
+        "source/runner/resume_test.go:2750-2777"
+      ],
+      "reachable_by": "source/runner/engine_test.go:2226",
+      "loses": "Maintainers lose the regression guard on try's recordability check. Without that check, a try with an infinite backoff_ms ends as a lost session at a later commit instead of failing cleanly at the try before its body runs.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Add a Store-backed test beside TestAnInputTheRunStateCannotEncodeFailsTheStepBeforeItsHandlerRuns, using the same storeEngine, boundaryStore and newResumeHarness helpers. Run a core.try with { attempts: 2, backoff_ms: .inf } around a component Step. Assert that the error is a *StepError with StepID guard, that its text contains 'cannot be recorded', and that no body or fallback Handler was called. The message assertion is what fails if the recordable call is removed. No production code changes.",
+      "fix_files": [
+        "source/runner/resume_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "7ba0f4f59b82",
+      "decision": "fix",
+      "reason": "try waits out backoff_ms on an in-process timer inside the walk. The run stays in the scheduler's inFlight set for that time, and poll starts nothing when maxRuns minus inFlight is 0. backoff_ms has no practical upper bound: it is clamped only at 1e18 ms and then saturates at the longest Duration. A try with a day-long backoff and one catchable failure therefore holds a slot and a renewed Session for a day. The runner already parks core.wait and core.signal to avoid this.",
+      "evidence": [
+        "source/runner/board.go:1391-1393",
+        "source/runner/board.go:1431-1443",
+        "source/runner/board.go:1362-1365",
+        "source/runner/scheduler.go:287-292",
+        "source/runner/board.go:1614-1617"
+      ],
+      "reachable_by": "source/runner/runner.go:299",
+      "loses": "Other runs queued on the same Runner are not started while waiting tries hold its slots, and the Host keeps renewing a Session for a run doing no work.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Route a try's retry delay through the existing park mechanism (persister.parkAt, WaitState, flowPark and the wake handling in resume.go) that core.wait uses. After a catchable failure with attempts left and a positive backoff, on a run with a Session, enter the next attempt with persister.retry, store an absolute wake time for the try from the engine's wakeClock, and return flowPark. On re-entry, park again while the wake time is ahead; otherwise clear it and run the stored attempt without waiting again. Make sure pruning beneath the try does not drop the stored wake, and that dueSchedule and parkedOn read it. Keep the in-process wait where parking is not allowed: a run without a Session, and a try inside a concurrent fork Branch, which ADR-0042 excludes from parking. Update ADR-0013 and ADR-0042 to say that a try's backoff parks the run. Add a test with WithMaxConcurrentRuns(1) showing that a second run completes during the first run's backoff, and one showing that a resume neither restarts the budget nor shortens the wait.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/resume.go",
+        "source/runner/park_test.go",
+        "docs/adr/0013-control-flow-nests.md",
+        "docs/adr/0042-a-parked-run-is-waiting.md"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "55abc7468499",
+      "decision": "fix",
+      "reason": "SlotsFor skips a non-string value in a number field, ResolveStep copies it through unchanged, and numberField drops the failed type assertion and returns 0, which try turns into 1 attempt or no backoff. I found no rule in the SDK validator that checks a non-string literal against its field's kind. attempts: true therefore runs the body once and goes to the fallback with no error. core.wait and core.signal already refuse the same mistake through after.",
+      "evidence": [
+        "source/sdk/go/slots.go:72-75",
+        "source/runner/scope.go:338-340",
+        "source/runner/board.go:1420-1424",
+        "source/runner/board.go:1352-1362",
+        "source/runner/board.go:1643-1647"
+      ],
+      "reachable_by": "source/runner/runner.go:299",
+      "loses": "A workflow author whose attempts or backoff_ms has the wrong type gets a different retry policy from the one written. The run can succeed through its fallback without anyone being told the field was ignored.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "Follow the type check after already does for core.wait's for and core.signal's timeout. Make numberField return (float64, error): 0 and no error when the field is absent or nil, which includes a blank Template, the number when expressions.Normalize gives a float64, and otherwise an error naming the field and expressions.TypeOf(value). In try, return b.fail(step, err) for either field before b.record.input and enterTry, so neither the body nor this try's handler runs. Add engine tests for attempts: true, a list value and backoff_ms: false, asserting a *StepError at guard that names the field with no Handler called. Keep the existing tests for empty and blank fields passing, and add the case to try's doc comment.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/engine_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "ded193bc017e",
+      "decision": "escalate",
+      "reason": "The code path is as described: failureOf puts the Handler error's text in error.message, and persister.handling stores it in TryState.Error. What is not settled is whether anything reaches the leak. It needs a Host component that returns an error quoting a credential, and I found no such component in the repository, though a Host could plausibly write one. The behaviour is also documented: ADR-0043 says an error quoting a secret is stored in plaintext, and ADR-0035 says a Handler's error reaches the record as returned, text included. ADR-0043 is among the files this change touches, so it does not settle the question by itself. The suggested fix would replace Host error text with a fixed representation, which removes the error.message that ADR-0013 promises to handlers. That is the owner's decision. The cited review-notes/proportionate-defenses.md does not exist in this repository, so its rule could not be checked.",
+      "evidence": [
+        "source/runner/board.go:1403-1404",
+        "source/runner/board.go:1458-1471",
+        "source/runner/runstate.go:1418",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:65-66",
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:120-124",
+        "docs/adr/0013-control-flow-nests.md:477-478"
+      ],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 137069,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.944958,
+    "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 193542,
+      "cache_read_input_tokens": 547630,
+      "output_tokens": 14352,
+      "output_tokens_details": {
+        "thinking_tokens": 4233
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 193542,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 6198,
+          "cache_read_input_tokens": 182728,
+          "cache_creation_input_tokens": 13504,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 13504
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 14,
+        "outputTokens": 14352,
+        "cacheReadInputTokens": 547630,
+        "cacheCreationInputTokens": 193542,
+        "webSearchRequests": 0,
+        "costUSD": 1.944958,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 4233,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 193542,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 45,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"d0a0c2ca19cc\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The new check does admit attempts up to 1000 whatever WithRepeatCeiling says, but that is the documented contract. ADR-0013 says the ceiling bounds core.repeat only and that a try's attempts are at most 1000 whatever the ceiling is, and WithRepeatCeiling's own documentation describes only core.repeat passes. A limit on how often a workflow is retried belongs to whoever runs it, so the lack of an operator-set try limit is not by itself a defect.\",\n    \"evidence\": [\"docs/adr/0013-control-flow-nests.md:474-477\", \"docs/adr/0013-control-flow-nests.md:468\", \"source/runner/engine.go:245-253\", \"source/runner/board.go:1353-1355\", \"source/runner/board.go:656-661\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every use of WithRepeatCeiling and repeatCeiling. The option is documented for core.repeat only and board.go reads it only in repeat, so no documented operator guarantee about tries is lost. A small ceiling would not protect workers from repeated component calls anyway: a Step's own policy.attempts is taken as max(1, policy.Attempts) with no operator option bounding it. Try budgets stay finite at 1000.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"a8818f023755\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The clamp only changes a stored budget above 1000, and nothing in the code as it ships writes one. enterTry is the only place a resolved budget enters the Run State, and try calls it only after refusing attempts above maxTryAttempts. retry and handling copy the budget already stored. The scenario needs a Run State written by an earlier build that allowed more than 1000 attempts.\",\n    \"evidence\": [\"source/runner/board.go:1352-1363\", \"source/runner/runstate.go:1367-1383\", \"source/runner/runstate.go:1399-1400\", \"source/runner/runstate.go:1417-1418\", \"docs/adr/0034-go-modules-are-released-by-toleo.md:63\", \"README.md:56\", \"docs/adr/0041-the-runner-schedules-its-runs-and-replaces-the-engine.md:47-49\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every writer of TryState.Attempts: enterTry, retry and handling. None can store more than 1000, and the only larger value in the tree is one a test builds by hand. I also looked for a released runner that could have stored one. ADR-0034 says the module has no tag, and source/runner has no CHANGELOG.md, which the README says each released module carries. ADR-0041 also documents that a behaviour-breaking verb change is unsafe for runs parked across a deploy.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"18809fb3aa2f\",\n    \"decision\": \"fix\",\n    \"reason\": \"Both cases run through runUnchecked, which builds a boardRun with no persister, so recordable returns nil at once. Both inputs are then refused by the explicit NaN guards, so deleting the recordable call from try leaves the test green. The only Store-backed test of an input that cannot be encoded uses a component Step, not a core.try. An infinite backoff_ms passes the explicit guards and is stopped only by recordable. One detail of the scenario is overstated: beginAttempt commits before a component Handler is called, so with the check gone a JSON-backed Store would more likely fail that commit as a lost session than let the Handler run. The guard is still untested.\",\n    \"evidence\": [\"source/runner/engine_test.go:2226-2232\", \"source/runner/engine_test.go:2666\", \"source/runner/record.go:325-328\", \"source/runner/board.go:1346-1359\", \"source/runner/resume_test.go:2750-2777\"],\n    \"reachable_by\": \"source/runner/engine_test.go:2226\",\n    \"loses\": \"Maintainers lose the regression guard on try's recordability check. Without that check, a try with an infinite backoff_ms ends as a lost session at a later commit instead of failing cleanly at the try before its body runs.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Add a Store-backed test beside TestAnInputTheRunStateCannotEncodeFailsTheStepBeforeItsHandlerRuns, using the same storeEngine, boundaryStore and newResumeHarness helpers. Run a core.try with { attempts: 2, backoff_ms: .inf } around a component Step. Assert that the error is a *StepError with StepID guard, that its text contains 'cannot be recorded', and that no body or fallback Handler was called. The message assertion is what fails if the recordable call is removed. No production code changes.\",\n    \"fix_files\": [\"source/runner/resume_test.go\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"7ba0f4f59b82\",\n    \"decision\": \"fix\",\n    \"reason\": \"try waits out backoff_ms on an in-process timer inside the walk. The run stays in the scheduler's inFlight set for that time, and poll starts nothing when maxRuns minus inFlight is 0. backoff_ms has no practical upper bound: it is clamped only at 1e18 ms and then saturates at the longest Duration. A try with a day-long backoff and one catchable failure therefore holds a slot and a renewed Session for a day. The runner already parks core.wait and core.signal to avoid this.\",\n    \"evidence\": [\"source/runner/board.go:1391-1393\", \"source/runner/board.go:1431-1443\", \"source/runner/board.go:1362-1365\", \"source/runner/scheduler.go:287-292\", \"source/runner/board.go:1614-1617\"],\n    \"reachable_by\": \"source/runner/runner.go:299\",\n    \"loses\": \"Other runs queued on the same Runner are not started while waiting tries hold its slots, and the Host keeps renewing a Session for a run doing no work.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Route a try's retry delay through the existing park mechanism (persister.parkAt, WaitState, flowPark and the wake handling in resume.go) that core.wait uses. After a catchable failure with attempts left and a positive backoff, on a run with a Session, enter the next attempt with persister.retry, store an absolute wake time for the try from the engine's wakeClock, and return flowPark. On re-entry, park again while the wake time is ahead; otherwise clear it and run the stored attempt without waiting again. Make sure pruning beneath the try does not drop the stored wake, and that dueSchedule and parkedOn read it. Keep the in-process wait where parking is not allowed: a run without a Session, and a try inside a concurrent fork Branch, which ADR-0042 excludes from parking. Update ADR-0013 and ADR-0042 to say that a try's backoff parks the run. Add a test with WithMaxConcurrentRuns(1) showing that a second run completes during the first run's backoff, and one showing that a resume neither restarts the budget nor shortens the wait.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/resume.go\", \"source/runner/park_test.go\", \"docs/adr/0013-control-flow-nests.md\", \"docs/adr/0042-a-parked-run-is-waiting.md\"],\n    \"local_fix\": false,\n    \"intricate\": true\n  },\n  {\n    \"fingerprint\": \"55abc7468499\",\n    \"decision\": \"fix\",\n    \"reason\": \"SlotsFor skips a non-string value in a number field, ResolveStep copies it through unchanged, and numberField drops the failed type assertion and returns 0, which try turns into 1 attempt or no backoff. I found no rule in the SDK validator that checks a non-string literal against its field's kind. attempts: true therefore runs the body once and goes to the fallback with no error. core.wait and core.signal already refuse the same mistake through after.\",\n    \"evidence\": [\"source/sdk/go/slots.go:72-75\", \"source/runner/scope.go:338-340\", \"source/runner/board.go:1420-1424\", \"source/runner/board.go:1352-1362\", \"source/runner/board.go:1643-1647\"],\n    \"reachable_by\": \"source/runner/runner.go:299\",\n    \"loses\": \"A workflow author whose attempts or backoff_ms has the wrong type gets a different retry policy from the one written. The run can succeed through its fallback without anyone being told the field was ignored.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"silent\",\n    \"fix\": \"Follow the type check after already does for core.wait's for and core.signal's timeout. Make numberField return (float64, error): 0 and no error when the field is absent or nil, which includes a blank Template, the number when expressions.Normalize gives a float64, and otherwise an error naming the field and expressions.TypeOf(value). In try, return b.fail(step, err) for either field before b.record.input and enterTry, so neither the body nor this try's handler runs. Add engine tests for attempts: true, a list value and backoff_ms: false, asserting a *StepError at guard that names the field with no Handler called. Keep the existing tests for empty and blank fields passing, and add the case to try's doc comment.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/engine_test.go\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"ded193bc017e\",\n    \"decision\": \"escalate\",\n    \"reason\": \"The code path is as described: failureOf puts the Handler error's text in error.message, and persister.handling stores it in TryState.Error. What is not settled is whether anything reaches the leak. It needs a Host component that returns an error quoting a credential, and I found no such component in the repository, though a Host could plausibly write one. The behaviour is also documented: ADR-0043 says an error quoting a secret is stored in plaintext, and ADR-0035 says a Handler's error reaches the record as returned, text included. ADR-0043 is among the files this change touches, so it does not settle the question by itself. The suggested fix would replace Host error text with a fixed representation, which removes the error.message that ADR-0013 promises to handlers. That is the owner's decision. The cited review-notes/proportionate-defenses.md does not exist in this repository, so its rule could not be checked.\",\n    \"evidence\": [\"source/runner/board.go:1403-1404\", \"source/runner/board.go:1458-1471\", \"source/runner/runstate.go:1418\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:65-66\", \"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:120-124\", \"docs/adr/0013-control-flow-nests.md:477-478\"],\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"security\",\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 137890
+  }
+}

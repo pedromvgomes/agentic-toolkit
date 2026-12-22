@@ -1,0 +1,284 @@
+{
+  "dataset": "hatua-256",
+  "pass": "5",
+  "run": 1,
+  "commit": "277a1d419199f643c9eb783d30d4360c561a365e",
+  "handed": [
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|The repeat ceiling now rejects valid try steps before their ",
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|A lower worker ceiling applies to fresh tries but leaves sto",
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|A saved retry budget bypasses the current Runner's ceiling. ",
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|The new guard accepts NaN, then converts it to an implementa",
+    "2026-12-21T06:06:46Z|source/runner/board.go|1371|The attempt ceiling leaves retry sleep on a shared worker sl",
+    "2026-12-21T06:06:46Z|source/runner/engine.go|423|The blanket rejection removes sealing and masking support fo",
+    "2026-12-21T06:06:46Z|source/runner/engine.go|423|The blanket core-manifest check removes supported sealing an",
+    "2026-12-21T06:06:49Z|source/runner/board.go|1|Nested tries can multiply the amount of work occupying one s",
+    "2026-12-21T06:06:50Z|source/runner/board.go|1|The attempt limit does not bound how long a try holds a work"
+  ],
+  "prompt_sha256": "cd44b1f6d60ce3e43e287725222813ca614d664f056d79c982629db1fe0a4a56",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 168.0,
+  "cost_usd": 1.9604077999999998,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "00606048464e",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. On first entry, try compares the resolved attempts with engine.repeatCeiling and returns a StepError before the body or its own handler runs. ADR-0013 says the ceiling bounds core.repeat only, and neither ADR-0042 nor ADR-0043 amends that. A Host that lowers the ceiling to limit loops therefore breaks valid tries whose first attempt would succeed. The SDK validator raises nothing about it, so the failure appears only when the run reaches the try.",
+      "evidence": [
+        "source/runner/board.go:1340-1345",
+        "docs/adr/0013-control-flow-nests.md:465-468",
+        "source/runner/engine.go:246-256"
+      ],
+      "reachable_by": "source/runner/engine.go:254",
+      "loses": "A Host using WithRepeatCeiling to limit loops, and its workflow authors: a valid workflow whose try declares more attempts than the loop ceiling fails before its body or handler runs.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In boardRun.try, remove the comparison with b.engine.repeatCeiling. Keep the float-to-int conversion defined by clamping, as the next statement already does for backoff_ms with min(..., 1e18): for example attempts = int(min(max(1, n), math.MaxInt32)). Remove the claims that the ceiling bounds attempts from the DefaultRepeatCeiling and WithRepeatCeiling comments in engine.go and from the try doc comment in board.go. Replace the two tests that pin the ceiling on tries (engine_test.go:2207 and 2222) with one that runs a try with attempts: 3 under WithRepeatCeiling(2) and expects the body to run, and one that shows an oversized value such as 1e20 converts safely. The repository has no separate retry-limit mechanism. Adding one would be a new option and is not needed here.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/engine.go",
+        "source/runner/engine_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "3e32218afaed",
+      "decision": "dismiss",
+      "reason": "The described behaviour is real but is the stored-budget design. A try resolves its budget once on entry, stores it, and a resume runs against the stored value. The loop still stops at that stored number, which the Host's own configuration admitted when the try started. ADR-0013 says the ceiling bounds core.repeat only, so there is no try limit that a resumed try evades.",
+      "evidence": [
+        "source/runner/board.go:1325-1334",
+        "source/runner/board.go:1374-1376",
+        "source/runner/runstate.go:233-239",
+        "docs/adr/0013-control-flow-nests.md:468"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. I read every use of repeatCeiling in source/runner and the stored-budget path (tryAt, enterTry, retry). The resumed run gets exactly the finite number of attempts it started with, no result is wrong and nothing is lost. Applying a newer, lower ceiling mid-try would instead change the budget of a try already in progress. The contract also says the absence of a retry-count limit is not by itself a defect.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a00ec0c00b0f",
+      "decision": "dismiss",
+      "reason": "A resumed try does use its stored budget and does not compare it with the current ceiling, but that budget was admitted by the Host's own ceiling when the try was entered, and the loop stops at it. A submitter cannot store more than the Host allowed at that time. ADR-0013 says the ceiling bounds core.repeat only, so it is not a security limit on tries.",
+      "evidence": [
+        "source/runner/board.go:1325-1334",
+        "source/runner/board.go:1342-1349",
+        "source/runner/board.go:1374-1376",
+        "source/runner/runstate.go:233-239",
+        "docs/adr/0013-control-flow-nests.md:468"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything beyond work the Host had already accepted. I searched every reader of repeatCeiling and every writer of TryState.Attempts (enterTry, retry, handling): the only source is the value resolved on entry, so the leftover work is finite and fixed before the Host lowered its setting. The contract says the absence of a retry-count limit is not by itself a defect.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c86a25007a28",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. SlotsFor skips a non-string value, so a literal .nan reaches try unchanged, and the validator checks finite numbers only on core.wait and core.signal fields. NaN makes the > comparison false, int(max(1, NaN)) is implementation-dependent, and enterTry stores the NaN in TryState.Input. RunState is documented as encodable with encoding/json, which rejects NaN, so the next commit inside the try fails. That failure is treated as a lost Session, which the scheduler does not report to the error hook, and the run stays due and is retried. The component path already guards this case with persister.recordable, but the try path does not. An infinite backoff_ms has the same effect, because only the converted value is clamped and the stored input is not.",
+      "evidence": [
+        "source/runner/board.go:1342-1349",
+        "source/runner/runstate.go:83-87",
+        "source/runner/runstate.go:1378-1380",
+        "source/runner/record.go:319-333",
+        "source/runner/board.go:652-654",
+        "source/sdk/go/slots.go:72-75",
+        "source/runner/scheduler.go:517-533"
+      ],
+      "reachable_by": "source/runner/runstate.go:85",
+      "loses": "A Host whose Store encodes Run State as JSON, as RunState documents: the run never ends, is retried at every retry poll, and neither Await nor the error hook reports it.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "Use the existing persister.recordable mechanism. In boardRun.try, straight after ResolveStep succeeds and before record.input and enterTry, call b.persist.recordable(fields, b.engine.byUse[step.Use]) and return b.fail(step, err) when it fails, as component does. recordable returns nil without a Session, so also refuse a NaN attempts or backoff_ms with b.fail before the conversion to int. Add a test beside TestAnInputTheRunStateCannotEncodeFailsTheStepBeforeItsHandlerRuns covering attempts: .nan and backoff_ms: .inf, expecting a *StepError naming the try and no Handler call.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/resume_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "0ceb60980c16",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. backoff_ms is a mappable number field, so an expression can bind it to a trigger input. The value is clamped only to 1e18 and milliseconds saturates it at the longest Duration. wait then blocks the goroutine walking the run until the timer or cancellation, and the scheduler counts the run in inFlight until its worker ends. The default pool is five runs, so a few such runs stop it.",
+      "evidence": [
+        "source/runner/board.go:1348-1351",
+        "source/runner/board.go:1377-1379",
+        "source/runner/board.go:1417-1429",
+        "source/runner/scheduler.go:289-292",
+        "source/runner/runner.go:22"
+      ],
+      "reachable_by": "source/sdk/go/core.gen.go:52",
+      "loses": "Other callers sharing the Runner: their due runs wait while a trigger caller's chosen delay occupies a worker slot.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Use the existing park mechanism (WaitState, persister.parkAt, waitAt and dropWait, flowPark, and the scheduler's wake timer) for the wait between a try's attempts. After a catchable failure with attempts left, on a run with a Session, call persist.retry for the next attempt, then parkAt the try's own path with Wake = wakeClock() + backoff, and return flowPark. On re-entry, if waitAt(path) holds a Wake still ahead, park again on the same time; otherwise dropWait and run the stored attempt. Keep the in-process wait for a zero or short backoff, for a run without a Session, and for a try on a walk with a concurrent fork above it, because ADR-0042 does not support parking there. That last case still holds a slot, so document it. Cover resume, restart while waiting, and a second run proceeding with WithMaxConcurrentRuns(1). Update ADR-0013 and ADR-0042, which name only core.wait and core.signal as parking. The same change closes 540c01bd4003.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go",
+        "docs/adr/0013-control-flow-nests.md",
+        "docs/adr/0042-a-parked-run-is-waiting.md"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "4684747cefca",
+      "decision": "dismiss",
+      "reason": "NewRunner does refuse such a manifest, but that is the documented contract. ADR-0043 says a core verb's fields cannot be secret and that the runner refuses any Host manifest under a core verb declaring one, and ADR-0014 says a Host declares none of the core manifests. The refusal is an explicit error at construction naming the use and field. The cited review-notes/proportionate-defenses.md does not exist in the tree at this commit.",
+      "evidence": [
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63",
+        "docs/adr/0014-namespace-roots-are-closed.md:58-63",
+        "source/runner/engine.go:418-428",
+        "source/runner/engine_test.go:1033-1052",
+        "source/runner/board.go:1610-1625"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the tree for every manifest field of kind secret. In source/runner, the only core-verb manifests that declare one are in the test asserting this refusal; the other hit outside the runner is a builder story that never reaches NewRunner. No documentation offers a secret field on a core verb. The extra field in the scenario is one core.wait never reads, so a secret placed there serves no purpose, and the Host removes the annotation or field after a clear startup error.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "0084a1152b16",
+      "decision": "dismiss",
+      "reason": "The refusal happens as described, but it exposes no secret: NewRunner stops with ErrSecretControlField before anything is opened or persisted. ADR-0043 states this rule for every field of a core verb, and ADR-0014 says a Host declares none of the core manifests. The core operations read only their own control fields, so a secret in an extra field reaches nothing. The cited review-notes/proportionate-defenses.md does not exist in the tree at this commit.",
+      "evidence": [
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63",
+        "docs/adr/0014-namespace-roots-are-closed.md:58-63",
+        "source/runner/engine.go:473-481",
+        "source/runner/engine_test.go:1033-1052",
+        "source/runner/park_test.go:700-732"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the tree for every manifest field of kind secret and found no core-verb manifest that declares one except in the test asserting this refusal. The parking test at HEAD uses plain core fields. No documentation offers the configuration, and the documented contract refuses it. No protected value is exposed, and a Host that had such a field gets a startup error naming the use and field to correct.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "daa8b5f4347a",
+      "decision": "dismiss",
+      "reason": "Nested tries do multiply, because each outer attempt enters the inner try afresh, but that is the documented meaning of layered retries. ADR-0038 says budgets multiply, for a try of N attempts around a Step of M attempts. The repeat ceiling is likewise counted per entry into a loop, so nested loops multiply in the same way. No run-wide work limit is promised anywhere for this to break.",
+      "evidence": [
+        "docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:14-16",
+        "source/runner/board.go:1132-1134",
+        "source/runner/board.go:1357-1376",
+        "source/runner/engine_test.go:1894-1896"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The finding asks for a new run-wide limit on how often work is retried. The contract says such a limit belongs to whoever runs the workflow and that its absence is not by itself a defect. I looked for a documented total-work bound in the ADRs, doc.go and the Runner options and found none, only per-entry and per-fork bounds. Nobody loses a guarantee they were given: the author gets the multiplied attempts the definition asks for, and a Host can cancel Serve or bound concurrent runs.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "540c01bd4003",
+      "decision": "fix",
+      "reason": "The scenario follows from the code on ordinary input. With attempts: 2 and backoff_ms: 86400000, a transient failure sends the walk into wait, which blocks on a 24-hour timer inside the worker. The run stays in inFlight, so poll finds no free slot with WithMaxConcurrentRuns(1) and a healthy run stays queued. A core.wait of the same length parks and frees the slot, so the runner already has the mechanism this path does not use.",
+      "evidence": [
+        "source/runner/board.go:1351",
+        "source/runner/board.go:1377-1379",
+        "source/runner/board.go:1417-1429",
+        "source/runner/scheduler.go:289-292",
+        "source/runner/board.go:1600-1603"
+      ],
+      "reachable_by": "source/sdk/go/core.gen.go:52",
+      "loses": "A Host and its other workflows: healthy queued runs wait for the whole backoff whenever tries that are only sleeping hold every worker slot.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Make the same change as for 0ceb60980c16. Persist the next attempt with persist.retry, park the try's path on Wake = wakeClock() + backoff through persister.parkAt, and return flowPark, so the scheduler's existing wake timer resumes the run. On re-entry, park again if the time is still ahead, otherwise dropWait and run the stored attempt. Keep the in-process wait for zero or short backoffs, runs without a Session, and tries beneath a concurrent fork, where ADR-0042 does not support parking. Add a test with WithMaxConcurrentRuns(1) in which a second run completes while the first waits out a long backoff, and one in which a restart during the backoff keeps the wake time and the attempt count.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go",
+        "docs/adr/0013-control-flow-nests.md",
+        "docs/adr/0042-a-parked-run-is-waiting.md"
+      ],
+      "local_fix": false,
+      "intricate": true
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 166372,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.9604077999999998,
+    "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 182988,
+      "cache_read_input_tokens": 659039,
+      "output_tokens": 18232,
+      "output_tokens_details": {
+        "thinking_tokens": 5488
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 182988,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 7063,
+          "cache_read_input_tokens": 179035,
+          "cache_creation_input_tokens": 6643,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 6643
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 14,
+        "outputTokens": 18232,
+        "cacheReadInputTokens": 659039,
+        "cacheCreationInputTokens": 182988,
+        "webSearchRequests": 0,
+        "costUSD": 1.9604077999999998,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 5488,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 182988,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 45,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n  {\n    \"fingerprint\": \"00606048464e\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. On first entry, try compares the resolved attempts with engine.repeatCeiling and returns a StepError before the body or its own handler runs. ADR-0013 says the ceiling bounds core.repeat only, and neither ADR-0042 nor ADR-0043 amends that. A Host that lowers the ceiling to limit loops therefore breaks valid tries whose first attempt would succeed. The SDK validator raises nothing about it, so the failure appears only when the run reaches the try.\",\n    \"evidence\": [\"source/runner/board.go:1340-1345\", \"docs/adr/0013-control-flow-nests.md:465-468\", \"source/runner/engine.go:246-256\"],\n    \"reachable_by\": \"source/runner/engine.go:254\",\n    \"loses\": \"A Host using WithRepeatCeiling to limit loops, and its workflow authors: a valid workflow whose try declares more attempts than the loop ceiling fails before its body or handler runs.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"In boardRun.try, remove the comparison with b.engine.repeatCeiling. Keep the float-to-int conversion defined by clamping, as the next statement already does for backoff_ms with min(..., 1e18): for example attempts = int(min(max(1, n), math.MaxInt32)). Remove the claims that the ceiling bounds attempts from the DefaultRepeatCeiling and WithRepeatCeiling comments in engine.go and from the try doc comment in board.go. Replace the two tests that pin the ceiling on tries (engine_test.go:2207 and 2222) with one that runs a try with attempts: 3 under WithRepeatCeiling(2) and expects the body to run, and one that shows an oversized value such as 1e20 converts safely. The repository has no separate retry-limit mechanism. Adding one would be a new option and is not needed here.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/engine.go\", \"source/runner/engine_test.go\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"3e32218afaed\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The described behaviour is real but is the stored-budget design. A try resolves its budget once on entry, stores it, and a resume runs against the stored value. The loop still stops at that stored number, which the Host's own configuration admitted when the try started. ADR-0013 says the ceiling bounds core.repeat only, so there is no try limit that a resumed try evades.\",\n    \"evidence\": [\"source/runner/board.go:1325-1334\", \"source/runner/board.go:1374-1376\", \"source/runner/runstate.go:233-239\", \"docs/adr/0013-control-flow-nests.md:468\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything. I read every use of repeatCeiling in source/runner and the stored-budget path (tryAt, enterTry, retry). The resumed run gets exactly the finite number of attempts it started with, no result is wrong and nothing is lost. Applying a newer, lower ceiling mid-try would instead change the budget of a try already in progress. The contract also says the absence of a retry-count limit is not by itself a defect.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"a00ec0c00b0f\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"A resumed try does use its stored budget and does not compare it with the current ceiling, but that budget was admitted by the Host's own ceiling when the try was entered, and the loop stops at it. A submitter cannot store more than the Host allowed at that time. ADR-0013 says the ceiling bounds core.repeat only, so it is not a security limit on tries.\",\n    \"evidence\": [\"source/runner/board.go:1325-1334\", \"source/runner/board.go:1342-1349\", \"source/runner/board.go:1374-1376\", \"source/runner/runstate.go:233-239\", \"docs/adr/0013-control-flow-nests.md:468\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything beyond work the Host had already accepted. I searched every reader of repeatCeiling and every writer of TryState.Attempts (enterTry, retry, handling): the only source is the value resolved on entry, so the leftover work is finite and fixed before the Host lowered its setting. The contract says the absence of a retry-count limit is not by itself a defect.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"c86a25007a28\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. SlotsFor skips a non-string value, so a literal .nan reaches try unchanged, and the validator checks finite numbers only on core.wait and core.signal fields. NaN makes the > comparison false, int(max(1, NaN)) is implementation-dependent, and enterTry stores the NaN in TryState.Input. RunState is documented as encodable with encoding/json, which rejects NaN, so the next commit inside the try fails. That failure is treated as a lost Session, which the scheduler does not report to the error hook, and the run stays due and is retried. The component path already guards this case with persister.recordable, but the try path does not. An infinite backoff_ms has the same effect, because only the converted value is clamped and the stored input is not.\",\n    \"evidence\": [\"source/runner/board.go:1342-1349\", \"source/runner/runstate.go:83-87\", \"source/runner/runstate.go:1378-1380\", \"source/runner/record.go:319-333\", \"source/runner/board.go:652-654\", \"source/sdk/go/slots.go:72-75\", \"source/runner/scheduler.go:517-533\"],\n    \"reachable_by\": \"source/runner/runstate.go:85\",\n    \"loses\": \"A Host whose Store encodes Run State as JSON, as RunState documents: the run never ends, is retried at every retry poll, and neither Await nor the error hook reports it.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"silent\",\n    \"fix\": \"Use the existing persister.recordable mechanism. In boardRun.try, straight after ResolveStep succeeds and before record.input and enterTry, call b.persist.recordable(fields, b.engine.byUse[step.Use]) and return b.fail(step, err) when it fails, as component does. recordable returns nil without a Session, so also refuse a NaN attempts or backoff_ms with b.fail before the conversion to int. Add a test beside TestAnInputTheRunStateCannotEncodeFailsTheStepBeforeItsHandlerRuns covering attempts: .nan and backoff_ms: .inf, expecting a *StepError naming the try and no Handler call.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/resume_test.go\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"0ceb60980c16\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. backoff_ms is a mappable number field, so an expression can bind it to a trigger input. The value is clamped only to 1e18 and milliseconds saturates it at the longest Duration. wait then blocks the goroutine walking the run until the timer or cancellation, and the scheduler counts the run in inFlight until its worker ends. The default pool is five runs, so a few such runs stop it.\",\n    \"evidence\": [\"source/runner/board.go:1348-1351\", \"source/runner/board.go:1377-1379\", \"source/runner/board.go:1417-1429\", \"source/runner/scheduler.go:289-292\", \"source/runner/runner.go:22\"],\n    \"reachable_by\": \"source/sdk/go/core.gen.go:52\",\n    \"loses\": \"Other callers sharing the Runner: their due runs wait while a trigger caller's chosen delay occupies a worker slot.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Use the existing park mechanism (WaitState, persister.parkAt, waitAt and dropWait, flowPark, and the scheduler's wake timer) for the wait between a try's attempts. After a catchable failure with attempts left, on a run with a Session, call persist.retry for the next attempt, then parkAt the try's own path with Wake = wakeClock() + backoff, and return flowPark. On re-entry, if waitAt(path) holds a Wake still ahead, park again on the same time; otherwise dropWait and run the stored attempt. Keep the in-process wait for a zero or short backoff, for a run without a Session, and for a try on a walk with a concurrent fork above it, because ADR-0042 does not support parking there. That last case still holds a slot, so document it. Cover resume, restart while waiting, and a second run proceeding with WithMaxConcurrentRuns(1). Update ADR-0013 and ADR-0042, which name only core.wait and core.signal as parking. The same change closes 540c01bd4003.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\", \"docs/adr/0013-control-flow-nests.md\", \"docs/adr/0042-a-parked-run-is-waiting.md\"],\n    \"local_fix\": false,\n    \"intricate\": true\n  },\n  {\n    \"fingerprint\": \"4684747cefca\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"NewRunner does refuse such a manifest, but that is the documented contract. ADR-0043 says a core verb's fields cannot be secret and that the runner refuses any Host manifest under a core verb declaring one, and ADR-0014 says a Host declares none of the core manifests. The refusal is an explicit error at construction naming the use and field. The cited review-notes/proportionate-defenses.md does not exist in the tree at this commit.\",\n    \"evidence\": [\"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63\", \"docs/adr/0014-namespace-roots-are-closed.md:58-63\", \"source/runner/engine.go:418-428\", \"source/runner/engine_test.go:1033-1052\", \"source/runner/board.go:1610-1625\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched the tree for every manifest field of kind secret. In source/runner, the only core-verb manifests that declare one are in the test asserting this refusal; the other hit outside the runner is a builder story that never reaches NewRunner. No documentation offers a secret field on a core verb. The extra field in the scenario is one core.wait never reads, so a secret placed there serves no purpose, and the Host removes the annotation or field after a clear startup error.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"0084a1152b16\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The refusal happens as described, but it exposes no secret: NewRunner stops with ErrSecretControlField before anything is opened or persisted. ADR-0043 states this rule for every field of a core verb, and ADR-0014 says a Host declares none of the core manifests. The core operations read only their own control fields, so a secret in an extra field reaches nothing. The cited review-notes/proportionate-defenses.md does not exist in the tree at this commit.\",\n    \"evidence\": [\"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63\", \"docs/adr/0014-namespace-roots-are-closed.md:58-63\", \"source/runner/engine.go:473-481\", \"source/runner/engine_test.go:1033-1052\", \"source/runner/park_test.go:700-732\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched the tree for every manifest field of kind secret and found no core-verb manifest that declares one except in the test asserting this refusal. The parking test at HEAD uses plain core fields. No documentation offers the configuration, and the documented contract refuses it. No protected value is exposed, and a Host that had such a field gets a startup error naming the use and field to correct.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"daa8b5f4347a\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"Nested tries do multiply, because each outer attempt enters the inner try afresh, but that is the documented meaning of layered retries. ADR-0038 says budgets multiply, for a try of N attempts around a Step of M attempts. The repeat ceiling is likewise counted per entry into a loop, so nested loops multiply in the same way. No run-wide work limit is promised anywhere for this to break.\",\n    \"evidence\": [\"docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:14-16\", \"source/runner/board.go:1132-1134\", \"source/runner/board.go:1357-1376\", \"source/runner/engine_test.go:1894-1896\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"The finding asks for a new run-wide limit on how often work is retried. The contract says such a limit belongs to whoever runs the workflow and that its absence is not by itself a defect. I looked for a documented total-work bound in the ADRs, doc.go and the Runner options and found none, only per-entry and per-fork bounds. Nobody loses a guarantee they were given: the author gets the multiplied attempts the definition asks for, and a Host can cancel Serve or bound concurrent runs.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"540c01bd4003\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code on ordinary input. With attempts: 2 and backoff_ms: 86400000, a transient failure sends the walk into wait, which blocks on a 24-hour timer inside the worker. The run stays in inFlight, so poll finds no free slot with WithMaxConcurrentRuns(1) and a healthy run stays queued. A core.wait of the same length parks and frees the slot, so the runner already has the mechanism this path does not use.\",\n    \"evidence\": [\"source/runner/board.go:1351\", \"source/runner/board.go:1377-1379\", \"source/runner/board.go:1417-1429\", \"source/runner/scheduler.go:289-292\", \"source/runner/board.go:1600-1603\"],\n    \"reachable_by\": \"source/sdk/go/core.gen.go:52\",\n    \"loses\": \"A Host and its other workflows: healthy queued runs wait for the whole backoff whenever tries that are only sleeping hold every worker slot.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Make the same change as for 0ceb60980c16. Persist the next attempt with persist.retry, park the try's path on Wake = wakeClock() + backoff through persister.parkAt, and return flowPark, so the scheduler's existing wake timer resumes the run. On re-entry, park again if the time is still ahead, otherwise dropWait and run the stored attempt. Keep the in-process wait for zero or short backoffs, runs without a Session, and tries beneath a concurrent fork, where ADR-0042 does not support parking. Add a test with WithMaxConcurrentRuns(1) in which a second run completes while the first waits out a long backoff, and one in which a restart during the backoff keeps the wake time and the attempt count.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\", \"docs/adr/0013-control-flow-nests.md\", \"docs/adr/0042-a-parked-run-is-waiting.md\"],\n    \"local_fix\": false,\n    \"intricate\": true\n  }\n]}",
+    "duration_ms": 167251
+  }
+}

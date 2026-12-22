@@ -22,6 +22,10 @@ excludes:
 # Spike probes are scripts for manual experiments that no suite runs.
   - "docs/spikes/**"
 
+# The triage comparison calls a model and is run by hand. No suite runs it.
+  - "evals/triage/run.py"
+  - "evals/triage/score.py"
+
 # The triage checker is a standard-library Python script shipped inside a skill.
 # The toolkit component's render tests run it in scratch repositories, and no
 # lydite component builds Python.

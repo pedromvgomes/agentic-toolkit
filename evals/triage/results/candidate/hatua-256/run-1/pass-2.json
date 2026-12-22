@@ -1,0 +1,410 @@
+{
+  "dataset": "hatua-256",
+  "pass": "2",
+  "run": 1,
+  "commit": "5ed68a7542a3b67dc26786bf751d8646e0f803b7",
+  "handed": [
+    "2026-12-21T05:02:56Z|source/runner/runstate.go|811|Parking a wait writes manifest-declared secrets to the Store",
+    "2026-12-21T05:02:56Z|source/runner/runstate.go|814|Parking a wait persists plaintext from manifest-declared sec",
+    "2026-12-21T05:02:57Z|source/runner/memorystore.go|None|Inbox drops the public snapshot's payload isolation. A Host ",
+    "2026-12-21T05:02:57Z|source/runner/memorystore.go|None|MemoryStore.Inbox gives a Session reader a writable referenc",
+    "2026-12-21T05:02:57Z|source/runner/memorystore.go|338|Draining a large inbox still copies entries and scans them q",
+    "2026-12-21T05:02:57Z|source/runner/runner.go|522|Signal traverses and allocates a replacement for a large nes",
+    "2026-12-21T05:02:57Z|source/runner/runstate.go|None|Upgrading an in-flight try can silently reset its retry curs",
+    "2026-12-21T05:02:57Z|source/runner/runstate.go|None|A try's next progress commit can persist plaintext from a ma",
+    "2026-12-21T05:02:57Z|source/runner/runstate.go|None|Entering a try persists plaintext from manifest-declared sec",
+    "2026-12-21T05:02:57Z|source/runner/scheduler.go|None|An attempt that never acquires the Session cancels a valid w",
+    "2026-12-21T05:02:57Z|source/runner/scheduler.go|162|One signal or timer wake can cause a Store poll for every un",
+    "2026-12-21T05:02:57Z|source/runner/scheduler_test.go|None|The scheduler test can pass with the single missed-wake flag",
+    "2026-12-21T05:02:57Z|source/runner/scheduler_test.go|994|A scheduler test failure can hang the package until its glob",
+    "2026-12-21T05:03:00Z|source/runner/resume.go|1|The resume audit can permanently fail a concurrent fork sole"
+  ],
+  "prompt_sha256": "dc5c7239eefcc2edee44201db702b5f8c5c837ccd7f775c73d1d514b8cc8454e",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 197.7,
+  "cost_usd": 2.4308688,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "5c1746dc6ec9",
+      "decision": "fix",
+      "reason": "waitUntil and awaitSignal build WaitState.Input from the raw fields ResolveStep returns. parkAt copies them unmasked into RunState.Waits, and the parking commit stores that. ResolveStep passes a secret field through as written, and openSecrets has already restored its plaintext. The recorder masks the same fields, and the definition snapshot seals them. A Host manifest under a core verb wins over the SDK's, so an overridden core.wait can declare a secret field.",
+      "evidence": [
+        "source/runner/board.go:1589",
+        "source/runner/board.go:1667",
+        "source/runner/runstate.go:807-812",
+        "source/runner/record.go:315",
+        "source/runner/engine.go:446-453",
+        "source/runner/resume.go:373"
+      ],
+      "reachable_by": "source/sdk/go/validity.go:112",
+      "loses": "The Host and the workflow author lose the confidentiality of the credential: anyone who can read the Store or a backup of it reads the plaintext without the Sealer's key.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Route the stored input through the existing `masked` helper in record.go, which the recorder and `recordable` already use. In waitUntil and awaitSignal, set WaitState.Input to masked(fields, b.engine.byUse[step.Use]). Keep computing the wake time, name and timeout from the unmasked fields. A resume reads only Wake and Signal and records Input, so it is unaffected. Say in the WaitState.Input comment that secret fields are masked. Add a test that parks an overridden core.wait and an overridden core.signal, each with a secret field, and asserts that the JSON-encoded stored Run State does not contain the plaintext.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c506e8a07616",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. record.input masks the fields, but the same unmasked map goes into WaitState.Input and parkAt commits it to RunState.Waits. The core.signal path does the same. ADR 0043 says the runner must not persist a manifest-declared secret in plaintext, and its listed exceptions (Handler outputs, variables, recorded errors) do not cover a step's own input.",
+      "evidence": [
+        "source/runner/board.go:1584-1594",
+        "source/runner/board.go:1662-1667",
+        "source/runner/board.go:1697",
+        "source/runner/runstate.go:807-812",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:16-22"
+      ],
+      "reachable_by": "source/sdk/go/validity.go:112",
+      "loses": "The Host and the workflow author lose the confidentiality of the token: a Store or backup reader recovers it without the Sealer.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Use the existing `masked` helper in record.go with the step's active manifest: set WaitState.Input to masked(fields, b.engine.byUse[step.Use]) in both waitUntil and awaitSignal, and keep Wake and Signal computed from the unmasked fields. One change closes both the core.wait and core.signal paths. Test both verbs with an overriding manifest that declares a secret field, asserting that the stored Run State holds SecretPlaceholder and not the token.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "28f1c464a9c0",
+      "decision": "dismiss",
+      "reason": "The returned Payload maps are shared with the Store, but nothing in the tree writes to one, and the documented contract excludes doing so. SignalEntry.Payload is documented as immutable once delivered, and Session.Inbox says a Payload may be the map the Store holds. The Runner reads entry names and copies the one payload it consumes.",
+      "evidence": [
+        "source/runner/board.go:1680-1688",
+        "source/runner/resume.go:411-417",
+        "source/runner/runstate.go:838-842",
+        "source/runner/store.go:131-134",
+        "source/runner/store.go:288-291"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every Go file for Inbox( callers. The only non-test ones are persister.inbox and dueSchedule, and neither modifies an entry. The test callers replace a slice element or read payloads, and none writes to a returned Payload. A Host that edits the map would be acting against the documented contract, so no shipped caller or documented use reaches the scenario.",
+      "no_gain": false,
+      "harm": "data",
+      "fix": "",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "ebef63ffd384",
+      "decision": "dismiss",
+      "reason": "The scenario needs a Host component that edits a payload it obtained from Session.Inbox. No such component exists in the tree, and the port documents the payload as immutable and possibly the Store's own map. The repository's inboxOf helper, which the finding cites, is a test helper whose callers only read payloads. Deliver clones the sender's payload, so the sender cannot reach the stored map through it.",
+      "evidence": [
+        "source/runner/memorystore_test.go:988-998",
+        "source/runner/memorystore.go:172",
+        "source/runner/board.go:1684",
+        "source/runner/store.go:131-134",
+        "source/runner/store.go:288-291"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every Go file for Inbox( and inboxOf. The two non-test callers, persister.inbox and dueSchedule, never write to an entry, and no test writes to a returned Payload. The documented use of Session.Inbox treats payloads as immutable, so nothing that ships changes a delivered approval this way.",
+      "no_gain": false,
+      "harm": "data",
+      "fix": "",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "fdcb3c671021",
+      "decision": "dismiss",
+      "reason": "Each consumption does copy and compact the remaining entries, so draining N signals visits a quadratic number of them. An entry is two strings and a map reference, because payloads are no longer copied. Every consumption also makes a Commit that deep-copies the whole Run State under the same mutex, which costs more than a flat copy of small entries. MemoryStore is documented for tests and short-lived single-process Hosts.",
+      "evidence": [
+        "source/runner/memorystore.go:296",
+        "source/runner/memorystore.go:313",
+        "source/runner/memorystore.go:338",
+        "source/runner/memorystore.go:18-23"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything noticeable. The per-step cost is a flat copy of small structs in an in-memory store meant for tests and short-lived Hosts, beside a deep copy of the full Run State that the same step already makes under the same lock. The finding shows no backlog size at which the inbox scan delays another run, and a Host's own Store implements Inbox however it likes.",
+      "no_gain": false,
+      "harm": "none",
+      "fix": "",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "cd97da78532a",
+      "decision": "dismiss",
+      "reason": "Signal does normalize the payload before Deliver finds a repeated id. That is one linear pass over a payload the caller has already built in memory for the same call. It runs outside the Store's lock, and the duplicate still ends as a no-op.",
+      "evidence": [
+        "source/runner/runner.go:489-492",
+        "source/runner/runner.go:508",
+        "source/runner/memorystore.go:165-167"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. A retry costs its own caller one pass over its own payload, on its own goroutine and with no lock held, so no other run or request is delayed. Normalizing before Deliver is also the documented behaviour that gives every Store the same number representation.",
+      "no_gain": false,
+      "harm": "none",
+      "fix": "",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "e6cecf537d04",
+      "decision": "dismiss",
+      "reason": "The scenario needs a stored TryState with Attempt set and Attempts missing, and no writer produces one. enterTry stores Attempts of at least 1 before any retry, and retry and handling carry it forward. The ADRs describe a core.try whose retry count was not persisted at all, with a resumed body restarting at attempt 1. A Run State written under that behaviour therefore has no Attempt cursor to lose.",
+      "evidence": [
+        "source/runner/runstate.go:1372-1376",
+        "source/runner/runstate.go:1394-1395",
+        "source/runner/runstate.go:1412-1417",
+        "source/runner/board.go:1340-1342",
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:159",
+        "docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:25"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched source/runner for every write to RunState.Tries and every TryState literal. Only enterTry, retry and handling write one outside tests, and all of them keep Attempts. The docs record that the try's retry count was not persisted before the parked-run work, so no earlier format holds Attempt without Attempts, and nothing in the tree supplies such a state.",
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "0e7561e88719",
+      "decision": "fix",
+      "reason": "try passes the raw resolved fields to enterTry, which copies them unmasked into TryState.Input. Any commit made while the try is active stores them, including the attempt commit before the first component's Handler runs. retry and handling carry the same Input forward. The recorder masks these fields and the definition snapshot seals them.",
+      "evidence": [
+        "source/runner/board.go:1335-1342",
+        "source/runner/runstate.go:1372-1376",
+        "source/runner/runstate.go:1395",
+        "source/runner/runstate.go:1413",
+        "source/runner/runstate.go:1150-1152",
+        "source/runner/record.go:315"
+      ],
+      "reachable_by": "source/sdk/go/validity.go:112",
+      "loses": "The Host and the workflow author lose the confidentiality of the secret: a Store reader without the Sealer's key reads it from the Run State.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Pass masked(fields, b.engine.byUse[step.Use]) as the input to persist.enterTry in boardRun.try, reusing the `masked` helper in record.go that the recorder uses. Attempts and BackoffMS are already computed from the unmasked fields and stored separately, and a resume only records Input. Say in the TryState.Input comment that secret fields are masked. Add a test with an overriding core.try manifest that declares a secret field, asserting that no Run State committed during the body or the handler contains the plaintext.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "415b7e89f94e",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. The scheduled walk runs on the opened definition, record.input masks the token, and enterTry then stores the unmasked map in TryState.Input. When a wait in the body parks, the final commit writes that active TryState with the token in plaintext, contrary to ADR 0043.",
+      "evidence": [
+        "source/runner/resume.go:373",
+        "source/runner/board.go:1339-1342",
+        "source/runner/runstate.go:1372-1376",
+        "source/runner/runstate.go:1486-1489",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:16-22"
+      ],
+      "reachable_by": "source/sdk/go/validity.go:112",
+      "loses": "The Host and the workflow author lose the confidentiality of the token: a Store or backup reader recovers it without the Sealer.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Mask the input with the existing `masked` helper in record.go and the step's active manifest before it reaches the Run State: call persist.enterTry with masked(fields, b.engine.byUse[step.Use]) in boardRun.try. Keep the retry budget in its own fields. Test a try with a secret field whose body parks, asserting that the parked Run State holds SecretPlaceholder and not the token.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "d96437783411",
+      "decision": "fix",
+      "reason": "work's deferred cleanup disarms the run's timer whenever the worker did not park it, including when StartSession returned ErrSessionHeld and the worker changed nothing. The stored run is still parked on the same deadline. The holder can be a short Session that changes no schedule: a repeated Submit of an existing run id starts one, loads the state and closes it. With no other wake, the run then waits for the next poll interval, although Serve documents that it takes a run it parked again at its wake time.",
+      "evidence": [
+        "source/runner/scheduler.go:474-476",
+        "source/runner/scheduler.go:526-528",
+        "source/runner/scheduler.go:28-31",
+        "source/runner/runner.go:363",
+        "source/runner/runner.go:382-384"
+      ],
+      "reachable_by": "source/runner/runner.go:363",
+      "loses": "The Host's parked run resumes or times out up to one poll interval late, 30 seconds by default, instead of at its deadline.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In scheduler.work, leave the armed timer in place when the resume was refused with ErrSessionHeld, for example with a flag set in that branch and checked beside `parked` before s.disarm. Keep disarming when the walk ended without parking, when the refusal stopped the run, and on ErrRunFinished or errRunStopped. If the holder does carry the run on, the kept timer costs one spurious wake and then removes itself. Update the comments on `parked` and disarm. There is no other mechanism for this; the scheduler's arm and disarm are it. Add a test that holds the run's Session while a Signal wakes Serve, releases it without a commit, and asserts that the deadline's timer is still armed.",
+      "fix_files": [
+        "source/runner/scheduler.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "7116e5acdad2",
+      "decision": "dismiss",
+      "reason": "A wake does mark every in-flight run, so each of them can cause one extra Due call as it ends. The extra work is bounded: at most one call per run in flight at the wake, each mark is deleted when it is spent, and in-flight runs never exceed WithMaxConcurrentRuns, 5 by default. Each of those runs has already made several Store calls to take its Session, commit and close.",
+      "evidence": [
+        "source/runner/scheduler.go:131-144",
+        "source/runner/runner.go:22",
+        "source/runner/scheduler.go:270-283",
+        "source/runner/memorystore.go:185-195"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything noticeable. The cost is at most one Due call per completed run, beside the several Store calls that run already made, and the marks do not accumulate across wakes. The finding shows no load at which that one bounded query delays a run.",
+      "no_gain": false,
+      "harm": "none",
+      "fix": "",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "fcd82f76cb42",
+      "decision": "fix",
+      "reason": "The test releases A as soon as Await returns B's Result. work retains that Result before it sends B's id on s.ended, so Serve may not have handled B's end yet. A can then commit, close its Session and be found due by the poll that B's end triggers. With a single shared missed flag, the regression the test names, the test would still pass on that schedule.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1018-1024",
+        "source/runner/scheduler.go:507-510",
+        "source/runner/scheduler.go:480",
+        "source/runner/scheduler.go:138-144"
+      ],
+      "reachable_by": "source/runner/scheduler_test.go:1020",
+      "loses": "The per-run missed-wake tracking is left unguarded: a change back to one shared flag, which leaves a signalled run waiting for a poll interval, can pass this test.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Make the test wait until Serve has handled B's end and the Due call it triggers has returned, while A is still held, and only then release A. Have holdingStore wrap Due and count completed calls. Let the Signal wake's own poll complete before releasing B, so that it is not mistaken for B's poll, then release B and wait for the next completed Due before closing releaseA. Confirm the test fails every time against a single shared flag. The existing `eventually` helper covers the waiting.",
+      "fix_files": [
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "e2c0648f2f00",
+      "decision": "fix",
+      "reason": "holdingSession.Commit blocks on the release channel alone, ignoring its context. If an assertion before the explicit closes calls t.Fatal, the closes never run. The cleanup that serve registered then cancels Serve and waits for it, and Serve waits for both workers, which are still blocked in Commit. The package hangs until the go test timeout.",
+      "evidence": [
+        "source/runner/scheduler_test.go:982-988",
+        "source/runner/scheduler_test.go:1007-1023",
+        "source/runner/runner_test.go:597-603",
+        "source/runner/scheduler.go:122-126"
+      ],
+      "reachable_by": "source/runner/scheduler_test.go:1018",
+      "loses": "Contributors and CI lose the failed assertion's prompt report and the results of the package's remaining tests, and wait out the test timeout instead.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Wrap each release in a sync.OnceFunc that closes its channel, as serve's own stop function does, and register both with t.Cleanup after the call to serve. Cleanups run last in, first out, so the channels are released before Serve's cleanup waits for the workers. Use the same functions on the normal path in place of the bare close calls.",
+      "fix_files": [
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "bd7ee024278c",
+      "decision": "fix",
+      "reason": "enterTry stores a TryState as soon as the budget resolves, before the body runs. rederivable counts every path in state.Tries as held progress, and refuses a try holding a core.set_var inside a concurrent fork. If Serve is cancelled in that window, or a sibling Branch commits in it and the worker then dies, the stored state holds only the budget. The next resume commits the run failed as unresumable, and a later Runner.Resume meets the same refusal. No attempt has failed and no variable was written, so walking again from the fork's Base would give the right result.",
+      "evidence": [
+        "source/runner/board.go:1342",
+        "source/runner/runstate.go:1372-1376",
+        "source/runner/runstate.go:1484-1489",
+        "source/runner/resume.go:479-486",
+        "source/runner/resume.go:510-513",
+        "source/runner/resume.go:383-384"
+      ],
+      "reachable_by": "source/runner/scheduler.go:122",
+      "loses": "The Host loses the run: an ordinary shutdown or worker crash leaves it permanently failed, and Resume cannot carry it on.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "data",
+      "fix": "In rederivable, count a path in state.Tries as held only when that TryState shows progress: Handling is set, or Attempt is above 0, which retry stores from the second attempt on. An entry holding only Attempts, BackoffMS and Input is skipped. Progress in the first attempt is still caught, because the body's outputs, attempts, loops, forks and frames sit beneath the try's path and the audit walks up from them. State the rule in rederivable's comment. This extends the existing audit and adds no new mechanism. Add tests that a budget-only try holding a core.set_var in a concurrent Branch resumes and succeeds, and that one with Attempt 2, one that is Handling, and one with a committed descendant are still refused.",
+      "fix_files": [
+        "source/runner/resume.go",
+        "source/runner/resume_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 196082,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 2.4308688,
+    "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 232160,
+      "cache_read_input_tokens": 808164,
+      "output_tokens": 20595,
+      "output_tokens_details": {
+        "thinking_tokens": 7973
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 232160,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 12436,
+          "cache_read_input_tokens": 212353,
+          "cache_creation_input_tokens": 22497,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 22497
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 14,
+        "outputTokens": 20595,
+        "cacheReadInputTokens": 808164,
+        "cacheCreationInputTokens": 232160,
+        "webSearchRequests": 0,
+        "costUSD": 2.4308688,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 7973,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 232160,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 42,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"5c1746dc6ec9\", \"decision\": \"fix\", \"reason\": \"waitUntil and awaitSignal build WaitState.Input from the raw fields ResolveStep returns. parkAt copies them unmasked into RunState.Waits, and the parking commit stores that. ResolveStep passes a secret field through as written, and openSecrets has already restored its plaintext. The recorder masks the same fields, and the definition snapshot seals them. A Host manifest under a core verb wins over the SDK's, so an overridden core.wait can declare a secret field.\", \"evidence\": [\"source/runner/board.go:1589\", \"source/runner/board.go:1667\", \"source/runner/runstate.go:807-812\", \"source/runner/record.go:315\", \"source/runner/engine.go:446-453\", \"source/runner/resume.go:373\"], \"reachable_by\": \"source/sdk/go/validity.go:112\", \"loses\": \"The Host and the workflow author lose the confidentiality of the credential: anyone who can read the Store or a backup of it reads the plaintext without the Sealer's key.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\", \"fix\": \"Route the stored input through the existing `masked` helper in record.go, which the recorder and `recordable` already use. In waitUntil and awaitSignal, set WaitState.Input to masked(fields, b.engine.byUse[step.Use]). Keep computing the wake time, name and timeout from the unmasked fields. A resume reads only Wake and Signal and records Input, so it is unaffected. Say in the WaitState.Input comment that secret fields are masked. Add a test that parks an overridden core.wait and an overridden core.signal, each with a secret field, and asserts that the JSON-encoded stored Run State does not contain the plaintext.\", \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"c506e8a07616\", \"decision\": \"fix\", \"reason\": \"The scenario follows from the code. record.input masks the fields, but the same unmasked map goes into WaitState.Input and parkAt commits it to RunState.Waits. The core.signal path does the same. ADR 0043 says the runner must not persist a manifest-declared secret in plaintext, and its listed exceptions (Handler outputs, variables, recorded errors) do not cover a step's own input.\", \"evidence\": [\"source/runner/board.go:1584-1594\", \"source/runner/board.go:1662-1667\", \"source/runner/board.go:1697\", \"source/runner/runstate.go:807-812\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:16-22\"], \"reachable_by\": \"source/sdk/go/validity.go:112\", \"loses\": \"The Host and the workflow author lose the confidentiality of the token: a Store or backup reader recovers it without the Sealer.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\", \"fix\": \"Use the existing `masked` helper in record.go with the step's active manifest: set WaitState.Input to masked(fields, b.engine.byUse[step.Use]) in both waitUntil and awaitSignal, and keep Wake and Signal computed from the unmasked fields. One change closes both the core.wait and core.signal paths. Test both verbs with an overriding manifest that declares a secret field, asserting that the stored Run State holds SecretPlaceholder and not the token.\", \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"28f1c464a9c0\", \"decision\": \"dismiss\", \"reason\": \"The returned Payload maps are shared with the Store, but nothing in the tree writes to one, and the documented contract excludes doing so. SignalEntry.Payload is documented as immutable once delivered, and Session.Inbox says a Payload may be the map the Store holds. The Runner reads entry names and copies the one payload it consumes.\", \"evidence\": [\"source/runner/board.go:1680-1688\", \"source/runner/resume.go:411-417\", \"source/runner/runstate.go:838-842\", \"source/runner/store.go:131-134\", \"source/runner/store.go:288-291\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every Go file for Inbox( callers. The only non-test ones are persister.inbox and dueSchedule, and neither modifies an entry. The test callers replace a slice element or read payloads, and none writes to a returned Payload. A Host that edits the map would be acting against the documented contract, so no shipped caller or documented use reaches the scenario.\", \"no_gain\": false, \"harm\": \"data\", \"fix\": \"\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"ebef63ffd384\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a Host component that edits a payload it obtained from Session.Inbox. No such component exists in the tree, and the port documents the payload as immutable and possibly the Store's own map. The repository's inboxOf helper, which the finding cites, is a test helper whose callers only read payloads. Deliver clones the sender's payload, so the sender cannot reach the stored map through it.\", \"evidence\": [\"source/runner/memorystore_test.go:988-998\", \"source/runner/memorystore.go:172\", \"source/runner/board.go:1684\", \"source/runner/store.go:131-134\", \"source/runner/store.go:288-291\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every Go file for Inbox( and inboxOf. The two non-test callers, persister.inbox and dueSchedule, never write to an entry, and no test writes to a returned Payload. The documented use of Session.Inbox treats payloads as immutable, so nothing that ships changes a delivered approval this way.\", \"no_gain\": false, \"harm\": \"data\", \"fix\": \"\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"fdcb3c671021\", \"decision\": \"dismiss\", \"reason\": \"Each consumption does copy and compact the remaining entries, so draining N signals visits a quadratic number of them. An entry is two strings and a map reference, because payloads are no longer copied. Every consumption also makes a Commit that deep-copies the whole Run State under the same mutex, which costs more than a flat copy of small entries. MemoryStore is documented for tests and short-lived single-process Hosts.\", \"evidence\": [\"source/runner/memorystore.go:296\", \"source/runner/memorystore.go:313\", \"source/runner/memorystore.go:338\", \"source/runner/memorystore.go:18-23\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything noticeable. The per-step cost is a flat copy of small structs in an in-memory store meant for tests and short-lived Hosts, beside a deep copy of the full Run State that the same step already makes under the same lock. The finding shows no backlog size at which the inbox scan delays another run, and a Host's own Store implements Inbox however it likes.\", \"no_gain\": false, \"harm\": \"none\", \"fix\": \"\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"cd97da78532a\", \"decision\": \"dismiss\", \"reason\": \"Signal does normalize the payload before Deliver finds a repeated id. That is one linear pass over a payload the caller has already built in memory for the same call. It runs outside the Store's lock, and the duplicate still ends as a no-op.\", \"evidence\": [\"source/runner/runner.go:489-492\", \"source/runner/runner.go:508\", \"source/runner/memorystore.go:165-167\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything. A retry costs its own caller one pass over its own payload, on its own goroutine and with no lock held, so no other run or request is delayed. Normalizing before Deliver is also the documented behaviour that gives every Store the same number representation.\", \"no_gain\": false, \"harm\": \"none\", \"fix\": \"\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"e6cecf537d04\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a stored TryState with Attempt set and Attempts missing, and no writer produces one. enterTry stores Attempts of at least 1 before any retry, and retry and handling carry it forward. The ADRs describe a core.try whose retry count was not persisted at all, with a resumed body restarting at attempt 1. A Run State written under that behaviour therefore has no Attempt cursor to lose.\", \"evidence\": [\"source/runner/runstate.go:1372-1376\", \"source/runner/runstate.go:1394-1395\", \"source/runner/runstate.go:1412-1417\", \"source/runner/board.go:1340-1342\", \"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:159\", \"docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:25\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched source/runner for every write to RunState.Tries and every TryState literal. Only enterTry, retry and handling write one outside tests, and all of them keep Attempts. The docs record that the try's retry count was not persisted before the parked-run work, so no earlier format holds Attempt without Attempts, and nothing in the tree supplies such a state.\", \"no_gain\": false, \"harm\": \"silent\", \"fix\": \"\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"0e7561e88719\", \"decision\": \"fix\", \"reason\": \"try passes the raw resolved fields to enterTry, which copies them unmasked into TryState.Input. Any commit made while the try is active stores them, including the attempt commit before the first component's Handler runs. retry and handling carry the same Input forward. The recorder masks these fields and the definition snapshot seals them.\", \"evidence\": [\"source/runner/board.go:1335-1342\", \"source/runner/runstate.go:1372-1376\", \"source/runner/runstate.go:1395\", \"source/runner/runstate.go:1413\", \"source/runner/runstate.go:1150-1152\", \"source/runner/record.go:315\"], \"reachable_by\": \"source/sdk/go/validity.go:112\", \"loses\": \"The Host and the workflow author lose the confidentiality of the secret: a Store reader without the Sealer's key reads it from the Run State.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\", \"fix\": \"Pass masked(fields, b.engine.byUse[step.Use]) as the input to persist.enterTry in boardRun.try, reusing the `masked` helper in record.go that the recorder uses. Attempts and BackoffMS are already computed from the unmasked fields and stored separately, and a resume only records Input. Say in the TryState.Input comment that secret fields are masked. Add a test with an overriding core.try manifest that declares a secret field, asserting that no Run State committed during the body or the handler contains the plaintext.\", \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"415b7e89f94e\", \"decision\": \"fix\", \"reason\": \"The scenario follows from the code. The scheduled walk runs on the opened definition, record.input masks the token, and enterTry then stores the unmasked map in TryState.Input. When a wait in the body parks, the final commit writes that active TryState with the token in plaintext, contrary to ADR 0043.\", \"evidence\": [\"source/runner/resume.go:373\", \"source/runner/board.go:1339-1342\", \"source/runner/runstate.go:1372-1376\", \"source/runner/runstate.go:1486-1489\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:16-22\"], \"reachable_by\": \"source/sdk/go/validity.go:112\", \"loses\": \"The Host and the workflow author lose the confidentiality of the token: a Store or backup reader recovers it without the Sealer.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\", \"fix\": \"Mask the input with the existing `masked` helper in record.go and the step's active manifest before it reaches the Run State: call persist.enterTry with masked(fields, b.engine.byUse[step.Use]) in boardRun.try. Keep the retry budget in its own fields. Test a try with a secret field whose body parks, asserting that the parked Run State holds SecretPlaceholder and not the token.\", \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"d96437783411\", \"decision\": \"fix\", \"reason\": \"work's deferred cleanup disarms the run's timer whenever the worker did not park it, including when StartSession returned ErrSessionHeld and the worker changed nothing. The stored run is still parked on the same deadline. The holder can be a short Session that changes no schedule: a repeated Submit of an existing run id starts one, loads the state and closes it. With no other wake, the run then waits for the next poll interval, although Serve documents that it takes a run it parked again at its wake time.\", \"evidence\": [\"source/runner/scheduler.go:474-476\", \"source/runner/scheduler.go:526-528\", \"source/runner/scheduler.go:28-31\", \"source/runner/runner.go:363\", \"source/runner/runner.go:382-384\"], \"reachable_by\": \"source/runner/runner.go:363\", \"loses\": \"The Host's parked run resumes or times out up to one poll interval late, 30 seconds by default, instead of at its deadline.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\", \"fix\": \"In scheduler.work, leave the armed timer in place when the resume was refused with ErrSessionHeld, for example with a flag set in that branch and checked beside `parked` before s.disarm. Keep disarming when the walk ended without parking, when the refusal stopped the run, and on ErrRunFinished or errRunStopped. If the holder does carry the run on, the kept timer costs one spurious wake and then removes itself. Update the comments on `parked` and disarm. There is no other mechanism for this; the scheduler's arm and disarm are it. Add a test that holds the run's Session while a Signal wakes Serve, releases it without a commit, and asserts that the deadline's timer is still armed.\", \"fix_files\": [\"source/runner/scheduler.go\", \"source/runner/scheduler_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"7116e5acdad2\", \"decision\": \"dismiss\", \"reason\": \"A wake does mark every in-flight run, so each of them can cause one extra Due call as it ends. The extra work is bounded: at most one call per run in flight at the wake, each mark is deleted when it is spent, and in-flight runs never exceed WithMaxConcurrentRuns, 5 by default. Each of those runs has already made several Store calls to take its Session, commit and close.\", \"evidence\": [\"source/runner/scheduler.go:131-144\", \"source/runner/runner.go:22\", \"source/runner/scheduler.go:270-283\", \"source/runner/memorystore.go:185-195\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Nobody loses anything noticeable. The cost is at most one Due call per completed run, beside the several Store calls that run already made, and the marks do not accumulate across wakes. The finding shows no load at which that one bounded query delays a run.\", \"no_gain\": false, \"harm\": \"none\", \"fix\": \"\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"fcd82f76cb42\", \"decision\": \"fix\", \"reason\": \"The test releases A as soon as Await returns B's Result. work retains that Result before it sends B's id on s.ended, so Serve may not have handled B's end yet. A can then commit, close its Session and be found due by the poll that B's end triggers. With a single shared missed flag, the regression the test names, the test would still pass on that schedule.\", \"evidence\": [\"source/runner/scheduler_test.go:1018-1024\", \"source/runner/scheduler.go:507-510\", \"source/runner/scheduler.go:480\", \"source/runner/scheduler.go:138-144\"], \"reachable_by\": \"source/runner/scheduler_test.go:1020\", \"loses\": \"The per-run missed-wake tracking is left unguarded: a change back to one shared flag, which leaves a signalled run waiting for a poll interval, can pass this test.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\", \"fix\": \"Make the test wait until Serve has handled B's end and the Due call it triggers has returned, while A is still held, and only then release A. Have holdingStore wrap Due and count completed calls. Let the Signal wake's own poll complete before releasing B, so that it is not mistaken for B's poll, then release B and wait for the next completed Due before closing releaseA. Confirm the test fails every time against a single shared flag. The existing `eventually` helper covers the waiting.\", \"fix_files\": [\"source/runner/scheduler_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"e2c0648f2f00\", \"decision\": \"fix\", \"reason\": \"holdingSession.Commit blocks on the release channel alone, ignoring its context. If an assertion before the explicit closes calls t.Fatal, the closes never run. The cleanup that serve registered then cancels Serve and waits for it, and Serve waits for both workers, which are still blocked in Commit. The package hangs until the go test timeout.\", \"evidence\": [\"source/runner/scheduler_test.go:982-988\", \"source/runner/scheduler_test.go:1007-1023\", \"source/runner/runner_test.go:597-603\", \"source/runner/scheduler.go:122-126\"], \"reachable_by\": \"source/runner/scheduler_test.go:1018\", \"loses\": \"Contributors and CI lose the failed assertion's prompt report and the results of the package's remaining tests, and wait out the test timeout instead.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\", \"fix\": \"Wrap each release in a sync.OnceFunc that closes its channel, as serve's own stop function does, and register both with t.Cleanup after the call to serve. Cleanups run last in, first out, so the channels are released before Serve's cleanup waits for the workers. Use the same functions on the normal path in place of the bare close calls.\", \"fix_files\": [\"source/runner/scheduler_test.go\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"bd7ee024278c\", \"decision\": \"fix\", \"reason\": \"enterTry stores a TryState as soon as the budget resolves, before the body runs. rederivable counts every path in state.Tries as held progress, and refuses a try holding a core.set_var inside a concurrent fork. If Serve is cancelled in that window, or a sibling Branch commits in it and the worker then dies, the stored state holds only the budget. The next resume commits the run failed as unresumable, and a later Runner.Resume meets the same refusal. No attempt has failed and no variable was written, so walking again from the fork's Base would give the right result.\", \"evidence\": [\"source/runner/board.go:1342\", \"source/runner/runstate.go:1372-1376\", \"source/runner/runstate.go:1484-1489\", \"source/runner/resume.go:479-486\", \"source/runner/resume.go:510-513\", \"source/runner/resume.go:383-384\"], \"reachable_by\": \"source/runner/scheduler.go:122\", \"loses\": \"The Host loses the run: an ordinary shutdown or worker crash leaves it permanently failed, and Resume cannot carry it on.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"data\", \"fix\": \"In rederivable, count a path in state.Tries as held only when that TryState shows progress: Handling is set, or Attempt is above 0, which retry stores from the second attempt on. An entry holding only Attempts, BackoffMS and Input is skipped. Progress in the first attempt is still caught, because the body's outputs, attempts, loops, forks and frames sit beneath the try's path and the audit walks up from them. State the rule in rederivable's comment. This extends the existing audit and adds no new mechanism. Add tests that a budget-only try holding a core.set_var in a concurrent Branch resumes and succeeds, and that one with Attempt 2, one that is Handling, and one with a committed descendant are still refused.\", \"fix_files\": [\"source/runner/resume.go\", \"source/runner/resume_test.go\"], \"local_fix\": false, \"intricate\": false}\n]}",
+    "duration_ms": 196921
+  }
+}

@@ -3,6 +3,7 @@ package triagecheck
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -43,7 +44,8 @@ var (
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"improbable", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"improbable_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"reachable_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"loses", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"not_worth_fixing", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"not_worth_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"no_gain", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"no_gain_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
@@ -54,12 +56,13 @@ var (
 	checkFixFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}}
+	otherCommitFields = []field{{"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 )
 
 // shaped appends to errs every way items is not a list of objects whose fields
 // hold the kinds fields names, and returns the objects when it is. A document
-// of the wrong shape is a violation of the step, not a crash: the record marks
-// the step unreliable as for any other violation.
+// of the wrong shape is a violation of the step, not a crash: the record
+// rejects the report as for any other violation.
 func shaped(items any, name string, fields []field, errs *[]string) ([]obj, bool) {
 	list, ok := items.([]any)
 	if !ok {
@@ -101,9 +104,15 @@ func shaped(items any, name string, fields []field, errs *[]string) ([]obj, bool
 // Security or a trailing space walk past it. A finding with no category is
 // not one.
 func isInjected(f obj) bool {
-	s, _ := f["category"].(string)
-	category := strings.ToLower(strings.TrimSpace(s))
+	category := categoryOf(f)
 	return category == promptInjection || strings.HasPrefix(category, promptInjection+":")
+}
+
+// categoryOf is a finding's category with surrounding whitespace stripped and
+// lower-cased, and empty when it has none.
+func categoryOf(f obj) string {
+	s, _ := f["category"].(string)
+	return strings.ToLower(strings.TrimSpace(s))
 }
 
 // severityOf is a finding's severity with surrounding whitespace stripped and
@@ -151,35 +160,47 @@ func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what s
 		return
 	}
 	for _, cite := range list {
-		m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
-		if m == nil {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not path:line or path:start-end", fp, ledgerdoc.Repr(cite)))
-			continue
-		}
-		file := group(citation, m, "path")
-		// The HEAD lookup and the changed-file lookup key on the same string only
-		// when it is canonical: ./a.go reads at HEAD and is never a changed name.
-		if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not a repo-relative path", fp, ledgerdoc.Repr(cite)))
-			continue
-		}
-		body, ok := c.git.FileAtHead(file)
-		if !ok {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s names a file absent at HEAD", fp, ledgerdoc.Repr(cite)))
-			continue
-		}
-		count := countLines(body)
-		// A line number too large to hold reads as the largest int64, which
-		// is past any file's end.
-		start, _ := strconv.ParseInt(group(citation, m, "start"), 10, 64)
-		end := start
-		if e := group(citation, m, "end"); e != "" {
-			end, _ = strconv.ParseInt(e, 10, 64)
-		}
-		if start < 1 || end < start || end > count {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, ledgerdoc.Repr(cite), file, count))
-		}
+		c.checkCitation(fp, "evidence", cite, errs)
 	}
+}
+
+// checkCitation fails the step unless cite, which the entry gives as what, is
+// a path:line or path:start-end that exists at HEAD.
+func (c *checker) checkCitation(fp, what string, cite any, errs *[]string) {
+	if problem := c.citationProblem(cite, "HEAD"); problem != "" {
+		*errs = append(*errs, fmt.Sprintf("%s: %s %s %s", fp, what, ledgerdoc.Repr(cite), problem))
+	}
+}
+
+// citationProblem is why cite is not a path:line or path:start-end that exists
+// at commit, or "" when it is one.
+func (c *checker) citationProblem(cite any, commit string) string {
+	m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
+	if m == nil {
+		return "is not path:line or path:start-end"
+	}
+	file := group(citation, m, "path")
+	// The file lookup and the changed-file lookup key on the same string only
+	// when it is canonical: ./a.go reads at HEAD and is never a changed name.
+	if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
+		return "is not a repo-relative path"
+	}
+	body, ok := c.git.FileAt(commit, file)
+	if !ok {
+		return "names a file absent at " + commit
+	}
+	count := countLines(body)
+	// A line number too large to hold reads as the largest int64, which
+	// is past any file's end.
+	start, _ := strconv.ParseInt(group(citation, m, "start"), 10, 64)
+	end := start
+	if e := group(citation, m, "end"); e != "" {
+		end, _ = strconv.ParseInt(e, 10, 64)
+	}
+	if start < 1 || end < start || end > count {
+		return fmt.Sprintf("is outside %s's %d lines at %s", file, count, commit)
+	}
+	return ""
 }
 
 // deferralLabels are the labels the issue a finding is deferred to must
@@ -428,37 +449,78 @@ type fix struct {
 	paths       []any
 }
 
-// checkCommits holds a step's fixes against the commits it landed. A commit
+// otherCommits is the commits a report names under other_commits, and whether
+// they are well shaped. A report without the key names none.
+func otherCommits(report obj, errs *[]string) ([]obj, bool) {
+	if report["other_commits"] == nil {
+		return nil, true
+	}
+	return shaped(report["other_commits"], "other_commits", otherCommitFields, errs)
+}
+
+// checkOtherCommits requires each of others to be a commit among landed and to
+// say why it is there, and adds it to named. They are the commits of a step
+// that no fix names: one of several that fix a finding, or a change that fixes
+// none, such as a test that kills a surviving mutant.
+func (c *checker) checkOtherCommits(landed []string, others []obj, named map[string]bool, errs *[]string) []reviewloop.OtherCommit {
+	var out []reviewloop.OtherCommit
+	for _, o := range others {
+		sha := ""
+		if ref := ledgerdoc.AsString(o["commit"]); ref != "" {
+			sha = c.git.ResolveCommit(ref)
+		}
+		if sha == "" {
+			*errs = append(*errs, fmt.Sprintf("other_commits: names no commit that exists (%s)", ledgerdoc.Repr(o["commit"])))
+			continue
+		}
+		if !slices.Contains(landed, sha) {
+			*errs = append(*errs, fmt.Sprintf("other_commits: %s is not in this step's range", ledgerdoc.Prefix(sha, 12)))
+			continue
+		}
+		named[sha] = true
+		reason := strings.TrimSpace(ledgerdoc.AsString(o["reason"]))
+		if reason == "" {
+			c.form(errs, "other_commits: %s gives no reason it is in this step", ledgerdoc.Prefix(sha, 12))
+		}
+		out = append(out, reviewloop.OtherCommit{Commit: sha, Reason: reason})
+	}
+	return out
+}
+
+// checkCommits holds a step's fixes, and the other commits its report names,
+// against the commits it landed. A commit
 // that touches none of a fix's expected files is recorded with a warning,
 // since the change that closes a finding can live elsewhere. It returns HEAD
-// and the commits the step landed.
-func (c *checker) checkCommits(open reviewloop.OpenStep, fixes []fix, errs *[]string) (string, []string, error) {
+// and the commits the step landed, as the step records them.
+func (c *checker) checkCommits(open reviewloop.OpenStep, fixes []fix, others []obj, errs *[]string) (reviewloop.Step, error) {
+	var none reviewloop.Step
 	after, err := c.git.Head()
 	if err != nil {
-		return "", nil, err
+		return none, err
 	}
 	start := open.Head
 	if !c.git.IsAncestor(start, after) {
 		*errs = append(*errs, fmt.Sprintf("HEAD %s does not descend from the step's start %s", ledgerdoc.Prefix(after, 12), ledgerdoc.Prefix(start, 12)))
-		return "", nil, nil // [lydite:exclude_from_mutation][callers read HEAD only when the step recorded no violation]
+		return none, nil // [lydite:exclude_from_mutation][callers read HEAD only when the step recorded no violation]
 	}
 	landed, err := c.git.CommitsBetween(start, after)
 	if err != nil {
-		return "", nil, err
+		return none, err
 	}
 	named, err := c.checkFixCommits(landed, fixes, errs)
 	if err != nil {
-		return "", nil, err
+		return none, err
 	}
+	other := c.checkOtherCommits(landed, others, named, errs)
 	for _, sha := range landed {
 		if !named[sha] {
-			*errs = append(*errs, fmt.Sprintf("commit %s is in this step's range and no reported fix names it", ledgerdoc.Prefix(sha, 12)))
+			*errs = append(*errs, fmt.Sprintf("commit %s is in this step's range and neither a reported fix nor other_commits names it", ledgerdoc.Prefix(sha, 12)))
 		}
 	}
 	if err := c.checkStray(open, errs); err != nil {
-		return "", nil, err
+		return none, err
 	}
-	return after, landed, nil
+	return reviewloop.Step{HeadAfter: after, Commits: landed, OtherCommits: other}, nil
 }
 
 // checkFixCommits requires each fix to name a commit among landed, warns of
@@ -562,20 +624,24 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	if m, ok := review.(obj); ok {
 		rawFindings = m["findings"]
 	}
-	rawEntries, err := c.readJSON(r.Report, "entries")
+	report, err := c.readObj(r.Report)
 	if err != nil {
 		return nil, err
 	}
+	rawEntries := report["entries"]
 	c.acceptances, c.open = ledger.Acceptances(), open
+	c.locks = c.passLocks(rawFindings, rawEntries)
 	var errs []string
 	// Both documents are judged, so the report names every ill-shaped item.
 	findings, okF := shaped(rawFindings, "findings", findingFields, &errs)
 	entries, okE := shaped(rawEntries, "report entries", decisionFields, &errs)
-	if !okF || !okE {
+	others, okO := otherCommits(report, &errs)
+	if !okF || !okE || !okO {
 		return errs, nil
 	}
 	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
 	c.checkReviewed(open, want, &errs)
+	checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
 	var fixes []fix
 	for _, fp := range seen.order {
 		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], &errs); f != nil {
@@ -594,7 +660,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	if c.allForm(errs) {
 		return errs, nil
 	}
-	after, landed, err := c.checkCommits(open, fixes, &errs)
+	step, err := c.checkCommits(open, fixes, others, &errs)
 	if err != nil {
 		return nil, err
 	}
@@ -611,8 +677,8 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	if base, ok := review.(obj)["origin_base"].(string); ok && open.Pass == 1 {
 		originBase = strings.TrimSpace(base)
 	}
-	ledger.AppendPass(reviewloop.Step{HeadAfter: after, Commits: landed, Fingerprints: sortedOrder(want.order),
-		Unfixed: unfixed, Warnings: c.warnings}, entriesOut, originBase)
+	step.Fingerprints, step.Unfixed, step.Warnings = sortedOrder(want.order), unfixed, c.warnings
+	ledger.AppendPass(step, entriesOut, originBase)
 	supersede(ledger)
 	return nil, nil
 }
@@ -659,19 +725,8 @@ func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (order
 			c.form(errs, "%s: origin %s is not one of %s", ledgerdoc.Str(f["fingerprint"]), ledgerdoc.Repr(f["origin"]), strings.Join(origins, "|"))
 		}
 	}
-	want := orderedFindings{byFP: map[string]obj{}}
-	for _, f := range findings {
-		if fp := ledgerdoc.AsString(f["fingerprint"]); needsDecision(f) && fp != "" {
-			want.set(fp, f)
-		}
-	}
-	rem := remarks{found: orderedFindings{byFP: map[string]obj{}}, reported: orderedFindings{byFP: map[string]obj{}}}
-	for _, f := range findings {
-		fp := ledgerdoc.AsString(f["fingerprint"])
-		if _, decided := want.byFP[fp]; !needsDecision(f) && fp != "" && !decided {
-			rem.found.set(fp, f)
-		}
-	}
+	want, found := splitFindings(findings)
+	rem := remarks{found: found, reported: orderedFindings{byFP: map[string]obj{}}}
 	seen := orderedFindings{byFP: map[string]obj{}}
 	for _, e := range entries {
 		fp := ledgerdoc.AsString(e["fingerprint"])
@@ -699,6 +754,166 @@ func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (order
 		}
 	}
 	return want, seen, rem
+}
+
+// splitFindings is the findings that need a decision and the GREEN remarks,
+// each by fingerprint. A fingerprint reported as both needs a decision.
+func splitFindings(findings []obj) (want, found orderedFindings) {
+	want, found = orderedFindings{byFP: map[string]obj{}}, orderedFindings{byFP: map[string]obj{}}
+	for _, f := range findings {
+		if fp := ledgerdoc.AsString(f["fingerprint"]); needsDecision(f) && fp != "" {
+			want.set(fp, f)
+		}
+	}
+	for _, f := range findings {
+		fp := ledgerdoc.AsString(f["fingerprint"])
+		if _, decided := want.byFP[fp]; !needsDecision(f) && fp != "" && !decided {
+			found.set(fp, f)
+		}
+	}
+	return want, found
+}
+
+// named is the objects of raw that name a fingerprint, whatever else is wrong
+// with raw: a document of the wrong shape still holds valid judgements.
+func named(raw any) []obj {
+	var out []obj
+	for _, item := range ledgerdoc.AsList(raw) {
+		if o, ok := item.(obj); ok && ledgerdoc.AsString(o["fingerprint"]) != "" {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// passLocks is what a pass's documents fix when the report is rejected: each
+// finding, its severity, category and origin, each harm other than none, and
+// that a finding decided otherwise was not dismissed. A value that is not one
+// the contract knows is not locked, so it can be corrected, and neither is a
+// decision that holds a finding worth fixing on no valid reach or loss.
+//
+// That a finding stays in the document is locked only when the pass's review did
+// not record what it reported. When it did, checkReviewed requires those
+// findings of every report, and any other the document names may be left out: it
+// is a thread that still waits on the pull request, or another review's.
+func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
+	locks := reviewloop.Locks{}
+	want, found := splitFindings(named(rawFindings))
+	reviewed := func(fp string) bool { return c.open.ReviewedFingerprints && slices.Contains(c.open.Reviewed, fp) }
+	for _, findings := range []orderedFindings{want, found} {
+		for fp, f := range findings.byFP {
+			if !c.open.ReviewedFingerprints {
+				locks.Set(fp, reviewloop.LockFinding, reviewloop.LockSet)
+			}
+			severity, isStr := severityOf(f).(string)
+			switch {
+			case reviewed(fp) && found.byFP[fp] != nil:
+				// The review recorded it as a finding to decide, so a remark's
+				// severity on it is a mistake, and checkReviewed refuses it.
+			case slices.Contains(severities, severity):
+				locks.Set(fp, reviewloop.LockSeverity, severity)
+			case isStr || f["severity"] == nil:
+				locks.Set(fp, reviewloop.LockDecisionDue, reviewloop.LockSet)
+			}
+			if category := categoryOf(f); category != "" {
+				locks.Set(fp, reviewloop.LockCategory, category)
+			}
+			// A finding with no origin is introduced, and is locked as that.
+			_, isStr = f["origin"].(string)
+			if origin := originOf(f); (isStr || f["origin"] == nil) && slices.Contains(origins, origin) {
+				locks.Set(fp, reviewloop.LockOrigin, origin)
+			}
+		}
+	}
+	for _, e := range named(rawEntries) {
+		fp := ledgerdoc.AsString(e["fingerprint"])
+		if harm := ledgerdoc.AsString(e["harm"]); harm != "none" && slices.Contains(harms, harm) {
+			locks.Set(fp, reviewloop.LockHarm, harm)
+		}
+		var unfounded []string
+		if worthFixing(e) {
+			unfounded = c.worthFixingErrors(fp, e)
+		}
+		if decidedOtherwise(e) && len(unfounded) == 0 {
+			locks.Set(fp, reviewloop.LockNotDismissed, reviewloop.LockSet)
+		}
+	}
+	return locks
+}
+
+// dismisses reports whether e's decision is a dismissal: dismiss, or an
+// escalation settled as no-repro.
+func dismisses(e obj) bool {
+	return e["decision"] == "dismiss" || (e["decision"] == "escalate" && e["escalation"] == "no-repro")
+}
+
+// decidedOtherwise reports whether e gives a decision that is not a dismissal.
+// An escalation with no known settlement has not been decided yet.
+func decidedOtherwise(e obj) bool {
+	if dismisses(e) || !slices.Contains(decisions, ledgerdoc.AsString(e["decision"])) {
+		return false
+	}
+	return e["decision"] != "escalate" || slices.Contains(escalations, ledgerdoc.AsString(e["escalation"]))
+}
+
+// checkPassLocks holds a pass to what the rejected reports of its step fixed: no
+// finding locked with LockFinding is left out, and of the findings the document
+// names, none held as one to decide becomes a remark, a locked value keeps its
+// value, and only one whose dismissal was rejected may be dismissed.
+func checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, errs *[]string) {
+	var missing []string
+	for _, fp := range slices.Sorted(maps.Keys(locks)) {
+		lock := locks[fp]
+		f, decided := want.byFP[fp]
+		if !decided {
+			f = found.byFP[fp]
+		}
+		if f == nil {
+			if lock[reviewloop.LockFinding] != "" {
+				missing = append(missing, fp)
+			}
+			continue
+		}
+		if lock[reviewloop.LockDecisionDue] != "" && !decided {
+			*errs = append(*errs, fp+": a remark now, and a rejected report held it as a finding to decide")
+		}
+		severity, _ := severityOf(f).(string)
+		held(fp, reviewloop.LockSeverity, severity, lock, errs)
+		held(fp, reviewloop.LockCategory, categoryOf(f), lock, errs)
+		held(fp, reviewloop.LockOrigin, originOf(f), lock, errs)
+		e, ok := seen.byFP[fp]
+		if !ok {
+			continue
+		}
+		held(fp, reviewloop.LockHarm, ledgerdoc.AsString(e["harm"]), lock, errs)
+		if lock[reviewloop.LockNotDismissed] != "" && (dismisses(e) || e["outcome"] == "dismissed") {
+			*errs = append(*errs, fp+": dismissed, and a rejected report decided it otherwise; a decision may move to fix or defer, never to a new dismissal")
+		}
+	}
+	if len(missing) > 0 {
+		*errs = append(*errs, "the findings document leaves out findings a rejected report held: "+strings.Join(missing, ", "))
+	}
+}
+
+// held fails the step when name is locked for fp at a value other than value.
+func held(fp, name, value string, lock map[string]string, errs *[]string) {
+	if locked, ok := lock[name]; ok && value != locked {
+		*errs = append(*errs, fmt.Sprintf("%s: %s is %s, and a rejected report gave %s; it stays as first given",
+			fp, name, ledgerdoc.Repr(value), ledgerdoc.Repr(locked)))
+	}
+}
+
+// checkLocks is what a Dismissal check's verdicts fix when its report is
+// rejected: the first agree or overturn given on each fingerprint awaiting it.
+func checkLocks(rawVerdicts any, pending pendingChecks) reviewloop.Locks {
+	locks := reviewloop.Locks{}
+	for _, v := range named(rawVerdicts) {
+		fp, verdict := ledgerdoc.AsString(v["fingerprint"]), ledgerdoc.AsString(v["verdict"])
+		if pending.byFP[fp] != nil && (verdict == "agree" || verdict == "overturn") {
+			locks.Set(fp, reviewloop.LockVerdict, verdict)
+		}
+	}
+	return locks
 }
 
 // remarkOutcomes are the outcomes a report may give a GREEN remark: swept by a
@@ -809,8 +1024,60 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 	case "accepted":
 		c.checkAcceptance(fp, e, errs)
 	}
+	if worthFixing(e) {
+		for _, problem := range c.worthFixingErrors(fp, e) {
+			c.form(errs, "%s", problem)
+		}
+	}
+	c.checkNotWorthFixing(fp, e, errs)
 	checkHarm(fp, e, errs)
 	return found
+}
+
+// worthFixing reports whether e's decision holds that the finding is worth
+// fixing: a fix, a deferral, or an escalation settled by a fix.
+func worthFixing(e obj) bool {
+	switch e["decision"] {
+	case "fix", "defer":
+		return true
+	case "escalate":
+		return e["escalation"] == "local-fix" || e["escalation"] == "reproduced"
+	}
+	return false
+}
+
+// worthFixingErrors is what is wrong with how a finding held worth fixing says
+// what reaches its scenario and who loses what by it. The line may exist at
+// HEAD or where the step began, since a fix can move or delete the code that
+// reached the scenario. Each is a form error: it says the citation is wrong, not
+// the decision, so it neither counts towards rejection nor locks the finding.
+func (c *checker) worthFixingErrors(fp string, e obj) []string {
+	var errs []string
+	if by := ledgerdoc.AsString(e["reachable_by"]); strings.TrimSpace(by) == "" {
+		errs = append(errs, fp+": worth fixing with no reachable_by: the path:line of the caller, the entry point or the documentation that triggers it")
+	} else if problem := c.citationProblem(by, "HEAD"); problem != "" &&
+		(c.open.Head == "" || c.citationProblem(by, c.open.Head) != "") {
+		errs = append(errs, fmt.Sprintf("%s: reachable_by %s %s", fp, ledgerdoc.Repr(by), problem))
+	}
+	if strings.TrimSpace(ledgerdoc.AsString(e["loses"])) == "" {
+		errs = append(errs, fp+": worth fixing with no loses: who loses what by it")
+	}
+	return errs
+}
+
+// checkNotWorthFixing holds not_worth_fixing to the contract: it is a reason
+// only to dismiss, and says why. Its harm is not judged, since harm nobody can
+// cause is not harm.
+func (c *checker) checkNotWorthFixing(fp string, e obj, errs *[]string) {
+	if !ledgerdoc.Truthy(e["not_worth_fixing"]) {
+		return
+	}
+	if e["decision"] != "dismiss" {
+		*errs = append(*errs, fp+": not worth fixing is only a reason to dismiss")
+	}
+	if strings.TrimSpace(ledgerdoc.AsString(e["not_worth_because"])) == "" {
+		c.form(errs, "%s: dismissed as not worth fixing with no not_worth_because naming what was searched and not found, or why nobody loses anything", fp)
+	}
 }
 
 // allowedOutcomes is the outcomes e's decision and escalation may end in, and
@@ -929,33 +1196,23 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 	}
 }
 
-// checkHarm holds a decision's harm to the contract: improbable and no gain
-// are each a reason only to dismiss, only with harm none and only with their
-// grounds named, and a harm is one of harms.
+// checkHarm holds a decision's harm to the contract: a harm is one of harms,
+// and no gain is a reason only to dismiss, only with harm none and only with
+// its grounds named.
 func checkHarm(fp string, e obj, errs *[]string) {
-	checkHarmlessDismissal(fp, e, errs, "improbable", "improbable_because", "its unlikely preconditions")
-	checkHarmlessDismissal(fp, e, errs, "no_gain", "no_gain_because", "who writes the input and what the failure gives them")
+	if ledgerdoc.Truthy(e["no_gain"]) {
+		if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
+			*errs = append(*errs, fp+": no gain is only a reason to dismiss")
+		}
+		if e["harm"] != "none" {
+			*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain with harm %s; only harm none may be", fp, ledgerdoc.Repr(e["harm"])))
+		}
+		if strings.TrimSpace(ledgerdoc.AsString(e["no_gain_because"])) == "" {
+			*errs = append(*errs, fp+": dismissed as no gain with no no_gain_because naming who writes the input and what the failure gives them")
+		}
+	}
 	if harm := e["harm"]; harm != nil && !slices.Contains(harms, ledgerdoc.AsString(harm)) {
 		*errs = append(*errs, fmt.Sprintf("%s: harm %s is not one of %s", fp, ledgerdoc.Repr(harm), strings.Join(harms, "|")))
-	}
-}
-
-// checkHarmlessDismissal holds one reason a dismissal may rest on only when
-// its scenario harms nothing: the flag key is a reason only to dismiss, only
-// with harm none, and only with the because key naming what grounds names.
-func checkHarmlessDismissal(fp string, e obj, errs *[]string, key, because, grounds string) {
-	if !ledgerdoc.Truthy(e[key]) {
-		return
-	}
-	label := strings.ReplaceAll(key, "_", " ")
-	if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
-		*errs = append(*errs, fmt.Sprintf("%s: %s is only a reason to dismiss", fp, label))
-	}
-	if e["harm"] != "none" {
-		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with harm %s; only harm none may be", fp, label, ledgerdoc.Repr(e["harm"])))
-	}
-	if strings.TrimSpace(ledgerdoc.AsString(e[because])) == "" {
-		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with no %s naming %s", fp, label, because, grounds))
 	}
 }
 
@@ -1034,32 +1291,34 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			reason = ""
 		}
 		out = append(out, obj{
-			"pass":               pass,
-			"fingerprint":        fp,
-			"path":               f["path"],
-			"line":               f["start_line"],
-			"severity":           severityOf(f),
-			"category":           f["category"],
-			"origin":             originOf(f),
-			"decision":           e["decision"],
-			"escalation":         e["escalation"],
-			"outcome":            e["outcome"],
-			"evidence":           ledgerdoc.ListOrEmpty(e["evidence"]),
-			"reason":             reason,
-			"improbable":         ledgerdoc.Truthy(e["improbable"]),
-			"improbable_because": e["improbable_because"],
-			"no_gain":            ledgerdoc.Truthy(e["no_gain"]),
-			"no_gain_because":    e["no_gain_because"],
-			"harm":               e["harm"],
-			"commit":             commit,
-			"test":               e["test"],
-			"fix_files":          ledgerdoc.ListOrEmpty(e["fix_files"]),
-			"issue":              issue,
-			"accepted_by":        acceptedBy,
-			"acceptance":         ownerAcceptance,
-			"risk":               risk,
-			"tracked":            tracked,
-			"dismissal_check":    nil,
+			"pass":              pass,
+			"fingerprint":       fp,
+			"path":              f["path"],
+			"line":              f["start_line"],
+			"severity":          severityOf(f),
+			"category":          f["category"],
+			"origin":            originOf(f),
+			"decision":          e["decision"],
+			"escalation":        e["escalation"],
+			"outcome":           e["outcome"],
+			"evidence":          ledgerdoc.ListOrEmpty(e["evidence"]),
+			"reason":            reason,
+			"reachable_by":      e["reachable_by"],
+			"loses":             e["loses"],
+			"not_worth_fixing":  ledgerdoc.Truthy(e["not_worth_fixing"]),
+			"not_worth_because": e["not_worth_because"],
+			"no_gain":           ledgerdoc.Truthy(e["no_gain"]),
+			"no_gain_because":   e["no_gain_because"],
+			"harm":              e["harm"],
+			"commit":            commit,
+			"test":              e["test"],
+			"fix_files":         ledgerdoc.ListOrEmpty(e["fix_files"]),
+			"issue":             issue,
+			"accepted_by":       acceptedBy,
+			"acceptance":        ownerAcceptance,
+			"risk":              risk,
+			"tracked":           tracked,
+			"dismissal_check":   nil,
 		})
 	}
 	sort.Strings(unfixed)
@@ -1073,20 +1332,15 @@ func sortedOrder(order []string) []string {
 }
 
 func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenStep, r RecordOptions) ([]string, error) {
-	rawVerdicts, err := c.readJSON(r.Verdicts, "verdicts")
+	document, err := c.readObj(r.Verdicts)
 	if err != nil {
 		return nil, err
 	}
-	rawEntries, err := c.readJSON(r.Report, "entries")
+	report, err := c.readObj(r.Report)
 	if err != nil {
 		return nil, err
 	}
-	var errs []string
-	verdicts, okV := shaped(rawVerdicts, "verdicts", verdictFields, &errs)
-	entries, okE := shaped(rawEntries, "report entries", checkFixFields, &errs)
-	if !okV || !okE {
-		return errs, nil
-	}
+	rawVerdicts, rawEntries := document["verdicts"], report["entries"]
 	// A later pass can dismiss a fingerprint an earlier pass dismissed too, so
 	// several entries can await the check under one fingerprint. The verifier
 	// judges the fingerprint once, and its verdict lands on every one of them:
@@ -1097,9 +1351,21 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	recorded := ledger.Entries()
 	awaiting := ledger.AwaitingCheck()
 	pending := byFingerprint(recorded, awaiting)
+	c.locks = checkLocks(rawVerdicts, pending)
+	var errs []string
+	verdicts, okV := shaped(rawVerdicts, "verdicts", verdictFields, &errs)
+	entries, okE := shaped(rawEntries, "report entries", checkFixFields, &errs)
+	others, okO := otherCommits(report, &errs)
+	if !okV || !okE || !okO {
+		return errs, nil
+	}
 	got := matchVerdicts(verdicts, pending, &errs)
+	locks := ledger.Locks()
+	for _, fp := range got.order {
+		held(fp, reviewloop.LockVerdict, ledgerdoc.AsString(got.byFP[fp]["verdict"]), locks[fp], &errs)
+	}
 	done := matchCheckFixes(entries, got, &errs)
-	after, landed, err := c.checkCommits(open, checkFixes(done, pending), &errs)
+	step, err := c.checkCommits(open, checkFixes(done, pending), others, &errs)
 	if err != nil {
 		return nil, err
 	}
@@ -1114,8 +1380,8 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 		}
 	}
 	sort.Strings(unfixed)
-	ledger.AppendCheck(reviewloop.Step{HeadAfter: after, Commits: landed, Fingerprints: sortedOrder(got.order),
-		Unfixed: unfixed, Warnings: c.warnings})
+	step.Fingerprints, step.Unfixed, step.Warnings = sortedOrder(got.order), unfixed, c.warnings
+	ledger.AppendCheck(step)
 	return nil, nil
 }
 

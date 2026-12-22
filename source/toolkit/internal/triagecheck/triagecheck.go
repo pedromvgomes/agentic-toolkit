@@ -4,9 +4,12 @@
 //
 // The triager's report is prose from a model, so nothing in it is taken on its
 // word: every fix must be a commit in the step's range, every commit in that
-// range must be a reported fix, every dismissal must cite lines that exist at
+// range must be a reported fix or be named in the report's other_commits with
+// the reason it is there, every dismissal must cite lines that exist at
 // HEAD, and a prompt-injection finding is never dismissed: it is left for a
-// person. Record is the only writer of a recorded step, so the ledger never
+// person. A finding decided worth fixing cites what reaches its scenario
+// (reachable_by) and says who loses what (loses); one that is not is dismissed
+// with not_worth_fixing and why, whatever its harm. Record is the only writer of a recorded step, so the ledger never
 // holds a step that failed those checks. A fix whose commit touches neither the
 // finding's file nor a file the entry's fix_files names is recorded with a
 // warning, because a finding can be closed by a change elsewhere.
@@ -55,8 +58,19 @@
 // cannot follow, a missing decision) is refused and the step is not recorded:
 // it stays open and the report is corrected and recorded again. An accept
 // decision the owner never recorded is noted under refused_acceptances as the
-// step is refused. A step that contradicts git or the contract marks the
-// ledger unreliable.
+// step is refused.
+//
+// A report that contradicts git or the contract is rejected: the step stays
+// open here too, and holds the violation, HEAD and what the report validly
+// judged, which is locked. Each finding stays in the step with its severity,
+// category and origin, each harm other than none and each Dismissal check
+// verdict stays as first given, and a finding that was not dismissed is never
+// dismissed; a report that changes one of these is rejected for it. What a
+// report says was done is not locked. The locks keep a rejected step from
+// being triaged again for a different answer. After reviewloop.MaxViolations
+// rejected reports, or once commits a rejected one covered have left the
+// history, the phase is rejected and no report is recorded into the step.
+// Form errors lock nothing and are not counted.
 //
 // Record and Accept write the ledger through reviewloop, holding its lock from
 // the read to the last save.
@@ -65,7 +79,7 @@
 // the repository the ledger belongs to.
 //
 // Contract: pr-review-resolver's references/triage.md. Exit status: 0 the step
-// holds (or the command succeeded), 1 the step is unreliable or the command
+// holds (or the command succeeded), 1 the step was not recorded or the command
 // refused.
 package triagecheck
 
@@ -104,9 +118,9 @@ var (
 	// much each matters are read off its labels.
 	severities = []string{"RED", "AMBER", "GREEN"}
 	// What a failure scenario damages if it happens, never discounted by who
-	// could make it happen. An improbable or no-gain dismissal is judged by
-	// this, never by the finding's category: only harm none may be dismissed
-	// as either, whatever the finding is filed under.
+	// could make it happen. A no-gain dismissal is judged by this, never by the
+	// finding's category: only harm none may be dismissed as one, whatever the
+	// finding is filed under.
 	harms = []string{"none", "security", "data", "silent"}
 )
 
@@ -153,6 +167,8 @@ type checker struct {
 	// the ledger holds no owner's acceptance of recorded while the step was
 	// open, in the order it was judged.
 	unrecordedAcceptances []string
+	// locks is what the step's documents fix if the report is rejected.
+	locks reviewloop.Locks
 }
 
 func newChecker(o Options) *checker {
@@ -185,9 +201,9 @@ func (c *checker) allForm(errs []string) bool {
 	return true
 }
 
-// errReported is a step that was refused or marked unreliable and has
-// already written its own account to stderr.
-var errReported = errors.New("the step was refused or is unreliable")
+// errReported is a step that was not recorded and has already written its own
+// account to stderr.
+var errReported = errors.New("the step was not recorded")
 
 // finish turns a command's outcome into its exit status. A refusal prints
 // `refused:` and its reason and exits 1, as does a step that reported its own
@@ -216,17 +232,16 @@ func (c *checker) readDoc(path string) (any, error) {
 	return nil, ledgerdoc.Refuse("%s: %v", path, err)
 }
 
-// readJSON returns what path holds under key, of whatever type. A file that
-// cannot be read or parsed is refused; what it holds is judged by shaped.
-func (c *checker) readJSON(path, key string) (any, error) {
+// readObj returns the object path holds, and nil when it holds anything else.
+// A file that cannot be read or parsed is refused; what a key of it holds is
+// judged by shaped.
+func (c *checker) readObj(path string) (obj, error) {
 	doc, err := c.readDoc(path)
 	if err != nil {
 		return nil, err
 	}
-	if m, ok := doc.(obj); ok {
-		return m[key], nil
-	}
-	return nil, nil
+	m, _ := doc.(obj)
+	return m, nil
 }
 
 // supersede marks superseded every dismissal awaiting the check whose
@@ -268,11 +283,12 @@ type RecordOptions struct {
 
 // Record checks the open step's report against git and records it in the
 // ledger. A report that does not hold together is refused and the step is not
-// recorded (exit 1, `refused:`); a step that contradicts git or the contract
-// marks the ledger unreliable (exit 1, `triage unreliable:`). An acceptance a
-// report claims that the owner never recorded is noted under
-// refused_acceptances whether the step is refused or makes the ledger
-// unreliable. The ledger's lock is held from the read to the last save.
+// recorded (exit 1, `refused:`), and neither is one that contradicts git or the
+// contract, which the ledger also counts and locks. Both leave the step open
+// for a corrected report. A phase that is rejected, by this report or before
+// it, records nothing (exit 1, `triage rejected:`). An acceptance a report
+// claims that the owner never recorded is noted under refused_acceptances
+// either way. The ledger's lock is held from the read to the last save.
 func Record(o Options, r RecordOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.record(r))
@@ -304,6 +320,13 @@ func (c *checker) record(r RecordOptions) error {
 	if open.Step != want {
 		return ledgerdoc.Refuse("the open step is a %s, not a %s", open.Step, want)
 	}
+	rejected, err := ledger.Rejected()
+	if err != nil {
+		return err
+	}
+	if rejected != nil {
+		return c.reportRejected(rejected)
+	}
 	var errs []string
 	if want == "pass" {
 		errs, err = c.recordPass(ledger, open, r)
@@ -323,27 +346,11 @@ func (c *checker) record(r RecordOptions) error {
 				return err
 			}
 		}
-		fmt.Fprint(c.Stderr, "refused: the report does not hold together; the step was not recorded and is still open.")
-		if len(c.unrecordedAcceptances) > 0 {
-			fmt.Fprint(c.Stderr, " Each acceptance the owner never recorded is noted under refused_acceptances.")
-		}
-		fmt.Fprintln(c.Stderr)
-		fmt.Fprintln(c.Stderr, "Correct the report and run record again:")
-		for _, e := range errs {
-			fmt.Fprintln(c.Stderr, "  - "+e)
-		}
-		return errReported
+		return c.reportRefused("the report does not hold together; the step was not recorded and is still open.",
+			"Correct the report and run record again:", errs)
 	}
 	if len(errs) > 0 {
-		ledger.MarkUnreliable(fmt.Sprintf("%s %d: %s", want, open.Pass, strings.Join(errs, "; ")))
-		if err := ledger.Save(); err != nil {
-			return err
-		}
-		fmt.Fprintln(c.Stderr, "triage unreliable:")
-		for _, e := range errs {
-			fmt.Fprintln(c.Stderr, "  - "+e)
-		}
-		return errReported
+		return c.reject(ledger, errs)
 	}
 	ledger.ClearOpen()
 	if err := ledger.Save(); err != nil {
@@ -361,6 +368,55 @@ func (c *checker) record(r RecordOptions) error {
 		return err
 	}
 	return ledgerdoc.Print(c.Stdout, out)
+}
+
+// reject records errs in the open step as a rejected report's violations, with
+// what the report locks, and says whether the step takes a corrected one.
+func (c *checker) reject(ledger *reviewloop.Ledger, errs []string) error {
+	head, err := c.git.Head()
+	if err != nil {
+		return err
+	}
+	ledger.RejectReport(errs, head, c.locks)
+	rejected, err := ledger.Rejected()
+	if err != nil {
+		return err
+	}
+	if err := ledger.Save(); err != nil {
+		return err
+	}
+	if rejected != nil {
+		return c.reportRejected(rejected)
+	}
+	return c.reportRefused(fmt.Sprintf("the report contradicts git or the contract; the step was not recorded and is still open. "+
+		"The phase is rejected at %d such reports.", reviewloop.MaxViolations),
+		"Correct what is wrong, keep every other judgement as it was given, and run record again:", errs)
+}
+
+// reportRefused writes why a step was not recorded and that it takes another
+// report.
+func (c *checker) reportRefused(why, retry string, errs []string) error {
+	fmt.Fprint(c.Stderr, "refused: "+why)
+	if len(c.unrecordedAcceptances) > 0 {
+		fmt.Fprint(c.Stderr, " Each acceptance the owner never recorded is noted under refused_acceptances.")
+	}
+	fmt.Fprintln(c.Stderr)
+	fmt.Fprintln(c.Stderr, retry)
+	for _, e := range errs {
+		fmt.Fprintln(c.Stderr, "  - "+e)
+	}
+	return errReported
+}
+
+// reportRejected writes that the phase is rejected and every violation that
+// led there. It asks for the owner and names no command, so the session
+// reading it is not handed a way past the rejection.
+func (c *checker) reportRejected(r *reviewloop.Rejection) error {
+	fmt.Fprintf(c.Stderr, "triage rejected: %s. The owner decides what happens to the step: ask them.\n", r.Reason)
+	for _, e := range r.Errors() {
+		fmt.Fprintln(c.Stderr, "  - "+e)
+	}
+	return errReported
 }
 
 // noteRefusedAcceptances notes in the ledger, under refused_acceptances, each

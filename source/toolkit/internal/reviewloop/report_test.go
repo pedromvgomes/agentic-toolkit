@@ -533,3 +533,193 @@ func TestReportEscapesFreeText(t *testing.T) {
 		t.Errorf("the report has no footer:\n%s", got)
 	}
 }
+
+// A rejected phase's report says so, lists every violation of its rejected
+// reports and leaves the next step to the owner; a phase whose rejected report
+// can still be corrected reads as open.
+func TestTheReportShowsARejectedPhaseAndItsViolations(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	reject := func(errs ...string) {
+		t.Helper()
+		ledger, _, err := Load(r.dir, "local")
+		if err != nil || ledger == nil {
+			t.Fatalf("the ledger did not load: %v", err)
+		}
+		defer ledger.Release()
+		ledger.RejectReport(errs, r.head(), Locks{"fp-1": {LockSeverity: "RED"}})
+		if err := ledger.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reject("fp-1: `one` <b>")
+	reject("two", "three")
+	if out := r.mustReport(); !strings.Contains(out, "## Review loop (local): open\n") || strings.Contains(out, "### Violations") {
+		t.Errorf("a correctable step does not read as open:\n%s", out)
+	}
+	reject("four")
+	out := r.mustReport()
+	for _, want := range []string{
+		"## Review loop (local): rejected\n",
+		"The phase is not clean: its open pass is not recorded: 3 reports of this pass were rejected.\n",
+		"### Violations\n\n- fp-1: 'one' &lt;b>\n- two\n- three\n- four\n",
+		"Rejected: the loop takes no further step in this phase until the owner decides what happens to the open one.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not say %q:\n%s", want, out)
+		}
+	}
+	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"outcome": "rejected", "step": "pass", "clean": false,
+		"reason": "3 reports of this pass were rejected", "violations": []any{"fp-1: `one` <b>", "two", "three", "four"}})
+}
+
+// A pass holding a rejected report is corrected, never reviewed again: a
+// review would restart it at HEAD, past the commits its report must name.
+func TestOpenReviewRefusesAPassHoldingARejectedReport(t *testing.T) {
+	for name, change := range map[string]func(open map[string]any){
+		"a pass with no review": func(map[string]any) {},
+		"a pass holding its review": func(open map[string]any) {
+			open["reviewed"] = obj{"head": "x", "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+		},
+		"a pass that `begin` opened": func(open map[string]any) { delete(open, openedByKey) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			if _, res := r.openReview(nil); res.code != 0 {
+				t.Fatalf("the pass did not open:\n%s", res.stderr)
+			}
+			ledger := r.ledger()
+			open := ledger["open"].(map[string]any)
+			open["violations"] = []any{obj{"at": "t", "head": r.head(), "errors": []any{"wrong"}}}
+			change(open)
+			if err := save(r.ledgerFile(), ledger); err != nil {
+				t.Fatal(err)
+			}
+			r.commit("a.go", 1)
+			_, res := r.openReview(nil)
+			wantFailure(t, "a review of a rejected pass", res, "refused: this pass holds a rejected report; correct it and record it again "+
+				"with `agtk code-review triage record`\n")
+		})
+	}
+}
+
+// A pass whose step a ledger marks unreliable reopens from its own start: a
+// review never restarts it at HEAD.
+func TestOpenReviewNeverRestartsAReopenedUnreliablePass(t *testing.T) {
+	r := newRepo(t)
+	if _, res := r.openReview(nil); res.code != 0 {
+		t.Fatalf("the pass did not open:\n%s", res.stderr)
+	}
+	ledger := r.ledger()
+	ledger["unreliable"] = "pass 1: wrong"
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	start := r.head()
+	r.commit("a.go", 1)
+	_, res := r.openReview(nil)
+	if res.code != 1 || !strings.Contains(res.stderr, "its start is kept") {
+		t.Errorf("the review exited %d:\n%s", res.code, res.stderr)
+	}
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "open", "began_at": start})
+}
+
+// A head git no longer holds cannot be shown to be in the history, so the step
+// it was rejected at is not taken up again.
+func TestARejectedHeadGitNoLongerHoldsRejectsThePhase(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	gone := strings.Repeat("d", 40)
+	ledger := r.ledger()
+	ledger["open"].(map[string]any)["violations"] = []any{obj{"at": "t", "head": gone, "errors": []any{"wrong"}}}
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "rejected", "missing": []any{gone}})
+}
+
+// The report lists each commit a step made that no finding's fix names, with
+// its reason and the step it belongs to.
+func TestTheReportListsTheOtherCommitsOfEachStep(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	sha := r.commit("a.go", 1)
+	r.recordStep(nil, nil, nil)
+	if out := r.mustReport(); strings.Contains(out, "### Other commits") {
+		t.Errorf("a phase with no other commits lists some:\n%s", out)
+	}
+	ledger := r.ledger()
+	ledger["steps"].([]any)[0].(map[string]any)["other_commits"] = []any{obj{"commit": sha, "reason": "kills a <mutant>"}}
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	if out, want := r.mustReport(), "### Other commits\n\n- `"+sha[:12]+"` (pass 1): kills a &lt;mutant>\n"; !strings.Contains(out, want) {
+		t.Errorf("the report does not say %q:\n%s", want, out)
+	}
+	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"other_commits": []any{
+		map[string]any{"sha": sha, "step": "pass", "pass": 1.0, "reason": "kills a <mutant>"}}})
+}
+
+// A dismissal is listed with the ground it was made on. A ledger entry may
+// hold improbable, a ground the checker does not take, and is still reported
+// with it.
+func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	var entries []obj
+	for _, key := range []string{"not_worth", "no_gain", "improbable"} {
+		e := finding(1, "fp-"+key, "AMBER", "dismiss", "dismissed")
+		flag := key
+		if key == "not_worth" {
+			flag = "not_worth_fixing"
+		}
+		e[flag], e[key+"_because"] = true, "nothing <calls> it"
+		entries = append(entries, e)
+	}
+	plain := finding(1, "fp-plain", "AMBER", "dismiss", "dismissed")
+	plain["improbable"], plain["improbable_because"] = false, nil
+	r.recordStep(append(entries, plain), nil, nil)
+	out := r.mustReport()
+	for _, want := range []string{
+		"- `fp-not_worth` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing: nothing &lt;calls> it\n",
+		"- `fp-no_gain` at `a.go:3` (pass 1), Dismissal check: unchecked. No gain: nothing &lt;calls> it\n",
+		"- `fp-improbable` at `a.go:3` (pass 1), Dismissal check: unchecked. Improbable: nothing &lt;calls> it\n",
+		"- `fp-plain` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not hold %q:\n%s", want, out)
+		}
+	}
+	dismissals := r.report(true).out(t)["dismissals"].([]any)
+	wantFields(t, "the improbable dismissal", dismissals[2].(map[string]any),
+		map[string]any{"ground": "Improbable", "because": "nothing <calls> it"})
+	for _, key := range []string{"ground", "because"} {
+		if got, ok := dismissals[3].(map[string]any)[key]; ok {
+			t.Errorf("the plain dismissal names a %s: %v", key, got)
+		}
+	}
+}
+
+// Each finding held worth fixing is listed with what reaches it and who loses
+// by it, whichever way it ended. A dismissed one is not, whatever its entry
+// carries: it was held not worth fixing.
+func TestTheReportSaysWhatMadeEachFindingWorthFixing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	deferred := finding(1, "fp-defer", "AMBER", "defer", "deferred")
+	unfixed := finding(1, "fp-red", "RED", "fix", "unfixed")
+	dismissed := finding(1, "fp-dismiss", "AMBER", "dismiss", "dismissed")
+	for _, e := range []obj{deferred, unfixed, dismissed} {
+		e["reachable_by"], e["loses"] = "a.go:7", "the @caller"
+	}
+	r.recordStep([]obj{deferred, unfixed, dismissed}, []string{"fp-red"}, nil)
+	want := "### Worth fixing\n\n" +
+		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller\n" +
+		"- `fp-red` at `a.go:3` (pass 1), unfixed, reachable by: `a.go:7`, loses: the &#64;caller\n"
+	if out := r.mustReport(); !strings.Contains(out, want) {
+		t.Errorf("the report does not hold %q:\n%s", want, out)
+	}
+	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"worth_fixing": []any{
+		map[string]any{"fingerprint": "fp-defer", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "deferred", "reachable_by": "a.go:7", "loses": "the @caller"},
+		map[string]any{"fingerprint": "fp-red", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "unfixed", "reachable_by": "a.go:7", "loses": "the @caller"}}})
+}

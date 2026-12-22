@@ -1,5 +1,7 @@
 # A capped phase still finishes its replies
 
+Amended by `docs/adr/0063-a-finding-is-weighed-before-it-is-fixed.md` for the `unreliable` phase, which is `rejected`.
+
 Amends the Dismissal check of
 `docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md` and the
 cap of `docs/adr/0052-the-triage-pass-ceiling-is-ten-and-the-default-five.md`, which it does not

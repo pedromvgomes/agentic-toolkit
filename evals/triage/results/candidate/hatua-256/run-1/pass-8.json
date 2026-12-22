@@ -1,0 +1,169 @@
+{
+  "dataset": "hatua-256",
+  "pass": "8",
+  "run": 1,
+  "commit": "21fc1656f051a17598a2107144d94d6553c1c6d5",
+  "handed": [
+    "2026-12-22T01:56:09Z|source/runner/board.go|1371|The attempt ceiling bounds the number of retries while leavi",
+    "2026-12-22T01:56:11Z|source/runner/board.go|1|A concurrent fork can discard an attempts-limit failure that",
+    "2026-12-22T01:56:12Z|source/runner/board.go|1|Retry work multiplies with nesting despite the per-try ceili",
+    "2026-12-22T01:56:13Z|source/runner/engine.go|1|The public Run documentation leads execution-record consumer"
+  ],
+  "prompt_sha256": "cebeeb3f720b6c5a553b7798131ffc40abb70dc906a513b7d65b787baa0bbe06",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 89.2,
+  "cost_usd": 1.3846998,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": false,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "3207346a95e3",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. After a caught failure, `try` calls `wait` (source/runner/board.go:1397), which blocks on a timer in the walking goroutine for the whole backoff (board.go:1450-1456). `backoff_ms` is clamped only to 1e18 ms (board.go:1368). The worker stays in `inFlight` until its walk returns, and `scheduler.poll` returns without asking for due runs when no slot is free (source/runner/scheduler.go:289-292). A first-attempt failure with a one-hour backoff therefore holds a slot idle for an hour. With WithMaxConcurrentRuns(1), or as many such runs as there are slots, every other due run waits. The attempt ceiling bounds the number of retries, not this occupancy. The runner already frees the slot for a `core.wait` of the same length.",
+      "evidence": [
+        "source/runner/board.go:1368",
+        "source/runner/board.go:1397",
+        "source/runner/board.go:1450-1456",
+        "source/runner/scheduler.go:289-292"
+      ],
+      "reachable_by": "source/runner/runner.go:299",
+      "loses": "The Host and the owners of other queued runs: due runs are not started for the length of the backoff while the worker slot only sits on a timer.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Route a long try backoff through the park mechanism `core.wait` already uses (persister.parkAt, flowPark, ScheduleParked with Park.Wake, and scheduler.arm). When an attempt fails with attempts left and the backoff is longer than a short threshold, drop the failed attempt's progress as persister.retry does, store the next attempt number and its wake time (from engine.wakeClock) in the try's TryState, set the run's park to that time and return flowPark. On resume, `try` reads the stored wake time: it parks again if that time is still ahead, otherwise it clears it and runs the stored attempt against the stored budget. Keep the in-process `wait` for short backoffs and for any walk inside a concurrent fork's Branch, at any depth, because a concurrent Branch cannot park. Add a scheduler test with one slot in which a second queued run completes while the first waits out a long try backoff, and a resume test showing that the attempt number and budget survive the park.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/resume.go",
+        "source/runner/scheduler_test.go",
+        "source/runner/resume_test.go",
+        "docs/adr/0013-control-flow-nests.md"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "79819bea4e6e",
+      "decision": "dismiss",
+      "reason": "The interleaving is possible, but it is the fork's documented rule and does no damage. ADR-0040 says the first Branch to fail by time fails the fork and every later error is discarded, and `report` implements that. The limit exists so that a refused budget is never run, and that holds here: the nested try returns the limit error before it enters its budget or runs its body, on every entry. If the outer try retries the fork, the nested try is refused again. If the outer handler runs, it handles branch A's real, catchable failure, exactly as it would had A failed just before B reached its try.",
+      "evidence": [
+        "docs/adr/0040-a-concurrent-fork-is-bounded-per-fork-and-fails-on-its-first-outcome.md:40-42",
+        "source/runner/board.go:938-945",
+        "source/runner/board.go:1356-1357",
+        "source/runner/board.go:193-198"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. I read the only place the limit error is raised (board.go:1356-1357), the fork's error collection (board.go:938-945) and the step bookkeeping (board.go:193-198). The refused try never runs an attempt, a failed concurrent fork merges no variables, and branch B's step is still marked failed with its own error when it returns. The run continues only by handling a genuine catchable failure, the same result as when A fails before B starts its try.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a07d41599718",
+      "decision": "dismiss",
+      "reason": "The arithmetic is right, but multiplying is the declared meaning of nested retries. ADR-0038 states that budgets multiply, with a try of N attempts around a Step of M attempts calling the handler up to N x M times, and ADR-0013 defines `attempts` per try, with each attempt re-running the whole body. The 1000 ceiling is a per-try bound, as the repeat ceiling is per entry into a loop. The run does what its author wrote in three separate `attempts` fields. Under the triage contract, a limit on how often work is retried belongs to whoever runs it, so the absence of a run-wide one is not by itself a defect.",
+      "evidence": [
+        "docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:14-16",
+        "docs/adr/0013-control-flow-nests.md:474-477",
+        "source/runner/board.go:1271-1274",
+        "source/runner/board.go:126-131"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the runner's options and the ADRs for a run-wide retry budget or a promise of one and found neither. The documents say budgets multiply. The scenario needs an author to declare 1000 attempts with no backoff at three nested levels and to make each inner handler fail, and that author gets the retries they declared. The walk checks its context before every Step, so ending Serve's context still stops it.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "917d114be233",
+      "decision": "dismiss",
+      "reason": "The comment does omit the attempts-limit exception, but it is not public documentation. It sits on the unexported method `run` of the unexported type `engine`, whose only caller is a test helper. The exported contract that a consumer of execution records reads is the ErrorCode constant block. It says these codes replace the error's type for failures no `core.try` catches, and it lists ErrorCodeAttemptsLimit with its meaning. `recordedCode` matches that block, so an integration following the published documentation classifies the failure correctly.",
+      "evidence": [
+        "source/runner/engine.go:752",
+        "source/runner/errors.go:38-49",
+        "source/runner/record.go:805-808",
+        "source/runner/served_test.go:211"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched source/runner for callers of engine.run and found only the test helper at served_test.go:211. I also searched the non-test Go files in source/runner for text describing the record's code, and read the execution schema's `code` field. The exported description, errors.go:38-49, is complete and correct, so no integration is led to expect `error`.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 87548,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.3846998,
+    "usage": {
+      "input_tokens": 12,
+      "cache_creation_input_tokens": 137226,
+      "cache_read_input_tokens": 388919,
+      "output_tokens": 10453,
+      "output_tokens_details": {
+        "thinking_tokens": 3261
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 137226,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 3342,
+          "cache_read_input_tokens": 127306,
+          "cache_creation_input_tokens": 14940,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 14940
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 12,
+        "outputTokens": 10453,
+        "cacheReadInputTokens": 388919,
+        "cacheCreationInputTokens": 137226,
+        "webSearchRequests": 0,
+        "costUSD": 1.3846998,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 3261,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 137226,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 30,
+    "subtype": "success",
+    "result": "I've read the retry, fork, scheduler and error-code paths for all four findings, and the decisions are below.\n\n```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"3207346a95e3\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. After a caught failure, `try` calls `wait` (source/runner/board.go:1397), which blocks on a timer in the walking goroutine for the whole backoff (board.go:1450-1456). `backoff_ms` is clamped only to 1e18 ms (board.go:1368). The worker stays in `inFlight` until its walk returns, and `scheduler.poll` returns without asking for due runs when no slot is free (source/runner/scheduler.go:289-292). A first-attempt failure with a one-hour backoff therefore holds a slot idle for an hour. With WithMaxConcurrentRuns(1), or as many such runs as there are slots, every other due run waits. The attempt ceiling bounds the number of retries, not this occupancy. The runner already frees the slot for a `core.wait` of the same length.\",\n    \"evidence\": [\"source/runner/board.go:1368\", \"source/runner/board.go:1397\", \"source/runner/board.go:1450-1456\", \"source/runner/scheduler.go:289-292\"],\n    \"reachable_by\": \"source/runner/runner.go:299\",\n    \"loses\": \"The Host and the owners of other queued runs: due runs are not started for the length of the backoff while the worker slot only sits on a timer.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Route a long try backoff through the park mechanism `core.wait` already uses (persister.parkAt, flowPark, ScheduleParked with Park.Wake, and scheduler.arm). When an attempt fails with attempts left and the backoff is longer than a short threshold, drop the failed attempt's progress as persister.retry does, store the next attempt number and its wake time (from engine.wakeClock) in the try's TryState, set the run's park to that time and return flowPark. On resume, `try` reads the stored wake time: it parks again if that time is still ahead, otherwise it clears it and runs the stored attempt against the stored budget. Keep the in-process `wait` for short backoffs and for any walk inside a concurrent fork's Branch, at any depth, because a concurrent Branch cannot park. Add a scheduler test with one slot in which a second queued run completes while the first waits out a long try backoff, and a resume test showing that the attempt number and budget survive the park.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/resume.go\", \"source/runner/scheduler_test.go\", \"source/runner/resume_test.go\", \"docs/adr/0013-control-flow-nests.md\"],\n    \"local_fix\": false,\n    \"intricate\": true\n  },\n  {\n    \"fingerprint\": \"79819bea4e6e\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The interleaving is possible, but it is the fork's documented rule and does no damage. ADR-0040 says the first Branch to fail by time fails the fork and every later error is discarded, and `report` implements that. The limit exists so that a refused budget is never run, and that holds here: the nested try returns the limit error before it enters its budget or runs its body, on every entry. If the outer try retries the fork, the nested try is refused again. If the outer handler runs, it handles branch A's real, catchable failure, exactly as it would had A failed just before B reached its try.\",\n    \"evidence\": [\"docs/adr/0040-a-concurrent-fork-is-bounded-per-fork-and-fails-on-its-first-outcome.md:40-42\", \"source/runner/board.go:938-945\", \"source/runner/board.go:1356-1357\", \"source/runner/board.go:193-198\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything. I read the only place the limit error is raised (board.go:1356-1357), the fork's error collection (board.go:938-945) and the step bookkeeping (board.go:193-198). The refused try never runs an attempt, a failed concurrent fork merges no variables, and branch B's step is still marked failed with its own error when it returns. The run continues only by handling a genuine catchable failure, the same result as when A fails before B starts its try.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"a07d41599718\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The arithmetic is right, but multiplying is the declared meaning of nested retries. ADR-0038 states that budgets multiply, with a try of N attempts around a Step of M attempts calling the handler up to N x M times, and ADR-0013 defines `attempts` per try, with each attempt re-running the whole body. The 1000 ceiling is a per-try bound, as the repeat ceiling is per entry into a loop. The run does what its author wrote in three separate `attempts` fields. Under the triage contract, a limit on how often work is retried belongs to whoever runs it, so the absence of a run-wide one is not by itself a defect.\",\n    \"evidence\": [\"docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:14-16\", \"docs/adr/0013-control-flow-nests.md:474-477\", \"source/runner/board.go:1271-1274\", \"source/runner/board.go:126-131\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched the runner's options and the ADRs for a run-wide retry budget or a promise of one and found neither. The documents say budgets multiply. The scenario needs an author to declare 1000 attempts with no backoff at three nested levels and to make each inner handler fail, and that author gets the retries they declared. The walk checks its context before every Step, so ending Serve's context still stops it.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"917d114be233\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The comment does omit the attempts-limit exception, but it is not public documentation. It sits on the unexported method `run` of the unexported type `engine`, whose only caller is a test helper. The exported contract that a consumer of execution records reads is the ErrorCode constant block. It says these codes replace the error's type for failures no `core.try` catches, and it lists ErrorCodeAttemptsLimit with its meaning. `recordedCode` matches that block, so an integration following the published documentation classifies the failure correctly.\",\n    \"evidence\": [\"source/runner/engine.go:752\", \"source/runner/errors.go:38-49\", \"source/runner/record.go:805-808\", \"source/runner/served_test.go:211\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched source/runner for callers of engine.run and found only the test helper at served_test.go:211. I also searched the non-test Go files in source/runner for text describing the record's code, and read the execution schema's `code` field. The exported description, errors.go:38-49, is complete and correct, so no integration is led to expect `error`.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 88429
+  }
+}

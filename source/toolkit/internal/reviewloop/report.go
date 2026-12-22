@@ -49,18 +49,24 @@ type report struct {
 	// Then is the outcome a phase due the Dismissal check answers once the
 	// check is recorded, and empty when it answers none.
 	Then string `json:"then,omitempty"`
-	// Step is the open step's name when the outcome is open.
+	// Step is the open step's name when the outcome is open or rejected.
 	Step  string `json:"step,omitempty"`
 	Clean bool   `json:"clean"`
-	// Reason is why an unreliable phase is unreliable.
-	Reason     string             `json:"reason,omitempty"`
-	Max        int64              `json:"max"`
-	Taken      int64              `json:"passes_taken"`
-	Passes     []reportPass       `json:"passes"`
-	Unreviewed []reportCommit     `json:"unreviewed"`
-	Dismissals []reportDismissal  `json:"dismissals"`
-	Deferrals  []reportDeferral   `json:"deferrals"`
-	Accepted   []reportAcceptance `json:"accepted"`
+	// Reason is why a rejected phase is rejected, and Violations every
+	// violation of the reports that were.
+	Reason     string         `json:"reason,omitempty"`
+	Violations []string       `json:"violations,omitempty"`
+	Max        int64          `json:"max"`
+	Taken      int64          `json:"passes_taken"`
+	Passes     []reportPass   `json:"passes"`
+	Unreviewed []reportCommit `json:"unreviewed"`
+	// OtherCommits is the commits the steps landed that no finding's fix names.
+	OtherCommits []reportOther `json:"other_commits"`
+	// WorthFixing is the findings decided worth fixing, however each ended.
+	WorthFixing []reportWorthFixing `json:"worth_fixing"`
+	Dismissals  []reportDismissal   `json:"dismissals"`
+	Deferrals   []reportDeferral    `json:"deferrals"`
+	Accepted    []reportAcceptance  `json:"accepted"`
 	// Standing is the findings left for a person.
 	Standing []reportFinding `json:"standing"`
 	// Unfixed is the findings a stalled phase's last step left unfixed.
@@ -78,6 +84,14 @@ type reportCommit struct {
 	Subject string `json:"subject,omitempty"`
 }
 
+type reportOther struct {
+	SHA string `json:"sha"`
+	// Step is pass or check, and Pass the pass it is or follows.
+	Step   string `json:"step"`
+	Pass   int64  `json:"pass"`
+	Reason string `json:"reason"`
+}
+
 type reportFinding struct {
 	Fingerprint string `json:"fingerprint"`
 	Pass        int64  `json:"pass"`
@@ -85,8 +99,21 @@ type reportFinding struct {
 	Line        int64  `json:"line,omitempty"`
 }
 
+// reportWorthFixing is a finding with what reaches its scenario and who loses
+// what by it.
+type reportWorthFixing struct {
+	reportFinding
+	Outcome     string `json:"outcome"`
+	ReachableBy string `json:"reachable_by"`
+	Loses       string `json:"loses"`
+}
+
 type reportDismissal struct {
 	reportFinding
+	// Ground is the named ground the finding was dismissed on, and Because what
+	// the entry gives for it. A plain dismissal has neither.
+	Ground   string   `json:"ground,omitempty"`
+	Because  string   `json:"because,omitempty"`
 	Reason   string   `json:"reason"`
 	Evidence []string `json:"evidence"`
 	// Check is the Dismissal check's verdict: agree, overturn, superseded, or
@@ -158,23 +185,28 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 	}
 	entries := l.Entries()
 	rep := report{
-		Phase:      phase,
-		Outcome:    ledgerdoc.AsString(st["next"]),
-		Then:       ledgerdoc.AsString(st["then"]),
-		Reason:     ledgerdoc.AsString(st["reason"]),
-		Max:        ledgerdoc.AsInt(l.doc["max"]),
-		Taken:      passes(l.doc),
-		Passes:     reportPasses(l.doc, entries),
-		Unreviewed: []reportCommit{},
-		Dismissals: []reportDismissal{},
-		Deferrals:  []reportDeferral{},
-		Accepted:   reportAcceptances(l.doc, entries),
-		Standing:   reportStanding(entries),
-		Unfixed:    []string{},
+		Phase:        phase,
+		Outcome:      ledgerdoc.AsString(st["next"]),
+		Then:         ledgerdoc.AsString(st["then"]),
+		Reason:       ledgerdoc.AsString(st["reason"]),
+		Max:          ledgerdoc.AsInt(l.doc["max"]),
+		Taken:        passes(l.doc),
+		Passes:       reportPasses(l.doc, entries),
+		Unreviewed:   []reportCommit{},
+		OtherCommits: reportOthers(l.doc),
+		WorthFixing:  []reportWorthFixing{},
+		Dismissals:   []reportDismissal{},
+		Deferrals:    []reportDeferral{},
+		Accepted:     reportAcceptances(l.doc, entries),
+		Standing:     reportStanding(entries),
+		Unfixed:      []string{},
 	}
 	rep.Clean = rep.Outcome == "clean"
-	if rep.Outcome == "open" {
+	if rep.Outcome == "open" || rep.Outcome == "rejected" {
 		rep.Step = ledgerdoc.AsString(st["step"])
+	}
+	if rep.Outcome == "rejected" {
+		rep.Violations = violationErrors(ledgerdoc.AsList(st["violations"]))
 	}
 	if rep.Outcome == "stalled" || rep.Then == "stalled" {
 		rep.Unfixed = append(rep.Unfixed, ledgerdoc.AsStrings(st["standing"])...)
@@ -187,6 +219,10 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
 	}
 	for _, e := range entries {
+		if by := ledgerdoc.AsString(e["reachable_by"]); by != "" && e["outcome"] != "dismissed" {
+			rep.WorthFixing = append(rep.WorthFixing, reportWorthFixing{reportFinding: findingOf(e),
+				Outcome: ledgerdoc.AsString(e["outcome"]), ReachableBy: by, Loses: ledgerdoc.AsString(e["loses"])})
+		}
 		check := ledgerdoc.AsString(e["dismissal_check"])
 		if check == "" {
 			check = "unchecked"
@@ -199,7 +235,8 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		case e["outcome"] == "deferred" || (overturned && e["decision"] == "defer"):
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
 		case e["outcome"] == "dismissed" || overturned:
-			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e),
+			ground, because := groundOf(e)
+			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because,
 				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
 		}
 	}
@@ -241,6 +278,21 @@ func reportPasses(ledger obj, entries []obj) []reportPass {
 		}
 		if key := outcomeKey(e); key != "" {
 			p.Outcomes[key]++
+		}
+	}
+	return out
+}
+
+// reportOthers is every commit the ledger's steps name with a reason of its
+// own, in the order the steps were recorded.
+func reportOthers(ledger obj) []reportOther {
+	out := []reportOther{}
+	for _, s := range ledgerdoc.AsList(ledger["steps"]) {
+		step := s.(obj)
+		for _, raw := range ledgerdoc.AsList(step["other_commits"]) {
+			o := raw.(obj)
+			out = append(out, reportOther{SHA: ledgerdoc.AsString(o["commit"]), Step: ledgerdoc.AsString(step["step"]),
+				Pass: ledgerdoc.AsInt(step["pass"]), Reason: ledgerdoc.AsString(o["reason"])})
 		}
 	}
 	return out
@@ -304,6 +356,22 @@ func findingOf(e obj) reportFinding {
 		Path: ledgerdoc.AsString(e["path"]), Line: ledgerdoc.AsInt(e["line"])}
 }
 
+// groundOf is the named ground a dismissal was made on and what its entry gives
+// for it, and "" for a plain one. improbable is a ground only a ledger holds:
+// the checker records none.
+func groundOf(e obj) (ground, because string) {
+	for _, g := range []struct{ flag, because, name string }{
+		{"not_worth_fixing", "not_worth_because", "Not worth fixing"},
+		{"no_gain", "no_gain_because", "No gain"},
+		{"improbable", "improbable_because", "Improbable"},
+	} {
+		if ledgerdoc.Truthy(e[g.flag]) {
+			return g.name, ledgerdoc.AsString(e[g.because])
+		}
+	}
+	return "", ""
+}
+
 func evidenceOf(e obj) []string {
 	out := []string{}
 	for _, item := range ledgerdoc.AsList(e["evidence"]) {
@@ -350,6 +418,10 @@ func (r report) markdown(rows int) string {
 		b.WriteString("\nA finding on a file this pull request does not change has no thread, so no pass counts it. " +
 			"The summary of the review that found it lists it.\n")
 	}
+	if len(r.Violations) > 0 {
+		b.WriteString("\n### Violations\n\n")
+		writeCapped(&b, r.Violations, rows, mdText)
+	}
 	if len(r.Unreviewed) > 0 {
 		b.WriteString("\n### Unreviewed commits\n\n")
 		writeCapped(&b, r.Unreviewed, rows, func(c reportCommit) string {
@@ -359,10 +431,26 @@ func (r report) markdown(rows int) string {
 			return code(ledgerdoc.Prefix(c.SHA, 12)) + " " + code(c.Subject)
 		})
 	}
+	if len(r.OtherCommits) > 0 {
+		b.WriteString("\n### Other commits\n\n")
+		writeCapped(&b, r.OtherCommits, rows, func(o reportOther) string {
+			return fmt.Sprintf("%s (%s %d): %s", code(ledgerdoc.Prefix(o.SHA, 12)), mdText(o.Step), o.Pass, mdText(o.Reason))
+		})
+	}
+	if len(r.WorthFixing) > 0 {
+		b.WriteString("\n### Worth fixing\n\n")
+		writeCapped(&b, r.WorthFixing, rows, func(w reportWorthFixing) string {
+			return fmt.Sprintf("%s, %s, reachable by: %s, loses: %s", findingText(w.reportFinding), mdText(w.Outcome),
+				code(w.ReachableBy), mdText(w.Loses))
+		})
+	}
 	if len(r.Dismissals) > 0 {
 		b.WriteString("\n### Dismissals\n\n")
 		writeCapped(&b, r.Dismissals, rows, func(d reportDismissal) string {
 			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Check))
+			if d.Ground != "" {
+				line += ". " + d.Ground + ": " + mdText(d.Because)
+			}
 			if d.Reason != "" {
 				line += ". " + mdText(d.Reason)
 			}
@@ -410,12 +498,12 @@ func (r report) outcomeName() string {
 // sentence says whether the phase is clean and, when it is not, why.
 func (r report) sentence() string {
 	why := map[string]string{
-		"left":       "findings are left for a person",
-		"stalled":    "its last step left findings unfixed",
-		"capped":     "the pass cap was reached with fixes no review has read",
-		"review":     "commits await a review pass",
-		"unreliable": "the ledger is unreliable: " + mdText(r.Reason),
-		"open":       "a " + mdText(r.Step) + " step is open and not yet recorded",
+		"left":     "findings are left for a person",
+		"stalled":  "its last step left findings unfixed",
+		"capped":   "the pass cap was reached with fixes no review has read",
+		"review":   "commits await a review pass",
+		"rejected": "its open " + mdText(r.Step) + " is not recorded: " + mdText(r.Reason),
+		"open":     "a " + mdText(r.Step) + " step is open and not yet recorded",
 	}
 	switch r.Outcome {
 	case "clean":
@@ -453,8 +541,8 @@ func (r report) footer() string {
 			"and a fix committed by hand stays unreviewed."
 	case "left":
 		return "Left: nothing more is reviewed; the findings left for a person stand until a person settles them."
-	case "unreliable":
-		return "Unreliable: the ledger can no longer be trusted, and the loop takes no further step in this phase."
+	case "rejected":
+		return "Rejected: the loop takes no further step in this phase until the owner decides what happens to the open one."
 	}
 	return "The loop has not finished this phase."
 }

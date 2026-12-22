@@ -1,0 +1,442 @@
+{
+  "dataset": "hatua-256",
+  "pass": "1",
+  "run": 2,
+  "commit": "4a7ff25ba167074e49cf89e381b4604770b496b6",
+  "handed": [
+    "2026-12-21T04:30:42Z|source/runner/board.go|None|A workflow can supply a positive fractional duration accepte",
+    "2026-12-21T04:30:42Z|source/runner/board.go|1376|A park can change an in-progress try's retry budget. A workf",
+    "2026-12-21T04:30:42Z|source/runner/board.go|1625|A spurious resume or normal wake drops the waiting Step's re",
+    "2026-12-21T04:30:42Z|source/runner/conformance_test.go|446|A `refused` script entry checks the error text but accepts a",
+    "2026-12-21T04:30:42Z|source/runner/memorystore.go|None|Draining a Signal burst takes quadratic payload-copy work un",
+    "2026-12-21T04:30:42Z|source/runner/memorystore.go|167|An approval issued for a deleted run can authorize its repla",
+    "2026-12-21T04:30:42Z|source/runner/memorystore.go|172|The Store identifies a Signal's destination by a reusable ru",
+    "2026-12-21T04:30:42Z|source/runner/memorystore.go|172|One long-lived run can retain an unbounded number of Signal ",
+    "2026-12-21T04:30:42Z|source/runner/memorystore.go|172|A caller permitted to signal one run can exhaust memory or d",
+    "2026-12-21T04:30:42Z|source/runner/resume.go|417|The readiness recheck can hold a worker slot and a renewable",
+    "2026-12-21T04:30:42Z|source/runner/scheduler.go|None|The scheduler can spend an immediate wake while the relevant",
+    "2026-12-21T04:30:42Z|source/runner/scheduler.go|232|Timers for completed Signal waits remain armed until their o",
+    "2026-12-21T04:30:42Z|source/runner/scheduler.go|529|A long-lived scheduler retains a timer for each timed signal",
+    "2026-12-21T04:30:42Z|source/runner/store.go|None|The in-memory Store shares mutable values behind pointers in",
+    "2026-12-21T04:30:46Z|source/runner/board.go|1|A Host inspecting a parked execution can see the waiting Blo",
+    "2026-12-21T04:30:47Z|source/runner/record.go|1|A normal park and wake inside a loop erases earlier Steps fr",
+    "2026-12-21T04:30:48Z|source/runner/engine.go|1|If a Host recorder panics on the waiting emission after the ",
+    "2026-12-21T04:30:49Z|source/runner/memorystore.go|1|A large population of parked runs makes every scheduler poll",
+    "2026-12-21T04:30:50Z|source/runner/runstate.go|1|A large loop with a wait on every pass takes quadratic work ",
+    "2026-12-21T04:30:51Z|source/runner/store.go|1|A signal containing a Go struct with a mutable field can be "
+  ],
+  "prompt_sha256": "6c4229a8ff371d13f1f4ab5d40e631253690d05422f307911f9186b7a4d70be7",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 250.3,
+  "cost_usd": 2.9001809999999995,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "4cc5d96de69f",
+      "decision": "dismiss",
+      "reason": "The truncation is real: 0.5 becomes 0 ms. It only changes behaviour by less than one millisecond. A wait asked to pause for half a millisecond continues at once, and a signal timeout of half a millisecond expires half a millisecond early. For larger fractional values, the error is also under one millisecond. A Signal already in the inbox still wins, because the inbox is read before the deadline.",
+      "evidence": [
+        "source/runner/board.go:1610",
+        "source/runner/board.go:1657-1673",
+        "source/schemas/core-manifests.yaml:204-208",
+        "source/schemas/core-manifests.yaml:227-231"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every use of core.wait and core.signal in the fixtures, tests and manifests. All durations are whole milliseconds, and the documented examples are 60000 and 3600000. No ordinary workflow uses a sub-millisecond duration, and nobody loses anything when a wait is under one millisecond short.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "9948ff613e82",
+      "decision": "fix",
+      "reason": "On a resume, try() resolves `attempts` and `backoff_ms` again from the current scope and restores only TryState.Attempt. Variables belong to the Board and are committed with the park, so a write in the body changes the budget the resumed try is held to. This contradicts try()'s own statement that a resumed try runs 'against the same budget of attempts', and ADR-0035's rule that decisions are persisted, not recomputed. A park now makes this resume part of a normal run.",
+      "evidence": [
+        "source/runner/board.go:1321-1332",
+        "source/runner/board.go:1311-1314",
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:31-35",
+        "source/runner/runstate.go:1337-1348"
+      ],
+      "reachable_by": "source/runner/board.go:1326",
+      "loses": "The workflow author. A try around a wait skips retries it was given, or runs extra ones and repeats side effects, only because the run parked. The rule protects a run from deciding differently after a resume.",
+      "harm": "none",
+      "fix": "Use the repository's mechanism for persisted decisions, as LoopState.Items and Frame.Params do. Add the try's resolved fields (`attempts`, `backoff_ms`) to TryState and deep-copy them in RunState.clone. Enter them, with the current attempt, when the body returns flowPark, so the parking commit stores them. Make persister.retry carry them over instead of replacing the whole TryState. When try() finds stored fields, record them as the input and derive attempts and backoff from them without calling ResolveStep. Storing them at the park keeps new Tries entries out of concurrent fork Branches, where rederivable would refuse the resume. Add a park_test case whose body lowers the variable behind `attempts`, waits, then fails, and assert that both attempts run.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/park_test.go",
+        "source/runner/runstate_test.go"
+      ],
+      "intricate": false
+    },
+    {
+      "fingerprint": "273492b37ef2",
+      "decision": "fix",
+      "reason": "Each resume builds a fresh record. waitUntil and awaitSignal call record.input only when the Run State holds no wait. A Step that parked therefore has no resolved_input in the record after the wake, and the account committed on its success lacks it too. Every wait that actually parks is affected. Loops and Block calls already record their stored input again on re-entry.",
+      "evidence": [
+        "source/runner/board.go:1561-1573",
+        "source/runner/board.go:1635-1652",
+        "source/runner/engine.go:898",
+        "source/runner/board.go:1213",
+        "source/runner/board.go:457-459"
+      ],
+      "reachable_by": "source/conformance/runner/wait-a-spurious-resume-parks-the-run-again.yaml:26",
+      "loses": "Anyone reading the run's history. The finished record no longer shows how long the Step waited, until when, or which Signal it waited for, although the parked record did.",
+      "harm": "data",
+      "fix": "Follow the existing pattern of LoopState.Items and Frame.Params, which are stored and passed to record.input again on re-entry. Add an Input map to WaitState holding the resolved fields after `masked`, so a manifest's secret field is never stored in plaintext. Set it when the Step first parks. Call b.record.input with it in waitUntil and awaitSignal when `parked` is true. Replace maps.Clone(s.Waits) in RunState.clone with a copy that deep-copies Input. Assert `resolved_input` on the wait and signal Steps in the spurious-resume and wake fixtures.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/runstate_test.go",
+        "source/conformance/runner/wait-a-spurious-resume-parks-the-run-again.yaml",
+        "source/conformance/runner/wait-parks-until-its-wake-time.yaml",
+        "source/conformance/runner/signal-delivered-while-parked.yaml"
+      ],
+      "intricate": false
+    },
+    {
+      "fingerprint": "5e7a4444d7cc",
+      "decision": "fix",
+      "reason": "On a refused entry, play checks the error text and returns the result captured before the action. It never looks at the Store. The fixture promises that 'the run stays as it ended', yet it would pass if Deliver changed the run and then returned the same error. The early return also skips the entry's `status`, which scriptStep documents as checked once the entry has played.",
+      "evidence": [
+        "source/runner/conformance_test.go:423-428",
+        "source/runner/conformance_test.go:444-446",
+        "source/runner/conformance_test.go:73-77",
+        "source/conformance/runner/signal-to-a-succeeded-run-is-refused.yaml:1-2"
+      ],
+      "reachable_by": "source/conformance/runner/signal-to-a-succeeded-run-is-refused.yaml:34",
+      "loses": "The promise in the fixture's own comment that a refused Signal leaves a succeeded run as it ended. A regression there would pass the corpus.",
+      "harm": "none",
+      "fix": "In corpusHost.play, read the run's schedule, park and inbox with the existing storedPark helper before the actions and again after a refusal, and fail the case when they differ. Then apply the `status` check before returning, instead of returning early.",
+      "fix_files": [
+        "source/runner/conformance_test.go"
+      ],
+      "intricate": false
+    },
+    {
+      "fingerprint": "0b849bf6ca40",
+      "decision": "dismiss",
+      "reason": "Inbox does copy every remaining entry on each read, so draining N Signals copies on the order of N squared entries. This is the in-memory Store for tests and short-lived single-process Hosts. A burst large enough for the copying to matter appears nowhere, and each consuming commit already copies the whole Run State.",
+      "evidence": [
+        "source/runner/memorystore.go:14-21",
+        "source/runner/memorystore.go:335-339",
+        "source/runner/memorystore.go:296",
+        "source/runner/park_test.go:289-291"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every caller of Deliver and Runner.Signal. All are tests, and those that drain through a run deliver at most a few entries. No documentation describes draining large bursts through MemoryStore. At ordinary inbox sizes the copies are negligible, so nobody loses anything.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "12b609fa8361",
+      "decision": "escalate",
+      "reason": "The mechanism is in the code. Deliver addresses a run by id alone, and Forget drops the delivered-id index with the run, so a late redelivery is accepted by a new run under the same id. Await's documentation and a test both support submitting a forgotten id again. Nothing in the tree or the documentation shows a Host reusing an id while a delivery for the old run is still outstanding. The code also does not say whether a run id names one execution or whichever run currently holds it. Binding a Signal to a run instance would change the exported Signal and Store contracts.",
+      "evidence": [
+        "source/runner/memorystore.go:141-145",
+        "source/runner/memorystore.go:158-172",
+        "source/runner/runner.go:542-545",
+        "source/runner/runner_test.go:470-475",
+        "source/runner/runner.go:476-478"
+      ],
+      "harm": "security",
+      "local_fix": false
+    },
+    {
+      "fingerprint": "035b876ca9e5",
+      "decision": "escalate",
+      "reason": "This is the same mechanism, described as run isolation. A Signal's destination is the run id, and the replacement run starts with an empty deduplication map, so a retry meant for the forgotten run can satisfy the new run's wait. Reusing an id after Forget is supported. Whether a Host does so with a retry outstanding, and whether the id is meant to identify one execution, is not settled by the code or the documentation. The suggested fix changes exported signatures.",
+      "evidence": [
+        "source/runner/memorystore.go:158-172",
+        "source/runner/memorystore.go:141-145",
+        "source/runner/runner.go:542-545",
+        "source/runner/runner_test.go:462-475"
+      ],
+      "harm": "security",
+      "local_fix": false
+    },
+    {
+      "fingerprint": "9235f847b5c7",
+      "decision": "dismiss",
+      "reason": "Keeping unconsumed Signals and every delivered id is the documented contract. A Signal no Wait has asked for is kept, and an id must be remembered until the run succeeds or a retry would be consumed twice. MemoryStore documents that it keeps everything about a run until Forget, and that it is for tests and short-lived Hosts. The Host makes every Signal call and controls how many it sends.",
+      "evidence": [
+        "CONTEXT.md:41",
+        "source/runner/store.go:97-102",
+        "source/runner/memorystore.go:14-21",
+        "source/runner/memorystore.go:165-172"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every caller of Runner.Signal and Store.Deliver. Only tests call them, with a few entries per run apart from one 400-entry concurrency test. Nothing shipped or documented streams unique Signals into one parked run on MemoryStore, and a long-lived Host is told to supply its own Store.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "834b7721829b",
+      "decision": "dismiss",
+      "reason": "Runner.Signal is a Go API called by the Host's own code. Nothing in the repository exposes it to an outside sender or lets one choose the Signal name. Keeping unmatched Signals and their ids is the documented contract, and MemoryStore is documented as unbounded until Forget and meant for tests and short-lived Hosts.",
+      "evidence": [
+        "source/runner/runner.go:482-503",
+        "source/runner/memorystore.go:14-21",
+        "CONTEXT.md:41",
+        "source/runner/store.go:97-102"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched for every caller of Runner.Signal and Store.Deliver, and for any endpoint that forwards to them. Only tests call them. No shipped or documented Host passes an untrusted sender's names and volume to a MemoryStore, so nothing supplies the flood the scenario needs.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "93eebadc4b4f",
+      "decision": "fix",
+      "reason": "dueSchedule passes the Serve-derived context straight to Session.Inbox, with no deadline, before it looks at the wake time. A read that stalls while Renew still succeeds holds the worker's slot until Serve ends. If renewals stall too, the lost Session cancels the context, so the exposure is a stalled read rather than a total outage. The neighbouring StartSession call is bounded by the Session ttl for this stated reason, and so is the walk's own inbox read. A timed wait does not need the inbox at all.",
+      "evidence": [
+        "source/runner/resume.go:398-409",
+        "source/runner/resume.go:235-241",
+        "source/runner/runstate.go:802-817",
+        "source/runner/scheduler.go:240-244"
+      ],
+      "reachable_by": "source/runner/scheduler.go:443",
+      "loses": "A Host whose Store backend stalls on one read. Each affected parked run holds one of its few worker slots with no error reported, and healthy runs stop being served.",
+      "harm": "silent",
+      "fix": "In dueSchedule, first check each stored wait with Park.ready and a nil inbox, and return true when a wake time has passed. Read the inbox only when some wait names a Signal. Bound that read with context.WithTimeout(ctx, e.sessionTTL), the mechanism resume already uses for StartSession and poll uses for Due. Test with a Session whose Inbox blocks until its context ends: a due timed wait completes its readiness check without calling it, and a signal wait returns after the ttl.",
+      "fix_files": [
+        "source/runner/resume.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "intricate": false
+    },
+    {
+      "fingerprint": "1320b73ebcc1",
+      "decision": "fix",
+      "reason": "`missed` is one flag for all workers, and it is cleared when any worker ends. If a Signal for run A arrives while A is finishing its park, and run B ends first, B's end spends the flag on a poll that must skip A. A's own end then polls only if the last poll was full or a retry is pending. The timer has the same gap: work arms it before reporting the run ended, and its callback sends a wake without setting `signalled`. A short wait can therefore fire while its run is still in flight and be lost. Either way the run waits for the next poll interval.",
+      "evidence": [
+        "source/runner/scheduler.go:124-137",
+        "source/runner/scheduler.go:188-193",
+        "source/runner/scheduler.go:456-458",
+        "source/runner/scheduler.go:260",
+        "source/runner/runner.go:18"
+      ],
+      "reachable_by": "source/runner/runner.go:500",
+      "loses": "A Host running several runs at once. A signalled or due run sits parked for up to the poll interval, 30 seconds by default, although Signal and Serve document that it is carried on at once.",
+      "harm": "none",
+      "fix": "Replace the single `missed` flag with a set of run ids owned by Serve's loop. When a Signal's or timer's wake arrives, add every run id then in flight. When a run ends, poll if its id is in the set, and remove only that id. Make the timer callback in arm set the same marker Signal sets (`signalled`) before it sends on r.wake. No other mechanism in the repository covers this. Add scheduler tests for two workers where the other run ends first, and for a timer that fires before its parking worker has ended.",
+      "fix_files": [
+        "source/runner/scheduler.go",
+        "source/runner/runner.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "intricate": true
+    },
+    {
+      "fingerprint": "419d370be758",
+      "decision": "fix",
+      "reason": "work arms a timer when a run parks with a wake time, and nothing stops it when the run later leaves that park. The only stops are a replacement park with a wake time and Serve's return. arm also returns before looking at the existing entry when the new park has no wake time. A signal answered before its timeout therefore leaves its timer, closure and map entry until the original deadline, followed by a pointless wake.",
+      "evidence": [
+        "source/runner/scheduler.go:178-194",
+        "source/runner/scheduler.go:456-458",
+        "source/runner/scheduler.go:197-204"
+      ],
+      "reachable_by": "source/schemas/core-manifests.yaml:227-231",
+      "loses": "A long-running Host. Every promptly answered approval with a long timeout keeps scheduler memory until its deadline and then causes a needless Store poll.",
+      "harm": "none",
+      "fix": "Add a disarm(runID) to the scheduler, under s.mu, that stops and deletes the run's timer. Call it from the `running` callback in work, where the run is committed running and its earlier park no longer applies. That covers success, failure and a later park alike. In arm, stop and delete any existing entry before the park.Wake.IsZero return. Give each entry an identity, such as a pointer, and have the callback delete the map entry only when it is still its own. No existing disarm mechanism exists beyond stopTimers. Test that no timer stays armed after a signal with a timeout is delivered early, and after a run moves on to a signal with no timeout.",
+      "fix_files": [
+        "source/runner/scheduler.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "intricate": true
+    },
+    {
+      "fingerprint": "41742d7a69c8",
+      "decision": "fix",
+      "reason": "This is the same retained timer seen from memory growth. A walk that succeeds after an early Signal skips the arm branch and cancels nothing. The timer and its map entry survive even after the Host has called Forget on the run. Timers accumulate with each distinct run until their deadlines or until Serve returns.",
+      "evidence": [
+        "source/runner/scheduler.go:456-461",
+        "source/runner/scheduler.go:178-194",
+        "source/runner/memorystore.go:128-146"
+      ],
+      "reachable_by": "source/schemas/core-manifests.yaml:227-231",
+      "loses": "A long-running Host. Scheduler memory keeps growing with runs that have already finished and been forgotten, and the Host has no way to release it.",
+      "harm": "none",
+      "fix": "The change is the same as for 419d370be758: disarm the run's timer from work's `running` callback when a new walk commits the run running, clear the old entry in arm before its early return, and tie the callback's deletion to its own timer entry. Assert that the scheduler holds no timer once a run with a long signal timeout has succeeded.",
+      "fix_files": [
+        "source/runner/scheduler.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "intricate": true
+    },
+    {
+      "fingerprint": "b58c1cbd068c",
+      "decision": "dismiss",
+      "reason": "copyValue does share what sits behind a pointer, and its documentation says so and asks callers to treat such values as immutable. The scenario needs a Host to put a pointer inside a Signal payload and then change the value after delivery. Payloads are data trees of maps, lists and scalars, and the expression language does not look inside pointers.",
+      "evidence": [
+        "source/runner/record.go:824-828",
+        "source/runner/runner_test.go:1761",
+        "source/runner/signal_retry_test.go:59-60",
+        "source/runner/conformance_test.go:418",
+        "source/sdk/go/expressions/value.go:82-119"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every caller of Runner.Signal and Store.Deliver. All pass nil or maps of plain values, and none puts a pointer in a payload or changes one after delivery. No documentation shows a pointer in a payload. The one test that changes a payload afterwards changes a map, which is copied.",
+      "harm": "data"
+    },
+    {
+      "fingerprint": "95c1c6b3e303",
+      "decision": "fix",
+      "reason": "A Block's boardRun has no record, so a park inside a Block marks only the call as waiting and the parked Step appears nowhere. ADR-0042 says a reader needs to see which Step a run is parked at, and that the parked Step and every container above it carry `waiting`. The engine's own documentation repeats this. A Block with two waits gives the same record at either park. The older design of recording a call as one entry is what the new rule conflicts with.",
+      "evidence": [
+        "docs/adr/0042-a-parked-run-is-waiting.md:3-6",
+        "source/runner/board.go:482",
+        "source/runner/board.go:58-61",
+        "source/runner/record.go:64-65",
+        "source/runner/engine.go:637-640"
+      ],
+      "reachable_by": "source/conformance/runner/wait-inside-a-block-leaves-the-call-in-progress.yaml:36",
+      "loses": "A person reading a waiting run whose wait is inside a Block. They cannot tell which Step it is parked at, or which approval it needs, which ADR-0042 promises.",
+      "harm": "none",
+      "fix": "Give a Block call its own list in the record, using the frame mechanism loop passes already use. Add an optional `steps` list to stepExecution in the Workflow Execution schema for Block calls, regenerate the TypeScript types and mirror it in the Go StepRun. In record.go, open a frame for the Block's Steps when a call starts and close it when the call ends. Pass the record to the callee's boardRun, so the existing start, input, park and finish calls mark the inner Steps. Keep the inner accounts in the Run State so a resumed call shows its completed Steps. Update the comments and the record test that say a Block's Steps are never listed, and extend the block wait test to assert the inner Step is `waiting`.",
+      "fix_files": [
+        "source/schemas/workflow-execution.schema.yaml",
+        "source/packages/schema/src/generated/execution.ts",
+        "source/sdk/go/execution.go",
+        "source/runner/record.go",
+        "source/runner/board.go",
+        "source/runner/runstate.go",
+        "source/runner/record_test.go",
+        "source/runner/park_test.go",
+        "source/conformance/runner/wait-inside-a-block-leaves-the-call-in-progress.yaml"
+      ],
+      "intricate": false
+    },
+    {
+      "fingerprint": "80bf3f6872be",
+      "decision": "dismiss",
+      "reason": "The behaviour is as described, but the rule cited does not forbid it. ADR-0042 takes its continuity from the Run State carrying each succeeded step's record. ADR-0035 defines that same continuity with an explicit exception: a loop in progress keeps its pass count and not its passes' accounts, so passes completed before a resume are listed as succeeded with no Steps, inputs, outputs or duration. It records that keeping those accounts was rejected because every commit would grow with the passes run. LoopState.Record, resume and the conformance README all state the same contract, and the fixture pins it.",
+      "evidence": [
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:162-171",
+        "docs/adr/0042-a-parked-run-is-waiting.md:17-19",
+        "source/runner/runstate.go:181-188",
+        "source/conformance/README.md:124-125"
+      ],
+      "harm": "data"
+    },
+    {
+      "fingerprint": "6dfddf8455da",
+      "decision": "dismiss",
+      "reason": "The gap needs the Host's own recorder to panic on the waiting record. The kept Result is documented as having an empty Execution, and this is the same for succeeded and failed runs. The run is parked correctly, Await reports the right status, and the error hook is told of the panic.",
+      "evidence": [
+        "source/runner/runstate.go:516-518",
+        "source/runner/engine.go:961-970",
+        "source/runner/scheduler.go:409-420",
+        "source/runner/scheduler_test.go:352-374"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every use of WithRecorder. Only tests use it, and only tests written to exercise a panic make it panic. No shipped or documented recorder does. A Host whose recorder panics loses only its own copy of its own run's record, and is told through the error hook.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "46bc06c2f208",
+      "decision": "dismiss",
+      "reason": "Due does walk parked runs that are not ready, and MemoryStore documents that cost as part of its contract. The work per parked run is a map lookup, a time comparison and a scan of a normally tiny inbox. A Host with a large population of long-lived waits is told to supply its own Store.",
+      "evidence": [
+        "source/runner/memorystore.go:14-31",
+        "source/runner/memorystore.go:185-195",
+        "source/runner/doc.go:58-61"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every use of MemoryStore. Only tests construct one, with a handful of parked runs. The documentation limits it to tests and short-lived single-process Hosts, so nothing shipped or documented reaches a parked population large enough for the scan to delay anyone.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "f3d98fb04aed",
+      "decision": "dismiss",
+      "reason": "loopAt does build one small placeholder per completed pass on each wake. Each wake of the same loop already costs work proportional to the list, because every commit carries the whole Run State, including the loop's Items. The placeholders add a constant factor to a cost ADR-0035 accepts, and removing them would leave the growth unchanged.",
+      "evidence": [
+        "source/runner/runstate.go:726-734",
+        "source/runner/runstate.go:359-367",
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:220-225"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the fixtures and tests for loops holding a wait. They iterate two items. Even at a thousand items, a wake builds at most a thousand small structs, and it happens once per park. Nobody loses measurable time beyond the per-commit copy already accepted.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "a44fcf40a9a8",
+      "decision": "dismiss",
+      "reason": "copyValue returns structs as Go copies them, so a map inside a struct is shared, and its documentation says so for pointers and a struct's pointer fields. The scenario needs a Host to send a struct holding a map and a caller to change the value Inbox returned. The runner's only consumer of inbox payloads copies the payload before using it and never writes to an entry, so a stale worker does not change stored data.",
+      "evidence": [
+        "source/runner/board.go:1653-1668",
+        "source/runner/resume.go:399-408",
+        "source/runner/record.go:824-868",
+        "source/runner/runner_test.go:1761"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every caller of Runner.Signal, Store.Deliver and Session.Inbox. No caller sends a struct in a payload. The two non-test readers of Inbox, awaitSignal and dueSchedule, never modify what it returns, and no documentation shows a struct payload.",
+      "harm": "data"
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 248896,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 2.9001809999999995,
+    "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 258764,
+      "cache_read_input_tokens": 1086865,
+      "output_tokens": 30632,
+      "output_tokens_details": {
+        "thinking_tokens": 13194
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 258764,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 9910,
+          "cache_read_input_tokens": 267642,
+          "cache_creation_input_tokens": 5285,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 5285
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 14,
+        "outputTokens": 30632,
+        "cacheReadInputTokens": 1086865,
+        "cacheCreationInputTokens": 258764,
+        "webSearchRequests": 0,
+        "costUSD": 2.9001809999999995,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 13194,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 258764,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 58,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\"fingerprint\": \"4cc5d96de69f\", \"decision\": \"dismiss\",\n   \"reason\": \"The truncation is real: 0.5 becomes 0 ms. It only changes behaviour by less than one millisecond. A wait asked to pause for half a millisecond continues at once, and a signal timeout of half a millisecond expires half a millisecond early. For larger fractional values, the error is also under one millisecond. A Signal already in the inbox still wins, because the inbox is read before the deadline.\",\n   \"evidence\": [\"source/runner/board.go:1610\", \"source/runner/board.go:1657-1673\", \"source/schemas/core-manifests.yaml:204-208\", \"source/schemas/core-manifests.yaml:227-231\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every use of core.wait and core.signal in the fixtures, tests and manifests. All durations are whole milliseconds, and the documented examples are 60000 and 3600000. No ordinary workflow uses a sub-millisecond duration, and nobody loses anything when a wait is under one millisecond short.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"9948ff613e82\", \"decision\": \"fix\",\n   \"reason\": \"On a resume, try() resolves `attempts` and `backoff_ms` again from the current scope and restores only TryState.Attempt. Variables belong to the Board and are committed with the park, so a write in the body changes the budget the resumed try is held to. This contradicts try()'s own statement that a resumed try runs 'against the same budget of attempts', and ADR-0035's rule that decisions are persisted, not recomputed. A park now makes this resume part of a normal run.\",\n   \"evidence\": [\"source/runner/board.go:1321-1332\", \"source/runner/board.go:1311-1314\", \"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:31-35\", \"source/runner/runstate.go:1337-1348\"],\n   \"reachable_by\": \"source/runner/board.go:1326\",\n   \"loses\": \"The workflow author. A try around a wait skips retries it was given, or runs extra ones and repeats side effects, only because the run parked. The rule protects a run from deciding differently after a resume.\",\n   \"harm\": \"none\",\n   \"fix\": \"Use the repository's mechanism for persisted decisions, as LoopState.Items and Frame.Params do. Add the try's resolved fields (`attempts`, `backoff_ms`) to TryState and deep-copy them in RunState.clone. Enter them, with the current attempt, when the body returns flowPark, so the parking commit stores them. Make persister.retry carry them over instead of replacing the whole TryState. When try() finds stored fields, record them as the input and derive attempts and backoff from them without calling ResolveStep. Storing them at the park keeps new Tries entries out of concurrent fork Branches, where rederivable would refuse the resume. Add a park_test case whose body lowers the variable behind `attempts`, waits, then fails, and assert that both attempts run.\",\n   \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/park_test.go\", \"source/runner/runstate_test.go\"],\n   \"intricate\": false},\n\n  {\"fingerprint\": \"273492b37ef2\", \"decision\": \"fix\",\n   \"reason\": \"Each resume builds a fresh record. waitUntil and awaitSignal call record.input only when the Run State holds no wait. A Step that parked therefore has no resolved_input in the record after the wake, and the account committed on its success lacks it too. Every wait that actually parks is affected. Loops and Block calls already record their stored input again on re-entry.\",\n   \"evidence\": [\"source/runner/board.go:1561-1573\", \"source/runner/board.go:1635-1652\", \"source/runner/engine.go:898\", \"source/runner/board.go:1213\", \"source/runner/board.go:457-459\"],\n   \"reachable_by\": \"source/conformance/runner/wait-a-spurious-resume-parks-the-run-again.yaml:26\",\n   \"loses\": \"Anyone reading the run's history. The finished record no longer shows how long the Step waited, until when, or which Signal it waited for, although the parked record did.\",\n   \"harm\": \"data\",\n   \"fix\": \"Follow the existing pattern of LoopState.Items and Frame.Params, which are stored and passed to record.input again on re-entry. Add an Input map to WaitState holding the resolved fields after `masked`, so a manifest's secret field is never stored in plaintext. Set it when the Step first parks. Call b.record.input with it in waitUntil and awaitSignal when `parked` is true. Replace maps.Clone(s.Waits) in RunState.clone with a copy that deep-copies Input. Assert `resolved_input` on the wait and signal Steps in the spurious-resume and wake fixtures.\",\n   \"fix_files\": [\"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/runstate_test.go\", \"source/conformance/runner/wait-a-spurious-resume-parks-the-run-again.yaml\", \"source/conformance/runner/wait-parks-until-its-wake-time.yaml\", \"source/conformance/runner/signal-delivered-while-parked.yaml\"],\n   \"intricate\": false},\n\n  {\"fingerprint\": \"5e7a4444d7cc\", \"decision\": \"fix\",\n   \"reason\": \"On a refused entry, play checks the error text and returns the result captured before the action. It never looks at the Store. The fixture promises that 'the run stays as it ended', yet it would pass if Deliver changed the run and then returned the same error. The early return also skips the entry's `status`, which scriptStep documents as checked once the entry has played.\",\n   \"evidence\": [\"source/runner/conformance_test.go:423-428\", \"source/runner/conformance_test.go:444-446\", \"source/runner/conformance_test.go:73-77\", \"source/conformance/runner/signal-to-a-succeeded-run-is-refused.yaml:1-2\"],\n   \"reachable_by\": \"source/conformance/runner/signal-to-a-succeeded-run-is-refused.yaml:34\",\n   \"loses\": \"The promise in the fixture's own comment that a refused Signal leaves a succeeded run as it ended. A regression there would pass the corpus.\",\n   \"harm\": \"none\",\n   \"fix\": \"In corpusHost.play, read the run's schedule, park and inbox with the existing storedPark helper before the actions and again after a refusal, and fail the case when they differ. Then apply the `status` check before returning, instead of returning early.\",\n   \"fix_files\": [\"source/runner/conformance_test.go\"],\n   \"intricate\": false},\n\n  {\"fingerprint\": \"0b849bf6ca40\", \"decision\": \"dismiss\",\n   \"reason\": \"Inbox does copy every remaining entry on each read, so draining N Signals copies on the order of N squared entries. This is the in-memory Store for tests and short-lived single-process Hosts. A burst large enough for the copying to matter appears nowhere, and each consuming commit already copies the whole Run State.\",\n   \"evidence\": [\"source/runner/memorystore.go:14-21\", \"source/runner/memorystore.go:335-339\", \"source/runner/memorystore.go:296\", \"source/runner/park_test.go:289-291\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every caller of Deliver and Runner.Signal. All are tests, and those that drain through a run deliver at most a few entries. No documentation describes draining large bursts through MemoryStore. At ordinary inbox sizes the copies are negligible, so nobody loses anything.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"12b609fa8361\", \"decision\": \"escalate\",\n   \"reason\": \"The mechanism is in the code. Deliver addresses a run by id alone, and Forget drops the delivered-id index with the run, so a late redelivery is accepted by a new run under the same id. Await's documentation and a test both support submitting a forgotten id again. Nothing in the tree or the documentation shows a Host reusing an id while a delivery for the old run is still outstanding. The code also does not say whether a run id names one execution or whichever run currently holds it. Binding a Signal to a run instance would change the exported Signal and Store contracts.\",\n   \"evidence\": [\"source/runner/memorystore.go:141-145\", \"source/runner/memorystore.go:158-172\", \"source/runner/runner.go:542-545\", \"source/runner/runner_test.go:470-475\", \"source/runner/runner.go:476-478\"],\n   \"harm\": \"security\", \"local_fix\": false},\n\n  {\"fingerprint\": \"035b876ca9e5\", \"decision\": \"escalate\",\n   \"reason\": \"This is the same mechanism, described as run isolation. A Signal's destination is the run id, and the replacement run starts with an empty deduplication map, so a retry meant for the forgotten run can satisfy the new run's wait. Reusing an id after Forget is supported. Whether a Host does so with a retry outstanding, and whether the id is meant to identify one execution, is not settled by the code or the documentation. The suggested fix changes exported signatures.\",\n   \"evidence\": [\"source/runner/memorystore.go:158-172\", \"source/runner/memorystore.go:141-145\", \"source/runner/runner.go:542-545\", \"source/runner/runner_test.go:462-475\"],\n   \"harm\": \"security\", \"local_fix\": false},\n\n  {\"fingerprint\": \"9235f847b5c7\", \"decision\": \"dismiss\",\n   \"reason\": \"Keeping unconsumed Signals and every delivered id is the documented contract. A Signal no Wait has asked for is kept, and an id must be remembered until the run succeeds or a retry would be consumed twice. MemoryStore documents that it keeps everything about a run until Forget, and that it is for tests and short-lived Hosts. The Host makes every Signal call and controls how many it sends.\",\n   \"evidence\": [\"CONTEXT.md:41\", \"source/runner/store.go:97-102\", \"source/runner/memorystore.go:14-21\", \"source/runner/memorystore.go:165-172\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every caller of Runner.Signal and Store.Deliver. Only tests call them, with a few entries per run apart from one 400-entry concurrency test. Nothing shipped or documented streams unique Signals into one parked run on MemoryStore, and a long-lived Host is told to supply its own Store.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"834b7721829b\", \"decision\": \"dismiss\",\n   \"reason\": \"Runner.Signal is a Go API called by the Host's own code. Nothing in the repository exposes it to an outside sender or lets one choose the Signal name. Keeping unmatched Signals and their ids is the documented contract, and MemoryStore is documented as unbounded until Forget and meant for tests and short-lived Hosts.\",\n   \"evidence\": [\"source/runner/runner.go:482-503\", \"source/runner/memorystore.go:14-21\", \"CONTEXT.md:41\", \"source/runner/store.go:97-102\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched for every caller of Runner.Signal and Store.Deliver, and for any endpoint that forwards to them. Only tests call them. No shipped or documented Host passes an untrusted sender's names and volume to a MemoryStore, so nothing supplies the flood the scenario needs.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"93eebadc4b4f\", \"decision\": \"fix\",\n   \"reason\": \"dueSchedule passes the Serve-derived context straight to Session.Inbox, with no deadline, before it looks at the wake time. A read that stalls while Renew still succeeds holds the worker's slot until Serve ends. If renewals stall too, the lost Session cancels the context, so the exposure is a stalled read rather than a total outage. The neighbouring StartSession call is bounded by the Session ttl for this stated reason, and so is the walk's own inbox read. A timed wait does not need the inbox at all.\",\n   \"evidence\": [\"source/runner/resume.go:398-409\", \"source/runner/resume.go:235-241\", \"source/runner/runstate.go:802-817\", \"source/runner/scheduler.go:240-244\"],\n   \"reachable_by\": \"source/runner/scheduler.go:443\",\n   \"loses\": \"A Host whose Store backend stalls on one read. Each affected parked run holds one of its few worker slots with no error reported, and healthy runs stop being served.\",\n   \"harm\": \"silent\",\n   \"fix\": \"In dueSchedule, first check each stored wait with Park.ready and a nil inbox, and return true when a wake time has passed. Read the inbox only when some wait names a Signal. Bound that read with context.WithTimeout(ctx, e.sessionTTL), the mechanism resume already uses for StartSession and poll uses for Due. Test with a Session whose Inbox blocks until its context ends: a due timed wait completes its readiness check without calling it, and a signal wait returns after the ttl.\",\n   \"fix_files\": [\"source/runner/resume.go\", \"source/runner/scheduler_test.go\"],\n   \"intricate\": false},\n\n  {\"fingerprint\": \"1320b73ebcc1\", \"decision\": \"fix\",\n   \"reason\": \"`missed` is one flag for all workers, and it is cleared when any worker ends. If a Signal for run A arrives while A is finishing its park, and run B ends first, B's end spends the flag on a poll that must skip A. A's own end then polls only if the last poll was full or a retry is pending. The timer has the same gap: work arms it before reporting the run ended, and its callback sends a wake without setting `signalled`. A short wait can therefore fire while its run is still in flight and be lost. Either way the run waits for the next poll interval.\",\n   \"evidence\": [\"source/runner/scheduler.go:124-137\", \"source/runner/scheduler.go:188-193\", \"source/runner/scheduler.go:456-458\", \"source/runner/scheduler.go:260\", \"source/runner/runner.go:18\"],\n   \"reachable_by\": \"source/runner/runner.go:500\",\n   \"loses\": \"A Host running several runs at once. A signalled or due run sits parked for up to the poll interval, 30 seconds by default, although Signal and Serve document that it is carried on at once.\",\n   \"harm\": \"none\",\n   \"fix\": \"Replace the single `missed` flag with a set of run ids owned by Serve's loop. When a Signal's or timer's wake arrives, add every run id then in flight. When a run ends, poll if its id is in the set, and remove only that id. Make the timer callback in arm set the same marker Signal sets (`signalled`) before it sends on r.wake. No other mechanism in the repository covers this. Add scheduler tests for two workers where the other run ends first, and for a timer that fires before its parking worker has ended.\",\n   \"fix_files\": [\"source/runner/scheduler.go\", \"source/runner/runner.go\", \"source/runner/scheduler_test.go\"],\n   \"intricate\": true},\n\n  {\"fingerprint\": \"419d370be758\", \"decision\": \"fix\",\n   \"reason\": \"work arms a timer when a run parks with a wake time, and nothing stops it when the run later leaves that park. The only stops are a replacement park with a wake time and Serve's return. arm also returns before looking at the existing entry when the new park has no wake time. A signal answered before its timeout therefore leaves its timer, closure and map entry until the original deadline, followed by a pointless wake.\",\n   \"evidence\": [\"source/runner/scheduler.go:178-194\", \"source/runner/scheduler.go:456-458\", \"source/runner/scheduler.go:197-204\"],\n   \"reachable_by\": \"source/schemas/core-manifests.yaml:227-231\",\n   \"loses\": \"A long-running Host. Every promptly answered approval with a long timeout keeps scheduler memory until its deadline and then causes a needless Store poll.\",\n   \"harm\": \"none\",\n   \"fix\": \"Add a disarm(runID) to the scheduler, under s.mu, that stops and deletes the run's timer. Call it from the `running` callback in work, where the run is committed running and its earlier park no longer applies. That covers success, failure and a later park alike. In arm, stop and delete any existing entry before the park.Wake.IsZero return. Give each entry an identity, such as a pointer, and have the callback delete the map entry only when it is still its own. No existing disarm mechanism exists beyond stopTimers. Test that no timer stays armed after a signal with a timeout is delivered early, and after a run moves on to a signal with no timeout.\",\n   \"fix_files\": [\"source/runner/scheduler.go\", \"source/runner/scheduler_test.go\"],\n   \"intricate\": true},\n\n  {\"fingerprint\": \"41742d7a69c8\", \"decision\": \"fix\",\n   \"reason\": \"This is the same retained timer seen from memory growth. A walk that succeeds after an early Signal skips the arm branch and cancels nothing. The timer and its map entry survive even after the Host has called Forget on the run. Timers accumulate with each distinct run until their deadlines or until Serve returns.\",\n   \"evidence\": [\"source/runner/scheduler.go:456-461\", \"source/runner/scheduler.go:178-194\", \"source/runner/memorystore.go:128-146\"],\n   \"reachable_by\": \"source/schemas/core-manifests.yaml:227-231\",\n   \"loses\": \"A long-running Host. Scheduler memory keeps growing with runs that have already finished and been forgotten, and the Host has no way to release it.\",\n   \"harm\": \"none\",\n   \"fix\": \"The change is the same as for 419d370be758: disarm the run's timer from work's `running` callback when a new walk commits the run running, clear the old entry in arm before its early return, and tie the callback's deletion to its own timer entry. Assert that the scheduler holds no timer once a run with a long signal timeout has succeeded.\",\n   \"fix_files\": [\"source/runner/scheduler.go\", \"source/runner/scheduler_test.go\"],\n   \"intricate\": true},\n\n  {\"fingerprint\": \"b58c1cbd068c\", \"decision\": \"dismiss\",\n   \"reason\": \"copyValue does share what sits behind a pointer, and its documentation says so and asks callers to treat such values as immutable. The scenario needs a Host to put a pointer inside a Signal payload and then change the value after delivery. Payloads are data trees of maps, lists and scalars, and the expression language does not look inside pointers.\",\n   \"evidence\": [\"source/runner/record.go:824-828\", \"source/runner/runner_test.go:1761\", \"source/runner/signal_retry_test.go:59-60\", \"source/runner/conformance_test.go:418\", \"source/sdk/go/expressions/value.go:82-119\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every caller of Runner.Signal and Store.Deliver. All pass nil or maps of plain values, and none puts a pointer in a payload or changes one after delivery. No documentation shows a pointer in a payload. The one test that changes a payload afterwards changes a map, which is copied.\",\n   \"harm\": \"data\"},\n\n  {\"fingerprint\": \"95c1c6b3e303\", \"decision\": \"fix\",\n   \"reason\": \"A Block's boardRun has no record, so a park inside a Block marks only the call as waiting and the parked Step appears nowhere. ADR-0042 says a reader needs to see which Step a run is parked at, and that the parked Step and every container above it carry `waiting`. The engine's own documentation repeats this. A Block with two waits gives the same record at either park. The older design of recording a call as one entry is what the new rule conflicts with.\",\n   \"evidence\": [\"docs/adr/0042-a-parked-run-is-waiting.md:3-6\", \"source/runner/board.go:482\", \"source/runner/board.go:58-61\", \"source/runner/record.go:64-65\", \"source/runner/engine.go:637-640\"],\n   \"reachable_by\": \"source/conformance/runner/wait-inside-a-block-leaves-the-call-in-progress.yaml:36\",\n   \"loses\": \"A person reading a waiting run whose wait is inside a Block. They cannot tell which Step it is parked at, or which approval it needs, which ADR-0042 promises.\",\n   \"harm\": \"none\",\n   \"fix\": \"Give a Block call its own list in the record, using the frame mechanism loop passes already use. Add an optional `steps` list to stepExecution in the Workflow Execution schema for Block calls, regenerate the TypeScript types and mirror it in the Go StepRun. In record.go, open a frame for the Block's Steps when a call starts and close it when the call ends. Pass the record to the callee's boardRun, so the existing start, input, park and finish calls mark the inner Steps. Keep the inner accounts in the Run State so a resumed call shows its completed Steps. Update the comments and the record test that say a Block's Steps are never listed, and extend the block wait test to assert the inner Step is `waiting`.\",\n   \"fix_files\": [\"source/schemas/workflow-execution.schema.yaml\", \"source/packages/schema/src/generated/execution.ts\", \"source/sdk/go/execution.go\", \"source/runner/record.go\", \"source/runner/board.go\", \"source/runner/runstate.go\", \"source/runner/record_test.go\", \"source/runner/park_test.go\", \"source/conformance/runner/wait-inside-a-block-leaves-the-call-in-progress.yaml\"],\n   \"intricate\": false},\n\n  {\"fingerprint\": \"80bf3f6872be\", \"decision\": \"dismiss\",\n   \"reason\": \"The behaviour is as described, but the rule cited does not forbid it. ADR-0042 takes its continuity from the Run State carrying each succeeded step's record. ADR-0035 defines that same continuity with an explicit exception: a loop in progress keeps its pass count and not its passes' accounts, so passes completed before a resume are listed as succeeded with no Steps, inputs, outputs or duration. It records that keeping those accounts was rejected because every commit would grow with the passes run. LoopState.Record, resume and the conformance README all state the same contract, and the fixture pins it.\",\n   \"evidence\": [\"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:162-171\", \"docs/adr/0042-a-parked-run-is-waiting.md:17-19\", \"source/runner/runstate.go:181-188\", \"source/conformance/README.md:124-125\"],\n   \"harm\": \"data\"},\n\n  {\"fingerprint\": \"6dfddf8455da\", \"decision\": \"dismiss\",\n   \"reason\": \"The gap needs the Host's own recorder to panic on the waiting record. The kept Result is documented as having an empty Execution, and this is the same for succeeded and failed runs. The run is parked correctly, Await reports the right status, and the error hook is told of the panic.\",\n   \"evidence\": [\"source/runner/runstate.go:516-518\", \"source/runner/engine.go:961-970\", \"source/runner/scheduler.go:409-420\", \"source/runner/scheduler_test.go:352-374\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every use of WithRecorder. Only tests use it, and only tests written to exercise a panic make it panic. No shipped or documented recorder does. A Host whose recorder panics loses only its own copy of its own run's record, and is told through the error hook.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"46bc06c2f208\", \"decision\": \"dismiss\",\n   \"reason\": \"Due does walk parked runs that are not ready, and MemoryStore documents that cost as part of its contract. The work per parked run is a map lookup, a time comparison and a scan of a normally tiny inbox. A Host with a large population of long-lived waits is told to supply its own Store.\",\n   \"evidence\": [\"source/runner/memorystore.go:14-31\", \"source/runner/memorystore.go:185-195\", \"source/runner/doc.go:58-61\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every use of MemoryStore. Only tests construct one, with a handful of parked runs. The documentation limits it to tests and short-lived single-process Hosts, so nothing shipped or documented reaches a parked population large enough for the scan to delay anyone.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"f3d98fb04aed\", \"decision\": \"dismiss\",\n   \"reason\": \"loopAt does build one small placeholder per completed pass on each wake. Each wake of the same loop already costs work proportional to the list, because every commit carries the whole Run State, including the loop's Items. The placeholders add a constant factor to a cost ADR-0035 accepts, and removing them would leave the growth unchanged.\",\n   \"evidence\": [\"source/runner/runstate.go:726-734\", \"source/runner/runstate.go:359-367\", \"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:220-225\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched the fixtures and tests for loops holding a wait. They iterate two items. Even at a thousand items, a wake builds at most a thousand small structs, and it happens once per park. Nobody loses measurable time beyond the per-commit copy already accepted.\",\n   \"harm\": \"none\"},\n\n  {\"fingerprint\": \"a44fcf40a9a8\", \"decision\": \"dismiss\",\n   \"reason\": \"copyValue returns structs as Go copies them, so a map inside a struct is shared, and its documentation says so for pointers and a struct's pointer fields. The scenario needs a Host to send a struct holding a map and a caller to change the value Inbox returned. The runner's only consumer of inbox payloads copies the payload before using it and never writes to an entry, so a stale worker does not change stored data.\",\n   \"evidence\": [\"source/runner/board.go:1653-1668\", \"source/runner/resume.go:399-408\", \"source/runner/record.go:824-868\", \"source/runner/runner_test.go:1761\"],\n   \"not_worth_fixing\": true,\n   \"not_worth_because\": \"I searched every caller of Runner.Signal, Store.Deliver and Session.Inbox. No caller sends a struct in a payload. The two non-test readers of Inbox, awaitSignal and dueSchedule, never modify what it returns, and no documentation shows a struct payload.\",\n   \"harm\": \"data\"}\n]}\n```",
+    "duration_ms": 249625
+  }
+}
