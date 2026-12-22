@@ -40,10 +40,10 @@ type StartConfig struct {
 	// Spawn starts cmd and lets it go. Nil starts it and releases the
 	// process without waiting for it.
 	Spawn func(cmd *exec.Cmd) error
-	// Signal and Alive are StopConfig's, used to stop a collector of another
-	// version.
-	Signal func(pid int, sig syscall.Signal) error
-	Alive  func(pid int) bool
+	// Signal, Alive and CollectorRunning are StopConfig's.
+	Signal           func(pid int, sig syscall.Signal) error
+	Alive            func(pid int) bool
+	CollectorRunning func(dir string) (bool, error)
 	// StopWait and StopPoll are StopConfig's Wait and Poll.
 	StopWait time.Duration
 	StopPoll time.Duration
@@ -86,7 +86,7 @@ func (e *StartError) Unwrap() error { return e.Err }
 // secret is never read, printed or passed by this package: the collector
 // inherits the environment and resolves the token itself.
 func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
-	probe, resolve, alive := cfg.Probe, cfg.ResolveToken, cfg.Alive
+	probe, resolve, alive, running := cfg.Probe, cfg.ResolveToken, cfg.Alive, cfg.CollectorRunning
 	if probe == nil {
 		probe = Probe
 	}
@@ -98,6 +98,9 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	}
 	if alive == nil {
 		alive = processAlive
+	}
+	if running == nil {
+		running = CollectorRunning
 	}
 	lockBound := cfg.LockBound
 	if lockBound <= 0 {
@@ -119,21 +122,28 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 
 	stop := func() error {
 		_, err := stopLocked(ctx, StopConfig{
-			Dir:    cfg.Dir,
-			Port:   cfg.Port,
-			Probe:  probe,
-			Signal: cfg.Signal,
-			Alive:  alive,
-			Wait:   cfg.StopWait,
-			Poll:   cfg.StopPoll,
+			Dir:              cfg.Dir,
+			Port:             cfg.Port,
+			Probe:            probe,
+			Signal:           cfg.Signal,
+			Alive:            alive,
+			CollectorRunning: running,
+			Wait:             cfg.StopWait,
+			Poll:             cfg.StopPoll,
 		})
 		return err
 	}
 
 	// Read before the probe: a pid recorded by then has bound its port, so a
-	// quiet port means it is draining, not still coming up.
+	// quiet port means it is draining, not still coming up. With the collector
+	// lock free the record is stale, whatever process now has its pid.
 	pid, port, err := ReadPid(cfg.Dir)
 	live := err == nil && alive(pid)
+	if live {
+		if live, err = running(cfg.Dir); err != nil {
+			return Outcome{}, &StartError{Message: "monitor: cannot tell whether a collector is running", Err: err}
+		}
+	}
 	elsewhere := live && port != 0 && port != cfg.Port
 
 	res := probe(ctx, cfg.Port)
@@ -157,7 +167,7 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	if err := spawn(cfg); err != nil {
 		return Outcome{}, err
 	}
-	return awaitStarted(ctx, cfg, probe)
+	return awaitStarted(ctx, cfg, probe, running)
 }
 
 // spawn starts the collector detached from this process: in its own session,
@@ -208,10 +218,20 @@ func startDetached(cmd *exec.Cmd) error {
 	return cmd.Process.Release()
 }
 
-// awaitStarted probes until a collector of this binary's version answers. On
-// timeout the spawned process is left alone: it may yet come up, and the log
-// says why it has not.
-func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) Result) (Outcome, error) {
+// awaitStarted probes until a collector of this binary's version answers and
+// is the one this state directory records on cfg.Port. Any other listener that
+// took the port first leaves the spawned collector unable to bind, so its
+// answer is not a start. On timeout the spawned process is left alone: it may
+// yet come up, and the log says why it has not.
+func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) Result, running func(string) (bool, error)) (Outcome, error) {
+	recorded := func(answered int) bool {
+		pid, port, err := ReadPid(cfg.Dir)
+		if err != nil || pid != answered || port != cfg.Port {
+			return false
+		}
+		held, err := running(cfg.Dir)
+		return err == nil && held
+	}
 	wait, poll := cfg.Wait, cfg.Poll
 	if wait <= 0 {
 		wait = DefaultStartWait
@@ -224,7 +244,7 @@ func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Conte
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
-		if res := probe(ctx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version {
+		if res := probe(ctx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version && recorded(res.PID) {
 			return Outcome{Message: fmt.Sprintf("started (pid %d)", res.PID)}, nil
 		}
 		select {

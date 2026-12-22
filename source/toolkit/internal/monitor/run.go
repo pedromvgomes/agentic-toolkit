@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -54,10 +55,12 @@ type RunConfig struct {
 // Run serves the collector on the loopback port until ctx ends, which is how
 // the caller delivers SIGTERM or SIGINT. The pid file, which records the port,
 // is written once the port is bound, so a Run that cannot bind leaves the pid
-// file of the daemon that holds the port alone. On ctx ending Run shuts the
-// server down within the shutdown timeout, removes the pid file when it holds
-// this process's pid and returns nil; a shutdown that outlives the timeout
-// returns an error. The token is never printed or logged.
+// file of the daemon that holds the port alone. The collector lock is held from
+// before the port is bound until Run returns, so a second Run on the same state
+// directory is refused, whatever its port, without touching the pid file. On
+// ctx ending Run shuts the server down within the shutdown timeout, removes the
+// pid file when it holds this process's pid and returns nil; a shutdown that
+// outlives the timeout returns an error. The token is never printed or logged.
 func Run(ctx context.Context, cfg RunConfig) error {
 	tok := cfg.Token
 	if tok.IsZero() {
@@ -80,6 +83,16 @@ func Run(ctx context.Context, cfg RunConfig) error {
 		AgtkVersion:    cfg.Version,
 		RequestTimeout: cfg.RequestTimeout,
 	})
+	release, err := acquireLock(CollectorLockPath(cfg.Dir), collectorLockBound)
+	if errors.Is(err, ErrBusy) {
+		return fmt.Errorf("monitor: a collector already runs on the state directory %s", cfg.Dir)
+	}
+	if err != nil {
+		return err
+	}
+	// Deferred before the pid file's removal so the lock is released last: a
+	// free lock means the collector is done with the directory.
+	defer release()
 	l, err := collector.Listen(cfg.Port)
 	if err != nil {
 		return fmt.Errorf("monitor: %w", err)

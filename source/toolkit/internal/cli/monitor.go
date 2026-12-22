@@ -20,7 +20,7 @@ const (
 	monitorLong    = "The collector listens on the loopback port usage.collector_port (43180 by\n" +
 		"default) and forwards token-usage rows to the ingest endpoint of the stored\n" +
 		"ingest token. Its files are in the usage state directory: collector.pid,\n" +
-		"collector.log and monitor.lock."
+		"collector.log, collector.lock and monitor.lock."
 
 	monitorStartSummary = "Start the collector unless it is already running"
 	monitorStartLong    = "Starts a detached collector on usage.collector_port and waits until it\n" +
@@ -34,8 +34,8 @@ const (
 		"available yet, and until then it receives events and drops them, counted.\n" +
 		"Without a usable ingest token nothing is started:\n" +
 		"run `agtk usage login` first. The collector writes collector.log and\n" +
-		"collector.pid in the usage state directory, and monitor.lock there keeps\n" +
-		"concurrent starts and stops from racing.\n" +
+		"collector.pid in the usage state directory and holds collector.lock there\n" +
+		"while it runs; monitor.lock keeps concurrent starts and stops from racing.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the collector is running\n" +
@@ -43,8 +43,10 @@ const (
 		"     collector did not start, or another start or stop holds the lock"
 
 	monitorStopSummary = "Stop the collector"
-	monitorStopLong    = "Signals the collector named by collector.pid in the usage state directory\n" +
-		"and waits until it exits. A collector that is not running is not an error.\n" +
+	monitorStopLong    = "Signals the collector named by collector.pid in the usage state directory,\n" +
+		"while it holds collector.lock there, and waits until it exits; monitor.lock\n" +
+		"keeps concurrent starts and stops from racing. A collector that is not\n" +
+		"running is not an error.\n" +
 		"Stop waits for the exports being received to be answered; rows held in the\n" +
 		"outbox and not yet sent stay on disk and the next collector sends them. A\n" +
 		"container or job discarded after stop sets usage.outbox_max_bytes to 0.\n" +

@@ -22,12 +22,17 @@ const (
 	logFileName = "collector.log"
 	lockName    = "monitor.lock"
 
+	collectorLockName = "collector.lock"
+
 	fileMode os.FileMode = 0o600
 
 	// maxLogSize is the size above which PrepareLog truncates the log.
 	maxLogSize = 1 << 20
 
 	lockPoll = 20 * time.Millisecond
+
+	// collectorLockBound outlasts the instant CollectorRunning holds the lock.
+	collectorLockBound = time.Second
 )
 
 // ErrBusy is returned by Acquire when another monitor command holds the lock
@@ -42,6 +47,9 @@ func LogPath(dir string) string { return filepath.Join(dir, logFileName) }
 
 // LockPath is the lock serialising start and stop in dir.
 func LockPath(dir string) string { return filepath.Join(dir, lockName) }
+
+// CollectorLockPath is the lock a collector holds in dir for its whole life.
+func CollectorLockPath(dir string) string { return filepath.Join(dir, collectorLockName) }
 
 // WritePid records pid and the port it serves in the pid file, owner-only, as
 // "<pid> <port>". The file is replaced by rename, so a symlink at its path is
@@ -106,10 +114,32 @@ func removeIfPresent(path string) error {
 
 // Acquire takes the exclusive monitor lock in dir, which must exist, retrying
 // until bound has passed and then returning ErrBusy. The returned function
-// releases it; the kernel also releases it when the process dies. A symlink at
-// the lock path is refused rather than followed.
+// releases it.
 func Acquire(dir string, bound time.Duration) (func(), error) {
-	path := LockPath(dir)
+	return acquireLock(LockPath(dir), bound)
+}
+
+// CollectorRunning reports whether a collector, serving or draining, holds the
+// collector lock in dir, without waiting. The kernel drops the lock when its
+// holder dies, so unlike the pid file it is never stale. A free lock is
+// released again at once.
+func CollectorRunning(dir string) (bool, error) {
+	release, err := acquireLock(CollectorLockPath(dir), 0)
+	if errors.Is(err, ErrBusy) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	release()
+	return false, nil
+}
+
+// acquireLock takes the exclusive lock at path, retrying until bound has
+// passed and then returning ErrBusy. The returned function releases it; the
+// kernel also releases it when the process dies. A symlink at path is refused
+// rather than followed.
+func acquireLock(path string, bound time.Duration) (func(), error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, fileMode) // #nosec G304 -- agtk's own lock file in its state directory
 	if err != nil {
 		return nil, fmt.Errorf("monitor: open %s: %w", path, err)

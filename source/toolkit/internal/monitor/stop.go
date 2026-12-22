@@ -35,6 +35,9 @@ type StopConfig struct {
 	// Alive reports whether pid is still a running process. Nil asks the
 	// kernel with signal 0.
 	Alive func(pid int) bool
+	// CollectorRunning reports whether a collector holds dir's collector lock.
+	// Nil is CollectorRunning.
+	CollectorRunning func(dir string) (bool, error)
 	// Wait bounds the wait for the process to exit. Zero is DefaultStopWait.
 	Wait time.Duration
 	// Poll is the interval between liveness checks. Zero is 100ms.
@@ -81,9 +84,11 @@ func Stop(ctx context.Context, cfg StopConfig) (Outcome, error) {
 
 // stopLocked is Stop for a caller already holding the monitor lock.
 //
-// Only a process both the identity answer and the pid file name is
-// signalled: the pid file alone may name a pid the kernel has since given to
-// an unrelated process, and the answer alone may come from a daemon this
+// The pid file's record counts as live only while its pid is alive and the
+// collector lock is held: with the lock free the kernel may have given the pid
+// to an unrelated process. Only a process both the identity answer and the pid
+// file name is signalled, and only while the lock is held: the answer is
+// whatever the listener chooses to report, and it may come from a daemon this
 // state directory does not own. Success waits for the process to exit, not
 // for the port to go quiet: the daemon closes its listener at once on SIGTERM
 // while the forwards in flight still run. For the same reason a quiet port with
@@ -93,7 +98,7 @@ func Stop(ctx context.Context, cfg StopConfig) (Outcome, error) {
 // The port probed is the one a live recorded process serves, which differs from
 // cfg.Port once usage.collector_port has changed under a running collector.
 func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
-	probe, signal, alive := cfg.Probe, cfg.Signal, cfg.Alive
+	probe, signal, alive, running := cfg.Probe, cfg.Signal, cfg.Alive, cfg.CollectorRunning
 	if probe == nil {
 		probe = Probe
 	}
@@ -102,6 +107,9 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	}
 	if alive == nil {
 		alive = processAlive
+	}
+	if running == nil {
+		running = CollectorRunning
 	}
 	wait, poll := cfg.Wait, cfg.Poll
 	if wait <= 0 {
@@ -130,6 +138,12 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 
 	pid, port, err := ReadPid(cfg.Dir)
 	live := err == nil && alive(pid)
+	if live {
+		var lockErr error
+		if live, lockErr = running(cfg.Dir); lockErr != nil {
+			return Outcome{}, &StopError{Message: "monitor: cannot tell whether a collector is running", Err: lockErr}
+		}
+	}
 	if !live || port == 0 {
 		port = cfg.Port
 	}
@@ -144,7 +158,7 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 			return Outcome{Message: "not running"}, nil
 		}
 		if err := awaitExit(pid); err != nil {
-			return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: nothing answers on port %d and nothing was signalled; if pid %d is not the collector, remove %s", port, pid, PidPath(cfg.Dir)), Err: err}
+			return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: nothing answers on port %d and nothing was signalled", port), Err: err}
 		}
 		if err := RemovePid(cfg.Dir, pid); err != nil {
 			return Outcome{}, &StopError{Message: "monitor: remove stale pid file", Err: err}
@@ -163,6 +177,13 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s holds pid %d; nothing signalled", port, res.PID, PidPath(cfg.Dir), pid)}
 	}
 
+	held, err := running(cfg.Dir)
+	if err != nil {
+		return Outcome{}, &StopError{Message: "monitor: cannot tell whether a collector is running; nothing signalled", Err: err}
+	}
+	if !held {
+		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but no collector holds %s; nothing signalled", port, pid, CollectorLockPath(cfg.Dir))}
+	}
 	if err := signal(pid, syscall.SIGTERM); err != nil {
 		if errors.Is(err, syscall.ESRCH) {
 			return Outcome{Message: fmt.Sprintf("stopped (pid %d)", pid)}, nil

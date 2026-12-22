@@ -1028,8 +1028,8 @@ on disk and the next Collector sends them; a container or job discarded after st
 `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a running Collector, which keeps
 sending with the token it loaded until `agtk monitor stop`. Both keep their files in
 the usage state directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`:
-`collector.pid`, `collector.log` and `monitor.lock`, which keeps concurrent starts and stops from
-racing.
+`collector.pid`, `collector.log`, `collector.lock`, which the Collector holds while it runs, and
+`monitor.lock`, which keeps concurrent starts and stops from racing.
 
 `agtk version` prints the version and build information; `agtk --version` is a usage error.
 

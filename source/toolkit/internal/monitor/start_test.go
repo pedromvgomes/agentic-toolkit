@@ -26,9 +26,9 @@ const (
 )
 
 // fakeWorld is the port, the processes and the spawner Start sees. A spawn
-// brings up a collector of startVersion after answerAfter further probes; a
-// signalled daemon exits after aliveFor liveness checks and leaves the port
-// quiet.
+// records a collector of startVersion that answers after answerAfter further
+// probes; a signalled daemon exits after aliveFor liveness checks and leaves
+// the port quiet.
 type fakeWorld struct {
 	mu          sync.Mutex
 	port        Result
@@ -36,7 +36,9 @@ type fakeWorld struct {
 	neverAnswer bool
 	aliveFor    int
 	tokenErr    error
+	lockFree    bool // no collector holds the collector lock before a spawn
 
+	dir       string
 	pending   int // probes left before the spawned collector answers
 	spawned   []*exec.Cmd
 	signalled []int
@@ -64,7 +66,13 @@ func (w *fakeWorld) spawn(cmd *exec.Cmd) error {
 	w.events = append(w.events, "spawn")
 	w.spawned = append(w.spawned, cmd)
 	w.pending = w.answerAfter
-	return nil
+	return WritePid(w.dir, newPID, startPort)
+}
+
+func (w *fakeWorld) running(string) (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.lockFree || len(w.spawned) > 0, nil
 }
 
 func (w *fakeWorld) signal(pid int, sig syscall.Signal) error {
@@ -95,21 +103,25 @@ func (w *fakeWorld) alive(int) bool {
 func (w *fakeWorld) resolveToken() (string, string, error) { return startKeyID, startDest, w.tokenErr }
 
 func (w *fakeWorld) config(dir string) StartConfig {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dir = dir
 	return StartConfig{
-		Dir:          dir,
-		Port:         startPort,
-		Version:      startVersion,
-		Probe:        w.probe,
-		ResolveToken: w.resolveToken,
-		Args:         []string{"agtk", "monitor", "run"},
-		Spawn:        w.spawn,
-		Signal:       w.signal,
-		Alive:        w.alive,
-		StopWait:     time.Second,
-		StopPoll:     time.Millisecond,
-		Wait:         time.Second,
-		Poll:         time.Millisecond,
-		LockBound:    5 * time.Second,
+		Dir:              dir,
+		Port:             startPort,
+		Version:          startVersion,
+		Probe:            w.probe,
+		ResolveToken:     w.resolveToken,
+		Args:             []string{"agtk", "monitor", "run"},
+		Spawn:            w.spawn,
+		Signal:           w.signal,
+		Alive:            w.alive,
+		CollectorRunning: w.running,
+		StopWait:         time.Second,
+		StopPoll:         time.Millisecond,
+		Wait:             time.Second,
+		Poll:             time.Millisecond,
+		LockBound:        5 * time.Second,
 	}
 }
 
@@ -262,6 +274,59 @@ func TestStartSpawnsNothingWhileADrainingCollectorOutlivesTheWait(t *testing.T) 
 	wantStartError(t, err, "4242", PidPath(dir), "left running")
 	if len(w.spawned) != 0 || len(w.signalled) != 0 {
 		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+	}
+}
+
+func TestStartIgnoresARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
+	for name, port := range map[string]int{"this port": startPort, "another port": 40001} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, oldPID, port); err != nil {
+				t.Fatal(err)
+			}
+			w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1 << 30, lockFree: true}
+			out, err := Start(context.Background(), w.config(dir))
+			if err != nil || out.Message != "started (pid 5151)" {
+				t.Fatalf("Start = %+v, %v", out, err)
+			}
+			if checks := 1<<30 - w.aliveFor; checks != 1 {
+				t.Errorf("liveness checked %d times, want 1: start waited for an unrelated process", checks)
+			}
+			if len(w.signalled) != 0 {
+				t.Errorf("signalled %v", w.signalled)
+			}
+		})
+	}
+}
+
+func TestStartFailsWhenTheListenerIsNotTheRecordedCollector(t *testing.T) {
+	for name, c := range map[string]struct {
+		pid, port int // the record after the spawn; pid 0 is none
+		lockFree  bool
+	}{
+		"no record":    {},
+		"another pid":  {pid: oldPID, port: startPort},
+		"another port": {pid: newPID, port: 40001},
+		"lock free":    {pid: newPID, port: startPort, lockFree: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			w := &fakeWorld{port: Result{Kind: None}}
+			cfg := w.config(dir)
+			cfg.Wait = 30 * time.Millisecond
+			cfg.CollectorRunning = func(string) (bool, error) { return !c.lockFree, nil }
+			cfg.Spawn = func(cmd *exec.Cmd) error {
+				if err := w.spawn(cmd); err != nil {
+					return err
+				}
+				if c.pid == 0 {
+					return RemoveStalePid(dir)
+				}
+				return WritePid(dir, c.pid, c.port)
+			}
+			_, err := Start(context.Background(), cfg)
+			wantStartError(t, err, LogPath(dir))
+		})
 	}
 }
 

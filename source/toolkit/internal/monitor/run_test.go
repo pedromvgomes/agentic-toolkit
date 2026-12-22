@@ -124,6 +124,39 @@ func TestRunLeavesAnExistingPidFileAloneWhenThePortIsHeld(t *testing.T) {
 	}
 }
 
+func TestASecondRunOnTheStateDirectoryIsRefusedWithoutTouchingThePidFile(t *testing.T) {
+	dir := t.TempDir()
+	stop, _ := start(t, runConfig(t, dir, freePort(t)))
+	waitFor(t, "the pid file", func() bool { _, _, err := ReadPid(dir); return err == nil })
+	before, err := os.ReadFile(PidPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, second := start(t, runConfig(t, dir, freePort(t)))
+	select {
+	case err := <-second:
+		if err == nil || !strings.Contains(err.Error(), "already runs") || !strings.Contains(err.Error(), dir) {
+			t.Errorf("second Run = %v, want a refusal naming %s", err, dir)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a second Run serves the same state directory")
+	}
+	if after, err := os.ReadFile(PidPath(dir)); err != nil || string(after) != string(before) {
+		t.Errorf("pid file = %q, %v, want %q", after, err, before)
+	}
+	if held, err := CollectorRunning(dir); err != nil || !held {
+		t.Errorf("the first collector's lock: held %v, %v", held, err)
+	}
+
+	if err := stop(); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	if held, err := CollectorRunning(dir); err != nil || held {
+		t.Errorf("after the first collector exits: held %v, %v", held, err)
+	}
+}
+
 func TestRunErrorsWhenShutdownOutlivesItsDeadline(t *testing.T) {
 	dir := t.TempDir()
 	port := freePort(t)

@@ -91,6 +91,29 @@ func TestLockSerialisesHoldersAndGivesUpAfterTheBound(t *testing.T) {
 	release2()
 }
 
+func TestCollectorRunningReportsTheHolderAndNeverKeepsTheLock(t *testing.T) {
+	dir := t.TempDir()
+	for range 2 {
+		if held, err := CollectorRunning(dir); err != nil || held {
+			t.Fatalf("free lock: %v, %v", held, err)
+		}
+	}
+	release, err := acquireLock(CollectorLockPath(dir), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held, err := CollectorRunning(dir); err != nil || !held {
+		t.Errorf("held lock: %v, %v", held, err)
+	}
+	release()
+	if held, err := CollectorRunning(dir); err != nil || held {
+		t.Errorf("released lock: %v, %v", held, err)
+	}
+	if fi, err := os.Stat(CollectorLockPath(dir)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("lock file = %v, %v", fi, err)
+	}
+}
+
 func TestPrepareLogTruncatesOnlyAboveOneMiB(t *testing.T) {
 	dir := t.TempDir()
 	write := func(n int) {
@@ -140,13 +163,16 @@ func TestAcquireAndPrepareLogRefuseSymlinks(t *testing.T) {
 	if err := os.WriteFile(target, []byte(strings.Repeat("x", maxLogSize+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, link := range []string{LockPath(dir), LogPath(dir)} {
+	for _, link := range []string{LockPath(dir), CollectorLockPath(dir), LogPath(dir)} {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := Acquire(dir, 100*time.Millisecond); err == nil {
 		t.Error("Acquire followed a symlinked lock")
+	}
+	if _, err := CollectorRunning(dir); err == nil {
+		t.Error("CollectorRunning followed a symlinked lock")
 	}
 	if f, err := PrepareLog(dir); err == nil {
 		_ = f.Close()

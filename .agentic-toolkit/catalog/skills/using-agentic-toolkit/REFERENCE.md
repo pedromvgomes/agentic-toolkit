@@ -309,7 +309,7 @@ token (`agtk usage login`), replaces a Collector of a different agtk version or 
 `agtk monitor stop` waits for the exports being received to be answered and for the process to exit;
 rows held in the Outbox and not yet sent stay on disk and the next Collector sends them, so a container
 or job discarded after stop sets `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a
-running Collector, which keeps sending with the token it loaded until `agtk monitor stop`. The files `collector.pid`, `collector.log` and `monitor.lock` are in the usage state
+running Collector, which keeps sending with the token it loaded until `agtk monitor stop`. The files `collector.pid`, `collector.log`, `collector.lock` and `monitor.lock` are in the usage state
 directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`.
 
 ## 3d. Retire a label

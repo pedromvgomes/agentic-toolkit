@@ -21,6 +21,7 @@ type fakeProcs struct {
 	aliveCalls int
 	probes     []Result
 	probeCalls int
+	lockFree   bool // no collector holds the collector lock
 }
 
 func (f *fakeProcs) probe(context.Context, int) Result {
@@ -48,16 +49,19 @@ func (f *fakeProcs) alive(int) bool {
 	return f.aliveCalls <= f.aliveFor
 }
 
+func (f *fakeProcs) running(string) (bool, error) { return !f.lockFree, nil }
+
 func (f *fakeProcs) config(dir string) StopConfig {
 	return StopConfig{
-		Dir:       dir,
-		Port:      47123,
-		Probe:     f.probe,
-		Signal:    f.signal,
-		Alive:     f.alive,
-		Wait:      time.Second,
-		Poll:      time.Millisecond,
-		LockBound: time.Second,
+		Dir:              dir,
+		Port:             47123,
+		Probe:            f.probe,
+		Signal:           f.signal,
+		Alive:            f.alive,
+		CollectorRunning: f.running,
+		Wait:             time.Second,
+		Poll:             time.Millisecond,
+		LockBound:        time.Second,
 	}
 }
 
@@ -133,6 +137,42 @@ func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
 	_, err := Stop(context.Background(), f.config(dir))
 	wantStopError(t, err, "4242", "5151")
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+}
+
+func TestStopDiscardsARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30}
+	cfg := f.config(dir)
+	cfg.CollectorRunning = nil // the real lock, which nothing holds
+	out, err := Stop(context.Background(), cfg)
+	if err != nil || out.Message != "not running" {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	if f.aliveCalls != 1 {
+		t.Errorf("liveness checked %d times, want 1: stop waited for an unrelated process", f.aliveCalls)
+	}
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("stale pid file remains: %v", err)
+	}
+}
+
+func TestStopNeverSignalsAnAgreedPidWhileTheCollectorLockIsFree(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30, lockFree: true}
+	_, err := Stop(context.Background(), f.config(dir))
+	wantStopError(t, err, "4242", CollectorLockPath(dir), "nothing signalled")
 	if len(f.signalled) != 0 {
 		t.Errorf("signalled %v", f.signalled)
 	}
@@ -280,6 +320,11 @@ func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
 	if err := WritePid(dir, pid, 47123); err != nil {
 		t.Fatal(err)
 	}
+	release, err := acquireLock(CollectorLockPath(dir), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	cfg := StopConfig{
 		Dir:   dir,
 		Port:  47123,
