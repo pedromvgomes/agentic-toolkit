@@ -203,6 +203,9 @@ func renderRuns(w io.Writer, r *Review) {
 		}
 		fmt.Fprintln(w)
 	}
+	if reason := r.Reported.Reason; reason != "" {
+		fmt.Fprintf(w, "This review does not vouch that it lists every finding still present, so one it does not report is not shown to be fixed: %s\n\n", reason)
+	}
 	renderThreads(w, r)
 }
 

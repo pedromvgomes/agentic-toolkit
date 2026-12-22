@@ -612,3 +612,14 @@ func TestThePlanSaysWhenThePanelRunsNoJudge(t *testing.T) {
 		t.Errorf("a judged plan says it runs no judge:\n%s", b.String())
 	}
 }
+
+func TestAReviewThatDoesNotVouchSaysWhy(t *testing.T) {
+	const line = "does not vouch"
+	out := render(&Review{Available: true, Reported: Reported{Reason: "the caller named the panel"}})
+	if !strings.Contains(out, line) || !strings.Contains(out, "the caller named the panel\n\n") {
+		t.Errorf("the reason is not reported:\n%s", out)
+	}
+	if out := render(&Review{Available: true, Reported: Reported{Vouched: true}}); strings.Contains(out, line) {
+		t.Errorf("a review that vouches says it does not:\n%s", out)
+	}
+}

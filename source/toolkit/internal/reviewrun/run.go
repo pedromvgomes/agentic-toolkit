@@ -370,6 +370,17 @@ func Run(ctx context.Context, opts Options) (*Review, error) {
 	// attempt, so it is closed once here rather than once per panel tried.
 	defer func() { _ = pm.root.Close() }()
 
+	out, err := runWithFallback(ctx, opts, pm)
+	if err != nil {
+		return nil, err
+	}
+	out.vouch(opts.Panel != "", pm.profile.ExcludedFiles(), pm.root.Code)
+	return out, nil
+}
+
+// runWithFallback runs the chosen panel, and its declared Fallback once when
+// Run's conditions for a retry hold.
+func runWithFallback(ctx context.Context, opts Options, pm *preparedMaterial) (*Review, error) {
 	out, err := runPanel(ctx, opts, pm, opts.Panel)
 	if err != nil {
 		return nil, err
@@ -409,6 +420,7 @@ func Run(ctx context.Context, opts Options) (*Review, error) {
 	combined = append(combined, out.Reports...)
 	alt.Reports = append(combined, alt.Reports...)
 	alt.CostUSD += out.CostUSD
+	alt.Reported.Findings = mergeReported(out.Reported.Findings, alt.Reported.Findings)
 	// A verdict the fallback panel reaches on its own must not read as clean
 	// when the first panel's reviewers already caught something this
 	// pipeline may never drop. Only reached when alt has a verdict at all —
@@ -556,6 +568,9 @@ func runPanel(ctx context.Context, opts Options, pm *preparedMaterial, panelOver
 func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	m *review.Manifest, sel *review.Selection, material Material, candidates []Finding, out *Review) {
 
+	raised := candidates
+	defer func() { out.Reported.Findings = stillReported(raised, out.Rejected, out.Findings) }()
+
 	// Suppression runs before the validators, so a finding the pull request
 	// already carries costs neither a validator run nor a place in the judge's
 	// prompt. It is also what makes the judge unable to resurrect one: a
@@ -617,6 +632,7 @@ func decide(ctx context.Context, opts Options, inv invoker, sched *scheduler,
 	out.DiscardedIDs = judged.discarded
 	out.ReattachedIDs = judged.reattached
 	out.ReattachedUnverifiedIDs = judged.reattachedUnverified
+	out.omittedByJudge = len(judged.omitted)
 	out.CostUSD = totalCost(out.Reports)
 
 	if !judgeReport.Report.Available {
@@ -921,6 +937,9 @@ type judgement struct {
 	// same file: a target it did not keep, one on another file, or a chain of
 	// merges that loops.
 	reattachedUnmerged []string
+	// omitted are findings the judge neither kept nor answered with a merge,
+	// the ones put back included.
+	omitted []string
 }
 
 // runJudge puts the surviving candidate findings to the judge and re-attaches
@@ -1096,6 +1115,9 @@ func applyJudgement(raw []byte, candidates []Finding) (judgement, error) {
 	for _, f := range candidates {
 		if seen[f.ID] {
 			continue
+		}
+		if _, merging := mergedInto[f.ID]; !merging {
+			out.omitted = append(out.omitted, f.ID)
 		}
 		switch {
 		case f.Injected():

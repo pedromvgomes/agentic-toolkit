@@ -176,6 +176,11 @@ type Review struct {
 	// are therefore not posted. Kept rather than counted, because a run that
 	// posts nothing has to be able to say what it withheld and why.
 	Suppressed []Suppression
+	// Reported is every finding this review still reports, the withheld,
+	// merged and dropped ones included, and whether the review vouches that
+	// the list is whole. A finding an earlier review posted counts as fixed
+	// only by its absence from this list, never from Findings.
+	Reported Reported
 	// CostUSD is what the whole review spent, and is zero when no provider
 	// reported a cost.
 	CostUSD float64
@@ -206,6 +211,8 @@ type Review struct {
 	// adds between the reviewer that catches an injection and the judge
 	// that would otherwise re-attach it.
 	injectedCarry []Finding
+	// omittedByJudge counts the findings the judge neither kept nor merged.
+	omittedByJudge int
 }
 
 // RunReport is one Runner's outcome, for the review record.
