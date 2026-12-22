@@ -5,13 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
 func TestPidFileIsOwnerOnlyAndReadsBack(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(PidPath(dir))
@@ -28,7 +29,7 @@ func TestPidFileIsOwnerOnlyAndReadsBack(t *testing.T) {
 
 func TestReadPidAcceptsAFileWithoutAPortAndRefusesGarbage(t *testing.T) {
 	dir := t.TempDir()
-	for content, want := range map[string]int{"4242\n": 4242, "": 0, "x 1": 0, "4242 x": 0, "-1 47123": 0, "0 47123": 0, "1 2 3": 0} {
+	for content, want := range map[string]int{"4242\n": 4242, "": 0, "x 1": 0, "4242 x": 0, "-1 47123": 0, "0 47123": 0, "1 -2": 0, "1 2 3 4": 0, "1 2 x": 0, "1 2 -3": 0} {
 		if err := os.WriteFile(PidPath(dir), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -39,9 +40,99 @@ func TestReadPidAcceptsAFileWithoutAPortAndRefusesGarbage(t *testing.T) {
 	}
 }
 
+func TestTheRecordedShutdownBoundIsInWholeSecondsRoundedUp(t *testing.T) {
+	dir := t.TempDir()
+	for bound, want := range map[time.Duration]time.Duration{
+		0:                       0,
+		time.Nanosecond:         time.Second,
+		time.Second:             time.Second,
+		1001 * time.Millisecond: 2 * time.Second,
+	} {
+		if err := WritePid(dir, 4242, 47123, bound); err != nil {
+			t.Fatal(err)
+		}
+		if pid, port, got, err := readRecord(dir); err != nil || pid != 4242 || port != 47123 || got != want {
+			t.Errorf("bound %v: readRecord = %d, %d, %v, %v, want bound %v", bound, pid, port, got, err, want)
+		}
+	}
+}
+
+func TestAPidFileWithoutAShutdownBoundReadsAsUnknown(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(PidPath(dir), []byte("4242 47123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pid, port, bound, err := readRecord(dir); err != nil || pid != 4242 || port != 47123 || bound != 0 {
+		t.Errorf("readRecord = %d, %d, %v, %v, want 4242, 47123, 0s", pid, port, bound, err)
+	}
+}
+
+func TestReadPidReadsABoundedPartOfTheFile(t *testing.T) {
+	dir := t.TempDir()
+	record := "4242 47123 20"
+	padding := strings.Repeat(" ", maxPidSize-len(record))
+	if err := os.WriteFile(PidPath(dir), []byte(record+padding+"beyond"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pid, port, err := ReadPid(dir); err != nil || pid != 4242 || port != 47123 {
+		t.Errorf("ReadPid = %d, %d, %v, want nothing past %d bytes read", pid, port, err, maxPidSize)
+	}
+}
+
+// within fails the test unless call returns promptly.
+func within(t *testing.T, what string, call func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); call() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s hangs", what)
+	}
+}
+
+func TestReadPidAndPrepareLogRefuseAFIFO(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []string{PidPath(dir), LogPath(dir)} {
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func() {
+		t.Helper()
+		within(t, "ReadPid", func() {
+			if _, _, err := ReadPid(dir); !errors.Is(err, errNotRegular) || !strings.Contains(err.Error(), PidPath(dir)) {
+				t.Errorf("ReadPid = %v, want a refusal naming %s", err, PidPath(dir))
+			}
+		})
+		within(t, "PrepareLog", func() {
+			f, err := PrepareLog(dir)
+			if err == nil {
+				_ = f.Close()
+			}
+			if err == nil || !strings.Contains(err.Error(), LogPath(dir)) {
+				t.Errorf("PrepareLog = %v, want a refusal naming %s", err, LogPath(dir))
+			}
+		})
+	}
+	refused()
+
+	// With a reader on the FIFO the log's open succeeds, so only the file's
+	// type refuses it.
+	reader, err := os.OpenFile(LogPath(dir), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	refused()
+	if _, err := PrepareLog(dir); !errors.Is(err, errNotRegular) {
+		t.Errorf("PrepareLog = %v, want errNotRegular", err)
+	}
+}
+
 func TestRemovePidOnlyRemovesItsOwn(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 7, 47123); err != nil {
+	if err := WritePid(dir, 7, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := RemovePid(dir, 8); err != nil {
@@ -60,7 +151,7 @@ func TestRemovePidOnlyRemovesItsOwn(t *testing.T) {
 
 func TestRemoveStalePidRemovesWhateverItHolds(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 7, 47123); err != nil {
+	if err := WritePid(dir, 7, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := RemoveStalePid(dir); err != nil {
@@ -192,7 +283,7 @@ func TestWritePidReplacesASymlinkWithoutTouchingItsTarget(t *testing.T) {
 	if err := os.Symlink(target, PidPath(dir)); err != nil {
 		t.Fatal(err)
 	}
-	if err := WritePid(dir, 7, 47123); err != nil {
+	if err := WritePid(dir, 7, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(target); string(b) != "keep\n" {
@@ -275,7 +366,7 @@ func TestReadPidReturnsZeroesWithAnError(t *testing.T) {
 }
 
 func TestWritePidReportsAMissingDirectory(t *testing.T) {
-	err := WritePid(filepath.Join(t.TempDir(), "absent"), 7, 47123)
+	err := WritePid(filepath.Join(t.TempDir(), "absent"), 7, 47123, 0)
 	if err == nil || !strings.HasPrefix(err.Error(), "monitor: ") {
 		t.Errorf("WritePid = %v, want a monitor error", err)
 	}

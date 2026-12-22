@@ -104,6 +104,29 @@ func TestRunServesIdentityWithItsPidAndRemovesThePidFileOnShutdown(t *testing.T)
 	}
 }
 
+func TestRunRecordsItsShutdownBound(t *testing.T) {
+	for name, c := range map[string]struct {
+		timeout, want time.Duration
+	}{
+		"from the request timeout": {0, ShutdownTimeoutFor(time.Minute)},
+		"configured":               {1500 * time.Millisecond, 2 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := runConfig(t, dir, freePort(t))
+			cfg.ShutdownTimeout = c.timeout
+			stop, _ := start(t, cfg)
+			waitFor(t, "the pid file", func() bool { _, _, err := ReadPid(dir); return err == nil })
+			if _, _, bound, err := readRecord(dir); err != nil || bound != c.want {
+				t.Errorf("recorded bound = %v, %v, want %v", bound, err, c.want)
+			}
+			if err := stop(); err != nil {
+				t.Fatalf("Run = %v", err)
+			}
+		})
+	}
+}
+
 func TestRunLeavesAnExistingPidFileAloneWhenThePortIsHeld(t *testing.T) {
 	dir := t.TempDir()
 	held, err := collector.Listen(0)
@@ -111,7 +134,7 @@ func TestRunLeavesAnExistingPidFileAloneWhenThePortIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 

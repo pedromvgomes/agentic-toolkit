@@ -91,7 +91,7 @@ func TestStopSucceedsWhenNothingRuns(t *testing.T) {
 
 func TestStopRemovesAStalePidFileWithoutSignallingIt(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: None}}}
@@ -114,7 +114,7 @@ func TestStopKeepsTheRecordOfACollectorThatStartsAfterTheProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30, lockFree: true}
@@ -130,7 +130,7 @@ func TestStopKeepsTheRecordOfACollectorThatStartsAfterTheProbe(t *testing.T) {
 
 func TestStopRefusesAForeignListener(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Foreign}}}
@@ -152,7 +152,7 @@ func TestStopRefusesADaemonWithoutAPidFile(t *testing.T) {
 
 func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 5151, 47123); err != nil {
+	if err := WritePid(dir, 5151, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
@@ -165,7 +165,7 @@ func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
 
 func TestStopDiscardsARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30}
@@ -188,7 +188,7 @@ func TestStopDiscardsARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
 
 func TestStopNeverSignalsAnAgreedPidWhileTheCollectorLockIsFree(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30, lockFree: true}
@@ -201,7 +201,7 @@ func TestStopNeverSignalsAnAgreedPidWhileTheCollectorLockIsFree(t *testing.T) {
 
 func TestStopSignalsTheAgreedPidOnceAndSucceedsOnlyOnceItExits(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	// The port goes quiet straight after the signal while the process keeps
@@ -224,7 +224,7 @@ func TestStopSignalsTheAgreedPidOnceAndSucceedsOnlyOnceItExits(t *testing.T) {
 
 func TestStopFindsTheCollectorOnItsRecordedPort(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 40001); err != nil {
+	if err := WritePid(dir, 4242, 40001, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{aliveFor: 2}
@@ -246,7 +246,7 @@ func TestStopFindsTheCollectorOnItsRecordedPort(t *testing.T) {
 
 func TestStopWaitsForADrainingCollectorWithoutSignallingIt(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 4}
@@ -274,7 +274,7 @@ func TestStopWaitsForADrainingCollectorWithoutSignallingIt(t *testing.T) {
 
 func TestStopKeepsThePidFileOfADrainingCollectorThatOutlivesTheWait(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30}
@@ -292,7 +292,7 @@ func TestStopKeepsThePidFileOfADrainingCollectorThatOutlivesTheWait(t *testing.T
 
 func TestStopLeavesADaemonThatOutlivesTheWaitRunning(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
@@ -302,6 +302,108 @@ func TestStopLeavesADaemonThatOutlivesTheWaitRunning(t *testing.T) {
 	wantStopError(t, err, "4242", "left running")
 	if len(f.signalled) != 1 || f.signalled[0] != 4242 {
 		t.Errorf("signalled %v, want one SIGTERM to 4242", f.signalled)
+	}
+}
+
+func TestStopOutwaitsTheRecordedShutdownBound(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer    Result
+		signalled int
+	}{
+		"signalled": {Result{Kind: Daemon, PID: 4242}, 1},
+		"draining":  {Result{Kind: None}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, 4242, 47123, time.Second); err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeProcs{probes: []Result{c.answer}}
+			cfg := f.config(dir)
+			cfg.Wait = 30 * time.Millisecond
+			exit := time.Now().Add(150 * time.Millisecond)
+			cfg.Alive = func(int) bool { return time.Now().Before(exit) }
+			out, err := Stop(context.Background(), cfg)
+			if err != nil || out.Message != "stopped (pid 4242)" {
+				t.Fatalf("Stop = %+v, %v", out, err)
+			}
+			if len(f.signalled) != c.signalled {
+				t.Errorf("signalled %v, want %d signals", f.signalled, c.signalled)
+			}
+		})
+	}
+}
+
+func TestStopWaitsAsConfiguredForARecordWithoutAShutdownBound(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(PidPath(dir), []byte("4242 47123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
+	cfg := f.config(dir)
+	cfg.Wait = 30 * time.Millisecond
+	_, err := Stop(context.Background(), cfg)
+	wantStopError(t, err, "did not exit within 30ms")
+}
+
+func TestTheRecordedShutdownBoundOnlyRaisesTheWait(t *testing.T) {
+	for _, c := range []struct{ wait, bound, want time.Duration }{
+		{30 * time.Second, 0, 30 * time.Second},
+		{time.Second, 0, time.Second},
+		{30 * time.Second, 125 * time.Second, 135 * time.Second},
+		{135 * time.Second, 20 * time.Second, 135 * time.Second},
+	} {
+		cfg, release := StopConfig{Wait: c.wait}.forRecord(os.Getpid(), c.bound)
+		release()
+		if cfg.Wait != c.want {
+			t.Errorf("wait %v, bound %v: got %v, want %v", c.wait, c.bound, cfg.Wait, c.want)
+		}
+	}
+}
+
+func TestStopSignalsNothingWhenTheRecordChangesBeforeTheSignal(t *testing.T) {
+	for name, change := range map[string]func(dir string) error{
+		"another pid": func(dir string) error { return WritePid(dir, 5151, 47123, 0) },
+		"removed":     func(dir string) error { return os.Remove(PidPath(dir)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, 4242, 47123, 0); err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
+			cfg := f.config(dir)
+			calls := 0
+			cfg.CollectorRunning = func(string) (bool, error) {
+				if calls++; calls == 2 {
+					if err := change(dir); err != nil {
+						t.Error(err)
+					}
+				}
+				return true, nil
+			}
+			_, err := Stop(context.Background(), cfg)
+			wantStopError(t, err, PidPath(dir), "changed while stopping", "4242", "nothing signalled", "again")
+			if len(f.signalled) != 0 {
+				t.Errorf("signalled %v", f.signalled)
+			}
+		})
+	}
+}
+
+func TestStopDiscardsAFIFOAtThePidPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(PidPath(dir), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	within(t, "Stop", func() {
+		if out, err := Stop(context.Background(), f.config(dir)); err != nil || out.Message != "not running" {
+			t.Errorf("Stop = %+v, %v", out, err)
+		}
+	})
+	if _, err := os.Lstat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("the FIFO remains: %v", err)
 	}
 }
 
@@ -338,7 +440,7 @@ func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
 
 	pid := cmd.Process.Pid
 	dir := t.TempDir()
-	if err := WritePid(dir, pid, 47123); err != nil {
+	if err := WritePid(dir, pid, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	release, err := acquireLock(CollectorLockPath(dir), 0)
@@ -429,7 +531,7 @@ func TestStopWithNoLockBoundWaitsForTheLock(t *testing.T) {
 
 func TestStopWithNoWaitOrPollWaitsForTheProcessToExit(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 2}
@@ -442,7 +544,7 @@ func TestStopWithNoWaitOrPollWaitsForTheProcessToExit(t *testing.T) {
 
 func TestStopEndsItsWaitWithTheContext(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242, 47123); err != nil {
+	if err := WritePid(dir, 4242, 47123, 0); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
@@ -462,7 +564,7 @@ func TestStopSignalsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
 	for name, failing := range map[string]int{"before the probe": 1, "before the signal": 2} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, 4242, 47123); err != nil {
+			if err := WritePid(dir, 4242, 47123, 0); err != nil {
 				t.Fatal(err)
 			}
 			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
@@ -512,12 +614,13 @@ func TestStopTreatsAProcessGoneAtTheSignalAsStopped(t *testing.T) {
 		signalErr error
 		stopped   bool
 	}{
-		"gone":          {syscall.ESRCH, true},
-		"not permitted": {syscall.EPERM, false},
+		"gone":                 {syscall.ESRCH, true},
+		"gone from its handle": {os.ErrProcessDone, true},
+		"not permitted":        {syscall.EPERM, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, 4242, 47123); err != nil {
+			if err := WritePid(dir, 4242, 47123, 0); err != nil {
 				t.Fatal(err)
 			}
 			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}

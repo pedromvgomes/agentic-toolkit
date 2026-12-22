@@ -29,6 +29,9 @@ const (
 	// maxLogSize is the size above which PrepareLog truncates the log.
 	maxLogSize = 1 << 20
 
+	// maxPidSize is how much of the pid file is read; a record is far shorter.
+	maxPidSize = 128
+
 	lockPoll = 20 * time.Millisecond
 
 	// collectorLockBound outlasts the instant CollectorRunning or
@@ -43,6 +46,8 @@ var sleep = time.Sleep
 // for longer than the bound. Test for it with errors.Is.
 var ErrBusy = errors.New("monitor: another monitor command is running")
 
+var errNotRegular = errors.New("not a regular file")
+
 // PidPath is the collector's pid file in dir.
 func PidPath(dir string) string { return filepath.Join(dir, pidFileName) }
 
@@ -55,12 +60,13 @@ func LockPath(dir string) string { return filepath.Join(dir, lockName) }
 // CollectorLockPath is the lock a collector holds in dir for its whole life.
 func CollectorLockPath(dir string) string { return filepath.Join(dir, collectorLockName) }
 
-// WritePid records pid and the port it serves in the pid file, owner-only, as
-// "<pid> <port>". The file is replaced by rename, so a symlink at its path is
-// replaced rather than followed.
-func WritePid(dir string, pid, port int) error {
-	path := PidPath(dir)
-	if err := usagestate.WriteFileAtomic(path, fmt.Appendf(nil, "%d %d\n", pid, port)); err != nil {
+// WritePid records pid, the port it serves and the bound on its shutdown in
+// the pid file, owner-only, as "<pid> <port> <bound>" with the bound in whole
+// seconds, rounded up. The file is replaced by rename, so a symlink at its path
+// is replaced rather than followed.
+func WritePid(dir string, pid, port int, bound time.Duration) error {
+	seconds := (bound + time.Second - 1) / time.Second
+	if err := usagestate.WriteFileAtomic(PidPath(dir), fmt.Appendf(nil, "%d %d %d\n", pid, port, seconds)); err != nil {
 		return fmt.Errorf("monitor: %w", err)
 	}
 	return nil
@@ -68,31 +74,68 @@ func WritePid(dir string, pid, port int) error {
 
 // ReadPid returns the pid and port in the pid file. A file holding only a pid
 // reads as port 0, which means the port is unknown. A missing file is an error
-// that satisfies os.IsNotExist. A symlink at the pid path is refused rather
-// than followed.
+// that satisfies os.IsNotExist. A symlink, FIFO or other non-regular file at
+// the pid path is refused rather than followed or waited on.
 func ReadPid(dir string) (pid, port int, err error) {
-	f, err := os.OpenFile(PidPath(dir), os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- agtk's own pid file in its state directory
+	pid, port, _, err = readRecord(dir)
+	return pid, port, err
+}
+
+// readRecord is ReadPid with the recorded shutdown bound, which is 0, meaning
+// unknown, in a file that holds none.
+func readRecord(dir string) (pid, port int, bound time.Duration, err error) {
+	path := PidPath(dir)
+	b, err := readRegular(path, maxPidSize)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
+	}
+	malformed := fmt.Errorf("monitor: %s does not hold a pid, a port and a shutdown bound", path)
+	var values [3]int
+	fields := strings.Fields(string(b))
+	if len(fields) > len(values) {
+		return 0, 0, 0, malformed
+	}
+	for i, field := range fields {
+		v, err := strconv.Atoi(field)
+		if err != nil || v < 0 {
+			return 0, 0, 0, malformed
+		}
+		values[i] = v
+	}
+	if values[0] == 0 {
+		return 0, 0, 0, malformed
+	}
+	return values[0], values[1], time.Duration(values[2]) * time.Second, nil
+}
+
+// readRegular returns at most limit bytes of the regular file at path.
+func readRegular(path string, limit int64) ([]byte, error) {
+	f, err := openRegular(path, os.O_RDONLY)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	b, err := io.ReadAll(f)
+	return io.ReadAll(io.LimitReader(f, limit))
+}
+
+// openRegular opens the file at path, owner-only when flags create it, and
+// refuses anything but a regular file. A symlink is not followed, and the open
+// does not block, so a FIFO is refused rather than waited on under the monitor
+// lock.
+func openRegular(path string, flags int) (*os.File, error) {
+	f, err := os.OpenFile(path, flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, fileMode) // #nosec G304 -- agtk's own file in its state directory
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
-	fields := strings.Fields(string(b))
-	if len(fields) == 1 {
-		fields = append(fields, "0")
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = &os.PathError{Op: "open", Path: path, Err: errNotRegular}
 	}
-	if len(fields) == 2 {
-		var pidErr, portErr error
-		pid, pidErr = strconv.Atoi(fields[0])
-		port, portErr = strconv.Atoi(fields[1])
-		if pidErr == nil && portErr == nil && pid > 0 && port >= 0 {
-			return pid, port, nil
-		}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
 	}
-	return 0, 0, fmt.Errorf("monitor: %s does not hold a pid and a port", PidPath(dir))
+	return f, nil
 }
 
 // RemovePid removes the pid file only when it holds pid, so a daemon that is
@@ -177,15 +220,16 @@ func acquireLock(path string, bound time.Duration) (func(), error) {
 }
 
 // PrepareLog opens the collector's log for appending, owner-only. A log above
-// 1 MiB is truncated first so it stays bounded across restarts. A symlink at
-// the log path is refused rather than followed or truncated.
+// 1 MiB is truncated first so it stays bounded across restarts. A symlink, FIFO
+// or other non-regular file at the log path is refused rather than followed,
+// truncated or waited on.
 func PrepareLog(dir string) (*os.File, error) {
 	path := LogPath(dir)
-	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND | syscall.O_NOFOLLOW
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	if fi, err := os.Lstat(path); err == nil && fi.Size() > maxLogSize {
 		flags |= os.O_TRUNC
 	}
-	f, err := os.OpenFile(path, flags, fileMode) // #nosec G304 -- agtk's own log file in its state directory
+	f, err := openRegular(path, flags)
 	if err != nil {
 		return nil, fmt.Errorf("monitor: open %s: %w", path, err)
 	}

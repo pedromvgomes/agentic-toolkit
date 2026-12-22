@@ -18,6 +18,10 @@ const (
 	DefaultLockBound = 60 * time.Second
 
 	defaultStopPoll = 100 * time.Millisecond
+
+	// unwindSlack is how long a daemon may take to exit beyond its shutdown
+	// bound.
+	unwindSlack = 10 * time.Second
 )
 
 // StopConfig is what Stop needs. The function fields are nil outside tests.
@@ -30,7 +34,8 @@ type StopConfig struct {
 	Port int
 	// Probe asks the port who answers. Nil is Probe.
 	Probe func(ctx context.Context, port int) Result
-	// Signal sends sig to pid. Nil is syscall.Kill.
+	// Signal sends sig to pid. Nil signals through a process handle taken as
+	// soon as the pid file is read.
 	Signal func(pid int, sig syscall.Signal) error
 	// Alive reports whether pid is still a running process. Nil asks the
 	// kernel with signal 0.
@@ -38,7 +43,8 @@ type StopConfig struct {
 	// CollectorRunning reports whether a collector holds dir's collector lock.
 	// Nil is CollectorRunning.
 	CollectorRunning func(dir string) (bool, error)
-	// Wait bounds the wait for the process to exit. Zero is DefaultStopWait.
+	// Wait bounds the wait for the process to exit. Zero is DefaultStopWait. A
+	// shutdown bound in the pid file raises it to outlast that bound.
 	Wait time.Duration
 	// Poll is the interval between liveness checks. Zero is 100ms.
 	Poll time.Duration
@@ -82,13 +88,11 @@ func Stop(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	return stopLocked(ctx, cfg)
 }
 
-// withDefaults returns cfg with every unset field but LockBound at its default.
+// withDefaults returns cfg with every unset field but LockBound and Signal at
+// its default. forRecord sets Signal.
 func (cfg StopConfig) withDefaults() StopConfig {
 	if cfg.Probe == nil {
 		cfg.Probe = Probe
-	}
-	if cfg.Signal == nil {
-		cfg.Signal = syscall.Kill
 	}
 	if cfg.Alive == nil {
 		cfg.Alive = processAlive
@@ -105,7 +109,29 @@ func (cfg StopConfig) withDefaults() StopConfig {
 	return cfg
 }
 
+// forRecord returns cfg fitted to the recorded collector: Wait outlasts the
+// shutdown bound it was started with, which usage.request_timeout may have
+// left behind since, and an unset Signal goes through a handle on pid. The
+// returned function releases the handle.
+func (cfg StopConfig) forRecord(pid int, bound time.Duration) (StopConfig, func()) {
+	if bound > 0 {
+		cfg.Wait = max(cfg.Wait, bound+unwindSlack)
+	}
+	if cfg.Signal != nil {
+		return cfg, func() {}
+	}
+	proc, _ := os.FindProcess(pid) // never fails on Unix; a process already gone fails at the signal
+	cfg.Signal = func(_ int, sig syscall.Signal) error { return proc.Signal(sig) }
+	return cfg, func() { _ = proc.Release() }
+}
+
 // stopLocked is Stop for a caller already holding the monitor lock.
+//
+// The order keeps SIGTERM from a process that was given a recycled pid: read
+// the record, take a handle on its pid, probe, check the collector lock, read
+// the record again, signal. On Linux the handle is a pidfd, so a process given
+// the pid after it was taken is never signalled. macOS has no process handle:
+// the pid can still be recycled there between the last check and the signal.
 //
 // The pid file's record counts as live only while its pid is alive and the
 // collector lock is held: with the lock free the kernel may have given the pid
@@ -123,7 +149,12 @@ func (cfg StopConfig) withDefaults() StopConfig {
 func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	cfg = cfg.withDefaults()
 
-	pid, port, readErr := ReadPid(cfg.Dir)
+	pid, port, bound, readErr := readRecord(cfg.Dir)
+	if readErr == nil {
+		var release func()
+		cfg, release = cfg.forRecord(pid, bound)
+		defer release()
+	}
 	live := readErr == nil && cfg.Alive(pid)
 	if live {
 		var err error
@@ -182,7 +213,8 @@ func awaitDrained(ctx context.Context, cfg StopConfig, pid, port int) (Outcome, 
 }
 
 // terminate signals pid, which both the pid file and the listener on port name,
-// only while the collector lock is held, and waits for it to exit.
+// only while the collector lock is held and the pid file still names it, and
+// waits for it to exit.
 func terminate(ctx context.Context, cfg StopConfig, pid, port int) (Outcome, error) {
 	held, err := cfg.CollectorRunning(cfg.Dir)
 	if err != nil {
@@ -191,8 +223,11 @@ func terminate(ctx context.Context, cfg StopConfig, pid, port int) (Outcome, err
 	if !held {
 		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but no collector holds %s; nothing signalled", port, pid, CollectorLockPath(cfg.Dir))}
 	}
+	if recorded, _, err := ReadPid(cfg.Dir); err != nil || recorded != pid {
+		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the record in %s changed while stopping pid %d; nothing signalled, run the stop again", PidPath(cfg.Dir), pid), Err: err}
+	}
 	if err := cfg.Signal(pid, syscall.SIGTERM); err != nil {
-		if errors.Is(err, syscall.ESRCH) {
+		if errors.Is(err, syscall.ESRCH) || errors.Is(err, os.ErrProcessDone) {
 			return Outcome{Message: fmt.Sprintf("stopped (pid %d)", pid)}, nil
 		}
 		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: signal the collector (pid %d)", pid), Err: err}
@@ -253,14 +288,16 @@ func statIsZombie(stat string) bool {
 // requests take up to requestTimeout: the daemon's shutdown bound plus slack
 // for it to unwind. It equals DefaultStopWait for a zero requestTimeout.
 func StopWaitFor(requestTimeout time.Duration) time.Duration {
-	return ShutdownTimeoutFor(requestTimeout) + 10*time.Second
+	return ShutdownTimeoutFor(requestTimeout) + unwindSlack
 }
 
 // LockBoundFor is how long a waiter holds out for the monitor lock when the
 // daemon's requests take up to requestTimeout. The longest hold is a replacing
 // Start, which waits out the old daemon's stop and then the new one's start, so
 // a waiter has to outlast both or it gives up with ErrBusy while the holder is
-// still working. It is never below DefaultLockBound.
+// still working. It is never below DefaultLockBound. A holder stopping a daemon
+// that recorded a longer shutdown bound than requestTimeout gives can outlast
+// it; the waiter then fails with ErrBusy and changes nothing.
 func LockBoundFor(requestTimeout time.Duration) time.Duration {
 	return max(DefaultLockBound, StopWaitFor(requestTimeout)+DefaultStartWait+10*time.Second)
 }

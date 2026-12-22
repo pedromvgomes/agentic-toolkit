@@ -53,11 +53,12 @@ type RunConfig struct {
 }
 
 // Run serves the collector on the loopback port until ctx ends, which is how
-// the caller delivers SIGTERM or SIGINT. The pid file, which records the port,
-// is written once the port is bound, so a Run that cannot bind leaves the pid
-// file of the daemon that holds the port alone. The collector lock is held from
-// before the port is bound until Run returns, so a second Run on the same state
-// directory is refused, whatever its port, without touching the pid file. On
+// the caller delivers SIGTERM or SIGINT. The pid file, which records the port
+// and the shutdown timeout, is written once the port is bound, so a Run that
+// cannot bind leaves the pid file of the daemon that holds the port alone. The
+// collector lock is held from before the port is bound until Run returns, so a
+// second Run on the same state directory is refused, whatever its port, without
+// touching the pid file. On
 // ctx ending Run shuts the server down within the shutdown timeout, removes the
 // pid file when it holds this process's pid and returns nil; a shutdown that
 // outlives the timeout returns an error. The token is never printed or logged.
@@ -97,8 +98,12 @@ func Run(ctx context.Context, cfg RunConfig) error {
 	if err != nil {
 		return fmt.Errorf("monitor: %w", err)
 	}
+	timeout := cfg.ShutdownTimeout
+	if timeout <= 0 {
+		timeout = ShutdownTimeoutFor(cfg.RequestTimeout)
+	}
 	pid := os.Getpid()
-	if err := WritePid(cfg.Dir, pid, cfg.Port); err != nil {
+	if err := WritePid(cfg.Dir, pid, cfg.Port, timeout); err != nil {
 		_ = l.Close()
 		return err
 	}
@@ -111,10 +116,6 @@ func Run(ctx context.Context, cfg RunConfig) error {
 	case err := <-served:
 		return err
 	case <-ctx.Done():
-	}
-	timeout := cfg.ShutdownTimeout
-	if timeout <= 0 {
-		timeout = ShutdownTimeoutFor(cfg.RequestTimeout)
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

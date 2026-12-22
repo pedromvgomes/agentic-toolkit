@@ -66,7 +66,7 @@ func (w *fakeWorld) spawn(cmd *exec.Cmd) error {
 	w.events = append(w.events, "spawn")
 	w.spawned = append(w.spawned, cmd)
 	w.pending = w.answerAfter
-	return WritePid(w.dir, newPID, startPort)
+	return WritePid(w.dir, newPID, startPort, 0)
 }
 
 func (w *fakeWorld) running(string) (bool, error) {
@@ -167,7 +167,7 @@ func TestStartSpawnsOnceAndSucceedsOnlyWhenThisVersionAnswers(t *testing.T) {
 
 func TestStartLeavesACollectorOfThisVersionRunning(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, startPort); err != nil {
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
 	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}, aliveFor: 1 << 30}
@@ -195,7 +195,7 @@ func TestStartRefusesAMatchingListenerThisStateDirectoryDoesNotRecord(t *testing
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			if c.pid != 0 {
-				if err := WritePid(dir, c.pid, c.port); err != nil {
+				if err := WritePid(dir, c.pid, c.port, 0); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -217,7 +217,7 @@ func TestStartReplacesACollectorOfAnotherVersionOnlyOnceItHasExited(t *testing.T
 	for _, old := range []string{"v0.33.0", "v1.0.0", "v0.33.1-0.20261221120000-abcdef123456-dirty"} {
 		t.Run(old, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, oldPID, startPort); err != nil {
+			if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 				t.Fatal(err)
 			}
 			w := &fakeWorld{port: Result{Kind: Daemon, Version: old, PID: oldPID}, aliveFor: 5}
@@ -243,7 +243,7 @@ func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, oldPID, startPort); err != nil {
+			if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 				t.Fatal(err)
 			}
 			old.Kind, old.Version, old.PID = Daemon, startVersion, oldPID
@@ -261,7 +261,7 @@ func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
 
 func TestStartReplacesACollectorRecordedOnAnotherPort(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, 40001); err != nil {
+	if err := WritePid(dir, oldPID, 40001, 0); err != nil {
 		t.Fatal(err)
 	}
 	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 5}
@@ -286,7 +286,7 @@ func TestStartReplacesACollectorRecordedOnAnotherPort(t *testing.T) {
 
 func TestStartWaitsForADrainingCollectorBeforeSpawning(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, startPort); err != nil {
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
 	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 5}
@@ -301,7 +301,7 @@ func TestStartWaitsForADrainingCollectorBeforeSpawning(t *testing.T) {
 
 func TestStartSpawnsNothingWhileADrainingCollectorOutlivesTheWait(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, startPort); err != nil {
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
 	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1 << 30}
@@ -318,7 +318,7 @@ func TestStartIgnoresARecordWhosePidBelongsToAnUnrelatedProcess(t *testing.T) {
 	for name, port := range map[string]int{"this port": startPort, "another port": 40001} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, oldPID, port); err != nil {
+			if err := WritePid(dir, oldPID, port, 0); err != nil {
 				t.Fatal(err)
 			}
 			w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1 << 30, lockFree: true}
@@ -359,7 +359,7 @@ func TestStartFailsWhenTheListenerIsNotTheRecordedCollector(t *testing.T) {
 				if c.pid == 0 {
 					return RemoveStalePid(dir)
 				}
-				return WritePid(dir, c.pid, c.port)
+				return WritePid(dir, c.pid, c.port, 0)
 			}
 			_, err := Start(context.Background(), cfg)
 			wantStartError(t, err, LogPath(dir))
@@ -383,7 +383,7 @@ func TestStartFailsWithoutSpawningWhenTheStopFails(t *testing.T) {
 
 func TestStartRefusesAForeignListener(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, startPort); err != nil {
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
 	w := &fakeWorld{port: Result{Kind: Foreign}}
@@ -526,7 +526,7 @@ func TestStartKeepsTheRegisteredSessionsAcrossAReplacement(t *testing.T) {
 	if err := store.PutSession("s-1", sess); err != nil {
 		t.Fatal(err)
 	}
-	if err := WritePid(dir, oldPID, startPort); err != nil {
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -583,7 +583,7 @@ func TestStartGivesUpWhenTheLockStaysHeld(t *testing.T) {
 
 func TestStartStopsTheCollectorOnAnotherPortBeforeTheOneOnThisPort(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, 40001); err != nil {
+	if err := WritePid(dir, oldPID, 40001, 0); err != nil {
 		t.Fatal(err)
 	}
 	// The listener on cfg.Port belongs to another state directory, so it cannot
@@ -608,7 +608,7 @@ func TestStartStopsTheCollectorOnAnotherPortBeforeTheOneOnThisPort(t *testing.T)
 
 func TestStartSpawnsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID, startPort); err != nil {
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
 		t.Fatal(err)
 	}
 	unreadable := errors.New("lock unreadable")

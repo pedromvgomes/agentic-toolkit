@@ -92,7 +92,7 @@ func TestLogoutProbesThePortTheCollectorsPidFileRecords(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := monitor.WritePid(dir, 1, identity.Listener.Addr().(*net.TCPAddr).Port); err != nil {
+	if err := monitor.WritePid(dir, 1, identity.Listener.Addr().(*net.TCPAddr).Port, 0); err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
