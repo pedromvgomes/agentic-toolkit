@@ -39,8 +39,8 @@ func TestTheDefaultStackDoesNotPreApproveDeletingIssuesOrLabels(t *testing.T) {
 }
 
 // The review loops run unattended: a review, the wait on a pull request, the
-// backlog reads and the triage checker each stop on a permission prompt nobody
-// answers without these grants. The checker is granted as `agtk code-review
+// backlog reads, the triage checker, the question to the owner and the reading of
+// its answer each stop on a permission prompt nobody answers without these grants. The checker is granted as `agtk code-review
 // triage`, built into agtk. The Fixer creates and labels a deferred finding's
 // issue through the gh issue grants above.
 func TestTheDefaultStackLetsTheReviewLoopsRun(t *testing.T) {
@@ -52,6 +52,8 @@ func TestTheDefaultStackLetsTheReviewLoopsRun(t *testing.T) {
 		"Bash(agtk backlog verify *)",
 		"Bash(agtk backlog list*)",
 		"Bash(agtk code-review triage *)",
+		"Bash(agtk code-review ask *)",
+		"Bash(agtk code-review answers *)",
 		"Bash(agtk code-review loop begin *)",
 		"Bash(agtk code-review loop status *)",
 		"Bash(agtk code-review loop report *)",
