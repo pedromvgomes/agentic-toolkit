@@ -47,7 +47,7 @@ working files go in the ledger's directory (`agtk code-review loop path --phase 
 the worktree. Each run:
 
 1. `agtk code-review loop status --phase pr`. On `rejected`, triage nothing and report the
-   outcome. On `stalled`, `left` or `capped`, triage nothing, but still handle the other threads
+   outcome. On `stalled`, `left`, `asked` or `capped`, triage nothing, but still handle the other threads
    (Phase 2 above), post every reply the ledger's entries are owed that their threads do not yet
    carry (below), and publish the loop-report comment as `triage.md`'s "On a pull request" says,
    then report the outcome: **left for a person** whenever
@@ -91,7 +91,7 @@ the worktree. Each run:
    nothing and leave every GREEN remark with that section's reason. Then handle the other threads (Phase 2 above), so their commits
    stay outside every recorded step, and push. One made while a step is open goes in that step's
    `other_commits`.
-6. Post the replies below. When `status` answers `capped`, `stalled` or `left`, publish the loop-report comment after them, as "On a pull request" says; update
+6. Post the replies below. When `status` answers `capped`, `stalled`, `left` or `asked`, publish the loop-report comment after them, as "On a pull request" says; update
    an existing one after every later step that changes the ledger, a clean ending included.
 
 Replies, posted after the push, in the shapes `references/responding.md` gives:
