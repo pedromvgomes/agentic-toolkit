@@ -63,7 +63,7 @@ func (s *Store) AddCounters(delta Counters) (err error) {
 	c.LostRows += delta.LostRows
 	// A document of integers always marshals.
 	raw, _ := json.MarshalIndent(countersDoc{Version: countersVersion, Counters: c}, "", "  ")
-	return writeFileAtomic(filepath.Join(s.dir, countersFileName), append(raw, '\n'))
+	return WriteFileAtomic(filepath.Join(s.dir, countersFileName), append(raw, '\n'))
 }
 
 // readCounters reads the counters; the caller holds the lock. A missing file

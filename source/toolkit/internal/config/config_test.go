@@ -47,6 +47,21 @@ func TestValidateRejectsARequestTimeoutThatIsNotPositiveNamingTheKey(t *testing.
 	}
 }
 
+func TestValidateRejectsARequestTimeoutAboveTheCeilingAndAcceptsItAtTheCeiling(t *testing.T) {
+	c := Default()
+	c.Usage.RequestTimeout = MaxRequestTimeout
+	if err := c.Validate(); err != nil {
+		t.Errorf("a request timeout of %v: %v", MaxRequestTimeout, err)
+	}
+	for _, d := range []time.Duration{MaxRequestTimeout + 1, time.Duration(1<<63 - 1)} {
+		c.Usage.RequestTimeout = d
+		var fe *vconfig.FieldError
+		if err := c.Validate(); !errors.As(err, &fe) || fe.Key != "usage.request_timeout" {
+			t.Errorf("a request timeout of %v gave %v, want a field error on usage.request_timeout", d, err)
+		}
+	}
+}
+
 func TestARequestTimeoutRoundTripsThroughTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte("usage:\n  request_timeout: 200ms\n"), 0o600); err != nil {

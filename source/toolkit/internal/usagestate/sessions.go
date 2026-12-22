@@ -30,6 +30,10 @@ type Session struct {
 	MonitoringEnvironment string    `json:"monitoring_environment"`
 	ParentSessionID       string    `json:"parent_session_id,omitempty"`
 	LastSeen              time.Time `json:"last_seen"`
+	// Destination is the destination of the Store the session was registered
+	// through, as Batch.Destination gives it, or "" for one given none.
+	// PutSession sets it.
+	Destination string `json:"destination,omitempty"`
 }
 
 // sessionsDoc is the on-disk form:
@@ -40,8 +44,10 @@ type sessionsDoc struct {
 	Sessions map[string]Session `json:"sessions"`
 }
 
-// PutSession stores sess under id, replacing any entry already there.
+// PutSession stores sess under id, bound to the Store's destination, replacing
+// any entry already there.
 func (s *Store) PutSession(id string, sess Session) error {
+	sess.Destination = s.dest
 	return s.updateSessions(func(m map[string]Session) bool {
 		m[id] = sess
 		return true
@@ -73,8 +79,10 @@ func (s *Store) TouchSession(id string, at time.Time) (ok bool, err error) {
 
 // SeeSessions returns the registered, unexpired sessions among ids and sets
 // their last-seen time to now. A session last seen SessionIdle or more before
-// now is expired: it is absent from the result and removed. The table is
-// written once, and only when a session was refreshed or removed.
+// now is expired: it is absent from the result and removed. A Store with a
+// destination leaves out, unrefreshed, a session bound to another one or to
+// none: its fields may go only where it was registered to be sent. The table
+// is written once, and only when a session was refreshed or removed.
 func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, error) {
 	seen := map[string]Session{}
 	err := s.updateSessions(func(m map[string]Session) bool {
@@ -84,11 +92,15 @@ func (s *Store) SeeSessions(ids []string, now time.Time) (map[string]Session, er
 			if !ok {
 				continue
 			}
-			changed = true
 			if now.Sub(sess.LastSeen) >= SessionIdle {
 				delete(m, id)
+				changed = true
 				continue
 			}
+			if s.dest != "" && sess.Destination != s.dest {
+				continue
+			}
+			changed = true
 			sess.LastSeen = now
 			m[id] = sess
 			seen[id] = sess
@@ -150,5 +162,5 @@ func (s *Store) updateSessions(change func(map[string]Session) bool) (err error)
 	if err != nil {
 		return fmt.Errorf("usagestate: marshal sessions: %w", err)
 	}
-	return writeFileAtomic(path, append(out, '\n'))
+	return WriteFileAtomic(path, append(out, '\n'))
 }

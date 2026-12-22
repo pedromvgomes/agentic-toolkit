@@ -1,0 +1,85 @@
+package monitor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+)
+
+const probeTimeout = 2 * time.Second
+
+// probeClient never follows a redirect and never uses a proxy: a listener on
+// the port could otherwise send the probe to any host and have that host's
+// answer read as the port's identity. A 3xx falls to the non-200 check.
+var probeClient = &http.Client{
+	Transport:     &http.Transport{Proxy: nil},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// Kind says what answers on the collector's port.
+type Kind int
+
+const (
+	// None: nothing listens there.
+	None Kind = iota
+	// Daemon: the collector answers.
+	Daemon
+	// Foreign: something else answers.
+	Foreign
+)
+
+// Result is what a probe found. Version, PID, KeyID and Destination are set
+// only for a Daemon. KeyID and Destination identify the ingest token the
+// Daemon sends with, never its secret; a Daemon that does not report them
+// leaves them empty, which differs from every token's.
+type Result struct {
+	Kind        Kind
+	Version     string
+	PID         int
+	KeyID       string
+	Destination string
+}
+
+// Probe asks the loopback port who answers GET /v1/identity. It sends no
+// credential.
+func Probe(ctx context.Context, port int) Result {
+	return ProbeAt(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+}
+
+// ProbeAt is Probe against baseURL.
+func ProbeAt(ctx context.Context, baseURL string) Result {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/identity", nil)
+	if err != nil {
+		return Result{Kind: Foreign}
+	}
+	resp, err := probeClient.Do(req) // #nosec G107 -- loopback or a test server
+	if err != nil {
+		// A timeout means something accepted the connection and said nothing.
+		if ctx.Err() != nil {
+			return Result{Kind: Foreign}
+		}
+		return Result{Kind: None}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return Result{Kind: Foreign}
+	}
+	var id struct {
+		Daemon      string `json:"daemon"`
+		AgtkVersion string `json:"agtk_version"`
+		PID         int    `json:"pid"`
+		KeyID       string `json:"key_id"`
+		Destination string `json:"destination"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); err != nil || id.Daemon != collector.IdentityName {
+		return Result{Kind: Foreign}
+	}
+	return Result{Kind: Daemon, Version: id.AgtkVersion, PID: id.PID, KeyID: id.KeyID, Destination: id.Destination}
+}

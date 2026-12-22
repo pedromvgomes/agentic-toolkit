@@ -50,7 +50,8 @@ var credentialSurface = []string{
 // command-line libraries read the environment under, selfupdate, whose update
 // library reads GH_TOKEN or GITHUB_TOKEN for its release requests, config,
 // whose library reads the AGTK_ variables over config.yaml, usagetoken, which
-// reads the ingest token, and usageingest, which sends it.
+// reads the ingest token, usageingest, which sends it, and monitor, which
+// resolves it to refuse a start without one and to build the Sender.
 var environmentSurface = append(append([]string{}, credentialSurface...),
 	"source/toolkit/internal/cli",
 	"source/toolkit/internal/relay",
@@ -60,6 +61,7 @@ var environmentSurface = append(append([]string{}, credentialSurface...),
 	cloudInitPackage,
 	usageTokenPackage,
 	usageIngestPackage,
+	monitorPackage,
 )
 
 // cloudInitPackage writes the SSH signing key commits are signed with, as a
@@ -310,6 +312,11 @@ func TestTheCredentialIsNeverPutIntoTheProcessEnvironment(t *testing.T) {
 				}
 				pkg, ok := sel.X.(*ast.Ident)
 				if !ok || pkg.Name != "os" {
+					return true
+				}
+				// monitor/start.go reads the environment to filter what the
+				// detached collector inherits; it adds nothing to it.
+				if sel.Sel.Name == "Environ" && rel == "source/toolkit/internal/monitor/start.go" {
 					return true
 				}
 				if sel.Sel.Name == "Setenv" || sel.Sel.Name == "Environ" {
@@ -732,6 +739,8 @@ const (
 	usageTokenImportPath  = "github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 	usageIngestImportPath = "github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
 	collectorImportPath   = "github.com/pedromvgomes/agentic-toolkit/internal/collector"
+	monitorPackage        = "source/toolkit/internal/monitor"
+	monitorImportPath     = "github.com/pedromvgomes/agentic-toolkit/internal/monitor"
 )
 
 // The ingest token is a credential of its own, sent to a host that is not
@@ -741,7 +750,7 @@ const (
 // import rather than forgetting to remove one.
 func TestTheIngestTokenPackagesCannotReachTheCredential(t *testing.T) {
 	mustResolve(t, credentialPackage)
-	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath, collectorImportPath} {
+	for _, pkg := range []string{usageTokenImportPath, usageIngestImportPath, collectorImportPath, monitorImportPath} {
 		mustResolve(t, pkg)
 		out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg).Output()
 		if err != nil {

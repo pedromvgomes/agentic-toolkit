@@ -1,0 +1,101 @@
+package monitor
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
+)
+
+func stub(t *testing.T, status int, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestProbeReportsNoneWhenNothingListens(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	if got := ProbeAt(context.Background(), url); got.Kind != None {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsTheDaemonWithVersionAndPid(t *testing.T) {
+	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	got := ProbeAt(context.Background(), url)
+	if got.Kind != Daemon || got.Version != "v1.2.3" || got.PID != 99 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsTheTokenIdentifiers(t *testing.T) {
+	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99,"key_id":"k1","destination":"sha256:ab"}`)
+	got := ProbeAt(context.Background(), url)
+	if got.KeyID != "k1" || got.Destination != "sha256:ab" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeLeavesTheTokenIdentifiersEmptyWhenTheDaemonDoesNotReportThem(t *testing.T) {
+	url := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	got := ProbeAt(context.Background(), url)
+	if got.Kind != Daemon || got.KeyID != "" || got.Destination != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsForeignForAnythingElse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+	}{
+		"non-JSON":     {200, "<html>hello</html>"},
+		"wrong daemon": {200, `{"daemon":"other","agtk_version":"v1","pid":1}`},
+		"non-200":      {500, `{"daemon":"` + collector.IdentityName + `"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ProbeAt(context.Background(), stub(t, tc.status, tc.body)); got.Kind != Foreign {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestProbeDoesNotFollowARedirect(t *testing.T) {
+	target := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target+"/v1/identity", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	if got := ProbeAt(context.Background(), srv.URL); got.Kind != Foreign {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsForeignForAListenerThatNeverAnswers(t *testing.T) {
+	l, err := collector.Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if got := ProbeAt(ctx, "http://"+l.Addr().String()); got.Kind != Foreign {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsForeignForAnUnusableURL(t *testing.T) {
+	if got := ProbeAt(context.Background(), "http://[::1"); got.Kind != Foreign {
+		t.Errorf("got %+v", got)
+	}
+}

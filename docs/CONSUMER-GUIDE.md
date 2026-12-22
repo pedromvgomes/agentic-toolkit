@@ -973,6 +973,8 @@ environment variable.
 |---|---|---|
 | `auto_update.enabled` | `true` | check for a newer release in the background while a command runs |
 | `auto_update.check_interval` | `24h` | minimum time between two background checks; at least `1h` |
+| `usage.collector_port` | `43180` | the loopback port the Collector listens on, 1-65535 |
+| `usage.outbox_max_bytes` | `33554432` | the most bytes of batches the Outbox holds while ingest is unreachable; `0` holds none |
 
 The background check runs only for a release build (never a dev build), outside CI (`CI` unset),
 with a terminal on stderr, with `auto_update.enabled` true and `AGTK_NO_UPDATE_CHECK` unset, and
@@ -989,6 +991,52 @@ The `agtk config` commands work on this file:
 - `agtk config path` — the path of the file
 - `agtk config edit` — open the file in an editor
 - `agtk config validate` — check the file
+
+### The Collector
+
+The Collector receives Claude Code's OpenTelemetry export (OTLP logs) and forwards token-usage rows
+to the ingest endpoint of the stored ingest token (`agtk usage login` stores it). It listens on the
+loopback port `usage.collector_port` (default `43180`) and does not authenticate its callers: anyone
+on the machine can post to it.
+
+- **Fields kept.** Of each `api_request` event the Collector keeps `request_id`, `session.id`,
+  `prompt.id`, `model`, the input, output, cache-read and cache-creation token counts, the event
+  timestamp, `user.account_uuid`, `user.email`, `organization.id`, `agent.name`, `agent_id`,
+  `skill.name` and the harness's `service.version`. The registered project, repository, parent
+  session and monitoring environment are added. Every other attribute is dropped while the record is
+  parsed, so prompts, tool inputs and parameters, file contents and the working directory are never
+  buffered or sent. Records that are not `api_request` events are counted and ignored.
+- **Registered sessions only.** Only events of a session that was registered with the Collector are
+  forwarded; the events of any other session are dropped and counted. A session is registered
+  with `POST /v1/sessions`, and agtk has no command that registers one, so a Collector whose sessions
+  were never registered receives events and forwards none. A registration holds for the key id and
+  endpoint of the token the Collector runs with: a Collector started with a token of another key id
+  or endpoint forwards a running session only after that session is registered again. Rows are never
+  sent under another token's destination.
+- **The Outbox.** Rows wait in an on-disk Outbox bounded by `usage.outbox_max_bytes` and are sent in
+  the background. A full Outbox drops its oldest rows and counts them. With `0` the Outbox holds
+  nothing, and each export is forwarded before the Collector replies.
+
+`agtk monitor start` starts one detached Collector per machine or container, on `usage.collector_port`,
+and waits until it answers. It needs an ingest token and refuses to start without one: run
+`agtk usage login` first. When a Collector of this agtk version already serves the port it prints
+`already running` and does nothing; a Collector of another version, or one sending with a different ingest token, is stopped and replaced. It exits
+1 when the port is held by another program, the Collector does not start or another start or stop
+holds the lock. The Collector reads `usage.outbox_max_bytes` and `usage.request_timeout` when it
+starts, and `agtk monitor start` prints `already running` for a running Collector of the same version
+and token, so a change to either takes effect after `agtk monitor stop` and a new start.
+The Collector runs with a restricted environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CONFIG_HOME`,
+`XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR` and every
+`AGTK_USAGE_*` variable reach it, and nothing else in the starting shell does, `GH_TOKEN` included.
+`agtk monitor stop` signals the Collector, waits for the exports being received to be answered and for
+the process to exit, and succeeds when none is running. Rows held in the Outbox and not yet sent stay
+on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows
+held for another token stay until such a Collector runs or the Outbox bound displaces them; a container or job discarded after stop sets
+`usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a running Collector, which keeps
+sending with the token it loaded until `agtk monitor stop`. Both keep their files in
+the usage state directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`:
+`collector.pid`, `collector.log`, `collector.lock`, which the Collector holds while it runs, and
+`monitor.lock`, which keeps concurrent starts and stops from racing.
 
 `agtk version` prints the version and build information; `agtk --version` is a usage error.
 

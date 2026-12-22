@@ -35,7 +35,7 @@ type lock struct {
 // acquire takes the exclusive lock in dir, creating dir when absent. It retries
 // a non-blocking flock until lockWait has passed, then returns ErrBusy.
 func acquire(dir string) (*lock, error) {
-	if err := ensureDir(dir); err != nil {
+	if err := EnsureDir(dir); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, lockFileName)

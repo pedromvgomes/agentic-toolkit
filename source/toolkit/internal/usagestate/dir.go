@@ -38,12 +38,12 @@ func Dir() (string, error) {
 	return filepath.Join(base, stateDirName, usageDirName), nil
 }
 
-// ensureDir creates dir and any missing parents, owner-only. The state is
+// EnsureDir creates dir and any missing parents, owner-only. The state is
 // agtk's own and nothing else needs to read it. dir itself, created or found,
 // must be a directory rather than a symlink to one, owned by the current user
 // and writable by no one else: an account that can write to it can plant a
 // symlink in place of a log or a batch and redirect what agtk writes there.
-func ensureDir(dir string) error {
+func EnsureDir(dir string) error {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return fmt.Errorf("usagestate: mkdir %s: %w", dir, err)
 	}
@@ -54,7 +54,7 @@ func ensureDir(dir string) error {
 	return checkDir(dir, fi)
 }
 
-// checkDir is ensureDir's check of a directory that already exists: fi, dir's
+// checkDir is EnsureDir's check of a directory that already exists: fi, dir's
 // own Lstat, must be a directory owned by the current user and writable by no
 // one else.
 func checkDir(dir string, fi os.FileInfo) error {

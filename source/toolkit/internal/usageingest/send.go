@@ -185,6 +185,9 @@ type Sender struct {
 // usagetoken.Token.Destination gives it. It is not secret.
 func (s *Sender) Destination() string { return s.token.Destination() }
 
+// KeyID is the key id of s's token. It is not secret.
+func (s *Sender) KeyID() string { return s.token.KeyID() }
+
 // NewSender returns a Sender for token, which must not be the zero Token.
 func NewSender(token usagetoken.Token, opts Options) (*Sender, error) {
 	if token.IsZero() {

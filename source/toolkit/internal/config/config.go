@@ -32,6 +32,11 @@ const MinCheckInterval = time.Hour
 // is not set.
 const DefaultRequestTimeout = 10 * time.Second
 
+// MaxRequestTimeout is the largest usage.request_timeout Validate accepts. The
+// monitor's shutdown, stop and lock bounds are multiples of it, so a larger
+// value would overflow a duration.
+const MaxRequestTimeout = time.Hour
+
 // DefaultOutboxMaxBytes bounds the Outbox when usage.outbox_max_bytes is not
 // set.
 const DefaultOutboxMaxBytes int64 = 32 << 20
@@ -50,7 +55,7 @@ type Config struct {
 // Usage configures token-usage collection.
 type Usage struct {
 	// RequestTimeout bounds one ingest request, reading its response
-	// included. Default: DefaultRequestTimeout. Zero or negative is invalid.
+	// included. Default: DefaultRequestTimeout. Zero, negative or above MaxRequestTimeout is invalid.
 	RequestTimeout time.Duration `config:"request_timeout" doc:"How long one ingest request may take, its response included."`
 	// OutboxMaxBytes bounds the serialised batches the Outbox holds together.
 	// Default: DefaultOutboxMaxBytes. Zero holds nothing; negative is invalid.
@@ -86,7 +91,7 @@ func Default() Config {
 }
 
 // Validate rejects a check interval under MinCheckInterval, a request timeout
-// that is not positive and a negative Outbox bound and a Collector port outside 1-65535. The error is a field error
+// that is not positive or is above MaxRequestTimeout and a negative Outbox bound and a Collector port outside 1-65535. The error is a field error
 // naming the key, so the load error points at the entry that set it.
 func (c Config) Validate() error {
 	if c.AutoUpdate.CheckInterval < MinCheckInterval {
@@ -99,6 +104,12 @@ func (c Config) Validate() error {
 		return &vconfig.FieldError{
 			Key: "usage.request_timeout",
 			Err: errors.New("must be positive"),
+		}
+	}
+	if c.Usage.RequestTimeout > MaxRequestTimeout {
+		return &vconfig.FieldError{
+			Key: "usage.request_timeout",
+			Err: fmt.Errorf("must be at most %v", MaxRequestTimeout),
 		}
 	}
 	if c.Usage.OutboxMaxBytes < 0 {
