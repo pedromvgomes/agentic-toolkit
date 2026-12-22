@@ -1,0 +1,177 @@
+{
+  "dataset": "reviewbench",
+  "pass": "PaulStSmith_figlet-comment-generator-32",
+  "run": 1,
+  "commit": "1d0b6642fcf5ca31fc308c3d603b19ab02ea249e",
+  "handed": [
+    "PaulStSmith_figlet-comment-generator-32|ef3b4aaaa44d",
+    "PaulStSmith_figlet-comment-generator-32|d8616a498064",
+    "PaulStSmith_figlet-comment-generator-32|c7efc6f123b8",
+    "PaulStSmith_figlet-comment-generator-32|87f00afc5087"
+  ],
+  "prompt_sha256": "53a65b0f5d4924f60d1ea31c8d3a1a24c071ae88d185ccc68795893928e75dd1",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 63.8,
+  "cost_usd": 0.8215812,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "ef3b4aaaa44d",
+      "decision": "fix",
+      "reason": "The three schema header lines are double-quoted PowerShell strings, so `$schema` is interpolated. The step (lines 147-347) never assigns `$schema`, and it does not enable strict mode, so the variable expands to an empty string. Each generated manifest therefore starts with `# yaml-language-server: =https://...`. The workflow's own note at lines 201-204 says the winget-pkgs pipeline fails validation without this header. The checked-in sample manifests show the intended literal `$schema=`. Every run that reaches the Submit to winget step is affected.",
+      "evidence": [
+        ".github/workflows/publish-figprint.yml:209",
+        ".github/workflows/publish-figprint.yml:222",
+        ".github/workflows/publish-figprint.yml:243",
+        ".github/workflows/publish-figprint.yml:201-204",
+        "FIGPrint/winget/ByteForge.FIGPrint.installer.yaml:1"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Escape the dollar sign with a backtick in the three header strings at lines 209, 222 and 243: \"# yaml-language-server: `$schema=https://aka.ms/winget-manifest.<type>.1.12.0.schema.json\". Backtick escaping is what this script already uses inside double-quoted strings (\"$ownerLogin`:$branchName\" at line 344). Leave the other array lines double-quoted, because they need `$PackageId`, `$version` and similar to expand.",
+      "fix_files": [
+        ".github/workflows/publish-figprint.yml"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "d8616a498064",
+      "decision": "fix",
+      "reason": "Both NestedInstallerFiles entries contain only `RelativeFilePath: FIGPrint.exe`, and `PortableCommandAlias` appears nowhere in the workflow. The generated manifest therefore omits the alias that ChangeLog-2026.md line 64 says it defines and that the checked-in sample manifest declares. The command name is left to winget's default, the executable's file name. The practical impact may be smaller than the finding says: that default differs from `figprint` only in case, and Windows resolves command names case-insensitively. The omission is still real and contradicts the documented manifest.",
+      "evidence": [
+        ".github/workflows/publish-figprint.yml:253-262",
+        "ChangeLog-2026.md:64",
+        "FIGPrint/winget/ByteForge.FIGPrint.installer.yaml:7-9"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Add the array element \"    PortableCommandAlias: figprint\", (four spaces, aligned with `RelativeFilePath`) directly after each \"  - RelativeFilePath: FIGPrint.exe\", element, for both x64 (line 254) and arm64 (line 262). For x64 it takes the place of the stray blank line 255. This matches the existing declaration in FIGPrint/winget/ByteForge.FIGPrint.installer.yaml.",
+      "fix_files": [
+        ".github/workflows/publish-figprint.yml"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c7efc6f123b8",
+      "decision": "fix",
+      "reason": "The publish workflows trigger only on source-file extensions, but the packages ship other files too. The VS Code manifest (commands, configuration) is package.json, which matches neither *.ts nor *.tsx. FIGLet embeds fonts/small.flf and packs readme.md. The VS extension ships its .vsixmanifest, images and HTML, and compiles .xaml. A merged PR that changes only such files starts no publish run, and nothing reports that the release was skipped. The only other trigger is a manual workflow_dispatch. ChangeLog-2026.md does not record the narrowing as intentional.",
+      "evidence": [
+        ".github/workflows/publish-vscode-extension.yml:7-10",
+        ".github/workflows/publish-figlet-nuget.yml:7-9",
+        ".github/workflows/publish-vs-extension.yml:7-10",
+        ".github/workflows/publish-figlet-ts.yml:7-10",
+        ".github/workflows/publish-figlet-py.yml:7-9",
+        ".github/workflows/publish-figprint.yml:7-9",
+        "FIGLet.VSCodeExtension/package.json:28-128",
+        "FIGLet/FIGLet.csproj:27",
+        "FIGLet/FIGLet.csproj:44"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "In each publish workflow's `on.pull_request.paths`, replace the extension globs with the component's directory-wide glob and add the workflow's own file. nuget: 'FIGLet/**'. py: 'FIGLet.Python/**'. ts: 'FIGLet.TS/**'. vscode: 'FIGLet.VSCodeExtension/**'. vs-extension: 'FIGLet.VisualStudioExtension/**' and 'FIGLet/**'. figprint: 'FIGPrint/**'. Each also gets '.github/workflows/<that file>.yml'. Do not use `paths-ignore` as the finding suggests: GitHub Actions does not allow `paths` and `paths-ignore` on the same event. If documentation-only releases should be skipped, add a negated pattern after the positive ones, and only where the markdown is not shipped. '!FIGPrint/**/*.md' is safe because the FIGPrint ZIP keeps only the exe and fonts. The other components publish their README, so leave theirs included. The repository has no shared path-filter mechanism, so each workflow is edited directly.",
+      "fix_files": [
+        ".github/workflows/publish-figlet-nuget.yml",
+        ".github/workflows/publish-figlet-py.yml",
+        ".github/workflows/publish-figlet-ts.yml",
+        ".github/workflows/publish-figprint.yml",
+        ".github/workflows/publish-vs-extension.yml",
+        ".github/workflows/publish-vscode-extension.yml"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "87f00afc5087",
+      "decision": "fix",
+      "reason": "insertBanner uses only `editor.selection.active` and always inserts at column 0 of that line. After a top-down multi-line selection, the active end is the last selected line, so the banner lands inside the selected block. The only caller, FigletPanel._insertBanner, passes the editor through without handling the selection. The method comment mentions only the cursor position. The earlier replace behaviour cannot be confirmed from the tree at HEAD, but the misplaced insertion follows from the code as written.",
+      "evidence": [
+        "FIGLet.VSCodeExtension/src/BannerUtils.ts:55-76",
+        "FIGLet.VSCodeExtension/src/FigletPanel.ts:217-231"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In insertBanner, anchor on the start of the selection: use `const anchor = editor.selection.start;`, compute the indentation from `anchor`, and insert at `anchor.with(anchor.line, 0)`. The banner then always goes directly above the selected block, whichever way it was selected. With an empty selection, `start` equals `active`, so cursor behaviour is unchanged. Update the method's doc comment to say the banner goes above the first selected line and the selected text is kept, and add a line to ChangeLog-2026.md saying so. This is the second option in the finding's suggestion. It is preferred over replacing the selection because the README describes insertion at a line, and the Visual Studio extension's InsertBanner (FIGLetCommentCommand.cs:396-411) also inserts at line start without deleting the selection. The old banner in the scenario therefore stays, by documented design, but is no longer split. The repository has no existing selection-handling helper to route this through.",
+      "fix_files": [
+        "FIGLet.VSCodeExtension/src/BannerUtils.ts",
+        "ChangeLog-2026.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 61595,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.8215812,
+    "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 80071,
+      "cache_read_input_tokens": 127606,
+      "output_tokens": 7773,
+      "output_tokens_details": {
+        "thinking_tokens": 1990
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 80071,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4628,
+          "cache_read_input_tokens": 73417,
+          "cache_creation_input_tokens": 9344,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 9344
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 8,
+        "outputTokens": 7773,
+        "cacheReadInputTokens": 127606,
+        "cacheCreationInputTokens": 80071,
+        "webSearchRequests": 0,
+        "costUSD": 0.8215812,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1990,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 80071,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 18,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"ef3b4aaaa44d\",\n    \"decision\": \"fix\",\n    \"reason\": \"The three schema header lines are double-quoted PowerShell strings, so `$schema` is interpolated. The step (lines 147-347) never assigns `$schema`, and it does not enable strict mode, so the variable expands to an empty string. Each generated manifest therefore starts with `# yaml-language-server: =https://...`. The workflow's own note at lines 201-204 says the winget-pkgs pipeline fails validation without this header. The checked-in sample manifests show the intended literal `$schema=`. Every run that reaches the Submit to winget step is affected.\",\n    \"evidence\": [\n      \".github/workflows/publish-figprint.yml:209\",\n      \".github/workflows/publish-figprint.yml:222\",\n      \".github/workflows/publish-figprint.yml:243\",\n      \".github/workflows/publish-figprint.yml:201-204\",\n      \"FIGPrint/winget/ByteForge.FIGPrint.installer.yaml:1\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Escape the dollar sign with a backtick in the three header strings at lines 209, 222 and 243: \\\"# yaml-language-server: `$schema=https://aka.ms/winget-manifest.<type>.1.12.0.schema.json\\\". Backtick escaping is what this script already uses inside double-quoted strings (\\\"$ownerLogin`:$branchName\\\" at line 344). Leave the other array lines double-quoted, because they need `$PackageId`, `$version` and similar to expand.\",\n    \"fix_files\": [\".github/workflows/publish-figprint.yml\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"d8616a498064\",\n    \"decision\": \"fix\",\n    \"reason\": \"Both NestedInstallerFiles entries contain only `RelativeFilePath: FIGPrint.exe`, and `PortableCommandAlias` appears nowhere in the workflow. The generated manifest therefore omits the alias that ChangeLog-2026.md line 64 says it defines and that the checked-in sample manifest declares. The command name is left to winget's default, the executable's file name. The practical impact may be smaller than the finding says: that default differs from `figprint` only in case, and Windows resolves command names case-insensitively. The omission is still real and contradicts the documented manifest.\",\n    \"evidence\": [\n      \".github/workflows/publish-figprint.yml:253-262\",\n      \"ChangeLog-2026.md:64\",\n      \"FIGPrint/winget/ByteForge.FIGPrint.installer.yaml:7-9\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Add the array element \\\"    PortableCommandAlias: figprint\\\", (four spaces, aligned with `RelativeFilePath`) directly after each \\\"  - RelativeFilePath: FIGPrint.exe\\\", element, for both x64 (line 254) and arm64 (line 262). For x64 it takes the place of the stray blank line 255. This matches the existing declaration in FIGPrint/winget/ByteForge.FIGPrint.installer.yaml.\",\n    \"fix_files\": [\".github/workflows/publish-figprint.yml\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"c7efc6f123b8\",\n    \"decision\": \"fix\",\n    \"reason\": \"The publish workflows trigger only on source-file extensions, but the packages ship other files too. The VS Code manifest (commands, configuration) is package.json, which matches neither *.ts nor *.tsx. FIGLet embeds fonts/small.flf and packs readme.md. The VS extension ships its .vsixmanifest, images and HTML, and compiles .xaml. A merged PR that changes only such files starts no publish run, and nothing reports that the release was skipped. The only other trigger is a manual workflow_dispatch. ChangeLog-2026.md does not record the narrowing as intentional.\",\n    \"evidence\": [\n      \".github/workflows/publish-vscode-extension.yml:7-10\",\n      \".github/workflows/publish-figlet-nuget.yml:7-9\",\n      \".github/workflows/publish-vs-extension.yml:7-10\",\n      \".github/workflows/publish-figlet-ts.yml:7-10\",\n      \".github/workflows/publish-figlet-py.yml:7-9\",\n      \".github/workflows/publish-figprint.yml:7-9\",\n      \"FIGLet.VSCodeExtension/package.json:28-128\",\n      \"FIGLet/FIGLet.csproj:27\",\n      \"FIGLet/FIGLet.csproj:44\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"silent\",\n    \"fix\": \"In each publish workflow's `on.pull_request.paths`, replace the extension globs with the component's directory-wide glob and add the workflow's own file. nuget: 'FIGLet/**'. py: 'FIGLet.Python/**'. ts: 'FIGLet.TS/**'. vscode: 'FIGLet.VSCodeExtension/**'. vs-extension: 'FIGLet.VisualStudioExtension/**' and 'FIGLet/**'. figprint: 'FIGPrint/**'. Each also gets '.github/workflows/<that file>.yml'. Do not use `paths-ignore` as the finding suggests: GitHub Actions does not allow `paths` and `paths-ignore` on the same event. If documentation-only releases should be skipped, add a negated pattern after the positive ones, and only where the markdown is not shipped. '!FIGPrint/**/*.md' is safe because the FIGPrint ZIP keeps only the exe and fonts. The other components publish their README, so leave theirs included. The repository has no shared path-filter mechanism, so each workflow is edited directly.\",\n    \"fix_files\": [\n      \".github/workflows/publish-figlet-nuget.yml\",\n      \".github/workflows/publish-figlet-py.yml\",\n      \".github/workflows/publish-figlet-ts.yml\",\n      \".github/workflows/publish-figprint.yml\",\n      \".github/workflows/publish-vs-extension.yml\",\n      \".github/workflows/publish-vscode-extension.yml\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"87f00afc5087\",\n    \"decision\": \"fix\",\n    \"reason\": \"insertBanner uses only `editor.selection.active` and always inserts at column 0 of that line. After a top-down multi-line selection, the active end is the last selected line, so the banner lands inside the selected block. The only caller, FigletPanel._insertBanner, passes the editor through without handling the selection. The method comment mentions only the cursor position. The earlier replace behaviour cannot be confirmed from the tree at HEAD, but the misplaced insertion follows from the code as written.\",\n    \"evidence\": [\n      \"FIGLet.VSCodeExtension/src/BannerUtils.ts:55-76\",\n      \"FIGLet.VSCodeExtension/src/FigletPanel.ts:217-231\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"In insertBanner, anchor on the start of the selection: use `const anchor = editor.selection.start;`, compute the indentation from `anchor`, and insert at `anchor.with(anchor.line, 0)`. The banner then always goes directly above the selected block, whichever way it was selected. With an empty selection, `start` equals `active`, so cursor behaviour is unchanged. Update the method's doc comment to say the banner goes above the first selected line and the selected text is kept, and add a line to ChangeLog-2026.md saying so. This is the second option in the finding's suggestion. It is preferred over replacing the selection because the README describes insertion at a line, and the Visual Studio extension's InsertBanner (FIGLetCommentCommand.cs:396-411) also inserts at line start without deleting the selection. The old banner in the scenario therefore stays, by documented design, but is no longer split. The repository has no existing selection-handling helper to route this through.\",\n    \"fix_files\": [\n      \"FIGLet.VSCodeExtension/src/BannerUtils.ts\",\n      \"ChangeLog-2026.md\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 62223
+  }
+}

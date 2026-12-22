@@ -58,6 +58,18 @@ only when all three conditions pass, and judges none on fewer than three finishe
 3. the mean number of `reviewbench` findings labelled `fix` and dismissed is at most one above the
    old ref's.
 
+## Result
+
+`results/candidate-3` against `results/main`, three runs each. `main` was run on `reviewbench` only,
+because no merge condition compares the two refs on `hatua-256`.
+
+| By majority | `hatua-256`, new | `reviewbench`, new | `reviewbench`, old |
+|---|---|---|---|
+| labelled `fix`: fixed / escalated / dismissed | 10 / 0 / 0 | 6 / 2 / 0 | 7 / 1 / 0 |
+| labelled `close`: fixed / escalated / dismissed | 4 / 3 / 63 | 6 / 1 / 3 | 10 / 0 / 0 |
+
+Both chain starts were dismissed in all three runs, and all three conditions pass.
+
 ## Cost
 
 One run is 13 calls. The only measured call had 3 findings, took 60 seconds and cost 0.95 USD at

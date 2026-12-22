@@ -1,0 +1,159 @@
+{
+  "dataset": "reviewbench",
+  "pass": "PierreJanineh_TechDebtMCP-135",
+  "run": 2,
+  "commit": "16a54f0f85a9091f220418850eac6b4122782be5",
+  "handed": [
+    "PierreJanineh_TechDebtMCP-135|d986cf727476",
+    "PierreJanineh_TechDebtMCP-135|564a2bb768a3",
+    "PierreJanineh_TechDebtMCP-135|d05af0e2ab9a"
+  ],
+  "prompt_sha256": "73d76a2fbfbd45277fa1333d25e349f751a965dc25d71b16fe2e9d4d5b815eff",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 49.9,
+  "cost_usd": 0.5244926000000001,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "d986cf727476",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. handleAddCustomRule accepts '(a+)+$' because validatePattern checks only length, the flag allowlist and whether the pattern compiles. execute_custom_rules then reaches executePattern, and matchLineIssues calls regex.exec synchronously on the 35-character line with no time limit. Neither the 1,000-character pattern cap nor the 500,000-character input cap limits backtracking on so short an input, so the event loop blocks. CHANGELOG.md:36 nevertheless says ReDoS is prevented. The harm is a stalled server process: no data is exposed or lost, and the caller sees the hang, so harm is none.",
+      "evidence": [
+        "src/core/customRulesEngine.ts:137-156",
+        "src/core/customRulesEngine.ts:184",
+        "src/core/customRulesEngine.ts:212",
+        "src/core/customRulesEngine.ts:262-275",
+        "src/server/handlers.ts:358-366",
+        "src/server/handlers.ts:461",
+        "CHANGELOG.md:36"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "The repository has no regex time-budget mechanism, no worker and no linear-time regex engine, so add one using Node's built-in `vm` (no new dependency, and executeRules stays synchronous). In src/core/customRulesEngine.ts, add a constant such as MAX_RULE_EXECUTION_MS = 1_000. In executePattern, keep building the RegExp as now, but run the `lines.flatMap(... matchLineIssues ...)` closure through `vm.runInNewContext('run()', { run }, { timeout })`, so that V8 terminates a backtracking exec. Make the budget one deadline shared by all rules in an executeRules call: pass the remaining milliseconds (an integer of at least 1) to each rule, so many slow rules cannot multiply the stall. A timeout must not be swallowed. The server builds the engine with no onRuleError (src/server/handlers.ts:90), so the existing catch would return [] and the tool would report 'No custom rule violations found'. On ERR_SCRIPT_EXECUTION_TIMEOUT, report through onRuleError when it is set. Otherwise throw an Error naming the rule id and the time limit, which the existing catch in attachHandlers (src/server/handlers.ts:102-106) wraps as an McpError. Correct CHANGELOG.md:36 to credit the execution time limit, not the length and flag caps, with mitigating ReDoS, and add the limit to ARCHITECTURE.md:331. Add tests in src/core/__tests__/customRulesEngine.test.ts: '(a+)+$' against 34 'a's followed by '!' returns within the budget, calls onRuleError when it is set, and throws when it is not.",
+      "fix_files": [
+        "src/core/customRulesEngine.ts",
+        "src/core/__tests__/customRulesEngine.test.ts",
+        "CHANGELOG.md",
+        "ARCHITECTURE.md"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "564a2bb768a3",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. isCustomPatternShape checks id, pattern, severity, category and message but not flags, so a parsed config entry with flags: 5 reaches validatePattern. The allowlist test coerces 5 to '5' and pushes an error, but execution continues to pattern.flags.replace, which is outside the try block and throws a TypeError. flags: ['g'] passes the coerced test and then throws at the same place, and flags: null throws too. Nothing in handleValidateConfig catches it, so the tool call fails with an internal error and the validation report is lost. The failure is visible and damages no data, so harm is none.",
+      "evidence": [
+        "src/server/configValidator.ts:14-23",
+        "src/server/configValidator.ts:115-119",
+        "src/server/configValidator.ts:189-191",
+        "src/core/customRulesEngine.ts:255-271",
+        "src/server/handlers.ts:102-106"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Route this through validatePattern's existing errors list, which validateCustomPattern already prefixes with the entry's index and id. In src/core/customRulesEngine.ts validatePattern, first check `pattern.flags !== undefined && typeof pattern.flags !== 'string'` and push 'Invalid regex flags: must be a string'. Run the ALLOWED_FLAGS_RE test only when flags is a string. When computing `stripped`, call `.replace` only when `typeof pattern.flags === 'string'` and otherwise use 'g', so the pattern itself is still compiled and the remaining checks still report. Do not add flags to isCustomPatternShape: a failure there is reported as 'missing required fields', which would mislead the user, and it would hide the entry's other errors. Add tests to src/server/__tests__/configValidator.test.ts showing that flags of 5, ['g'] and null each produce a report listing the flags error instead of throwing, plus a direct validatePattern test in src/core/__tests__/customRulesEngine.test.ts.",
+      "fix_files": [
+        "src/core/customRulesEngine.ts",
+        "src/core/__tests__/customRulesEngine.test.ts",
+        "src/server/__tests__/configValidator.test.ts"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "d05af0e2ab9a",
+      "decision": "fix",
+      "reason": "The scenario follows from the code. The path argument is only checked to be a string, fileExists is a bare access() call, and the guard compares only stats.size. /dev/zero reports size 0, so it passes the guard and goes to fs.promises.readFile, which reads until end of file with no limit. A FIFO passes the same way and blocks. A file that grows between the stat and the read also exceeds the cap. The effect is a hung or crashed server process, with no data exposed or lost, so harm is none.",
+      "evidence": [
+        "src/server/handlers.ts:437-455",
+        "src/utils/fileUtils.ts:51-65",
+        "src/utils/fileUtils.ts:155-161",
+        "src/server/inputParser.ts:406-410"
+      ],
+      "improbable": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "The repository has no bounded read. File access goes through the helpers in src/utils/fileUtils.ts, and the regular-file check already used elsewhere is `isFile()` (src/server/dependencyHandlers.ts:162), so extend those. In handleExecuteCustomRules, after the null-stats check, throw McpError(InvalidParams, `Not a regular file: ${path}`) when `!stats.isFile()`. This must come before any open, because opening a FIFO blocks. Keep the stats.size check as the early rejection. Replace `readFile(path)` with a new fileUtils helper, for example `readFileBounded(path, maxBytes): Promise<string | null>`. It opens the file with fs.promises.open, re-checks isFile() on the handle's own stat, reads in a loop until end of file or maxBytes + 1 bytes, returns null when more than maxBytes arrive, decodes the collected buffer as utf-8 once at the end, and closes the handle in a finally block. When it returns null, throw the existing 'File exceeds maximum size' McpError. The bounded read is needed as well as isFile(), because procfs files are regular files that report size 0 and a file can grow after the stat. In src/server/__tests__/handlers.test.ts, add `isFile: () => true` to the mocked stats and mock the new helper. Add a test that a non-regular file of size 0 is rejected without being read, and one that a null bounded read is rejected. Add a fileUtils test that the helper stops at the limit.",
+      "fix_files": [
+        "src/server/handlers.ts",
+        "src/utils/fileUtils.ts",
+        "src/server/__tests__/handlers.test.ts",
+        "src/utils/__tests__/fileUtils.test.ts"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 48799,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.5244926000000001,
+    "usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 48969,
+      "cache_read_input_tokens": 55583,
+      "output_tokens": 6080,
+      "output_tokens_details": {
+        "thinking_tokens": 1514
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 48969,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4412,
+          "cache_read_input_tokens": 39589,
+          "cache_creation_input_tokens": 17377,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 17377
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 6,
+        "outputTokens": 6080,
+        "cacheReadInputTokens": 55583,
+        "cacheCreationInputTokens": 48969,
+        "webSearchRequests": 0,
+        "costUSD": 0.5244926000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1514,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 48969,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 12,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"d986cf727476\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. handleAddCustomRule accepts '(a+)+$' because validatePattern checks only length, the flag allowlist and whether the pattern compiles. execute_custom_rules then reaches executePattern, and matchLineIssues calls regex.exec synchronously on the 35-character line with no time limit. Neither the 1,000-character pattern cap nor the 500,000-character input cap limits backtracking on so short an input, so the event loop blocks. CHANGELOG.md:36 nevertheless says ReDoS is prevented. The harm is a stalled server process: no data is exposed or lost, and the caller sees the hang, so harm is none.\",\n    \"evidence\": [\n      \"src/core/customRulesEngine.ts:137-156\",\n      \"src/core/customRulesEngine.ts:184\",\n      \"src/core/customRulesEngine.ts:212\",\n      \"src/core/customRulesEngine.ts:262-275\",\n      \"src/server/handlers.ts:358-366\",\n      \"src/server/handlers.ts:461\",\n      \"CHANGELOG.md:36\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"The repository has no regex time-budget mechanism, no worker and no linear-time regex engine, so add one using Node's built-in `vm` (no new dependency, and executeRules stays synchronous). In src/core/customRulesEngine.ts, add a constant such as MAX_RULE_EXECUTION_MS = 1_000. In executePattern, keep building the RegExp as now, but run the `lines.flatMap(... matchLineIssues ...)` closure through `vm.runInNewContext('run()', { run }, { timeout })`, so that V8 terminates a backtracking exec. Make the budget one deadline shared by all rules in an executeRules call: pass the remaining milliseconds (an integer of at least 1) to each rule, so many slow rules cannot multiply the stall. A timeout must not be swallowed. The server builds the engine with no onRuleError (src/server/handlers.ts:90), so the existing catch would return [] and the tool would report 'No custom rule violations found'. On ERR_SCRIPT_EXECUTION_TIMEOUT, report through onRuleError when it is set. Otherwise throw an Error naming the rule id and the time limit, which the existing catch in attachHandlers (src/server/handlers.ts:102-106) wraps as an McpError. Correct CHANGELOG.md:36 to credit the execution time limit, not the length and flag caps, with mitigating ReDoS, and add the limit to ARCHITECTURE.md:331. Add tests in src/core/__tests__/customRulesEngine.test.ts: '(a+)+$' against 34 'a's followed by '!' returns within the budget, calls onRuleError when it is set, and throws when it is not.\",\n    \"fix_files\": [\n      \"src/core/customRulesEngine.ts\",\n      \"src/core/__tests__/customRulesEngine.test.ts\",\n      \"CHANGELOG.md\",\n      \"ARCHITECTURE.md\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"564a2bb768a3\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. isCustomPatternShape checks id, pattern, severity, category and message but not flags, so a parsed config entry with flags: 5 reaches validatePattern. The allowlist test coerces 5 to '5' and pushes an error, but execution continues to pattern.flags.replace, which is outside the try block and throws a TypeError. flags: ['g'] passes the coerced test and then throws at the same place, and flags: null throws too. Nothing in handleValidateConfig catches it, so the tool call fails with an internal error and the validation report is lost. The failure is visible and damages no data, so harm is none.\",\n    \"evidence\": [\n      \"src/server/configValidator.ts:14-23\",\n      \"src/server/configValidator.ts:115-119\",\n      \"src/server/configValidator.ts:189-191\",\n      \"src/core/customRulesEngine.ts:255-271\",\n      \"src/server/handlers.ts:102-106\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Route this through validatePattern's existing errors list, which validateCustomPattern already prefixes with the entry's index and id. In src/core/customRulesEngine.ts validatePattern, first check `pattern.flags !== undefined && typeof pattern.flags !== 'string'` and push 'Invalid regex flags: must be a string'. Run the ALLOWED_FLAGS_RE test only when flags is a string. When computing `stripped`, call `.replace` only when `typeof pattern.flags === 'string'` and otherwise use 'g', so the pattern itself is still compiled and the remaining checks still report. Do not add flags to isCustomPatternShape: a failure there is reported as 'missing required fields', which would mislead the user, and it would hide the entry's other errors. Add tests to src/server/__tests__/configValidator.test.ts showing that flags of 5, ['g'] and null each produce a report listing the flags error instead of throwing, plus a direct validatePattern test in src/core/__tests__/customRulesEngine.test.ts.\",\n    \"fix_files\": [\n      \"src/core/customRulesEngine.ts\",\n      \"src/core/__tests__/customRulesEngine.test.ts\",\n      \"src/server/__tests__/configValidator.test.ts\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"d05af0e2ab9a\",\n    \"decision\": \"fix\",\n    \"reason\": \"The scenario follows from the code. The path argument is only checked to be a string, fileExists is a bare access() call, and the guard compares only stats.size. /dev/zero reports size 0, so it passes the guard and goes to fs.promises.readFile, which reads until end of file with no limit. A FIFO passes the same way and blocks. A file that grows between the stat and the read also exceeds the cap. The effect is a hung or crashed server process, with no data exposed or lost, so harm is none.\",\n    \"evidence\": [\n      \"src/server/handlers.ts:437-455\",\n      \"src/utils/fileUtils.ts:51-65\",\n      \"src/utils/fileUtils.ts:155-161\",\n      \"src/server/inputParser.ts:406-410\"\n    ],\n    \"improbable\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"The repository has no bounded read. File access goes through the helpers in src/utils/fileUtils.ts, and the regular-file check already used elsewhere is `isFile()` (src/server/dependencyHandlers.ts:162), so extend those. In handleExecuteCustomRules, after the null-stats check, throw McpError(InvalidParams, `Not a regular file: ${path}`) when `!stats.isFile()`. This must come before any open, because opening a FIFO blocks. Keep the stats.size check as the early rejection. Replace `readFile(path)` with a new fileUtils helper, for example `readFileBounded(path, maxBytes): Promise<string | null>`. It opens the file with fs.promises.open, re-checks isFile() on the handle's own stat, reads in a loop until end of file or maxBytes + 1 bytes, returns null when more than maxBytes arrive, decodes the collected buffer as utf-8 once at the end, and closes the handle in a finally block. When it returns null, throw the existing 'File exceeds maximum size' McpError. The bounded read is needed as well as isFile(), because procfs files are regular files that report size 0 and a file can grow after the stat. In src/server/__tests__/handlers.test.ts, add `isFile: () => true` to the mocked stats and mock the new helper. Add a test that a non-regular file of size 0 is rejected without being read, and one that a null bounded read is rejected. Add a fileUtils test that the helper stops at the limit.\",\n    \"fix_files\": [\n      \"src/server/handlers.ts\",\n      \"src/utils/fileUtils.ts\",\n      \"src/server/__tests__/handlers.test.ts\",\n      \"src/utils/__tests__/fileUtils.test.ts\"\n    ],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 49378
+  }
+}

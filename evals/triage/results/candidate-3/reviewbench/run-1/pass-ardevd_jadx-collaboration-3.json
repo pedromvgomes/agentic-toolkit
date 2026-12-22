@@ -1,0 +1,152 @@
+{
+  "dataset": "reviewbench",
+  "pass": "ardevd_jadx-collaboration-3",
+  "run": 1,
+  "commit": "853179dcb73aed6afab52d11324ea3ff3eac8b8a",
+  "handed": [
+    "ardevd_jadx-collaboration-3|d253ab53395f",
+    "ardevd_jadx-collaboration-3|bb696adfa963",
+    "ardevd_jadx-collaboration-3|f994d62a7af3"
+  ],
+  "prompt_sha256": "5a9acadab6f59e3e040e921ebb6b45d20bbdffe96c7a5f4e2007a31b6f3179f8",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 51.3,
+  "cost_usd": 0.5943494,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "d253ab53395f",
+      "decision": "fix",
+      "reason": "Each menu or key trigger starts its own thread (Plugin.kt:44-54), and nothing in the tree serialises them: a search for synchronized, Atomic, Executor and Lock finds no guard. Two overlapping runs both read, modify and write `<repo>.local` through File.writer(), which truncates the file (lines 77-79 and 105-107). They also both run the pre-pull and post-push scripts in the same git working copy. The shipped push.sh runs `git reset`, `git commit` and, when the push fails, `git reset --hard HEAD~1`, so overlapping runs can discard each other's commit. There is a further ordering problem. pull() and push() write `.local` and then queue localRepositoryToProject through uiRun. A second run that takes its snapshot before that apply sees merged remote items missing from the project and records them as deletions (lines 164-168), which a push then propagates.",
+      "evidence": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44-54",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:97-118",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:164-168",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:567-575",
+        "scripts/push.sh:10-16"
+      ],
+      "reachable_by": "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:50",
+      "loses": "A user who triggers Pull or Push again while a sync is still running, by a double press or by Pull then Push, loses merged renames and comments or gets a corrupt `.local` file. Collaborators can receive spurious deletions.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "data",
+      "fix": "The repository has no mechanism for serialising work, so add one in Plugin.kt. Add a private `AtomicBoolean` (for example `syncInProgress`) and a private helper `startSync(action: () -> Unit)`. The helper does `compareAndSet(false, true)`. If that fails, it logs that a sync is already running and returns, without opening a modal dialog, because key auto-repeat would stack dialogs. Otherwise it starts the thread, runs the action, and clears the flag in a `finally`. It also clears the flag if the thread cannot be started. Route all four registrations at lines 44-54 through the helper. The flag must stay set until the merged result has been applied to the project. To do that, run `localRepositoryToProject(localRepository)` at the end of pull() and push() synchronously on the EDT, using the isEventDispatchThread/invokeAndWait pattern already in dialogConflictResolver (ConflictResolvers.kt:168-174). Show the success dialog separately through showInfo afterwards, so the flag is not held while the dialog is open. Add a test that fires the captured `pull` and `push` Runnables back to back while the first run is blocked in the conflict resolver on a latch. It should assert that the second run does not start, and that a new trigger works once the first has finished.",
+      "fix_files": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "bb696adfa963",
+      "decision": "fix",
+      "reason": "pull() snapshots the project on the worker thread at line 550, then waits for the pre-pull script (shipped as a network `git pull`) and possibly for conflict dialogs. At lines 572-573 it replaces the project's whole rename and comment lists from that snapshot merged with the remote. push() does the same at lines 589 and 645-646. localRepositoryToProject reads the current project items only to work out which classes to refresh (lines 393-411). It never merges them, so setProjectRenames and setProjectComments drop anything added since the snapshot. The work runs on a background thread with no modal progress dialog, so the user can edit during that wait. The dropped edit is not in `.local` or the remote either.",
+      "evidence": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:129-143",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:392-407",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:550-575",
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:589-648",
+        "scripts/pull.sh:9"
+      ],
+      "reachable_by": "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44",
+      "loses": "A user who renames something or adds a comment while a Pull or Push is waiting on its script loses that edit, with no warning and no copy in any file.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "data",
+      "fix": "In Plugin.kt, take the project snapshot (getProjectRenames and getProjectComments) on the EDT and wait for it, using the isEventDispatchThread/invokeAndWait pattern already in dialogConflictResolver (ConflictResolvers.kt:168-174). Pass the snapshot into projectToLocalRepository and keep it for the end of the run. In push(), keep the snapshot from the last retry iteration, since each retry takes a new one. In the final EDT step, pass the snapshot to localRepositoryToProject. There, compare the current project items with the snapshot by `identifier` and `matches`, and overlay the differences on the lists built from localRepository before calling setProjectRenames and setProjectComments. Items added or changed since the snapshot replace the merged ones, and items removed since the snapshot are removed. Keep the result sorted by identifier, because localRepositoryToProjectInternal relies on that order. Do the comparison and the assignment in the same EDT action so no edit can fall between them. The written `.local` file stays as merged, so the next sync's projectToLocalRepository picks up the preserved edits as ordinary local changes. The repository has no existing mechanism for this overlay. Keep the script and file I/O off the EDT. Add tests in which the conflict resolver callback adds, changes and removes project renames during a sync, asserting that the edits survive and are sent by the next push.",
+      "fix_files": [
+        "src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "f994d62a7af3",
+      "decision": "dismiss",
+      "reason": "The observation is accurate: the tests call plugin.pull() and plugin.push() directly, and the captured Runnables are unused. It describes cases no test covers, not a test that fails to check what it promises. The tests are named basic0-2 and conflict0-5, and their comments describe merge and conflict results between two plugins. They still exercise those results through the real pull() and push(). None of them claims to cover menu wiring, thread dispatch or overlapping runs. The two concurrency defects the finding mentions are decided under their own findings.",
+      "evidence": [
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:32-47",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:126-146",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:168-185",
+        "src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:266-289"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I read every test in PluginTest.kt, the only test file, and found none whose name or comment promises the menu or key wiring, the background dispatch or overlapping syncs. No existing test therefore passes with its promised behaviour broken. The registrations at Plugin.kt:44-54 do call pull() and push() as written, so nobody loses anything from the missing case. The unused captured Runnables are harmless test fixture code.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 49881,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.5943494,
+    "usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 57366,
+      "cache_read_input_tokens": 65987,
+      "output_tokens": 6110,
+      "output_tokens_details": {
+        "thinking_tokens": 1977
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 57366,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4576,
+          "cache_read_input_tokens": 52874,
+          "cache_creation_input_tokens": 9557,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 9557
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 6,
+        "outputTokens": 6110,
+        "cacheReadInputTokens": 65987,
+        "cacheCreationInputTokens": 57366,
+        "webSearchRequests": 0,
+        "costUSD": 0.5943494,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1977,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 57366,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 12,
+    "subtype": "success",
+    "result": "{\"decisions\": [{\"fingerprint\": \"d253ab53395f\", \"decision\": \"fix\", \"reason\": \"Each menu or key trigger starts its own thread (Plugin.kt:44-54), and nothing in the tree serialises them: a search for synchronized, Atomic, Executor and Lock finds no guard. Two overlapping runs both read, modify and write `<repo>.local` through File.writer(), which truncates the file (lines 77-79 and 105-107). They also both run the pre-pull and post-push scripts in the same git working copy. The shipped push.sh runs `git reset`, `git commit` and, when the push fails, `git reset --hard HEAD~1`, so overlapping runs can discard each other's commit. There is a further ordering problem. pull() and push() write `.local` and then queue localRepositoryToProject through uiRun. A second run that takes its snapshot before that apply sees merged remote items missing from the project and records them as deletions (lines 164-168), which a push then propagates.\", \"evidence\": [\"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44-54\", \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:97-118\", \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:164-168\", \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:567-575\", \"scripts/push.sh:10-16\"], \"reachable_by\": \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:50\", \"loses\": \"A user who triggers Pull or Push again while a sync is still running, by a double press or by Pull then Push, loses merged renames and comments or gets a corrupt `.local` file. Collaborators can receive spurious deletions.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"data\", \"fix\": \"The repository has no mechanism for serialising work, so add one in Plugin.kt. Add a private `AtomicBoolean` (for example `syncInProgress`) and a private helper `startSync(action: () -> Unit)`. The helper does `compareAndSet(false, true)`. If that fails, it logs that a sync is already running and returns, without opening a modal dialog, because key auto-repeat would stack dialogs. Otherwise it starts the thread, runs the action, and clears the flag in a `finally`. It also clears the flag if the thread cannot be started. Route all four registrations at lines 44-54 through the helper. The flag must stay set until the merged result has been applied to the project. To do that, run `localRepositoryToProject(localRepository)` at the end of pull() and push() synchronously on the EDT, using the isEventDispatchThread/invokeAndWait pattern already in dialogConflictResolver (ConflictResolvers.kt:168-174). Show the success dialog separately through showInfo afterwards, so the flag is not held while the dialog is open. Add a test that fires the captured `pull` and `push` Runnables back to back while the first run is blocked in the conflict resolver on a latch. It should assert that the second run does not start, and that a new trigger works once the first has finished.\", \"fix_files\": [\"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt\", \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt\"], \"local_fix\": false, \"intricate\": true}, {\"fingerprint\": \"bb696adfa963\", \"decision\": \"fix\", \"reason\": \"pull() snapshots the project on the worker thread at line 550, then waits for the pre-pull script (shipped as a network `git pull`) and possibly for conflict dialogs. At lines 572-573 it replaces the project's whole rename and comment lists from that snapshot merged with the remote. push() does the same at lines 589 and 645-646. localRepositoryToProject reads the current project items only to work out which classes to refresh (lines 393-411). It never merges them, so setProjectRenames and setProjectComments drop anything added since the snapshot. The work runs on a background thread with no modal progress dialog, so the user can edit during that wait. The dropped edit is not in `.local` or the remote either.\", \"evidence\": [\"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:129-143\", \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:392-407\", \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:550-575\", \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:589-648\", \"scripts/pull.sh:9\"], \"reachable_by\": \"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt:44\", \"loses\": \"A user who renames something or adds a comment while a Pull or Push is waiting on its script loses that edit, with no warning and no copy in any file.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"data\", \"fix\": \"In Plugin.kt, take the project snapshot (getProjectRenames and getProjectComments) on the EDT and wait for it, using the isEventDispatchThread/invokeAndWait pattern already in dialogConflictResolver (ConflictResolvers.kt:168-174). Pass the snapshot into projectToLocalRepository and keep it for the end of the run. In push(), keep the snapshot from the last retry iteration, since each retry takes a new one. In the final EDT step, pass the snapshot to localRepositoryToProject. There, compare the current project items with the snapshot by `identifier` and `matches`, and overlay the differences on the lists built from localRepository before calling setProjectRenames and setProjectComments. Items added or changed since the snapshot replace the merged ones, and items removed since the snapshot are removed. Keep the result sorted by identifier, because localRepositoryToProjectInternal relies on that order. Do the comparison and the assignment in the same EDT action so no edit can fall between them. The written `.local` file stays as merged, so the next sync's projectToLocalRepository picks up the preserved edits as ordinary local changes. The repository has no existing mechanism for this overlay. Keep the script and file I/O off the EDT. Add tests in which the conflict resolver callback adds, changes and removes project renames during a sync, asserting that the edits survive and are sent by the next push.\", \"fix_files\": [\"src/main/kotlin/uk/oshawk/jadx/collaboration/Plugin.kt\", \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt\"], \"local_fix\": false, \"intricate\": true}, {\"fingerprint\": \"f994d62a7af3\", \"decision\": \"dismiss\", \"reason\": \"The observation is accurate: the tests call plugin.pull() and plugin.push() directly, and the captured Runnables are unused. It describes cases no test covers, not a test that fails to check what it promises. The tests are named basic0-2 and conflict0-5, and their comments describe merge and conflict results between two plugins. They still exercise those results through the real pull() and push(). None of them claims to cover menu wiring, thread dispatch or overlapping runs. The two concurrency defects the finding mentions are decided under their own findings.\", \"evidence\": [\"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:32-47\", \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:126-146\", \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:168-185\", \"src/test/kotlin/uk/oshawk/jadx/collaboration/PluginTest.kt:266-289\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I read every test in PluginTest.kt, the only test file, and found none whose name or comment promises the menu or key wiring, the background dispatch or overlapping syncs. No existing test therefore passes with its promised behaviour broken. The registrations at Plugin.kt:44-54 do call pull() and push() as written, so nobody loses anything from the missing case. The unused captured Runnables are harmless test fixture code.\", \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false}]}",
+    "duration_ms": 50784
+  }
+}
