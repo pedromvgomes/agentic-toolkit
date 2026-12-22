@@ -1948,7 +1948,7 @@ func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 			continue
 		}
 		for _, want := range []string{
-			"quote the `next` value that `" + loop.status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`.",
+			"quote the `next` value that `" + loop.status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped` or `stalled`.",
 			loop.early,
 			"A loop that stopped for any other reason did not finish",
 			"The loop never stops because a pass found \"little\"",

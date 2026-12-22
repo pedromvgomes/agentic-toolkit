@@ -192,7 +192,7 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
   `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
   `next` value that `agtk code-review loop status --phase local` printed when it ended, with
-  the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`. A
+  the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped` or `stalled`. A
   stop reached before its pass read `status`, such as no verdict, says that pass read no status;
   a dry run reads no status, so it quotes no `next` or `standing` and does not continue. A loop
   that stopped for any other reason did not finish: it says what it was doing and continues, or
