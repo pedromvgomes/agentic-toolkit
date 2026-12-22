@@ -1,6 +1,6 @@
 ---
 about: "a finding with no quoted evidence is dropped while decoding and counted nowhere"
-saw: "source/toolkit/internal/reviewrun/invoke.go"
+saw: ["source/toolkit/internal/reviewrun/invoke.go"]
 ---
 
 `decodeFindings` in `source/toolkit/internal/reviewrun/invoke.go` skips a finding whose evidence
