@@ -309,6 +309,9 @@ parsed, before anything is buffered or sent.
 token (`agtk usage login`), replaces a Collector of a different agtk version or one sending with a different ingest token, and prints
 `already running` when the running one is current, so a change to `usage.outbox_max_bytes` or
 `usage.request_timeout` (read at start) takes effect after `agtk monitor stop` and a new start.
+Only `HOME`, `PATH`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables,
+`SSL_CERT_FILE`, `SSL_CERT_DIR` and `AGTK_USAGE_*` reach the Collector from the starting shell;
+`GH_TOKEN` does not.
 `agtk monitor stop` waits for the exports being received to be answered and for the process to exit;
 rows held in the Outbox and not yet sent stay on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows held for another token stay until such a Collector runs or the Outbox bound displaces them, so a container
 or job discarded after stop sets `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a

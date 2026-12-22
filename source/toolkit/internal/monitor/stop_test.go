@@ -520,12 +520,21 @@ func TestStopWithNoLockBoundWaitsForTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	releaseOnSleep(t, 1, release)
+	calls := releaseOnSleep(t, 1, release)
 	f := &fakeProcs{probes: []Result{{Kind: None}}}
 	cfg := f.config(dir)
 	cfg.LockBound = 0
+	cfg.Probe = func(ctx context.Context, port int) Result {
+		if *calls == 0 {
+			t.Error("probed while another command held the lock")
+		}
+		return f.probe(ctx, port)
+	}
 	if out, err := Stop(context.Background(), cfg); err != nil || out.Message != "not running" {
 		t.Fatalf("Stop = %+v, %v, want it to outwait the lock's holder", out, err)
+	}
+	if *calls != 1 || f.probeCalls == 0 {
+		t.Errorf("waited %d times for the lock and probed %d times, want 1 and at least 1", *calls, f.probeCalls)
 	}
 }
 

@@ -70,6 +70,9 @@ func Run(ctx context.Context, cfg RunConfig) error {
 			return err
 		}
 	}
+	// The git the collector runs to resolve a session's repo inherits this
+	// process's environment.
+	usagetoken.Withhold()
 	sender, err := usageingest.NewSender(tok, usageingest.Options{Doer: cfg.Doer, RequestTimeout: cfg.RequestTimeout})
 	if err != nil {
 		return err

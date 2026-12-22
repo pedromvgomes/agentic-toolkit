@@ -21,11 +21,12 @@ import (
 const EnvVar = "AGTK_USAGE_TOKEN"
 
 // Withhold removes AGTK_USAGE_TOKEN from this process's environment, so the
-// model CLIs agtk spawns do not inherit it. It protects the environment
-// variable only: the token file under usagestate.Dir() is a 0600 file the
-// user's own account can read, and a model run with file-read access can open
-// it. A command that hands work to a model calls Withhold before the first
-// spawn and never pushes usage itself.
+// model CLIs agtk spawns and the git the collector runs do not inherit it. It
+// protects the environment variable only: the token file under
+// usagestate.Dir() is a 0600 file the user's own account can read, and a model
+// run with file-read access can open it. A command that hands work to a model calls Withhold before the first
+// spawn and never pushes usage itself. The collector calls it once it has
+// resolved the token.
 func Withhold() {
 	_ = os.Unsetenv(EnvVar)
 }

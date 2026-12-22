@@ -220,6 +220,22 @@ func TestRunWithoutATokenServesNothing(t *testing.T) {
 	}
 }
 
+func TestRunWithholdsTheResolvedTokenFromItsSubprocesses(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv(usagetoken.EnvVar, runToken)
+	dir := t.TempDir()
+	cfg := runConfig(t, dir, freePort(t))
+	cfg.Token = usagetoken.Token{}
+	stop, _ := start(t, cfg)
+	waitFor(t, "the pid file", func() bool { _, _, err := ReadPid(dir); return err == nil })
+	if _, set := os.LookupEnv(usagetoken.EnvVar); set {
+		t.Errorf("%s is still set while the collector serves", usagetoken.EnvVar)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+}
+
 func TestRunRefusesANegativeOutboxBound(t *testing.T) {
 	cfg := runConfig(t, t.TempDir(), freePort(t))
 	cfg.OutboxMaxBytes = -1

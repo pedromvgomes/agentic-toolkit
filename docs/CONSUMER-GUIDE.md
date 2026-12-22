@@ -1025,6 +1025,9 @@ and waits until it answers. It needs an ingest token and refuses to start withou
 holds the lock. The Collector reads `usage.outbox_max_bytes` and `usage.request_timeout` when it
 starts, and `agtk monitor start` prints `already running` for a running Collector of the same version
 and token, so a change to either takes effect after `agtk monitor stop` and a new start.
+The Collector runs with a restricted environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CONFIG_HOME`,
+`XDG_STATE_HOME`, `AGTK_HOME`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR` and every
+`AGTK_USAGE_*` variable reach it, and nothing else in the starting shell does, `GH_TOKEN` included.
 `agtk monitor stop` signals the Collector, waits for the exports being received to be answered and for
 the process to exit, and succeeds when none is running. Rows held in the Outbox and not yet sent stay
 on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows

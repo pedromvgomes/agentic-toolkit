@@ -427,7 +427,12 @@ func TestStartNamesTheLogAndLeavesTheChildRunningWhenItNeverAnswers(t *testing.T
 	}
 }
 
-func TestStartSpawnsThisExecutableDetachedWithTheLogAndNoEnvironment(t *testing.T) {
+func TestStartSpawnsThisExecutableDetachedWithTheLogAndARestrictedEnvironment(t *testing.T) {
+	passed := []string{"HOME", "HTTPS_PROXY", "AGTK_USAGE_REQUEST_TIMEOUT", usagetoken.EnvVar}
+	dropped := []string{"GH_TOKEN", "GITHUB_TOKEN", "AGTK_SIGNING_KEY_B64"}
+	for _, name := range slices.Concat(passed, dropped) {
+		t.Setenv(name, "value-of-"+name)
+	}
 	dir := t.TempDir()
 	w := &fakeWorld{port: Result{Kind: None}}
 	cfg := w.config(dir)
@@ -457,11 +462,36 @@ func TestStartSpawnsThisExecutableDetachedWithTheLogAndNoEnvironment(t *testing.
 			t.Errorf("%s = %v, want %s", name, out, LogPath(dir))
 		}
 	}
-	if cmd.Env != nil {
-		t.Errorf("Env = %v, want nil so the environment is inherited", cmd.Env)
+	for _, name := range passed {
+		if !slices.Contains(cmd.Env, name+"=value-of-"+name) {
+			t.Errorf("%s did not reach the collector", name)
+		}
+	}
+	for _, name := range dropped {
+		if slices.ContainsFunc(cmd.Env, func(e string) bool { return strings.HasPrefix(e, name+"=") }) {
+			t.Errorf("%s reached the collector", name)
+		}
 	}
 	if fi, err := os.Stat(LogPath(dir)); err != nil || fi.Mode().Perm() != fileMode {
 		t.Errorf("log = %v, %v", fi, err)
+	}
+}
+
+func TestCollectorEnvKeepsOnlyWhatTheCollectorNeeds(t *testing.T) {
+	kept := []string{
+		"HOME=/h", "PATH=/bin", "TMPDIR=/tmp",
+		"XDG_CONFIG_HOME=/c", "XDG_STATE_HOME=/s", "AGTK_HOME=/a",
+		"HTTP_PROXY=a", "HTTPS_PROXY=b", "NO_PROXY=c",
+		"http_proxy=d", "https_proxy=e", "no_proxy=f",
+		"SSL_CERT_FILE=/f", "SSL_CERT_DIR=/d",
+		"AGTK_USAGE_COLLECTOR_PORT=1",
+	}
+	dropped := []string{"GH_TOKEN=x", "AGTK_SIGNING_KEY_B64=x", "AGTK_GH_USER=x", "HOMEBREW_PREFIX=/x", "MY_AGTK_USAGE_X=x"}
+	if got := collectorEnv(slices.Concat(dropped, kept)); !slices.Equal(got, kept) {
+		t.Errorf("collectorEnv = %v, want %v", got, kept)
+	}
+	if got := collectorEnv(dropped); got == nil || len(got) != 0 {
+		t.Errorf("collectorEnv = %#v, want empty and not nil: a nil Env inherits everything", got)
 	}
 }
 
@@ -552,12 +582,21 @@ func TestStartWithNoLockBoundWaitsForTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	releaseOnSleep(t, 1, release)
+	calls := releaseOnSleep(t, 1, release)
 	w := &fakeWorld{port: Result{Kind: None}}
 	cfg := w.config(dir)
 	cfg.LockBound = 0
+	cfg.Probe = func(ctx context.Context, port int) Result {
+		if *calls == 0 {
+			t.Error("probed while another command held the lock")
+		}
+		return w.probe(ctx, port)
+	}
 	if out, err := Start(context.Background(), cfg); err != nil || out.Message != "started (pid 5151)" {
 		t.Fatalf("Start = %+v, %v, want it to outwait the lock's holder", out, err)
+	}
+	if *calls != 1 || w.probes == 0 {
+		t.Errorf("waited %d times for the lock and probed %d times, want 1 and at least 1", *calls, w.probes)
 	}
 }
 
@@ -581,7 +620,7 @@ func TestStartGivesUpWhenTheLockStaysHeld(t *testing.T) {
 	}
 }
 
-func TestStartStopsTheCollectorOnAnotherPortBeforeTheOneOnThisPort(t *testing.T) {
+func TestStartRefusesAnUnrecordedCollectorBeforeStoppingTheOneOnAnotherPort(t *testing.T) {
 	dir := t.TempDir()
 	if err := WritePid(dir, oldPID, 40001, 0); err != nil {
 		t.Fatal(err)
@@ -597,12 +636,12 @@ func TestStartStopsTheCollectorOnAnotherPortBeforeTheOneOnThisPort(t *testing.T)
 		return Result{Kind: Daemon, Version: "v0.33.0", PID: 6161}
 	}
 	_, err := Start(context.Background(), cfg)
-	wantStartError(t, err, "v0.33.0", "6161")
-	if !slices.Equal(w.signalled, []int{oldPID}) {
-		t.Errorf("signalled %v, want [%d]", w.signalled, oldPID)
+	wantStartError(t, err, "6161", "47123", PidPath(dir), "nothing signalled")
+	if len(w.spawned) != 0 || len(w.signalled) != 0 {
+		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
 	}
-	if len(w.spawned) != 0 {
-		t.Errorf("spawned %d collectors on a port that is held", len(w.spawned))
+	if pid, port, err := ReadPid(dir); err != nil || pid != oldPID || port != 40001 {
+		t.Errorf("record = pid %d, port %d, %v, want pid %d on port 40001", pid, port, err, oldPID)
 	}
 }
 
@@ -650,6 +689,35 @@ func TestStartSpawnsNothingWithoutALog(t *testing.T) {
 	wantStartError(t, err, LogPath(dir))
 	if len(w.spawned) != 0 {
 		t.Errorf("spawned %d times", len(w.spawned))
+	}
+}
+
+func TestStartCutsShortAProbeInFlightAtTheDeadline(t *testing.T) {
+	dir := t.TempDir()
+	w := &fakeWorld{port: Result{Kind: None}}
+	cfg := w.config(dir)
+	cfg.Wait = 30 * time.Millisecond
+	blocked := 0
+	cfg.Probe = func(ctx context.Context, _ int) Result {
+		if len(w.spawned) == 0 {
+			return Result{Kind: None}
+		}
+		blocked++
+		select {
+		case <-ctx.Done():
+		case <-time.After(probeTimeout):
+			t.Error("the probe outlived the wait")
+		}
+		return Result{Kind: Foreign}
+	}
+	began := time.Now()
+	_, err := Start(context.Background(), cfg)
+	wantStartError(t, err, "did not answer on port 47123", LogPath(dir))
+	if took := time.Since(began); took >= probeTimeout {
+		t.Errorf("Start took %v with a wait of %v", took, cfg.Wait)
+	}
+	if blocked != 1 {
+		t.Errorf("probed %d times after the spawn, want 1: a probe started after the deadline", blocked)
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,7 +19,22 @@ const (
 	DefaultStartWait = 10 * time.Second
 
 	defaultStartPoll = 100 * time.Millisecond
+
+	// usageEnvPrefix starts the variables that override usage.* settings and
+	// the one that holds the ingest token.
+	usageEnvPrefix = "AGTK_USAGE_"
 )
+
+// collectorEnvNames are the variables the collector needs besides those with
+// usageEnvPrefix: to find its configuration, its state directory and git, and
+// to reach the ingest endpoint.
+var collectorEnvNames = []string{
+	"HOME", "PATH", "TMPDIR",
+	"XDG_CONFIG_HOME", "XDG_STATE_HOME", "AGTK_HOME",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+	"http_proxy", "https_proxy", "no_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR",
+}
 
 // StartConfig is what Start needs. The function fields are nil outside tests.
 type StartConfig struct {
@@ -84,10 +101,12 @@ func (e *StartError) Unwrap() error { return e.Err }
 // overlapping on one Store would forward the same rows twice. A matching
 // listener counts as already running only when it is the collector cfg.Dir
 // records; any other is refused, since a stop from cfg.Dir could not stop it.
-// Nothing is spawned without an
-// ingest token. Only the token's non-secret identifiers are compared; its
-// secret is never read, printed or passed by this package: the collector
-// inherits the environment and resolves the token itself.
+// A collector on cfg.Port that cfg.Dir does not record is refused before the
+// recorded one on another port is stopped, so a refusal never takes a running
+// collector offline. Nothing is spawned without an ingest token. Only the
+// token's non-secret identifiers are compared; its secret is never printed or
+// logged by this package. The collector resolves the token itself, from the
+// token file or the variable collectorEnv passes on.
 func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	probe, resolve, alive, running := cfg.Probe, cfg.ResolveToken, cfg.Alive, cfg.CollectorRunning
 	if probe == nil {
@@ -155,11 +174,13 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	}
 	matches := res.Kind == Daemon && res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination
 	// Read after the probe: a collector records its pid before it serves, so
-	// one that answered has its record in place.
+	// one that answered has its record in place. Checked before any stop: a
+	// collector this directory does not record keeps the port, so stopping the
+	// recorded one on another port would leave none running.
+	if res.Kind == Daemon && (matches || elsewhere) && !recorded(cfg.Dir, cfg.Port, res.PID, running) {
+		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is served by pid %d, which is not the collector %s records; nothing signalled (stop it from its own state directory or set usage.collector_port to another port)", cfg.Port, res.PID, PidPath(cfg.Dir))}
+	}
 	if matches {
-		if !recorded(cfg.Dir, cfg.Port, res.PID, running) {
-			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is served by pid %d, which is not the collector %s records; nothing signalled (stop it from its own state directory or set usage.collector_port to another port)", cfg.Port, res.PID, PidPath(cfg.Dir))}
-		}
 		return Outcome{Message: "already running"}, nil
 	}
 	if elsewhere || live && res.Kind == None {
@@ -180,8 +201,8 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 }
 
 // spawn starts the collector detached from this process: in its own session,
-// reading /dev/null and writing the log. Env stays nil so the collector
-// inherits this process's environment.
+// reading /dev/null and writing the log, with the environment collectorEnv
+// keeps.
 func spawn(cfg StartConfig) error {
 	args := cfg.Args
 	if args == nil {
@@ -209,6 +230,7 @@ func spawn(cfg StartConfig) error {
 
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(args[0], args[1:]...) // #nosec G204 -- args is this process's own os.Executable with a fixed argv unless a test names a command, and no shell is involved
+	cmd.Env = collectorEnv(os.Environ())
 	cmd.Stdin = devNull
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -217,6 +239,21 @@ func spawn(cfg StartConfig) error {
 		return &StartError{Message: "monitor: spawn the collector", Err: err}
 	}
 	return nil
+}
+
+// collectorEnv returns the entries of environ the collector needs. The
+// collector outlives the shell that started it and passes its environment to
+// git, so a GitHub token or signing key in that shell must not reach it. The
+// result is never nil: exec.Cmd reads a nil Env as the whole environment.
+func collectorEnv(environ []string) []string {
+	kept := []string{}
+	for _, entry := range environ {
+		name, _, _ := strings.Cut(entry, "=")
+		if slices.Contains(collectorEnvNames, name) || strings.HasPrefix(name, usageEnvPrefix) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
 }
 
 // startDetached starts cmd and releases it unwaited: the collector outlives
@@ -243,8 +280,9 @@ func recorded(dir string, port, answered int, running func(string) (bool, error)
 // awaitStarted probes until a collector of this binary's version answers and
 // is the one this state directory records on cfg.Port. Any other listener that
 // took the port first leaves the spawned collector unable to bind, so its
-// answer is not a start. On timeout the spawned process is left alone: it may
-// yet come up, and the log says why it has not.
+// answer is not a start. The wait bounds the probes too: one in flight at the
+// deadline is cut short and none starts after it. On timeout the spawned
+// process is left alone: it may yet come up, and the log says why it has not.
 func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) Result, running func(string) (bool, error)) (Outcome, error) {
 	wait, poll := cfg.Wait, cfg.Poll
 	if wait <= 0 {
@@ -253,20 +291,25 @@ func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Conte
 	if poll <= 0 {
 		poll = defaultStartPoll
 	}
-	deadline := time.NewTimer(wait)
-	defer deadline.Stop()
+	waitCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
-		if res := probe(ctx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version && recorded(cfg.Dir, cfg.Port, res.PID, running) {
+		if res := probe(waitCtx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version && recorded(cfg.Dir, cfg.Port, res.PID, running) {
 			return Outcome{Message: fmt.Sprintf("started (pid %d)", res.PID)}, nil
 		}
 		select {
 		case <-tick.C:
-		case <-deadline.C:
-			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: the collector did not answer on port %d within %s; see %s", cfg.Port, wait, LogPath(cfg.Dir))}
-		case <-ctx.Done():
-			return Outcome{}, &StartError{Message: "monitor: stopped waiting for the collector to answer", Err: ctx.Err()}
+		case <-waitCtx.Done():
 		}
+		// Select picks at random when a tick and the deadline are both ready.
+		if waitCtx.Err() == nil {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return Outcome{}, &StartError{Message: "monitor: stopped waiting for the collector to answer", Err: err}
+		}
+		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: the collector did not answer on port %d within %s; see %s", cfg.Port, wait, LogPath(cfg.Dir))}
 	}
 }
