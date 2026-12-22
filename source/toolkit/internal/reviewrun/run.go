@@ -737,7 +737,7 @@ func reviewerJob(opts Options, inv invoker, runner review.Runner, planned Planne
 		// can be acted on, and an empty set from it would read as a reviewer
 		// that looked and found nothing — a clean review it never gave.
 		if len(findings) == 0 && refused > 0 {
-			out.Report = Unavailable("%s filed %d finding(s) and every one was refused for stating no failure scenario",
+			out.Report = Unavailable("%s filed %d finding(s) and every one was refused for stating no failure scenario or quoting no evidence",
 				planned.Label, refused)
 			out.Report.Refused = refused
 			out.Report.Attacks = attacks

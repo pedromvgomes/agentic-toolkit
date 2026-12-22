@@ -230,12 +230,14 @@ const accountLimit = 400
 // decodeFindings turns a reviewer's structured answer into findings, and
 // counts the findings it refused.
 //
-// A finding with no failure scenario is refused rather than carried: nobody
-// can dispute a claim that never says how the change fails, so it can only be
-// dismissed by assertion. A prompt-injection finding is exempt, because the
-// quote is the whole of its claim. Refusals are counted rather than dropped
-// silently, so a reviewer whose every finding was refused can be told apart
-// from one that found nothing.
+// A finding that quotes no evidence is refused, prompt-injection ones
+// included: it has no identity. So is a finding with no failure scenario:
+// nobody can dispute a claim that never says how the change fails, so it can
+// only be dismissed by assertion. A prompt-injection finding is exempt from
+// that second rule, because the quote is the whole of its claim. Refusals are
+// counted rather than dropped silently, so a reviewer whose every finding was
+// refused can be told apart from one that found nothing, and no review vouches
+// for a list a raised finding is missing from.
 func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, int, error) {
 	var answer reviewerAnswer
 	if err := json.Unmarshal(raw, &answer); err != nil {
@@ -245,9 +247,10 @@ func decodeFindings(raw json.RawMessage, reviewer string) ([]Finding, int, error
 	refused := 0
 	for _, f := range answer.Findings {
 		// A finding with no quote has no identity, and the schema compels the
-		// quote. One that arrives without it is dropped rather than carried
+		// quote. One that arrives without it is refused rather than carried
 		// with an empty fingerprint that would collide with every other.
 		if strings.TrimSpace(f.Evidence) == "" {
+			refused++
 			continue
 		}
 		severity := f.Severity

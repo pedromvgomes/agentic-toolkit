@@ -142,9 +142,12 @@ func TestDecodeFindingsDropsAFindingWithNoEvidence(t *testing.T) {
 	raw := json.RawMessage(`{"findings":[
       {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","failure_scenario":"s","evidence":"  "},
       {"path":"b.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"y","failure_scenario":"s","evidence":"z"}]}`)
-	got, _, err := decodeFindings(raw, "correctness")
+	got, refused, err := decodeFindings(raw, "correctness")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if refused != 1 {
+		t.Errorf("refused %d findings, want 1", refused)
 	}
 	if len(got) != 1 || got[0].Path != "b.go" {
 		t.Fatalf("an unquotable finding survived: %+v", got)
@@ -242,6 +245,23 @@ func TestARefusedFindingIsCountedInTheReviewRecord(t *testing.T) {
 	if !strings.Contains(out.Record(), "1 refused for stating no failure scenario") {
 		t.Errorf("the record does not count the refusal: %q", out.Record())
 	}
+}
+
+// A list missing a raised finding reads that finding as fixed, so a refusal for
+// want of evidence keeps the review from vouching.
+func TestAFindingWithNoEvidenceKeepsTheReviewFromVouching(t *testing.T) {
+	h := newHarness(t, 1, false, true)
+	inv := &scripted{
+		limits: map[string]int{"claudecode": 0},
+		reviewer: []string{`{"findings":[
+          {"path":"a.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"x","failure_scenario":"s","evidence":""},
+          {"path":"b.go","start_line":1,"end_line":1,"category":"c","severity":"RED","confidence":"high","issue":"y","failure_scenario":"a nil map","evidence":"y := 2"}]}`},
+		judge: `{"findings":[{"id":"f1","severity":"RED","issue":"kept"}],"good":[]}`,
+	}
+	out := h.pipeline(t, inv)
+	out.vouch(false, nil, t.TempDir())
+
+	wantUnvouched(t, out, "refused")
 }
 
 // A severity off the ladder becomes AMBER rather than being dropped or read as

@@ -96,7 +96,7 @@ func (r *Review) unvouched(namedPanel bool, excluded []review.ChangedFile, code 
 	case r.Since != "":
 		return "the review read only what changed since " + r.Since + ", so a finding in code outside that is missing from the list"
 	case r.Refused() > 0:
-		return fmt.Sprintf("%d finding(s) were refused for stating no failure scenario", r.Refused())
+		return fmt.Sprintf("%d finding(s) were refused for stating no failure scenario or quoting no evidence", r.Refused())
 	case namedPanel:
 		return "the caller named the panel, which may lack the reviewer that found a defect"
 	case r.Threads.Reason != "":

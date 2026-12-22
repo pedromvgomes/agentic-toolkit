@@ -482,7 +482,8 @@ type reviewOutJSON struct {
 	// Validated is false when nothing checked the findings: the panel does not
 	// validate, or no validator run answered.
 	Validated bool `json:"validated"`
-	// Refused counts the findings refused for stating no failure scenario.
+	// Refused counts the findings refused for stating no failure scenario or
+	// quoting no evidence.
 	Refused  int          `json:"refused"`
 	Reported reportedJSON `json:"reported"`
 	CostUSD  float64      `json:"cost_usd"`
@@ -578,7 +579,8 @@ type runReportJSON struct {
 	Available bool   `json:"available"`
 	Reason    string `json:"reason,omitempty"`
 	Findings  int    `json:"findings"`
-	// Refused counts the findings this run filed with no failure scenario.
+	// Refused counts the findings this run filed and agtk refused for stating
+	// no failure scenario or quoting no evidence.
 	Refused int `json:"refused,omitempty"`
 	// Attacks are what the run says it tried, and how each ended.
 	Attacks []string `json:"attacks,omitempty"`

@@ -31,7 +31,7 @@ type Report struct {
 	// see.
 	Missing bool
 	// Refused counts the findings the run filed and agtk refused for stating
-	// no failure scenario. Carried whether or not the run answered: a run
+	// no failure scenario or quoting no evidence. Carried whether or not the run answered: a run
 	// whose every finding was refused did not answer, and how many it filed
 	// is the account of why.
 	Refused int
@@ -350,7 +350,7 @@ func (r *Review) Counts() map[Severity]int {
 }
 
 // Refused is how many findings the reviewers filed and agtk refused for
-// stating no failure scenario, across every run.
+// stating no failure scenario or quoting no evidence, across every run.
 func (r *Review) Refused() int {
 	n := 0
 	for _, run := range r.Reports {
@@ -386,7 +386,7 @@ func (r *Review) Record() string {
 		fmt.Fprintf(&b, ", %d with a missing provider and answered by the fallback", absent)
 	}
 	if n := r.Refused(); n > 0 {
-		fmt.Fprintf(&b, ", %d refused for stating no failure scenario", n)
+		fmt.Fprintf(&b, ", %d refused for stating no failure scenario or quoting no evidence", n)
 	}
 	if r.DroppedByValidator > 0 {
 		fmt.Fprintf(&b, ", %d dropped by a validator", r.DroppedByValidator)
