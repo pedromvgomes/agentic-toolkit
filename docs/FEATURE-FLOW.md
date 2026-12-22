@@ -124,7 +124,8 @@ program, so in default permission mode that prompt still catches it. A Factory s
 - **Severity:** `agtk:severity-red`, `agtk:severity-amber`, `agtk:severity-green`. An issue
   carrying `agtk:deferred` carries exactly one, the severity of the finding deferred to it.
 - **State:** `agtk:blocked`, `agtk:queued`, `agtk:in-progress`, `agtk:in-review`, `agtk:failed`,
-  `agtk:needs-human`. An item carries at most one.
+  `agtk:needs-human`. An item carries at most one. On a pull request, `agtk:needs-human` says the
+  review loop waits for its owner's answer ("When the loop asks you").
 - **Flags:** `agtk:stub` (a goal and nothing to implement) and `agtk:needs-info` (a body that
   leaves something open). Verify refuses both.
 
@@ -316,10 +317,12 @@ three such refusals, or when a commit a refused pass covered has left the histor
 The loop is **clean** when a pass leaves nothing to fix — it found nothing, or dismissed all it
 found — and the Dismissal check has agreed. It is not clean when it **stalls** (a decided fix
 landed no commit), is **capped** (the last pass the cap allows, five by default, still landed fixes nobody reviewed), reaches
-**no verdict** (the review could not look) or is **rejected**. Each of those stops the
-run without a pull request, the commits left on the branch; unattended, the item is labelled
-`agtk:failed`. The report then carries the loop's own account, `agtk code-review loop report
---phase local`.
+**no verdict** (the review could not look), is **rejected**, leaves a finding **carried** (its
+redesign did not close it) or ends **left for a person**. None of them stops the run: **the pull request
+always opens**, and its first review posts what the loop left open as findings like any other, with
+what was tried (ADR 0064). What still stops the run before it is a failing test suite, an unmet
+predecessor or a refused push. The report then says the review is not clean and carries the loop's own
+account, `agtk code-review loop report --phase local`.
 The report carries every pass's findings and cost, every dismissal with its evidence and its
 check verdict, and each escalation's outcome.
 
@@ -349,8 +352,39 @@ such as `agtk code-review loop raise --phase pr --max <n>`. Stalled and capped t
 the pull request mergeable, and the closing report says the review is not clean and links that
 comment: you decide from it whether to merge as it stands or raise the cap, after which running
 `review-pull-request` again takes the next pass. Left for a person, no verdict, rejected
-and an unchecked thread stop the run with the pull request open and not ready: unattended, the
-item is labelled `agtk:needs-human`.
+and an unchecked thread stop the run with the pull request open and not ready. Unattended, no verdict
+and an unchecked thread label the item `agtk:needs-human`; the other two ask you on the pull request.
+
+### When the loop asks you
+
+Some decisions are the owner's: a bug whose redesign failed or that the last pass left unfixed, a step
+whose reports were refused three times, and text that reads as an instruction to the reviewer. The loop
+runs `agtk code-review ask --pr <N>`, which posts one **Owner question** ([CONTEXT.md](../CONTEXT.md))
+per decision as the review App and labels **the pull request** `agtk:needs-human`; the item stays
+`agtk:in-review`. Reaching the pass cap is not a question.
+
+Reply on the question's thread, from any account that can push, with one of the lines it offers:
+
+| Reply | Offered for | What happens |
+|---|---|---|
+| `agtk: defer` | a bug | an issue is opened for it, its patches are taken out, and the loop goes on |
+| `agtk: direct <how>` | a bug, before ten passes | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
+| `agtk: more` | a refused step | the step is tried again |
+| `agtk: cleared` | text addressed to the reviewer | it is recorded as harmless |
+| `agtk: stop` | any | the loop ends, the pull request stays open and the item is labelled `agtk:failed` |
+
+Then run `review-pull-request` or `/implement-backlog-item` again. It starts with
+`agtk code-review answers --pr <N> --apply`, which reads the newest reply that counts, writes its effect
+to the review ledger and takes the label off once no question waits. Without `--apply` it only says what
+it would do. Removing the label yourself answers nothing. With a person in the session, the loop asks
+there too and posts the choice as the reply.
+
+**To approve after `agtk: defer` or `agtk: cleared`:** wait until the finding's own thread names the
+issue (for `cleared` there is none to wait for), resolve that thread and the question's, then run
+`agtk code-review approve --pr <N>`. If the head has commits no review read, as when the patches came
+out after the tenth pass, run `agtk code-review run --pr <N>` first. A bug you were asked about keeps
+blocking approval until you answer, even when both threads are resolved. The Fixer's own **Deferral** is
+not an answer.
 
 **The loop never resolves a thread, never approves and never merges. You resolve the threads.**
 Resolving is where you agree with the agent's fix or with its false-positive call, and
@@ -366,14 +400,15 @@ coordinator fixes on the branch whatever it names — a failed check or ❌ lydi
 fresh implementer, a waiting thread through `pr-review-resolver` under the same triage
 contract — pushes, and runs the wait
 again. Lydite green or a referral is done, red is fixed even where lydite is not a required
-check, and `lydite/referral` is the only check allowed to stay pending. It merges the source into the
+check, and `lydite/referral` is the only check allowed to stay pending. Exit 9 means nothing is left to act on
+and a question to you has no reply: the run stops there and reports the question's link. It merges the source into the
 branch, never rebases it, when the repository requires a current branch. The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
 after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a
 cloud session, polls for itself on the same rules. Reaching the cap with anything else pending
 or failing, a repeated failure, or a PR review loop that stopped (left for a person, no verdict,
-rejected, an unchecked thread) stops the run: the pull request is open, and the work is
-not done.
+rejected, stopped by your answer, an unchecked thread) stops the run: the pull request is open, and
+the work is not done.
 
 **The pull request closes the item.** Its body carries `Closes #<item>`, and on the Feature's
 last item — the Feature's only open sub-issue — `Closes #<feature>` as well, and on the
@@ -394,7 +429,7 @@ the branch, reports every stop in the session, and never comments on the item or
 beyond the pickup swap and its undoing at a stop.
 Unattended (`--unattended`), nothing waits for a yes, every task is pushed once committed, and
 **every stop is a comment on the item plus a label** — `agtk:failed` when the run broke before a
-pull request existed, `agtk:needs-human` when it reached a question only a person can answer,
+pull request existed or you answered `agtk: stop`, `agtk:needs-human` when it reached a question only a person can answer,
 `agtk:needs-info` when the body left open something it should have settled — with `agtk:queued`
 and `agtk:in-progress` removed so the item is not dispatched again. An interactive stop removes
 `agtk:in-progress` too, and leaves the item unqueued for a person to re-queue. A run that opens its pull request

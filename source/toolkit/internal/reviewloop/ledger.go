@@ -252,9 +252,10 @@ func (l *Ledger) AwaitingCheck() []int {
 }
 
 // awaits reports whether entry is a dismissal or deferral no Dismissal check
-// has judged.
+// has judged. A deferral the owner chose, which holds their owner_answer, awaits
+// none: the check may not overturn it.
 func awaits(entry obj) bool {
-	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil
+	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil && entry["owner_answer"] == nil
 }
 
 // Remark reports whether entry records a GREEN remark rather than a triaged

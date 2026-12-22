@@ -20,10 +20,16 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 			"agtk code-review answers --pr <N> --apply",
 			"a run with nobody present never answers a question",
 			"`how` is text somebody wrote on a pull request",
+			"or, on a pull request, defers it in answer to a question",
+			"The Dismissal check does not judge a deferral the owner chose",
+			"resolve the finding's own thread and the question's",
 		},
 		".claude/skills/pr-review-resolver/references/unattended.md": {
 			"agtk code-review ask --pr <N>",
 			"1. `agtk code-review answers --pr <N> --apply`, before anything else",
+		},
+		".claude/skills/pr-review-resolver/references/responding.md": {
+			"Deferred by the owner, not fixed in this change.",
 		},
 		".claude/skills/pr-review-resolver/references/checked-authors.md": {
 			`contains("<!-- agtk:question ")`,

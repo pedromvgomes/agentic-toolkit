@@ -12,6 +12,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -117,6 +118,8 @@ func approvalRun(t *testing.T, marker reviewrun.ReviewMarker, threads ...string)
 			"/repos/acme/widgets/pulls/7": fmt.Sprintf(
 				`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main"}, "head": {"sha": %q, "ref": "feature/x"}}`,
 				baseSHA, headSHA),
+			"/repos/acme/widgets/collaborators/owner/permission":  `{"permission": "admin", "role_name": "admin"}`,
+			"/repos/acme/widgets/collaborators/reader/permission": `{"permission": "read", "role_name": "read"}`,
 		},
 		graphql: []string{
 			reviewsAnswer(headSHA, "## Review by `agtk`\n\n"+marker.Render()+"\n"),
@@ -168,6 +171,24 @@ func TestApprovingAReviewedHeadPostsOneApprovalBoundToIt(t *testing.T) {
 	// approval counts — ADR 0009.
 	if !strings.Contains(out, "while the App can push") {
 		t.Errorf("a successful post is presented as an approval that counts:\n%s", out)
+	}
+}
+
+// The gate reads who answered from GitHub, on a machine that holds no ledger.
+func TestApprovalOverABugItsOwnerDeferred(t *testing.T) {
+	const fp = "aaaaaaaaaaaa"
+	marker := reviewrun.ReviewMarker{Complete: true, Findings: []reviewrun.MarkedFinding{answerable(fp, review.SeverityRed)}}
+	asked := func(who string) string {
+		return `{"path":"a.go","isResolved":true,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":false},"nodes":[` +
+			`{"body":` + quoted(reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: fp + ".3", About: reviewpost.AskBug, Finding: fp, Pass: 3,
+			Options: []string{"defer", "direct", "stop"}})) + `,"viewerDidAuthor":true},` +
+			`{"body":"agtk: defer","viewerDidAuthor":false,"authorAssociation":"MEMBER","author":{"login":"` + who + `","__typename":"User"}}]}}`
+	}
+	if out, doer, err := approvalRun(t, marker, agtkThread(fp, true), asked("owner")); err != nil || doer.posted == "" {
+		t.Errorf("a finding its owner deferred blocks approval: %v\n%s", err, out)
+	}
+	if out, doer, err := approvalRun(t, marker, agtkThread(fp, true), asked("reader")); err == nil || doer.posted != "" || !strings.Contains(out, "reader cannot push") {
+		t.Errorf("an account that cannot push deferred a finding: %v\n%s", err, out)
 	}
 }
 

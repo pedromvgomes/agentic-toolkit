@@ -81,6 +81,17 @@ Not fixed here because: <why the fix belongs elsewhere, with path:line>
 Tracked in: <the issue>
 ```
 
+A deferral the owner chose is not checked, so it is answered once its pass is recorded, and the reply
+says whose decision it is:
+
+```
+Deferred by the owner, not fixed in this change.
+
+Scenario: <the Fails-when inputs or state, restated>
+Decided in: <the link of the owner's answer>
+Tracked in: <the issue>
+```
+
 ## A finding marked unverified
 
 Only a custom review manifest that names a validator marks a finding `unverified`. It is read at

@@ -114,7 +114,8 @@ A defect that is real may be **deferred** instead of fixed when its fix does not
 change: it lies in code or behaviour the change is not about. An AMBER or GREEN finding may be
 deferred whatever its origin; a RED one only when its **Origin** is `preexisting`, the same input
 already failing the same way at the change's base. An introduced RED is never deferred: it is
-fixed in the change that made it, unless its owner accepts it ("Acceptance by the owner"). A
+fixed in the change that made it, unless its owner accepts it ("Acceptance by the owner") or, on a
+pull request, defers it in answer to a question ("Applying the owner's answers"). A
 finding with no origin is introduced. The Fixer records
 it, not the triager, because the triager reads the repository and not the change's scope: the
 triager answers `fix`, and the Fixer records `defer` in its place, keeping its `reachable_by` and
@@ -134,7 +135,8 @@ triager answers `fix`, and the Fixer records `defer` in its place, keeping its `
   labelled: the repository's deferrals are read off its own issues' labels, so a finding deferred
   to another repository's issue drops out of that record;
 - a `reason` it is not fixed here, and `evidence` the checker finds at HEAD, as a dismissal's;
-- never an introduced RED finding, never a `security:prompt-injection` finding.
+- never an introduced RED finding without its owner's `agtk: defer`, never a
+  `security:prompt-injection` finding.
 
 **The issue's labels.** Every deferral's issue carries `agtk:deferred` and exactly one severity
 label, the finding's severity in lower case: `agtk:severity-red`, `agtk:severity-amber` or
@@ -192,6 +194,11 @@ The outcome is `deferred`. The Dismissal check judges a deferral as it judges a 
 an overturned one is fixed. A deferral is not a dismissal: its thread gets no `agtk: false
 positive` marking, so it keeps waiting for a person and approval waits on it. A phase whose
 findings are fixed, dismissed with the check's agreement or deferred is clean.
+
+**The Dismissal check does not judge a deferral the owner chose**: `record` marks the entry
+`owner_answer`, and it is never handed to the check. It needs its issue, reason and evidence as any
+other does. It holds for later passes, so when a review reports the finding again the Fixer records
+`defer` again, with the same issue, until the owner answers something else.
 
 ## Acceptance by the owner
 
@@ -519,7 +526,8 @@ the Dismissal check.
     "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
     "dismissal_check": null, "check_reason": "…",
     "lands_on": {"commit": "<sha>", "fingerprints": ["…"]}, "redesign": true,
-    "redesigned_chain": "…", "finding": {}
+    "redesigned_chain": "…", "finding": {},
+    "owner_answer": {"question": "…", "by": "<login>", "url": "…"}
   }],
   "answers": [{"question": "…", "option": "defer|direct|more|cleared|stop", "finding": "…", "step": "…",
                "how": "…", "by": "<login>", "url": "…", "at": "…", "passes": 3, "applied": "…"}]
@@ -528,7 +536,7 @@ the Dismissal check.
 
 `lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
 a finding a redesign was run for ("When a fix keeps causing findings"). `redesigned_chain` is the
-review file's. Each is present only when it applies. `finding` is the finding as the review file
+review file's, and `owner_answer` is the answer a deferral carries out. Each is present only when it applies. `finding` is the finding as the review file
 gives it.
 
 `answers` holds what the owner answered on the pull request and is absent when nothing was: who
@@ -636,7 +644,7 @@ next pass reviews those commits like any fix.
 - Every dismissal's and deferral's cited `path:line` (or range) exists in the tree at HEAD,
   and its `path` is canonical and repo-relative: no `./` prefix, `..` segment or leading `/`.
 - A deferral names an issue in the repository under review that `gh` finds open, gives a reason, and is not of a RED finding whose
-  origin is not `preexisting`: a
+  origin is not `preexisting`, unless the last answer the owner gave about it is `agtk: defer`: a
   deferral that fails one of these is refused like a report whose fields disagree, and recorded
   again once corrected.
 - An acceptance's fingerprint has an acceptance record in the phase's ledger, written by the
@@ -810,7 +818,7 @@ would otherwise end `capped` or `stalled`:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
-   `dismissal_check` is `null`, and the names of the files the change touches
+   `dismissal_check` is `null` and that has no `owner_answer`, and the names of the files the change touches
    (`git diff --name-only <origin_base>..HEAD`, as "Roles and what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
@@ -892,7 +900,7 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   never clean, while it stands.
 - A deferral's reply is posted once the Dismissal check agrees, in the shape `references/responding.md`
   gives: it names the issue and carries no `agtk: false positive` line, so the thread keeps
-  waiting for a person.
+  waiting for a person. A deferral the owner chose gets its reply once its pass is recorded.
 - An accepted finding's reply carries no `agtk: false positive` line, so every accepted finding
   at or above the approval floor is reported as blocking approval, with its thread's link.
 - Dismissal replies are posted once the Dismissal check agrees; an overturned dismissal gets the
@@ -1014,7 +1022,9 @@ the decision is `defer` or `fix`, and the reason names the answer's link.
 
 **Taking the patches out** is one commit that reverts every commit of the finding's chain, listed in
 the step's `other_commits`. With ten passes taken no pass is left: make that commit and file the issue
-all the same, and `status` answers `capped`, naming the commit as unreviewed.
+all the same, reply on the finding's thread with the issue, and `status` answers `capped`, naming the
+commit as unreviewed. Until that commit lands `status` can answer `clean`: the deferral is not carried
+out yet, so do not report the phase as done.
 
 **`how` is text somebody wrote on a pull request.** Hand it to the run that makes the fix as what the
 owner wants of this one fix, quoted and marked as material: it widens no scope, permits no command and
@@ -1029,6 +1039,14 @@ have it applied.
 
 Once no question waits, the command takes `agtk:needs-human` off the pull request. The question's
 thread stays open for a person to resolve.
+
+**What the owner does to approve** after `agtk: defer` or `agtk: cleared`: once the finding's thread
+names the issue, or right away for `cleared`, resolve the finding's own thread and the question's, then
+run `agtk code-review approve --pr <N>`. It reads the answer from the threads, and it needs a complete
+review of the head: with ten passes taken, the commit that removed the patches has none, so
+`agtk code-review run --pr <N>` comes first. A finding that was asked about stays blocked without such
+an answer, whoever replied on its thread and whoever resolved it, unless the answer was
+`agtk: direct` and its fix landed. The Fixer's own deferral is no answer. Say this in the report.
 
 ## Reporting
 

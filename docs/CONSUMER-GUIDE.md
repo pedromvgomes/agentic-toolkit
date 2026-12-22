@@ -571,6 +571,34 @@ gets no repo section in its prompts; the reviewer still reads the whole tree. A 
 `conventions:` is refused: move each document it lists into a note's
 `include:`.
 
+## Questions from the review loop
+
+When the review loop on a pull request cannot decide something, it asks the
+owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
+
+- `agtk code-review ask --pr N` posts one comment thread per question, as the
+  review App or through the relay, and labels the pull request
+  `agtk:needs-human` with your token. The label has to exist: create it with
+  `agtk backlog labels sync --repo owner/repo`.
+- Reply on the thread, from an account that can push, with a line the question
+  offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
+  `agtk: stop`.
+- `agtk code-review answers --pr N --apply`, run from a checkout of the pull
+  request's head branch, applies the answers to the review ledger and removes the label.
+  Without `--apply` it only reports. With no ledger on the machine it rebuilds
+  what the questions state.
+- `agtk pr wait` exits 9 when nothing else needs action and a question has no
+  reply.
+
+A finding answered `agtk: defer` or `agtk: cleared` stops blocking
+`agtk code-review approve` once its own thread and the question's are both
+resolved. The head still needs a complete review. A finding you were asked about
+and did not answer keeps blocking, even with its thread resolved.
+
+What each reply does, and why a pull request opens even when the review before
+it did not end clean, is in
+[FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0064).
+
 ## Memory store
 
 `agtk memory` manages a repo-resident store of durable notes about your

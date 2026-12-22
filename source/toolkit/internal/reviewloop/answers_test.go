@@ -80,6 +80,20 @@ func TestTheReportShowsTheOwnersAnswers(t *testing.T) {
 	wantFailure(t, "a pass after a stop", r.begin(BeginOptions{Step: "pass"}), "refused: the phase is stopped; a pass begins only when it is review\n")
 }
 
+// The Dismissal check never judges the owner's deferral, so the report does not
+// call it unchecked.
+func TestTheReportShowsAnOwnersDeferralAsTheirs(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	owners := finding(1, "fp-1", "RED", "defer", "deferred")
+	owners["issue"], owners["owner_answer"] = "owner/repo#7", obj{"question": "fp-1.1", "by": "owner", "url": "https://x/1"}
+	r.recordStep([]obj{owners}, nil, nil)
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "clean", "dismissals_unchecked": 0.0})
+	if got := r.mustReport(); !strings.Contains(got, "issue: owner/repo#7, deferred by the owner") || strings.Contains(got, "unchecked") {
+		t.Errorf("the report says:\n%s", got)
+	}
+}
+
 func TestALedgerWhoseAnswerMissesAKeyIsUnreadable(t *testing.T) {
 	good := obj{"question": "q", "option": "defer", "by": "o", "url": "u", "at": "t", "passes": int64(1)}
 	if err := checkAnswerShape(0, good); err != nil {

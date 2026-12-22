@@ -1225,11 +1225,19 @@ func (c *checker) escalatedOutcomes(fp string, esc any, injected bool, errs *[]s
 	}
 }
 
+// ownerDeferral is the owner's answer that defers fp, and false when the last
+// answer about it is another or there is none.
+func (c *checker) ownerDeferral(fp string) (reviewloop.Answer, bool) {
+	a, ok := c.ledger.OwnerAnswer(fp)
+	return a, ok && a.Option == reviewloop.AnswerDefer
+}
+
 // checkDeferral holds a deferral to the contract: an introduced RED finding
-// is never deferred, and a deferral gives its reason, cites code and names an
-// open, labelled issue in the repository under review.
+// is deferred only by its owner, and a deferral gives its reason, cites code
+// and names an open, labelled issue in the repository under review.
 func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
-	if sev, _ := severityOf(f).(string); slices.Contains(deferrableOnlyIfPreexisting, sev) && originOf(f) != "preexisting" {
+	_, byOwner := c.ownerDeferral(fp)
+	if sev, _ := severityOf(f).(string); !byOwner && slices.Contains(deferrableOnlyIfPreexisting, sev) && originOf(f) != "preexisting" {
 		c.form(errs, "%s: a %s finding the change introduced is never deferred; it is fixed. "+
 			"Only a preexisting one may be, and a finding with no origin is introduced", fp, sev)
 	}
@@ -1416,6 +1424,9 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 		}
 		if ledgerdoc.Truthy(e["redesign"]) && worthFixing(e) {
 			entry["redesign"] = true
+		}
+		if a, ok := c.ownerDeferral(fp); ok && e["outcome"] == "deferred" {
+			entry["owner_answer"] = obj{"question": a.Question, "by": a.By, "url": a.URL}
 		}
 		out = append(out, entry)
 	}

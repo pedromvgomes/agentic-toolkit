@@ -374,6 +374,24 @@ later-listed stack wins a collision. A review note under the repo's own definiti
 put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
 `docs/CONSUMER-GUIDE.md`, "Review notes".
 
+## 3g. Answer the review loop's questions
+
+A pull request labelled `agtk:needs-human` waits for its owner: `agtk code-review ask --pr N` posted an
+**Owner question** thread per decision, and `agtk pr wait` exits 9 while one has no reply and nothing
+else needs action. The pull request opens whatever the review before it ended as, so such a thread can
+concern a finding carried from there.
+
+The owner replies on the thread, from an account that can push, with a line it offers: `agtk: defer` (to
+an issue), `agtk: direct <how>` (one attempt), `agtk: more` (try the refused step again),
+`agtk: cleared` (the text is harmless) or `agtk: stop`. Never answer for them. `agtk code-review answers
+--pr N --apply`, on the pull request's head branch, applies the answers and removes the label; without
+`--apply` it only reports. Removing the label by hand answers nothing.
+
+After `defer` or `cleared` the owner resolves the finding's thread and the question's, and
+`agtk code-review approve --pr N` passes over that finding; the head still needs a complete review.
+Without an answer the finding keeps blocking, even with its thread resolved. Fuller reference:
+`docs/FEATURE-FLOW.md`, "When the loop asks you".
+
 ## 4. Gotchas
 
 **Your own scanned content wins every collision.** The entry manifest's `stacks:` are walked

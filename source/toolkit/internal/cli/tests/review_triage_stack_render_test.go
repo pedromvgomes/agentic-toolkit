@@ -927,7 +927,7 @@ func TestTheContractDescribesDeferral(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"may be **deferred** instead of fixed when its fix does not belong to this change",
-			"never an introduced RED finding, never a `security:prompt-injection` finding",
+			"never an introduced RED finding without its owner's `agtk: defer`, never a `security:prompt-injection` finding",
 			"a RED one only when its **Origin** is `preexisting`",
 			"its thread gets no `agtk: false positive` marking",
 			"Every deferral's issue carries `agtk:deferred` and exactly one severity label",

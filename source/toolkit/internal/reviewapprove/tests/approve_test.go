@@ -11,7 +11,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 )
 
-// fakeGitHub answers the three calls approval makes, and records the one it
+// fakeGitHub answers the calls approval makes, and records the one it
 // writes.
 type fakeGitHub struct {
 	reviews    []githubapp.SubmittedReview

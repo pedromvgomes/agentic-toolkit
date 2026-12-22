@@ -137,9 +137,15 @@ type reportDismissal struct {
 	Check string `json:"check"`
 }
 
+// checkedByOwner stands for the Dismissal check's verdict on a deferral the
+// owner chose.
+const checkedByOwner = "owner"
+
 type reportDeferral struct {
 	reportFinding
 	Issue string `json:"issue"`
+	// Check is as a dismissal's, or checkedByOwner for a deferral the owner
+	// chose, which no check judges.
 	Check string `json:"check"`
 }
 
@@ -267,6 +273,9 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		// keeps its decision, so it is still listed with the verdict that
 		// overturned it.
 		overturned := check == "overturn"
+		if e["owner_answer"] != nil {
+			check = checkedByOwner
+		}
 		switch {
 		case e["outcome"] == "deferred" || (overturned && e["decision"] == "defer"):
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
@@ -491,7 +500,7 @@ func (r report) markdown(rows int) string {
 	}
 	if len(r.Redesigns) > 0 {
 		b.WriteString("\n### Redesigns\n\n")
-		writeCapped(&b, r.Redesigns, func(d reportRedesign) string {
+		writeCapped(&b, r.Redesigns, rows, func(d reportRedesign) string {
 			line := findingText(d.reportFinding) + ", " + mdText(d.Outcome)
 			if d.Commit != "" {
 				line += " by " + code(ledgerdoc.Prefix(d.Commit, 12))
@@ -525,7 +534,11 @@ func (r report) markdown(rows int) string {
 	if len(r.Deferrals) > 0 {
 		b.WriteString("\n### Deferrals\n\n")
 		writeCapped(&b, r.Deferrals, rows, func(d reportDeferral) string {
-			return fmt.Sprintf("%s, issue: %s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Issue), mdText(d.Check))
+			decided := "Dismissal check: " + mdText(d.Check)
+			if d.Check == checkedByOwner {
+				decided = "deferred by the owner"
+			}
+			return fmt.Sprintf("%s, issue: %s, %s", findingText(d.reportFinding), mdText(d.Issue), decided)
 		})
 	}
 	if len(r.Accepted) > 0 {
@@ -536,7 +549,7 @@ func (r report) markdown(rows int) string {
 	}
 	if len(r.Answers) > 0 {
 		b.WriteString("\n### Answered by the owner\n\n")
-		writeCapped(&b, r.Answers, func(a reportAnswer) string {
+		writeCapped(&b, r.Answers, rows, func(a reportAnswer) string {
 			line := fmt.Sprintf("%s: %s, by %s: %s", code(a.About), mdText(a.Option), mdText(a.By), a.URL)
 			if a.How != "" {
 				line += ". " + mdText(a.How)
@@ -546,11 +559,11 @@ func (r report) markdown(rows int) string {
 	}
 	if len(r.Carried) > 0 {
 		b.WriteString("\n### Carried\n\n")
-		writeCapped(&b, r.Carried, findingText)
+		writeCapped(&b, r.Carried, rows, findingText)
 	}
 	if len(r.Asked) > 0 {
 		b.WriteString("\n### Asked\n\n")
-		writeCapped(&b, r.Asked, findingText)
+		writeCapped(&b, r.Asked, rows, findingText)
 	}
 	if len(r.Standing) > 0 {
 		b.WriteString("\n### Left for a person\n\n")

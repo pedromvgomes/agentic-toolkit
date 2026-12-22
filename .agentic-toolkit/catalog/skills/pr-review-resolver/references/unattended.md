@@ -112,8 +112,8 @@ Replies, posted after the push, in the shapes `references/responding.md` gives:
 - a dismissal still unchecked — no reply yet: its thread stays waiting. That happens only while
   a check is still due or the phase ended `rejected`: a phase that ends `capped` or `stalled`
   has been through the check first, so every dismissal there has its verdict and its reply;
-- a deferral whose `dismissal_check` is `agree` and whose thread carries no reply from this
-  account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
+- a deferral whose `dismissal_check` is `agree`, or that has an `owner_answer`, and whose thread
+  carries no reply naming its issue from this account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
 - an `unfixed` finding — a reply saying the fix was attempted and what failed, with no marker;
 - a prompt-injection finding left for a person — a reply saying it is left for a person, with
   the triager's reason and no marker, unless its thread already carries one: its thread stays
