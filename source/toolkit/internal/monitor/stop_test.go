@@ -107,6 +107,27 @@ func TestStopRemovesAStalePidFileWithoutSignallingIt(t *testing.T) {
 	}
 }
 
+func TestStopKeepsTheRecordOfACollectorThatStartsAfterTheProbe(t *testing.T) {
+	dir := t.TempDir()
+	release, err := acquireLock(CollectorLockPath(dir), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30, lockFree: true}
+	_, err = Stop(context.Background(), f.config(dir))
+	wantStopError(t, err, "starting or still exiting", dir, "again")
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+	if pid, port, err := ReadPid(dir); err != nil || pid != 4242 || port != 47123 {
+		t.Errorf("pid file = %d, %d, %v, want the live collector's record", pid, port, err)
+	}
+}
+
 func TestStopRefusesAForeignListener(t *testing.T) {
 	dir := t.TempDir()
 	if err := WritePid(dir, 4242, 47123); err != nil {

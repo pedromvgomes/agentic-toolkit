@@ -166,13 +166,50 @@ func TestStartSpawnsOnceAndSucceedsOnlyWhenThisVersionAnswers(t *testing.T) {
 }
 
 func TestStartLeavesACollectorOfThisVersionRunning(t *testing.T) {
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}}
-	out, err := Start(context.Background(), w.config(t.TempDir()))
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, startPort); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}, aliveFor: 1 << 30}
+	cfg := w.config(dir)
+	cfg.CollectorRunning = func(string) (bool, error) { return true, nil }
+	out, err := Start(context.Background(), cfg)
 	if err != nil || out.Message != "already running" {
 		t.Fatalf("Start = %+v, %v", out, err)
 	}
 	if len(w.spawned) != 0 || len(w.signalled) != 0 {
 		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+	}
+}
+
+func TestStartRefusesAMatchingListenerThisStateDirectoryDoesNotRecord(t *testing.T) {
+	for name, c := range map[string]struct {
+		pid, port int // the record; pid 0 is none
+		lockFree  bool
+	}{
+		"no record":    {},
+		"another pid":  {pid: newPID, port: startPort},
+		"another port": {pid: oldPID, port: 40001},
+		"lock free":    {pid: oldPID, port: startPort, lockFree: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.pid != 0 {
+				if err := WritePid(dir, c.pid, c.port); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := &fakeWorld{
+				port:     Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest},
+				aliveFor: 5,
+				lockFree: c.lockFree,
+			}
+			_, err := Start(context.Background(), w.config(dir))
+			wantStartError(t, err, "47123", "4242", PidPath(dir), "nothing signalled", "usage.collector_port")
+			if len(w.spawned) != 0 || len(w.signalled) != 0 {
+				t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+			}
+		})
 	}
 }
 

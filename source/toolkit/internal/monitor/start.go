@@ -81,7 +81,10 @@ func (e *StartError) Unwrap() error { return e.Err }
 // or destination differs from the current token's, or one the pid file records
 // on another port is stopped, and its process has exited, before the
 // replacement is spawned; one already draining is waited for: two collectors
-// overlapping on one Store would forward the same rows twice. Nothing is spawned without an
+// overlapping on one Store would forward the same rows twice. A matching
+// listener counts as already running only when it is the collector cfg.Dir
+// records; any other is refused, since a stop from cfg.Dir could not stop it.
+// Nothing is spawned without an
 // ingest token. Only the token's non-secret identifiers are compared; its
 // secret is never read, printed or passed by this package: the collector
 // inherits the environment and resolves the token itself.
@@ -150,15 +153,21 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	if res.Kind == Foreign {
 		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled (set usage.collector_port to another port)", cfg.Port)}
 	}
+	matches := res.Kind == Daemon && res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination
+	// Read after the probe: a collector records its pid before it serves, so
+	// one that answered has its record in place.
+	if matches {
+		if !recorded(cfg.Dir, cfg.Port, res.PID, running) {
+			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is served by pid %d, which is not the collector %s records; nothing signalled (stop it from its own state directory or set usage.collector_port to another port)", cfg.Port, res.PID, PidPath(cfg.Dir))}
+		}
+		return Outcome{Message: "already running"}, nil
+	}
 	if elsewhere || live && res.Kind == None {
 		if err := stop(); err != nil {
 			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector recorded in %s", PidPath(cfg.Dir)), Err: err}
 		}
 	}
 	if res.Kind == Daemon {
-		if res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination {
-			return Outcome{Message: "already running"}, nil
-		}
 		if err := stop(); err != nil {
 			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector of version %q", res.Version), Err: err}
 		}
@@ -218,20 +227,24 @@ func startDetached(cmd *exec.Cmd) error {
 	return cmd.Process.Release()
 }
 
+// recorded reports whether the process that answered on port is the collector
+// dir records: the pid file names its pid and port, and a collector holds dir's
+// collector lock.
+func recorded(dir string, port, answered int, running func(string) (bool, error)) bool {
+	pid, recordedPort, err := ReadPid(dir)
+	if err != nil || pid != answered || recordedPort != port {
+		return false
+	}
+	held, err := running(dir)
+	return err == nil && held
+}
+
 // awaitStarted probes until a collector of this binary's version answers and
 // is the one this state directory records on cfg.Port. Any other listener that
 // took the port first leaves the spawned collector unable to bind, so its
 // answer is not a start. On timeout the spawned process is left alone: it may
 // yet come up, and the log says why it has not.
 func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Context, int) Result, running func(string) (bool, error)) (Outcome, error) {
-	recorded := func(answered int) bool {
-		pid, port, err := ReadPid(cfg.Dir)
-		if err != nil || pid != answered || port != cfg.Port {
-			return false
-		}
-		held, err := running(cfg.Dir)
-		return err == nil && held
-	}
 	wait, poll := cfg.Wait, cfg.Poll
 	if wait <= 0 {
 		wait = DefaultStartWait
@@ -244,7 +257,7 @@ func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Conte
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
-		if res := probe(ctx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version && recorded(res.PID) {
+		if res := probe(ctx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version && recorded(cfg.Dir, cfg.Port, res.PID, running) {
 			return Outcome{Message: fmt.Sprintf("started (pid %d)", res.PID)}, nil
 		}
 		select {

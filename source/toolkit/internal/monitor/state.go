@@ -31,7 +31,8 @@ const (
 
 	lockPoll = 20 * time.Millisecond
 
-	// collectorLockBound outlasts the instant CollectorRunning holds the lock.
+	// collectorLockBound outlasts the instant CollectorRunning or
+	// RemoveStalePid holds the lock.
 	collectorLockBound = time.Second
 )
 
@@ -101,9 +102,19 @@ func RemovePid(dir string, pid int) error {
 	return removeIfPresent(PidPath(dir))
 }
 
-// RemoveStalePid removes the pid file whatever it holds. It is only for a file
-// that names no live process: removing a live collector's file orphans it.
-func RemoveStalePid(dir string) error { return removeIfPresent(PidPath(dir)) }
+// RemoveStalePid removes the pid file whatever it holds, while holding the
+// collector lock: a collector records its pid only under that lock, so a record
+// present while this holds it is stale. When a collector keeps the lock it
+// returns ErrBusy and removes nothing: removing a live collector's file orphans
+// it.
+func RemoveStalePid(dir string) error {
+	release, err := acquireLock(CollectorLockPath(dir), collectorLockBound)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return removeIfPresent(PidPath(dir))
+}
 
 func removeIfPresent(path string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

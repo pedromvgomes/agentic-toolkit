@@ -152,7 +152,11 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	switch res.Kind {
 	case None:
 		if !live {
-			if err := RemoveStalePid(cfg.Dir); err != nil {
+			err := RemoveStalePid(cfg.Dir)
+			if errors.Is(err, ErrBusy) {
+				return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: a collector is starting or still exiting in %s; nothing signalled, run the stop again", cfg.Dir)}
+			}
+			if err != nil {
 				return Outcome{}, &StopError{Message: "monitor: remove stale pid file", Err: err}
 			}
 			return Outcome{Message: "not running"}, nil
