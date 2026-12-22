@@ -296,7 +296,9 @@ of the token `agtk usage login` stores. It listens, unauthenticated, on the loop
 oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply.
 It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
 are dropped and counted, and agtk has no command that registers a session, so a Collector whose
-sessions were never registered receives events and forwards none. It
+sessions were never registered receives events and forwards none. A Collector started with a token of
+another key id or endpoint forwards a running session only after that session is registered again;
+rows are never sent under another token's destination. It
 keeps only `api_request` events of registered sessions (the other sessions' events are dropped
 and counted): request, session and prompt ids, model, the four token counts, timestamp, account,
 email and organization ids, agent name and id, skill name and the harness version. Prompts, tool

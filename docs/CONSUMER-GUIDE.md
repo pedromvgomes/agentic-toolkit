@@ -1009,7 +1009,10 @@ on the machine can post to it.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
   forwarded; the events of any other session are dropped and counted. A session is registered
   with `POST /v1/sessions`, and agtk has no command that registers one, so a Collector whose sessions
-  were never registered receives events and forwards none.
+  were never registered receives events and forwards none. A registration holds for the key id and
+  endpoint of the token the Collector runs with: a Collector started with a token of another key id
+  or endpoint forwards a running session only after that session is registered again. Rows are never
+  sent under another token's destination.
 - **The Outbox.** Rows wait in an on-disk Outbox bounded by `usage.outbox_max_bytes` and are sent in
   the background. A full Outbox drops its oldest rows and counts them. With `0` the Outbox holds
   nothing, and each export is forwarded before the Collector replies.

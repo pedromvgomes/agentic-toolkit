@@ -183,6 +183,53 @@ func TestSeeSessionsRefreshesRegisteredSessionsAndRemovesExpiredOnes(t *testing.
 	}
 }
 
+func TestASessionIsSeenOnlyThroughTheDestinationItWasRegisteredFor(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := s.WithDestination("sha256:aa"), s.WithDestination("sha256:bb")
+	put := func(s *usagestate.Store, id string, seen time.Time) {
+		t.Helper()
+		if err := s.PutSession(id, usagestate.Session{Project: "p", LastSeen: seen}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sees := func(s *usagestate.Store, id string, now time.Time) bool {
+		t.Helper()
+		got, err := s.SeeSessions([]string{id}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := got[id]
+		return ok
+	}
+	put(a, "s1", t0)
+	put(s, "unbound", t0)
+	put(a, "expired", t0.Add(-usagestate.SessionIdle))
+	now := t0.Add(time.Hour)
+
+	for _, id := range []string{"s1", "unbound", "expired"} {
+		if sees(b, id, now) {
+			t.Errorf("a Store bound to another destination saw %q", id)
+		}
+	}
+	if got, _, _ := s.GetSession("s1"); !got.LastSeen.Equal(t0) {
+		t.Errorf("another destination's lookup set the last-seen time to %v", got.LastSeen)
+	}
+	if _, ok, _ := s.GetSession("expired"); ok {
+		t.Error("an expired session of another destination was kept")
+	}
+	if !sees(a, "s1", now) {
+		t.Error("the Store the session was registered through did not see it")
+	}
+	if !sees(s, "s1", now) {
+		t.Error("a Store with no destination did not see the session")
+	}
+
+	put(b, "s1", now)
+	if !sees(b, "s1", now) || sees(a, "s1", now) {
+		t.Error("registering again did not move the session to the new destination")
+	}
+}
+
 func TestEvictSessionsRemovesEntriesIdleAtLeastTwentyFourHours(t *testing.T) {
 	s, _ := newStore(t)
 	now := t0.Add(48 * time.Hour)
