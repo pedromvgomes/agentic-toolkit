@@ -67,29 +67,34 @@ func TestLineCommitsNamesWhoWroteEachLine(t *testing.T) {
 	}
 }
 
-// The user's blame.ignoreRevsFile fails every blame in a repository without the
-// file it names, and moves lines off the commits it lists where there is one.
-func TestLineCommitsIgnoresTheUsersIgnoredRevisions(t *testing.T) {
-	config := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	if err := os.WriteFile(config, []byte("[blame]\n\tignoreRevsFile = .git-blame-ignore-revs\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	if out, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v\n%s", err, out)
-	}
-	commitFile(t, dir, "one\ntwo\n")
-	fix := commitFile(t, dir, "one\nfixed\n")
-	for _, listed := range []bool{false, true} {
-		if listed {
-			if err := os.WriteFile(filepath.Join(dir, ".git-blame-ignore-revs"), []byte(fix+"\n"), 0o600); err != nil {
-				t.Fatal(err)
+// A blame.ignoreRevsFile fails every blame in a repository without the file it
+// names, and moves lines off the commits it lists where there is one, whether it
+// is the user's setting or the repository's own.
+func TestLineCommitsIgnoresTheIgnoredRevisions(t *testing.T) {
+	for _, scope := range []string{"--global", "--local"} {
+		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+		t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+		dir, temp := t.TempDir(), t.TempDir()
+		t.Setenv("TMPDIR", temp)
+		for _, args := range [][]string{{"init", "--quiet"}, {"config", scope, "blame.ignoreRevsFile", ".git-blame-ignore-revs"}} {
+			if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
 			}
 		}
-		if got := (Repo{Dir: dir}).LineCommits(fix, "a.go", 2, 2); len(got) != 1 || !got[fix] {
-			t.Errorf("with the commit listed: %v: the fixed line was written by %v, want %s", listed, got, fix)
+		commitFile(t, dir, "one\ntwo\n")
+		fix := commitFile(t, dir, "one\nfixed\n")
+		for _, listed := range []bool{false, true} {
+			if listed {
+				if err := os.WriteFile(filepath.Join(dir, ".git-blame-ignore-revs"), []byte(fix+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := (Repo{Dir: dir}).LineCommits(fix, "a.go", 2, 2); len(got) != 1 || !got[fix] {
+				t.Errorf("%s, with the commit listed: %v: the fixed line was written by %v, want %s", scope, listed, got, fix)
+			}
+		}
+		if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+			t.Errorf("%s: a blame leaves %v behind: %v", scope, left, err)
 		}
 	}
 }

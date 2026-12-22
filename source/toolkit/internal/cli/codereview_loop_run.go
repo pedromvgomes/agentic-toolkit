@@ -277,6 +277,10 @@ func pullRequestOnBranch(ctx context.Context, env *Env, number int, branch, head
 	if pr.State != "open" {
 		return ledgerdoc.Refuse("pull request #%d is %s: --pr names an open pull request", number, pr.State)
 	}
+	if pr.Fork {
+		return ledgerdoc.Refuse("pull request #%d comes from a fork, and the review loop runs only on a branch of the repository it is in: "+
+			"review it once with `agtk code-review run --pr %d`", number, number)
+	}
 	if pr.HeadRef != branch {
 		return ledgerdoc.Refuse("pull request #%d is on %s, not %s: check out its head branch, which the ledger is kept for",
 			number, pr.HeadRef, branch)

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -100,10 +101,13 @@ func injection() (reviewrun.Finding, map[string]any) {
 type askThread struct {
 	path, body, root, last string
 	resolved               bool
-	replies                []askReply
+	// at is when it was posted, and the time of its place among the threads
+	// when empty.
+	at      string
+	replies []askReply
 }
 
-// askReply is a reply on a thread, at a minute of the day the tests run on. bot
+// askReply is a reply on a thread, at a minute after every thread was posted. bot
 // writes it from an App's account.
 type askReply struct {
 	who, body string
@@ -213,15 +217,15 @@ func pullFrom(repo, base, head string) string {
 
 func (n *askNet) threadsAnswer(asApp bool) string {
 	nodes := []string{}
-	for _, t := range n.threads {
-		comment := func(who, body string, bot bool, minute int) string {
+	for place, t := range n.threads {
+		comment := func(who, body string, bot bool, minute int, at string) string {
 			kind := map[bool]string{true: "Bot", false: "User"}[bot]
-			return fmt.Sprintf(`{"body":%s,"viewerDidAuthor":%v,"author":{"login":%q,"__typename":%q},"url":%q,"createdAt":"2026-01-02T03:%02d:00Z"}`,
-				quoted(body), asApp && who == appLogin && bot, who, kind, askReply{who: who, minute: minute}.url(), minute)
+			return fmt.Sprintf(`{"body":%s,"viewerDidAuthor":%v,"author":{"login":%q,"__typename":%q},"url":%q,"createdAt":%q}`,
+				quoted(body), asApp && who == appLogin && bot, who, kind, askReply{who: who, minute: minute}.url(), at)
 		}
-		comments := []string{comment(t.root, t.body, t.root == appLogin, 0)}
+		comments := []string{comment(t.root, t.body, t.root == appLogin, 0, cmp.Or(t.at, fmt.Sprintf("2099-01-02T03:00:%02dZ", place)))}
 		for _, r := range t.replies {
-			comments = append(comments, comment(r.who, r.body, r.bot, r.minute))
+			comments = append(comments, comment(r.who, r.body, r.bot, r.minute, fmt.Sprintf("2099-01-02T03:%02d:00Z", r.minute)))
 		}
 		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"nodes":[%s]},`+
 			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, strings.Join(comments, ","), t.last))

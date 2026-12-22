@@ -118,7 +118,7 @@ func TestADeferralIsCarriedOutByTheNextPass(t *testing.T) {
 	}
 	f := bug(4, "three")
 	want := reviewloop.Answer{Question: a.id, Option: "defer", Finding: f.Fingerprint(), How: "not worth it now", By: "owner",
-		URL: "https://github.test/c/owner-1", At: "2026-01-02T03:01:00Z", Passes: 3}
+		URL: "https://github.test/c/owner-1", At: "2099-01-02T03:01:00Z", Passes: 3}
 	if answers[0] != want {
 		t.Errorf("the ledger holds %+v, want %+v", answers[0], want)
 	}
@@ -546,29 +546,31 @@ func TestTheLoopTakesOnlyAPullRequestNumber(t *testing.T) {
 }
 
 func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
-	bugAt := func(finding string, pass int64) reviewpost.QuestionRef {
-		return reviewpost.QuestionRef{ID: finding, Finding: finding, Pass: pass, Passes: pass}
+	const early, late = "2026-01-02T03:00:00Z", "2026-01-02T04:00:00Z"
+	bugAt := func(at, finding string, passes int64) askedThread {
+		return askedThread{ref: reviewpost.QuestionRef{ID: finding + ".1", Finding: finding, Pass: passes, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
 	}
-	step := func(id, name string, pass, passes int64) reviewpost.QuestionRef {
-		return reviewpost.QuestionRef{ID: id, Step: name, Pass: pass, Passes: passes}
+	step := func(at, id string, passes int64) askedThread {
+		return askedThread{ref: reviewpost.QuestionRef{ID: id, Step: "pass", Pass: passes + 1, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
 	}
 	for name, c := range map[string]struct {
-		other, asked reviewpost.QuestionRef
+		other, asked askedThread
 		want         bool
 	}{
-		"the same finding, later":              {bugAt("a", 3), bugAt("a", 2), true},
-		"the same finding, earlier":            {bugAt("a", 2), bugAt("a", 3), false},
-		"another finding, later":               {bugAt("b", 3), bugAt("a", 2), false},
-		"a finding, after a pass more":         {bugAt("a", 3), step("s.1", "pass", 3, 2), true},
-		"a finding of the step's own pass":     {bugAt("a", 3), step("s.1", "pass", 2, 3), false},
-		"a step of a later pass":               {step("s.2", "pass", 3, 2), step("s.1", "pass", 2, 2), true},
-		"the same step rejected again":         {step("s.2", "pass", 2, 1), step("s.1", "pass", 2, 1), true},
-		"the same step's earlier rejection":    {step("s.1", "pass", 2, 1), step("s.2", "pass", 2, 1), false},
-		"the question itself":                  {step("s.1", "pass", 2, 1), step("s.1", "pass", 2, 1), false},
-		"another step of the pass, by its ID":  {step("s.2", "check", 2, 1), step("s.1", "pass", 2, 1), false},
-		"a step of an earlier pass, by its ID": {step("s.2", "pass", 1, 1), step("s.1", "pass", 2, 1), false},
+		"the same finding, later":                  {bugAt(late, "a", 3), bugAt(early, "a", 2), true},
+		"the same finding, later in a ledger anew": {bugAt(late, "a", 1), bugAt(early, "a", 3), true},
+		"the same finding, earlier":                {bugAt(early, "a", 2), bugAt(late, "a", 3), false},
+		"another finding, later":                   {bugAt(late, "b", 3), bugAt(early, "a", 2), false},
+		"a finding, after a pass more":             {bugAt(late, "a", 3), step(early, "s.1", 2), true},
+		"a finding asked beside the step":          {bugAt(late, "a", 2), step(early, "s.1", 2), false},
+		"a finding asked before the step":          {bugAt(early, "a", 1), step(late, "s.1", 2), false},
+		"a step of a later pass":                   {step(late, "s.2", 3), step(early, "s.1", 2), true},
+		"the same step rejected again":             {step(late, "s.2", 2), step(early, "s.1", 2), true},
+		"the same step's earlier rejection":        {step(early, "s.1", 2), step(late, "s.2", 2), false},
+		"an older step a lost ledger took further": {step(early, "s.1", 3), step(late, "s.2", 0), false},
+		"the question itself":                      {step(early, "s.1", 2), step(early, "s.1", 2), false},
 	} {
-		if got := supersedes(askedThread{ref: c.other}, askedThread{ref: c.asked}); got != c.want {
+		if got := supersedes(c.other, c.asked); got != c.want {
 			t.Errorf("%s: supersedes = %v, want %v", name, got, c.want)
 		}
 	}
@@ -594,5 +596,120 @@ func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
 		if got := repliedAfter(c.threads, appLogin, c.finding, at); got != c.want {
 			t.Errorf("%s: repliedAfter = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// stale is a thread of a question asked before the ledger was begun, under one a
+// rewritten history lost.
+func stale(ref reviewpost.QuestionRef, reply string) askThread {
+	return askThread{path: "a.go", body: reviewpost.QuestionMarker(ref), root: appLogin, last: "owner", at: "2020-01-02T03:00:00Z",
+		replies: []askReply{{who: "owner", body: reply, minute: 1}}}
+}
+
+// An answer given under a ledger since lost was carried out then or never will
+// be: it is not applied to the ledger begun after it, and the owner is asked.
+func TestAnAnswerGivenUnderALostLedgerIsNotAppliedAgain(t *testing.T) {
+	p := newPRPhase(t)
+	f := bug(4, "three")
+	p.failedRedesign(f)
+	n := newAskNet(p, stale(reviewpost.QuestionRef{ID: f.Fingerprint() + ".9", About: reviewpost.AskBug, Finding: f.Fingerprint(),
+		Pass: 9, Passes: 9, Options: []string{"defer", "direct", "stop"}}, "agtk: stop"))
+	n.perms = map[string]string{"owner": "admin"}
+	if out, err := n.ask(); err != nil || len(n.questions()) != 2 {
+		t.Fatalf("an answer from before the ledger silenced the question: %v\n%s", err, out)
+	}
+	a := asked{n, n.questions()[1].ID}
+	if out := a.apply(); !strings.Contains(out, "moved past") {
+		t.Errorf("the older answer is not reported:\n%s", out)
+	}
+	if _, answers := a.phase(); len(answers) != 0 {
+		t.Errorf("an answer from before the ledger was applied: %+v", answers)
+	}
+	a.reply("owner", "agtk: defer", 2)
+	a.apply()
+	if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "defer" {
+		t.Errorf("the answer to the question asked now was not applied: %+v", answers)
+	}
+}
+
+// A ledger begun anew counts its passes from 1, so an older question holds more
+// of them than the one the owner is asked now.
+func TestAStepsAnswerCountsBesideAnOlderQuestionOfMorePasses(t *testing.T) {
+	a := askedAfter(t, rejectedStep)
+	a.threads = append([]askThread{stale(reviewpost.QuestionRef{ID: "aaaaaaaaaaaa.3", About: reviewpost.AskBug, Finding: "aaaaaaaaaaaa",
+		Pass: 3, Passes: 3, Options: []string{"defer", "stop"}}, "thanks")}, a.threads...)
+	a.reply("owner", "agtk: more", 2)
+	out := a.apply()
+	if status, answers := a.phase(); status["next"] != "open" || len(answers) != 1 {
+		t.Errorf("the step is %v with %+v:\n%s", status["next"], answers, out)
+	}
+}
+
+// tenPasses is a question asked after four passes, in a phase whose owner went
+// on pushing until it had taken ten.
+func tenPasses(t *testing.T) asked {
+	t.Helper()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.pass(10, nil)
+		p.commit(20)
+		p.failedRedesign(bug(4, "three"))
+		return bug(4, "three")
+	})
+	for n := range 6 {
+		a.p.commit(30 + n)
+		a.p.pass(10, nil)
+	}
+	return a
+}
+
+// What a question offers is what the loop can do now, not what it could when it
+// was posted: a direction taken with no pass left to carry it out would leave the
+// bug and end the loop clean.
+func TestAnAnswerIsHeldToWhatTheLoopCanStillDo(t *testing.T) {
+	for reply, applied := range map[string]bool{"agtk: direct hold the lock": false, "agtk: defer": true, "": false} {
+		a := tenPasses(t)
+		if reply != "" {
+			a.reply("owner", reply, 1)
+		}
+		out := a.apply()
+		if _, answers := a.phase(); (len(answers) == 1) != applied {
+			t.Errorf("%q at ten passes applied %+v:\n%s", reply, answers, out)
+		}
+		if reply == "agtk: direct hold the lock" && !strings.Contains(out, "the question offers defer, stop, not") {
+			t.Errorf("the refusal does not say what is left:\n%s", out)
+		}
+		if applied {
+			continue
+		}
+		if out, err := a.ask(); err != nil || len(a.questions()) != 2 || !slices.Equal(a.questions()[1].Options, []string{"defer", "stop"}) {
+			t.Errorf("%q: the question is not asked again with what is left: %v %+v\n%s", reply, err, a.questions(), out)
+		}
+	}
+}
+
+// An answer the loop can still act on is left for `answers`, though the question
+// it is on offers more than the loop can do now.
+func TestAReplyTheLoopCanActOnIsNotAskedAgain(t *testing.T) {
+	a := tenPasses(t)
+	a.reply("owner", "agtk: direct hold the lock", 1)
+	a.reply("owner", "agtk: stop", 2)
+	if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
+		t.Errorf("an answer waiting to be applied was asked for again: %v\n%s", err, out)
+	}
+}
+
+// A step can be rejected before any finding is recorded, so the App is known by
+// the question it posted too, where a token reads the threads.
+func TestTheAppIsKnownByItsQuestionWhenNoFindingNamesIt(t *testing.T) {
+	a := askedAfter(t, rejectedStep)
+	a.threads = a.threads[len(a.threads)-1:]
+	a.reply("owner", "agtk: more", 1)
+	net := &relayNet{conclusion: "success", next: a.askNet}
+	if out, err := askWith(a.p, clientSeam{dir: unregistered(t), doer: net, getenv: environment(relayed())}); err != nil || net.dispatched != "" {
+		t.Errorf("the question was asked again: %v\n%s", err, out)
+	}
+	out, err := a.answersWith(true, a.tokenSeam())
+	if status, answers := a.phase(); err != nil || status["next"] != "open" || len(answers) != 1 {
+		t.Errorf("the answer left the step %v with %+v: %v\n%s", status["next"], answers, err, out)
 	}
 }

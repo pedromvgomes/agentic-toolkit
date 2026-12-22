@@ -68,6 +68,8 @@ func newCodeReviewAnswersSpec(seam clientSeam) *spec.Command {
 
 // askedThread is a question the App posted and what its thread answers.
 type askedThread struct {
+	// on is the thread's index among those read.
+	on      int
 	ref     reviewpost.QuestionRef
 	thread  githubapp.AnsweredThread
 	answer  *reviewpost.Answer
@@ -105,11 +107,21 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 		return err
 	}
 	defer func() { ledger.Release() }()
-	app, err := reviewAppLogin(threads, ledger)
-	if err != nil {
-		return err
+	var app string
+	offers := map[string][]string{}
+	if ledger != nil {
+		asking, err := askingOf(ledger)
+		if err != nil {
+			return err
+		}
+		app = loginOfApp(threads, asking.known)
+		for _, q := range asking.questions {
+			offers[dueKey(q.QuestionRef)] = q.Options
+		}
+	} else {
+		app = loginOfApp(threads, nil)
 	}
-	asked := askedThreads(ctx, threads, app, read.reader)
+	asked := askedThreads(ctx, threads, app, read.reader, offers)
 	if ledger == nil {
 		asked = liveQuestions(env, asked, threads, app)
 		if len(asked) == 0 {
@@ -124,19 +136,20 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 			"and each finding asked about with its chain of fixes. Not rebuilt: every other finding and its decision, "+
 			"what a refused report had settled, and a cap the owner raised.\n", cmp.Or(lost, "absent"), len(asked))
 	}
-	return applyAnswers(ctx, env, ledger, asked, apply, read, seam)
+	return applyAnswers(ctx, env, ledger, threads, app, asked, apply, read, seam)
 }
 
 // applyAnswers says what each question's thread decides and, when apply is set,
 // writes it to ledger.
-func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asked []askedThread, apply bool, read unanchoredRead, seam clientSeam) error {
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, threads []githubapp.AnsweredThread, app string, asked []askedThread,
+	apply bool, read unanchoredRead, seam clientSeam) error {
 	asking, err := askingOf(ledger)
 	if err != nil {
 		return err
 	}
-	due, before := map[string]bool{}, map[string]reviewloop.Answer{}
+	due, before := map[int]bool{}, map[string]reviewloop.Answer{}
 	for _, q := range asking.questions {
-		due[dueKey(q.QuestionRef)] = true
+		due[asking.threadOf(threads, app, q.QuestionRef)] = true
 	}
 	for _, a := range ledger.Answers() {
 		before[a.Question] = a
@@ -152,7 +165,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 			}
 			continue
 		}
-		if !due[dueKey(q.ref)] || slices.ContainsFunc(asked, func(o askedThread) bool { return supersedes(o, q) }) {
+		if !due[q.on] {
 			if q.answer != nil {
 				fmt.Fprintf(env.Stdout, "not applied: %s %s: the loop has moved past this question: %s\n", q.ref.ID, q.answer.Option, q.answer.Reply.URL)
 			}
@@ -205,11 +218,8 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 	return unreadable(asked)
 }
 
-// dueKey is what a posted question and the ledger's are matched by. A finding is
-// matched by itself: `ask` leaves a question with no reply standing when a later
-// pass leaves its finding open again, so that thread is where the owner answers.
-// A rejected step is matched by its question, since a step rejected again after
-// an answer is another question.
+// dueKey is what a posted question and the ledger's are matched by: a finding by
+// itself, whichever pass asked, and a rejected step by its question.
 func dueKey(q reviewpost.QuestionRef) string { return cmp.Or(q.Finding, q.ID) }
 
 // unreadable is the first permission that could not be read, once everything
@@ -225,29 +235,20 @@ func unreadable(asked []askedThread) error {
 	return nil
 }
 
-// reviewAppLogin is the review App's login as threads give it, for a reader no
+// loginOfApp is the review App's login as threads give it, for a reader no
 // ByViewer speaks for, and "" when it cannot be told.
 //
-// With a ledger it is the account that posted the ledger's findings. With none,
-// it is the one App's account that posts findings here: two such accounts leave
+// known is what the ledger's findings and questions are named by, and the App is
+// the App's account that posted one of them. With no ledger known is nil, and it
+// is the one App's account that posts findings here: two such accounts leave
 // nothing to choose between them by.
-func reviewAppLogin(threads []githubapp.AnsweredThread, ledger *reviewloop.Ledger) (string, error) {
-	if ledger == nil {
-		return loginOfApp(threads, nil), nil
-	}
-	asking, err := askingOf(ledger)
-	if err != nil {
-		return "", err
-	}
-	return loginOfApp(threads, asking.findings), nil
-}
-
-// loginOfApp is reviewAppLogin for a ledger that holds the findings known, or for
-// no ledger when known is nil.
 func loginOfApp(threads []githubapp.AnsweredThread, known map[string]bool) string {
 	app := ""
 	for _, t := range threads {
 		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
+		if q, asks := reviewpost.ParseQuestionMarker(t.Body); asks && !ok {
+			fp, ok = q.ID, known != nil
+		}
 		switch {
 		case t.ByViewer:
 			return t.RootAuthor
@@ -266,14 +267,20 @@ func loginOfApp(threads []githubapp.AnsweredThread, known map[string]bool) strin
 
 // askedThreads is every question the App posted with what its thread answers. A
 // marker anybody else wrote asks nothing.
-func askedThreads(ctx context.Context, threads []githubapp.AnsweredThread, app string, perms reviewpost.PermissionReader) []askedThread {
+//
+// offers is the options of each question the ledger asks. They replace the ones
+// its thread was posted with, which a later pass can have left no room for.
+func askedThreads(ctx context.Context, threads []githubapp.AnsweredThread, app string, perms reviewpost.PermissionReader, offers map[string][]string) []askedThread {
 	var out []askedThread
-	for _, t := range threads {
+	for i, t := range threads {
 		ref, ok := reviewpost.ParseQuestionMarker(t.Body)
 		if !ok || !reviewpost.AskedByApp(t, app) {
 			continue
 		}
-		q := askedThread{ref: ref, thread: t}
+		if now, ok := offers[dueKey(ref)]; ok {
+			ref.Options = now
+		}
+		q := askedThread{on: i, ref: ref, thread: t}
 		q.answer, q.refused = reviewpost.ReadAnswer(ctx, ref, t, app, perms)
 		out = append(out, q)
 	}
@@ -314,13 +321,15 @@ func liveQuestions(env *Env, asked []askedThread, threads []githubapp.AnsweredTh
 }
 
 // supersedes reports whether other was asked after asked about the same finding,
-// or, for a rejected step, after the phase moved on from it.
+// or, for a rejected step, after the phase moved on from it. Only the time orders
+// them: a ledger begun anew counts its passes from 1 again. A finding's question
+// posted beside a step's holds the same count of passes, and is no later one.
 func supersedes(other, asked askedThread) bool {
 	o, q := other.ref, asked.ref
 	if q.Finding != "" {
 		return o.Finding == q.Finding && reviewpost.AskedAfter(o, other.thread, q, asked.thread)
 	}
-	return o.Passes > q.Passes || o.Finding == "" && (o.Pass > q.Pass || o.Subject() == q.Subject() && o.ID > q.ID)
+	return other.thread.CreatedAt > asked.thread.CreatedAt && (o.Passes != q.Passes || o.Finding == "" && o.ID != q.ID)
 }
 
 // repliedAfter reports whether the App's thread of finding, or of any finding
@@ -337,7 +346,7 @@ func repliedAfter(threads []githubapp.AnsweredThread, app, finding, at string) b
 func rebuildLedger(root string, live []askedThread, originBase string) (*reviewloop.Ledger, error) {
 	var asked []reviewloop.Asked
 	for _, q := range live {
-		a := reviewloop.Asked{ID: q.ref.ID, Finding: q.ref.Finding, Path: q.thread.Path, Injection: q.ref.About == reviewpost.AskInjection,
+		a := reviewloop.Asked{ID: q.ref.ID, At: q.thread.CreatedAt, Finding: q.ref.Finding, Path: q.thread.Path, Injection: q.ref.About == reviewpost.AskInjection,
 			Step: q.ref.Step, RejectedAt: q.ref.ID[strings.LastIndex(q.ref.ID, ".")+1:], Pass: q.ref.Pass, Passes: q.ref.Passes,
 			Reviewed: q.ref.Reviewed, Redesigned: q.ref.Redesigned, Redesign: q.ref.Redesign}
 		for _, l := range q.ref.Chain {

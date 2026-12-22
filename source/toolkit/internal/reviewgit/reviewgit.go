@@ -150,10 +150,10 @@ func (r Repo) FileAt(commit, path string) ([]byte, bool) {
 // wrote it. It is empty when commit has no such file or line: the lines are a
 // reviewer's claim, and one git cannot place was written by no commit.
 //
-// No commit is ignored, whatever the user's blame.ignoreRevsFile lists. Git reads
-// that file before it can be told not to, and fails every blame where the
-// repository has no such file, so a blame that failed is made again without the
-// user's configuration: every fix would otherwise read as nobody's.
+// No commit is ignored, whatever blame.ignoreRevsFile lists. Git reads that file
+// before it can be told not to, and fails every blame where there is no such
+// file, so a blame that failed is made again under no configuration: every fix
+// would otherwise read as nobody's.
 func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool {
 	commits := map[string]bool{}
 	blame := func(env ...string) (string, error) {
@@ -164,7 +164,10 @@ func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool
 	}
 	out, err := blame()
 	if err != nil {
-		out, _ = blame("GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if env, done, bareErr := r.unconfigured(); bareErr == nil {
+			out, _ = blame(env...)
+			done()
+		}
 	}
 	for _, line := range SplitLines(out) {
 		if m := blamed.FindStringSubmatch(line); m != nil {
@@ -172,6 +175,31 @@ func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool
 		}
 	}
 	return commits
+}
+
+// unconfigured is the environment in which git reads this repository's objects
+// under no configuration, the repository's own included: git takes a
+// configuration from a file and has no way to leave one out, so the objects are
+// read from an empty repository. done removes it.
+func (r Repo) unconfigured() (env []string, done func(), err error) {
+	objects, err := r.Git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil {
+		return nil, nil, err
+	}
+	format, err := r.Git("rev-parse", "--show-object-format")
+	if err != nil {
+		return nil, nil, err
+	}
+	dir, err := os.MkdirTemp("", "agtk-blame-")
+	if err != nil {
+		return nil, nil, err
+	}
+	done = func() { _ = os.RemoveAll(dir) }
+	if _, err := r.Git("-c", "init.templateDir=", "init", "--quiet", "--bare", "--object-format="+format, dir); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=0", "GIT_DIR=" + dir, "GIT_OBJECT_DIRECTORY=" + objects}, done, nil
 }
 
 // blamed is the line git blame --porcelain opens each blamed line with. The

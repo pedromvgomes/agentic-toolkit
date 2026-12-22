@@ -1,6 +1,7 @@
 package reviewloop
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -67,6 +68,9 @@ func answersOf(ledger obj) []Answer {
 	}
 	return out
 }
+
+// Created is when the ledger was begun.
+func (l *Ledger) Created() string { return ledgerdoc.AsString(l.doc["created"]) }
 
 // Answers is every answer applied to the phase, oldest first.
 func (l *Ledger) Answers() []Answer { return answersOf(l.doc) }
@@ -217,6 +221,8 @@ type Asked struct {
 	// ID is the question's id. A rejected step's ends in the time of its last
 	// rejected report.
 	ID string
+	// At is when it was asked.
+	At string
 	// Finding is the fingerprint asked about, Path its file, and Injection that
 	// it is a prompt-injection finding.
 	Finding, Path string
@@ -286,6 +292,8 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 		return err
 	}
 	last := slices.MaxFunc(asked, func(a, b Asked) int { return int(a.Passes - b.Passes) })
+	// The questions were asked under the ledger this one stands for.
+	created := slices.MinFunc(asked, func(a, b Asked) int { return cmp.Compare(a.At, b.At) }).At
 	if !l.git.IsAncestor(last.Reviewed, head) {
 		return ledgerdoc.Refuse("question %s was asked after a review of %s, which is not in this branch's history: "+
 			"check out the pull request's head", last.ID, ledgerdoc.Prefix(last.Reviewed, 12))
@@ -295,7 +303,7 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 		steps = append(steps, obj{"step": "pass", "pass": n + 1, "head_before": last.Reviewed, "head_after": last.Reviewed,
 			"commits": []any{}, "fingerprints": []any{}, "unfixed": []any{}, "warnings": []any{}, "recorded": now()})
 	}
-	l.doc = obj{"version": Version, "phase": "pr", "branch": branch, "max": max(DefaultMax, last.Passes), "created": now(),
+	l.doc = obj{"version": Version, "phase": "pr", "branch": branch, "max": max(DefaultMax, last.Passes), "created": cmp.Or(created, now()),
 		"rebuilt": now(), "unreliable": nil, "open": nil, "steps": ledgerdoc.ListOrEmpty(steps), "entries": []any{}}
 	if originBase != "" {
 		l.doc["origin_base"] = originBase

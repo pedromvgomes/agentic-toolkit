@@ -546,3 +546,30 @@ func TestAHandOverThatFailsIsReported(t *testing.T) {
 		}
 	}
 }
+
+// The findings of recorded passes stand though the pass opened after them began
+// at a commit since rewritten.
+func TestARewrittenOpenPassLosesNoRecordedFinding(t *testing.T) {
+	l := newLocalPhase(t)
+	for n, name := range []string{"one", "two"} {
+		l.begin("pass")
+		if code := l.report([]reviewrun.Finding{bug(4, name)}, decided(bug(4, name), map[string]any{"outcome": "fixed", "commit": l.commit(n + 1)})); code != 0 {
+			t.Fatalf("the fix was not recorded: %d", code)
+		}
+	}
+	f := bug(4, "three")
+	l.pass([]reviewrun.Finding{f}, decided(f, map[string]any{"outcome": "carried", "redesign": true, "reason": "no design closed both"}))
+	writeTestFile(t, l.work, "c.go", "package a\n")
+	loopGit(t, l.work, "add", "c.go")
+	loopGit(t, l.work, "commit", "--quiet", "-m", "docs: another file")
+	l.begin("pass")
+	loopGit(t, l.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
+	l.headSHA = loopGit(t, l.work, "rev-parse", "HEAD")
+	if got, said := l.carries(false); len(got) != 1 || got[0].Fingerprint() != f.Fingerprint() {
+		t.Errorf("the recorded finding is not carried: %v, and said %q", got, said)
+	}
+	handOver(&Env{Stderr: &bytes.Buffer{}}, l.work, &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}})
+	if storedLedger(t, l.work, "local")["open"] == nil {
+		t.Error("handing the findings over closed the open pass")
+	}
+}

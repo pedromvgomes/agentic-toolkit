@@ -800,3 +800,20 @@ func TestLoopRunLeavesAnUnattachablePromptInjectionFindingOutOfTheFingerprints(t
 		t.Errorf("loop run did not say approval is closed for the injection finding:\n%s\n%s", stdout, stderr)
 	}
 }
+
+// The loop cannot ask the owner anything on a fork's pull request, so it is
+// refused before a panel is paid for.
+func TestLoopRunRefusesAForksPullRequest(t *testing.T) {
+	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
+	engine := &cannedEngine{review: reviewFor(true)}
+	doer := postingDoer(baseSHA, headSHA, reviewsOf())
+	doer.rest["/repos/acme/widgets/pulls/7"] = pullFrom("mallory/widgets", baseSHA, headSHA)
+	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, clientSeam{dir: registration(t), doer: doer}, engine.run)
+	wantRefused(t, "a fork's pull request", err, stderr, "pull request #7 comes from a fork")
+	if len(engine.calls) != 0 {
+		t.Errorf("a fork's pull request ran a panel: %+v", engine.calls)
+	}
+	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
+		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	}
+}

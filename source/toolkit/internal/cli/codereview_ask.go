@@ -120,38 +120,76 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 type asking struct {
 	branch    string
 	questions []reviewpost.Question
-	// findings is every fingerprint the ledger holds, and answered the ID of
-	// every question whose answer it holds.
-	findings, answered map[string]bool
+	// known is every fingerprint the ledger holds and the ID of every question
+	// it asks or holds the answer to, which only the App's threads name.
+	known map[string]bool
+	// answered is the ID of every question whose answer the ledger holds.
+	answered map[string]bool
+	// since is when the ledger was begun. A question asked before it was asked
+	// under a ledger lost since, whose answers this one does not know.
+	since string
+}
+
+// threadOf is the index in threads of the one q waits on, and -1 when it is on
+// none: the newest question the App asked about the same thing under this ledger
+// whose answer the ledger does not hold. A finding a later pass leaves open again
+// is the same question, so its thread is where the owner answers, and a step
+// rejected again after an answer is another one.
+//
+// `ask` and `answers` both go by it, so no reply is one's answer and the other's
+// silence.
+func (a asking) threadOf(threads []githubapp.AnsweredThread, app string, q reviewpost.QuestionRef) int {
+	on := -1
+	var newest reviewpost.QuestionRef
+	for i, t := range threads {
+		ref, ok := reviewpost.ParseQuestionMarker(t.Body)
+		if !ok || dueKey(ref) != dueKey(q) || a.answered[ref.ID] || t.CreatedAt < a.since || !reviewpost.AskedByApp(t, app) {
+			continue
+		}
+		if on < 0 || reviewpost.AskedAfter(ref, t, newest, threads[on]) {
+			on, newest = i, ref
+		}
+	}
+	return on
 }
 
 // due splits the questions into those to post and the IDs of those already
-// open with no reply. One whose question has a reply the ledger holds no answer
-// from is neither, whichever pass it was asked about: the answer has yet to be
-// acted on, and asking again would leave two threads to answer.
+// open with no reply. One with a reply is neither: the answer has yet to be acted
+// on, and asking again would leave two threads to answer. A thread that offers
+// what the loop can no longer do is asked again, unless its reply asks for
+// something the loop still can.
 func (a asking) due(threads []githubapp.AnsweredThread) (due []reviewpost.Question, waiting []string) {
-	app := loginOfApp(threads, a.findings)
+	app := loginOfApp(threads, a.known)
 	for _, q := range a.questions {
-		open, replied := "", false
-		for _, t := range threads {
-			ref, ok := reviewpost.ParseQuestionMarker(t.Body)
-			if !ok || t.Resolved || ref.Subject() != q.Subject() || !reviewpost.AskedByApp(t, app) {
-				continue
-			}
-			if t.Truncated || slices.ContainsFunc(t.Replies, func(r githubapp.ThreadReply) bool { return !githubapp.SameLogin(r.Author, t.RootAuthor) }) {
-				replied = replied || !a.answered[ref.ID]
-			} else {
-				open = ref.ID
-			}
+		on := a.threadOf(threads, app, q.QuestionRef)
+		if on < 0 || threads[on].Resolved {
+			due = append(due, q)
+			continue
 		}
+		t := threads[on]
+		ref, _ := reviewpost.ParseQuestionMarker(t.Body)
+		same := slices.Equal(ref.Options, q.Options)
+		replied := t.Truncated || slices.ContainsFunc(t.Replies, func(r githubapp.ThreadReply) bool { return !githubapp.SameLogin(r.Author, t.RootAuthor) })
 		switch {
-		case open != "":
-			waiting = append(waiting, open)
-		case !replied:
+		case replied && (same || t.Truncated || slices.Contains(q.Options, lastOption(t))):
+		case !replied && same:
+			waiting = append(waiting, ref.ID)
+		default:
 			due = append(due, q)
 		}
 	}
 	return due, waiting
+}
+
+// lastOption is the option the newest reply that names one names, whoever wrote
+// it, and "" when none does.
+func lastOption(t githubapp.AnsweredThread) string {
+	for _, r := range slices.Backward(t.Replies) {
+		if option, _, ok := reviewpost.ParseAnswer(r.Body); ok {
+			return option
+		}
+	}
+	return ""
 }
 
 // postQuestions posts due by the path a run posts its review by: as the App
@@ -241,16 +279,16 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	if err != nil {
 		return asking{}, err
 	}
-	a := asking{branch: ledgerdoc.AsString(status["branch"]), findings: map[string]bool{}, answered: map[string]bool{}}
+	a := asking{branch: ledgerdoc.AsString(status["branch"]), known: map[string]bool{}, answered: map[string]bool{}, since: ledger.Created()}
 	for _, answer := range ledger.Answers() {
-		a.answered[answer.Question] = true
+		a.answered[answer.Question], a.known[answer.Question] = true, true
 	}
 	entries := ledger.Entries()
 	for _, e := range entries {
-		a.findings[ledgerdoc.AsString(e["fingerprint"])] = true
+		a.known[ledgerdoc.AsString(e["fingerprint"])] = true
 	}
 	for fp := range ledger.Locks() {
-		a.findings[fp] = true
+		a.known[fp] = true
 	}
 	if status["next"] == "stopped" {
 		return a, nil
@@ -286,6 +324,7 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	}
 	for i := range a.questions {
 		a.questions[i].Passes, a.questions[i].Reviewed = ledgerdoc.AsInt(status["passes"]), ledger.Reviewed()
+		a.known[a.questions[i].ID] = true
 	}
 	return a, nil
 }
