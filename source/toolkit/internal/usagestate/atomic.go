@@ -7,11 +7,11 @@ import (
 	"time"
 )
 
-// writeFileAtomic writes data to path through a temporary file in path's
+// WriteFileAtomic writes data to path through a temporary file in path's
 // directory that is synced and renamed over path, so a failure at any point
 // leaves path holding the old content or the new, never a partial one. The
 // temporary file is removed on every failure.
-func writeFileAtomic(path string, data []byte) error {
+func WriteFileAtomic(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("usagestate: write %s: %w", path, err)

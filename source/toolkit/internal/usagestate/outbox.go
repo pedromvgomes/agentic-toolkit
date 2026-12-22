@@ -9,9 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
 )
@@ -171,17 +173,65 @@ type outbox struct {
 	highest int // highest batch number seen, 0 when there is none
 }
 
+// batchCache holds what the last scan of the Outbox read from each batch file,
+// by file name, so a scan reads only the files that are new or changed and
+// those whose rows it needs. The directory stays the source of truth: an entry is used only
+// while the file still matches the one it was read from.
+type batchCache struct {
+	mu sync.Mutex
+	// files is replaced whole by each scan and never modified once stored.
+	files map[string]cachedBatch
+	// onRead is a test seam called with the name of each batch file a scan
+	// reads; nil in production.
+	onRead func(name string)
+}
+
+// cachedBatch is a parsed batch without its rows, and the file it came from as
+// it was before the read.
+type cachedBatch struct {
+	info  fs.FileInfo
+	batch Batch
+}
+
+// matches reports whether fi is the file c was read from, unchanged. The mode
+// is compared so that a file made unreadable is read again, and found corrupt.
+func (c cachedBatch) matches(fi fs.FileInfo) bool {
+	return c.info != nil && os.SameFile(c.info, fi) && c.info.Size() == fi.Size() &&
+		c.info.ModTime().Equal(fi.ModTime()) && c.info.Mode() == fi.Mode()
+}
+
+func (c *batchCache) load() map[string]cachedBatch {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.files
+}
+
+func (c *batchCache) store(files map[string]cachedBatch) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.files = files
+}
+
+// readOutbox is batchCache.readOutbox with nothing cached: it reads every
+// batch file.
+func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
+	return new(batchCache).readOutbox(dir, mend, withRows)
+}
+
 // readOutbox scans dir's Outbox. A missing directory is an empty Outbox. When
 // mend is true, a batch file that cannot be read or parsed is moved aside to a
 // quarantine name and returned in quarantined; when it is false the file is
 // left in place and skipped, so the scan writes nothing. Either way a corrupt
 // batch never stops the scan. A skipped or quarantined batch still counts
 // towards highest, so a new batch is never written over it. Batch.Rows is
-// filled only when withRows is true; the request ids come either way.
+// filled only when withRows is true; the request ids come either way. Given
+// dests, only a batch bound to one of them is sure to have its rows. A file
+// unchanged since the last scan is taken from the cache unless its rows are
+// wanted.
 // An Outbox directory that is a symlink, is owned by another account or is
 // writable by one is an error, as it is to writeBatch: a batch planted there
 // would be sent under the operator's credential.
-func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
+func (c *batchCache) readOutbox(dir string, mend, withRows bool, dests ...string) (ob *outbox, quarantined []string, err error) {
 	ob = &outbox{pending: map[string]int{}}
 	odir := outboxDir(dir)
 	fi, err := os.Lstat(odir)
@@ -201,6 +251,8 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 	if err != nil {
 		return nil, nil, fmt.Errorf("usagestate: read %s: %w", odir, err)
 	}
+	cached := c.load()
+	scanned := make(map[string]cachedBatch, len(cached))
 	for _, e := range entries {
 		if !e.Type().IsRegular() {
 			continue
@@ -213,13 +265,24 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 			ob.highest = n
 		}
 		path := filepath.Join(odir, e.Name())
-		raw, rerr := os.ReadFile(path) // #nosec G304 -- agtk's own batch file in its state directory
+		// The file is described before it is read, so one replaced between the
+		// two is cached under a description it does not match.
+		info, rerr := e.Info()
+		prev := cached[e.Name()]
+		b := prev.batch
+		wanted := withRows && (len(dests) == 0 || slices.Contains(dests, b.Destination))
+		if rerr == nil && (wanted || !prev.matches(info)) {
+			if c.onRead != nil {
+				c.onRead(e.Name())
+			}
+			var raw []byte
+			raw, rerr = os.ReadFile(path) // #nosec G304 -- agtk's own batch file in its state directory
+			if rerr == nil {
+				b, rerr = parseBatch(n, raw, withRows)
+			}
+		}
 		if errors.Is(rerr, fs.ErrNotExist) {
 			continue
-		}
-		var b Batch
-		if rerr == nil {
-			b, rerr = parseBatch(n, raw, withRows)
 		}
 		if rerr != nil {
 			if !mend {
@@ -233,11 +296,15 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 			continue
 		}
 		ob.batches = append(ob.batches, b)
+		head := b
+		head.Rows = nil
+		scanned[e.Name()] = cachedBatch{info: info, batch: head}
 		ob.bytes += b.Bytes
 		for _, id := range b.requestIDs {
 			ob.pending[id]++
 		}
 	}
+	c.store(scanned)
 	sort.Slice(ob.batches, func(i, j int) bool { return ob.batches[i].Number < ob.batches[j].Number }) // [lydite:exclude_from_mutation][the comparator differs between < and <= only for two batches with the same number, whose relative order sort.Slice leaves unspecified either way]
 	return ob, quarantined, nil
 }
@@ -246,10 +313,10 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 // number, creating the Outbox when absent.
 func writeBatch(dir string, number int, raw []byte) error {
 	odir := outboxDir(dir)
-	if err := ensureDir(odir); err != nil {
+	if err := EnsureDir(odir); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(odir, batchFileName(number)), raw)
+	return WriteFileAtomic(filepath.Join(odir, batchFileName(number)), raw)
 }
 
 // removeBatch deletes b's file from dir's Outbox when the file there is still

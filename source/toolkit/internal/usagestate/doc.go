@@ -11,7 +11,7 @@
 //	outbox/         one file per pending batch: {"version": 2, "id": "<hex>", "destination": "...", "rows": [...]}
 //	flush.json      {"version": 1, "last_flush": "<RFC 3339>", "last_failure": "<RFC 3339>", "failure_reason": "..."}
 //	counters.json   {"version": 1, "unregistered_drops": n, "overflow_drops": n, "ignored_events": n, "rejected_rows": n, "lost_rows": n}
-//	sessions.json   {"version": 1, "sessions": {"<session id>": {"project": "...", "repo": "...", "monitoring_environment": "...", "parent_session_id": "...", "last_seen": "<RFC 3339>"}}}
+//	sessions.json   {"version": 1, "sessions": {"<session id>": {"project": "...", "repo": "...", "monitoring_environment": "...", "parent_session_id": "...", "destination": "...", "last_seen": "<RFC 3339>"}}}
 //	log.lock        flock target serialising appends to, and rotation of, the log
 //	rejected.log    one JSON line per rejected row, keyed by request_id; rejected.log.1 the generation before
 //
@@ -53,7 +53,7 @@
 //     delivery lock is always taken before the state lock, never while
 //     holding it.
 //   - Stage does not take the delivery lock, so it may drop a batch a flusher
-//     has read through Pending and is sending. That batch's rows then count
+//     has read through Pending or PendingHere and is sending. That batch's rows then count
 //     as dropped and may still be delivered; acknowledging it is a no-op.
 //   - A batch file that cannot be read, or carries another version, is moved
 //     aside to a quarantine name and treated as absent. A flush file that

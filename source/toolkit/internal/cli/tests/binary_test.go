@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,8 +20,11 @@ import (
 // first.
 const actAsAgtk = "AGTK_CLI_TESTS_ACT_AS_AGTK"
 
+// TestMain also runs agtk for the exact command line `monitor run`:
+// `monitor start` spawns this binary with it under a restricted environment
+// that does not carry actAsAgtk.
 func TestMain(m *testing.M) {
-	if os.Getenv(actAsAgtk) == "1" {
+	if os.Getenv(actAsAgtk) == "1" || slices.Equal(os.Args[1:], []string{"monitor", "run"}) {
 		os.Exit(cli.Execute())
 	}
 	os.Exit(m.Run())

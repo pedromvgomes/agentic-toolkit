@@ -57,6 +57,9 @@ memory lint: --json
 memory search: --files --json --limit
 memory show: --json --no-hit
 memory stats: --json
+monitor:
+monitor start:
+monitor stop:
 plan: --cache --json --quiet
 pr:
 pr wait: --cap --fail-fast --json --lydite-app --poll --wait-for-referral

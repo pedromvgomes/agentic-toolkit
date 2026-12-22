@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageidentity"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
 
 var fixedNow = time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
@@ -83,8 +85,16 @@ func TestRoutesAndStatuses(t *testing.T) {
 	defer resp.Body.Close()
 	want(t, resp, 200)
 	got, _ := io.ReadAll(resp.Body)
-	if string(got) != `{"daemon":"agtk-collector","agtk_version":"9.9.9"}`+"\n" {
-		t.Errorf("identity body %q", got)
+	tok, err := usagetoken.Parse(testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBody := fmt.Sprintf(`{"daemon":"agtk-collector","agtk_version":"9.9.9","pid":%d,"key_id":%q,"destination":%q}`+"\n", os.Getpid(), tok.KeyID(), tok.Destination())
+	if string(got) != wantBody {
+		t.Errorf("identity body %q, want %q", got, wantBody)
+	}
+	if strings.Contains(string(got), tok.String()) || strings.Contains(string(got), strings.Split(testToken, ".")[3]) {
+		t.Errorf("identity body carries the token's secret: %q", got)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
 		t.Errorf("identity Content-Type %q", ct)
@@ -214,7 +224,7 @@ func TestLogsAreSentOnlyForRegisteredSessions(t *testing.T) {
 
 func TestLogsOfASessionIdleForADayAreDropped(t *testing.T) {
 	r := newRig(t, rigOpts{})
-	if err := r.store.PutSession("stale", usagestate.Session{MonitoringEnvironment: "LOCAL", LastSeen: fixedNow.Add(-25 * time.Hour)}); err != nil {
+	if err := r.s.store.PutSession("stale", usagestate.Session{MonitoringEnvironment: "LOCAL", LastSeen: fixedNow.Add(-25 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	want(t, postLogs(t, r.base, api("r1", "stale")), 200)
@@ -223,6 +233,25 @@ func TestLogsOfASessionIdleForADayAreDropped(t *testing.T) {
 	}
 	if c := r.counters(t); c.UnregisteredDrops != 1 {
 		t.Errorf("UnregisteredDrops = %d, want 1", c.UnregisteredDrops)
+	}
+}
+
+func TestLogsOfASessionRegisteredForAnotherDestinationAreDroppedUntilItRegistersAgain(t *testing.T) {
+	r := newRig(t, rigOpts{})
+	if err := r.store.WithDestination("sha256:other").PutSession("moved", usagestate.Session{MonitoringEnvironment: "LOCAL", Project: "p", LastSeen: fixedNow}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, postLogs(t, r.base, api("r1", "moved")), 200)
+	if got := r.wire.requests(); len(got) != 0 {
+		t.Fatalf("another destination's session sent: %q", got)
+	}
+	if c := r.counters(t); c.UnregisteredDrops != 1 {
+		t.Errorf("UnregisteredDrops = %d, want 1", c.UnregisteredDrops)
+	}
+	r.register(t, "moved")
+	want(t, postLogs(t, r.base, api("r2", "moved")), 200)
+	if got := r.wire.sent(); got["r2"] != 1 {
+		t.Errorf("sent %v after registering again, want r2", got)
 	}
 }
 
