@@ -75,6 +75,36 @@ func TestAReachableByThatCannotBeOpenedIsRefusedAndCorrectable(t *testing.T) {
 	}
 }
 
+// A decision whose reach or loss does not hold is not a valid judgement, so
+// another finding's violation does not lock it: the finding can still turn out
+// to be one nothing reaches.
+func TestADecisionWithNoValidReachIsNotLockedByAnotherFindingsViolation(t *testing.T) {
+	unfixed := heldReal(obj{"fingerprint": "fp-1", "decision": "fix", "outcome": "unfixed"})
+	for name, c := range map[string]struct {
+		reach  obj
+		locked bool
+	}{
+		"no reachable_by":    {obj{"reachable_by": nil}, false},
+		"a citation at none": {obj{"reachable_by": "b.go:1"}, false},
+		"no loses":           {obj{"loses": " "}, false},
+		"a valid reach":      {obj{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.mustBegin("pass")
+			findings := []any{finding("fp-1", "RED"), finding("fp-2", "RED")}
+			bad := with(notWorthFixing("fp-2", "none"), obj{"evidence": []any{"b.go:1"}})
+			if out := r.recordPass(findings, []any{with(unfixed, c.reach), bad}); out.code == 0 {
+				t.Fatal("a dismissal citing an absent file was recorded")
+			}
+			out := r.recordPass(findings, []any{notWorthFixing("fp-1", "none"), notWorthFixing("fp-2", "none")})
+			if refused := out.code != 0; refused != c.locked {
+				t.Errorf("dismissing fp-1 after the violation: refused = %v, want %v\n%s", refused, c.locked, out.stderr)
+			}
+		})
+	}
+}
+
 // A fix can delete the code that reached the scenario, so a line that existed
 // where the step began is a citation too.
 func TestReachableByMayCiteCodeTheFixRemoved(t *testing.T) {

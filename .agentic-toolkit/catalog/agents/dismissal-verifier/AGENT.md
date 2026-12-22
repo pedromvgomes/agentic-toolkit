@@ -53,7 +53,8 @@ Overturn when:
   a caller in the tree, an input from outside the program or a public API's documented use that
   triggers the scenario in the code as it ships, when somebody loses something by it. One the code
   would accept, but nobody ships or documents, is not one. Overturn too
-  when the reason is that a fix failed. Its `harm` alone is no reason to overturn: harm nobody can
+  when the reason is that a fix failed, or when it is that nobody loses anything and only a
+  comment or a claim the change itself wrote says so. Its `harm` alone is no reason to overturn: harm nobody can
   cause is not harm;
 - it is a no-gain dismissal and any condition fails: the scenario happens on ordinary input; the
   cited lines do not show where the input is set or who can write it; somebody with less or

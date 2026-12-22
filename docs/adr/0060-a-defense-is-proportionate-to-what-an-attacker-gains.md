@@ -1,5 +1,7 @@
 # A defense is proportionate to what an attacker gains
 
+Amended by `docs/adr/0063-a-finding-is-weighed-before-it-is-fixed.md` for the improbable dismissal, which is one of not worth fixing.
+
 Amends the triage contract's **Dismissal**
 (`docs/adr/0043-the-fixer-triages-findings-and-the-reviewer-is-one-run-per-provider.md`) and the
 reviewers' severity calibration

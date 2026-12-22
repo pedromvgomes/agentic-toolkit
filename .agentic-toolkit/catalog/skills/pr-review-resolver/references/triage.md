@@ -622,7 +622,7 @@ and a report that changes it is a violation itself.
 | A finding's `severity`, `category`, `origin` | stay |
 | A `harm` other than `none` | stays |
 | A verdict of `agree` or `overturn` | stays |
-| A decision | may move to `fix`; one that was not a dismissal never becomes one, `no-repro` included |
+| A decision | may move to `fix` or `defer`; one that was not a dismissal never becomes one, `no-repro` included, unless its `reachable_by` or `loses` was itself refused |
 | A value the contract does not know | is corrected |
 | `reachable_by`, `loses`, `outcome`, `commit`, `test`, `fix_files`, `other_commits` | are corrected |
 

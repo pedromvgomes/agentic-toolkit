@@ -684,16 +684,18 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 }
 
 // Each finding held worth fixing is listed with what reaches it and who loses
-// by it, whichever way it ended.
+// by it, whichever way it ended. A dismissed one is not, whatever its entry
+// carries: it was held not worth fixing.
 func TestTheReportSaysWhatMadeEachFindingWorthFixing(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
 	deferred := finding(1, "fp-defer", "AMBER", "defer", "deferred")
 	unfixed := finding(1, "fp-red", "RED", "fix", "unfixed")
-	for _, e := range []obj{deferred, unfixed} {
+	dismissed := finding(1, "fp-dismiss", "AMBER", "dismiss", "dismissed")
+	for _, e := range []obj{deferred, unfixed, dismissed} {
 		e["reachable_by"], e["loses"] = "a.go:7", "the @caller"
 	}
-	r.recordStep([]obj{deferred, unfixed}, []string{"fp-red"}, nil)
+	r.recordStep([]obj{deferred, unfixed, dismissed}, []string{"fp-red"}, nil)
 	want := "### Worth fixing\n\n" +
 		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller\n" +
 		"- `fp-red` at `a.go:3` (pass 1), unfixed, reachable by: `a.go:7`, loses: the &#64;caller\n"

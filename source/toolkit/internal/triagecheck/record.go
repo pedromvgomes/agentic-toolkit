@@ -629,7 +629,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	}
 	rawEntries := report["entries"]
 	c.acceptances, c.open = ledger.Acceptances(), open
-	c.locks = passLocks(rawFindings, rawEntries)
+	c.locks = c.passLocks(rawFindings, rawEntries)
 	var errs []string
 	// Both documents are judged, so the report names every ill-shaped item.
 	findings, okF := shaped(rawFindings, "findings", findingFields, &errs)
@@ -788,8 +788,9 @@ func named(raw any) []obj {
 // passLocks is what a pass's documents fix when the report is rejected: each
 // finding, its severity, category and origin, each harm other than none, and
 // that a finding decided otherwise was not dismissed. A value that is not one
-// the contract knows is not locked, so it can be corrected.
-func passLocks(rawFindings, rawEntries any) reviewloop.Locks {
+// the contract knows is not locked, so it can be corrected, and neither is a
+// decision that holds a finding worth fixing on no valid reach or loss.
+func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 	locks := reviewloop.Locks{}
 	want, found := splitFindings(named(rawFindings))
 	for _, findings := range []orderedFindings{want, found} {
@@ -817,7 +818,11 @@ func passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 		if harm := ledgerdoc.AsString(e["harm"]); harm != "none" && slices.Contains(harms, harm) {
 			locks.Set(fp, reviewloop.LockHarm, harm)
 		}
-		if decidedOtherwise(e) {
+		var unfounded []string
+		if worthFixing(e) {
+			unfounded = c.worthFixingErrors(fp, e)
+		}
+		if decidedOtherwise(e) && len(unfounded) == 0 {
 			locks.Set(fp, reviewloop.LockNotDismissed, reviewloop.LockSet)
 		}
 	}
@@ -869,7 +874,7 @@ func checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, e
 		}
 		held(fp, reviewloop.LockHarm, ledgerdoc.AsString(e["harm"]), lock, errs)
 		if lock[reviewloop.LockNotDismissed] != "" && (dismisses(e) || e["outcome"] == "dismissed") {
-			*errs = append(*errs, fp+": dismissed, and a rejected report decided it otherwise; a decision may move to fix, never to a new dismissal")
+			*errs = append(*errs, fp+": dismissed, and a rejected report decided it otherwise; a decision may move to fix or defer, never to a new dismissal")
 		}
 	}
 	if len(missing) > 0 {
@@ -1016,7 +1021,9 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 		c.checkAcceptance(fp, e, errs)
 	}
 	if worthFixing(e) {
-		c.checkWorthFixing(fp, e, errs)
+		for _, problem := range c.worthFixingErrors(fp, e) {
+			c.form(errs, "%s", problem)
+		}
 	}
 	c.checkNotWorthFixing(fp, e, errs)
 	checkHarm(fp, e, errs)
@@ -1035,21 +1042,23 @@ func worthFixing(e obj) bool {
 	return false
 }
 
-// checkWorthFixing requires a finding held worth fixing to say what reaches
-// its scenario and who loses what by it. The line may exist at HEAD or where
-// the step began, since a fix can move or delete the code that reached the
-// scenario. A line at neither is a form error: it says the citation is wrong,
-// not the decision, so it neither counts towards rejection nor locks the finding.
-func (c *checker) checkWorthFixing(fp string, e obj, errs *[]string) {
+// worthFixingErrors is what is wrong with how a finding held worth fixing says
+// what reaches its scenario and who loses what by it. The line may exist at
+// HEAD or where the step began, since a fix can move or delete the code that
+// reached the scenario. Each is a form error: it says the citation is wrong, not
+// the decision, so it neither counts towards rejection nor locks the finding.
+func (c *checker) worthFixingErrors(fp string, e obj) []string {
+	var errs []string
 	if by := ledgerdoc.AsString(e["reachable_by"]); strings.TrimSpace(by) == "" {
-		c.form(errs, "%s: worth fixing with no reachable_by: the path:line of the caller, the entry point or the documentation that triggers it", fp)
+		errs = append(errs, fp+": worth fixing with no reachable_by: the path:line of the caller, the entry point or the documentation that triggers it")
 	} else if problem := c.citationProblem(by, "HEAD"); problem != "" &&
 		(c.open.Head == "" || c.citationProblem(by, c.open.Head) != "") {
-		c.form(errs, "%s: reachable_by %s %s", fp, ledgerdoc.Repr(by), problem)
+		errs = append(errs, fmt.Sprintf("%s: reachable_by %s %s", fp, ledgerdoc.Repr(by), problem))
 	}
 	if strings.TrimSpace(ledgerdoc.AsString(e["loses"])) == "" {
-		c.form(errs, "%s: worth fixing with no loses: who loses what by it", fp)
+		errs = append(errs, fp+": worth fixing with no loses: who loses what by it")
 	}
+	return errs
 }
 
 // checkNotWorthFixing holds not_worth_fixing to the contract: it is a reason

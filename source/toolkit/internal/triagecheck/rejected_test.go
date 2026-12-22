@@ -160,7 +160,7 @@ func TestARejectedPassHoldsItsJudgements(t *testing.T) {
 	stays := func(fp, name, value, first string) string {
 		return fp + ": " + name + " is " + value + ", and a rejected report gave " + first + "; it stays as first given"
 	}
-	const newDismissal = "fp-1: dismissed, and a rejected report decided it otherwise; a decision may move to fix, never to a new dismissal"
+	const newDismissal = "fp-1: dismissed, and a rejected report decided it otherwise; a decision may move to fix or defer, never to a new dismissal"
 	for _, c := range []struct {
 		name     string
 		findings []any

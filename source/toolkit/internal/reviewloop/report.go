@@ -219,7 +219,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
 	}
 	for _, e := range entries {
-		if by := ledgerdoc.AsString(e["reachable_by"]); by != "" {
+		if by := ledgerdoc.AsString(e["reachable_by"]); by != "" && e["outcome"] != "dismissed" {
 			rep.WorthFixing = append(rep.WorthFixing, reportWorthFixing{reportFinding: findingOf(e),
 				Outcome: ledgerdoc.AsString(e["outcome"]), ReachableBy: by, Loses: ledgerdoc.AsString(e["loses"])})
 		}

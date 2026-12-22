@@ -1,4 +1,2 @@
-# What evals/triage/run.py wrote and the findings it is run on, which are data
-# from models and other pull requests. The labels are a person's.
+# Raw model answers, written by evals/triage/run.py.
 evals/triage/results/** linguist-generated
-evals/triage/*/findings.json linguist-generated

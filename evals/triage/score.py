@@ -177,10 +177,11 @@ def main():
     for tag in (args.new, args.against):
         result = finished(BENCH, tag)
         bench_labels = scored[BENCH, tag][1]
-        means.append(result and sum(tally(run, bench_labels)["fix dismissed"]
-                                    for run in result[0].values()) / len(result[0]))
+        means.append(result and sum(bench_labels[i]["label"] == "fix" and decision in ("dismiss", "none")
+                                    for run in result[0].values()
+                                    for i, decision in run.items()) / len(result[0]))
     ready = None not in means
-    conditions.append((f"mean wrong dismissals on {BENCH} are at most {MARGIN} above the old run's",
+    conditions.append((f"mean findings labelled fix and dismissed or unanswered on {BENCH} are at most {MARGIN} above the old run's",
                        means[0] <= means[1] + MARGIN if ready else None,
                        f"{means[0]:.2f} against {means[1]:.2f}" if ready else ""))
 

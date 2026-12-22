@@ -55,8 +55,8 @@ only when all three conditions pass, and judges none on fewer than three finishe
 
 1. every `hatua-256` finding labelled `fix` is `fix` by majority, so an escalation fails it;
 2. the first finding of both chains in `hatua-256`, #21 and #35, is dismissed by majority;
-3. the mean number of `reviewbench` findings labelled `fix` and dismissed is at most one above the
-   old ref's.
+3. the mean number of `reviewbench` findings labelled `fix` and dismissed, or given no usable answer,
+   is at most one above the old ref's.
 
 ## Result
 
@@ -72,10 +72,9 @@ Both chain starts were dismissed in all three runs, and all three conditions pas
 
 ## Cost
 
-One run is 13 calls. The only measured call had 3 findings, took 60 seconds and cost 0.95 USD at
-list price. If every call cost that, a run would be about 12 USD; if cost grows with the number of
-findings, about 31 USD. A full comparison, three runs of two refs, is then 75 to 185 USD. The five
-reviews behind `reviewbench/findings.json` cost 3.48 USD together.
+At list price, one run in `results/candidate-3` cost 17 USD: 13 on `hatua-256` and 4 on `reviewbench`.
+A run of `results/main`, on `reviewbench` only, cost 3 USD. Three runs of two refs on both datasets come
+to about 100 USD. The five reviews behind `reviewbench/findings.json` cost 3.48 USD together.
 
 ## Limits
 

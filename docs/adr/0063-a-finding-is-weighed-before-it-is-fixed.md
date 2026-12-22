@@ -25,7 +25,8 @@ the severity the harm calls for, because a GREEN remark is never triaged or re-c
 get a different answer still holds, and the locks carry it: once a report is rejected, every
 value in it that was itself valid stays as first given: each finding's severity, category and origin,
 each `harm` other than `none`, and each Dismissal check verdict. The set of findings may grow and never
-shrink. A decision may move to `fix`, never to a new dismissal. An invalid value, and what the report
+shrink. A decision may move to `fix`, or to `defer`, which the Dismissal check judges, never to a new
+dismissal. A decision that rests on no valid reach or loss is not locked. An invalid value, and what the report
 says was done, may be corrected. When commits the rejected report covered are no longer in the
 history, the step is not reopened.
 
