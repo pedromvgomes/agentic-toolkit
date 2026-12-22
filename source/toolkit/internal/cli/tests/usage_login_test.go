@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -349,6 +351,24 @@ func TestUsageLogoutRemovesTheTokenFile(t *testing.T) {
 	}
 	if _, _, ok := tokenFile(t, run); ok {
 		t.Error("the token file is still there after logout")
+	}
+}
+
+func TestUsageLogoutWarnsForACollectorOnTheRecordedPort(t *testing.T) {
+	t.Parallel()
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"daemon":"agtk-collector","agtk_version":"v0","pid":1}`)
+	}))
+	t.Cleanup(identity.Close)
+	home := t.TempDir()
+	pid := fmt.Sprintf("1 %d\n", identity.Listener.Addr().(*net.TCPAddr).Port)
+	writeFileMode(t, filepath.Join(home, ".state", "agentic-toolkit", "usage", "collector.pid"), pid, 0o600)
+	run := runBinaryWith(t, binaryOptions{Home: home}, "usage", "logout")
+	if run.Code != 0 {
+		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
+	}
+	if !strings.Contains(run.Stderr, "keeps sending with the token it loaded") {
+		t.Errorf("stderr holds %q, want the collector warning", run.Stderr)
 	}
 }
 
