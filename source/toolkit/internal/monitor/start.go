@@ -177,8 +177,14 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 	// one that answered has its record in place. Checked before any stop: a
 	// collector this directory does not record keeps the port, so stopping the
 	// recorded one on another port would leave none running.
-	if res.Kind == Daemon && (matches || elsewhere) && !recorded(cfg.Dir, cfg.Port, res.PID, running) {
-		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is served by pid %d, which is not the collector %s records; nothing signalled (stop it from its own state directory or set usage.collector_port to another port)", cfg.Port, res.PID, PidPath(cfg.Dir))}
+	if res.Kind == Daemon && (matches || elsewhere) {
+		ours, err := recorded(cfg.Dir, cfg.Port, res.PID, running)
+		if err != nil {
+			return Outcome{}, &StartError{Message: "monitor: cannot tell whether a collector is running", Err: err}
+		}
+		if !ours {
+			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is served by pid %d, which is not the collector %s records; nothing signalled (stop it from its own state directory or set usage.collector_port to another port)", cfg.Port, res.PID, PidPath(cfg.Dir))}
+		}
 	}
 	if matches {
 		return Outcome{Message: "already running"}, nil
@@ -267,14 +273,14 @@ func startDetached(cmd *exec.Cmd) error {
 
 // recorded reports whether the process that answered on port is the collector
 // dir records: the pid file names its pid and port, and a collector holds dir's
-// collector lock.
-func recorded(dir string, port, answered int, running func(string) (bool, error)) bool {
+// collector lock. The error is running's: a lock that cannot be read says
+// nothing about whose collector answered.
+func recorded(dir string, port, answered int, running func(string) (bool, error)) (bool, error) {
 	pid, recordedPort, err := ReadPid(dir)
 	if err != nil || pid != answered || recordedPort != port {
-		return false
+		return false, nil
 	}
-	held, err := running(dir)
-	return err == nil && held
+	return running(dir)
 }
 
 // awaitStarted probes until a collector of this binary's version answers and
@@ -296,8 +302,14 @@ func awaitStarted(ctx context.Context, cfg StartConfig, probe func(context.Conte
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
-		if res := probe(waitCtx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version && recorded(cfg.Dir, cfg.Port, res.PID, running) {
-			return Outcome{Message: fmt.Sprintf("started (pid %d)", res.PID)}, nil
+		if res := probe(waitCtx, cfg.Port); res.Kind == Daemon && res.Version == cfg.Version {
+			ours, err := recorded(cfg.Dir, cfg.Port, res.PID, running)
+			if err != nil {
+				return Outcome{}, &StartError{Message: "monitor: cannot tell whether a collector is running", Err: err}
+			}
+			if ours {
+				return Outcome{Message: fmt.Sprintf("started (pid %d)", res.PID)}, nil
+			}
 		}
 		select {
 		case <-tick.C:

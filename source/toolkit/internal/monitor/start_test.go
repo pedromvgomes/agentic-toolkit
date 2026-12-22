@@ -664,6 +664,43 @@ func TestStartSpawnsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
 	}
 }
 
+func TestStartSpawnsNothingWhenTheLockCannotBeReadToConfirmTheAnsweringCollector(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, startPort, 0); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := errors.New("lock unreadable")
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}}
+	cfg := w.config(dir)
+	cfg.CollectorRunning = func(string) (bool, error) { return false, unreadable }
+	_, err := Start(context.Background(), cfg)
+	wantStartError(t, err, "cannot tell whether a collector is running")
+	if strings.Contains(err.Error(), "nothing signalled") || !errors.Is(err, unreadable) {
+		t.Errorf("err = %v, want the lock's error and not a foreign-collector refusal", err)
+	}
+	if len(w.spawned) != 0 || len(w.signalled) != 0 {
+		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
+	}
+}
+
+func TestAwaitStartedFailsWhenTheLockCannotBeReadToConfirmTheAnsweringCollector(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, newPID, startPort, 0); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := errors.New("lock unreadable")
+	probe := func(context.Context, int) Result {
+		return Result{Kind: Daemon, Version: startVersion, PID: newPID}
+	}
+	running := func(string) (bool, error) { return false, unreadable }
+	cfg := StartConfig{Dir: dir, Port: startPort, Version: startVersion, Wait: time.Second, Poll: time.Millisecond}
+	_, err := awaitStarted(context.Background(), cfg, probe, running)
+	wantStartError(t, err, "monitor: cannot tell whether a collector is running")
+	if !errors.Is(err, unreadable) {
+		t.Errorf("err = %v, want the lock's error", err)
+	}
+}
+
 func TestStartReportsACollectorItCannotSpawn(t *testing.T) {
 	w := &fakeWorld{port: Result{Kind: None}}
 	cfg := w.config(t.TempDir())
