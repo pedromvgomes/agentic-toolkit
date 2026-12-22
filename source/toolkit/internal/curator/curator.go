@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	agentic "github.com/pedromvgomes/agentic-driver"
+	agentic "go.pedromvgomes.dev/agentic-driver"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/memory"
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-driver/agentictest"
+	"go.pedromvgomes.dev/agentic-driver/agentictest"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/curator"
 )

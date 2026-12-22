@@ -13,8 +13,6 @@ github.com/kr/pretty v0.3.1 h1:flRD4NNwYAUpkphVc1HcthR4KEIFJ65n8Mw5qdRn3LE=
 github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=
 github.com/kr/text v0.2.0 h1:5Nx0Ya0ZqY2ygV366QzturHI13Jq95ApcVaJBhpS+AY=
 github.com/kr/text v0.2.0/go.mod h1:eLer722TekiGuMkidMxC/pM04lWEeraHUUmBw8l2grE=
-github.com/pedromvgomes/agentic-driver v0.10.1 h1:gBofV1u789fsXf8/1oS5vjI4I4w3sUBp8xLv6XzrYj0=
-github.com/pedromvgomes/agentic-driver v0.10.1/go.mod h1:eLela/YkqZsMC0L5bEcW5xt7GNlNT+7e/35JSgme0Y4=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
@@ -27,6 +25,8 @@ github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiT
 github.com/spf13/pflag v1.0.9/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
 github.com/spf13/pflag v1.1.0 h1:6W6MbVUrnMb8PEhjkqwsVLY7ryuzRfFHF4mQd7L94ag=
 github.com/spf13/pflag v1.1.0/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
+go.pedromvgomes.dev/agentic-driver v0.11.0 h1:T4MQOzh55vkfs9nc6/NPhPhmP+ywC+V0VhO4NQgFDmU=
+go.pedromvgomes.dev/agentic-driver v0.11.0/go.mod h1:VkjeV0vONi1KIvG32v+t750vSpwHapKFEuQplP/CB3E=
 go.vipengele.org/cli/core v0.7.0 h1:YCtbs5YdnmYFKGGXyyDlEmiCyvtWDFGVhCIowBQQy3g=
 go.vipengele.org/cli/core v0.7.0/go.mod h1:XG22dQmhSoVqqlEnIbYJD7im2fvUBJHKPHFNrsqJD5U=
 go.vipengele.org/cli/spec v0.4.2 h1:S6pjSafhRK65a6y9MTTXKu9DP3GzbrWnB2hZ/WVcRp0=

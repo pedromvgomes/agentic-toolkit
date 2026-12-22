@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/pedromvgomes/agentic-driver"
+	"go.pedromvgomes.dev/agentic-driver"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
