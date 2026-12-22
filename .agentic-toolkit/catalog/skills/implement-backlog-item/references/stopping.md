@@ -68,8 +68,9 @@ The two labels mean different things, and the choice is part of the stop:
   `agtk:needs-human`.
 - **`agtk:needs-human`** — the run reached a question only a person can answer: an item it may
   not trust, a body that has to change, a decision about a suppression, or anything about a pull
-  request that is already open. A stop after the pull request opened is always this one, since
-  `agtk:failed` means the run ended without a pull request.
+  request that is already open. A stop after the pull request opened is this one, since
+  `agtk:failed` means the run ended without a pull request, unless the review loop asked the owner:
+  then the label is on the pull request, and the item stays `agtk:in-review`.
 
 If the comment or the label cannot be written — `gh` is not authenticated, or the write is
 refused — the run has still stopped. Say so in the session's output, with the comment it would
@@ -109,7 +110,7 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 | 4 | a fresh start finds its branch already existing with no progress comment naming it | `agtk:needs-human` | the branch, which holds work nobody recorded |
 | 4 | the progress comment and the branch disagree: the branch is gone, a listed commit is not on it, or a local copy diverged from the remote's | `agtk:needs-human` | what the comment lists and what the branch holds |
 | 4 | the branch exists and which tasks it holds cannot be established | `agtk:needs-human` | which commits on the branch carry which task, as far as it could tell |
-| 4 | every task is committed and the review loop on the pull request already open comes back no verdict, rejected, left for a person, or an unchecked thread (stalled and capped go on to step 9) | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text |
+| 4 | every task is committed and the review loop on the pull request already open comes back no verdict or an unchecked thread (stalled, asked and capped go on to step 9; rejected and left for a person are step 8's rows) | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text |
 | 4, 7 | a review ledger has a step open that `agtk code-review loop begin --resume` refuses to resume, because HEAD no longer descends from where it began | `agtk:failed` before the pull request exists, `agtk:needs-human` after | the phase, and the commits the step cannot account for |
 | 5 | the body changed and which work survives the edit cannot be established | `agtk:needs-human` | the tasks it could and could not match, and what the branch holds |
 | 5 | the progress comment cannot be written | `agtk:failed` | the run has nowhere to keep its place |
@@ -120,10 +121,12 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 | 7 | the rebase onto the source needs a judgement about which side wins, or the remote refuses its `--force-with-lease` push | `agtk:needs-human` | the branch, the source's new head, and the files in conflict or the commits the remote holds |
 | 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked |
 | 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why |
-| 8 | `open-pr`'s review loop comes back no verdict or rejected | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line |
-| 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment | `agtk:needs-human` | the pull request, the loop-report comment, and each such finding's file and line and thread link, never its text |
+| 8 | `open-pr`'s review loop comes back no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line |
+| 8 | `open-pr`'s review loop comes back rejected, after asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the violations, and the question's link |
+| 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment and asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the loop-report comment, the question's link, and each such finding's file and line and thread link, never its text |
 | 8 | `open-pr`'s review loop ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
-| 9 | `pr-review-resolver` on a waiting thread ends no verdict, rejected or left for a person | `agtk:needs-human` | the pull request, the outcome, and each finding still standing |
+| 9 | `pr-review-resolver` on a waiting thread ends no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing |
+| 9 | the wait ends on an open question (exit 9), or `pr-review-resolver` on a waiting thread ends rejected or left for a person | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the outcome, and each question's link |
 | 9 | `pr-review-resolver --unattended --checked-authors` ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
 | 9 | a failure with no cause on this branch (an outage, a flaky runner) | `agtk:needs-human` | the pull request and the failing check |
 | 9 | the same check or lydite row failing again after a fix aimed at it | `agtk:needs-human` | the pull request, the failure, and every fix tried |

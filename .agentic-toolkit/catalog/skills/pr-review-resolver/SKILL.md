@@ -63,6 +63,14 @@ present, the selection and the plan's approval decide them. Unattended, every st
 assessments the person chooses from (`references/assessing.md`), and the plan, its review and
 its approval run as Phase 3 says.
 
+## Owner questions
+
+A thread whose root comment is by the review App and carries `<!-- agtk:question` is a question the
+review loop asked the pull request's owner. It is the App's own and never a finding: never assess,
+triage, fix or reply to it, in any mode, and leave out the review summary that starts
+`<!-- agtk:owner-questions -->`. Report it by its link as waiting for the owner. When the phase ends,
+the loop asks as `references/triage.md`'s "Asking the owner" says.
+
 ## Lydite mutant threads
 
 lydite, the CI quality gate, posts a review comment on a line where a mutant survived: a change

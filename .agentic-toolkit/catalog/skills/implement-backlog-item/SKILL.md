@@ -556,7 +556,7 @@ agtk backlog state "$item" --to agtk:in-review
 this repository (`isCrossRepository == false`) into `$source`; none, or more than one → **stop**
 (`agtk:needs-human`), as there.
 
-Then act on how the loop came back, as `references/review.md` says. Clean, stalled and capped
+Then act on how the loop came back, as `references/review.md` says. Clean, stalled, asked and capped
 (an overturned dismissal left unfixed at the cap included) go on to step 9: a stalled or capped
 loop finished its replies and posted its loop-report comment, whose link step 10 reports with the
 review as not clean. No verdict, rejected, **unchecked thread** and left for a person →
@@ -615,10 +615,10 @@ where lydite left a results comment, its `lydite` rows.
   and no review thread is waiting for an answer. Read the lydite verdict (below), then go on to
   the merge conditions.
 - **Any other exit** (3 cap reached, 4 head moved, 5 closed, 6 could not read, 7 no checks,
-  8 action needed) → read `references/pr-wait.md`. It says what to fix, when to stop, what answers
-  need a person, whose threads an unattended run acts on, and how to wait without a token.
+  8 action needed, 9 question open) → read `references/pr-wait.md`. It says what to fix, when to
+  stop, what answers need a person, whose threads an unattended run acts on, and how to wait without a token.
   A failure with empty stdout, such as exit 1 or 2, means the command did not start: the
-  verdicts above are 0 and 3 to 8 only.
+  verdicts above are 0 and 3 to 9 only.
 
 ### The lydite verdict
 

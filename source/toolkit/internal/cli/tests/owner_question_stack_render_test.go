@@ -1,0 +1,52 @@
+package tests
+
+import (
+	"strings"
+	"testing"
+)
+
+// The pr phase asks its owner in the cases the contract names and nowhere else,
+// and a question's thread is the App's own: a skill that triaged it, or that
+// waited on it as on a comment, would answer for the owner or never end.
+func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+	for rel, wants := range map[string][]string{
+		".claude/skills/pr-review-resolver/references/triage.md": {
+			"agtk code-review ask --pr <N>",
+			"Reaching the cap alone asks nothing, and neither does a review with no verdict",
+			"`issue` and `failure_scenario`",
+			"A question's thread is never triaged",
+			"also ask them in the session",
+		},
+		".claude/skills/pr-review-resolver/references/unattended.md": {
+			"agtk code-review ask --pr <N>",
+		},
+		".claude/skills/pr-review-resolver/references/checked-authors.md": {
+			`contains("<!-- agtk:question ")`,
+			"An owner question is never input",
+		},
+		".claude/skills/pr-review-resolver/SKILL.md": {
+			"## Owner questions",
+		},
+		".claude/skills/review-pull-request/SKILL.md": {
+			"\"Asking the owner\"",
+		},
+		".claude/skills/implement-backlog-item/references/pr-wait.md": {
+			"**9, question open**",
+			"stays `agtk:in-review`",
+		},
+		".claude/skills/implement-backlog-item/references/review.md": {
+			"| **asked** |",
+		},
+		".claude/skills/implement-backlog-item/SKILL.md": {
+			"9 question open",
+		},
+	} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", rel, want)
+			}
+		}
+	}
+}

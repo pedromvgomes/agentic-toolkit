@@ -75,10 +75,9 @@ and every fix is a commit on it.
   `agtk code-review loop status`'s `base` and `head` are never passed here.
 
 Report the scope the engine printed. Never pass `--full` on your own initiative, a lost ledger
-included. The engine decides when narrowing is unsafe, and a loop that widens every pass pays the
-first pass's cost five times. The reviewer is never handed a dismissal: a dismissed finding is
-not raised again because the fix commits do not touch it, and the engine withholds a finding a
-thread already carries.
+included. The engine decides when narrowing is unsafe. The reviewer is never handed a
+dismissal: a dismissed finding is not raised again because the fix commits do not touch it, and the
+engine withholds a finding a thread already carries.
 
 ## What counts as answered
 
@@ -265,7 +264,8 @@ whenever `agtk code-review loop report --phase pr --json` has a non-empty `stand
 phase, then stop and name each by its link, never its text.
 
 **Asked.** `next` is `asked`: a finding a redesign did not close stands. Finish the phase, then stop
-and name each by its link.
+and name each by its link. On any stop but no verdict and unchecked thread, the resolver has asked
+the owner what is theirs to decide (`triage.md`'s "Asking the owner").
 
 `next` answering `check` with `then` `capped` or `stalled` is not yet either stop: the Dismissal
 check is due first, and the resolver runs it in step 4.

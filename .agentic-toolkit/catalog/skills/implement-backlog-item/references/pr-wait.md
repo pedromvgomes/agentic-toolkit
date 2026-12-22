@@ -43,6 +43,12 @@ request has to be brought current with its source.
 - **6, could not read** → `error` says why. With no token to read with, wait without the command
   (below). Reads that failed three polls in a row are GitHub not answering: **stop** and report
   it — "could not read" is not clean.
+- **9, question open** → nothing needs action, and the review loop's question to the owner has no
+  reply. Only the owner can answer it: never reply on its thread, resolve it or act on it.
+  **Stop**, and report each thread `questions` names. The pull request carries `agtk:needs-human`,
+  which is what a person looks for, so unattended the item stays `agtk:in-review`. A failing check
+  or a waiting thread beside a question is an 8, and `questions` still names the question: fix what
+  the 8 names first.
 - **7, no checks** → the head still had no check runs and no statuses a poll after the first.
   The repository has no CI to wait for: say so, and judge the rest — the lydite verdict and the
   merge conditions.

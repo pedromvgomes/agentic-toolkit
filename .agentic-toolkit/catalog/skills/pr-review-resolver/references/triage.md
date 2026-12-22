@@ -739,11 +739,11 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 | `clean` | nothing left to fix and every dismissal checked, at HEAD | the phase is done |
 | `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop reviewing: **left for a person**; post the replies and report them |
 | `carried` | `local` phase: as `clean`, except that findings a redesign did not close stand (`standing` names them) | stop reviewing; report them; the pull request's first review posts them |
-| `asked` | `pr` phase: the same | stop reviewing; post the replies and report them for the owner to decide |
+| `asked` | `pr` phase: the same | stop reviewing; post the replies and ask the owner ("Asking the owner") |
 | `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | with `violations`, correct the report and `record` it ("Correcting a violation"); otherwise run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true |
 | `stalled` | a decided fix landed no commit (`unfixed`), so the same finding stands with nothing changed | stop reviewing; post the replies and report the standing findings |
 | `capped` | the last pass, at the cap, still landed fixes nobody has reviewed, or the phase was clean and HEAD has moved past it with no pass left | stop reviewing; post the replies and report them |
-| `rejected` | three reports of the open step were violations, or commits a rejected one covered are gone from the history (`reason`, `violations`, `missing`) | stop; report the violations and ask the owner |
+| `rejected` | three reports of the open step were violations, or commits a rejected one covered are gone from the history (`reason`, `violations`, `missing`) | stop; report the violations and ask the owner, on a pull request as "Asking the owner" says |
 
 On any `next`, `status` also lists the findings that stand `carried` or `asked` under that name.
 
@@ -852,7 +852,9 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   `fingerprint` from the marker, `category` from the heading, `path` and `start_line` from its
   first thread, `severity` as the highest of its threads' and `origin` `introduced` when any of
   them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
-  `roots`, the list of its threads' root ids. When a thread's root comment carries an `agtk:carried`
+  `roots`, the list of its threads' root ids. It also takes `issue` and `failure_scenario`, the
+  claim and the `Fails when:` text of its first thread's comment as written: a question to the
+  owner states them ("Asking the owner"). When a thread's root comment carries an `agtk:carried`
   marker with `redesigned=<chain>`, the entry takes `redesigned_chain`, that `<chain>` as written. The Fixer gives the review file `origin_base`, the
   pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
   evidence can be checked against what the change edits. The checker accepts that shape as it
@@ -926,6 +928,40 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   comments and the update each raise a permission prompt where nobody has allowed them. A later
   run never reads this comment back as input, as Phase 1 of `SKILL.md` says. The loop never resolves a thread, never approves and never
   merges.
+
+## Asking the owner
+
+The `pr` phase asks its owner on the pull request; the `local` phase never asks. When the phase ends,
+and after its replies and the loop-report comment, run:
+
+```bash
+agtk code-review ask --pr <N>
+```
+
+It reads the ledger and posts, as the review App, one comment thread for each of these:
+
+| The ledger holds | Its thread offers |
+|---|---|
+| a finding that stands `asked` | `agtk: defer`, `agtk: direct <how>`, `agtk: stop` |
+| on `stalled`, each finding left `unfixed` | the same |
+| on `rejected`, the open step | `agtk: more`, `agtk: stop` |
+| a prompt-injection finding, `left` | `agtk: cleared`, `agtk: stop` |
+
+`agtk: direct` is not offered once ten passes are taken. Reaching the cap alone asks nothing, and
+neither does a review with no verdict. The command decides what is due, prints `Nothing to ask` when
+nothing is, and asks nothing twice while a question is open with no reply, so it is run on every
+ending but `clean`. It then labels the pull request `agtk:needs-human`; the backlog item stays
+`agtk:in-review`. When it exits 1 because the repository has no such label, the question is posted all
+the same: run the `agtk backlog labels sync` command it prints, then `ask` again, which only labels.
+Never post a question by any other means, and never apply the label in place of one.
+
+**A question's thread is never triaged.** Its root comment is the App's and carries
+`<!-- agtk:question … -->`, never a fingerprint marker, so it is no finding: it is in no review file,
+gets no fix, dismissal or reply from the Fixer, and is neither answered nor waiting. It is reported by
+its link, and it holds approval until a person resolves it.
+
+**When a person is present**, also ask them in the session, with each question's options as its thread
+gives them. The question stays on the pull request either way.
 
 ## Reporting
 

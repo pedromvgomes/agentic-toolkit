@@ -227,6 +227,32 @@ func TestPRWaitCountsAThreadTheTokensAccountAnsweredAndListsOnlyTheWaitingOne(t 
 	}
 }
 
+func TestPRWaitExitsQuestionOpenWhileTheOwnerHasNotReplied(t *testing.T) {
+	withToken(t)
+	pr := cleanPR()
+	pr.threads = `[{"path":"calc.go","isResolved":false,"isOutdated":false,"comments":{"nodes":[{"body":` +
+		`"This bug needs your decision\n\n<!-- agtk:question v1 id=0123456789ab.3 about=bug finding=0123456789ab pass=3 options=defer,stop -->",` +
+		`"viewerDidAuthor":false,"author":{"login":"review-app"}}]},"latest":{"nodes":[{"author":{"login":"review-app"}}]}}]`
+	useGitHub(t, pr.handle)
+
+	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--json")
+	var got struct {
+		Verdict        string          `json:"verdict"`
+		WaitingThreads []prwait.Thread `json:"waiting_threads"`
+		Questions      []prwait.Thread `json:"questions"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	if code != 9 || got.Verdict != "question-open" || len(got.WaitingThreads) != 0 || len(got.Questions) != 1 || got.Questions[0].Path != "calc.go" {
+		t.Errorf("exit %d with %+v, stderr:\n%s", code, got, stderr)
+	}
+	_, stdout, stderr = runBacklog(t, "pr", "wait", "o/r#7")
+	if !strings.Contains(stdout, "questions for the owner:\n  \"calc.go\"") || !strings.Contains(stderr, "1 questions for the owner") {
+		t.Errorf("the question is not reported:\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+}
+
 func TestPRWaitExitsNoChecksWhenTheHeadIsStillBareOnTheSecondPoll(t *testing.T) {
 	withToken(t)
 	pr := cleanPR()

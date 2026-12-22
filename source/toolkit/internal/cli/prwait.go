@@ -13,6 +13,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
 
 // exitCodeError ends the command with code. When err is set it is printed
@@ -104,6 +105,7 @@ type prWaitJSON struct {
 	Failing        []prwait.Item   `json:"failing"`
 	Pending        []prwait.Item   `json:"pending"`
 	WaitingThreads []prwait.Thread `json:"waiting_threads"`
+	Questions      []prwait.Thread `json:"questions,omitempty"`
 	// AnsweredUnresolved counts the unresolved threads the token's account
 	// spoke last on, which never hold the wait.
 	AnsweredUnresolved int                  `json:"answered_unresolved"`
@@ -122,7 +124,9 @@ const (
 		"An unresolved review thread is answered when its latest comment was\n" +
 		"written by the account the token belongs to, and waiting otherwise,\n" +
 		"outdated or not; a thread whose latest author is a deleted account is\n" +
-		"waiting. Answered threads are counted and never hold the wait.\n" +
+		"waiting. Answered threads are counted and never hold the wait. A question\n" +
+		"the review loop asked the owner, with no reply yet, is a question and not a\n" +
+		"waiting thread.\n" +
 		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com (`gh auth token`), and never as an App registration, even\n" +
@@ -150,6 +154,8 @@ const (
 		"     second poll; one empty poll right after a push stays pending\n" +
 		"  8  action needed: a check run or status failed, or a review thread is\n" +
 		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
+		"  9  question open: nothing needs action and the review loop's question to\n" +
+		"     the owner has no reply; each is named\n" +
 		"  1  the command did not start: a malformed pull request reference, or an\n" +
 		"     argument rejected before polling (--poll, --cap, --lydite-app)\n" +
 		"  2  the command did not start: a flag or argument-count error\n" +
@@ -164,12 +170,12 @@ const (
 		"One line per poll goes to stderr, and the verdict to stdout. With --json,\n" +
 		"stdout is one object: {verdict, head_sha, polls, elapsed_seconds, failing,\n" +
 		"pending, waiting_threads, answered_unresolved, referral_pending}, with\n" +
-		"lydite and error when they apply. Every string GitHub supplied is printed\n" +
-		"quoted in text output."
+		"questions, lydite and error when they apply. Every string GitHub supplied\n" +
+		"is printed quoted in text output."
 	prWaitPollUsage      = "the wait between polls"
 	prWaitCapUsage       = "how long after starting a still-pending wait ends"
 	prWaitJSONUsage      = "emit the verdict as one JSON object on stdout"
-	prWaitFailFastUsage  = "end at the first poll that finds a failure or a waiting thread, even with checks still running"
+	prWaitFailFastUsage  = "end at the first poll that finds a failure, a waiting thread or an open question, even with checks still running"
 	prWaitReferralUsage  = "hold the wait while lydite/referral is pending, until a person clears it or the cap passes"
 	prWaitLyditeAppUsage = "the slug of the GitHub App that writes lydite's results comment; only a comment by <slug>[bot] is read"
 	prWaitDefaultPoll    = 5 * time.Minute
@@ -242,6 +248,7 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
+		Question: func(t githubapp.ReviewThread) bool { _, open := reviewpost.OpenQuestion(t); return open },
 		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})
 	if opts.jsonOut {
@@ -268,6 +275,7 @@ func prWaitResultJSON(res prwait.Result) prWaitJSON {
 		Failing:            res.Failing,
 		Pending:            res.Pending,
 		WaitingThreads:     res.WaitingThreads,
+		Questions:          res.Questions,
 		AnsweredUnresolved: res.AnsweredUnresolved,
 		ReferralPending:    res.ReferralPending,
 		Lydite:             res.Lydite,
@@ -302,8 +310,11 @@ func printPollReport(w io.Writer, r prwait.PollReport) {
 		fmt.Fprintf(w, "poll %d: the head moved to %q\n", r.Poll, r.NewHeadSHA)
 		return
 	}
-	fmt.Fprintf(w, "poll %d: %d pending, %d failing, %d waiting threads, %d answered\n",
-		r.Poll, r.Pending, r.Failing, r.WaitingThreads, r.AnsweredThreads)
+	fmt.Fprintf(w, "poll %d: %d pending, %d failing, %d waiting threads, %d answered", r.Poll, r.Pending, r.Failing, r.WaitingThreads, r.AnsweredThreads)
+	if r.Questions > 0 {
+		fmt.Fprintf(w, ", %d questions for the owner", r.Questions)
+	}
+	fmt.Fprintln(w)
 }
 
 // printPRWaitResult writes the verdict block. Every string GitHub supplied
@@ -323,16 +334,8 @@ func printPRWaitResult(w io.Writer, repo string, number int, res prwait.Result) 
 	}
 	printItems(w, "failing", res.Failing)
 	printItems(w, "pending", res.Pending)
-	if len(res.WaitingThreads) > 0 {
-		fmt.Fprintln(w, "waiting threads:")
-		for _, t := range res.WaitingThreads {
-			outdated := ""
-			if t.Outdated {
-				outdated = " (outdated)"
-			}
-			fmt.Fprintf(w, "  %q%s: %q\n", t.Path, outdated, t.Excerpt)
-		}
-	}
+	printThreads(w, "waiting threads", res.WaitingThreads)
+	printThreads(w, "questions for the owner", res.Questions)
 	if res.AnsweredUnresolved > 0 {
 		fmt.Fprintf(w, "answered unresolved threads: %d, waiting on a person to resolve them\n", res.AnsweredUnresolved)
 	}
@@ -348,6 +351,20 @@ func printPRWaitResult(w io.Writer, repo string, number int, res prwait.Result) 
 		for _, row := range l.Rows {
 			fmt.Fprintf(w, "  %s %q: %q\n", row.Mark, row.Section, row.Text)
 		}
+	}
+}
+
+func printThreads(w io.Writer, label string, threads []prwait.Thread) {
+	if len(threads) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "%s:\n", label)
+	for _, t := range threads {
+		outdated := ""
+		if t.Outdated {
+			outdated = " (outdated)"
+		}
+		fmt.Fprintf(w, "  %q%s: %q\n", t.Path, outdated, t.Excerpt)
 	}
 }
 

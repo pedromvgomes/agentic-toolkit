@@ -19,6 +19,7 @@ still apply, with these differences:
   says.
 - **A lydite surviving-mutant thread is fixed and gets no reply**, as "Lydite mutant threads"
   says.
+- **An owner question's thread is left alone**, as "Owner questions" says.
 - **agtk findings go through the Fixer first**, below, before any other thread is touched.
 - **Phase 2 asks nothing.** Assess every other comment as usual, then act on the assessment
   yourself:
@@ -46,11 +47,11 @@ Follow `references/triage.md` with phase `pr`; `agtk code-review triage` is its 
 working files go in the ledger's directory (`agtk code-review loop path --phase pr`), never in
 the worktree. Each run:
 
-1. `agtk code-review loop status --phase pr`. On `rejected`, triage nothing and report the
-   outcome. On `stalled`, `left`, `asked` or `capped`, triage nothing, but still handle the other threads
+1. `agtk code-review loop status --phase pr`. On `rejected`, triage nothing, ask
+   the owner (step 7) and report the outcome. On `stalled`, `left`, `asked` or `capped`, triage nothing, but still handle the other threads
    (Phase 2 above), post every reply the ledger's entries are owed that their threads do not yet
-   carry (below), and publish the loop-report comment as `triage.md`'s "On a pull request" says,
-   then report the outcome: **left for a person** whenever
+   carry (below), publish the loop-report comment as `triage.md`'s "On a pull request" says, and
+   ask the owner (step 7), then report the outcome: **left for a person** whenever
    `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next`
    is `capped` or `stalled`, and otherwise the one `next` names. On `check`, with or without `then`,
    run "The Dismissal check" first and read `status` again. On `capped`, the loop-report comment
@@ -75,8 +76,8 @@ the worktree. Each run:
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
    Exit 1 is one of two things, told apart by the first line of stderr. `triage rejected:` is
-   **rejected**: push nothing, post no reply for this pass, report the violations, and
-   never re-run it. `refused:` records nothing and the step stays open: correct it and retry as `triage.md`'s
+   **rejected**: push nothing, post no reply for this pass, ask the owner (step 7), report the
+   violations, and never re-run it. `refused:` records nothing and the step stays open: correct it and retry as `triage.md`'s
    `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
    quotes the record as `accepted_by`, as `triage.md` says. Nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing, post no reply, and report the fingerprint as waiting on the
@@ -93,6 +94,9 @@ the worktree. Each run:
    `other_commits`.
 6. Post the replies below. When `status` answers `capped`, `stalled`, `left` or `asked`, publish the loop-report comment after them, as "On a pull request" says; update
    an existing one after every later step that changes the ledger, a clean ending included.
+7. When `status` answers `capped`, `stalled`, `left`, `asked` or `rejected`, run
+   `agtk code-review ask --pr <N>`, as `triage.md`'s "Asking the owner" says. It posts what only the
+   owner can decide, and nothing when there is nothing. Report each question by its thread's link.
 
 Replies, posted after the push, in the shapes `references/responding.md` gives:
 
