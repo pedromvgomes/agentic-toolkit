@@ -231,8 +231,9 @@ _Avoid_: status, result
 **Deferral**:
 A **Finding** the **Fixer** records as real and not fixed in this change, because its fix lies in
 code or behaviour the change is not about. It names an open issue that records the finding, is
-never of a RED finding unless that finding's **Origin** is pre-existing, and goes through the
-**Dismissal check** like a dismissal. It is not a
+never of a RED finding unless that finding's **Origin** is pre-existing or its owner chose the
+deferral in answer to an **Owner question**, and goes through the **Dismissal check** like a
+dismissal unless the owner chose it. It is not a
 dismissal: its thread gets no false-positive marking and keeps waiting for a person. Its issue
 carries `agtk:deferred` and the finding's **Severity** label (`agtk:severity-red`, `-amber` or
 `-green`), and is off the **Backlog** unless it also carries `agtk:backlog-item`.
@@ -553,6 +554,19 @@ caller in the tree, an input from outside the program or a public API's document
 loses something by it. Decided in **Triage** before any fix, and never because a fix failed. A
 finding that is not worth fixing is a **Dismissal**.
 _Avoid_: important, valid, actionable
+
+**Redesign**:
+One fresh run's replacement for a fix that kept causing **Finding**s **Worth fixing** after one
+correction. It is handed the original finding and everything the earlier attempts caused, and
+replaces those attempts rather than adding to them.
+_Avoid_: retry, rework, patch
+
+**Owner question**:
+A **Comment thread** the App opens on a pull request when the review loop cannot go on without its
+owner's decision, with `agtk:needs-human` on the pull request. Answered by a reply from an account
+with write access other than the App; removing the label says an answer is ready and is not itself
+one. It is not a **Finding** and its post is not a **Review**.
+_Avoid_: escalation, prompt, approval request
 
 **Dismissal**:
 A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
