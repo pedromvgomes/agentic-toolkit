@@ -117,6 +117,10 @@ def calls_for(name, text, only_pass):
     data = json.loads(text)
     calls, left_out = [], []
     for one in data["passes"]:
+        # Both reach git as arguments, where a value that starts with a dash is an option.
+        if not (re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", one["clone_url"])
+                and re.fullmatch(r"[0-9a-f]{40}", one["commit"])):
+            fail(f"{name}, pass {one['pass']}: clone_url is not a GitHub repository, or commit is not a full SHA")
         if only_pass and one["pass"] != only_pass:
             continue
         mine = [f for f in data["findings"] if f["pass"] == one["pass"]]
