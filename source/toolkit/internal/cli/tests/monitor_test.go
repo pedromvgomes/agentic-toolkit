@@ -51,7 +51,12 @@ func newMonitorHome(t *testing.T) *monitorHome {
 		if err != nil {
 			return
 		}
-		if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 1 {
+		// The pid file holds "<pid> <port>".
+		fields := strings.Fields(string(raw))
+		if len(fields) == 0 {
+			return
+		}
+		if pid, err := strconv.Atoi(fields[0]); err == nil && pid > 1 {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	})
@@ -98,13 +103,21 @@ func TestMonitorStartRunsTheCollectorAndStopEndsIt(t *testing.T) {
 func TestMonitorKeepsTheTokenOutOfItsOutputAndLog(t *testing.T) {
 	h := newMonitorHome(t)
 	var all strings.Builder
-	for _, args := range [][]string{{"start"}, {"start"}, {"stop"}} {
+	for i, args := range [][]string{{"start"}, {"start"}, {"stop"}} {
 		run := h.run(t, args...)
+		if run.Code != 0 {
+			t.Fatalf("monitor %s exited %d: %s", args[0], run.Code, run.Stderr)
+		}
+		if i == 1 && !strings.Contains(run.Stdout, "already running") {
+			t.Fatalf("a second start printed %q, want \"already running\"", run.Stdout)
+		}
 		all.WriteString(run.Stdout + run.Stderr)
 	}
-	if log, err := os.ReadFile(filepath.Join(h.state, "collector.log")); err == nil {
-		all.Write(log)
+	log, err := os.ReadFile(filepath.Join(h.state, "collector.log"))
+	if err != nil {
+		t.Fatalf("read collector.log: %v", err)
 	}
+	all.Write(log)
 	if strings.Contains(all.String(), h.secret) {
 		t.Errorf("the ingest token reached the monitor's output or collector.log: %q", all.String())
 	}
