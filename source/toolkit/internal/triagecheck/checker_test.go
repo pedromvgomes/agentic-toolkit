@@ -517,6 +517,162 @@ func TestACappedPhaseListsCommitsMadeAfterItsLastFix(t *testing.T) {
 		map[string]any{"next": "capped", "unreviewed": []any{fix, later}})
 }
 
+// A phase that ends capped or stalled while dismissals await the Dismissal
+// check answers check first, naming the ending it resumes to, and answers that
+// ending once the check is recorded: never clean, with every commit no review
+// has read listed, an overturn's fix among them.
+func TestAPhaseThatEndsCappedOrStalledRunsTheDismissalCheckFirst(t *testing.T) {
+	unfixed := obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"}
+	agree := []any{obj{"fingerprint": "fp-2", "verdict": "agree", "reason": "it holds"}}
+	for _, c := range []struct {
+		name string
+		max  int
+		// pass lands the phase's only pass and returns the commits it made.
+		pass func(r *repo) []string
+		// check records the Dismissal check and returns the commits it made.
+		check  func(r *repo) []string
+		before func(commits []string) map[string]any
+		after  func(commits []string) map[string]any
+	}{
+		{"capped", 1,
+			func(r *repo) []string {
+				fix := r.commit("a.go", 1)
+				r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+					[]any{fixedBy("fp-1", fix), dismissal("fp-2")})
+				return []string{fix}
+			},
+			func(r *repo) []string {
+				mustHold(r.t, r.recordCheck(agree, []any{}))
+				return nil
+			},
+			func(commits []string) map[string]any {
+				return map[string]any{"next": "check", "then": "capped", "unreviewed": strs(commits), "dismissals_unchecked": 1.0}
+			},
+			func(commits []string) map[string]any {
+				return map[string]any{"next": "capped", "unreviewed": strs(commits), "dismissals_unchecked": 0.0}
+			}},
+		{"stalled", reviewloop.DefaultMax,
+			func(r *repo) []string {
+				r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")}, []any{unfixed, dismissal("fp-2")})
+				return nil
+			},
+			func(r *repo) []string {
+				mustHold(r.t, r.recordCheck(agree, []any{}))
+				return nil
+			},
+			func([]string) map[string]any {
+				return map[string]any{"next": "check", "then": "stalled", "standing": []any{"fp-1"}, "dismissals_unchecked": 1.0}
+			},
+			func([]string) map[string]any {
+				return map[string]any{"next": "stalled", "standing": []any{"fp-1"}, "dismissals_unchecked": 0.0}
+			}},
+		{"an overturn fixed at the cap", 1,
+			func(r *repo) []string {
+				fix := r.commit("a.go", 1)
+				r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+					[]any{fixedBy("fp-1", fix), dismissal("fp-2")})
+				return []string{fix}
+			},
+			func(r *repo) []string {
+				sha := r.commit("b.go", 1)
+				mustHold(r.t, r.recordCheck([]any{obj{"fingerprint": "fp-2", "verdict": "overturn"}},
+					[]any{obj{"fingerprint": "fp-2", "outcome": "fixed", "commit": sha, "test": "TestTwo", "fix_files": []string{"b.go"}}}))
+				return []string{sha}
+			},
+			func(commits []string) map[string]any {
+				return map[string]any{"next": "check", "then": "capped", "unreviewed": strs(commits)}
+			},
+			func(commits []string) map[string]any {
+				return map[string]any{"next": "capped", "unreviewed": strs(commits)}
+			}},
+		{"an overturn left unfixed at the cap", 1,
+			func(r *repo) []string {
+				fix := r.commit("a.go", 1)
+				r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
+					[]any{fixedBy("fp-1", fix), dismissal("fp-2")})
+				return []string{fix}
+			},
+			func(r *repo) []string {
+				mustHold(r.t, r.recordCheck([]any{obj{"fingerprint": "fp-2", "verdict": "overturn"}},
+					[]any{obj{"fingerprint": "fp-2", "outcome": "unfixed"}}))
+				return nil
+			},
+			func(commits []string) map[string]any {
+				return map[string]any{"next": "check", "then": "capped", "unreviewed": strs(commits)}
+			},
+			func([]string) map[string]any {
+				return map[string]any{"next": "stalled", "standing": []any{"fp-2"}}
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			if res := r.begin(reviewloop.BeginOptions{Max: c.max}); res.code != 0 {
+				t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+			}
+			commits := c.pass(r)
+			wantFields(t, "the phase before the check", r.status(), c.before(commits))
+			wantFailure(t, "a pass before the check", r.begin(reviewloop.BeginOptions{}),
+				"refused: the phase is check; a pass begins only when it is review\n")
+			wantFields(t, "the check", r.mustBegin("check"), map[string]any{"step_state": "opened", "pass_number": 1.0})
+			commits = append(commits, c.check(r)...)
+			st := r.status()
+			wantFields(t, "the phase after the check", st, c.after(commits))
+			if then, ok := st["then"]; ok {
+				t.Errorf("the phase after the check still names then %v", then)
+			}
+			wantFailure(t, "a second check", r.begin(reviewloop.BeginOptions{Step: "check"}),
+				fmt.Sprintf("refused: the phase is %s; the check begins only when it is check\n", c.after(commits)["next"]))
+		})
+	}
+}
+
+// A phase with nothing awaiting the Dismissal check answers what it ends as,
+// and the check opens on none of them, nor on a phase due a review.
+func TestTheDismissalCheckOpensOnlyWhenDismissalsAwaitIt(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		max  int
+		pass func(r *repo)
+		want map[string]any
+	}{
+		{"capped", 1, func(r *repo) {
+			fix := r.commit("a.go", 1)
+			r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", fix)})
+		}, map[string]any{"next": "capped"}},
+		{"review", 2, func(r *repo) {
+			fix := r.commit("a.go", 1)
+			r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")}, []any{fixedBy("fp-1", fix), dismissal("fp-2")})
+		}, map[string]any{"next": "review", "dismissals_unchecked": 1.0}},
+		{"clean", 1, func(r *repo) {
+			r.mustRecordPass([]any{}, []any{})
+		}, map[string]any{"next": "clean"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRepo(t)
+			if res := r.begin(reviewloop.BeginOptions{Max: c.max}); res.code != 0 {
+				t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
+			}
+			c.pass(r)
+			st := r.status()
+			wantFields(t, "the phase", st, c.want)
+			if then, ok := st["then"]; ok {
+				t.Errorf("a phase with nothing awaiting the check names then %v", then)
+			}
+			wantFailure(t, "the check", r.begin(reviewloop.BeginOptions{Step: "check"}),
+				fmt.Sprintf("refused: the phase is %s; the check begins only when it is check\n", c.want["next"]))
+		})
+	}
+}
+
+// strs is commits as status prints them.
+func strs(commits []string) []any {
+	out := make([]any, len(commits))
+	for n, c := range commits {
+		out[n] = c
+	}
+	return out
+}
+
 // The pass after a step that landed fixes reviews up to HEAD, not to the head
 // that step ended at: a commit made since, while the phase sat capped, is
 // otherwise outside every review range, and a next pass that lands nothing

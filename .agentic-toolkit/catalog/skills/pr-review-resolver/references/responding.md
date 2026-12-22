@@ -39,7 +39,9 @@ For an addressed comment, the reply says:
 ## Reply to a dismissal
 
 An agtk finding dismissed under `references/triage.md` is answered once the Dismissal check
-agrees, never before; with nobody present, its reason and evidence are the ledger entry's. The
+agrees, never before; with nobody present, its reason and evidence are the ledger entry's. A
+phase that ends `capped` or `stalled` runs the check before it ends, so the cap never keeps this
+reply, or a deferral's, from being posted. The
 reply answers the finding's `Fails when:` scenario rather than asserting the finding is wrong:
 
 ```

@@ -46,9 +46,15 @@ Follow `references/triage.md` with phase `pr`; `agtk code-review triage` is its 
 working files go in the ledger's directory (`agtk code-review loop path --phase pr`), never in
 the worktree. Each run:
 
-1. `agtk code-review loop status --phase pr`. On `stalled`, `unreliable`, `left` or `capped`,
-   triage nothing and report the outcome (`left` is **left for a person**). On `capped` with a
-   `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
+1. `agtk code-review loop status --phase pr`. On `unreliable`, triage nothing and report the
+   outcome. On `stalled`, `left` or `capped`, triage nothing, but still handle the other threads
+   (Phase 2 above), post every reply the ledger's entries are owed that their threads do not yet
+   carry (below), and publish the loop-report comment as `triage.md`'s "On a pull request" says,
+   then report the outcome: **left for a person** whenever
+   `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next`
+   is `capped` or `stalled`, and otherwise the one `next` names. On `check`, with or without `then`,
+   run "The Dismissal check" first and read `status` again. On `capped`, the loop-report comment
+   names the `loop raise` command. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
    `agtk code-review loop raise --phase pr --max <n>`: raising a cap is the owner's decision, so
    the run never raises it, with that command or with `begin --max`. On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are
@@ -74,14 +80,17 @@ the worktree. Each run:
    quotes the record as `accepted_by`, as `triage.md` says. Nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing, post no reply, and report the fingerprint as waiting on the
    owner's `agtk code-review accept`.
-4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now: an
-   overturned dismissal is fixed and committed like any other fix.
+4. `agtk code-review loop status --phase pr`. On `check`, run "The Dismissal check" now, with or
+   without `then`: an overturned dismissal is fixed and committed like any other fix, and a
+   `then` of `capped` or `stalled` is the ending `status` answers once the check is recorded.
 5. Only then sweep the GREEN remarks as "Sweeping GREEN remarks" says, and only when `status`,
    read again after any Dismissal check, answered `review` with its `passes` plus one less than
    its `max`: the next pass reviews the sweep commits with the fix commits, and a pass remains
    after it. On any other answer, or on `review` with `passes` plus one at or above `max`, sweep
    nothing and leave every GREEN remark with that section's reason. Then handle the other threads (Phase 2 above), so their commits
    stay outside every recorded step, and push.
+6. Post the replies below. When `status` answers `capped`, `stalled` or `left`, publish the loop-report comment after them, as "On a pull request" says; update
+   an existing one after every later step that changes the ledger, a clean ending included.
 
 Replies, posted after the push, in the shapes `references/responding.md` gives:
 
@@ -91,7 +100,9 @@ Replies, posted after the push, in the shapes `references/responding.md` gives:
 - an accepted finding — a reply starting `agtk: accepted by owner:` with its risk and tracked
   issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval
   at or above the floor;
-- a dismissal still unchecked — no reply yet: its thread stays waiting;
+- a dismissal still unchecked — no reply yet: its thread stays waiting. That happens only while
+  a check is still due or the phase ended `unreliable`: a phase that ends `capped` or `stalled`
+  has been through the check first, so every dismissal there has its verdict and its reply;
 - a deferral whose `dismissal_check` is `agree` and whose thread carries no reply from this
   account — the deferral reply naming its issue, with no marker, so its thread stays waiting;
 - an `unfixed` finding — a reply saying the fix was attempted and what failed, with no marker;
@@ -115,6 +126,7 @@ and **every dismissal posted as an `agtk: false positive` marking**, with its re
 `path:line` evidence, marked **improbable**, **no gain** or **no repro** where it is one. Whoever resolves
 those threads is agreeing with them, so they need to see each one. Then every finding left for
 a person, by its thread's link, noting each whose thread someone resolved: resolving it settled
-nothing, and it still stands. Then the ledger's `next`, and
-whether the ledger was lost. Under `--checked-authors`, add the **not read: unchecked author**
+nothing, and it still stands. Then the ledger's `next`, with `then` when it printed one,
+whether the ledger was lost, the link to the loop-report comment when the phase ended anything
+but clean, and every thread left waiting for want of a reply, as a defect of the run. Under `--checked-authors`, add the **not read: unchecked author**
 list "Checked authors" describes, with each item's link and nothing of its text.

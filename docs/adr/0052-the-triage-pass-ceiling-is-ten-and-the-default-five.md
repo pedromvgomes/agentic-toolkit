@@ -12,6 +12,9 @@ the phase ends `capped`, and the only way on is to discard the ledger and lose i
 ledger also keeps the cap it was created with, so a capped phase cannot be given more passes
 even when a higher one is allowed.
 
+The cap stops a phase's reviews only: the Dismissal check, the replies and the owner's account
+still follow it (`docs/adr/0061-a-capped-phase-still-finishes-its-replies.md`).
+
 ## Decision
 
 **A phase takes five passes by default and ten at most.** `agtk code-review loop begin` creates

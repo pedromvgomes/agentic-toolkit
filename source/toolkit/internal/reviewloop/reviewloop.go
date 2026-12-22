@@ -311,7 +311,8 @@ func (lp *loop) resumeStep(b BeginOptions, ledger *Ledger, extra obj) error {
 
 // canOpen refuses a step the phase's state does not open: a resume with no
 // step open, a pass unless the phase is review, and the check unless it is
-// check.
+// check. A check the phase answers before it ends stalled or capped opens like
+// any other: then is what the phase answers once it is recorded.
 func canOpen(b BeginOptions, current obj) error {
 	if b.Resume {
 		return ledgerdoc.Refuse("no step is open to resume; the phase is %s", ledgerdoc.Str(current["next"]))

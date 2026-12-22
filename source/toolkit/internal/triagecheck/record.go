@@ -574,11 +574,16 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	if !okF || !okE {
 		return errs, nil
 	}
-	want, seen := c.matchDecisions(findings, entries, &errs)
+	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
 	c.checkReviewed(open, want, &errs)
 	var fixes []fix
 	for _, fp := range seen.order {
 		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], &errs); f != nil {
+			fixes = append(fixes, *f)
+		}
+	}
+	for _, fp := range remarks.reported.order {
+		if f := c.judgeRemark(fp, remarks.reported.byFP[fp], remarks.found.byFP[fp], &errs); f != nil {
 			fixes = append(fixes, *f)
 		}
 	}
@@ -598,6 +603,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	}
 
 	entriesOut, unfixed := c.passEntries(open.Pass, want, seen)
+	entriesOut = append(entriesOut, c.remarkEntries(open.Pass, remarks)...)
 	// The first pass reviews the whole change, so its origin base is the
 	// phase's; a later pass's is whatever it was handed, and records nothing.
 	// A review document without one records nothing either.
@@ -632,12 +638,22 @@ func (c *checker) checkReviewed(open reviewloop.OpenStep, want orderedFindings, 
 	}
 }
 
+// remarks is the GREEN remarks a pass's review reported, by fingerprint, in
+// the order the review first reported each, and the report entry the report
+// gave for each it named. A remark needs no report entry.
+type remarks struct {
+	found, reported orderedFindings
+}
+
 // matchDecisions pairs a pass's decisions with the findings that need one:
 // want is every finding the review reported as needing a decision, seen the
-// one decision for each that the report gave. A finding whose origin is
-// neither origin, a decision for no such finding, a finding decided twice and
-// one left undecided are each a form error.
-func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (orderedFindings, orderedFindings) {
+// one decision for each that the report gave, and remarks the findings that
+// need none with the report entries that name them. A finding whose origin is
+// neither origin, a decision for no such finding, a finding decided twice, one
+// left undecided and a remark reported twice are each a form error. A
+// fingerprint the review reported both as needing a decision and as a remark
+// needs a decision.
+func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (orderedFindings, orderedFindings, remarks) {
 	for _, f := range findings {
 		if !slices.Contains(origins, originOf(f)) {
 			c.form(errs, "%s: origin %s is not one of %s", ledgerdoc.Str(f["fingerprint"]), ledgerdoc.Repr(f["origin"]), strings.Join(origins, "|"))
@@ -649,9 +665,24 @@ func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (order
 			want.set(fp, f)
 		}
 	}
+	rem := remarks{found: orderedFindings{byFP: map[string]obj{}}, reported: orderedFindings{byFP: map[string]obj{}}}
+	for _, f := range findings {
+		fp := ledgerdoc.AsString(f["fingerprint"])
+		if _, decided := want.byFP[fp]; !needsDecision(f) && fp != "" && !decided {
+			rem.found.set(fp, f)
+		}
+	}
 	seen := orderedFindings{byFP: map[string]obj{}}
 	for _, e := range entries {
 		fp := ledgerdoc.AsString(e["fingerprint"])
+		if _, ok := rem.found.byFP[fp]; ok {
+			if _, ok := rem.reported.byFP[fp]; ok {
+				c.form(errs, "%s: reported more than once", fp)
+				continue
+			}
+			rem.reported.set(fp, e)
+			continue
+		}
 		if _, ok := want.byFP[fp]; !ok {
 			c.form(errs, "%s: a decision for a finding this pass's review did not report as needing one", ledgerdoc.Repr(fp))
 			continue
@@ -667,7 +698,81 @@ func (c *checker) matchDecisions(findings, entries []obj, errs *[]string) (order
 			c.form(errs, "%s: received no decision", fp)
 		}
 	}
-	return want, seen
+	return want, seen, rem
+}
+
+// remarkOutcomes are the outcomes a report may give a GREEN remark: swept by a
+// commit of the step, left, or noted. A remark the report does not name is
+// left.
+var remarkOutcomes = []string{"fixed", "left", "noted"}
+
+// judgeRemark checks the report entry e a pass gave the GREEN remark f, and
+// returns the fix it reports when it ends fixed. A remark is not triaged, so an
+// entry that gives it a decision or an escalation is a form error, as is an
+// outcome a remark cannot end in.
+func (c *checker) judgeRemark(fp string, e, f obj, errs *[]string) *fix {
+	if e["decision"] != nil || e["escalation"] != nil {
+		c.form(errs, "%s: a decision for a finding this pass's review did not report as needing one", ledgerdoc.Repr(fp))
+		return nil
+	}
+	outcome := remarkOutcome(e)
+	if !slices.Contains(remarkOutcomes, outcome) {
+		c.form(errs, "%s: a GREEN remark is not triaged and ends %s, not %s", fp, strings.Join(remarkOutcomes, "|"),
+			ledgerdoc.Repr(e["outcome"]))
+		return nil
+	}
+	if outcome != "fixed" {
+		return nil
+	}
+	paths := append([]any{f["path"]}, ledgerdoc.AsList(e["fix_files"])...)
+	return &fix{fingerprint: fp, ref: e["commit"], paths: paths}
+}
+
+// remarkOutcome is the outcome a report entry gives a remark, left when it
+// gives none. An entry of another type is returned as "", for judgeRemark to
+// refuse.
+func remarkOutcome(e obj) string {
+	if e == nil || e["outcome"] == nil {
+		return "left"
+	}
+	return ledgerdoc.AsString(e["outcome"])
+}
+
+// remarkEntries is the ledger entry of each GREEN remark a pass's review
+// reported, once per fingerprint, in the order the review first reported each:
+// the outcome and reason its report entry gave, or left with no reason. It
+// carries no decision, which is what marks it a remark in the ledger.
+func (c *checker) remarkEntries(pass int64, rem remarks) []obj {
+	var out []obj
+	for _, fp := range rem.found.order {
+		f, e := rem.found.byFP[fp], rem.reported.byFP[fp]
+		outcome := remarkOutcome(e)
+		var commit any
+		if outcome == "fixed" {
+			commit = c.git.ResolveCommit(ledgerdoc.AsString(e["commit"]))
+		}
+		reason, present := e["reason"]
+		if !present {
+			reason = ""
+		}
+		out = append(out, obj{
+			"pass":            pass,
+			"fingerprint":     fp,
+			"path":            f["path"],
+			"line":            f["start_line"],
+			"severity":        severityOf(f),
+			"category":        f["category"],
+			"origin":          originOf(f),
+			"decision":        nil,
+			"escalation":      nil,
+			"outcome":         outcome,
+			"reason":          reason,
+			"commit":          commit,
+			"fix_files":       ledgerdoc.ListOrEmpty(e["fix_files"]),
+			"dismissal_check": nil,
+		})
+	}
+	return out
 }
 
 // judgeDecision checks one finding's decision e against the contract, and

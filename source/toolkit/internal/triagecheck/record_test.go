@@ -442,7 +442,7 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 		dismissal("fp-2"), with(unfixed, obj{"fingerprint": "fp-5"}), unfixed, with(dismissal("fp-4"), obj{"reason": nil})}
 	res := r.recordReview(obj{"findings": findings, "origin_base": " base-sha "}, entries)
 	out := mustHold(t, res)
-	wantFields(t, "the record", out, map[string]any{"next": "stalled", "standing": []any{"fp-1", "fp-5"}, "passes": 1.0,
+	wantFields(t, "the record", out, map[string]any{"next": "check", "then": "stalled", "standing": []any{"fp-1", "fp-5"}, "passes": 1.0,
 		"dismissals_unchecked": 2.0, "origin_base": "base-sha"})
 	ledger := r.ledger()
 	wantFields(t, "the fixed entry", entry(t, ledger, 1, "fp-3"), map[string]any{
@@ -460,8 +460,10 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 	if ledger["open"] != nil || ledger["origin_base"] != "base-sha" {
 		t.Errorf("the ledger after the pass: open %v, origin_base %v", ledger["open"], ledger["origin_base"])
 	}
-	if len(ledger["entries"].([]any)) != 5 {
-		t.Errorf("the ledger holds %d entries, want 5", len(ledger["entries"].([]any)))
+	wantFields(t, "the remark", entry(t, ledger, 1, "fp-0"), map[string]any{
+		"severity": "GREEN", "decision": nil, "outcome": "left", "dismissal_check": nil})
+	if len(ledger["entries"].([]any)) != 6 {
+		t.Errorf("the ledger holds %d entries, want 6", len(ledger["entries"].([]any)))
 	}
 }
 

@@ -42,6 +42,18 @@ func awaitingCheck(ledger obj) int {
 // unreviewed, and a later review of them can report findings the ledger has
 // no entry for, so a clean phase whose HEAD has moved on reopens: the next
 // pass reviews from the clean head to HEAD and counts against the cap.
+//
+// The phase is read from its last pass and the Dismissal checks recorded
+// after it. A check reviews nothing, so the commits the pass and those checks
+// landed are unreviewed from where the pass began, and the findings any of
+// them left unfixed stand.
+//
+// A phase that ends stalled or capped while dismissals or deferrals await the
+// Dismissal check answers check first, with then naming the ending it resumes
+// to and the fields that ending prints: a dismissal no check has judged gets
+// no reply. Once the check is recorded the phase answers that ending again,
+// never clean, and an overturn the check fixed at the cap is one more commit
+// no review has read.
 func (l *Ledger) state() (obj, error) {
 	ledger := l.doc
 	if ledgerdoc.Truthy(ledger["unreliable"]) {
@@ -59,36 +71,35 @@ func (l *Ledger) state() (obj, error) {
 	if len(steps) == 0 {
 		return obj{"next": "review", "base": nil}, nil
 	}
-	last := steps[len(steps)-1].(obj)
+	since := sinceLastPass(steps)
+	pass := since[0]
 	max := ledgerdoc.AsInt(ledger["max"])
-	if ledgerdoc.Truthy(last["unfixed"]) {
-		return obj{"next": "stalled", "standing": last["unfixed"]}, nil
+	ending, err := l.ending(since, passes(ledger) >= max)
+	if err != nil {
+		return nil, err
 	}
-	if ledgerdoc.Truthy(last["commits"]) {
-		// The range ends at HEAD, not at the step's head_after: a commit made
-		// since, while the phase sat capped or between steps, is otherwise
-		// outside every pass's range, and the next pass opens at HEAD.
-		current, err := l.git.Head()
-		if err != nil {
-			return nil, err
-		}
-		if passes(ledger) >= max {
-			unreviewed, err := l.git.CommitsBetween(ledgerdoc.AsString(last["head_before"]), current)
-			if err != nil {
-				return nil, err
-			}
-			return obj{"next": "capped", "unreviewed": ledgerdoc.StrsToAny(unreviewed)}, nil
-		}
-		return obj{"next": "review", "base": last["head_before"], "head": current}, nil
+	if ending != nil && ending["next"] == "review" {
+		return ending, nil
 	}
 	if awaitingCheck(ledger) > 0 {
-		return obj{"next": "check"}, nil
+		check := obj{}
+		for k, v := range ending {
+			check[k] = v
+		}
+		if ending != nil {
+			check["then"] = ending["next"]
+		}
+		check["next"] = "check"
+		return check, nil
+	}
+	if ending != nil {
+		return ending, nil
 	}
 	current, err := l.git.Head()
 	if err != nil {
 		return nil, err
 	}
-	cleanAt := ledgerdoc.AsString(last["head_after"])
+	cleanAt := ledgerdoc.AsString(pass["head_after"])
 	if current != cleanAt {
 		unreviewed, err := l.git.CommitsBetween(cleanAt, current)
 		if err != nil {
@@ -101,7 +112,7 @@ func (l *Ledger) state() (obj, error) {
 	}
 	left := map[string]bool{}
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
-		if e := raw.(obj); e["outcome"] == "left" {
+		if e := raw.(obj); e["outcome"] == "left" && !Remark(e) {
 			left[ledgerdoc.AsString(e["fingerprint"])] = true
 		}
 	}
@@ -109,6 +120,65 @@ func (l *Ledger) state() (obj, error) {
 		return obj{"next": "left", "standing": ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(left))}, nil
 	}
 	return obj{"next": "clean"}, nil
+}
+
+// sinceLastPass is the last recorded pass and every step recorded after it,
+// which are Dismissal checks. A ledger that records no pass yields every step.
+func sinceLastPass(steps []any) []obj {
+	var out []obj
+	for _, raw := range steps {
+		s := raw.(obj)
+		if s["step"] == "pass" {
+			out = nil
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// ending is what the steps since the last pass leave the phase to do whatever
+// awaits the Dismissal check: stalled while a finding any of them left unfixed
+// stands, and, once one of them landed commits, review from where the pass
+// began, or capped when capped is true. Stalled and capped both carry the
+// commits landed since as unreviewed. It is nil when they left nothing unfixed
+// and landed nothing.
+//
+// The range ends at HEAD, not at a step's head_after: a commit made since,
+// while the phase sat capped or between steps, is otherwise outside every
+// pass's range, and the next pass opens at HEAD.
+func (l *Ledger) ending(since []obj, capped bool) (obj, error) {
+	standing := map[string]bool{}
+	landed := false
+	for _, s := range since {
+		for _, fp := range ledgerdoc.AsStrings(s["unfixed"]) {
+			standing[fp] = true
+		}
+		landed = landed || ledgerdoc.Truthy(s["commits"])
+	}
+	var ending obj
+	if len(standing) > 0 {
+		ending = obj{"next": "stalled", "standing": ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(standing))}
+	}
+	if !landed {
+		return ending, nil
+	}
+	base := since[0]["head_before"]
+	current, err := l.git.Head()
+	if err != nil {
+		return nil, err
+	}
+	if ending == nil && !capped {
+		return obj{"next": "review", "base": base, "head": current}, nil
+	}
+	unreviewed, err := l.git.CommitsBetween(ledgerdoc.AsString(base), current)
+	if err != nil {
+		return nil, err
+	}
+	if ending == nil {
+		ending = obj{"next": "capped"}
+	}
+	ending["unreviewed"] = ledgerdoc.StrsToAny(unreviewed)
+	return ending, nil
 }
 
 // OriginBase is the base the phase's first pass recorded, or "" when it
