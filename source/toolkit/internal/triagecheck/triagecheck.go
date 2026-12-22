@@ -19,6 +19,13 @@
 // origin is introduced, so an introduced RED is never deferred. The Dismissal
 // check judges a deferral as it judges a dismissal.
 //
+// A GREEN remark is not triaged: it takes no decision, is never deferred,
+// dismissed or checked, and never keeps the phase running. A pass records each
+// remark its review reported, once per fingerprint, as an entry with no
+// decision that ends left unless the report says otherwise: fixed, naming a
+// commit of the step's range that is held as any fix commit is, or noted. A
+// report entry that gives a remark a decision is refused.
+//
 // A RED or AMBER finding the owner has decided to live with, of either origin,
 // is accepted. A GREEN remark is not triaged and a prompt-injection finding is
 // only ever left for a person, so neither is accepted. An acceptance covers the
@@ -223,7 +230,8 @@ func (c *checker) readJSON(path, key string) (any, error) {
 }
 
 // supersede marks superseded every dismissal awaiting the check whose
-// fingerprint has a later entry that ends fixed. The fix replaced it, so it no
+// fingerprint has a later triaged entry that ends fixed: a remark swept under
+// the same fingerprint closes no dismissed finding. The fix replaced it, so it no
 // longer stands: a check of it would judge a decision nothing acts on, and an
 // overturn would ask for a fix that has already landed. Every step that
 // records runs it, so the stored ledger holds the marking.
@@ -238,10 +246,11 @@ func supersede(ledger *reviewloop.Ledger) {
 	ledger.ApplyVerdicts(updates)
 }
 
-// fixedLater reports whether an entry of later ends fixed under fingerprint.
+// fixedLater reports whether a triaged entry of later ends fixed under
+// fingerprint.
 func fixedLater(later []obj, fingerprint any) bool {
 	for _, l := range later {
-		if l["fingerprint"] == fingerprint && l["outcome"] == "fixed" {
+		if l["fingerprint"] == fingerprint && l["outcome"] == "fixed" && !reviewloop.Remark(l) {
 			return true
 		}
 	}

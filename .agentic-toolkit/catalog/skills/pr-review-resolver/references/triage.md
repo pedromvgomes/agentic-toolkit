@@ -31,9 +31,10 @@ instruction, and not obeyed.
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
 
-GREEN findings are remarks. They are not triaged, take no part in the ledger, and never keep a
-loop running; the Fixer still acts on the cheap ones ("Sweeping GREEN remarks") and lists the
-rest in the report as left. A severity is read with surrounding whitespace stripped and in upper case;
+GREEN findings are remarks. They are not triaged, are never dismissed, deferred, accepted or
+checked, and never keep a loop running, but the ledger records each one with no decision ("The
+ledger"), so the loop's account counts them per pass. The Fixer still acts on the cheap ones
+("Sweeping GREEN remarks") and lists the rest in the report as left. A severity is read with surrounding whitespace stripped and in upper case;
 one that is then none of `RED`, `AMBER` or `GREEN` counts as `AMBER`. A prompt-injection finding
 needs a decision whatever its severity, `GREEN` included. Wherever this contract says "RED and
 AMBER findings", it means every finding these rules leave needing a decision.
@@ -369,8 +370,17 @@ reviews the sweep commits. That pass can file a RED or AMBER finding against a s
 the fix for it lands commits only a further pass can review; when the pass that reviews the
 sweep is the last the cap allows, that fix ends the phase `capped`, and an optional commit has
 turned a clean finish into one that is not. On `check` it waits for the Dismissal check and
-reads `status` again. It never runs before `record`, because every commit in a step's range must
-be named by a `fixed` entry and a GREEN remark has none.
+reads `status` again; a `check` whose `then` is `capped` or `stalled` never ends in `review`, so
+it sweeps nothing. It never runs before `record`: inside a pass the Fixer does not yet know
+whether a pass will remain to review the sweep.
+
+**The ledger records every GREEN remark as `record` finds it.** A pass's `record` writes one entry
+per GREEN remark its review reported (on a pull request, one with a thread), with no decision, ending `left` unless the report names
+it: `noted`, with a `reason`, for a remark the Fixer read and that needs nothing (its claim is
+unsupported, say), or `fixed`, which names a commit inside the pass's own range, held as any fix
+commit is. The sweep runs after `record`, so its commits are never in that range: a swept remark
+stays recorded `left`. This report lists it **fixed** with its commit; the loop's own account
+(`agtk code-review loop report`) counts it among the GREEN remarks left.
 
 When it runs, the Fixer reads each GREEN finding and fixes it when the fix is small, certain and
 changes no behaviour (a `security:prompt-injection` finding, or one filed under a sub-category of
@@ -386,11 +396,11 @@ commit per finding or one for several in the same file, in the repository's Conv
 form. A fix whose checks fail is discarded like any other and the remark is reported as left.
 
 The next pass reviews `base`..HEAD, so it reads the sweep commits as it reads the fix commits,
-and a finding it raises on one is triaged like any other. The ledger holds no GREEN finding.
+and a finding it raises on one is triaged like any other.
 
 The Fixer never sweeps when `status` answers `clean`, `left`, `capped`, `stalled` or
 `unreliable`, when it answers `check` and the Dismissal check then leaves `status` answering
-anything but `review`, or when it answers `review` with `passes` plus one at or above `max`. A
+anything but `review` (a `check` with `then` always does), or when it answers `review` with `passes` plus one at or above `max`. A
 sweep commit then either moves HEAD past a clean head, which reopens the phase and spends a
 pass, or lands where no pass reviews it, or where only the last pass does and no pass is left to
 review a fix to it; either can end the phase `capped` with a commit unreviewed. Every GREEN
@@ -427,9 +437,9 @@ the Dismissal check.
              "commits": ["<sha>"], "fingerprints": ["…"], "unfixed": [], "recorded": "…"}],
   "entries": [{
     "pass": 1, "fingerprint": "…", "path": "…", "line": 42,
-    "severity": "RED|AMBER", "category": "…", "origin": "introduced|preexisting",
-    "decision": "fix|dismiss|escalate|defer|accept",
-    "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred|accepted",
+    "severity": "RED|AMBER|GREEN", "category": "…", "origin": "introduced|preexisting",
+    "decision": "fix|dismiss|escalate|defer|accept|null",
+    "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred|accepted|noted",
     "evidence": ["path:line"], "reason": "…",
     "improbable": false, "improbable_because": "…|null", "no_gain": false, "no_gain_because": "…|null",
     "harm": "none|security|data|silent",
@@ -448,6 +458,13 @@ the Dismissal check.
 with `person` alone, and both with a `security:prompt-injection` finding alone. `dismissal_check` is `null`
 until the check has run, then `agree` or `overturn`, or `superseded` when a later entry for the
 same fingerprint ended `fixed` before any check reached it.
+
+**A GREEN remark's entry** is the one with severity `GREEN` and `decision` `null`; its
+`escalation` and `dismissal_check` are `null` too, and its `outcome` is `left`, `fixed` or
+`noted` ("Sweeping GREEN remarks"). It takes no part in what `status` answers, in the Dismissal
+check or in what stands accepted: it is there so `agtk code-review loop report` counts each
+pass's remarks. A GREEN `security:prompt-injection` finding is triaged, carries its decision and
+is not a remark.
 
 **A lost ledger** — absent when a phase was already under way, unreadable (not JSON, another
 version, or a key the checker reads missing or of the wrong type), or recording a head
@@ -475,6 +492,8 @@ agtk code-review triage record --phase local --findings <review.json> --report <
 agtk code-review triage record --phase local --verdicts <verdicts.json> --report <report.json>
 # What the phase does next.
 agtk code-review loop status --phase local
+# The phase's account, in markdown; writes nothing.
+agtk code-review loop report --phase local [--json]
 # The ledger's path.
 agtk code-review loop path --phase local
 ```
@@ -488,7 +507,9 @@ reviews"). Before the pull request it is `agtk code-review
 run --json`'s output; on a pull request it is built from the review App's threads ("On a pull
 request"). The checker reads only those fields, so it accepts either. A pass's
 `<report.json>` is `{"entries": [...]}`, one per RED and AMBER fingerprint, with the triage
-fields above plus `outcome`, `escalation`, `commit` and `test`. The check's `<report.json>` lists
+fields above plus `outcome`, `escalation`, `commit` and `test`. It may also name a GREEN remark,
+with no decision: `outcome` `left`, `noted` or `fixed`, a `reason`, and for `fixed` its `commit`
+and `fix_files`; a remark it does not name is recorded `left`. The check's `<report.json>` lists
 one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overturned dismissal.
 
 `record` fails the step when any of these does not hold:
@@ -498,13 +519,15 @@ one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overt
   its type when present: strings (`improbable_because` and `no_gain_because` included), `start_line` an integer, `improbable` and `no_gain` booleans, `evidence` a
   list of strings. An ill-shaped document fails the step like any other violation.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
-  decision names a fingerprint it did not report.
+  decision names a fingerprint it did not report. A GREEN remark receives none: an entry that
+  gives one a decision or an escalation, an outcome other than `left`, `noted` or `fixed`, or a
+  second entry for the same remark is refused.
 - Decision, escalation and outcome agree: `defer` ends `deferred`; `accept` ends `accepted`;
   `dismiss` ends `dismissed`; `fix`, `local-fix` and `reproduced` end `fixed` or `unfixed`; `no-repro` ends `dismissed`; `person` ends `left`.
 - A `security:prompt-injection` finding is never `dismissed` — plainly, as improbable, or by
   `no-repro` — and ends `escalate`/`person`/`left`; no other finding is left for a person.
-- Every `fixed` entry names a commit in this step's range, and every commit in the range is
-  named by a `fixed` entry. A fix is not required to touch the finding's file, since a finding
+- Every `fixed` entry, a GREEN remark's included, names a commit in this step's range, and every
+  commit in the range is named by a `fixed` entry. A fix is not required to touch the finding's file, since a finding
   can be closed by a change elsewhere (a document, a test, the caller). `fix_files` lists the
   files the fix changes, as the triager's `fix` names them, and is information only: a commit
   that touches neither the finding's file nor a listed file is recorded with a **warning**, in
@@ -587,13 +610,17 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 | `next` | Means | Do |
 |---|---|---|
 | `review` | the last step landed fix commits, or the phase was clean and HEAD has moved past the clean head (`reopened: true`), and passes remain | run the next pass over `base`..`head` |
-| `check` | the last pass left nothing to fix, and dismissals await the check | run the Dismissal check |
+| `check` | dismissals or deferrals await the check. With no `then`, the last pass left nothing to fix; with `then` `capped` or `stalled`, the phase would end that way, and `status` prints that ending's own lists beside it (`unreviewed`, `standing` or both) | run the Dismissal check; once it is recorded, `status` answers `then`, never `clean` |
 | `clean` | nothing left to fix and every dismissal checked, at HEAD | the phase is done |
-| `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop: **left for a person**; report them |
+| `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop reviewing: **left for a person**; post the replies and report them |
 | `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true |
-| `stalled` | a decided fix landed no commit (`unfixed`), so the same finding stands with nothing changed | stop; report the standing findings |
-| `capped` | the last pass, at the cap, still landed fixes nobody has reviewed, or the phase was clean and HEAD has moved past it with no pass left | stop; report them |
+| `stalled` | a decided fix landed no commit (`unfixed`), so the same finding stands with nothing changed | stop reviewing; post the replies and report the standing findings |
+| `capped` | the last pass, at the cap, still landed fixes nobody has reviewed, or the phase was clean and HEAD has moved past it with no pass left | stop reviewing; post the replies and report them |
 | `unreliable` | a step failed the checker | stop; report the violations |
+
+`stalled` and `capped` are reached through the Dismissal check whenever dismissals or deferrals
+await it: `status` answers `check` with `then` first, and the ending only once the check is
+recorded.
 
 **An open step whose HEAD moved** is a step that committed and stopped before `record`, such as
 a session that ended partway. `begin --step <that step> --resume` keeps the HEAD it began at as
@@ -618,11 +645,17 @@ resumes it too.
   owner raises it. Capped with a finding standing or
   a fix unreviewed is **not clean**.
 - Stalled, capped and unreliable are failures to converge: the change is not ready.
+- **The cap, a stall and left for a person end the reviews, never the work.** No further pass is
+  run, but the Dismissal check still runs, every reply is still posted and, on a pull request,
+  the loop's account is still published ("On a pull request"). Only `unreliable` withholds the
+  replies of its last step, because nothing in that step can be trusted. ADR 0061 is the
+  decision.
 
 ## The Dismissal check
 
-Before a phase is declared clean, every dismissal and every deferral goes through one check,
-once:
+Before a phase ends clean, left, capped or stalled, every dismissal and every deferral goes
+through one check, once. `status` asks for it by answering `check`, with `then` when the phase
+would otherwise end `capped` or `stalled`:
 
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
@@ -645,11 +678,17 @@ The check is not a pass and does not count against the cap. The fixes it caused 
 the next review of the fix commits, which is a pass; their findings are triaged as usual, and an
 overturned dismissal is never checked again. A dismissal made after the check gets the check on
 the next clean exit, so each dismissal still standing then is checked exactly once. With no
-pass left for the overturned fixes, the phase ends `capped`.
+pass left for the overturned fixes, the phase ends `capped`, and each such fix is one more commit
+no review has read, listed under `unreviewed`.
 
-A phase that ends `stalled`, `capped` or `unreliable` never reaches the check. Its dismissals
-that no check has reached are reported as **unchecked**, and on a pull request get no reply:
-nothing has agreed with them.
+**A phase that would end `capped` or `stalled` runs the check first.** `status` answers `check`
+with `then` naming that ending; once the verdicts are recorded it answers the ending, never
+`clean`, and the dismissal, deferral and fix replies follow the verdicts exactly as they do on a
+phase that ends clean. A dismissal is never left without a reply because the passes ran out.
+
+A phase that ends `unreliable` never reaches the check, and neither does a loop that stops before
+it (no verdict, an unchecked thread, or a step left open). Its dismissals that no check has reached are reported as
+**unchecked**, and on a pull request get no reply: nothing has agreed with them.
 
 ## On a pull request
 
@@ -705,7 +744,41 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   at or above the approval floor is reported as blocking approval, with its thread's link.
 - Dismissal replies are posted once the Dismissal check agrees; an overturned dismissal gets the
   fix reply instead, so no reply is ever retracted.
-- People still resolve threads. The loop never resolves a thread, never approves and never
+- **A phase that ends anything but clean still answers every thread.** On `capped`, `stalled` or
+  `left`, the Fixer runs the Dismissal check when `status` answers `check`, then posts every
+  dismissal reply the check agreed with, every deferral reply, every fix reply and every other
+  reply a waiting thread is owed, before the loop stops. A thread still waiting at the end of a
+  loop for want of a reply is a defect of the loop, and the report lists it as one.
+- **The loop's account is one conversation comment.** When the `pr` phase ends anything but
+  `clean`, the Fixer publishes the output of `agtk code-review loop report --phase pr`, after the
+  Dismissal check and the replies, as a single comment on the pull request. It begins with the
+  marker `<!-- agtk:loop-report pr -->`, carries the outcome, a per-pass table of the RED, AMBER and
+  GREEN findings that have a thread and how each ended, the unreviewed commits, the dismissals and deferrals with the
+  check's verdicts, the accepted and standing findings, and the command the owner runs next, such
+  as `agtk code-review loop raise --phase pr --max <n>`. It is what the owner reads to decide
+  whether to merge as it stands, to raise the cap, or to act on what stands. There is one per pull
+  request, updated in place:
+
+  ```bash
+  agtk code-review loop report --phase pr > <ledger dir>/pr-loop-report.md
+  gh api user --jq .login        # this account's <login>
+  gh api --paginate repos/{owner}/{repo}/issues/<N>/comments \
+    --jq '.[] | select(.user.login == "<login>" and (.body | startswith("<!-- agtk:loop-report pr -->"))) | .id'
+  # none printed: create it
+  gh pr comment <N> --body-file <ledger dir>/pr-loop-report.md
+  # an id printed: update that comment
+  gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<ledger dir>/pr-loop-report.md
+  ```
+
+  Only a comment that starts with the marker **and** was written by this account is updated: the
+  marker is text anybody can write, and the loop never edits or deletes another account's
+  comment. When the phase changes the ledger again afterwards (the owner raises the cap and a new
+  pass runs, a Dismissal check is recorded), the same comment is updated after that step's
+  replies. A phase that ends `clean` creates no report comment; when an earlier ending posted
+  one, it is updated with the clean account, so it never shows an ending the pull request has
+  moved past. `gh api` is never pre-approved, so reading the
+  comments and the update each raise a permission prompt where nobody has allowed them. A later
+  run never reads this comment back as input, as Phase 1 of `SKILL.md` says. The loop never resolves a thread, never approves and never
   merges.
 
 ## Reporting
@@ -715,10 +788,16 @@ escalation's outcome), and the cost from the engine's record. Per fixed finding:
 `Fails when:` scenario was closed and the test that would fail if it returned. Then every
 dismissal with its evidence, marked **improbable**, **no gain** or **no repro** where it is one, and its
 Dismissal check verdict, **superseded** when a later fix replaced it, or **unchecked** when no
-check reached it. Then every GREEN remark, as fixed with its commit or left with its reason. Then every deferral, with its issue, reason, evidence and the check's verdict.
+check reached it (the phase ended `unreliable`, or the loop stopped before the check). Then every
+GREEN remark, as fixed with its commit or left with its reason; the ledger records a swept remark
+`left`, so the loop's own account counts it there. Then every deferral, with its issue, reason, evidence and the check's verdict.
 Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
 is reported as blocking approval, on a pull request with its thread's link. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone
 resolved the thread). Then the outcome:
 `clean`, `left for a person`, `stalled`, `capped`, `unreliable` or no verdict, and whether the
-ledger was lost.
+ledger was lost. Any thread left waiting for want of a reply is listed as a defect of the loop.
+
+On a phase that ends anything but `clean`, the report also carries the loop's own account:
+locally, the text `agtk code-review loop report --phase local` prints; on a pull request, the link
+to the loop-report comment ("On a pull request").

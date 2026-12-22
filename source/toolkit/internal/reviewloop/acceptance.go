@@ -100,12 +100,16 @@ func (l *Ledger) NoteRefusedAcceptances(fingerprints []string, head string, pass
 
 // standingAcceptances is each fingerprint whose latest entry ends accepted,
 // once, in the order each was first recorded, with that entry's tracked. A
-// fingerprint a later pass fixed, or decided otherwise, is not accepted.
+// fingerprint a later pass fixed, or decided otherwise, is not accepted. A
+// remark decides nothing, so it neither replaces an acceptance nor stands as one.
 func standingAcceptances(ledger obj) []any {
 	var order []string
 	latest := map[string]obj{}
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
 		e := raw.(obj)
+		if Remark(e) {
+			continue
+		}
 		fp := ledgerdoc.AsString(e["fingerprint"])
 		if _, ok := latest[fp]; !ok {
 			order = append(order, fp)

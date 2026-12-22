@@ -567,9 +567,11 @@ ledger outside the reviewed tree. The **Dismissal check** reads them from there.
 _Avoid_: rejection, suppression
 
 **Dismissal check**:
-The one run, before a change is considered done, that re-reads only the **Dismissal**s against the
-code. Its verdict is final: a dismissal it overturns goes back to the **Fixer** as a fix, and the
-fix is covered by the next review of the fix commits but is not itself checked again.
+The one run, before a review phase ends, that re-reads only the **Dismissal**s against the
+code. It runs whether the phase ends clean or at its pass cap or a stall, so a dismissal is never
+left unanswered because the passes ran out. Its verdict is final: a dismissal it overturns goes
+back to the **Fixer** as a fix, and the fix is covered by the next review of the fix commits but
+is not itself checked again; at the cap, that fix is a commit no review has read.
 _Avoid_: second opinion, appeal, audit
 
 **Review**:

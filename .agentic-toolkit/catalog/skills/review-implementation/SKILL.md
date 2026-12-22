@@ -100,7 +100,8 @@ change a pass makes is a commit the checker can account for. Then, each pass:
 7. `agtk code-review loop status --phase local`, and act on `next`.
 
 When `next` is `check`, run the Dismissal check as `triage.md` describes, then read `status`
-again. When `next` is `review` and the printed `passes` plus one is less than `max`, sweep this
+again. A `check` with `then` `capped` or `stalled` runs it all the same: the phase answers that
+ending once the check is recorded, and never `clean`. When `next` is `review` and the printed `passes` plus one is less than `max`, sweep this
 pass's GREEN remarks as `triage.md`'s "Sweeping GREEN remarks" says, after step 7 and before the
 next pass's `begin`, so the next pass reviews the sweep commits with the fix commits and a pass
 remains after it. On any other `next`, or on `review` with `passes` plus one at or above `max`,
@@ -137,7 +138,12 @@ report the standing findings, and say the loop stalled rather than that it was c
 call for different things from whoever reads it.
 
 **Capped.** `next` is `capped`: the last pass the cap allows landed fixes no review has read.
-Stop and report them.
+Stop and report them, with the `agtk code-review loop raise --phase local --max <n>` command
+the loop's account names; never run it yourself.
+
+The loop reaches stalled and capped through the Dismissal check whenever a dismissal or deferral
+awaits it: `status` answers `check` with `then` first, and the check runs before the stop, as
+`triage.md`'s "The Dismissal check" says. The cap ends the reviews, not the check.
 
 **Left for a person.** `next` is `left`: nothing else is left to do, and a
 `security:prompt-injection` finding stands, which the Fixer never dismisses or fixes. Stop, name
@@ -146,8 +152,8 @@ each by file and line, and say the branch is not clean: a person decides what it
 **Dry run.** With `--dry-run`, the run stops once it has reported the triager's decisions, as
 "The loop" says. It records nothing and reads no `status`.
 
-**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop and
-nothing else. An acceptance comes before `record`, in the step that decides the finding, as
+**After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop's
+reviews and nothing else. An acceptance comes before `record`, in the step that decides the finding, as
 `triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
 the phase. If the owner then asks for work by hand, such as fixing a finding, what the
 ledger still takes is decided by what `status` prints as `next` after each commit made by hand,
@@ -186,12 +192,17 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
   `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
   `next` value that `agtk code-review loop status --phase local` printed when it ended, with
-  the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`. A
+  the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped` or `stalled`. A
   stop reached before its pass read `status`, such as no verdict, says that pass read no status;
   a dry run reads no status, so it quotes no `next` or `standing` and does not continue. A loop
   that stopped for any other reason did not finish: it says what it was doing and continues, or
   reports that it could not continue and why. The loop never stops because a pass found
   "little", because the cost is rising, or because a repeat finding looks accepted.
+- **The loop's account.** On any outcome but clean, run
+  `agtk code-review loop report --phase local` and include the text it prints: the per-pass
+  counts of RED, AMBER and GREEN findings and how each ended, the unreviewed commits, the
+  dismissals and deferrals with the check's verdicts, and the command the owner runs next. Before
+  the pull request nothing is posted; this text is the account the owner reads.
 - **Unreviewed commits.** List every commit on the branch that no review has read, with its
   subject, taken from `git log <began_at>..HEAD` with the `began_at` printed by the `begin` of
   the last pass whose review reached a verdict: `begin` refuses modified tracked files, so that
@@ -203,7 +214,8 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 ## When the loop does not end clean
 
 Stalled, capped and triage unreliable are **failures to converge**, and they oblige the same
-thing: the branch is not ready. Say which findings stand, with their file and line, and stop.
+thing: the branch is not ready. Say which findings stand, with their file and line, include the
+loop's account, and stop.
 
 Do not open a pull request, and do not tell a caller it may. `implement-backlog-item` treats a
 non-clean outcome as a halt — the backlog item stays open so the work can be resumed — and a

@@ -556,14 +556,17 @@ agtk backlog state "$item" --to agtk:in-review
 this repository (`isCrossRepository == false`) into `$source`; none, or more than one → **stop**
 (`agtk:needs-human`), as there.
 
-Then, if the loop came back anything but clean — stalled, capped (an overturned dismissal left
-unfixed at the cap included), no verdict, triage unreliable, unchecked thread, left for a
-person → **stop**, as
-`references/review.md` says. The pull request is open and not ready. An unchecked thread is
-linked, never quoted. Items reported **not read: unchecked author** are no stop: link them in the
-report, never quoting them.
+Then act on how the loop came back, as `references/review.md` says. Clean, stalled and capped
+(an overturned dismissal left unfixed at the cap included) go on to step 9: a stalled or capped
+loop finished its replies and posted its loop-report comment, whose link step 10 reports with the
+review as not clean. No verdict, triage unreliable, **unchecked thread** and left for a person →
+**stop**; an unchecked thread is linked, never quoted. Items reported **not read: unchecked author** are no stop: link them in the report, never
+quoting them.
 
 ## 9 — Make the pull request mergeable
+
+This step runs after a clean, stalled or capped review loop alike: the review's account is the
+owner's to weigh, and the checks are still this run's to get green.
 
 A reviewed pull request is not a mergeable one. Wait on it until it is, or until the clock runs
 out — and hand the waiting to `agtk`:
@@ -659,8 +662,8 @@ branch current" in `references/pr-wait.md`.
 
 ## 10 — Close out
 
-Only now, and only on a clean run: review-implementation came back clean, review-pull-request
-came back clean, `agtk pr wait` exited clean (or the polling without a token found the same)
+Only now, and only on a run that reached it: review-implementation came back clean,
+review-pull-request came back clean, stalled or capped, `agtk pr wait` exited clean (or the polling without a token found the same)
 within 2 hours of the latest push — every check passed but the referral and no thread waiting
 for an answer — lydite (where the repository uses it) green or a referral for the current head,
 and the pull request is mergeable but for what only a human can do.
@@ -702,7 +705,8 @@ the closing comment on this item and never onto the flagged item.
 ### Report
 
 Report the pull request, both review loops as "What the report carries" in `references/review.md`
-says, **the threads waiting for a person to resolve** (approval needs them, and nothing in this
+says (a pull-request loop that came back stalled or capped stated as **not clean**, with the
+link to its loop-report comment), **the threads waiting for a person to resolve** (approval needs them, and nothing in this
 flow resolves a thread), every lydite referral with `/lydite clear`, the items flagged `agtk:needs-info` and why — or that the Feature is complete — and every label
 the run could not write, above all an item that still carries `agtk:queued`. The next item
 starts when a person reads its body and runs `/implement-backlog-item owner/repo#<next>` or adds
@@ -726,6 +730,8 @@ rm -rf "$work"
 - It never applies `agtk:queued`, to this item or any other. Queuing is the act that vouches
   for a body (ADR 0028), and a session that queued would be vouching for itself.
 - It never merges, never approves, and never resolves a thread.
+- It never raises a review phase's pass cap: the loop-report comment names `loop raise` for the
+  owner (ADR 0052, ADR 0061).
 - It never deletes a label. The only repository labels it writes are the ones `agtk backlog
   labels sync` creates or corrects.
 - It never closes an issue itself. The `Closes` lines close the item, its Feature and its

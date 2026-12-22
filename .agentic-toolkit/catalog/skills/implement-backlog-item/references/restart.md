@@ -82,8 +82,9 @@ as step 8 does, through "Changing the item's state label":
 agtk backlog state "$item" --to agtk:in-review
 ```
 
-The loop's outcomes are step 8's, in `references/review.md`: anything but clean — stalled,
-capped, no verdict, triage unreliable, left for a person — → **stop** (`agtk:needs-human`), and an **unchecked
+The loop's outcomes are step 8's, in `references/review.md`: clean, stalled and capped go on to
+step 9, stalled and capped reported as not clean with the loop-report comment's link; no
+verdict, triage unreliable and left for a person → **stop** (`agtk:needs-human`), and an **unchecked
 thread** is the same `agtk:needs-human` stop, linking each thread and never quoting its text. The loop resumes from
 its own `pr` ledger, as "The review ledgers" below says.
 
@@ -130,8 +131,11 @@ agtk code-review loop status --phase local   # or --phase pr
 
 - **A ledger for this branch** is resumed where its `next` says, as "Clean, stalled, capped" in
   `triage.md` reads it: `review` runs the next pass over its `base`..`head`, `check` runs the
-  Dismissal check, and `stalled`, `capped` or `unreliable` is that outcome's stop again —
-  never a reason to run the step over for a different answer.
+  Dismissal check (with `then`, the phase then answers that ending), and `stalled`, `capped` or
+  `unreliable` is that outcome again, acted on as `references/review.md` says for its phase —
+  never a reason to run the step over for a different answer. A `pr` phase that is `stalled` or
+  `capped` has its replies and loop-report comment checked and finished first, as
+  `review-pull-request`'s "Finishing a phase that is not clean" says.
 - **`open`** — a step began and recorded nothing. Run that step again from its start; `begin`
   for the same step resumes it at the HEAD it began at, with `--resume` when `status` reports
   `head_moved`, so the commits made since are checked as part of that step when it is recorded.
@@ -141,7 +145,8 @@ agtk code-review loop status --phase local   # or --phase pr
 - **`clean`** holds only for the head it was reached at, and `status` answers it only there: the
   loop is done, so go on to the step after it without another pass. When commits sit past that
   head, `status` answers `review` from the clean head to HEAD and the loop runs that pass, which
-  counts against the cap, or `capped` when no pass is left, which is that outcome's stop.
+  counts against the cap, or `capped` when no pass is left, which is acted on as that outcome
+  is.
 - **A lost ledger** — absent although the progress comment or the pull request shows the loop
   under way, unreadable, or recording a head no longer in the branch's history — is set aside by
   `begin`. The phase restarts at pass 1 over the full diff with the pass counter reset, and the

@@ -54,6 +54,7 @@ func TestTheDefaultStackLetsTheReviewLoopsRun(t *testing.T) {
 		"Bash(agtk code-review triage *)",
 		"Bash(agtk code-review loop begin *)",
 		"Bash(agtk code-review loop status *)",
+		"Bash(agtk code-review loop report *)",
 		"Bash(agtk code-review loop path *)",
 	} {
 		if !hasRule(allow, want) {
