@@ -266,7 +266,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.commit("a.go", 1)
 		}, []string{
 			"## Review loop (local): capped\n",
-			"\n| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n",
+			"\n| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n",
 			"\nThe cap is already 10, the most passes a phase takes: no raise is left.\n",
 		}},
 	} {

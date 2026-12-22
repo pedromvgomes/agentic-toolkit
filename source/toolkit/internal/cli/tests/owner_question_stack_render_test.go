@@ -40,7 +40,7 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 		},
 		".claude/skills/review-pull-request/SKILL.md": {
 			"\"Asking the owner\"",
-			"Before the first pass, run `agtk code-review answers --pr <N> --apply`",
+			"Before the first review, run `agtk code-review answers --pr <N> --apply`",
 		},
 		".claude/skills/implement-backlog-item/references/pr-wait.md": {
 			"**9, question open**",
