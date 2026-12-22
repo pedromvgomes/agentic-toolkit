@@ -612,7 +612,7 @@ told apart by the first line of stderr:
 A violation is a commit outside the range, a commit nothing names, uncommitted changes, a
 dismissal citing a line that does not exist, a prompt-injection finding
 dismissed, a no-gain dismissal the rules forbid, an overturned dismissal with no fix reported, an ill-shaped document.
-Correct what `record` names and run it again on the same open step (ADR 0062). Never triage or
+Correct what `record` names and run it again on the same open step (ADR 0063). Never triage or
 check the findings again: everything the refused report validly judged is locked as first given,
 and a report that changes it is a violation itself.
 

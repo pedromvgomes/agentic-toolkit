@@ -286,7 +286,7 @@ five passes by default and ten at most. Every pass is the same three roles, each
 - **The Fixer** triages every RED and AMBER finding against the code: fix, dismiss with cited
   `path:line` evidence, or escalate. A finding is worth fixing when something reaches it in the code
   as it ships and somebody loses by it; one that is not is dismissed, whatever its scenario would
-  damage (ADR 0062). An escalation never waits for a person: a small local fix is
+  damage (ADR 0063). An escalation never waits for a person: a small local fix is
   applied, and anything else goes to a fresh run that tries to reproduce the failure — reproduced,
   it is fixed with the reproducing test kept; not reproduced, it is dismissed. A finding
   whose scenario would breach security, lose or corrupt data, or fail silently is never dismissed as
