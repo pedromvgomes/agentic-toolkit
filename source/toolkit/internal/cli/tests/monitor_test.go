@@ -138,3 +138,27 @@ func TestMonitorRunIsHiddenFromHelp(t *testing.T) {
 		t.Errorf("monitor --help = exit %d, stdout %q; want start and stop listed and run hidden", run.Code, run.Stdout)
 	}
 }
+
+func TestMonitorStopExitsOneWhenAnotherProgramHoldsThePort(t *testing.T) {
+	other := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(other.Close)
+	port := other.Listener.Addr().(*net.TCPAddr).Port
+	run := runBinaryWith(t, binaryOptions{Config: fmt.Sprintf("usage:\n  collector_port: %d\n", port)}, "monitor", "stop")
+	if run.Code != 1 || !strings.Contains(run.Stderr, strconv.Itoa(port)) || run.Stdout != "" {
+		t.Errorf("stop = exit %d, stdout %q, stderr %q; want exit 1 naming port %d", run.Code, run.Stdout, run.Stderr, port)
+	}
+}
+
+func TestMonitorCommandsExitOneWithoutAUsableStateDirectory(t *testing.T) {
+	home := t.TempDir()
+	// A file where the state directory's parent belongs.
+	if err := os.WriteFile(filepath.Join(home, ".state"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"start", "stop", "run"} {
+		run := runBinaryWith(t, binaryOptions{Home: home}, "monitor", sub)
+		if run.Code != 1 || !strings.Contains(run.Stderr, run.StateDir) || run.Stdout != "" {
+			t.Errorf("%s = exit %d, stdout %q, stderr %q; want exit 1 naming %s", sub, run.Code, run.Stdout, run.Stderr, run.StateDir)
+		}
+	}
+}

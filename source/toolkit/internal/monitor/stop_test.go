@@ -401,6 +401,7 @@ func TestStatIsZombie(t *testing.T) {
 		{"sleeping", "123 (agtk) S 1 123 123 0 -1", false},
 		{"comm with spaces and parens", "123 (a) Z (b) S 1 2) Z 1 123", true},
 		{"comm mimicking a zombie", "123 (x) Z) S 1 123", false},
+		{"comm closing at the first byte", ") Z", true},
 		{"no comm", "garbage", false},
 		{"nothing after comm", "123 (agtk)", false},
 	} {
@@ -408,4 +409,149 @@ func TestStatIsZombie(t *testing.T) {
 			t.Errorf("%s: got %v", c.name, got)
 		}
 	}
+}
+
+func TestStopWithNoLockBoundWaitsForTheLock(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Acquire(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	releaseOnSleep(t, 1, release)
+	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	cfg := f.config(dir)
+	cfg.LockBound = 0
+	if out, err := Stop(context.Background(), cfg); err != nil || out.Message != "not running" {
+		t.Fatalf("Stop = %+v, %v, want it to outwait the lock's holder", out, err)
+	}
+}
+
+func TestStopWithNoWaitOrPollWaitsForTheProcessToExit(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 2}
+	cfg := f.config(dir)
+	cfg.Wait, cfg.Poll = 0, 0
+	if out, err := Stop(context.Background(), cfg); err != nil || out.Message != "stopped (pid 4242)" {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+}
+
+func TestStopEndsItsWaitWithTheContext(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
+	cfg := f.config(dir)
+	cfg.Wait, cfg.Poll = time.Minute, time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := Stop(ctx, cfg)
+	wantStopError(t, err, "4242", "stopped waiting")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestStopSignalsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
+	unreadable := errors.New("lock unreadable")
+	for name, failing := range map[string]int{"before the probe": 1, "before the signal": 2} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, 4242, 47123); err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
+			cfg := f.config(dir)
+			calls := 0
+			cfg.CollectorRunning = func(string) (bool, error) {
+				if calls++; calls == failing {
+					return true, unreadable
+				}
+				return true, nil
+			}
+			_, err := Stop(context.Background(), cfg)
+			wantStopError(t, err, "cannot tell whether a collector is running")
+			if !errors.Is(err, unreadable) {
+				t.Errorf("err = %v, want the lock's error", err)
+			}
+			if f.probeCalls != failing-1 || len(f.signalled) != 0 {
+				t.Errorf("probed %d times, signalled %v", f.probeCalls, f.signalled)
+			}
+		})
+	}
+}
+
+func TestStopReportsAStalePidFileItCannotRemove(t *testing.T) {
+	dir := t.TempDir()
+	blockPidPath(t, dir)
+	f := &fakeProcs{probes: []Result{{Kind: None}}}
+	_, err := Stop(context.Background(), f.config(dir))
+	wantStopError(t, err, "remove stale pid file", PidPath(dir))
+}
+
+func TestStopRefusesADaemonWhosePidFileCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(PidPath(dir), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
+	_, err := Stop(context.Background(), f.config(dir))
+	wantStopError(t, err, "4242", "cannot be read", "nothing signalled")
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+}
+
+func TestStopTreatsAProcessGoneAtTheSignalAsStopped(t *testing.T) {
+	for name, c := range map[string]struct {
+		signalErr error
+		stopped   bool
+	}{
+		"gone":          {syscall.ESRCH, true},
+		"not permitted": {syscall.EPERM, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WritePid(dir, 4242, 47123); err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1}
+			cfg := f.config(dir)
+			cfg.Signal = func(int, syscall.Signal) error { return c.signalErr }
+			out, err := Stop(context.Background(), cfg)
+			if c.stopped {
+				if err != nil || out.Message != "stopped (pid 4242)" {
+					t.Fatalf("Stop = %+v, %v", out, err)
+				}
+				return
+			}
+			wantStopError(t, err, "4242")
+			if !errors.Is(err, c.signalErr) {
+				t.Errorf("err = %v, want %v", err, c.signalErr)
+			}
+		})
+	}
+}
+
+func TestProcessAliveReportsThisProcess(t *testing.T) {
+	if !processAlive(os.Getpid()) {
+		t.Error("this process reads as exited")
+	}
+}
+
+func TestProcessAliveReportsAnUnreapedChildAsExited(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no /proc: a zombie cannot be told from a running process")
+	}
+	cmd := exec.Command("true")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("true unavailable: %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+	waitFor(t, "the unreaped child to read as exited", func() bool { return !processAlive(cmd.Process.Pid) })
 }

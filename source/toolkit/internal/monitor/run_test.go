@@ -185,3 +185,46 @@ func TestRunErrorsWhenShutdownOutlivesItsDeadline(t *testing.T) {
 		t.Errorf("pid file survived: %v", err)
 	}
 }
+
+func TestRunWithoutATokenServesNothing(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv(usagetoken.EnvVar, "")
+	dir := t.TempDir()
+	cfg := runConfig(t, dir, freePort(t))
+	cfg.Token = usagetoken.Token{}
+	if err := Run(context.Background(), cfg); !errors.Is(err, usagetoken.ErrNoToken) {
+		t.Errorf("Run = %v, want ErrNoToken", err)
+	}
+}
+
+func TestRunRefusesANegativeOutboxBound(t *testing.T) {
+	cfg := runConfig(t, t.TempDir(), freePort(t))
+	cfg.OutboxMaxBytes = -1
+	if err := Run(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "outbox bound") {
+		t.Errorf("Run = %v, want the bound refused", err)
+	}
+}
+
+func TestRunRefusesASymlinkedCollectorLock(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(t.TempDir(), CollectorLockPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), runConfig(t, dir, freePort(t))); err == nil || !strings.Contains(err.Error(), CollectorLockPath(dir)) {
+		t.Errorf("Run = %v, want an error naming the lock", err)
+	}
+}
+
+func TestRunFreesThePortWhenItCannotRecordItsPid(t *testing.T) {
+	dir := t.TempDir()
+	blockPidPath(t, dir)
+	port := freePort(t)
+	if err := Run(context.Background(), runConfig(t, dir, port)); err == nil {
+		t.Fatal("Run served without a pid file")
+	}
+	l, err := collector.Listen(port)
+	if err != nil {
+		t.Fatalf("the port is still held: %v", err)
+	}
+	_ = l.Close()
+}

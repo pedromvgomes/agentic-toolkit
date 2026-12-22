@@ -544,3 +544,124 @@ func TestStartKeepsTheRegisteredSessionsAcrossAReplacement(t *testing.T) {
 		t.Errorf("session after replacement = %+v, %v, %v", got, ok, err)
 	}
 }
+
+func TestStartWithNoLockBoundWaitsForTheLock(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Acquire(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	releaseOnSleep(t, 1, release)
+	w := &fakeWorld{port: Result{Kind: None}}
+	cfg := w.config(dir)
+	cfg.LockBound = 0
+	if out, err := Start(context.Background(), cfg); err != nil || out.Message != "started (pid 5151)" {
+		t.Fatalf("Start = %+v, %v, want it to outwait the lock's holder", out, err)
+	}
+}
+
+func TestStartGivesUpWhenTheLockStaysHeld(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Acquire(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	w := &fakeWorld{port: Result{Kind: None}}
+	cfg := w.config(dir)
+	cfg.LockBound = time.Millisecond
+	_, err = Start(context.Background(), cfg)
+	wantStartError(t, err)
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("err = %v, want ErrBusy", err)
+	}
+	if len(w.spawned) != 0 || w.probes != 0 {
+		t.Errorf("spawned %d, probed %d times without the lock", len(w.spawned), w.probes)
+	}
+}
+
+func TestStartStopsTheCollectorOnAnotherPortBeforeTheOneOnThisPort(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, 40001); err != nil {
+		t.Fatal(err)
+	}
+	// The listener on cfg.Port belongs to another state directory, so it cannot
+	// be stopped from this one.
+	w := &fakeWorld{aliveFor: 2}
+	cfg := w.config(dir)
+	cfg.Probe = func(_ context.Context, port int) Result {
+		if port == 40001 {
+			return Result{Kind: Daemon, Version: startVersion, PID: oldPID}
+		}
+		return Result{Kind: Daemon, Version: "v0.33.0", PID: 6161}
+	}
+	_, err := Start(context.Background(), cfg)
+	wantStartError(t, err, "v0.33.0", "6161")
+	if !slices.Equal(w.signalled, []int{oldPID}) {
+		t.Errorf("signalled %v, want [%d]", w.signalled, oldPID)
+	}
+	if len(w.spawned) != 0 {
+		t.Errorf("spawned %d collectors on a port that is held", len(w.spawned))
+	}
+}
+
+func TestStartSpawnsNothingWhenTheCollectorLockCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, startPort); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := errors.New("lock unreadable")
+	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1}
+	cfg := w.config(dir)
+	cfg.CollectorRunning = func(string) (bool, error) { return false, unreadable }
+	_, err := Start(context.Background(), cfg)
+	wantStartError(t, err, "cannot tell whether a collector is running")
+	if !errors.Is(err, unreadable) {
+		t.Errorf("err = %v, want the lock's error", err)
+	}
+	if len(w.spawned) != 0 || w.probes != 0 {
+		t.Errorf("spawned %d, probed %d times", len(w.spawned), w.probes)
+	}
+}
+
+func TestStartReportsACollectorItCannotSpawn(t *testing.T) {
+	w := &fakeWorld{port: Result{Kind: None}}
+	cfg := w.config(t.TempDir())
+	cfg.Args = []string{"/nonexistent/agtk"}
+	cfg.Spawn = nil
+	_, err := Start(context.Background(), cfg)
+	wantStartError(t, err, "spawn the collector")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("err = %v, want os.ErrNotExist", err)
+	}
+	if w.probes != 1 {
+		t.Errorf("probed %d times, want 1: start waited for a collector it never spawned", w.probes)
+	}
+}
+
+func TestStartSpawnsNothingWithoutALog(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(LogPath(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWorld{port: Result{Kind: None}}
+	_, err := Start(context.Background(), w.config(dir))
+	wantStartError(t, err, LogPath(dir))
+	if len(w.spawned) != 0 {
+		t.Errorf("spawned %d times", len(w.spawned))
+	}
+}
+
+func TestStartEndsItsWaitWithTheContext(t *testing.T) {
+	w := &fakeWorld{port: Result{Kind: None}, neverAnswer: true}
+	cfg := w.config(t.TempDir())
+	cfg.Wait, cfg.Poll = time.Minute, time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := Start(ctx, cfg)
+	wantStartError(t, err, "stopped waiting")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}

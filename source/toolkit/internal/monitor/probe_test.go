@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/collector"
 )
@@ -76,6 +77,25 @@ func TestProbeDoesNotFollowARedirect(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	if got := ProbeAt(context.Background(), srv.URL); got.Kind != Foreign {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsForeignForAListenerThatNeverAnswers(t *testing.T) {
+	l, err := collector.Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if got := ProbeAt(ctx, "http://"+l.Addr().String()); got.Kind != Foreign {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestProbeReportsForeignForAnUnusableURL(t *testing.T) {
+	if got := ProbeAt(context.Background(), "http://[::1"); got.Kind != Foreign {
 		t.Errorf("got %+v", got)
 	}
 }

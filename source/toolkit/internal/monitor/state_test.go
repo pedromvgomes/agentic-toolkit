@@ -28,7 +28,7 @@ func TestPidFileIsOwnerOnlyAndReadsBack(t *testing.T) {
 
 func TestReadPidAcceptsAFileWithoutAPortAndRefusesGarbage(t *testing.T) {
 	dir := t.TempDir()
-	for content, want := range map[string]int{"4242\n": 4242, "": 0, "x 1": 0, "4242 x": 0, "-1 47123": 0, "1 2 3": 0} {
+	for content, want := range map[string]int{"4242\n": 4242, "": 0, "x 1": 0, "4242 x": 0, "-1 47123": 0, "0 47123": 0, "1 2 3": 0} {
 		if err := os.WriteFile(PidPath(dir), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -171,8 +171,8 @@ func TestAcquireAndPrepareLogRefuseSymlinks(t *testing.T) {
 	if _, err := Acquire(dir, 100*time.Millisecond); err == nil {
 		t.Error("Acquire followed a symlinked lock")
 	}
-	if _, err := CollectorRunning(dir); err == nil {
-		t.Error("CollectorRunning followed a symlinked lock")
+	if held, err := CollectorRunning(dir); err == nil || held {
+		t.Errorf("CollectorRunning on a symlinked lock = %v, %v, want false and an error", held, err)
 	}
 	if f, err := PrepareLog(dir); err == nil {
 		_ = f.Close()
@@ -218,5 +218,82 @@ func TestReadPidRefusesASymlinkedPidFile(t *testing.T) {
 	}
 	if _, _, err := ReadPid(dir); err == nil {
 		t.Error("ReadPid followed a symlinked pid file")
+	}
+}
+
+// releaseOnSleep replaces the wait between lock attempts with one that takes
+// no time and calls release on its nth call. It returns the number of calls.
+func releaseOnSleep(t *testing.T, n int, release func()) *int {
+	t.Helper()
+	calls := 0
+	wait := sleep
+	t.Cleanup(func() { sleep = wait })
+	sleep = func(d time.Duration) {
+		if d != lockPoll {
+			t.Errorf("slept %v between lock attempts, want %v", d, lockPoll)
+		}
+		if calls++; calls == n {
+			release()
+		}
+	}
+	return &calls
+}
+
+func TestAHeldLockIsPolledRatherThanSpunOn(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Acquire(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	calls := releaseOnSleep(t, 3, release)
+	second, err := Acquire(dir, 5*time.Second)
+	if err != nil {
+		t.Fatalf("Acquire = %v, want the lock released during the third wait", err)
+	}
+	second()
+	if *calls != 3 {
+		t.Errorf("waited %d times, want 3", *calls)
+	}
+}
+
+func TestReadPidReturnsZeroesWithAnError(t *testing.T) {
+	missing := t.TempDir()
+	unreadable := t.TempDir()
+	if err := os.Mkdir(PidPath(unreadable), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, dir := range map[string]string{"missing": missing, "a directory": unreadable} {
+		pid, port, err := ReadPid(dir)
+		if err == nil || pid != 0 || port != 0 {
+			t.Errorf("%s: ReadPid = %d, %d, %v, want zeroes and an error", name, pid, port, err)
+		}
+		if os.IsNotExist(err) != (name == "missing") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestWritePidReportsAMissingDirectory(t *testing.T) {
+	err := WritePid(filepath.Join(t.TempDir(), "absent"), 7, 47123)
+	if err == nil || !strings.HasPrefix(err.Error(), "monitor: ") {
+		t.Errorf("WritePid = %v, want a monitor error", err)
+	}
+}
+
+func TestRemoveStalePidReportsAFileItCannotRemove(t *testing.T) {
+	dir := t.TempDir()
+	blockPidPath(t, dir)
+	if err := RemoveStalePid(dir); err == nil {
+		t.Error("RemoveStalePid reported success with the pid path still present")
+	}
+}
+
+// blockPidPath puts a non-empty directory at dir's pid path, which can be
+// neither removed nor replaced by a rename.
+func blockPidPath(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(PidPath(dir), "entry"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 }

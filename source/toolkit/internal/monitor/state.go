@@ -36,6 +36,9 @@ const (
 	collectorLockBound = time.Second
 )
 
+// sleep is a test seam for the wait between attempts at a held lock.
+var sleep = time.Sleep
+
 // ErrBusy is returned by Acquire when another monitor command holds the lock
 // for longer than the bound. Test for it with errors.Is.
 var ErrBusy = errors.New("monitor: another monitor command is running")
@@ -169,7 +172,7 @@ func acquireLock(path string, bound time.Duration) (func(), error) {
 			_ = f.Close()
 			return nil, ErrBusy
 		}
-		time.Sleep(lockPoll)
+		sleep(lockPoll)
 	}
 }
 

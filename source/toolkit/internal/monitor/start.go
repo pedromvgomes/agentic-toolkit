@@ -207,7 +207,8 @@ func spawn(cfg StartConfig) error {
 	}
 	defer func() { _ = devNull.Close() }()
 
-	cmd := exec.Command(args[0], args[1:]...) // #nosec G204 -- this executable or a test's command
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.Command(args[0], args[1:]...) // #nosec G204 -- args is this process's own os.Executable with a fixed argv unless a test names a command, and no shell is involved
 	cmd.Stdin = devNull
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
