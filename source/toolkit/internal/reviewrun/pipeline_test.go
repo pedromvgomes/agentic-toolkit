@@ -230,6 +230,7 @@ func (h *harness) pipeline(t *testing.T, inv invoker) *Review {
 		return out
 	}
 	decide(ctx, opts, inv, sched, h.manifest, h.sel, h.plan.Material, candidates, out)
+	out.vouch(false, nil, h.root.Code)
 	return out
 }
 

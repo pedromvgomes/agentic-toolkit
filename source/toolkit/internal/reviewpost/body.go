@@ -21,19 +21,53 @@ import (
 // Every list a model's volume can grow is capped, and the body is rendered
 // again under tighter caps until it fits within bodyLimit. GitHub refuses a
 // review body past 65,536 characters, and a refused body loses the whole
-// review, its marker with it. The marker is never cut: it is written last, in
-// full, under every set of caps.
+// review, its marker with it. The review marker is never cut: it is written
+// after the prose, in full, under every set of caps.
 //
-// The marker itself grows with the findings, so enough of them overflow even
-// the tightest caps. Past that point the body is reduced to its record: see
-// reducedBody, which fits under bodyLimit for any number of findings.
+// The review marker itself grows with the findings, so enough of them overflow
+// even the tightest caps. Past that point the body is reduced to its record:
+// see reducedBody, which fits under bodyLimit for any number of findings.
+//
+// The reported marker goes whole or not at all, since a shortened one would
+// read as findings fixed. It is kept over the prose, and given up before the
+// review marker leaves out a finding: a review marker that does is incomplete,
+// and blocks approval.
 func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
-	for _, c := range capTiers {
-		if body := render(r, pr, place, c); utf8.RuneCountInString(body) <= bodyLimit {
+	var body string
+	for _, reported := range []string{reportedMarker(r, pr), ""} {
+		for _, c := range capTiers {
+			if body = render(r, pr, place, c, reported); fits(body) {
+				return body
+			}
+		}
+		if body = reducedBody(r, pr, place, reported); fits(body) {
 			return body
 		}
 	}
-	return reducedBody(r, pr, place)
+	return body
+}
+
+// fits reports whether a body is within bodyLimit.
+func fits(body string) bool { return utf8.RuneCountInString(body) <= bodyLimit }
+
+// reportedMarker is the line recording every finding the review still reports,
+// and is empty for a review that does not vouch for that list.
+func reportedMarker(r *reviewrun.Review, pr githubapp.PullRequest) string {
+	if !r.Reported.Vouched {
+		return ""
+	}
+	return reviewrun.ReportedMarker{Head: pr.HeadSHA, Findings: r.Reported.Findings}.Render() + "\n"
+}
+
+// writeUnvouched says why the body carries no reported marker, when the review
+// does not vouch for one. The reason can name a changed file, whose name the
+// change's author chose, so it passes through label.
+func writeUnvouched(b *strings.Builder, r *reviewrun.Review) {
+	if r.Reported.Vouched || r.Reported.Reason == "" {
+		return
+	}
+	fmt.Fprintf(b, "_This review does not vouch that it lists every finding still present, so one it does not "+
+		"report is not shown to be fixed: %s._\n\n", clip(label(r.Reported.Reason), reasonCap))
 }
 
 // reducedBody is the body for a review whose marker alone leaves no room for
@@ -53,7 +87,10 @@ func Body(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string
 // clipped to a fixed length, so that part alone sits far below bodyLimit. The
 // marker's head and since are commit ids approval matches exactly, and are
 // the one thing written uncut.
-func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement) string {
+//
+// A body carrying a reported marker records every finding, whether or not it
+// then fits: Body drops that marker before any finding is left out.
+func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, reported string) string {
 	var injected, rest []markedFinding
 	for _, m := range markedFindings(place) {
 		if m.finding.Injected() {
@@ -85,12 +122,12 @@ func reducedBody(r *reviewrun.Review, pr githubapp.PullRequest, place Placement)
 		if n < len(ordered) {
 			marker.Complete = false
 		}
+		writeUnvouched(&b, r)
 		writeRecordLine(&b, r)
-		fmt.Fprintf(&b, "\n%s\n", marker.Render())
+		fmt.Fprintf(&b, "\n%s\n%s", marker.Render(), reported)
 		return b.String()
 	}
-	fits := func(body string) bool { return utf8.RuneCountInString(body) <= bodyLimit }
-	if body := build(len(ordered)); fits(body) {
+	if body := build(len(ordered)); fits(body) || reported != "" {
 		return body
 	}
 	// Short of every finding the body grows with n, bar a digit or a plural in
@@ -206,13 +243,13 @@ var capTiers = []caps{
 }
 
 // render writes the body under one set of caps.
-func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c caps) string {
+func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c caps, reported string) string {
 	var b strings.Builder
 
 	if !writePreamble(&b, r) {
 		writeNoVerdict(&b, r)
 		writeRuns(&b, r, c)
-		writeRecord(&b, r, pr, place)
+		writeRecord(&b, r, pr, place, reported)
 		return b.String()
 	}
 
@@ -228,7 +265,7 @@ func render(r *reviewrun.Review, pr githubapp.PullRequest, place Placement, c ca
 	writeRejected(&b, r.Rejected, c)
 	writeGood(&b, r.Good, c)
 	writeRuns(&b, r, c)
-	writeRecord(&b, r, pr, place)
+	writeRecord(&b, r, pr, place, reported)
 	return b.String()
 }
 
@@ -478,11 +515,13 @@ func pluralNoun(n int, what string) string {
 
 // writeFindingList renders the findings that could not be inline comments.
 //
-// Each finding's words are clipped to c, but its evidence is quoted whole:
-// ADR 0008 keeps a quote byte for byte, so the list states fewer findings
-// rather than cutting one. A prompt-injection finding is stated before any
-// other, and one the cap leaves out is counted by name: it is the finding
-// that closes approval, and a reader has to be able to see that it exists.
+// Each finding's words are clipped to c, but its evidence is never cut: the
+// list states fewer findings instead. It passes through prose like the rest,
+// because a code fence hides an HTML comment from a reader and not from a parser of
+// the raw body. The fingerprint is taken over the finding, not this rendering.
+// A prompt-injection finding is stated before any other, and one the cap
+// leaves out is counted by name: it is the finding that closes approval, and a
+// reader has to be able to see that it exists.
 func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.Finding, why string, c caps) {
 	if len(findings) == 0 {
 		return
@@ -504,7 +543,7 @@ func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.F
 		fmt.Fprintf(b, "%s · `%s`\n\n%s\n", findingHeading(f), clip(location(f), c.label),
 			clip(prose(f.Issue), c.field))
 		writeDetail(b, f, c.field)
-		if e := strings.TrimSpace(f.Evidence); e != "" {
+		if e := prose(f.Evidence); e != "" {
 			fmt.Fprintf(b, "\n%s\n%s\n%s\n", fence(e), e, fence(e))
 		}
 		fmt.Fprintf(b, "\n%s\n\n", attribution(f))
@@ -524,13 +563,12 @@ func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.F
 
 // fence is a code fence long enough to hold body.
 //
-// Evidence is quoted code carried byte for byte from the reviewer that
-// produced it, and ADR 0008 is why it may not be edited on the way here. A
-// fixed three-backtick fence therefore ends wherever the quoted code happens
-// to contain three backticks — which quoted Markdown routinely does — and
-// everything after that renders as the review's own prose. Widening the fence
-// past the longest run inside it closes that without touching a byte of the
-// quote.
+// Evidence is quoted code, shown as the reviewer quoted it but for a broken
+// comment opener. A fixed three-backtick fence therefore ends wherever the
+// quoted code happens to contain three backticks — which quoted Markdown
+// routinely does — and everything after that renders as the review's own
+// prose. Widening the fence past the longest run inside it closes that without
+// editing the quote.
 func fence(body string) string {
 	longest, run := 0, 0
 	for _, r := range body {
@@ -655,14 +693,16 @@ func writeThreads(b *strings.Builder, r *reviewrun.Review, c caps) {
 	}
 }
 
-// writeRecord closes with what ran, what it cost, and the marker approval
-// reads this review back out of.
+// writeRecord closes with what ran, what it cost, the marker approval reads
+// this review back out of, and the reported marker when there is one.
 //
-// The marker is last and on its own line: it is invisible in rendered markdown
-// either way, and a reader diffing raw bodies should find it in one place.
-func writeRecord(b *strings.Builder, r *reviewrun.Review, pr githubapp.PullRequest, place Placement) {
+// The markers are last and each on its own line: they are invisible in
+// rendered markdown either way, and a reader diffing raw bodies should find
+// them in one place.
+func writeRecord(b *strings.Builder, r *reviewrun.Review, pr githubapp.PullRequest, place Placement, reported string) {
+	writeUnvouched(b, r)
 	writeRecordLine(b, r)
-	fmt.Fprintf(b, "\n%s\n", reviewMarker(r, pr, place))
+	fmt.Fprintf(b, "\n%s\n%s", reviewMarker(r, pr, place), reported)
 }
 
 // writeRecordLine states what ran, what it cost, and over what range and

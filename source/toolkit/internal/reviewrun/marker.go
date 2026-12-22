@@ -2,6 +2,7 @@ package reviewrun
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -280,6 +281,70 @@ func parseMarkerFields(fields []string) (ReviewMarker, bool) {
 		if unanswerable[f.Fingerprint] {
 			marker.Findings[i].Answerable = false
 		}
+	}
+	return marker, true
+}
+
+// ReportedMarkerPrefix opens the HTML comment that records what a review still
+// reports.
+//
+// A marker of its own rather than a field of the review marker, whose parser
+// refuses a marker carrying a field it does not know: every released agtk
+// would see no review at all.
+const ReportedMarkerPrefix = "<!-- agtk:reported"
+
+// ReportedMarker names every finding a review of Head still reports, the
+// withheld ones included.
+//
+// A later review reads a finding's absence as evidence that it was fixed, so
+// one is written only for a list the review vouches for. One with no findings
+// says the review reports none; a body with no marker says nothing.
+type ReportedMarker struct {
+	// Head is the commit reviewed.
+	Head string
+	// Findings are the findings still reported.
+	Findings []ReportedFinding
+}
+
+// Render writes the marker.
+func (m ReportedMarker) Render() string {
+	fields := []string{ReportedMarkerPrefix, FingerprintVersion, markerHeadKey + "=" + m.Head}
+	for _, f := range m.Findings {
+		fields = append(fields, f.Fingerprint+"="+string(f.Severity))
+	}
+	return strings.Join(append(fields, fingerprintMarkerClose), " ")
+}
+
+// fingerprintRE matches a fingerprint, fingerprintWidth hex characters.
+var fingerprintRE = regexp.MustCompile(fmt.Sprintf("^[0-9a-f]{%d}$", fingerprintWidth))
+
+// ParseReportedMarker reads the reported marker a posted review's body carries.
+//
+// Anything it cannot read whole is no marker: a second one in the body, well
+// formed or not, another fingerprint scheme, or a field it does not know. A
+// list read in part would present the findings it lost as fixed.
+func ParseReportedMarker(body string) (ReportedMarker, bool) {
+	_, rest, _ := strings.Cut(body, ReportedMarkerPrefix)
+	if strings.Contains(rest, ReportedMarkerPrefix) {
+		return ReportedMarker{}, false
+	}
+	inner, _, closed := strings.Cut(rest, fingerprintMarkerClose)
+	fields := strings.Fields(inner)
+	if !closed || len(fields) < 2 || fields[0] != FingerprintVersion {
+		return ReportedMarker{}, false
+	}
+	head, ok := strings.CutPrefix(fields[1], markerHeadKey+"=")
+	if !ok || head == "" {
+		return ReportedMarker{}, false
+	}
+	marker := ReportedMarker{Head: head}
+	for _, field := range fields[2:] {
+		fingerprint, value, _ := strings.Cut(field, "=")
+		severity := Severity(value)
+		if !fingerprintRE.MatchString(fingerprint) || !severity.Valid() {
+			return ReportedMarker{}, false
+		}
+		marker.Findings = append(marker.Findings, ReportedFinding{Fingerprint: fingerprint, Severity: severity})
 	}
 	return marker, true
 }

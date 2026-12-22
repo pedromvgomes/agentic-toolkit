@@ -173,7 +173,7 @@ as the fix, and `reviewer` with `corroboration` on the `Found by:` line. Report 
 **What's good**, and build **Record** from `panel`, `runs`, `notes` and `cost_usd`. Also
 state, in the Record:
 
-- top-level `refused` above zero: findings dropped for stating no failure scenario.
+- top-level `refused` above zero: findings dropped for stating no failure scenario or quoting no evidence.
 - per run, `attacks` (what the reviewer tried and how each ended) and `refused`.
 
 The default panels name no validator and no judge, so their findings are the reviewer's own.

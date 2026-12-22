@@ -31,7 +31,7 @@ type Report struct {
 	// see.
 	Missing bool
 	// Refused counts the findings the run filed and agtk refused for stating
-	// no failure scenario. Carried whether or not the run answered: a run
+	// no failure scenario or quoting no evidence. Carried whether or not the run answered: a run
 	// whose every finding was refused did not answer, and how many it filed
 	// is the account of why.
 	Refused int
@@ -176,6 +176,11 @@ type Review struct {
 	// are therefore not posted. Kept rather than counted, because a run that
 	// posts nothing has to be able to say what it withheld and why.
 	Suppressed []Suppression
+	// Reported is every finding this review still reports, the withheld,
+	// merged and dropped ones included, and whether the review vouches that
+	// the list is whole. A finding an earlier review posted counts as fixed
+	// only by its absence from this list, never from Findings.
+	Reported Reported
 	// CostUSD is what the whole review spent, and is zero when no provider
 	// reported a cost.
 	CostUSD float64
@@ -206,6 +211,8 @@ type Review struct {
 	// adds between the reviewer that catches an injection and the judge
 	// that would otherwise re-attach it.
 	injectedCarry []Finding
+	// omittedByJudge counts the findings the judge neither kept nor merged.
+	omittedByJudge int
 }
 
 // RunReport is one Runner's outcome, for the review record.
@@ -343,7 +350,7 @@ func (r *Review) Counts() map[Severity]int {
 }
 
 // Refused is how many findings the reviewers filed and agtk refused for
-// stating no failure scenario, across every run.
+// stating no failure scenario or quoting no evidence, across every run.
 func (r *Review) Refused() int {
 	n := 0
 	for _, run := range r.Reports {
@@ -379,7 +386,7 @@ func (r *Review) Record() string {
 		fmt.Fprintf(&b, ", %d with a missing provider and answered by the fallback", absent)
 	}
 	if n := r.Refused(); n > 0 {
-		fmt.Fprintf(&b, ", %d refused for stating no failure scenario", n)
+		fmt.Fprintf(&b, ", %d refused for stating no failure scenario or quoting no evidence", n)
 	}
 	if r.DroppedByValidator > 0 {
 		fmt.Fprintf(&b, ", %d dropped by a validator", r.DroppedByValidator)

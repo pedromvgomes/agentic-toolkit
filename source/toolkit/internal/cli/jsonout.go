@@ -482,9 +482,33 @@ type reviewOutJSON struct {
 	// Validated is false when nothing checked the findings: the panel does not
 	// validate, or no validator run answered.
 	Validated bool `json:"validated"`
-	// Refused counts the findings refused for stating no failure scenario.
-	Refused int     `json:"refused"`
-	CostUSD float64 `json:"cost_usd"`
+	// Refused counts the findings refused for stating no failure scenario or
+	// quoting no evidence.
+	Refused  int          `json:"refused"`
+	Reported reportedJSON `json:"reported"`
+	CostUSD  float64      `json:"cost_usd"`
+}
+
+// reportedJSON is every finding the review still reports, the ones no other
+// list carries included. A fingerprint absent from Findings says something
+// only when Vouched is true; Reason says why it is not.
+type reportedJSON struct {
+	Vouched  bool                  `json:"vouched"`
+	Reason   string                `json:"reason,omitempty"`
+	Findings []reportedFindingJSON `json:"findings"`
+}
+
+type reportedFindingJSON struct {
+	Fingerprint string `json:"fingerprint"`
+	Severity    string `json:"severity"`
+}
+
+func reportedRow(r reviewrun.Reported) reportedJSON {
+	out := reportedJSON{Vouched: r.Vouched, Reason: r.Reason, Findings: []reportedFindingJSON{}}
+	for _, f := range r.Findings {
+		out.Findings = append(out.Findings, reportedFindingJSON{Fingerprint: f.Fingerprint, Severity: string(f.Severity)})
+	}
+	return out
 }
 
 // rejectedJSON is one finding a validator rejected, beside the disproof that
@@ -555,7 +579,8 @@ type runReportJSON struct {
 	Available bool   `json:"available"`
 	Reason    string `json:"reason,omitempty"`
 	Findings  int    `json:"findings"`
-	// Refused counts the findings this run filed with no failure scenario.
+	// Refused counts the findings this run filed and agtk refused for stating
+	// no failure scenario or quoting no evidence.
 	Refused int `json:"refused,omitempty"`
 	// Attacks are what the run says it tried, and how each ended.
 	Attacks []string `json:"attacks,omitempty"`
@@ -602,6 +627,7 @@ func reviewJSON(r *reviewrun.Review) reviewOutJSON {
 		Validates:            r.Validates,
 		Validated:            r.Validated,
 		Refused:              r.Refused(),
+		Reported:             reportedRow(r.Reported),
 	}
 	for _, f := range r.Rejected {
 		row := rejectedJSON{findingJSON: findingRow(f)}
@@ -1005,7 +1031,8 @@ type reviewPostJSON struct {
 	Placement placementJSON `json:"placement"`
 	// Threads is what the pull request already carried, and what that
 	// withheld.
-	Threads threadsJSON `json:"threads"`
+	Threads  threadsJSON  `json:"threads"`
+	Reported reportedJSON `json:"reported"`
 }
 
 // threadsJSON is what the pull request already carried when this review ran.
@@ -1143,7 +1170,8 @@ func pullRequestPostJSON(t *pullRequestTarget, r *reviewrun.Review, payload gith
 			Deadlocked:   len(place.Deadlocked()),
 			Moved:        []findingJSON{},
 		},
-		Threads: threadsRow(r),
+		Threads:  threadsRow(r),
+		Reported: reportedRow(r.Reported),
 	}
 	for _, c := range payload.Comments {
 		out.Payload.Comments = append(out.Payload.Comments, reviewCommentJSON{

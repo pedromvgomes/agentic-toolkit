@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -436,5 +438,25 @@ func TestReviewJSONCarriesEachFindingsOriginAndTheBases(t *testing.T) {
 	}
 	if len(got.Findings) != 2 || got.Findings[0].Origin != "preexisting" || got.Findings[1].Origin != "introduced" {
 		t.Errorf("the origins are %+v", got.Findings)
+	}
+}
+
+// Both documents a finished review is emitted as carry what it still reports,
+// and why it does not vouch for the list.
+func TestTheReviewJSONCarriesWhatIsStillReported(t *testing.T) {
+	r := &reviewrun.Review{Available: true, Reported: reviewrun.Reported{
+		Findings: []reviewrun.ReportedFinding{{Fingerprint: "abc", Severity: reviewrun.SeverityRed}},
+		Reason:   "the review is partial",
+	}}
+	posted := pullRequestPostJSON(&pullRequestTarget{}, r, githubapp.ReviewPayload{}, reviewpost.Placement{}, nil, nil)
+	for name, doc := range map[string]any{"local": reviewJSON(r), "pull request": posted} {
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `"reported":{"vouched":false,"reason":"the review is partial","findings":[{"fingerprint":"abc","severity":"RED"}]}`
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("%s: the document does not carry %s:\n%s", name, want, raw)
+		}
 	}
 }
