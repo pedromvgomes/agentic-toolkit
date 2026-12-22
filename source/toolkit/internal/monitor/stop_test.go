@@ -325,3 +325,21 @@ func TestShutdownAndStopBoundsCoverAHandlersWorstCase(t *testing.T) {
 		t.Errorf("lock bound %v does not outlast a replacing Start's hold %v", got, StopWaitFor(rt)+DefaultStartWait)
 	}
 }
+
+func TestStatIsZombie(t *testing.T) {
+	for _, c := range []struct {
+		name, stat string
+		want       bool
+	}{
+		{"zombie", "123 (agtk) Z 1 123 123 0 -1", true},
+		{"sleeping", "123 (agtk) S 1 123 123 0 -1", false},
+		{"comm with spaces and parens", "123 (a) Z (b) S 1 2) Z 1 123", true},
+		{"comm mimicking a zombie", "123 (x) Z) S 1 123", false},
+		{"no comm", "garbage", false},
+		{"nothing after comm", "123 (agtk)", false},
+	} {
+		if got := statIsZombie(c.stat); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}

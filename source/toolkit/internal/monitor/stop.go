@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -174,11 +175,31 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	return Outcome{Message: fmt.Sprintf("stopped (pid %d)", pid)}, nil
 }
 
-// processAlive reports whether pid exists. EPERM means it exists under
-// another user.
+// processAlive reports whether pid is a running process. EPERM means it exists
+// under another user. A zombie is exited: signal 0 succeeds on one, and a
+// collector reparented to a PID 1 that does not reap would otherwise never
+// read as gone. Where /proc is unreadable only signal 0 is asked.
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	if err != nil {
+		return errors.Is(err, syscall.EPERM)
+	}
+	if stat, rerr := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); rerr == nil && statIsZombie(string(stat)) {
+		return false
+	}
+	return true
+}
+
+// statIsZombie reports whether the /proc/<pid>/stat text has state Z. The comm
+// field is parenthesised and may hold spaces and parentheses, so the state is
+// the first field after the last ')'.
+func statIsZombie(stat string) bool {
+	i := strings.LastIndexByte(stat, ')')
+	if i < 0 {
+		return false
+	}
+	f := strings.Fields(stat[i+1:])
+	return len(f) > 0 && f[0] == "Z"
 }
 
 // StopWaitFor is how long to wait for a daemon to exit after SIGTERM when its
