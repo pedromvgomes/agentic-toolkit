@@ -66,21 +66,22 @@ func handedOn(ledger obj) []string {
 
 // chains groups the ledger's findings and more by the fixes they land on: a
 // finding, the fix of it, every finding that landed on that fix, and so on.
-// Two chains one commit or finding joins are one. A finding that is neither
-// fixed nor on a fix is in none, and a chain may hold a single fix nothing
-// landed on.
+// Findings carried from one chain redesigned before the pull request
+// (redesigned_chain) are one chain too. Two chains one commit or finding joins
+// are one. A finding that is none of fixed, on a fix or carried from a redesign
+// is in none, and a chain may hold a single fix nothing landed on.
 func chains(ledger obj, more ...obj) [][]obj {
 	var out [][]obj
 	add := func(e obj) {
-		own, on := fixCommit(e), EntryLanding(e).Commit
-		if own == "" && on == "" {
+		own, on, from := fixCommit(e), EntryLanding(e).Commit, ledgerdoc.AsString(e["redesigned_chain"])
+		if own == "" && on == "" && from == "" {
 			return
 		}
 		var joined []obj
 		out = slices.DeleteFunc(out, func(chain []obj) bool {
 			meets := slices.ContainsFunc(chain, func(f obj) bool {
 				sha := fixCommit(f)
-				return sha != "" && (sha == own || sha == on)
+				return sha != "" && (sha == own || sha == on) || from != "" && f["redesigned_chain"] == from
 			})
 			if meets {
 				joined = append(joined, chain...)
@@ -115,10 +116,12 @@ const (
 	NoFix
 )
 
-// NextFix is what fixes a finding that lands on the fix commit.
-func (l *Ledger) NextFix(commit string) NextFix {
-	for _, chain := range chains(l.doc) {
-		if slices.ContainsFunc(chain, func(e obj) bool { return fixCommit(e) == commit }) {
+// NextFix is what fixes a finding that lands on landing and was carried from
+// the chain named from, either of which may be zero.
+func (l *Ledger) NextFix(landing Landing, from string) NextFix {
+	finding := obj{"next": true, "lands_on": landing.Doc(), "redesigned_chain": from}
+	for _, chain := range chains(l.doc, finding) {
+		if slices.ContainsFunc(chain, func(e obj) bool { return e["next"] != nil }) {
 			return nextFix(chain)
 		}
 	}
@@ -126,21 +129,23 @@ func (l *Ledger) NextFix(commit string) NextFix {
 }
 
 // nextFix reads what a chain's next fix is off what was tried in it. A
-// redesign that failed counts as one: nothing says a second would not.
+// redesign that failed counts as one: nothing says a second would not. A chain
+// redesigned before the pull request gets one more, whatever landed since.
 func nextFix(chain []obj) NextFix {
 	next := Correction
 	for _, e := range chain {
 		if ledgerdoc.Truthy(e["redesign"]) {
 			return NoFix
 		}
-		if fixCommit(e) != "" && e["lands_on"] != nil {
+		if fixCommit(e) != "" && e["lands_on"] != nil || ledgerdoc.AsString(e["redesigned_chain"]) != "" {
 			next = Redesign
 		}
 	}
 	return next
 }
 
-// chainSummary is what status prints of each fix a finding landed on: the
+// chainSummary is what status prints of each fix a finding landed on, and of
+// each chain carried from before the pull request: the
 // chain's findings with the fix of each, those of the open pass included, and
 // what fixes the next finding on it.
 func chainSummary(ledger obj) []any {
@@ -151,13 +156,13 @@ func chainSummary(ledger obj) []any {
 	}
 	var out []any
 	for _, chain := range chains(ledger, landing...) {
-		if !slices.ContainsFunc(chain, func(e obj) bool { return e["lands_on"] != nil }) {
+		if !slices.ContainsFunc(chain, func(e obj) bool { return e["lands_on"] != nil || e["redesigned_chain"] != nil }) {
 			continue
 		}
 		var findings []any
 		for _, e := range chain {
 			f := obj{}
-			for _, key := range []string{"pass", "fingerprint", "path", "line", "outcome", "commit", "lands_on", "redesign"} {
+			for _, key := range []string{"pass", "fingerprint", "path", "line", "outcome", "commit", "lands_on", "redesign", "redesigned_chain"} {
 				if v := e[key]; v != nil {
 					f[key] = v
 				}

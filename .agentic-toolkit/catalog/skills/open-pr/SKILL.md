@@ -4,7 +4,7 @@ description: |
   Ship the current branch: update the documentation for the modules it touched, stage what the work taught into the memory store,
   push, open the pull request under the repo's git rules, and put it through a posted panel review that loops until nothing
   is left to fix and every thread is answered. Usable on its own for any finished branch, and the step `implement-backlog-item` forks to once its review loop
-  comes back clean. Trigger on "open a PR", "open the PR for this branch", "ship this branch", "raise a pull request", "let's get
+  has ended, clean or not. Trigger on "open a PR", "open the PR for this branch", "ship this branch", "raise a pull request", "let's get
   this reviewed".
 requires:
   - agents/wrap-session-reviewer
@@ -201,6 +201,11 @@ step's, and a question here about whether to fix would stop a run that has nobod
 Name no panel. The review manifest's defaults put a pull request on its own panel, so the change
 is read by a model trained differently from the one that read it locally, and an escalation
 rule that fires still applies; a named panel would silence both.
+
+When the branch's local review left findings open, this first review posts them too, each with its
+history, and they block approval like any other. A local review that did not end clean is therefore
+no reason not to open the pull request. They are read from the local review's ledger, so run this
+from the clone that holds it. When the run says on stderr that one could not be added, report it.
 
 This review is pass 1 of the next step's loop and counts against its cap: a second reading, not
 a repeat of any local one. Report the posted review's URL, the panel that ran, and how many

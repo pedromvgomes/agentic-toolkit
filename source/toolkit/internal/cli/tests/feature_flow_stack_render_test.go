@@ -56,10 +56,10 @@ func TestReviewImplementationDoesNotReadNoVerdictAsClean(t *testing.T) {
 	}
 }
 
-// Stalled and capped are failures to converge. A caller reading either as
-// good enough opens a pull request carrying the defects the loop just found
-// and reported.
-func TestReviewImplementationForbidsAPullRequestWhenItDoesNotConverge(t *testing.T) {
+// A loop that did not end clean holds no pull request back, since the first
+// review there posts what it left open. A caller told only that much would ship
+// the defects, so it is told the branch is not clean too.
+func TestReviewImplementationSaysABranchThatDidNotConvergeIsNotClean(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	body, err := os.ReadFile(filepath.Join(apply, ".claude/skills/review-implementation/SKILL.md"))
@@ -67,8 +67,13 @@ func TestReviewImplementationForbidsAPullRequestWhenItDoesNotConverge(t *testing
 		t.Fatalf("review-implementation did not reach the consumer: %v", err)
 	}
 	skill := string(body)
-	if !strings.Contains(skill, "Do not open a pull request") {
-		t.Errorf("a non-converging loop does not withhold the pull request:\n%s", skill)
+	for _, want := range []string{
+		"None of them prevents a pull request.",
+		"tell a caller that the pull request may open and that the branch is not clean, never that it is ready",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(skill), " "), want) {
+			t.Errorf("review-implementation does not say %q", want)
+		}
 	}
 	if !strings.Contains(skill, "Stalled") {
 		t.Error("the loop spends its whole budget to re-learn that fixes are not landing")

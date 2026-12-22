@@ -379,8 +379,9 @@ func (l *Ledger) Locks() Locks {
 
 // RejectReport records in the open step that a report recorded into it was
 // rejected at head for errs, and adds to the step's locks what that report
-// locks. The step stays open, and recording it drops both.
-func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
+// locks, and to its findings those the report was to decide. The step stays
+// open, and recording it drops all three.
+func (l *Ledger) RejectReport(errs []string, head string, locks Locks, findings map[string]obj) {
 	open := l.doc["open"].(obj)
 	held := l.Locks()
 	for fp, values := range locks {
@@ -397,6 +398,16 @@ func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
 		stored[fp] = row
 	}
 	open["locks"] = stored
+	if len(findings) > 0 {
+		kept, _ := open["findings"].(obj)
+		if kept == nil {
+			kept = obj{}
+		}
+		for fp, f := range findings {
+			kept[fp] = f
+		}
+		open["findings"] = kept
+	}
 	open["violations"] = append(ledgerdoc.AsList(open["violations"]),
 		obj{"at": now(), "head": head, "errors": ledgerdoc.StrsToAny(errs)})
 }
@@ -410,12 +421,12 @@ func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
 // The step has been triaged, so `loop run` must not restart it at HEAD past
 // the commits made since: it is owned by begin and triage, as a resumed step
 // is.
-func reopenUnreliable(git reviewgit.Repo, ledger obj) error {
+func reopenUnreliable(git reviewgit.Repo, ledger obj, at func() (string, error)) error {
 	if !ledgerdoc.Truthy(ledger["unreliable"]) {
 		return nil
 	}
 	if open, ok := ledger["open"].(obj); ok {
-		head, err := git.Head()
+		head, err := at()
 		if err != nil {
 			return err
 		}
@@ -438,11 +449,21 @@ func ledgerPath(git reviewgit.Repo, phase string) (string, string, error) {
 	if branch == "" {
 		return "", "", ledgerdoc.Refuse("HEAD is detached: the ledger is keyed by branch") // [lydite:exclude_from_mutation][callers read the path and branch only when err is nil]
 	}
-	common, err := git.Git("rev-parse", "--path-format=absolute", "--git-common-dir")
+	path, err := branchLedgerPath(git, branch, phase)
 	if err != nil {
 		return "", "", err
 	}
-	return filepath.Join(common, "agtk-review-ledger", branch, phase+".json"), branch, nil
+	return path, branch, nil
+}
+
+// branchLedgerPath is where the phase's ledger of branch is kept, whatever is
+// checked out.
+func branchLedgerPath(git reviewgit.Repo, branch, phase string) (string, error) {
+	common, err := git.Git("rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(common, "agtk-review-ledger", branch, phase+".json"), nil
 }
 
 // load returns the ledger at path, or nil and the reason the stored ledger was
@@ -450,6 +471,11 @@ func ledgerPath(git reviewgit.Repo, phase string) (string, string, error) {
 // ledger marks unreliable is returned reopened (reopenUnreliable); the file
 // keeps the mark until a command that writes the ledger saves it.
 func load(git reviewgit.Repo, path string) (obj, string, error) {
+	return loadAt(git, path, git.Head)
+}
+
+// loadAt is load for a branch whose head is what at answers.
+func loadAt(git reviewgit.Repo, path string, at func() (string, error)) (obj, string, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, "", nil
 	}
@@ -468,7 +494,7 @@ func load(git reviewgit.Repo, path string) (obj, string, error) {
 	if steps := ledgerdoc.AsList(ledger["steps"]); len(steps) > 0 {
 		last := ledgerdoc.AsString(steps[len(steps)-1].(obj)["head_after"])
 		if last != "" {
-			head, err := git.Head()
+			head, err := at()
 			if err != nil {
 				return nil, "", err
 			}
@@ -477,7 +503,7 @@ func load(git reviewgit.Repo, path string) (obj, string, error) {
 			}
 		}
 	}
-	if err := reopenUnreliable(git, ledger); err != nil {
+	if err := reopenUnreliable(git, ledger, at); err != nil {
 		return nil, "", err
 	}
 	return ledger, "", nil

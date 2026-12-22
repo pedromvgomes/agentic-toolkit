@@ -424,6 +424,13 @@ outcome with no run. Neither outcome is `unfixed`, so neither stalls the phase, 
 the finding: it stands, and the phase is not clean, until a later pass records it `fixed` or its
 owner accepts it.
 
+**A finding carried to a pull request** after a redesign gets one more there, then is `asked`. Its
+thread says so in a marker, `<!-- agtk:carried v1 outcome=carried redesigned=<chain> -->`, and the
+review file gives it `redesigned_chain`, the `<chain>` it names ("On a pull request"), so a clone
+with no local ledger knows it too. `record` then refuses a plain fix. Every finding carried from the
+same `<chain>` is fixed by the one redesign, in the pass that first lists them; its redesigner is
+handed the chain as the threads' history gives it, and `git show` of each commit named there.
+
 ## Sweeping GREEN remarks
 
 A GREEN remark is not a licence to ignore it, but a sweep commit is a commit like any other: it
@@ -511,19 +518,22 @@ the Dismissal check.
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
     "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
     "dismissal_check": null, "check_reason": "…",
-    "lands_on": {"commit": "<sha>", "fingerprints": ["…"]}, "redesign": true
+    "lands_on": {"commit": "<sha>", "fingerprints": ["…"]}, "redesign": true,
+    "redesigned_chain": "…", "finding": {}
   }]
 }
 ```
 
 `lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
-a finding a redesign was run for ("When a fix keeps causing findings"). Each is present only when it
-applies.
+a finding a redesign was run for ("When a fix keeps causing findings"). `redesigned_chain` is the
+review file's. Each is present only when it applies. `finding` is the finding as the review file
+gives it.
 
 `unreliable` is always `null`: a ledger that holds a reason there reads as its open step begun
 again, with nothing locked. While a rejected report waits to be corrected, `open` also holds
-`violations` (each rejected report's `at`, `head` and `errors`) and `locks` (what those reports
-fixed, by fingerprint); `status` prints both, and recording the step drops them.
+`violations` (each rejected report's `at`, `head` and `errors`), `locks` (what those reports
+fixed, by fingerprint) and `findings` (the findings they were to decide, by fingerprint); `status`
+prints the first two, and recording the step drops all three.
 
 `decision` is the triager's own answer and never changes, bar a `fix` the Fixer defers
 ("Deferral"): a finding that was escalated stays
@@ -575,7 +585,8 @@ agtk code-review loop path --phase local
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
 `severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
-`preexisting`, read like a severity; absent is `introduced`, any other value is refused). Pass
+`preexisting`, read like a severity; absent is `introduced`, any other value is refused) and
+`redesigned_chain`. The ledger keeps each entry whole. Pass
 1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
 prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
 reviews"). Before the pull request it is `agtk code-review
@@ -727,7 +738,7 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 | `check` | dismissals or deferrals await the check. With no `then`, the last pass left nothing to fix; with `then` `capped` or `stalled`, the phase would end that way, and `status` prints that ending's own lists beside it (`unreviewed`, `standing` or both) | run the Dismissal check; once it is recorded, `status` answers `then`, never `clean` |
 | `clean` | nothing left to fix and every dismissal checked, at HEAD | the phase is done |
 | `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop reviewing: **left for a person**; post the replies and report them |
-| `carried` | `local` phase: as `clean`, except that findings a redesign did not close stand (`standing` names them) | stop reviewing; report them |
+| `carried` | `local` phase: as `clean`, except that findings a redesign did not close stand (`standing` names them) | stop reviewing; report them; the pull request's first review posts them |
 | `asked` | `pr` phase: the same | stop reviewing; post the replies and report them for the owner to decide |
 | `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | with `violations`, correct the report and `record` it ("Correcting a violation"); otherwise run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true |
 | `stalled` | a decided fix landed no commit (`unfixed`), so the same finding stands with nothing changed | stop reviewing; post the replies and report the standing findings |
@@ -768,6 +779,20 @@ resumes it too.
   the loop's account is still published ("On a pull request"). Only `rejected` withholds the
   replies of its open step, because that step was never recorded. ADR 0061 is the
   decision.
+
+### What the local phase leaves open
+
+No outcome of the `local` phase prevents the pull request. The first review of the pull request that
+reaches a verdict, run from the clone that holds the ledger, adds as findings like any other:
+
+- each finding that stands `carried`, `unfixed` or `left`;
+- each finding of a rejected step, whatever its reports said, since none was recorded;
+- each dismissal and deferral the Dismissal check has not agreed with.
+
+A finding fixed, accepted, or dismissed or deferred with the check's agreement is not added. One the
+review found too is posted once. Each comment states what the local phase did, and its
+`<!-- agtk:carried v1 outcome=… -->` marker gives how the finding ended there: `carried`, `unfixed`,
+`left` or `undecided`. The ledger then holds `handed_over`, and no later review adds them again.
 
 ## The Dismissal check
 
@@ -827,7 +852,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   `fingerprint` from the marker, `category` from the heading, `path` and `start_line` from its
   first thread, `severity` as the highest of its threads' and `origin` `introduced` when any of
   them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
-  `roots`, the list of its threads' root ids. The Fixer gives the review file `origin_base`, the
+  `roots`, the list of its threads' root ids. When a thread's root comment carries an `agtk:carried`
+  marker with `redesigned=<chain>`, the entry takes `redesigned_chain`, that `<chain>` as written. The Fixer gives the review file `origin_base`, the
   pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
   evidence can be checked against what the change edits. The checker accepts that shape as it
   accepts `run --json`'s and ignores `roots`. The triager and the Dismissal check are handed every

@@ -547,7 +547,7 @@ func TestTheReportShowsARejectedPhaseAndItsViolations(t *testing.T) {
 			t.Fatalf("the ledger did not load: %v", err)
 		}
 		defer ledger.Release()
-		ledger.RejectReport(errs, r.head(), Locks{"fp-1": {LockSeverity: "RED"}})
+		ledger.RejectReport(errs, r.head(), Locks{"fp-1": {LockSeverity: "RED"}}, nil)
 		if err := ledger.Save(); err != nil {
 			t.Fatal(err)
 		}

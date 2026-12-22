@@ -48,6 +48,9 @@ type pullRequestTarget struct {
 	// scope is how much of the change this review reads. The zero value is
 	// the whole of it.
 	scope reviewScope
+	// handOver runs once the whole of the review is on the pull request, and is
+	// nil when it holds no finding carried from the local review.
+	handOver func()
 }
 
 // reviewScope is how much of a pull request a review reads.
@@ -920,10 +923,22 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 		return res, nil
 	}
 
+	// Read before a panel is paid for, so a ledger that cannot be read refuses
+	// the run rather than the review it computed.
+	carried, err := carriedFindings(env, root, t)
+	if err != nil {
+		return res, err
+	}
 	scrubDispatchSecrets()
 	result, err := engine(ctx, opts)
 	if err != nil {
 		return res, err
+	}
+	// A review with no verdict lists no finding, so it is not the one that
+	// carries them.
+	if result.Available && len(carried) > 0 {
+		result.Carry(carried)
+		t.handOver = func() { handOver(env, root, t) }
 	}
 	res.absorb(result)
 	res.Relayed = relaysReview(t, result, flags)
@@ -1027,6 +1042,11 @@ func deliverReview(ctx context.Context, env *Env, t *pullRequestTarget, result *
 	// after the review has landed, so a failure here costs one thread and never
 	// the review.
 	failures := postFileComments(ctx, t.client, t.pr.Number, reviewpost.FileComments(t.pr, place))
+	// A refused comment is a finding with no thread, which only a later review
+	// can give one, so the carried findings wait for a review that lost none.
+	if len(failures) == 0 && t.handOver != nil {
+		t.handOver()
+	}
 
 	if err := reportReview(env, t, result, payload, place, &posted, failures, flags.json); err != nil {
 		return err
@@ -1066,6 +1086,9 @@ func relayReview(ctx context.Context, env *Env, t *pullRequestTarget, result *re
 		Repo: t.slug.String(), PR: t.pr.Number, Action: relay.ActionRun, Payload: string(raw),
 	}); err != nil {
 		return err
+	}
+	if t.handOver != nil {
+		t.handOver()
 	}
 	return unavailableError(result)
 }

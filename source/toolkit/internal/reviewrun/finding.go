@@ -124,6 +124,10 @@ type Finding struct {
 	// that does not validate, and a prompt-injection finding, are never asked
 	// and never carry it.
 	NotValidated bool `json:"not_validated,omitempty"`
+	// Carried is set on a finding the review of the branch before its pull
+	// request left open. It is read from that review's ledger, never from a
+	// reviewer's answer.
+	Carried *Carried `json:"-"`
 
 	// runs are the reviewer instances that reached this finding, by their
 	// index within one review. A judge's merge unions them, so a survivor's

@@ -13,6 +13,9 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
 // The triager and the Dismissal check weigh findings; neither may act on
@@ -198,7 +201,7 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 		".claude/skills/review-implementation/SKILL.md":                "**Left for a person.**",
 		".claude/skills/review-pull-request/SKILL.md":                  "**Left for a person.**",
 		".claude/skills/pr-review-resolver/references/unattended.md":   "a prompt-injection finding left for a person",
-		".claude/skills/implement-backlog-item/SKILL.md":               "left for a person stops with `agtk:needs-human`",
+		".claude/skills/implement-backlog-item/SKILL.md":               "No verdict, rejected, **unchecked thread** and left for a person → **stop**",
 		".claude/skills/implement-backlog-item/references/review.md":   "| **left for a person** |",
 		".claude/skills/implement-backlog-item/references/stopping.md": "left for a person",
 	} {
@@ -218,10 +221,10 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 }
 
 // implement-backlog-item acts on how each review loop ends and defines none
-// of it: it links the triage contract, stops on every outcome but clean, and
-// says what a restart does with a ledger the last session left. Its body
-// stays under its ceiling, so the outcomes live in its references.
-func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
+// of it: it links the triage contract, opens the pull request however the local
+// loop ended, and says what a restart does with a ledger the last session left.
+// Its body stays under its ceiling, so the outcomes live in its references.
+func TestImplementBacklogItemOpensThePullRequestHoweverTheLocalReviewEnded(t *testing.T) {
 	apply := renderDefaultStack(t)
 
 	rel := ".claude/skills/implement-backlog-item/SKILL.md"
@@ -238,11 +241,7 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 
 	skill := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"Anything but clean — stalled, capped, no verdict, rejected — **stop**, `agtk:failed` naming the outcome; left for a person stops with `agtk:needs-human`",
-		"`review-implementation` comes back stalled",
-		"`review-implementation` comes back capped",
-		"`review-implementation` reaches no verdict",
-		"`review-implementation` comes back rejected",
+		"However it ends — clean, capped, carried, stalled, left for a person, rejected or no verdict — go on to step 8.",
 		"an overturned dismissal left unfixed at the cap included",
 		"**unchecked thread**",
 		"Threads are a person's to resolve",
@@ -255,6 +254,33 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 	}
 	if strings.Contains(skill, "finds the local ledger `clean` at a head that is not HEAD") {
 		t.Error("implement-backlog-item stops on a clean ledger past its head, which the checker reopens as a pass")
+	}
+
+	// A refused push, a failing suite and an unmet predecessor still stop.
+	stopping := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")), " ")
+	for _, want := range []string{"| 7 | a test suite fails again", "the remote refuses its `--force-with-lease` push", "| 3 |"} {
+		if !strings.Contains(stopping, want) {
+			t.Errorf("stopping.md does not hold the stop %q", want)
+		}
+	}
+	if strings.Contains(stopping, "| 7 | `review-implementation`") {
+		t.Error("stopping.md stops the run on an outcome of the local review")
+	}
+	outcomes := readRendered(t, apply, ".claude/skills/implement-backlog-item/references/review.md")
+	for _, outcome := range []string{"carried", "stalled", "capped", "no verdict", "rejected", "left for a person"} {
+		_, row, ok := strings.Cut(outcomes, "\n| **"+outcome+"** |")
+		row, _, _ = strings.Cut(row, "\n")
+		if !ok || !strings.Contains(row, "| go on to step 8 |") {
+			t.Errorf("review.md does not go on to step 8 when the local review ends %s: %q", outcome, row)
+		}
+	}
+	for rel, stale := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "Do not open a pull request",
+		".claude/skills/open-pr/SKILL.md":               "comes back clean",
+	} {
+		if strings.Contains(strings.Join(strings.Fields(readRendered(t, apply, rel)), " "), stale) {
+			t.Errorf("%s still holds the pull request back: %q", rel, stale)
+		}
 	}
 }
 
@@ -2064,6 +2090,23 @@ func TestThreadsSharingAFingerprintAreOneEntryJudgedOnEveryScenario(t *testing.T
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// The marker a carried finding's comment holds is the one the contract tells the
+// Fixer to read, so a clone with no local ledger learns the chain from it.
+func TestTheContractReadsTheCarriedMarkerAsItIsPosted(t *testing.T) {
+	contract := strings.Join(strings.Fields(readRendered(t, renderDefaultStack(t),
+		".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	marker := reviewpost.CarriedMarker(reviewrun.Carried{Outcome: reviewloop.OpenCarried, Redesigned: "<chain>"})
+	for _, want := range []string{
+		"`" + marker + "`",
+		"the entry takes `redesigned_chain`, that `<chain>` as written",
+		"No outcome of the `local` phase prevents the pull request.",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("triage.md does not say %q", want)
 		}
 	}
 }

@@ -221,14 +221,16 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 
 ## When the loop does not end clean
 
-Stalled, capped and rejected are **failures to converge**, and they oblige the same
-thing: the branch is not ready. Say which findings stand, with their file and line, include the
-loop's account, and stop.
+Stalled, capped, carried, left for a person, rejected and no verdict all mean the same thing: the
+branch is not clean. Say which findings stand, with their file and line, include the loop's
+account, and stop reviewing.
 
-Do not open a pull request, and do not tell a caller it may. `implement-backlog-item` treats a
-non-clean outcome as a halt — the backlog item stays open so the work can be resumed — and a
-caller that reads "capped" as "good enough" ships the defects the loop already found and
-reported.
+None of them prevents a pull request. The ledger keeps what the loop left open, and the pull
+request's first review posts it as findings like any other, with their history, where they block
+approval ("What the local phase leaves open" in `triage.md`). So tell a caller that the pull request
+may open and that the branch is not clean, never that it is ready. This skill opens none itself.
+Between this loop and the pull request, rebase, reset and amend nothing the ledger recorded: that
+loses the ledger, and the findings with it.
 
 ## What this skill never does
 

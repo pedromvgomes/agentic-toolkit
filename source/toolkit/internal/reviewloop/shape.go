@@ -37,6 +37,16 @@ func checkShape(doc any) error {
 	if err := checkRaisedShape(ledger); err != nil {
 		return err
 	}
+	// A ledger whose open findings are on no pull request has no handed_over.
+	handed, err := ledgerdoc.Require(ledger, "handed_over", []string{ledgerdoc.KindDict}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	if handed != nil {
+		if _, err := ledgerdoc.Require(handed.(obj), "pull_request", []string{ledgerdoc.KindInt}, "handed_over", false); err != nil {
+			return err
+		}
+	}
 	opened, err := ledgerdoc.Require(ledger, "open", []string{ledgerdoc.KindDict, ledgerdoc.KindNone}, "the ledger", false)
 	if err != nil {
 		return err
@@ -208,8 +218,9 @@ func checkOpenShape(open obj) error {
 }
 
 // checkRejectedShape fails unless the rejected reports the open step holds
-// each have their head, time and errors, and its locks are strings by name by
-// fingerprint. A step none of whose reports was rejected has neither key.
+// each have their head, time and errors, its locks are strings by name by
+// fingerprint, and its findings objects by fingerprint. A step none of whose
+// reports was rejected has none of these keys.
 func checkRejectedShape(open obj) error {
 	violations, err := ledgerdoc.Require(open, "violations", []string{ledgerdoc.KindList}, "the open step", true)
 	if err != nil {
@@ -229,6 +240,9 @@ func checkRejectedShape(open obj) error {
 		if err := ledgerdoc.RequireStrings(violation, "errors", where); err != nil {
 			return err
 		}
+	}
+	if _, err := ledgerdoc.Require(open, "findings", []string{ledgerdoc.KindDict}, "the open step", true); err != nil {
+		return err
 	}
 	locks, err := ledgerdoc.Require(open, "locks", []string{ledgerdoc.KindDict}, "the open step", true)
 	if err != nil || locks == nil {
@@ -372,6 +386,9 @@ func checkEntryShape(n int, raw any) error {
 		{"dismissal_check", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, false},
 		{"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, true},
 		{"redesign", []string{ledgerdoc.KindBool}, true},
+		{"redesigned_chain", []string{ledgerdoc.KindStr}, true},
+		// An entry of a ledger written without its finding's own words has none.
+		{"finding", []string{ledgerdoc.KindDict}, true},
 	} {
 		if _, err := ledgerdoc.Require(entry, f.key, f.kinds, where, f.optional); err != nil {
 			return err

@@ -51,7 +51,10 @@
 // attempt. When the redesign fails, or a later finding lands on the chain, the
 // finding ends carried in the local phase and asked in the pr phase. It stalls
 // nothing and stands: only its fix or the owner's acceptance settles it. A
-// finding that is not worth fixing is dismissed whatever it lands on.
+// finding that is not worth fixing is dismissed whatever it lands on. A finding
+// carried to the pull request after a redesign names the chain that was
+// redesigned (redesigned_chain, read off its thread): the findings of that
+// chain get one more redesign there, together, and then end asked.
 //
 // The first pass's review document names the origin base every finding's
 // origin was judged against (origin_base). The ledger keeps it, and status
@@ -179,8 +182,11 @@ type checker struct {
 	// and handedOn the outcome the phase gives one no further fix is tried on.
 	ledger   *reviewloop.Ledger
 	handedOn string
-	// locks is what the step's documents fix if the report is rejected.
-	locks reviewloop.Locks
+	// locks is what the step's documents fix if the report is rejected, and
+	// findings the findings a pass was to decide, by fingerprint: a rejected
+	// step leaves every one of them undecided.
+	locks    reviewloop.Locks
+	findings map[string]obj
 }
 
 func newChecker(o Options) *checker {
@@ -390,7 +396,7 @@ func (c *checker) reject(ledger *reviewloop.Ledger, errs []string) error {
 	if err != nil {
 		return err
 	}
-	ledger.RejectReport(errs, head, c.locks)
+	ledger.RejectReport(errs, head, c.locks, c.findings)
 	rejected, err := ledger.Rejected()
 	if err != nil {
 		return err

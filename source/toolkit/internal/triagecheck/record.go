@@ -40,7 +40,8 @@ type field struct {
 var (
 	findingFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"severity", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"category", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"redesigned_chain", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -632,6 +633,11 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	rawEntries := report["entries"]
 	c.acceptances, c.open = ledger.Acceptances(), open
 	c.locks = c.passLocks(rawFindings, rawEntries)
+	reported, _ := splitFindings(named(rawFindings))
+	c.findings = reported.byFP
+	if open.ReviewedFingerprints {
+		maps.DeleteFunc(c.findings, func(fp string, _ obj) bool { return !slices.Contains(open.Reviewed, fp) })
+	}
 	var errs []string
 	// Both documents are judged, so the report names every ill-shaped item.
 	findings, okF := shaped(rawFindings, "findings", findingFields, &errs)
@@ -695,8 +701,7 @@ func (c *checker) landings(open reviewloop.OpenStep, want orderedFindings) map[s
 		f := want.byFP[fp]
 		landing, ok := open.LandsOn[fp]
 		if !ok {
-			landing, ok = c.ledger.LandsOn(reviewloop.FindingLines{Fingerprint: fp, Path: ledgerdoc.AsString(f["path"]),
-				Start: ledgerdoc.AsInt(f["start_line"]), End: ledgerdoc.AsInt(f["end_line"])}, open.Head)
+			landing, ok = c.ledger.LandsOn(reviewloop.LinesOf(f), open.Head)
 		}
 		if ok {
 			out[fp] = landing
@@ -707,24 +712,31 @@ func (c *checker) landings(open reviewloop.OpenStep, want orderedFindings) map[s
 
 // checkFixDue holds the outcome of a finding worth fixing to what the fix it
 // lands on allows: a plain fix corrects it once, a redesign replaces it, and
-// after that the finding is handed on. Each error is a form error, so the
-// redesign it asks for is still run and reported in the same step.
-func (c *checker) checkFixDue(fp string, e obj, landing reviewloop.Landing, errs *[]string) {
+// after that the finding is handed on. from is the chain a finding was carried
+// here from after a redesign, which one more redesign replaces. Each error is a
+// form error, so the redesign it asks for is still run and reported in the same
+// step.
+func (c *checker) checkFixDue(fp string, e obj, landing reviewloop.Landing, from string, errs *[]string) {
 	outcome, redesign := e["outcome"], ledgerdoc.Truthy(e["redesign"])
 	commit := ledgerdoc.Prefix(landing.Commit, 12)
-	switch c.ledger.NextFix(landing.Commit) {
+	due := fmt.Sprintf("lands on %s, in a chain whose fix was already corrected once: a redesign", commit)
+	spent := fmt.Sprintf("lands on %s, in a chain already redesigned", commit)
+	if from != "" {
+		due = "was carried here after a redesign: one more redesign"
+		spent = "was carried here, and its chain was redesigned again"
+	}
+	switch c.ledger.NextFix(landing, from) {
 	case reviewloop.Correction:
 		if outcome == c.handedOn {
 			c.form(errs, "%s: %s, and no redesign is due: only a finding whose redesign failed, or that lands on one, is handed on", fp, c.handedOn)
 		}
 	case reviewloop.Redesign:
 		if !redesign || outcome == "unfixed" {
-			c.form(errs, "%s: lands on %s, in a chain whose fix was already corrected once: a redesign fixes it (redesign: true), "+
-				"and it ends %s when the redesign fails", fp, commit, c.handedOn)
+			c.form(errs, "%s: %s fixes it (redesign: true), and it ends %s when the redesign fails", fp, due, c.handedOn)
 		}
 	case reviewloop.NoFix:
 		if outcome != c.handedOn {
-			c.form(errs, "%s: lands on %s, in a chain already redesigned: no further fix is tried on it, and it ends %s", fp, commit, c.handedOn)
+			c.form(errs, "%s: %s: no further fix is tried on it, and it ends %s", fp, spent, c.handedOn)
 		}
 	}
 }
@@ -1075,7 +1087,7 @@ func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing,
 			c.form(errs, "%s", problem)
 		}
 		if e["decision"] != "defer" {
-			c.checkFixDue(fp, e, landing, errs)
+			c.checkFixDue(fp, e, landing, ledgerdoc.AsString(f["redesigned_chain"]), errs)
 		}
 	}
 	c.checkNotWorthFixing(fp, e, errs)
@@ -1368,6 +1380,10 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 			"risk":              risk,
 			"tracked":           tracked,
 			"dismissal_check":   nil,
+			"finding":           f,
+		}
+		if from := ledgerdoc.AsString(f["redesigned_chain"]); from != "" {
+			entry["redesigned_chain"] = from
 		}
 		if landing, ok := lands[fp]; ok {
 			entry["lands_on"] = landing.Doc()
@@ -1422,7 +1438,7 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	}
 	done := c.matchCheckFixes(entries, got, &errs)
 	for _, fp := range done.order {
-		c.checkFixDue(fp, done.byFP[fp], pending.landing(fp), &errs)
+		c.checkFixDue(fp, done.byFP[fp], pending.landing(fp), pending.redesignedChain(fp), &errs)
 	}
 	step, err := c.checkCommits(open, checkFixes(done, pending), others, &errs)
 	if err != nil {
@@ -1460,6 +1476,17 @@ func (p pendingChecks) landing(fp string) reviewloop.Landing {
 		}
 	}
 	return reviewloop.Landing{}
+}
+
+// redesignedChain is the chain fp was carried here from after a redesign, of
+// the entries of it awaiting the check, and "" when it was not.
+func (p pendingChecks) redesignedChain(fp string) string {
+	for _, e := range slices.Backward(p.byFP[fp]) {
+		if from := ledgerdoc.AsString(e["redesigned_chain"]); from != "" {
+			return from
+		}
+	}
+	return ""
 }
 
 // byFingerprint is the entries at each index of awaiting, by fingerprint.

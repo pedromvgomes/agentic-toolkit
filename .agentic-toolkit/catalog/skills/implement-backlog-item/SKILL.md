@@ -502,14 +502,13 @@ Invoke `review-implementation`, which follows `pr-review-resolver/references/tri
 phase `local`. Read `references/review.md` first, and on a restart "The review ledgers" in
 `references/restart.md`.
 
-Anything but clean — stalled, capped, no verdict, rejected — **stop**, `agtk:failed`
-naming the outcome; left for a person stops with `agtk:needs-human` (`references/review.md`).
-Do not open a pull request. The commits stay on the branch, which is what lets the work be
-resumed rather than restarted.
+However it ends — clean, capped, carried, stalled, left for a person, rejected or no verdict — go on
+to step 8. The pull request's first review posts every finding the loop left open, with its history
+(`references/review.md`), and the report states a loop that did not end clean as **not clean**.
 
 ## 8 — Ship it
 
-Clean: invoke `open-pr`, with the body's **PR title**, and `--base "$source"`, the pull request's base. That skill updates the documentation,
+Invoke `open-pr`, with the body's **PR title**, and `--base "$source"`, the pull request's base. That skill updates the documentation,
 stages what the work taught into the memory store, pushes, opens the pull request, and posts its
 review as pass 1 of `review-pull-request`'s loop, triaged per "On a pull request" in `triage.md`.
 The loop never resolves a thread, approves or merges: threads stay open for a person.
@@ -536,7 +535,8 @@ agtk backlog closes "$item"     # one `Closes #N` line per issue: the item, its 
 so each level closes when its last child merges, with nothing else needed. A stub still waiting is
 an open sub-issue, so the slice before it is never the last.
 
-`open-pr` stopping before the pull request exists → **stop**.
+`open-pr` stopping before the pull request exists → **stop**. The commits stay on the branch, so the
+work resumes rather than restarts.
 
 **Unattended, mark the item in review** as soon as `open-pr` has returned with a pull request,
 whatever its review loop concluded, through "Changing the item's state label". The pull request is the one `open-pr` reports: it reports the URL of the pull request
@@ -662,7 +662,7 @@ branch current" in `references/pr-wait.md`.
 
 ## 10 — Close out
 
-Only now, and only on a run that reached it: review-implementation came back clean,
+Only now, and only on a run that reached it: review-implementation has ended,
 review-pull-request came back clean, stalled or capped, `agtk pr wait` exited clean (or the polling without a token found the same)
 within 2 hours of the latest push — every check passed but the referral and no thread waiting
 for an answer — lydite (where the repository uses it) green or a referral for the current head,

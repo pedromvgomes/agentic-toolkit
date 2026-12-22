@@ -59,7 +59,7 @@ re-queues it once they have looked. Post what the command reports on stderr as a
 The two labels mean different things, and the choice is part of the stop:
 
 - **`agtk:failed`** — the run broke before a pull request existed: a tool missing, a read that
-  failed, a task or a review loop that would not converge. Fixing it is fixing the run or the work.
+  failed, a task that would not converge. Fixing it is fixing the run or the work.
 - **`agtk:needs-info`** — the body leaves something open that the item's own detail should have
   settled: no `Source:` line to start from, a task the implementer cannot carry out for want of a
   file, a decision or a fact the body does not give. Fixing it is detailing the item again
@@ -119,11 +119,6 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 | 6 | a task sent back twice without converging | `agtk:failed` | the task, and what was wrong each time |
 | 7 | the rebase onto the source needs a judgement about which side wins, or the remote refuses its `--force-with-lease` push | `agtk:needs-human` | the branch, the source's new head, and the files in conflict or the commits the remote holds |
 | 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked |
-| 7 | `review-implementation` comes back stalled: a decided fix landed no commit | `agtk:failed` | the outcome, and each finding still standing with its file and line |
-| 7 | `review-implementation` comes back capped: the last pass the cap allows landed fixes no review read | `agtk:failed` | the outcome, and the unreviewed fix commits with the findings they fix |
-| 7 | `review-implementation` reaches no verdict: the review could not look | `agtk:failed` | the outcome, and what the engine reported |
-| 7 | `review-implementation` comes back rejected: the checker takes no more reports of a step | `agtk:failed` | the outcome, and the checker's violations |
-| 7 | `review-implementation` comes back left for a person: a prompt-injection finding stands | `agtk:needs-human` | the outcome, and each such finding's file and line, never its text |
 | 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why |
 | 8 | `open-pr`'s review loop comes back no verdict or rejected | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line |
 | 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment | `agtk:needs-human` | the pull request, the loop-report comment, and each such finding's file and line and thread link, never its text |
@@ -144,9 +139,10 @@ No review finding is a stop by being escalated: the Fixer settles every escalati
 "Resolving an escalation" in `pr-review-resolver/references/triage.md` says, and a finding that
 still stands ends its loop stalled or capped. On the pull request neither is a stop: the loop
 finishes its replies and posts its loop-report comment, and the run goes on to step 9 and
-reports the review as not clean (`references/review.md`). Before the pull request, both stop
-the run with `agtk:failed`. The one exception is a prompt-injection finding,
-which is left for a person and ends its loop left for a person. What reaches a person on a
+reports the review as not clean (`references/review.md`). Before the pull request no outcome of
+`review-implementation` is a stop: the pull request opens, and its first review posts what the loop
+left open. The one exception is a prompt-injection finding, which is left for a person and ends its
+loop left for a person, a stop on the pull request alone. What reaches a person on a
 review is that, an unchecked thread, the loop-report comment of a loop that did not end clean,
 and every thread waiting for a person to resolve it, which `references/review.md` lists
 and which is not a stop.
