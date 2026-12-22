@@ -809,8 +809,7 @@ func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 			switch {
 			case reviewed(fp) && found.byFP[fp] != nil:
 				// The review recorded it as a finding to decide, so a remark's
-				// severity on it is a mistake.
-				locks.Set(fp, reviewloop.LockDecisionDue, reviewloop.LockSet)
+				// severity on it is a mistake, and checkReviewed refuses it.
 			case slices.Contains(severities, severity):
 				locks.Set(fp, reviewloop.LockSeverity, severity)
 			case isStr || f["severity"] == nil:

@@ -104,6 +104,8 @@ func TestContinuableRefusesAnOpenStepAReviewCannotRunIn(t *testing.T) {
 			"a check step is open: record it with `agtk code-review triage record` before a pass reviews"},
 		{"a pass that holds its review", obj{"step": "pass", "head": start, "reviewed": obj{}}, start,
 			"this pass already holds its review; triage it and record it with `agtk code-review triage record`"},
+		{"a pass that holds a rejected report", obj{"step": "pass", "head": start, "reviewed": obj{}, "violations": []any{}}, start,
+			"this pass holds a rejected report; correct it and record it again with `agtk code-review triage record`"},
 		{"a pass opened by begin that HEAD moved past", obj{"step": "pass", "head": start}, moved,
 			"the open pass began at " + start[:12] + ", was opened by `begin`, and HEAD has moved since: " +
 				"its start is kept so the commits since count as its fixes. Continue it with " +
