@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -195,6 +196,15 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			"### Unreviewed commits\n",
 			"`agtk code-review loop raise --phase local --max 2`",
 		}},
+		{"dismissals unchecked with a finding left unfixed", func(r *repo) {
+			r.begin(BeginOptions{})
+			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "unfixed"), finding(1, "fp-amber", "AMBER", "dismiss", "dismissed")},
+				[]string{"fp-red"}, nil)
+		}, []string{
+			"## Review loop (local): check, then stalled\n",
+			"### Left unfixed\n\n- `fp-red`\n",
+			"\nStalled: ",
+		}},
 		{"stalled", func(r *repo) {
 			r.begin(BeginOptions{})
 			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "unfixed")}, []string{"fp-red"}, nil)
@@ -210,6 +220,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			"## Review loop (local): left\n\nThe phase is not clean: findings are left for a person.\n",
 			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |\n",
 			"### Left for a person\n\n- `fp-inject` at `a.go:3` (pass 1)\n",
+			"\nLeft: nothing more is reviewed; the findings left for a person stand until a person settles them.\n",
 		}},
 		{"deferred and accepted", func(r *repo) {
 			r.begin(BeginOptions{})
@@ -238,6 +249,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.commit("a.go", 1)
 		}, []string{
 			"## Review loop (local): capped\n",
+			"\n| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n",
 			"\nThe cap is already 10, the most passes a phase takes: no raise is left.\n",
 		}},
 	} {
@@ -265,13 +277,61 @@ func TestReportRefusesAPhaseWithNoLedger(t *testing.T) {
 	wantFailure(t, "a report of a lost ledger", r.report(false), "refused: no ledger to report (unreadable: unexpected EOF)\n")
 }
 
-// A list longer than the report prints says how many it left out.
+// A list with nothing in it has no heading.
+func TestReportLeavesOutTheListsThatAreEmpty(t *testing.T) {
+	r := newRepo(t)
+	r.begin(BeginOptions{})
+	r.recordStep([]obj{remark(1, "fp-green", "left")}, nil, nil)
+	if got := r.mustReport(); strings.Contains(got, "\n### ") {
+		t.Errorf("the report of a phase with nothing to list holds a list:\n%s", got)
+	}
+}
+
+// Only as many unreviewed commits as asked for have their subject looked up;
+// every one is still listed.
+func TestReportLooksUpNoMoreSubjectsThanAsked(t *testing.T) {
+	r := cappedAfterTheCheck(t)
+	ledger, lost, err := Load(r.dir, "local")
+	if err != nil || ledger == nil {
+		t.Fatalf("the ledger did not load: %v %q", err, lost)
+	}
+	defer ledger.Release()
+	const subject = "fix: change a.go"
+	for asked, want := range map[int][]string{-1: {subject, subject}, 0: {"", ""}, 1: {subject, ""}, 2: {subject, subject}} {
+		rep, err := ledger.report("local", asked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range rep.Unreviewed {
+			got = append(got, c.Subject)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("with %d subjects asked for, the unreviewed commits have %q, want %q", asked, got, want)
+		}
+	}
+}
+
+// A finding filed against a whole file has no line to name.
+func TestReportNamesAFindingWithNoLineByItsFile(t *testing.T) {
+	if got, want := findingText(reportFinding{Fingerprint: "fp", Pass: 1, Path: "a.go"}), "`fp` at `a.go` (pass 1)"; got != want {
+		t.Errorf("findingText = %q, want %q", got, want)
+	}
+}
+
+// A list longer than the report prints says how many it left out, and one that
+// fits says nothing.
 func TestReportCountsTheRowsPastItsListCap(t *testing.T) {
 	items := make([]string, reportListCap+2)
 	var b strings.Builder
 	writeCapped(&b, items, func(string) string { return "row" })
 	if got := strings.Count(b.String(), "- row\n"); got != reportListCap || !strings.HasSuffix(b.String(), "- … and 2 more\n") {
 		t.Errorf("a list of %d printed %d rows:\n%s", len(items), got, b.String())
+	}
+	b.Reset()
+	writeCapped(&b, items[:reportListCap], func(string) string { return "row" })
+	if strings.Contains(b.String(), "more") {
+		t.Errorf("a list that fits says it left rows out:\n%s", b.String())
 	}
 }
 

@@ -125,16 +125,13 @@ func (l *Ledger) state() (obj, error) {
 // sinceLastPass is the last recorded pass and every step recorded after it,
 // which are Dismissal checks. A ledger that records no pass yields every step.
 func sinceLastPass(steps []any) []obj {
-	from := 0
-	for n := len(steps) - 1; n >= 0; n-- {
-		if steps[n].(obj)["step"] == "pass" {
-			from = n
-			break
+	var out []obj
+	for _, raw := range steps {
+		s := raw.(obj)
+		if s["step"] == "pass" {
+			out = nil
 		}
-	}
-	out := make([]obj, 0, len(steps)-from)
-	for _, s := range steps[from:] {
-		out = append(out, s.(obj))
+		out = append(out, s)
 	}
 	return out
 }
