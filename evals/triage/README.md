@@ -69,6 +69,9 @@ reviews behind `reviewbench/findings.json` cost 3.48 USD together.
 
 - One person approved the labels, from drafts a model wrote. A wrong label counts against the
   triager that got it right.
+- The rule was tuned on `hatua-256`: `results/candidate` and `results/candidate-2` are single runs of
+  earlier wordings, and the labels of #16 and #17 were changed to `close` by their owner after both
+  runs dismissed them. Its score is therefore a check of the wording, not an independent test.
 - `hatua-256` is one pull request, and many of its findings repeat or descend from others, so its
   80 scored findings are far fewer independent cases. `reviewbench` has 18.
 - Three runs show large differences only. A difference of one finding can be chance.
