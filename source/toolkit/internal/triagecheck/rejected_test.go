@@ -2,6 +2,7 @@ package triagecheck
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
