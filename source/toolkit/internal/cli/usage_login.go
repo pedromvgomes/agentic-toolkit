@@ -11,6 +11,8 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/config"
+	"github.com/pedromvgomes/agentic-toolkit/internal/monitor"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usageingest"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -58,7 +60,9 @@ const (
 	usageLogoutLong    = "Removes the token file from the usage state directory. Nothing is printed\n" +
 		"when it is removed; when there is none, stderr says so and the exit code\n" +
 		"is still 0. The token is not revoked at the endpoint. " + usagetoken.EnvVar + ",\n" +
-		"when set, still supplies a token afterwards, and logout warns. config.yaml\n" +
+		"when set, still supplies a token afterwards, and logout warns. A running\n" +
+		"collector keeps sending with the token it loaded until `agtk monitor stop`,\n" +
+		"and logout warns when one answers on the default port, 43180. config.yaml\n" +
 		"is neither read nor written."
 )
 
@@ -213,16 +217,17 @@ func newUsageLogoutSpec() *spec.Command {
 			spec.SkipConfig:      "",
 			spec.SkipUpdateCheck: "",
 		},
-		Run: func(_ context.Context, inv *spec.Invocation) error {
-			return logout(invocationEnv(inv))
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return logout(ctx, invocationEnv(inv), config.Default().Usage.CollectorPort)
 		},
 	}
 }
 
 // logout removes the token file through usagetoken.Remove, which refuses a
 // symlinked state directory and a directory at the token's path. A token file
-// already absent is reported on stderr and is not a failure.
-func logout(env *Env) error {
+// already absent is reported on stderr and is not a failure. A Collector
+// answering on port keeps the token it loaded at startup, so logout warns.
+func logout(ctx context.Context, env *Env, port int) error {
 	path, err := usagetoken.File()
 	if err != nil {
 		return err
@@ -235,6 +240,9 @@ func logout(env *Env) error {
 		fmt.Fprintf(env.Stderr, "No token file at %s; nothing to remove.\n", path)
 	}
 	warnIfEnvironmentWins(env)
+	if monitor.Probe(ctx, port).Kind == monitor.Daemon {
+		fmt.Fprintln(env.Stderr, "warning: a running collector keeps sending with the token it loaded; run `agtk monitor stop` to end it")
+	}
 	return nil
 }
 

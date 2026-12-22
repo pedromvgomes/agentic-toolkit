@@ -358,6 +358,9 @@ func TestUsageLogoutWithNoTokenFileSaysSoAndSucceeds(t *testing.T) {
 	if run.Code != 0 {
 		t.Fatalf("exit %d, want 0; stderr %q", run.Code, run.Stderr)
 	}
+	if strings.Contains(run.Stderr, "keeps sending") {
+		t.Errorf("stderr holds %q, want no collector warning with nothing listening", run.Stderr)
+	}
 	if !strings.Contains(run.Stderr, "nothing to remove") {
 		t.Errorf("stderr holds %q, want it to say there was nothing to remove", run.Stderr)
 	}
