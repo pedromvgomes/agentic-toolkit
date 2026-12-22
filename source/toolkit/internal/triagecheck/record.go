@@ -3,6 +3,7 @@ package triagecheck
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -849,7 +850,7 @@ func decidedOtherwise(e obj) bool {
 // value, and only a finding whose dismissal was rejected may be dismissed.
 func checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, errs *[]string) {
 	var missing []string
-	for _, fp := range lockedFingerprints(locks) {
+	for _, fp := range slices.Sorted(maps.Keys(locks)) {
 		lock := locks[fp]
 		f, decided := want.byFP[fp]
 		if !decided {
@@ -888,15 +889,6 @@ func held(fp, name, value string, lock map[string]string, errs *[]string) {
 		*errs = append(*errs, fmt.Sprintf("%s: %s is %s, and a rejected report gave %s; it stays as first given",
 			fp, name, ledgerdoc.Repr(value), ledgerdoc.Repr(locked)))
 	}
-}
-
-func lockedFingerprints(locks reviewloop.Locks) []string {
-	out := make([]string, 0, len(locks))
-	for fp := range locks {
-		out = append(out, fp)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // checkLocks is what a Dismissal check's verdicts fix when its report is

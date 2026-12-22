@@ -681,6 +681,11 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 	dismissals := r.report(true).out(t)["dismissals"].([]any)
 	wantFields(t, "the improbable dismissal", dismissals[2].(map[string]any),
 		map[string]any{"ground": "Improbable", "because": "nothing <calls> it"})
+	for _, key := range []string{"ground", "because"} {
+		if got, ok := dismissals[3].(map[string]any)[key]; ok {
+			t.Errorf("the plain dismissal names a %s: %v", key, got)
+		}
+	}
 }
 
 // Each finding held worth fixing is listed with what reaches it and who loses

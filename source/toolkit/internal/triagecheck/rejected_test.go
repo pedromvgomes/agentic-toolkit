@@ -211,6 +211,25 @@ func TestARejectedPassHoldsItsJudgements(t *testing.T) {
 		sha := r.commit("a.go", 1)
 		mustHold(t, r.recordPass(findings, []any{fix, fixedBy("fp-2", sha)}))
 	})
+	t.Run("several dropped findings, named in order", func(t *testing.T) {
+		var all, dismissed []any
+		for _, fp := range []string{"fp-f", "fp-b", "fp-d", "fp-a", "fp-e", "fp-c"} {
+			all, dismissed = append(all, finding(fp, "AMBER")), append(dismissed, dismissal(fp))
+		}
+		r := rejectedPass(t, append(all, red), append(dismissed, fix))
+		r.wantRejected("six findings dropped", r.recordPass([]any{red}, []any{fix}),
+			"the findings document leaves out findings a rejected report held: fp-a, fp-b, fp-c, fp-d, fp-e, fp-f")
+	})
+	t.Run("an escalation settled as no-repro is a dismissal", func(t *testing.T) {
+		escalated := with(dismissal("fp-2"), obj{"decision": "escalate", "escalation": "no-repro"})
+		r := rejectedPass(t, findings, []any{fix, escalated})
+		r.mustRecordPass(findings, entries)
+	})
+	t.Run("an escalation settled as reproduced is not", func(t *testing.T) {
+		reproduced := heldReal(obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"})
+		r := rejectedPass(t, findings, []any{reproduced, dismissal("fp-2")})
+		r.wantRejected("a reproduced finding dismissed", r.recordPass(findings, []any{dismissal("fp-1"), dismissal("fp-2")}), newDismissal)
+	})
 	t.Run("a finding added after it was left out", func(t *testing.T) {
 		r := rejectedPass(t, []any{red}, []any{fix})
 		r.mustRecordPass(findings, entries)
@@ -278,6 +297,9 @@ func TestTheThirdRejectedReportRejectsThePhase(t *testing.T) {
 
 	st := r.status()
 	wantFields(t, "the phase", st, map[string]any{"next": "rejected", "step": "pass", "began_at": r.head(), "reason": reason})
+	if missing, ok := st["missing"]; ok {
+		t.Errorf("no commit left the history, and the phase names missing ones: %v", missing)
+	}
 	if n := len(st["violations"].([]any)); n != 3 {
 		t.Errorf("status lists %d violations, want 3: %v", n, st["violations"])
 	}

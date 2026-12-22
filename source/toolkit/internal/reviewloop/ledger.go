@@ -309,17 +309,15 @@ func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
 			held.Set(fp, name, value)
 		}
 	}
-	if len(held) > 0 {
-		stored := obj{}
-		for fp, values := range held {
-			row := obj{}
-			for name, value := range values {
-				row[name] = value
-			}
-			stored[fp] = row
+	stored := obj{}
+	for fp, values := range held {
+		row := obj{}
+		for name, value := range values {
+			row[name] = value
 		}
-		open["locks"] = stored
+		stored[fp] = row
 	}
+	open["locks"] = stored
 	open["violations"] = append(ledgerdoc.AsList(open["violations"]),
 		obj{"at": now(), "head": head, "errors": ledgerdoc.StrsToAny(errs)})
 }
