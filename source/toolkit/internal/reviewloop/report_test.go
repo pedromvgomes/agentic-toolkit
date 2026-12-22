@@ -576,19 +576,31 @@ func TestTheReportShowsARejectedPhaseAndItsViolations(t *testing.T) {
 // A pass holding a rejected report is corrected, never reviewed again: a
 // review would restart it at HEAD, past the commits its report must name.
 func TestOpenReviewRefusesAPassHoldingARejectedReport(t *testing.T) {
-	r := newRepo(t)
-	if _, res := r.openReview(nil); res.code != 0 {
-		t.Fatalf("the pass did not open:\n%s", res.stderr)
+	for name, change := range map[string]func(open map[string]any){
+		"a pass with no review": func(map[string]any) {},
+		"a pass holding its review": func(open map[string]any) {
+			open["reviewed"] = obj{"head": "x", "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+		},
+		"a pass that `begin` opened": func(open map[string]any) { delete(open, openedByKey) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			if _, res := r.openReview(nil); res.code != 0 {
+				t.Fatalf("the pass did not open:\n%s", res.stderr)
+			}
+			ledger := r.ledger()
+			open := ledger["open"].(map[string]any)
+			open["violations"] = []any{obj{"at": "t", "head": r.head(), "errors": []any{"wrong"}}}
+			change(open)
+			if err := save(r.ledgerFile(), ledger); err != nil {
+				t.Fatal(err)
+			}
+			r.commit("a.go", 1)
+			_, res := r.openReview(nil)
+			wantFailure(t, "a review of a rejected pass", res, "refused: this pass holds a rejected report; correct it and record it again "+
+				"with `agtk code-review triage record`\n")
+		})
 	}
-	ledger := r.ledger()
-	ledger["open"].(map[string]any)["violations"] = []any{obj{"at": "t", "head": r.head(), "errors": []any{"wrong"}}}
-	if err := save(r.ledgerFile(), ledger); err != nil {
-		t.Fatal(err)
-	}
-	r.commit("a.go", 1)
-	_, res := r.openReview(nil)
-	wantFailure(t, "a review of a rejected pass", res, "refused: this pass holds a rejected report; correct it and record it again "+
-		"with `agtk code-review triage record`\n")
 }
 
 // A pass whose step a ledger marks unreliable reopens from its own start: a

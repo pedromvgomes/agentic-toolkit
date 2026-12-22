@@ -96,10 +96,6 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 	case "open":
 		open := ledger.doc["open"].(obj)
 		moved, err := lp.continuable(phase, open, head)
-		// The corrected report is held to the start and locks of the rejected one.
-		if err == nil && open["violations"] != nil {
-			err = ledgerdoc.Refuse("this pass holds a rejected report; correct it and record it again with `agtk code-review triage record`")
-		}
 		if err != nil {
 			return Pass{}, err
 		}
@@ -141,8 +137,10 @@ const (
 )
 
 // continuable refuses an open step a review cannot run in: the Dismissal
-// check, a pass that already holds its review, and a pass HEAD has moved past
-// other than by commits on top of where it began. It reports moved when the
+// check, a pass that holds a rejected report, a pass that already holds its
+// review, and a pass HEAD has moved past other than by commits on top of where
+// it began. The rejected report is named before the review and the commits,
+// since correcting it is what the pass waits for whichever of them it holds. It reports moved when the
 // pass is to continue at HEAD rather than where it began: a pass `loop run`
 // opened that holds no review has no findings for the commits made since to
 // fix, so it begins again at HEAD with its number and review base, and its
@@ -159,6 +157,9 @@ func (lp *loop) continuable(phase string, open obj, head string) (bool, error) {
 	step := ledgerdoc.AsString(open["step"])
 	if step != "pass" {
 		return false, ledgerdoc.Refuse("a %s step is open: record it with `agtk code-review triage record` before a pass reviews", step)
+	}
+	if open["violations"] != nil {
+		return false, ledgerdoc.Refuse("this pass holds a rejected report; correct it and record it again with `agtk code-review triage record`")
 	}
 	if open["reviewed"] != nil {
 		return false, ledgerdoc.Refuse("this pass already holds its review; triage it and record it with `agtk code-review triage record`")

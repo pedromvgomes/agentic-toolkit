@@ -261,6 +261,33 @@ func TestAnotherReviewsFindingsAreNotLockedIntoThePass(t *testing.T) {
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
 }
 
+// A pull request's findings document also carries the threads it already held,
+// and a rejected report holds those as it holds the review's own findings.
+func TestAFindingBesideTheReviewsOwnIsLockedByARejectedPass(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{"fp-new"})
+	reviewed, held := finding("fp-new", "RED"), finding("fp-held", "RED")
+	fix := with(dismissal("fp-held"), obj{"decision": "fix", "outcome": "unfixed", "harm": "data",
+		"reachable_by": "a.go:1", "loses": "the caller's data"})
+	r.writeFile("a.go", "a change, not committed\n")
+	if res := r.recordPass([]any{reviewed, held}, []any{fix, dismissal("fp-new")}); res.code != 1 {
+		t.Fatalf("an uncommitted change exited %d:\n%s", res.code, res.stderr)
+	}
+	r.git("checkout", "--", "a.go")
+	r.wantRejected("the held finding left out", r.recordPass([]any{reviewed}, []any{dismissal("fp-new")}),
+		"the findings document leaves out findings a rejected report held: fp-held")
+}
+
+// The review recorded the finding as one to decide, so a remark's severity on
+// it is the document's mistake, and is corrected.
+func TestAReviewedFindingWrittenAsARemarkIsCorrected(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{"fp-1"})
+	r.wantRejected("the finding written GREEN", r.recordPass([]any{finding("fp-1", "GREEN")}, []any{}),
+		"the findings document leaves out findings the pass's review reported: fp-1")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+}
+
 // A value the contract does not know is not locked, so it is corrected, but a
 // finding whose severity was no known one is a finding to decide and never
 // becomes a remark.

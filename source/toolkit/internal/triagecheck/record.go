@@ -790,17 +790,29 @@ func named(raw any) []obj {
 // finding, its severity, category and origin, each harm other than none, and
 // that a finding decided otherwise was not dismissed. A value that is not one
 // the contract knows is not locked, so it can be corrected, and neither is a
-// decision that holds a finding worth fixing on no valid reach or loss. Once the
-// pass's review recorded what it reported, only those findings are locked: a
-// document that names others is not this review's.
+// decision that holds a finding worth fixing on no valid reach or loss.
+//
+// A document that names none of the findings the pass's review recorded is
+// another review's, and fixes nothing. One that names any of them fixes every
+// finding it names, since it also carries the threads a pull request already
+// held.
 func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 	locks := reviewloop.Locks{}
 	want, found := splitFindings(named(rawFindings))
+	reviewed := func(fp string) bool { return c.open.ReviewedFingerprints && slices.Contains(c.open.Reviewed, fp) }
+	names := func(fp string) bool { return want.byFP[fp] != nil || found.byFP[fp] != nil }
+	if c.open.ReviewedFingerprints && len(c.open.Reviewed) > 0 && !slices.ContainsFunc(c.open.Reviewed, names) {
+		return locks
+	}
 	for _, findings := range []orderedFindings{want, found} {
 		for fp, f := range findings.byFP {
 			locks.Set(fp, reviewloop.LockFinding, reviewloop.LockSet)
 			severity, isStr := severityOf(f).(string)
 			switch {
+			case reviewed(fp) && found.byFP[fp] != nil:
+				// The review recorded it as a finding to decide, so a remark's
+				// severity on it is a mistake.
+				locks.Set(fp, reviewloop.LockDecisionDue, reviewloop.LockSet)
 			case slices.Contains(severities, severity):
 				locks.Set(fp, reviewloop.LockSeverity, severity)
 			case isStr || f["severity"] == nil:
@@ -828,9 +840,6 @@ func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 		if decidedOtherwise(e) && len(unfounded) == 0 {
 			locks.Set(fp, reviewloop.LockNotDismissed, reviewloop.LockSet)
 		}
-	}
-	if c.open.ReviewedFingerprints {
-		maps.DeleteFunc(locks, func(fp string, _ map[string]string) bool { return !slices.Contains(c.open.Reviewed, fp) })
 	}
 	return locks
 }
