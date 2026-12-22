@@ -1007,9 +1007,9 @@ on the machine can post to it.
   parsed, so prompts, tool inputs and parameters, file contents and the working directory are never
   buffered or sent. Records that are not `api_request` events are counted and ignored.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
-  forwarded; the events of any other session are dropped and counted. Registering a session is
-  `agtk session init`, a separate command that is not available yet, so a running Collector receives
-  events and drops them, counted.
+  forwarded; the events of any other session are dropped and counted. A session is registered
+  with `POST /v1/sessions`, and agtk has no command that registers one, so a Collector whose sessions
+  were never registered receives events and forwards none.
 - **The Outbox.** Rows wait in an on-disk Outbox bounded by `usage.outbox_max_bytes` and are sent in
   the background. A full Outbox drops its oldest rows and counts them. With `0` the Outbox holds
   nothing, and each export is forwarded before the Collector replies.
@@ -1024,7 +1024,8 @@ starts, and `agtk monitor start` prints `already running` for a running Collecto
 and token, so a change to either takes effect after `agtk monitor stop` and a new start.
 `agtk monitor stop` signals the Collector, waits for the exports being received to be answered and for
 the process to exit, and succeeds when none is running. Rows held in the Outbox and not yet sent stay
-on disk and the next Collector sends them; a container or job discarded after stop sets
+on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows
+held for another token stay until such a Collector runs or the Outbox bound displaces them; a container or job discarded after stop sets
 `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a running Collector, which keeps
 sending with the token it loaded until `agtk monitor stop`. Both keep their files in
 the usage state directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`:

@@ -294,8 +294,9 @@ The Collector receives Claude Code's OTLP logs and forwards token-usage rows to 
 of the token `agtk usage login` stores. It listens, unauthenticated, on the loopback port
 `usage.collector_port`. `usage.outbox_max_bytes` bounds its on-disk Outbox: a full Outbox drops its
 oldest rows and counts them, and `0` holds nothing, so each export is forwarded before the reply.
-It forwards only sessions registered with it; registering one is `agtk session init`, a separate
-command that is not available yet, so a running Collector receives events and drops them, counted. It
+It forwards only sessions registered with it (`POST /v1/sessions`); the events of any other session
+are dropped and counted, and agtk has no command that registers a session, so a Collector whose
+sessions were never registered receives events and forwards none. It
 keeps only `api_request` events of registered sessions (the other sessions' events are dropped
 and counted): request, session and prompt ids, model, the four token counts, timestamp, account,
 email and organization ids, agent name and id, skill name and the harness version. Prompts, tool
@@ -307,7 +308,7 @@ token (`agtk usage login`), replaces a Collector of a different agtk version or 
 `already running` when the running one is current, so a change to `usage.outbox_max_bytes` or
 `usage.request_timeout` (read at start) takes effect after `agtk monitor stop` and a new start.
 `agtk monitor stop` waits for the exports being received to be answered and for the process to exit;
-rows held in the Outbox and not yet sent stay on disk and the next Collector sends them, so a container
+rows held in the Outbox and not yet sent stay on disk; the next Collector whose ingest token has the same key id and endpoint sends them, and rows held for another token stay until such a Collector runs or the Outbox bound displaces them, so a container
 or job discarded after stop sets `usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a
 running Collector, which keeps sending with the token it loaded until `agtk monitor stop`. The files `collector.pid`, `collector.log`, `collector.lock` and `monitor.lock` are in the usage state
 directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`.
