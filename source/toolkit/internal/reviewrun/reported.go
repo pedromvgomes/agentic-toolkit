@@ -70,7 +70,7 @@ func mergeReported(first, second []ReportedFinding) []ReportedFinding {
 			if !seen {
 				at[f.Fingerprint] = len(out)
 				out = append(out, f)
-			} else if f.Severity.Rank() < out[i].Severity.Rank() {
+			} else if f.Severity.AtOrAbove(out[i].Severity) {
 				out[i].Severity = f.Severity
 			}
 		}
