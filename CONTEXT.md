@@ -634,9 +634,10 @@ conversation is finished; it does not say the defect was never there, and a **Se
 above the floor is a defect until somebody writes down that it is not.
 
 An agent acting for somebody with write access may write the marking. A thread is resolved by its
-author: the App resolves the threads of its own **Finding**s, and only on evidence the author of
-the change cannot supply; a thread a person wrote is resolved by that person. Resolution is where
-an author's claim stops short of **Approval**.
+author: the App resolves the threads of its own **Finding**s, and only on evidence: a whole-change
+**Review** of a later head whose **Reported marker** no longer names the finding, a **False
+positive** marking, or a GREEN **Severity**. A thread a person wrote is resolved by that person. A
+**Deferral**'s thread and a prompt-injection finding's are never resolved by the App. See ADR 0062.
 
 Write access rather than anyone who can comment, because the author of a change is the party a
 review does not trust. A **Finding** its own author could dismiss is one an injected
@@ -760,7 +761,8 @@ back off the pull request on every run and never cached: the pull request is wha
 actually looked at, and it survives a fresh clone. Its state is what a re-review turns on — an
 **open** or a **resolved** thread carrying a **Finding**'s **Fingerprint** withholds that
 finding, and an **outdated** one does not, because GitHub collapses an outdated thread and the
-finding is invisible where the code now lives.
+finding is invisible where the code now lives. Nor does one the App resolved as fixed: a finding
+reported again after that was not fixed, and is posted again.
 
 A thread hangs off a line, or off a whole file where a **Finding** names no line the change
 adds. The second is the only way a finding stated in the **Review** body becomes something a
@@ -794,6 +796,14 @@ A `security:prompt-injection` finding is never withheld. ADR 0008 carves it out 
 reach because a dropped one converts an injected instruction into a clean review, and a
 suppressor that removed it first would open that hole from the other side.
 _Avoid_: dedupe, skip, filter, squelch
+
+**Reported marker**:
+The HTML comment a posted **Review**'s body carries beside its **Review marker**, naming every
+**Finding** the run still reports by **Fingerprint** and **Severity**, those withheld by
+**Suppression** included. It is what makes a finding's absence mean something: the **Review
+marker** names only what was not withheld. A run that cannot vouch for the whole list carries none,
+and a **Review** without one is no evidence that anything was fixed.
+_Avoid_: observed list, seen findings, marker (bare)
 
 **Review marker**:
 The HTML comment a posted **Review**'s body carries, naming the commit reviewed, the earlier
