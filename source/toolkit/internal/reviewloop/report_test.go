@@ -294,6 +294,18 @@ func TestReportRefusesAPhaseWithNoLedger(t *testing.T) {
 	wantFailure(t, "a report of a lost ledger", r.report(false), "refused: no ledger to report (unreadable: unexpected EOF)\n")
 }
 
+// The passes of a pull request hold only findings with a thread, so its report
+// says where the others are. A local pass holds every finding.
+func TestReportSaysWhereAPullRequestsOtherFindingsAre(t *testing.T) {
+	const others = "\nA finding on a file this pull request does not change has no thread, so no pass counts it. " +
+		"The summary of the review that found it lists it.\n"
+	for phase, want := range map[string]bool{"pr": true, "local": false} {
+		if got := (report{Phase: phase, Outcome: "capped", Max: 5, Taken: 5}).comment(); strings.Contains(got, others) != want {
+			t.Errorf("the %s report says where the uncounted findings are = %v, want %v:\n%s", phase, !want, want, got)
+		}
+	}
+}
+
 // A list with nothing in it has no heading.
 func TestReportLeavesOutTheListsThatAreEmpty(t *testing.T) {
 	r := newRepo(t)

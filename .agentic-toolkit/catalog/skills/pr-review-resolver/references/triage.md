@@ -375,7 +375,7 @@ it sweeps nothing. It never runs before `record`: inside a pass the Fixer does n
 whether a pass will remain to review the sweep.
 
 **The ledger records every GREEN remark as `record` finds it.** A pass's `record` writes one entry
-per GREEN remark its review reported, with no decision, ending `left` unless the report names
+per GREEN remark its review reported (on a pull request, one with a thread), with no decision, ending `left` unless the report names
 it: `noted`, with a `reason`, for a remark the Fixer read and that needs nothing (its claim is
 unsupported, say), or `fixed`, which names a commit inside the pass's own range, held as any fix
 commit is. The sweep runs after `record`, so its commits are never in that range: a swept remark
@@ -752,8 +752,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
 - **The loop's account is one conversation comment.** When the `pr` phase ends anything but
   `clean`, the Fixer publishes the output of `agtk code-review loop report --phase pr`, after the
   Dismissal check and the replies, as a single comment on the pull request. It begins with the
-  marker `<!-- agtk:loop-report pr -->`, carries the outcome, a per-pass table of RED, AMBER and
-  GREEN findings and how each ended, the unreviewed commits, the dismissals and deferrals with the
+  marker `<!-- agtk:loop-report pr -->`, carries the outcome, a per-pass table of the RED, AMBER and
+  GREEN findings that have a thread and how each ended, the unreviewed commits, the dismissals and deferrals with the
   check's verdicts, the accepted and standing findings, and the command the owner runs next, such
   as `agtk code-review loop raise --phase pr --max <n>`. It is what the owner reads to decide
   whether to merge as it stands, to raise the cap, or to act on what stands. There is one per pull

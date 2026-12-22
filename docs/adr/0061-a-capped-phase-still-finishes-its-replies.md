@@ -30,8 +30,8 @@ deferral, every fix and every other waiting thread gets its reply before the loo
 left waiting for want of a reply at the end of a loop is a defect of the loop, and is reported as
 one.
 
-**The ledger records GREEN remarks.** Each pass records every GREEN remark its review reported,
-with no decision, ending `left`, `noted` or `fixed`, where `fixed` names a commit inside the
+**The ledger records GREEN remarks.** Each pass records every GREEN remark its review reported
+that has a thread, with no decision, ending `left`, `noted` or `fixed`, where `fixed` names a commit inside the
 pass's own range. A remark takes no part in what the phase does next, the Dismissal check or what
 stands accepted. The sweep of GREEN remarks runs after the pass is recorded, so a swept remark is
 recorded `left`.

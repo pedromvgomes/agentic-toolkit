@@ -346,6 +346,10 @@ func (r report) markdown(rows int) string {
 	fmt.Fprintf(&b, "%s\n\n", r.sentence())
 	fmt.Fprintf(&b, "Passes taken: %d of %d.\n\n", r.Taken, r.Max)
 	r.writeTable(&b)
+	if r.Phase == "pr" {
+		b.WriteString("\nA finding on a file this pull request does not change has no thread, so no pass counts it. " +
+			"The summary of the review that found it lists it.\n")
+	}
 	if len(r.Unreviewed) > 0 {
 		b.WriteString("\n### Unreviewed commits\n\n")
 		writeCapped(&b, r.Unreviewed, rows, func(c reportCommit) string {
