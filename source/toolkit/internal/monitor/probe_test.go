@@ -68,3 +68,14 @@ func TestProbeReportsForeignForAnythingElse(t *testing.T) {
 		})
 	}
 }
+
+func TestProbeDoesNotFollowARedirect(t *testing.T) {
+	target := stub(t, 200, `{"daemon":"`+collector.IdentityName+`","agtk_version":"v1.2.3","pid":99}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target+"/v1/identity", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	if got := ProbeAt(context.Background(), srv.URL); got.Kind != Foreign {
+		t.Errorf("got %+v", got)
+	}
+}
