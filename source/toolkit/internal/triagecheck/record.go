@@ -856,9 +856,10 @@ func decidedOtherwise(e obj) bool {
 	return e["decision"] != "escalate" || slices.Contains(escalations, ledgerdoc.AsString(e["escalation"]))
 }
 
-// checkPassLocks holds a pass to what the rejected reports of its step fixed:
-// no finding is left out, none becomes a remark, a locked value keeps its
-// value, and only a finding whose dismissal was rejected may be dismissed.
+// checkPassLocks holds a pass to what the rejected reports of its step fixed: no
+// finding locked with LockFinding is left out, and of the findings the document
+// names, none held as one to decide becomes a remark, a locked value keeps its
+// value, and only one whose dismissal was rejected may be dismissed.
 func checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, errs *[]string) {
 	var missing []string
 	for _, fp := range slices.Sorted(maps.Keys(locks)) {

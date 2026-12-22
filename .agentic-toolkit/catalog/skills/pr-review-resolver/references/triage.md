@@ -618,7 +618,7 @@ and a report that changes it is a violation itself.
 
 | | In the corrected report |
 |---|---|
-| The findings | one may be added; none this pass's review reported may be left out, and none at all when `loop run` did not record what it reported |
+| The findings | one may be added; none this pass's review reported as needing a decision may be left out, and none at all when `loop run` did not record what it reported |
 | A finding's `severity`, `category`, `origin` | stay |
 | A `harm` other than `none` | stays |
 | A verdict of `agree` or `overturn` | stays |
