@@ -24,8 +24,10 @@ the severity the harm calls for, because a GREEN remark is never triaged or re-c
 **A rejected report leaves its step open, with its judgements locked.** Never re-running a step to
 get a different answer still holds, and the locks carry it: once a report is rejected, every
 value in it that was itself valid stays as first given: each finding's severity, category and origin,
-each `harm` other than `none`, and each Dismissal check verdict. The set of findings may grow and never
-shrink. A decision may move to `fix`, or to `defer`, which the Dismissal check judges, never to a new
+each `harm` other than `none`, and each Dismissal check verdict. The findings the pass's review
+reported stay in every report; where the ledger does not hold what it reported, every finding the
+rejected report named does. Any other may be left out, since it is a thread that still waits on the pull
+request or another review's finding recorded by mistake. A decision may move to `fix`, or to `defer`, which the Dismissal check judges, never to a new
 dismissal. A decision that rests on no valid reach or loss is not locked. An invalid value, and what the report
 says was done, may be corrected. When commits the rejected report covered are no longer in the
 history, the step is not reopened.

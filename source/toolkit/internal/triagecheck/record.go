@@ -792,21 +792,19 @@ func named(raw any) []obj {
 // the contract knows is not locked, so it can be corrected, and neither is a
 // decision that holds a finding worth fixing on no valid reach or loss.
 //
-// A document that names none of the findings the pass's review recorded is
-// another review's, and fixes nothing. One that names any of them fixes every
-// finding it names, since it also carries the threads a pull request already
-// held.
+// That a finding stays in the document is locked only when the pass's review did
+// not record what it reported. When it did, checkReviewed requires those
+// findings of every report, and any other the document names may be left out: it
+// is a thread that still waits on the pull request, or another review's.
 func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 	locks := reviewloop.Locks{}
 	want, found := splitFindings(named(rawFindings))
 	reviewed := func(fp string) bool { return c.open.ReviewedFingerprints && slices.Contains(c.open.Reviewed, fp) }
-	names := func(fp string) bool { return want.byFP[fp] != nil || found.byFP[fp] != nil }
-	if c.open.ReviewedFingerprints && len(c.open.Reviewed) > 0 && !slices.ContainsFunc(c.open.Reviewed, names) {
-		return locks
-	}
 	for _, findings := range []orderedFindings{want, found} {
 		for fp, f := range findings.byFP {
-			locks.Set(fp, reviewloop.LockFinding, reviewloop.LockSet)
+			if !c.open.ReviewedFingerprints {
+				locks.Set(fp, reviewloop.LockFinding, reviewloop.LockSet)
+			}
 			severity, isStr := severityOf(f).(string)
 			switch {
 			case reviewed(fp) && found.byFP[fp] != nil:

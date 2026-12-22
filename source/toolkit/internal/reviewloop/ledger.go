@@ -253,8 +253,8 @@ const MaxViolations = 3
 type Locks map[string]map[string]string
 
 const (
-	// LockFinding marks a finding a rejected report held, so the findings of
-	// the step never shrink. LockDecisionDue marks one whose severity was no
+	// LockFinding marks a finding a rejected report held in a step that does
+	// not hold what its review reported, so none is left out. LockDecisionDue marks one whose severity was no
 	// known one, which a pass decides as an AMBER: it never becomes a remark.
 	// Both hold LockSet.
 	LockFinding     = "finding"

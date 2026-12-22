@@ -250,32 +250,51 @@ func TestAFindingTheReviewReportedIsAddedToARejectedPass(t *testing.T) {
 	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")}, []any{dismissal("fp-1"), dismissal("fp-2")})
 }
 
-// Another review's findings document holds none of this pass's judgements, so
-// what it names is not held against the right one.
-func TestAnotherReviewsFindingsAreNotLockedIntoThePass(t *testing.T) {
-	r := newRepo(t)
-	r.reviewedPass([]string{"fp-1"})
-	r.wantRejected("another review's document",
-		r.recordPass([]any{finding("fp-old", "RED"), finding("fp-remark", "GREEN")}, []any{dismissal("fp-old")}),
-		"the findings document leaves out findings the pass's review reported: fp-1")
-	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+// The findings of a document the review did not record may be left out of the
+// corrected one, as a first report may leave them out: they may belong to
+// another review, whose document was recorded by mistake.
+func TestAnotherReviewsFindingsAreNotRequiredOfThePass(t *testing.T) {
+	for name, c := range map[string]struct {
+		reviewed  []string
+		corrected []any
+	}{
+		"a review of other findings":   {[]string{"fp-1"}, []any{finding("fp-1", "RED")}},
+		"a review sharing one finding": {[]string{"fp-shared"}, []any{finding("fp-shared", "RED")}},
+		"a review that found nothing":  {[]string{}, []any{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.reviewedPass(c.reviewed)
+			r.writeFile("a.go", "a change, not committed\n")
+			if res := r.recordPass([]any{finding("fp-old", "RED"), finding("fp-shared", "RED"), finding("fp-remark", "GREEN")},
+				[]any{dismissal("fp-old"), dismissal("fp-shared")}); res.code != 1 {
+				t.Fatalf("another review's document exited %d:\n%s", res.code, res.stderr)
+			}
+			r.git("checkout", "--", "a.go")
+			var entries []any
+			for _, fp := range c.reviewed {
+				entries = append(entries, dismissal(fp))
+			}
+			r.mustRecordPass(c.corrected, append([]any{}, entries...))
+		})
+	}
 }
 
 // A pull request's findings document also carries the threads it already held,
-// and a rejected report holds those as it holds the review's own findings.
-func TestAFindingBesideTheReviewsOwnIsLockedByARejectedPass(t *testing.T) {
+// and a refused report's decision on one stands like any other.
+func TestADecisionOnAThreadHeldBesideTheReviewStands(t *testing.T) {
 	r := newRepo(t)
 	r.reviewedPass([]string{"fp-new"})
-	reviewed, held := finding("fp-new", "RED"), finding("fp-held", "RED")
-	fix := with(dismissal("fp-held"), obj{"decision": "fix", "outcome": "unfixed", "harm": "data",
+	findings := []any{finding("fp-new", "RED"), finding("fp-held", "RED")}
+	fix := with(dismissal("fp-held"), obj{"decision": "fix", "outcome": "unfixed",
 		"reachable_by": "a.go:1", "loses": "the caller's data"})
 	r.writeFile("a.go", "a change, not committed\n")
-	if res := r.recordPass([]any{reviewed, held}, []any{fix, dismissal("fp-new")}); res.code != 1 {
+	if res := r.recordPass(findings, []any{fix, dismissal("fp-new")}); res.code != 1 {
 		t.Fatalf("an uncommitted change exited %d:\n%s", res.code, res.stderr)
 	}
 	r.git("checkout", "--", "a.go")
-	r.wantRejected("the held finding left out", r.recordPass([]any{reviewed}, []any{dismissal("fp-new")}),
-		"the findings document leaves out findings a rejected report held: fp-held")
+	r.wantRejected("the held finding dismissed", r.recordPass(findings, []any{dismissal("fp-held"), dismissal("fp-new")}),
+		"fp-held: dismissed, and a rejected report decided it otherwise; a decision may move to fix or defer, never to a new dismissal")
 }
 
 // The review recorded the finding as one to decide, so a remark's severity on
