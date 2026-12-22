@@ -610,7 +610,7 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 | `next` | Means | Do |
 |---|---|---|
 | `review` | the last step landed fix commits, or the phase was clean and HEAD has moved past the clean head (`reopened: true`), and passes remain | run the next pass over `base`..`head` |
-| `check` | dismissals or deferrals await the check. With no `then`, the last pass left nothing to fix; with `then` `capped` or `stalled`, the phase would end that way, and `status` prints that ending's own list beside it (`unreviewed` or `standing`) | run the Dismissal check; once it is recorded, `status` answers `then`, never `clean` |
+| `check` | dismissals or deferrals await the check. With no `then`, the last pass left nothing to fix; with `then` `capped` or `stalled`, the phase would end that way, and `status` prints that ending's own lists beside it (`unreviewed`, `standing` or both) | run the Dismissal check; once it is recorded, `status` answers `then`, never `clean` |
 | `clean` | nothing left to fix and every dismissal checked, at HEAD | the phase is done |
 | `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop reviewing: **left for a person**; post the replies and report them |
 | `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true |

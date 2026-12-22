@@ -1937,9 +1937,10 @@ func TestTheDryRunWritesNoPassFile(t *testing.T) {
 // printed; a stop the report cannot name is a loop that quit partway.
 func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 	apply := renderDefaultStack(t)
-	for rel, status := range map[string]string{
-		".claude/skills/review-implementation/SKILL.md": "agtk code-review loop status --phase local",
-		".claude/skills/review-pull-request/SKILL.md":   "agtk code-review loop status --phase pr",
+	for rel, loop := range map[string]struct{ status, early string }{
+		".claude/skills/review-implementation/SKILL.md": {"agtk code-review loop status --phase local", "says that pass read no status"},
+		".claude/skills/review-pull-request/SKILL.md": {"agtk code-review loop status --phase pr",
+			"A stop before the resolver ran, such as no verdict or an unchecked thread, quotes the `next` its pass read first."},
 	} {
 		bullet, ok := bulletAfter(readRendered(t, apply, rel), "**The stop, by name.**")
 		if !ok {
@@ -1947,8 +1948,8 @@ func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 			continue
 		}
 		for _, want := range []string{
-			"quote the `next` value that `" + status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`.",
-			"says that pass read no status",
+			"quote the `next` value that `" + loop.status + "` printed when it ended, with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped`.",
+			loop.early,
 			"A loop that stopped for any other reason did not finish",
 			"The loop never stops because a pass found \"little\"",
 		} {
@@ -1956,6 +1957,72 @@ func TestTheLoopsNameTheirStopAndQuoteTheStatusThatEndedThem(t *testing.T) {
 				t.Errorf("%s does not say %q", rel, want)
 			}
 		}
+	}
+}
+
+// A phase the ledger holds open or ended takes no new review: a panel run there spends money
+// on findings no pass may triage, and the replies the phase still owes wait behind it.
+func TestThePullRequestLoopRoutesOnTheLedgerBeforeItRunsAPanel(t *testing.T) {
+	apply := renderDefaultStack(t)
+	rel := ".claude/skills/review-pull-request/SKILL.md"
+	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+	at := -1
+	for _, want := range []string{
+		"Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:",
+		"- `review`, which an absent or lost ledger also answers, or `clean`: every step below.",
+		"- `unreliable`: **stop** with **triage unreliable**; no step below runs.",
+		"- `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the resolver once in step 4. " +
+			"It posts the replies still owed and publishes the loop-report comment.",
+		"1. Run the review and keep what it printed:",
+		"If step 1 was skipped, any thread is waiting,",
+	} {
+		next := strings.Index(text, want)
+		if next <= at {
+			t.Errorf("%s does not say %q after what comes before it", rel, want)
+			continue
+		}
+		at = next
+	}
+}
+
+// The cap or a stall can end a phase while a prompt-injection finding stands, and `next` then
+// names the cap or the stall. A caller goes on past those two, so the finding has to decide the
+// outcome or no person is ever asked.
+func TestAStandingFindingIsLeftForAPersonWhateverTheEnding(t *testing.T) {
+	apply := renderDefaultStack(t)
+	const standing = "whenever `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next` is `capped` or `stalled`"
+	for rel, want := range map[string]string{
+		".claude/skills/review-pull-request/SKILL.md":                "The outcome is this one " + standing + ".",
+		".claude/skills/pr-review-resolver/references/unattended.md": "then report the outcome: **left for a person** " + standing + ", and otherwise the one `next` names.",
+	} {
+		if text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " "); !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// A loop's report carries commit subjects and ledger text others wrote, and any operator's
+// account can have posted it. An exclusion that matches the current login reads another
+// operator's report as a checked author's words; only the update of a report matches the author.
+func TestALoopReportIsNeverReadAsConversationWhoeverWroteIt(t *testing.T) {
+	apply := renderDefaultStack(t)
+	const selection = `/issues/<N>/comments" --jq '.[] | select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'`
+	skill := strings.Join(strings.Fields(readSkillBody(t, apply, "pr-review-resolver")), " ")
+	reference := strings.Join(strings.Fields(strings.ReplaceAll(
+		readRendered(t, apply, ".claude/skills/pr-review-resolver/references/checked-authors.md"), "\\\n", " ")), " ")
+	for name, text := range map[string]string{"SKILL.md": skill, "checked-authors.md": reference} {
+		for _, want := range []string{"whose body starts with `<!-- agtk:loop-report`, whoever wrote it, is", selection} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+		if strings.Contains(text, "ordinary conversation comment") {
+			t.Errorf("%s reads another account's loop report as conversation", name)
+		}
+	}
+	contract := readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")
+	if want := `select(.user.login == "<login>" and (.body | startswith("<!-- agtk:loop-report pr -->"))) | .id`; !strings.Contains(contract, want) {
+		t.Errorf("triage.md may update a loop report another account wrote; want %q", want)
 	}
 }
 

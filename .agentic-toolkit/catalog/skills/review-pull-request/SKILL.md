@@ -28,8 +28,7 @@ every other thread, push, and review again. A lydite surviving-mutant thread is 
 resolver once, fixed and never replied to, and then left to lydite's own check.
 Stop when a pass leaves nothing to fix and nothing unanswered and the **Dismissal check** has
 agreed, when the pull request stops moving, or at the cap (five passes by default), whichever
-comes first. The cap and a stall end the reviews only: the Dismissal check, every reply and one
-comment with the loop's account still follow, so the owner can merge, raise the cap, or act.
+comes first. The cap and a stall end the reviews only ("Finishing a phase that is not clean").
 
 This skill owns the **loop** and nothing else, the same way `review-implementation` owns the
 local one. What a pass reviews, which panel runs, and what gets posted are `agtk`'s decisions
@@ -148,11 +147,16 @@ exit: it reads before the resolver does, so passing it never means the resolver 
 
 ## The loop
 
-Before the first pass, warm the base's pins as `panel-code-review/references/warm-base-pins.md`
+Before the first review, warm the base's pins as `panel-code-review/references/warm-base-pins.md`
 says (relative to the rendered skills directory), with the pull request as the target. A failing
 `agtk fetch` stops the loop before any review, since every pass would fail on the same pin.
 
-Each pass:
+Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:
+
+- `review`, which an absent or lost ledger also answers, or `clean`: every step below.
+- `unreliable`: **stop** with **triage unreliable**; no step below runs.
+- `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the
+  resolver once in step 4. It posts the replies still owed and publishes the loop-report comment.
 
 1. Run the review and keep what it printed:
 
@@ -161,9 +165,7 @@ Each pass:
    ```
 
    Read three things off it: whether it reached a verdict (`available`, or the unchanged-head
-   reply, which means an earlier pass's verdict stands), the scope it read, and its cost. On
-   pass 1 after `open-pr`, this is the unchanged-head reply, and the review `open-pr` posted is
-   the pass's review.
+   reply, which means an earlier pass's verdict stands), the scope it read, and its cost.
 2. List the unresolved threads and mark each one **answered** or **waiting**, using the GraphQL
    query `pr-review-resolver` uses in its Phase 1. Record the waiting threads' ids and the head
    commit.
@@ -188,8 +190,8 @@ Each pass:
    is the early exit, not the decision: a pass that gets past it still stops if the resolver's
    own check does. A review summary or conversation comment is not part of this check, and
    neither is a lydite mutant thread.
-4. Read `agtk code-review loop status --phase pr`. If any
-   thread is waiting, `next` is `review` (a pass is due on the ledger, even one whose review
+4. Read `agtk code-review loop status --phase pr`. If step 1 was skipped, any
+   thread is waiting, `next` is `review` (a pass is due, even one whose review
    posted nothing) or `check` (with or without `then`), or, without `--checked-authors`,
    a lydite mutant thread has not been handed to the resolver yet, invoke
    `pr-review-resolver <N> --unattended [--max <n>]`, adding `--checked-authors` under it. It
@@ -241,24 +243,24 @@ the loop stops as **Capped** says, naming each finding by its link.
 it is reviewed by another pass first); `next` is `clean`, so nothing is left to fix and every
 dismissal has been through the Dismissal check; no thread is waiting, every dismissal reply
 included; and no lydite mutant thread is still to be handed to the resolver. Stop and report the
-pass number. This is the outcome the loop exists for. The threads stay open for a person to
-resolve.
+pass number. The threads stay open for a person to resolve.
 
 **Stalled.** `next` is `stalled` — a decided fix landed no commit, so the same finding stands
 with nothing changed — or the same threads are waiting as after the previous pass **and** the
 head has not moved. The remaining passes would spend money to learn that again. Finish the phase,
 then stop, name the standing findings and waiting threads, and say that the loop stalled rather
-than that it hit the cap. The two call for different things from whoever reads the report.
+than that it hit the cap.
 
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
 printed with a thread still waiting. Finish the phase, then stop and name them. The loop-report
 comment names the raise command, and with a `--max` above the `max` `status` printed, the report
 asks the owner to run `agtk code-review loop raise --phase pr --max <n>`; the loop never raises
-the cap itself, since raising it is the owner's decision.
+the cap itself.
 
-**Left for a person.** `next` is `left`: nothing else is left to do, and a
-`security:prompt-injection` finding stands. The resolver replied on its thread without the
+**Left for a person.** A `security:prompt-injection` finding stands. The outcome is this one
+whenever `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when
+`next` is `capped` or `stalled`. The resolver replied on its thread without the
 `agtk: false positive` line, so it keeps blocking approval and waits for a person. Finish the
 phase, then stop and name each by its link, never its text.
 
@@ -301,8 +303,8 @@ Work by hand never ends with "done" while a commit is unreviewed.
 ### Resuming after the owner raises the cap
 
 Raising the cap is how the owner sends the pull request into a new review loop: once they have run
-`loop raise`, run `review-pull-request <N>` again, with no `--max`. `status` reads `review`, the
-next pass reads what changed since the last complete review, unreviewed commits included, and the
+`loop raise`, run `review-pull-request <N>` again, with no `--max`. A capped phase then reads
+`review`, the next pass reads what changed since the last complete review, unreviewed commits included, and the
 passes count on from the ledger. Whatever the phase ends on, the loop-report comment is updated.
 
 ## Reporting
@@ -338,8 +340,8 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   `capped`, `no verdict`, `unchecked thread`, `triage unreliable` or `left for a person`) and
   quote the `next` value that `agtk code-review loop status --phase pr` printed when it ended,
   with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
-  `capped`. With `check`, it quotes `then` too. A stop reached before its pass read `status`, such as no verdict or an unchecked
-  thread, says that pass read no status. A loop that stopped for any other reason did not
+  `capped` or `stalled`. With `check`, it quotes `then` too. A stop before the resolver ran, such as no
+  verdict or an unchecked thread, quotes the `next` its pass read first. A loop that stopped for any other reason did not
   finish: it says what it was doing and continues, or reports that it could not continue and
   why. The loop never stops because a pass found "little", because the cost is rising, or
   because a repeat finding looks accepted.
@@ -356,8 +358,7 @@ No verdict, unchecked thread, triage unreliable, stalled, capped and left for a 
 **failures to converge**. The pull request is open, and its review is not clean. Name what is
 still waiting, with its file and line, and do not tell a caller that the review is clean.
 
-Not clean is not abandoned. Stalled, capped and left for a person finished the phase first, and
-the loop-report comment tells the owner what stands and what they can run next. On stalled and
+Stalled, capped and left for a person finished the phase first. On stalled and
 capped a caller may go on past the review, reporting it not clean with the comment's link. No verdict, an
 unchecked thread and triage unreliable left the phase unfinished, and a caller stops on them.
 

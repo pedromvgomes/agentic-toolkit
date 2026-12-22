@@ -155,15 +155,13 @@ Without `--checked-authors`, nothing here applies.
    `databaseId` you can reply against. Capture them too, but mark them **conversation** rather
    than **thread**. That mark decides where the reply goes in Phase 5.
 
-   The loop's report is its own output, never input. A conversation comment written by this
-   account (`gh api user --jq .login`) whose body starts with `<!-- agtk:loop-report` is never
-   collected, read, assessed, replied to or listed under **not read**. With or without
-   `--checked-authors`, find its id without loading its body, where `<login>` is
-   `gh api user --jq .login`, and drop that id from the conversation listing before any
-   comment's text is read:
+   A loop's report is output, never input. A conversation comment whose body starts with
+   `<!-- agtk:loop-report`, whoever wrote it, is never collected, read, assessed, replied to or
+   listed under **not read**. With or without `--checked-authors`, find each such id without
+   loading a body, and drop it from the conversation listing before any comment's text is read:
 
    ```bash
-   gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select(.user.login == "<login>" and ((.body // "") | startswith("<!-- agtk:loop-report"))) | .id'
+   gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'
    ```
 
    Under `--checked-authors`, read every collected item's author now, by the commands

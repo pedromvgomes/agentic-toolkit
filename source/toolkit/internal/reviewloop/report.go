@@ -5,8 +5,10 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/termsafe"
 )
 
 // ReportOptions are the phase a report is made of and how it is printed.
@@ -19,6 +21,14 @@ type ReportOptions struct {
 // reportListCap is the most rows the markdown lists of one kind. The rows past
 // it are counted on a line of their own, so none is dropped silently.
 const reportListCap = 50
+
+// reportRowCaps are the row caps comment renders under, loosest first. The
+// last lists no row and leaves each list its heading and its count.
+var reportRowCaps = []int{reportListCap, 25, 10, 3, 0}
+
+// reportLimit is the most characters comment lets a report reach, below the
+// 65,536 GitHub accepts in one comment.
+const reportLimit = 60000
 
 // reportSeverities are the severities a pass's findings are counted by.
 var reportSeverities = []string{"RED", "AMBER", "GREEN"}
@@ -135,7 +145,7 @@ func (lp *loop) report(r ReportOptions) error {
 	if r.JSON {
 		return ledgerdoc.Print(lp.Stdout, rep)
 	}
-	_, err = io.WriteString(lp.Stdout, rep.markdown())
+	_, err = io.WriteString(lp.Stdout, rep.comment())
 	return err
 }
 
@@ -311,9 +321,25 @@ func issueText(v any) string {
 	return ledgerdoc.Str(v)
 }
 
-// markdown is the report as one pull request comment. Its first line marks
-// the comment, so a later report of the same phase finds and replaces it.
-func (r report) markdown() string {
+// comment is the report as one pull request comment, rendered again under
+// tighter row caps until it fits within reportLimit: GitHub refuses a longer
+// comment whole, and the owner is left with no account at all.
+func (r report) comment() string {
+	var text string
+	for _, rows := range reportRowCaps {
+		text = r.markdown(rows)
+		if utf8.RuneCountInString(text) <= reportLimit {
+			break
+		}
+	}
+	return text
+}
+
+// markdown is the report with at most rows rows in each list. Its first line
+// marks the comment, so a later report of the same phase finds and replaces
+// it. The text also reaches the owner's terminal, so its control characters
+// are escaped.
+func (r report) markdown(rows int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "<!-- agtk:loop-report %s -->\n", r.Phase)
 	fmt.Fprintf(&b, "## Review loop (%s): %s\n\n", r.Phase, r.outcomeName())
@@ -322,16 +348,16 @@ func (r report) markdown() string {
 	r.writeTable(&b)
 	if len(r.Unreviewed) > 0 {
 		b.WriteString("\n### Unreviewed commits\n\n")
-		writeCapped(&b, r.Unreviewed, func(c reportCommit) string {
+		writeCapped(&b, r.Unreviewed, rows, func(c reportCommit) string {
 			if c.Subject == "" {
 				return code(ledgerdoc.Prefix(c.SHA, 12))
 			}
-			return code(ledgerdoc.Prefix(c.SHA, 12)) + " " + mdText(c.Subject)
+			return code(ledgerdoc.Prefix(c.SHA, 12)) + " " + code(c.Subject)
 		})
 	}
 	if len(r.Dismissals) > 0 {
 		b.WriteString("\n### Dismissals\n\n")
-		writeCapped(&b, r.Dismissals, func(d reportDismissal) string {
+		writeCapped(&b, r.Dismissals, rows, func(d reportDismissal) string {
 			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Check))
 			if d.Reason != "" {
 				line += ". " + mdText(d.Reason)
@@ -348,26 +374,26 @@ func (r report) markdown() string {
 	}
 	if len(r.Deferrals) > 0 {
 		b.WriteString("\n### Deferrals\n\n")
-		writeCapped(&b, r.Deferrals, func(d reportDeferral) string {
+		writeCapped(&b, r.Deferrals, rows, func(d reportDeferral) string {
 			return fmt.Sprintf("%s, issue: %s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Issue), mdText(d.Check))
 		})
 	}
 	if len(r.Accepted) > 0 {
 		b.WriteString("\n### Accepted by the owner\n\n")
-		writeCapped(&b, r.Accepted, func(a reportAcceptance) string {
+		writeCapped(&b, r.Accepted, rows, func(a reportAcceptance) string {
 			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
 		})
 	}
 	if len(r.Standing) > 0 {
 		b.WriteString("\n### Left for a person\n\n")
-		writeCapped(&b, r.Standing, findingText)
+		writeCapped(&b, r.Standing, rows, findingText)
 	}
 	if len(r.Unfixed) > 0 {
 		b.WriteString("\n### Left unfixed\n\n")
-		writeCapped(&b, r.Unfixed, code)
+		writeCapped(&b, r.Unfixed, rows, code)
 	}
 	fmt.Fprintf(&b, "\n%s\n", r.footer())
-	return b.String()
+	return termsafe.Visible(b.String())
 }
 
 func (r report) outcomeName() string {
@@ -419,7 +445,8 @@ func (r report) footer() string {
 		return fmt.Sprintf("To let the phase take another pass, the owner runs `agtk code-review loop raise --phase %s --max %d` in a terminal.",
 			r.Phase, r.Max+1)
 	case "stalled":
-		return "Stalled: the findings left unfixed stand until a fix for each is committed and a pass records it."
+		return "Stalled: the findings left unfixed stand. No further pass opens in this phase, raising the cap does not change that, " +
+			"and a fix committed by hand stays unreviewed."
 	case "left":
 		return "Left: nothing more is reviewed; the findings left for a person stand until a person settles them."
 	case "unreliable":
@@ -454,13 +481,13 @@ func (r report) writeTable(b *strings.Builder) {
 	b.WriteString(" |\n")
 }
 
-// writeCapped writes items as a markdown list, at most reportListCap of them,
-// and a line counting the rest.
-func writeCapped[T any](b *strings.Builder, items []T, line func(T) string) {
-	for _, item := range items[:min(len(items), reportListCap)] {
+// writeCapped writes items as a markdown list, at most rows of them, and a
+// line counting the rest.
+func writeCapped[T any](b *strings.Builder, items []T, rows int, line func(T) string) {
+	for _, item := range items[:min(len(items), rows)] {
 		fmt.Fprintf(b, "- %s\n", line(item))
 	}
-	if rest := len(items) - reportListCap; rest > 0 {
+	if rest := len(items) - rows; rest > 0 {
 		fmt.Fprintf(b, "- … and %d more\n", rest)
 	}
 }

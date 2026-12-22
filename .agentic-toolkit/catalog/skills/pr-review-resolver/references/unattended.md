@@ -50,7 +50,9 @@ the worktree. Each run:
    outcome. On `stalled`, `left` or `capped`, triage nothing, but still handle the other threads
    (Phase 2 above), post every reply the ledger's entries are owed that their threads do not yet
    carry (below), and publish the loop-report comment as `triage.md`'s "On a pull request" says,
-   then report the outcome (`left` is **left for a person**). On `check`, with or without `then`,
+   then report the outcome: **left for a person** whenever
+   `agtk code-review loop report --phase pr --json` has a non-empty `standing`, even when `next`
+   is `capped` or `stalled`, and otherwise the one `next` names. On `check`, with or without `then`,
    run "The Dismissal check" first and read `status` again. On `capped`, the loop-report comment
    names the `loop raise` command. On `capped` with a `--max <n>` greater than the `max` `status` printed, the report asks the owner to run
    `agtk code-review loop raise --phase pr --max <n>`: raising a cap is the owner's decision, so
