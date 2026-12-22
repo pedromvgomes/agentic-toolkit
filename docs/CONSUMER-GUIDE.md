@@ -1007,7 +1007,9 @@ on the machine can post to it.
   parsed, so prompts, tool inputs and parameters, file contents and the working directory are never
   buffered or sent. Records that are not `api_request` events are counted and ignored.
 - **Registered sessions only.** Only events of a session that was registered with the Collector are
-  forwarded; the events of any other session are dropped and counted.
+  forwarded; the events of any other session are dropped and counted. Registering a session is
+  `agtk session init`, a separate command that is not available yet, so a running Collector receives
+  events and drops them, counted.
 - **The Outbox.** Rows wait in an on-disk Outbox bounded by `usage.outbox_max_bytes` and are sent in
   the background. A full Outbox drops its oldest rows and counts them. With `0` the Outbox holds
   nothing, and each export is forwarded before the Collector replies.
@@ -1017,8 +1019,14 @@ and waits until it answers. It needs an ingest token and refuses to start withou
 `agtk usage login` first. When a Collector of this agtk version already serves the port it prints
 `already running` and does nothing; a Collector of another version, or one sending with a different ingest token, is stopped and replaced. It exits
 1 when the port is held by another program, the Collector does not start or another start or stop
-holds the lock. `agtk monitor stop` signals the Collector, waits for the exports in flight to be
-forwarded and for the process to exit, and succeeds when none is running. Both keep their files in
+holds the lock. The Collector reads `usage.outbox_max_bytes` and `usage.request_timeout` when it
+starts, and `agtk monitor start` prints `already running` for a running Collector of the same version
+and token, so a change to either takes effect after `agtk monitor stop` and a new start.
+`agtk monitor stop` signals the Collector, waits for the exports being received to be answered and for
+the process to exit, and succeeds when none is running. Rows held in the Outbox and not yet sent stay
+on disk and the next Collector sends them; a container or job discarded after stop sets
+`usage.outbox_max_bytes` to `0`. `agtk usage logout` does not stop a running Collector, which keeps
+sending with the token it loaded until `agtk monitor stop`. Both keep their files in
 the usage state directory, `${XDG_STATE_HOME:-~/.local/state}/agentic-toolkit/usage`:
 `collector.pid`, `collector.log` and `monitor.lock`, which keeps concurrent starts and stops from
 racing.

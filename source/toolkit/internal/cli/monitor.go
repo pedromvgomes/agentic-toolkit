@@ -26,7 +26,13 @@ const (
 	monitorStartLong    = "Starts a detached collector on usage.collector_port and waits until it\n" +
 		"answers. Nothing happens, and \"already running\" is printed, when a collector\n" +
 		"of this agtk version already serves the port; a collector of another version,\n" +
-		"or one sending with a different ingest token, is stopped and replaced. Without a usable ingest token nothing is started:\n" +
+		"or one sending with a different ingest token, is stopped and replaced. The\n" +
+		"outbox bound and request timeout are read when the collector starts, so a\n" +
+		"change to usage.outbox_max_bytes or usage.request_timeout takes effect after\n" +
+		"`agtk monitor stop` and a new start. The collector forwards only sessions\n" +
+		"registered with it; registering one is `agtk session init`, which is not\n" +
+		"available yet, and until then it receives events and drops them, counted.\n" +
+		"Without a usable ingest token nothing is started:\n" +
 		"run `agtk usage login` first. The collector writes collector.log and\n" +
 		"collector.pid in the usage state directory, and monitor.lock there keeps\n" +
 		"concurrent starts and stops from racing.\n" +
@@ -39,6 +45,9 @@ const (
 	monitorStopSummary = "Stop the collector"
 	monitorStopLong    = "Signals the collector named by collector.pid in the usage state directory\n" +
 		"and waits until it exits. A collector that is not running is not an error.\n" +
+		"Stop waits for the exports being received to be answered; rows held in the\n" +
+		"outbox and not yet sent stay on disk and the next collector sends them. A\n" +
+		"container or job discarded after stop sets usage.outbox_max_bytes to 0.\n" +
 		"\n" +
 		"Exit codes:\n" +
 		"  0  the collector is not running\n" +
