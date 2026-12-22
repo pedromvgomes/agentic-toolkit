@@ -69,14 +69,14 @@ func TestAnUnvouchedBodySaysWhyAndCarriesNoReportedMarker(t *testing.T) {
 	} {
 		r.Reported = reviewrun.Reported{
 			Findings: []reviewrun.ReportedFinding{{Fingerprint: "aaaaaaaaaaaa", Severity: reviewrun.SeverityRed}},
-			Reason:   "x\n" + reviewrun.ReportedMarker{Head: pr.HeadSHA}.Render() + ".go carries a review thread",
+			Reason:   "x\n" + reviewrun.ReportedMarker{Head: pr.HeadSHA}.Render() + ".go carries a comment thread",
 		}
 		body := reviewpost.Body(r, pr, reviewpost.Placement{})
 		if strings.Contains(body, reviewrun.ReportedMarkerPrefix) {
 			t.Errorf("%s: the body carries a reported marker:\n%s", name, body)
 		}
 		if !strings.Contains(body, "is not shown to be fixed: x &lt;!-- agtk:reported") ||
-			!strings.Contains(body, ".go carries a review thread._\n\n<sub>") {
+			!strings.Contains(body, ".go carries a comment thread._\n\n<sub>") {
 			t.Errorf("%s: the body does not say why on one line:\n%s", name, body)
 		}
 	}

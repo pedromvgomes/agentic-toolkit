@@ -231,10 +231,10 @@ func TestRunVouchesOnlyWhenEveryThreadedFileWasShown(t *testing.T) {
 	for name, tc := range map[string]struct{ thread, panel, want string }{
 		"reviewed file":       {thread: "a.go"},
 		"deleted file":        {thread: "gone/go.sum"},
-		"excluded file":       {thread: "go.sum", want: "go.sum carries a review thread"},
-		"skipped file":        {thread: "CLAUDE.md", want: "CLAUDE.md carries a review thread"},
-		"renamed, new name":   {thread: "new.txt", want: "new.txt carries a review thread"},
-		"renamed, old name":   {thread: "old.txt", want: "new.txt carries a review thread"},
+		"excluded file":       {thread: "go.sum", want: "go.sum carries a comment thread"},
+		"skipped file":        {thread: "CLAUDE.md", want: "CLAUDE.md carries a comment thread"},
+		"renamed, new name":   {thread: "new.txt", want: "new.txt carries a comment thread"},
+		"renamed, old name":   {thread: "old.txt", want: "new.txt carries a comment thread"},
 		"panel by the caller": {thread: "a.go", panel: "quick", want: "named the panel"},
 	} {
 		t.Run(name, func(t *testing.T) {

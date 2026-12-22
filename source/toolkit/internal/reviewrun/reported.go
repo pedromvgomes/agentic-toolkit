@@ -105,12 +105,12 @@ func (r *Review) unvouched(namedPanel bool, excluded []review.ChangedFile, code 
 		return fmt.Sprintf("the judge was shown open threads and left out %d finding(s), each of which may restate one of them", r.omittedByJudge)
 	}
 	if path := r.hiddenThreadedFile(excluded, code); path != "" {
-		return path + " carries a review thread and was not shown to the reviewers"
+		return path + " carries a comment thread and was not shown to the reviewers"
 	}
 	return ""
 }
 
-// hiddenThreadedFile names a file that carries a review thread and that no
+// hiddenThreadedFile names a file that carries a comment thread and that no
 // reviewer saw, or is empty when there is none.
 //
 // Every thread counts, not only the App's: a relayed run cannot tell whose a
