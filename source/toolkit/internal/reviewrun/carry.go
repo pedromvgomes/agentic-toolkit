@@ -34,8 +34,10 @@ type Tried struct {
 // Carry adds findings, each with its Carried set, to what the panel found. One
 // an existing thread carries is withheld as a reviewer's is. One the panel
 // reported too stays one finding, in the panel's words, at the more serious
-// severity and introduced if either says so.
+// severity and introduced if either says so. Every one of them is still
+// reported, a withheld one included, since nothing showed it fixed.
 func (r *Review) Carry(findings []Finding) {
+	r.Reported.Findings = mergeReported(r.Reported.Findings, stillReported(findings, nil, nil))
 	keep, suppressed := r.Threads.suppress(findings)
 	r.Suppressed = append(r.Suppressed, suppressed...)
 	for _, c := range keep {
