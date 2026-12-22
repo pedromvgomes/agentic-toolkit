@@ -53,7 +53,7 @@ func OpenWith(dir string, maxBytes int64, h Hooks) (*Store, error) {
 	if maxBytes < 0 {
 		return nil, fmt.Errorf("usagestate: outbox bound %d is negative", maxBytes)
 	}
-	if err := ensureDir(dir); err != nil {
+	if err := EnsureDir(dir); err != nil {
 		return nil, err
 	}
 	return &Store{dir: dir, hooks: h, maxBytes: maxBytes}, nil

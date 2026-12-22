@@ -176,7 +176,7 @@ func clipID(id string) string {
 // the first entry, so the torn line never runs into a whole one. An entry
 // longer than logLimit is not written: no entry can take a log past its bound.
 func appendLog(dir, name string, entries [][]byte) (err error) {
-	if err := ensureDir(dir); err != nil {
+	if err := EnsureDir(dir); err != nil {
 		return err
 	}
 	lk, err := acquireLog(dir)

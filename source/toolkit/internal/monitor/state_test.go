@@ -3,6 +3,7 @@ package monitor
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -130,5 +131,28 @@ func TestPrepareLogTruncatesOnlyAboveOneMiB(t *testing.T) {
 	}
 	if fi, _ := os.Stat(LogPath(dir)); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v", fi.Mode().Perm())
+	}
+}
+
+func TestAcquireAndPrepareLogRefuseSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.WriteFile(target, []byte(strings.Repeat("x", maxLogSize+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{LockPath(dir), LogPath(dir)} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Acquire(dir, 100*time.Millisecond); err == nil {
+		t.Error("Acquire followed a symlinked lock")
+	}
+	if f, err := PrepareLog(dir); err == nil {
+		_ = f.Close()
+		t.Error("PrepareLog followed a symlinked log")
+	}
+	if fi, err := os.Stat(target); err != nil || fi.Size() != maxLogSize+1 {
+		t.Errorf("the symlink target was changed: %v %v", fi, err)
 	}
 }

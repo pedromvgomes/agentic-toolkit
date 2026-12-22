@@ -63,6 +63,26 @@ func TestOpenRefusesAStateDirectoryWritableByOtherAccounts(t *testing.T) {
 	}
 }
 
+func TestEnsureDirRefusesADirectoryWritableByOtherAccountsOrASymlink(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := usagestate.EnsureDir(dir); err != nil {
+		t.Fatalf("a new directory: %v", err)
+	}
+	if err := os.Chmod(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if err := usagestate.EnsureDir(dir); err == nil {
+		t.Error("a group-writable directory was accepted")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := usagestate.EnsureDir(link); err == nil {
+		t.Error("a symlinked directory was accepted")
+	}
+}
+
 func TestEveryWriteFailsOnceTheStateDirectoryBecomesGroupWritable(t *testing.T) {
 	s, stateDir := newStore(t)
 	if err := os.Chmod(stateDir, 0o770); err != nil {

@@ -97,10 +97,11 @@ func removeIfPresent(path string) error {
 
 // Acquire takes the exclusive monitor lock in dir, which must exist, retrying
 // until bound has passed and then returning ErrBusy. The returned function
-// releases it; the kernel also releases it when the process dies.
+// releases it; the kernel also releases it when the process dies. A symlink at
+// the lock path is refused rather than followed.
 func Acquire(dir string, bound time.Duration) (func(), error) {
 	path := LockPath(dir)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, fileMode) // #nosec G304 -- agtk's own lock file in its state directory
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, fileMode) // #nosec G304 -- agtk's own lock file in its state directory
 	if err != nil {
 		return nil, fmt.Errorf("monitor: open %s: %w", path, err)
 	}
@@ -123,11 +124,12 @@ func Acquire(dir string, bound time.Duration) (func(), error) {
 }
 
 // PrepareLog opens the collector's log for appending, owner-only. A log above
-// 1 MiB is truncated first so it stays bounded across restarts.
+// 1 MiB is truncated first so it stays bounded across restarts. A symlink at
+// the log path is refused rather than followed or truncated.
 func PrepareLog(dir string) (*os.File, error) {
 	path := LogPath(dir)
-	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
-	if fi, err := os.Stat(path); err == nil && fi.Size() > maxLogSize {
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND | syscall.O_NOFOLLOW
+	if fi, err := os.Lstat(path); err == nil && fi.Size() > maxLogSize {
 		flags |= os.O_TRUNC
 	}
 	f, err := os.OpenFile(path, flags, fileMode) // #nosec G304 -- agtk's own log file in its state directory

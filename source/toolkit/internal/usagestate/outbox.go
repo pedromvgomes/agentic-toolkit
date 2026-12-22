@@ -246,7 +246,7 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 // number, creating the Outbox when absent.
 func writeBatch(dir string, number int, raw []byte) error {
 	odir := outboxDir(dir)
-	if err := ensureDir(odir); err != nil {
+	if err := EnsureDir(odir); err != nil {
 		return err
 	}
 	return writeFileAtomic(filepath.Join(odir, batchFileName(number)), raw)

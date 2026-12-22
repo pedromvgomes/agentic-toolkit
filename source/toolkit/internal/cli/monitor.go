@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/signal"
 	"syscall"
 
@@ -69,8 +68,8 @@ func monitorSettings(ctx context.Context) (config.Usage, string, error) {
 	if err != nil {
 		return usage, "", err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return usage, "", fmt.Errorf("monitor: create %s: %w", dir, err)
+	if err := usagestate.EnsureDir(dir); err != nil {
+		return usage, "", err
 	}
 	return usage, dir, nil
 }
