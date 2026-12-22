@@ -547,17 +547,21 @@ a phase is not clean while one stands. **Acceptance** by the owner is an outcome
 settles, never the **Fixer**: the Fixer records a finding as accepted only once the owner has.
 _Avoid_: judgement, verdict, validation
 
+**Worth fixing**:
+What a **Finding** is when its **Failure scenario** can be triggered in the code as it ships, by a
+caller in the tree, an input from outside the program or a public API's documented use, and somebody
+loses something by it. Decided in **Triage** before any fix, and never because a fix failed. A
+finding that is not worth fixing is a **Dismissal**.
+_Avoid_: important, valid, actionable
+
 **Dismissal**:
 A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
-dismissed for being an improbable edge case needs both a cited reason the **Failure scenario**
-cannot arise from the code's callers (or needs several independent unlikely conditions) and a
-limited impact, judged by what the **Failure scenario** would do rather than by the finding's
-category: one that would let an unprivileged party read or change data they may not, bypass
-authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail
-silently in production is never dismissed as improbable, and a `security:prompt-injection`
-finding is never dismissed at all. A finding dismissed for yielding nothing needs the same limited
-impact, a cited line showing where its hostile input is set and who can write it there, and that
-writer already holding at least what the failure would give them, on the same axis. A change
+that is not **Worth fixing** is dismissed with its callers cited as evidence, whatever its **Failure
+scenario** would damage if it could happen; one that is reachable and leaks, corrupts or bypasses
+access is never dismissed on that ground. A `security:prompt-injection` finding is never dismissed at
+all. A finding dismissed for yielding nothing needs a limited impact, a cited line showing where its
+hostile input is set and who can write it there, and that writer already holding at least what the
+failure would give them, on the same axis. A change
 that removes the behaviour a finding concerns is never its fix, unless the finding's own claim is
 that the code should not exist.
 Never handed to a **Reviewer**. On a pull request a dismissal is
