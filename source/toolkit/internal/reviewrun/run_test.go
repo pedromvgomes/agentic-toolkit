@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	agentic "github.com/pedromvgomes/agentic-driver"
-	"github.com/pedromvgomes/agentic-driver/agentictest"
+	agentic "go.pedromvgomes.dev/agentic-driver"
+	"go.pedromvgomes.dev/agentic-driver/agentictest"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"

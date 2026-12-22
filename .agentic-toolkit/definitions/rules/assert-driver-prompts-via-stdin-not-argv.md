@@ -12,7 +12,7 @@ what the run actually sent.
 
 ## Applies to
 
-Go tests that use `github.com/pedromvgomes/agentic-driver/agentictest.Fake` to assert on
+Go tests that use `go.pedromvgomes.dev/agentic-driver/agentictest.Fake` to assert on
 driver invocations — currently `source/toolkit/internal/curator/tests/` and
 `source/toolkit/internal/reviewrun/`. Flags and other argv-only values (e.g. `-s read-only`)
 still belong on `Recorded(t).Args`; only prompt/diff content lives on stdin.

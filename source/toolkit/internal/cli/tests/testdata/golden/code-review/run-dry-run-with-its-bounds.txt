@@ -12,7 +12,7 @@ This panel does not validate, so its findings are not checked by a validator.
 
 This panel runs no judge, so what its reviewers find, once suppressed, is the review.
 
-  unified (reviewer) — claudecode, claude-opus-5-5
+  unified (reviewer) — claudecode, opus
 
 ------------------------------------------------------------------------
 === prompt for unified (<n> bytes) ===
