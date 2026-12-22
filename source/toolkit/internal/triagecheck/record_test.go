@@ -109,9 +109,9 @@ func TestAReportThatDoesNotHoldTogetherIsRefused(t *testing.T) {
 	}
 }
 
-// A step that contradicts git or the contract marks the ledger unreliable,
-// naming every way it does.
-func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
+// A report that contradicts git or the contract is rejected, naming every way
+// it does, and its step stays open.
+func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
 	improbable := func(set obj) obj {
 		return with(dismissal("fp-1"), with(obj{"improbable": true, "improbable_because": "only a root user reaches it"}, set))
 	}
@@ -194,20 +194,19 @@ func TestAStepThatContradictsTheContractIsUnreliable(t *testing.T) {
 				findings = []any{finding("fp-1", "RED")}
 			}
 			wantFailure(t, c.name, r.recordReview(obj{"findings": findings, "origin_base": base}, c.entries),
-				unreliable(c.errs...))
-			wantFields(t, "status", r.status(), map[string]any{"next": "unreliable",
-				"reason": "pass 1: " + strings.Join(c.errs, "; ")})
+				violating(c.errs...))
+			r.wantViolations(c.errs)
 		})
 	}
 }
 
 // A review whose findings are not a list is judged on its own: no decision is
 // matched against findings it does not hold.
-func TestAReviewWhoseFindingsAreNotAListIsUnreliable(t *testing.T) {
+func TestAReviewWhoseFindingsAreNotAListIsRejected(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
 	wantFailure(t, "findings that are not a list", r.recordPass("fp-1", []any{with(dismissal("fp-1"), obj{"decision": "ignore"})}),
-		unreliable("the findings are a str, not a list"))
+		violating("the findings are a str, not a list"))
 }
 
 // Evidence counts a file's lines as git stores them: the last line counts
@@ -222,7 +221,7 @@ func TestEvidenceIsHeldToTheLinesAtHead(t *testing.T) {
 			"improbable_because": "only a root user reaches it"})}
 	}
 	wantFailure(t, "evidence past the ends", r.recordPass([]any{finding("fp-1", "RED")}, cites("e.go:1", "n.go:3")),
-		unreliable("fp-1: evidence 'e.go:1' is outside e.go's 0 lines at HEAD",
+		violating("fp-1: evidence 'e.go:1' is outside e.go's 0 lines at HEAD",
 			"fp-1: evidence 'n.go:3' is outside n.go's 2 lines at HEAD"))
 
 	r = newRepo(t)
@@ -265,7 +264,7 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		wantFailure(t, "evidence the change wrote",
 			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
 				[]any{noGain("a.go:3", "b.go:1", "b.go:2")}),
-			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: b.go"))
+			violating("fp-1: dismissed as no gain on evidence the change itself wrote: b.go"))
 	})
 	t.Run("evidence in a file unchanged since the ledger's origin base", func(t *testing.T) {
 		r := newRepo(t)
@@ -284,7 +283,7 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		r.commit("a.go", 1)
 		r.mustBegin("pass")
 		wantFailure(t, "evidence the change wrote", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}),
-			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
+			violating("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
 	})
 	t.Run("a later pass's document base does not replace the ledger's", func(t *testing.T) {
 		r := newRepo(t)
@@ -296,7 +295,7 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		wantFailure(t, "evidence the change wrote",
 			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": r.head()},
 				[]any{noGain("a.go:3")}),
-			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
+			violating("fp-1: dismissed as no gain on evidence the change itself wrote: a.go"))
 	})
 	t.Run("evidence in a changed file with a non-ASCII name", func(t *testing.T) {
 		r := newRepo(t)
@@ -306,7 +305,7 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		wantFailure(t, "evidence the change wrote",
 			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
 				[]any{noGain("défaut.go:1")}),
-			unreliable("fp-1: dismissed as no gain on evidence the change itself wrote: défaut.go"))
+			violating("fp-1: dismissed as no gain on evidence the change itself wrote: défaut.go"))
 	})
 	t.Run("evidence that is not a citation", func(t *testing.T) {
 		r := newRepo(t)
@@ -316,7 +315,7 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		wantFailure(t, "a malformed citation",
 			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
 				[]any{noGain("a.go")}),
-			unreliable("fp-1: evidence 'a.go' is not path:line or path:start-end"))
+			violating("fp-1: evidence 'a.go' is not path:line or path:start-end"))
 	})
 	t.Run("evidence in a changed file cited by a non-canonical path", func(t *testing.T) {
 		r := newRepo(t)
@@ -326,13 +325,13 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		wantFailure(t, "evidence the change wrote",
 			r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}, "origin_base": base},
 				[]any{noGain("./a.go:1")}),
-			unreliable("fp-1: evidence './a.go:1' is not a repo-relative path"))
+			violating("fp-1: evidence './a.go:1' is not a repo-relative path"))
 	})
 	t.Run("no origin base", func(t *testing.T) {
 		r := newRepo(t)
 		r.mustBegin("pass")
 		wantFailure(t, "no origin base", r.recordPass([]any{finding("fp-1", "AMBER")}, []any{noGain("a.go:3")}),
-			unreliable("fp-1: dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none"))
+			violating("fp-1: dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none"))
 	})
 	t.Run("an origin base that names no commit", func(t *testing.T) {
 		r := newRepo(t)
@@ -342,9 +341,7 @@ func TestANoGainDismissalIsHeldToEvidenceTheChangeDidNotWrite(t *testing.T) {
 		if res.code == 0 || !strings.Contains(res.stderr, "origin_base 'nope' names no commit") {
 			t.Errorf("an origin base naming no commit exited %d:\n%s", res.code, res.stderr)
 		}
-		if r.ledger()["unreliable"] != nil {
-			t.Errorf("a base git cannot resolve marked the step unreliable: %v", r.ledger()["unreliable"])
-		}
+		r.wantViolations()
 	})
 }
 
@@ -359,7 +356,7 @@ func TestAStepsCommitsAreItsFixesAndNothingElse(t *testing.T) {
 		wantFailure(t, "fixes naming no commit",
 			r.recordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED"), finding("fp-3", "RED")},
 				[]any{fixedBy("fp-1", "nope"), fixedBy("fp-2", ""), without(fixedBy("fp-3", ""), "commit")}),
-			unreliable("fp-1: fixed, but names no commit that exists ('nope')",
+			violating("fp-1: fixed, but names no commit that exists ('nope')",
 				"fp-2: fixed, but names no commit that exists ('')",
 				"fp-3: fixed, but names no commit that exists (None)"))
 	})
@@ -368,14 +365,14 @@ func TestAStepsCommitsAreItsFixesAndNothingElse(t *testing.T) {
 		before := r.head()
 		r.mustBegin("pass")
 		wantFailure(t, "a fix outside the range", r.recordPass(red, []any{fixedBy("fp-1", before)}),
-			unreliable("fp-1: fixed by "+before[:12]+", which is not in this step's range"))
+			violating("fp-1: fixed by "+before[:12]+", which is not in this step's range"))
 	})
 	t.Run("a commit no fix names", func(t *testing.T) {
 		r := newRepo(t)
 		r.mustBegin("pass")
 		sha := r.commit("a.go", 1)
 		wantFailure(t, "a commit no fix names", r.recordPass(red, []any{dismissal("fp-1")}),
-			unreliable("commit "+sha[:12]+" is in this step's range and no reported fix names it"))
+			violating("commit "+sha[:12]+" is in this step's range and neither a reported fix nor other_commits names it"))
 	})
 	t.Run("a head off the step's start", func(t *testing.T) {
 		r := newRepo(t)
@@ -384,7 +381,10 @@ func TestAStepsCommitsAreItsFixesAndNothingElse(t *testing.T) {
 		start := r.head()
 		r.git("reset", "--quiet", "--hard", "HEAD~1")
 		wantFailure(t, "a head off the start", r.recordPass([]any{}, []any{}),
-			unreliable("HEAD "+r.head()[:12]+" does not descend from the step's start "+start[:12]))
+			rejectedFor("commits a rejected report covered are not in this branch's history: "+start[:12],
+				"HEAD "+r.head()[:12]+" does not descend from the step's start "+start[:12]))
+		r.git("reset", "--quiet", "--hard", start)
+		r.mustRecordPass([]any{}, []any{})
 	})
 	t.Run("changes no commit accounts for", func(t *testing.T) {
 		r := newRepo(t)
@@ -393,7 +393,7 @@ func TestAStepsCommitsAreItsFixesAndNothingElse(t *testing.T) {
 		r.writeFile("new.txt", "made by the step\n")
 		r.writeFile("a.go", "changed\n")
 		wantFailure(t, "a stray change", r.recordPass([]any{}, []any{}),
-			unreliable("the worktree holds changes no commit accounts for: M a.go, ?? new.txt"))
+			violating("the worktree holds changes no commit accounts for: M a.go, ?? new.txt"))
 	})
 	t.Run("a fix elsewhere is a warning", func(t *testing.T) {
 		r := newRepo(t)
@@ -505,7 +505,7 @@ func TestAPromptInjectionFindingIsOnlyLeftForAPerson(t *testing.T) {
 		r := newRepo(t)
 		r.mustBegin("pass")
 		wantFailure(t, "a dismissed "+category, r.recordPass([]any{injected(category, "RED")}, []any{dismissal("fp-inj")}),
-			unreliable("fp-inj: a prompt-injection finding is never dismissed; it is left for a person"))
+			violating("fp-inj: a prompt-injection finding is never dismissed; it is left for a person"))
 	}
 	for _, e := range []obj{
 		with(left, obj{"decision": "fix", "escalation": nil, "outcome": "unfixed"}),
@@ -517,7 +517,7 @@ func TestAPromptInjectionFindingIsOnlyLeftForAPerson(t *testing.T) {
 		r := newRepo(t)
 		r.mustBegin("pass")
 		wantFailure(t, "a prompt-injection finding settled otherwise", r.recordPass([]any{injected("security:prompt-injection", "AMBER")}, []any{e}),
-			unreliable(fmt.Sprintf("fp-inj: a prompt-injection finding is left for a person (escalate/person/left), not %s/%s/%s",
+			violating(fmt.Sprintf("fp-inj: a prompt-injection finding is left for a person (escalate/person/left), not %s/%s/%s",
 				ledgerdoc.Str(e["decision"]), ledgerdoc.Str(e["escalation"]), ledgerdoc.Str(e["outcome"]))))
 	}
 
@@ -525,7 +525,7 @@ func TestAPromptInjectionFindingIsOnlyLeftForAPerson(t *testing.T) {
 	r.mustBegin("pass")
 	wantFailure(t, "a finding left for a person with an unknown harm",
 		r.recordPass([]any{injected("security:prompt-injection", "GREEN")}, []any{with(left, obj{"harm": "mild"})}),
-		unreliable("fp-inj: harm 'mild' is not one of none|security|data|silent"))
+		violating("fp-inj: harm 'mild' is not one of none|security|data|silent"))
 
 	r = newRepo(t)
 	r.mustBegin("pass")
@@ -688,7 +688,7 @@ func TestTheDismissalCheckHoldsItsVerdictsToTheDismissals(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := setup(t)
-			wantFailure(t, c.name, r.recordCheck(c.verdicts, c.entries), unreliable(c.errs...))
+			wantFailure(t, c.name, r.recordCheck(c.verdicts, c.entries), violating(c.errs...))
 		})
 	}
 
@@ -843,7 +843,7 @@ func TestADeferralGhCannotVouchForIsRefused(t *testing.T) {
 		r.mustBegin("pass")
 		wantFailure(t, "an introduced red deferral",
 			r.recordPass([]any{finding("fp-1", "RED")}, []any{with(deferral("fp-1", "owner/repo#7"), obj{"evidence": []string{"b.go:1"}})}),
-			unreliable("fp-1: a RED finding the change introduced is never deferred; it is fixed. "+
+			violating("fp-1: a RED finding the change introduced is never deferred; it is fixed. "+
 				"Only a preexisting one may be, and a finding with no origin is introduced",
 				"fp-1: evidence 'b.go:1' names a file absent at HEAD"))
 	})
@@ -1065,7 +1065,7 @@ func TestAnAcceptedIntroducedRedNeitherStallsNorAwaitsTheCheck(t *testing.T) {
 	r.mustBegin("check")
 	wantFailure(t, "a verdict on an acceptance",
 		r.recordCheck([]any{obj{"fingerprint": "fp-1", "verdict": "agree"}, obj{"fingerprint": "fp-3", "verdict": "agree"}}, []any{}),
-		unreliable("'fp-1': a verdict on no dismissal awaiting the check"))
+		violating("'fp-1': a verdict on no dismissal awaiting the check"))
 
 	r = newRepo(t)
 	r.mustBegin("pass")
@@ -1158,24 +1158,21 @@ func TestAnAcceptanceTheOwnerNeverRecordedIsRefusedAndNoted(t *testing.T) {
 }
 
 // An acceptance the owner never recorded is noted under refused_acceptances
-// when the same report also contradicts the contract, so the step marks the
-// ledger unreliable instead of being refused.
-func TestAnUnrecordedAcceptanceIsNotedWhenTheStepIsUnreliable(t *testing.T) {
+// when the same report also contradicts the contract.
+func TestAnUnrecordedAcceptanceIsNotedWhenTheReportIsRejected(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
 	injected := with(finding("fp-2", "RED"), obj{"category": "security:prompt-injection"})
 	res := r.recordPass([]any{finding("fp-1", "RED"), injected},
 		[]any{acceptance("fp-1", "none"), dismissal("fp-2")})
-	if res.code != 1 || !strings.HasPrefix(res.stderr, "triage unreliable:\n") {
-		t.Fatalf("exited %d, want the step unreliable:\n%s", res.code, res.stderr)
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: the report contradicts") ||
+		!strings.Contains(res.stderr, "noted under refused_acceptances") {
+		t.Fatalf("exited %d, want the report rejected and the claim noted:\n%s", res.code, res.stderr)
 	}
 	ledger := r.ledger()
-	if ledger["unreliable"] == nil {
-		t.Errorf("the ledger is not unreliable: %v", ledger)
-	}
 	refused := ledgerdoc.AsList(ledger["refused_acceptances"])
 	if len(refused) != 1 {
-		t.Fatalf("an unreliable step left %d refused_acceptances, want 1: %v", len(refused), refused)
+		t.Fatalf("a rejected report left %d refused_acceptances, want 1: %v", len(refused), refused)
 	}
 	wantFields(t, "the refused claim", refused[0].(map[string]any), map[string]any{"fingerprint": "fp-1", "head": r.head(), "pass": 1.0})
 }

@@ -52,6 +52,9 @@ type Step struct {
 	HeadAfter string
 	// Commits is the commits the step landed, oldest first.
 	Commits []string
+	// OtherCommits is the commits among Commits that the report named with a
+	// reason of their own rather than as a finding's fix.
+	OtherCommits []OtherCommit
 	// Fingerprints is the fingerprints the step decided, sorted.
 	Fingerprints []string
 	// Unfixed is the fingerprints the step left standing, sorted: a phase
@@ -59,6 +62,12 @@ type Step struct {
 	Unfixed []string
 	// Warnings is what the step noticed without refusing it.
 	Warnings []string
+}
+
+// OtherCommit is a commit a step landed that no finding's fix names, and why
+// it is there.
+type OtherCommit struct {
+	Commit, Reason string
 }
 
 // Load takes the ledger's lock and reads the phase's ledger in the repository
@@ -212,6 +221,13 @@ func (l *Ledger) appendStep(name string, s Step) {
 		"warnings":     ledgerdoc.StrsToAny(s.Warnings),
 		"recorded":     now(),
 	}
+	if len(s.OtherCommits) > 0 {
+		others := make([]any, len(s.OtherCommits))
+		for i, o := range s.OtherCommits {
+			others[i] = obj{"commit": o.Commit, "reason": o.Reason}
+		}
+		step["other_commits"] = others
+	}
 	if reviewed, ok := open["reviewed"].(obj); ok {
 		step["reviewed"] = maps.Clone(reviewed)
 	}
@@ -227,10 +243,112 @@ func (l *Ledger) ApplyVerdicts(updates map[int]obj) {
 	}
 }
 
-// MarkUnreliable records why the phase can no longer be trusted. A phase
-// marked unreliable does nothing more.
-func (l *Ledger) MarkUnreliable(reason string) {
-	l.doc["unreliable"] = reason
+// MaxViolations is how many rejected reports the open step takes before the
+// phase is rejected and only a person can say what happens to the step.
+const MaxViolations = 3
+
+// Locks is what the rejected reports of the open step fixed, by fingerprint
+// and then by the name of what is locked. A report recorded into the step
+// afterwards is held to every one of them. The names are the Lock constants.
+type Locks map[string]map[string]string
+
+const (
+	// LockFinding marks a finding a rejected report held, so the findings of
+	// the step never shrink. LockDecisionDue marks one whose severity was no
+	// known one, which a pass decides as an AMBER: it never becomes a remark.
+	// Both hold LockSet.
+	LockFinding     = "finding"
+	LockDecisionDue = "decision_due"
+	// LockNotDismissed marks a finding a rejected report decided and did not
+	// dismiss, so it is never dismissed in the step. It holds LockSet.
+	LockNotDismissed = "not_dismissed"
+	// The rest hold the value as first given.
+	LockSeverity = "severity"
+	LockCategory = "category"
+	LockOrigin   = "origin"
+	LockHarm     = "harm"
+	LockVerdict  = "verdict"
+
+	LockSet = "yes"
+)
+
+// Set locks name for fingerprint at value, unless it is already locked: a
+// value stays as first given.
+func (k Locks) Set(fingerprint, name, value string) {
+	if k[fingerprint] == nil {
+		k[fingerprint] = map[string]string{}
+	}
+	if _, ok := k[fingerprint][name]; !ok {
+		k[fingerprint][name] = value
+	}
+}
+
+// Locks is what the open step's rejected reports locked, and empty when none
+// was rejected.
+func (l *Ledger) Locks() Locks {
+	out := Locks{}
+	open, _ := l.doc["open"].(obj)
+	stored, _ := open["locks"].(obj)
+	for fp, raw := range stored {
+		values, _ := raw.(obj)
+		for name, value := range values {
+			out.Set(fp, name, ledgerdoc.AsString(value))
+		}
+	}
+	return out
+}
+
+// RejectReport records in the open step that a report recorded into it was
+// rejected at head for errs, and adds to the step's locks what that report
+// locks. The step stays open, and recording it drops both.
+func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
+	open := l.doc["open"].(obj)
+	held := l.Locks()
+	for fp, values := range locks {
+		for name, value := range values {
+			held.Set(fp, name, value)
+		}
+	}
+	if len(held) > 0 {
+		stored := obj{}
+		for fp, values := range held {
+			row := obj{}
+			for name, value := range values {
+				row[name] = value
+			}
+			stored[fp] = row
+		}
+		open["locks"] = stored
+	}
+	open["violations"] = append(ledgerdoc.AsList(open["violations"]),
+		obj{"at": now(), "head": head, "errors": ledgerdoc.StrsToAny(errs)})
+}
+
+// reopenUnreliable clears the mark of a ledger whose step was marked
+// unreliable, so the step is open again from its start and is triaged or
+// checked anew: the mark names no judgement to hold the next report to. A
+// step whose start is not in head's history keeps the mark, which state
+// answers as rejected.
+//
+// The step has been triaged, so `loop run` must not restart it at HEAD past
+// the commits made since: it is owned by begin and triage, as a resumed step
+// is.
+func reopenUnreliable(git reviewgit.Repo, ledger obj) error {
+	if !ledgerdoc.Truthy(ledger["unreliable"]) {
+		return nil
+	}
+	if open, ok := ledger["open"].(obj); ok {
+		head, err := git.Head()
+		if err != nil {
+			return err
+		}
+		if !git.IsAncestor(ledgerdoc.AsString(open["head"]), head) {
+			return nil
+		}
+		delete(open, openedByKey)
+	}
+	ledger["unreliable"] = nil
+	return nil
 }
 
 // ClearOpen closes the open step.
@@ -251,7 +369,9 @@ func ledgerPath(git reviewgit.Repo, phase string) (string, string, error) {
 }
 
 // load returns the ledger at path, or nil and the reason the stored ledger was
-// set aside as lost. Both are empty when there is no ledger.
+// set aside as lost. Both are empty when there is no ledger. A step the stored
+// ledger marks unreliable is returned reopened (reopenUnreliable); the file
+// keeps the mark until a command that writes the ledger saves it.
 func load(git reviewgit.Repo, path string) (obj, string, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, "", nil
@@ -279,6 +399,9 @@ func load(git reviewgit.Repo, path string) (obj, string, error) {
 				return nil, fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12)), nil
 			}
 		}
+	}
+	if err := reopenUnreliable(git, ledger); err != nil {
+		return nil, "", err
 	}
 	return ledger, "", nil
 }

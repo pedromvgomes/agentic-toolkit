@@ -40,7 +40,7 @@ comment on the pull request.
 | **stalled** | a decided fix landed no commit, so the same finding stands with nothing changed | stop, `agtk:failed` | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **capped** | the last pass the cap allows landed fixes no review has read, including the fixes for dismissals the Dismissal check overturned with no pass left to review them | stop, `agtk:failed` | go on to step 9; the review is reported not clean, with the loop-report comment's link |
 | **no verdict** | the review could not look: a reviewer that did not answer, an engine that did not start | stop, `agtk:failed` | stop, `agtk:needs-human` |
-| **triage unreliable** | the checker refused a step (`record` exited 1) and marked the ledger unreliable | stop, `agtk:failed` | stop, `agtk:needs-human` |
+| **rejected** | `status` answered `rejected`: three reports of a step were refused as violations, or commits one covered left the history | stop, `agtk:failed` | stop, `agtk:needs-human` |
 | **left for a person** | a prompt-injection finding stands, whether `status` answered `left`, `capped` or `stalled` | stop, `agtk:needs-human` | stop, `agtk:needs-human`, once the loop has posted its replies and the loop-report comment |
 | **unchecked thread** | unattended only: an unresolved thread holds a comment from an author the resolver did not check | — | stop, `agtk:needs-human` |
 

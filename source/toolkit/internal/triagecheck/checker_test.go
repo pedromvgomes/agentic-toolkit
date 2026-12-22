@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
@@ -306,14 +307,42 @@ func refusedWith(head string, errs []string) string {
 	return out
 }
 
-// unreliable is what record prints for a step that contradicts git or the
-// contract.
-func unreliable(errs ...string) string {
-	out := "triage unreliable:\n"
+// violating is what record prints for a report that contradicts git or the
+// contract and can still be corrected.
+func violating(errs ...string) string {
+	out := "refused: the report contradicts git or the contract; the step was not recorded and is still open. " +
+		"The phase is rejected at 3 such reports.\n" +
+		"Correct what is wrong, keep every other judgement as it was given, and run record again:\n"
 	for _, e := range errs {
 		out += "  - " + e + "\n"
 	}
 	return out
+}
+
+// rejectedFor is what record prints once the phase is rejected.
+func rejectedFor(reason string, errs ...string) string {
+	out := "triage rejected: " + reason + ". The owner decides what happens to the step: ask them.\n"
+	for _, e := range errs {
+		out += "  - " + e + "\n"
+	}
+	return out
+}
+
+// wantViolations fails unless the phase is open and holds one rejected report
+// for each of errs.
+func (r *repo) wantViolations(errs ...[]string) {
+	r.t.Helper()
+	st := r.status()
+	if st["next"] != "open" {
+		r.t.Errorf("the phase is %v, not open: %v", st["next"], st)
+	}
+	var got [][]string
+	for _, raw := range ledgerdoc.AsList(st["violations"]) {
+		got = append(got, ledgerdoc.AsStrings(raw.(map[string]any)["errors"]))
+	}
+	if !reflect.DeepEqual(got, errs) {
+		r.t.Errorf("the open step holds the violations %v, want %v", got, errs)
+	}
 }
 
 // wantFailure fails unless res exited 1 printing exactly stderr and nothing
@@ -748,7 +777,6 @@ func TestARelativeDocumentIsReadFromTheRepository(t *testing.T) {
 	r.writeFile("../review.json", `{"findings": []}`)
 	r.writeFile("../report.json", `[]`)
 	res := r.record(RecordOptions{Findings: "../review.json", Report: "../report.json"})
-	wantFailure(t, "a report that is not an object", res, unreliable("the report entries are a NoneType, not a list"))
-	wantFields(t, "status", r.status(), map[string]any{"next": "unreliable",
-		"reason": "pass 1: the report entries are a NoneType, not a list"})
+	wantFailure(t, "a report that is not an object", res, violating("the report entries are a NoneType, not a list"))
+	r.wantViolations([]string{"the report entries are a NoneType, not a list"})
 }

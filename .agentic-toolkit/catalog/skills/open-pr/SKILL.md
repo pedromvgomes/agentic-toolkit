@@ -228,7 +228,7 @@ clean means the pull request is open and its review is not clean, so say that, l
 loop-report comment the loop posted on stalled, capped and left for a person, and do not
 describe the branch as shipped. Stalled and capped finished their replies, so a caller may go on
 with what follows the review; left for a person finished its replies but still stops the caller,
-and no verdict, an unchecked thread and triage unreliable did not finish them.
+and no verdict, an unchecked thread and rejected did not finish them.
 
 ## What this skill never does
 

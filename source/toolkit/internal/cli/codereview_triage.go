@@ -15,8 +15,12 @@ const (
 		"and, for a deferral's issue and an accepted finding's tracked issue, GitHub\n" +
 		"through gh.\n" +
 		"\n" +
-		"Exit status: 0 the step holds or the command succeeded, 1 the step is\n" +
-		"unreliable or the command was refused, 2 a usage error."
+		"A report that is refused leaves its step open, to be corrected and recorded\n" +
+		"again. One that contradicts git or the contract also locks what it validly\n" +
+		"judged, and the third such report leaves the phase rejected, for the owner.\n" +
+		"\n" +
+		"Exit status: 0 the step holds or the command succeeded, 1 the step was not\n" +
+		"recorded or the command was refused, 2 a usage error."
 
 	codeReviewTriageRecordSummary = "Check a step's report against git and record it in the ledger"
 

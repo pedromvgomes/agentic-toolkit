@@ -84,7 +84,7 @@ agtk backlog state "$item" --to agtk:in-review
 
 The loop's outcomes are step 8's, in `references/review.md`: clean, stalled and capped go on to
 step 9, stalled and capped reported as not clean with the loop-report comment's link; no
-verdict, triage unreliable and left for a person → **stop** (`agtk:needs-human`), and an **unchecked
+verdict, rejected and left for a person → **stop** (`agtk:needs-human`), and an **unchecked
 thread** is the same `agtk:needs-human` stop, linking each thread and never quoting its text. The loop resumes from
 its own `pr` ledger, as "The review ledgers" below says.
 
@@ -132,7 +132,7 @@ agtk code-review loop status --phase local   # or --phase pr
 - **A ledger for this branch** is resumed where its `next` says, as "Clean, stalled, capped" in
   `triage.md` reads it: `review` runs the next pass over its `base`..`head`, `check` runs the
   Dismissal check (with `then`, the phase then answers that ending), and `stalled`, `capped` or
-  `unreliable` is that outcome again, acted on as `references/review.md` says for its phase —
+  `rejected` is that outcome again, acted on as `references/review.md` says for its phase —
   never a reason to run the step over for a different answer. A `pr` phase that is `stalled` or
   `capped` has its replies and loop-report comment checked and finished first, as
   `review-pull-request`'s "Finishing a phase that is not clean" says.

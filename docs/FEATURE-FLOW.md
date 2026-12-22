@@ -307,13 +307,15 @@ five passes by default and ten at most. Every pass is the same three roles, each
 The run state lives in a **ledger** outside the worktree, one per phase, so it is never committed
 or shown to a reviewer, and it survives a session restart: a restarted run resumes where the
 ledger says, and a lost one restarts its phase at pass 1 and says so. A checker compares each
-pass's triage with what git shows before the pass is recorded; a pass it refuses is **triage
-unreliable**.
+pass's triage with what git shows before the pass is recorded; a pass it refuses stays
+open, is corrected and is recorded again, with what it validly judged held as first given. After
+three such refusals, or when a commit a refused pass covered has left the history, the phase is
+**rejected**.
 
 The loop is **clean** when a pass leaves nothing to fix — it found nothing, or dismissed all it
 found — and the Dismissal check has agreed. It is not clean when it **stalls** (a decided fix
 landed no commit), is **capped** (the last pass the cap allows, five by default, still landed fixes nobody reviewed), reaches
-**no verdict** (the review could not look) or is **triage unreliable**. Each of those stops the
+**no verdict** (the review could not look) or is **rejected**. Each of those stops the
 run without a pull request, the commits left on the branch; unattended, the item is labelled
 `agtk:failed`. The report then carries the loop's own account, `agtk code-review loop report
 --phase local`.
@@ -345,7 +347,7 @@ commits, the dismissals and deferrals with the check's verdicts, and what the ow
 such as `agtk code-review loop raise --phase pr --max <n>`. Stalled and capped then go on to make
 the pull request mergeable, and the closing report says the review is not clean and links that
 comment: you decide from it whether to merge as it stands or raise the cap, after which running
-`review-pull-request` again takes the next pass. Left for a person, no verdict, triage unreliable
+`review-pull-request` again takes the next pass. Left for a person, no verdict, rejected
 and an unchecked thread stop the run with the pull request open and not ready: unattended, the
 item is labelled `agtk:needs-human`.
 
@@ -369,7 +371,7 @@ the wait carries its own `--cap 2h`, so each push restarts it, and the same chec
 after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a
 cloud session, polls for itself on the same rules. Reaching the cap with anything else pending
 or failing, a repeated failure, or a PR review loop that stopped (left for a person, no verdict,
-triage unreliable, an unchecked thread) stops the run: the pull request is open, and the work is
+rejected, an unchecked thread) stops the run: the pull request is open, and the work is
 not done.
 
 **The pull request closes the item.** Its body carries `Closes #<item>`, and on the Feature's

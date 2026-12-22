@@ -533,3 +533,117 @@ func TestReportEscapesFreeText(t *testing.T) {
 		t.Errorf("the report has no footer:\n%s", got)
 	}
 }
+
+// A rejected phase's report says so, lists every violation of its rejected
+// reports and leaves the next step to the owner; a phase whose rejected report
+// can still be corrected reads as open.
+func TestTheReportShowsARejectedPhaseAndItsViolations(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	reject := func(errs ...string) {
+		t.Helper()
+		ledger, _, err := Load(r.dir, "local")
+		if err != nil || ledger == nil {
+			t.Fatalf("the ledger did not load: %v", err)
+		}
+		defer ledger.Release()
+		ledger.RejectReport(errs, r.head(), Locks{"fp-1": {LockSeverity: "RED"}})
+		if err := ledger.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reject("fp-1: `one` <b>")
+	reject("two", "three")
+	if out := r.mustReport(); !strings.Contains(out, "## Review loop (local): open\n") || strings.Contains(out, "### Violations") {
+		t.Errorf("a correctable step does not read as open:\n%s", out)
+	}
+	reject("four")
+	out := r.mustReport()
+	for _, want := range []string{
+		"## Review loop (local): rejected\n",
+		"The phase is not clean: its open pass is not recorded: 3 reports of this pass were rejected.\n",
+		"### Violations\n\n- fp-1: 'one' &lt;b>\n- two\n- three\n- four\n",
+		"Rejected: the loop takes no further step in this phase until the owner decides what happens to the open one.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not say %q:\n%s", want, out)
+		}
+	}
+	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"outcome": "rejected", "step": "pass", "clean": false,
+		"reason": "3 reports of this pass were rejected", "violations": []any{"fp-1: `one` <b>", "two", "three", "four"}})
+}
+
+// A pass holding a rejected report is corrected, never reviewed again: a
+// review would restart it at HEAD, past the commits its report must name.
+func TestOpenReviewRefusesAPassHoldingARejectedReport(t *testing.T) {
+	r := newRepo(t)
+	if _, res := r.openReview(nil); res.code != 0 {
+		t.Fatalf("the pass did not open:\n%s", res.stderr)
+	}
+	ledger := r.ledger()
+	ledger["open"].(map[string]any)["violations"] = []any{obj{"at": "t", "head": r.head(), "errors": []any{"wrong"}}}
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	r.commit("a.go", 1)
+	_, res := r.openReview(nil)
+	wantFailure(t, "a review of a rejected pass", res, "refused: this pass holds a rejected report; correct it and record it again "+
+		"with `agtk code-review triage record`\n")
+}
+
+// A pass whose step a ledger marks unreliable reopens from its own start: a
+// review never restarts it at HEAD.
+func TestOpenReviewNeverRestartsAReopenedUnreliablePass(t *testing.T) {
+	r := newRepo(t)
+	if _, res := r.openReview(nil); res.code != 0 {
+		t.Fatalf("the pass did not open:\n%s", res.stderr)
+	}
+	ledger := r.ledger()
+	ledger["unreliable"] = "pass 1: wrong"
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	start := r.head()
+	r.commit("a.go", 1)
+	_, res := r.openReview(nil)
+	if res.code != 1 || !strings.Contains(res.stderr, "its start is kept") {
+		t.Errorf("the review exited %d:\n%s", res.code, res.stderr)
+	}
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "open", "began_at": start})
+}
+
+// A head git no longer holds cannot be shown to be in the history, so the step
+// it was rejected at is not taken up again.
+func TestARejectedHeadGitNoLongerHoldsRejectsThePhase(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	gone := strings.Repeat("d", 40)
+	ledger := r.ledger()
+	ledger["open"].(map[string]any)["violations"] = []any{obj{"at": "t", "head": gone, "errors": []any{"wrong"}}}
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	wantFields(t, "the phase", r.status(), map[string]any{"next": "rejected", "missing": []any{gone}})
+}
+
+// The report lists each commit a step made that no finding's fix names, with
+// its reason and the step it belongs to.
+func TestTheReportListsTheOtherCommitsOfEachStep(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	sha := r.commit("a.go", 1)
+	r.recordStep(nil, nil, nil)
+	if out := r.mustReport(); strings.Contains(out, "### Other commits") {
+		t.Errorf("a phase with no other commits lists some:\n%s", out)
+	}
+	ledger := r.ledger()
+	ledger["steps"].([]any)[0].(map[string]any)["other_commits"] = []any{obj{"commit": sha, "reason": "kills a <mutant>"}}
+	if err := save(r.ledgerFile(), ledger); err != nil {
+		t.Fatal(err)
+	}
+	if out, want := r.mustReport(), "### Other commits\n\n- `"+sha[:12]+"` (pass 1): kills a &lt;mutant>\n"; !strings.Contains(out, want) {
+		t.Errorf("the report does not say %q:\n%s", want, out)
+	}
+	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"other_commits": []any{
+		map[string]any{"sha": sha, "step": "pass", "pass": 1.0, "reason": "kills a <mutant>"}}})
+}

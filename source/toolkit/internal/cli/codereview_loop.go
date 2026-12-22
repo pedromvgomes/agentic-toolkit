@@ -43,10 +43,11 @@ const (
 		"in a terminal; standard input and output must both be one, and an agent's shell tool has neither\n"
 )
 
-// errLedgerStatus carries a refused or unreliable command's exit status 1.
+// errLedgerStatus carries the exit status 1 of a command that was refused or
+// whose step was not recorded.
 // The loop or the checker has already written its own account to stderr, so
 // nothing more is printed for it.
-var errLedgerStatus = errors.New("the command was refused or the step is unreliable")
+var errLedgerStatus = errors.New("the command was refused or the step was not recorded")
 
 // newCodeReviewLoopSpec is the loop group: path, begin, status, report, raise,
 // run.

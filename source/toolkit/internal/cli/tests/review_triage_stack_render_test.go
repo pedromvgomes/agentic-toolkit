@@ -144,7 +144,7 @@ func TestReviewImplementationReviewsOnlyAndTriagesThroughTheContract(t *testing.
 	if !strings.Contains(skill, "pr-review-resolver/references/triage.md") {
 		t.Error("the loop does not follow the triage contract")
 	}
-	if !strings.Contains(skill, "Triage unreliable") {
+	if !strings.Contains(skill, "**Rejected.**") {
 		t.Error("the loop has no exit for a pass the checker refused")
 	}
 }
@@ -238,11 +238,11 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 
 	skill := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"Anything but clean — stalled, capped, no verdict, triage unreliable — **stop**, `agtk:failed` naming the outcome; left for a person stops with `agtk:needs-human`",
+		"Anything but clean — stalled, capped, no verdict, rejected — **stop**, `agtk:failed` naming the outcome; left for a person stops with `agtk:needs-human`",
 		"`review-implementation` comes back stalled",
 		"`review-implementation` comes back capped",
 		"`review-implementation` reaches no verdict",
-		"`review-implementation` comes back triage unreliable",
+		"`review-implementation` comes back rejected",
 		"an overturned dismissal left unfixed at the cap included",
 		"**unchecked thread**",
 		"Threads are a person's to resolve",
@@ -580,7 +580,7 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 		r.begin("pass")
 		sha := r.commit("a.go", 1)
 		stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{wrong(sha)})
-		if code != 1 || !strings.HasPrefix(stderr, "refused:") || strings.Contains(stderr, "triage unreliable") {
+		if code != 1 || !strings.HasPrefix(stderr, "refused: the report does not hold together") {
 			t.Errorf("%s: want a refusal that records nothing (exit %d):\n%s", name, code, stderr)
 		}
 		if next := r.status()["next"]; next != "open" {
@@ -591,8 +591,8 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 		if stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{corrected}); code != 0 {
 			t.Errorf("%s: the corrected report did not record:\n%s", name, stderr)
 		}
-		if next := r.status()["next"]; next == "unreliable" {
-			t.Errorf("%s: the phase is unreliable after a corrected report", name)
+		if next := r.status()["next"]; next != "review" {
+			t.Errorf("%s: the phase is %v after a corrected report, not review", name, next)
 		}
 	}
 
@@ -600,8 +600,8 @@ func TestAReportWhoseFieldsDisagreeIsRefusedAndCanBeRecordedAgain(t *testing.T) 
 	r.begin("pass")
 	r.commit("a.go", 1)
 	stderr, code := r.recordPass([]any{redFinding("fp-1", "correctness")}, []any{dismissed("fp-1")})
-	if code != 1 || !strings.Contains(stderr, "triage unreliable") || !strings.Contains(stderr, "no reported fix names it") {
-		t.Errorf("a commit no fix names did not mark the step unreliable (exit %d):\n%s", code, stderr)
+	if code != 1 || !strings.Contains(stderr, "contradicts git or the contract") || !strings.Contains(stderr, "neither a reported fix nor other_commits names it") {
+		t.Errorf("a commit no fix names is no violation (exit %d):\n%s", code, stderr)
 	}
 }
 
@@ -754,7 +754,7 @@ func TestADeferralIsRefusedWithoutAnOpenIssueAndForAnIntroducedRedFinding(t *tes
 	r := newTriageRepo(t)
 	r.begin("pass")
 	stderr, code := r.recordPass([]any{amberFinding("fp-1", "security:prompt-injection")}, []any{deferred("fp-1", "owner/repo#339")})
-	if code != 1 || !strings.Contains(stderr, "triage unreliable") || !strings.Contains(stderr, "prompt-injection") {
+	if code != 1 || !strings.Contains(stderr, "contradicts git or the contract") || !strings.Contains(stderr, "prompt-injection") {
 		t.Errorf("a prompt-injection finding was deferred (exit %d):\n%s", code, stderr)
 	}
 }
@@ -1247,23 +1247,23 @@ func TestTheDismissalCheckJudgesEachDismissedFingerprintOnce(t *testing.T) {
 // A review file, a report or a set of verdicts is written by a session or a
 // model, and its shape is as untrusted as its content. One the checker cannot
 // read as a list of objects with string fingerprints is a violation like any
-// other: the step is unreliable and the checker says why, never a traceback
-// that leaves the step open.
-func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
+// other: the report is rejected and the checker says why, never a traceback.
+func TestTheCheckerRejectsAnIllShapedReport(t *testing.T) {
 	apply := renderDefaultStack(t)
 
 	contract := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/pr-review-resolver/references/triage.md")), " ")
-	if want := "An ill-shaped document fails the step like any other violation."; !strings.Contains(contract, want) {
+	if want := "An ill-shaped document is a violation like any other."; !strings.Contains(contract, want) {
 		t.Errorf("triage.md does not say %q", want)
 	}
 
-	unreliable := func(t *testing.T, r *triageRepo, stderr string, code int) {
+	rejected := func(t *testing.T, r *triageRepo, stderr string, code int) {
 		t.Helper()
-		if code != 1 || !strings.Contains(stderr, "triage unreliable") || strings.Contains(stderr, "Traceback") {
-			t.Errorf("an ill-shaped step was not marked unreliable (exit %d):\n%s", code, stderr)
+		if code != 1 || !strings.Contains(stderr, "contradicts git or the contract") || strings.Contains(stderr, "Traceback") {
+			t.Errorf("an ill-shaped report was not rejected (exit %d):\n%s", code, stderr)
 		}
-		if next := r.status()["next"]; next != "unreliable" {
-			t.Errorf("the ledger is %v after an ill-shaped step, not unreliable", next)
+		st := r.status()
+		if violations, _ := st["violations"].([]any); st["next"] != "open" || len(violations) != 1 {
+			t.Errorf("the phase is %v with violations %v after an ill-shaped report, not open with one", st["next"], st["violations"])
 		}
 	}
 
@@ -1279,7 +1279,7 @@ func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
 			r := newTriageRepo(t)
 			r.begin("pass")
 			stderr, code := r.recordPass(step.findings, step.entries)
-			unreliable(t, r, stderr, code)
+			rejected(t, r, stderr, code)
 		})
 	}
 
@@ -1295,7 +1295,7 @@ func TestTheCheckerMarksAnIllShapedStepUnreliable(t *testing.T) {
 			}
 			r.begin("check")
 			stderr, code := r.recordCheck(verdicts, []any{})
-			unreliable(t, r, stderr, code)
+			rejected(t, r, stderr, code)
 		})
 	}
 }
@@ -1550,14 +1550,14 @@ func TestTheTriageContractNeverAcceptsAPromptInjectionOrGreenFinding(t *testing.
 }
 
 // `record` exits 1 both for a refused step, which stays open and may be
-// recorded again, and for an unreliable one, which ends the loop. A loop that
-// reads every exit 1 as unreliable abandons a step that only waits for the
-// owner's acceptance; one that retries every exit 1 re-runs a step the checker
-// judged against git until it gets a different answer. `status` lists an
+// recorded again, and for a rejected phase, which ends the loop. A loop that
+// reads every exit 1 as rejected abandons a step that only waits for a
+// corrected report or the owner's acceptance; one that retries every exit 1
+// never asks the owner. `status` lists an
 // acceptance from an earlier pass too, so a retry that waits only for the
 // fingerprint to be listed is refused again on every attempt; the contract
 // states the retry once, and both loops point to it.
-func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
+func TestTheLoopsRetryARefusedRecordAndStopOnARejectedPhase(t *testing.T) {
 	apply := renderDefaultStack(t)
 
 	contractRel := ".claude/skills/pr-review-resolver/references/triage.md"
@@ -1575,6 +1575,17 @@ func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
 			t.Errorf("%s's `refused:` bullet does not say %q", contractRel, want)
 		}
 	}
+	for _, want := range []string{
+		"everything the refused report validly judged is locked as first given",
+		"Never amend, rebase or reset a commit the refused report covered",
+		"The third violation of a step rejects the phase too.",
+		"Every commit in the step's range is named by a `fixed` entry or by `other_commits`",
+		"a lydite mutant killed",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("%s does not say %q", contractRel, want)
+		}
+	}
 	if !strings.Contains(contract, "`owner_acceptances` (fingerprint, head, time, `covers_open_step`)") {
 		t.Errorf("%s does not name `covers_open_step` where it describes `owner_acceptances`", contractRel)
 	}
@@ -1586,7 +1597,7 @@ func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 		for _, want := range []string{
 			"first line of stderr",
-			"`triage unreliable:`",
+			"`triage rejected:`",
 			"never re-run it",
 			"`refused:`",
 			"the step stays open",
@@ -1596,9 +1607,9 @@ func TestTheLoopsRetryARefusedRecordAndStopOnAnUnreliableOne(t *testing.T) {
 				t.Errorf("%s does not say %q", rel, want)
 			}
 		}
-		for _, stale := range []string{"`record` exited 1. Stop", "Exit 1 is **triage unreliable**"} {
+		for _, stale := range []string{"`record` exited 1. Stop", "Exit 1 is **rejected**"} {
 			if strings.Contains(text, stale) {
-				t.Errorf("%s reads every exit 1 of `record` as triage unreliable: %q", rel, stale)
+				t.Errorf("%s reads every exit 1 of `record` as rejected: %q", rel, stale)
 			}
 		}
 		if strings.Contains(text, "lists the fingerprint under `owner_acceptances`") {
@@ -1970,7 +1981,7 @@ func TestThePullRequestLoopRoutesOnTheLedgerBeforeItRunsAPanel(t *testing.T) {
 	for _, want := range []string{
 		"Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:",
 		"- `review`, which an absent or lost ledger also answers, or `clean`: every step below.",
-		"- `unreliable`: **stop** with **triage unreliable**; no step below runs.",
+		"- `rejected`: **stop** with **rejected**; no step below runs.",
 		"- `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the resolver once in step 4. " +
 			"It posts the replies still owed and publishes the loop-report comment.",
 		"1. Run the review and keep what it printed:",
@@ -2027,7 +2038,7 @@ func TestALoopReportIsNeverReadAsConversationWhoeverWroteIt(t *testing.T) {
 }
 
 // Work done by hand after a stop that is not clean lands commits no pass has read; a report
-// that calls it done ships them unreviewed. Once `status` prints `stalled` or `unreliable`,
+// that calls it done ships them unreviewed. Once `status` prints `stalled` or `rejected`,
 // `begin` refuses every pass, so the skill sends those commits to the report rather than to
 // a pass the checker cannot open.
 func TestHandMadeCommitsAreReviewedOrReportedByWhatStatusPrints(t *testing.T) {
@@ -2039,8 +2050,8 @@ func TestHandMadeCommitsAreReviewedOrReportedByWhatStatusPrints(t *testing.T) {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 		for _, want := range []string{
 			"- `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.",
-			"- `stalled` or `unreliable`: `begin` opens no pass",
-			"`begin` opens no pass and `record` has no step to record into, so no commit made by hand can be reviewed through the ledger. List each under \"Unreviewed commits\", report the work as hand-run",
+			"- `stalled` or `rejected`: `begin` opens no pass",
+			"`begin` opens no pass and `record` takes no report, so no commit made by hand can be reviewed through the ledger. List each under \"Unreviewed commits\", report the work as hand-run",
 			"recorded in the ledger where a step is open to take it, and otherwise listed in the report as unrecorded",
 			"The report says the loop was resumed by hand, why, and what the ledger could not hold.",
 			"Work by hand never ends with \"done\" while a commit is unreviewed.",

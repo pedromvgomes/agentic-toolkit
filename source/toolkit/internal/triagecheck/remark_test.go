@@ -68,13 +68,13 @@ func TestARemarksFixCommitIsHeldToTheStep(t *testing.T) {
 	r.mustBegin("pass")
 	wantFailure(t, "a remark fixed by no commit",
 		r.recordPass([]any{finding("fp-g", "GREEN")}, []any{obj{"fingerprint": "fp-g", "outcome": "fixed", "commit": "nope"}}),
-		unreliable("fp-g: fixed, but names no commit that exists ('nope')"))
+		violating("fp-g: fixed, but names no commit that exists ('nope')"))
 
 	r = newRepo(t)
 	r.mustBegin("pass")
 	sha := r.commit("a.go", 1)
 	wantFailure(t, "a commit only a remark left unnamed", r.recordPass([]any{finding("fp-g", "GREEN")}, []any{}),
-		unreliable("commit "+sha[:12]+" is in this step's range and no reported fix names it"))
+		violating("commit "+sha[:12]+" is in this step's range and neither a reported fix nor other_commits names it"))
 }
 
 // A remark is not triaged, so a report entry that decides one, or ends it as

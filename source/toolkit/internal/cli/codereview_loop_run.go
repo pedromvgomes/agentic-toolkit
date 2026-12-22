@@ -20,7 +20,7 @@ const (
 		"When a pass is open and holds no review yet, the review runs in it.\n" +
 		"Otherwise a pass is opened as `loop begin --step pass` opens one, and\n" +
 		"only when the phase is review: a phase that is capped, due a Dismissal\n" +
-		"check, clean, left, stalled or unreliable is refused, naming which. A\n" +
+		"check, clean, left, stalled or rejected is refused, naming which. A\n" +
 		"phase with no ledger is review, and its ledger is created with a cap of 5.\n" +
 		"\n" +
 		"--local reviews before the pull request. Its range comes from the ledger:\n" +

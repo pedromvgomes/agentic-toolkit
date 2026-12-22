@@ -123,10 +123,11 @@ not start. Stop immediately and say so. A run that could not look and a run that
 both report zero defects, and only one of them means the branch is clean; treating the first as
 the second is how a review silently stops being one.
 
-**Triage unreliable.** `record` exited 1 and the first line of stderr is `triage unreliable:`.
-Stop and report its violations; never proceed on that pass and never re-run it for a different
-answer. When the first line is `refused:`, nothing was recorded and the step stays open: retry
-as `triage.md`'s `refused:` bullet under "The checker" says.
+**Rejected.** `next` is `rejected`, or `record` exited 1 and the first line of stderr is
+`triage rejected:`. Stop, report the violations and ask the owner; never proceed on that pass and
+never re-run it for a different answer. When the first line is `refused:`, nothing was recorded
+and the step stays open: correct the report and retry as `triage.md`'s `refused:` bullet under
+"The checker" says.
 
 **Clean.** `next` is `clean`: a pass left no finding to fix — it found none, or dismissed all of
 them — and every dismissal has been through the Dismissal check. This is the outcome the loop is
@@ -165,7 +166,7 @@ whatever the stop:
   yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
   work as hand-run and the branch as not done. A `max` already at 10 cannot be raised, so its
   commits stay listed.
-- `stalled` or `unreliable`: `begin` opens no pass and `record` has no step to record into,
+- `stalled` or `rejected`: `begin` opens no pass and `record` takes no report,
   so no commit made by hand can be reviewed through the ledger. List each under "Unreviewed
   commits", report the work as hand-run and the branch as not done.
 - Every finding is recorded in the ledger where a step is open to take it, and otherwise listed in
@@ -190,7 +191,7 @@ spent across every pass. A loop is the one place where the cost of a review is n
 a single number, and somebody deciding whether to raise `--max` needs it.
 
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
-  `capped`, `no verdict`, `triage unreliable`, `left for a person` or `dry run`) and quote the
+  `capped`, `no verdict`, `rejected`, `left for a person` or `dry run`) and quote the
   `next` value that `agtk code-review loop status --phase local` printed when it ended, with
   the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped` or `stalled`. A
   stop reached before its pass read `status`, such as no verdict, says that pass read no status;
@@ -213,7 +214,7 @@ a single number, and somebody deciding whether to raise `--max` needs it.
 
 ## When the loop does not end clean
 
-Stalled, capped and triage unreliable are **failures to converge**, and they oblige the same
+Stalled, capped and rejected are **failures to converge**, and they oblige the same
 thing: the branch is not ready. Say which findings stand, with their file and line, include the
 loop's account, and stop.
 

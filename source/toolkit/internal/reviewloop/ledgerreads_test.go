@@ -139,9 +139,9 @@ func TestContinuableRefusesAnOpenStepAReviewCannotRunIn(t *testing.T) {
 	})
 }
 
-// A phase that is stalled, left for a person, or unreliable is refused a
+// A phase that is stalled, left for a person, or rejected is refused a
 // review, naming which.
-func TestOpenReviewRefusesAPhaseThatIsStalledLeftOrUnreliable(t *testing.T) {
+func TestOpenReviewRefusesAPhaseThatIsStalledLeftOrRejected(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		mutate func(l obj, head string)
@@ -153,9 +153,10 @@ func TestOpenReviewRefusesAPhaseThatIsStalledLeftOrUnreliable(t *testing.T) {
 		{"left", func(l obj, head string) {
 			l["entries"].([]any)[0].(obj)["outcome"] = "left"
 		}, "refused: the phase is left: nothing is left to review but findings left for a person\n"},
-		{"unreliable", func(l obj, head string) {
-			l["unreliable"] = "the panel could not be read"
-		}, "refused: the phase is unreliable: the panel could not be read\n"},
+		{"rejected", func(l obj, head string) {
+			v := obj{"at": "t", "head": head, "errors": []any{"wrong"}}
+			l["open"] = obj{"step": "pass", "pass": 2, "head": head, "violations": []any{v, v, v}}
+		}, "refused: the phase is rejected: 3 reports of this pass were rejected. The owner decides what happens to the step: ask them\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRepo(t)

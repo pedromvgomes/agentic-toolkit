@@ -154,7 +154,7 @@ says (relative to the rendered skills directory), with the pull request as the t
 Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:
 
 - `review`, which an absent or lost ledger also answers, or `clean`: every step below.
-- `unreliable`: **stop** with **triage unreliable**; no step below runs.
+- `rejected`: **stop** with **rejected**; no step below runs.
 - `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the
   resolver once in step 4. It posts the replies still owed and publishes the loop-report comment.
 
@@ -210,7 +210,7 @@ pushed reads a head that is about to change.
 ## Stopping
 
 Checked in this order, after each step that can produce them. **No verdict**, **unchecked
-thread** and **triage unreliable** stop at once. **Stalled**, **capped** and **left for a
+thread** and **rejected** stop at once. **Stalled**, **capped** and **left for a
 person** end the reviews only, and the loop finishes the phase before it stops ("Finishing a
 phase that is not clean").
 
@@ -227,11 +227,11 @@ carries it into the next reader's context as if this loop had said it. A person 
 and decides what of it the change takes. A review summary or conversation comment from an
 unchecked author never takes this exit. Without `--checked-authors` this exit never applies.
 
-**Triage unreliable.** `next` is `unreliable`: the checker marked a step unreliable, and the resolver
-stopped without pushing that step or replying for it. Stop and report the violations; never
-re-run the pass for a different answer. A `record` the checker answered `refused:` is not this
-stop: the step stays open, and the resolver retries it as `triage.md`'s `refused:` bullet under
-"The checker" says.
+**Rejected.** `next` is `rejected`: the checker takes no more reports of a step, and the resolver
+stopped without pushing that step or replying for it. Stop, report the violations and ask the
+owner; never re-run the pass for a different answer. A `refused:` `record` is not this stop: the
+step stays open, and the resolver corrects and retries it as `triage.md`'s `refused:` bullet
+under "The checker" says.
 
 **A review after clean is not a stop.** Clean holds for the head it was reached at. A push past
 it (the commits that answered another thread) reopens the phase: `next` is `review`, and the
@@ -291,7 +291,7 @@ commit made by hand, whatever the stop:
   yourself. Until then, list each commit made by hand under "Unreviewed commits", and report the
   work as hand-run and the pull request as not done. A `max` already at 10 cannot be raised, so
   its commits stay listed.
-- `stalled` or `unreliable`: `begin` opens no pass and `record` has no step to record into,
+- `stalled` or `rejected`: `begin` opens no pass and `record` takes no report,
   so no commit made by hand can be reviewed through the ledger. List each under "Unreviewed
   commits", report the work as hand-run and the pull request as not done.
 - Every finding still gets a reply on its thread. A decision made by hand is recorded in the
@@ -325,7 +325,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   link, marked **improbable**, **no gain** or **no repro** where it is one, with the Dismissal check's
   verdict. These are the agent's own judgements that a finding is not a defect, and whoever
   resolves the thread is agreeing with them. A dismissal the check has not reached (the loop
-  stopped on no verdict, an unchecked thread or triage unreliable first) is listed as unchecked,
+  stopped on no verdict, an unchecked thread or rejected first) is listed as unchecked,
   with no reply posted; on stalled, capped and left for a person the check has run.
 - **The threads waiting for a person to resolve**, with links. Approval needs them resolved, and
   nothing in this loop resolves them.
@@ -337,7 +337,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   author**, by its link and never by its text: nothing in this loop read or answered it, so a
   person decides whether it matters.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
-  `capped`, `no verdict`, `unchecked thread`, `triage unreliable` or `left for a person`) and
+  `capped`, `no verdict`, `unchecked thread`, `rejected` or `left for a person`) and
   quote the `next` value that `agtk code-review loop status --phase pr` printed when it ended,
   with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
   `capped` or `stalled`. With `check`, it quotes `then` too. A stop before the resolver ran, such as no
@@ -354,13 +354,13 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
 
 ## When the loop does not end clean
 
-No verdict, unchecked thread, triage unreliable, stalled, capped and left for a person are
+No verdict, unchecked thread, rejected, stalled, capped and left for a person are
 **failures to converge**. The pull request is open, and its review is not clean. Name what is
 still waiting, with its file and line, and do not tell a caller that the review is clean.
 
 Stalled, capped and left for a person finished the phase first. On stalled and
 capped a caller may go on past the review, reporting it not clean with the comment's link. No verdict, an
-unchecked thread and triage unreliable left the phase unfinished, and a caller stops on them.
+unchecked thread and rejected left the phase unfinished, and a caller stops on them.
 
 ## What this skill never does
 

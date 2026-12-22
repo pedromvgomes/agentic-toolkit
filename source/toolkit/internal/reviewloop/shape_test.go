@@ -38,12 +38,30 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		{"the open step 'review_base' is int", func(l obj) { l["open"].(obj)["review_base"] = 1 }},
 		{"the open step 'untracked' holds something that is not a string", func(l obj) { l["open"].(obj)["untracked"] = []any{1} }},
 		{"the open step 'untracked' is str", func(l obj) { l["open"].(obj)["untracked"] = "x" }},
+		{"the open step 'violations' is dict", func(l obj) { l["open"].(obj)["violations"] = obj{} }},
+		{"violation 0 is a str, not an object", func(l obj) { l["open"].(obj)["violations"] = []any{"x"} }},
+		{"violation 0 has no 'head'", func(l obj) {
+			l["open"].(obj)["violations"] = []any{obj{"at": "t", "errors": []any{}}}
+		}},
+		{"violation 0 'errors' is str", func(l obj) {
+			l["open"].(obj)["violations"] = []any{obj{"at": "t", "head": "abc", "errors": "x"}}
+		}},
+		{"the open step 'locks' is list", func(l obj) { l["open"].(obj)["locks"] = []any{} }},
+		{"the lock of 'fp' is a str, not an object", func(l obj) { l["open"].(obj)["locks"] = obj{"fp": "RED"} }},
+		{"the lock of 'fp' 'severity' is int", func(l obj) { l["open"].(obj)["locks"] = obj{"fp": obj{"severity": 1}} }},
 		{"the ledger has no 'steps'", func(l obj) { delete(l, "steps") }},
 		{"step 0 is a str, not an object", func(l obj) { l["steps"] = []any{"pass"} }},
 		{"step 0 has no 'step'", func(l obj) { delete(l["steps"].([]any)[0].(obj), "step") }},
 		{"step 0 is a 'fix'", func(l obj) { l["steps"].([]any)[0].(obj)["step"] = "fix" }},
 		{"step 0 'head_after' is NoneType", func(l obj) { l["steps"].([]any)[0].(obj)["head_after"] = nil }},
 		{"step 0 has no 'unfixed'", func(l obj) { delete(l["steps"].([]any)[0].(obj), "unfixed") }},
+		{"step 0 'other_commits' is str", func(l obj) { l["steps"].([]any)[0].(obj)["other_commits"] = "abc" }},
+		{"step 0 other commit 0 is a str, not an object", func(l obj) {
+			l["steps"].([]any)[0].(obj)["other_commits"] = []any{"abc"}
+		}},
+		{"step 0 other commit 0 has no 'reason'", func(l obj) {
+			l["steps"].([]any)[0].(obj)["other_commits"] = []any{obj{"commit": "abc"}}
+		}},
 		{"the ledger 'entries' is dict", func(l obj) { l["entries"] = obj{} }},
 		{"entry 0 is a int, not an object", func(l obj) { l["entries"] = []any{1} }},
 		{"entry 0 'dismissal_check' is bool", func(l obj) { l["entries"].([]any)[0].(obj)["dismissal_check"] = false }},

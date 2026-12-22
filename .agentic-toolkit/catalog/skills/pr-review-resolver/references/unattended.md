@@ -46,7 +46,7 @@ Follow `references/triage.md` with phase `pr`; `agtk code-review triage` is its 
 working files go in the ledger's directory (`agtk code-review loop path --phase pr`), never in
 the worktree. Each run:
 
-1. `agtk code-review loop status --phase pr`. On `unreliable`, triage nothing and report the
+1. `agtk code-review loop status --phase pr`. On `rejected`, triage nothing and report the
    outcome. On `stalled`, `left` or `capped`, triage nothing, but still handle the other threads
    (Phase 2 above), post every reply the ledger's entries are owed that their threads do not yet
    carry (below), and publish the loop-report comment as `triage.md`'s "On a pull request" says,
@@ -73,9 +73,9 @@ the worktree. Each run:
    change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and
    `agtk code-review triage record --phase pr --findings <review.json> --report <report.json>`.
-   Exit 1 is one of two things, told apart by the first line of stderr. `triage unreliable:` is
-   **triage unreliable**: push nothing, post no reply for this pass, report the violations, and
-   never re-run it. `refused:` records nothing and the step stays open: retry as `triage.md`'s
+   Exit 1 is one of two things, told apart by the first line of stderr. `triage rejected:` is
+   **rejected**: push nothing, post no reply for this pass, report the violations, and
+   never re-run it. `refused:` records nothing and the step stays open: correct it and retry as `triage.md`'s
    `refused:` bullet under "The checker" says; the run that retries after the owner's acceptance
    quotes the record as `accepted_by`, as `triage.md` says. Nobody is there to ask for an acceptance the owner
    has not recorded, so push nothing, post no reply, and report the fingerprint as waiting on the
@@ -88,7 +88,8 @@ the worktree. Each run:
    its `max`: the next pass reviews the sweep commits with the fix commits, and a pass remains
    after it. On any other answer, or on `review` with `passes` plus one at or above `max`, sweep
    nothing and leave every GREEN remark with that section's reason. Then handle the other threads (Phase 2 above), so their commits
-   stay outside every recorded step, and push.
+   stay outside every recorded step, and push. One made while a step is open goes in that step's
+   `other_commits`.
 6. Post the replies below. When `status` answers `capped`, `stalled` or `left`, publish the loop-report comment after them, as "On a pull request" says; update
    an existing one after every later step that changes the ledger, a clean ending included.
 
@@ -101,7 +102,7 @@ Replies, posted after the push, in the shapes `references/responding.md` gives:
   issue and no `agtk: false positive` marker: its thread stays open and keeps blocking approval
   at or above the floor;
 - a dismissal still unchecked — no reply yet: its thread stays waiting. That happens only while
-  a check is still due or the phase ended `unreliable`: a phase that ends `capped` or `stalled`
+  a check is still due or the phase ended `rejected`: a phase that ends `capped` or `stalled`
   has been through the check first, so every dismissal there has its verdict and its reply;
 - a deferral whose `dismissal_check` is `agree` and whose thread carries no reply from this
   account — the deferral reply naming its issue, with no marker, so its thread stays waiting;

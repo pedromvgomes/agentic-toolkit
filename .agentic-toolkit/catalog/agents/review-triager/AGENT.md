@@ -113,5 +113,5 @@ root. A fix does not have to change the finding's own file (it can be a document
 caller), and naming where it lands is how the report shows that.
 
 Paths are relative to the repository root. Every cited line must exist at HEAD: the checker
-refuses the whole pass when one does not, and a pass it refuses is reported as triage
-unreliable.
+refuses the whole pass when one does not. The pass is then corrected and recorded again, with
+every valid `harm`, and every decision that was not a dismissal, held as first given.
