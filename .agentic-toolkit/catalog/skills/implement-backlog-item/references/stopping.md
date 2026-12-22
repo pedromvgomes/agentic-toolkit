@@ -70,7 +70,8 @@ The two labels mean different things, and the choice is part of the stop:
   not trust, a body that has to change, a decision about a suppression, or anything about a pull
   request that is already open. A stop after the pull request opened is this one, since
   `agtk:failed` means the run ended without a pull request, unless the review loop asked the owner:
-  then the label is on the pull request, and the item stays `agtk:in-review`.
+  then the label is on the pull request, and the item stays `agtk:in-review`. An owner who answers
+  `agtk: stop` ends the run's work with its pull request open, and that item is `agtk:failed`.
 
 If the comment or the label cannot be written — `gh` is not authenticated, or the write is
 refused — the run has still stopped. Say so in the session's output, with the comment it would
@@ -125,6 +126,7 @@ a person re-queues it once the stop is dealt with, and says so in the report.
 | 8 | `open-pr`'s review loop comes back rejected, after asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the violations, and the question's link |
 | 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment and asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the loop-report comment, the question's link, and each such finding's file and line and thread link, never its text |
 | 8 | `open-pr`'s review loop ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
+| 4, 8, 9 | the review loop is `stopped`: the owner answered `agtk: stop` on its question | `agtk:failed` | the pull request, which stays open, and the answer's link |
 | 9 | `pr-review-resolver` on a waiting thread ends no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing |
 | 9 | the wait ends on an open question (exit 9), or `pr-review-resolver` on a waiting thread ends rejected or left for a person | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the outcome, and each question's link |
 | 9 | `pr-review-resolver --unattended --checked-authors` ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |

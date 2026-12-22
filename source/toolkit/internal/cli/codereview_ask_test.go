@@ -100,7 +100,18 @@ func injection() (reviewrun.Finding, map[string]any) {
 type askThread struct {
 	path, body, root, last string
 	resolved               bool
+	replies                []askReply
 }
+
+// askReply is a reply on a thread, at a minute of the day the tests run on. bot
+// writes it from an App's account.
+type askReply struct {
+	who, body string
+	minute    int
+	bot       bool
+}
+
+func (r askReply) url() string { return fmt.Sprintf("https://github.test/c/%s-%d", r.who, r.minute) }
 
 // askNet is a pull request that keeps what is posted to it.
 type askNet struct {
@@ -111,6 +122,10 @@ type askNet struct {
 	labels  string
 	// posts is every write, with who made it.
 	posts []string
+	// perms is each account's permission, and unreadable the accounts whose
+	// permission GitHub fails to give.
+	perms      map[string]string
+	unreadable map[string]bool
 }
 
 func newAskNet(p prPhase, threads ...askThread) *askNet {
@@ -137,6 +152,18 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 	asApp := req.Header.Get("Authorization") == "Bearer ghs_x"
 	rest := prDoer(n.p.base, n.p.headSHA, reviewsOf(), n.threadsAnswer(asApp))
 	rest.rest["/repos/acme/widgets/labels"] = n.labels
+	for who, perm := range n.perms {
+		rest.rest["/repos/acme/widgets/collaborators/"+who+"/permission"] = fmt.Sprintf(`{"permission": %q}`, perm)
+	}
+	for who := range n.unreadable {
+		if strings.HasSuffix(req.URL.Path, "/collaborators/"+who+"/permission") {
+			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
+		}
+	}
+	if req.Method == http.MethodDelete {
+		n.posts = append(n.posts, "delete "+strings.TrimPrefix(req.URL.Path, "/repos/acme/widgets"))
+		rest.rest[req.URL.Path] = `[]`
+	}
 	if req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/repos/acme/widgets/") {
 		who := "token"
 		if asApp {
@@ -170,8 +197,17 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 func (n *askNet) threadsAnswer(asApp bool) string {
 	nodes := []string{}
 	for _, t := range n.threads {
-		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"nodes":[{"body":%s,"viewerDidAuthor":%v,"author":{"login":%q}}]},`+
-			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, quoted(t.body), asApp && t.root == appLogin, t.root, t.last))
+		comment := func(who, body string, bot bool, minute int) string {
+			kind := map[bool]string{true: "Bot", false: "User"}[bot]
+			return fmt.Sprintf(`{"body":%s,"viewerDidAuthor":%v,"author":{"login":%q,"__typename":%q},"url":%q,"createdAt":"2026-01-02T03:%02d:00Z"}`,
+				quoted(body), asApp && who == appLogin && bot, who, kind, askReply{who: who, minute: minute}.url(), minute)
+		}
+		comments := []string{comment(t.root, t.body, t.root == appLogin, 0)}
+		for _, r := range t.replies {
+			comments = append(comments, comment(r.who, r.body, r.bot, r.minute))
+		}
+		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"nodes":[%s]},`+
+			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, strings.Join(comments, ","), t.last))
 	}
 	return threadsAnswer(nodes...)
 }

@@ -85,6 +85,16 @@ func checkShape(doc any) error {
 			return err
 		}
 	}
+	// A ledger whose owner answered no question has no answers.
+	answers, err := ledgerdoc.Require(ledger, "answers", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(answers) {
+		if err := checkAnswerShape(n, raw); err != nil {
+			return err
+		}
+	}
 	// A ledger in which no pass claimed an acceptance the owner had not
 	// recorded has no refused_acceptances, and reads as one with none.
 	refused, err := ledgerdoc.Require(ledger, "refused_acceptances", []string{ledgerdoc.KindList}, "the ledger", true)
@@ -97,6 +107,28 @@ func checkShape(doc any) error {
 		}
 	}
 	return nil
+}
+
+// checkAnswerShape fails unless the owner's answer n has every key the
+// commands read.
+func checkAnswerShape(n int, raw any) error {
+	where := fmt.Sprintf("answer %d", n)
+	answer, ok := raw.(obj)
+	if !ok {
+		return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+	}
+	for _, key := range []string{"question", "option", "by", "url", "at"} {
+		if _, err := ledgerdoc.Require(answer, key, []string{ledgerdoc.KindStr}, where, false); err != nil {
+			return err
+		}
+	}
+	for _, key := range []string{"finding", "step", "how"} {
+		if _, err := ledgerdoc.Require(answer, key, []string{ledgerdoc.KindStr}, where, true); err != nil {
+			return err
+		}
+	}
+	_, err := ledgerdoc.Require(answer, "passes", []string{ledgerdoc.KindInt}, where, false)
+	return err
 }
 
 // checkRefusedAcceptanceShape fails unless refused acceptance n has every key

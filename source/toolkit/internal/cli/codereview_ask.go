@@ -239,6 +239,12 @@ func readAsking(root string) (asking, error) {
 		return asking{}, fmt.Errorf("no ledger of the pr phase to read a question from (%s)", lost)
 	}
 	defer ledger.Release()
+	return askingOf(ledger)
+}
+
+// askingOf is what ledger leaves to the owner. A question the owner answered is
+// asked no longer, and a stopped phase asks none.
+func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	status, err := ledger.Summary(nil)
 	if err != nil {
 		return asking{}, err
@@ -250,6 +256,9 @@ func readAsking(root string) (asking, error) {
 	}
 	for fp := range ledger.Locks() {
 		a.findings[fp] = true
+	}
+	if status["next"] == "stopped" {
+		return a, nil
 	}
 	if status["next"] == "rejected" {
 		open, ok := ledger.Open()
@@ -273,12 +282,15 @@ func readAsking(root string) (asking, error) {
 		_, stands := standing[fp]
 		switch {
 		case reviewloop.Remark(e):
-		case stands && (e["outcome"] == "asked" || e["outcome"] == "unfixed"), e["outcome"] == "left":
+		case stands && (e["outcome"] == "asked" || e["outcome"] == "unfixed"), e["outcome"] == "left" && !ledger.Cleared(fp):
 			standing[fp] = n
 		}
 	}
 	for _, n := range slices.Sorted(maps.Values(standing)) {
 		a.questions = append(a.questions, findingQuestion(entries[n], entries, status))
+	}
+	for i := range a.questions {
+		a.questions[i].Passes, a.questions[i].Reviewed = ledgerdoc.AsInt(status["passes"]), ledger.Reviewed()
 	}
 	return a, nil
 }
@@ -332,7 +344,9 @@ func findingQuestion(e map[string]any, entries []map[string]any, status map[stri
 	if ledgerdoc.AsInt(status["passes"]) >= reviewloop.RaiseCeiling {
 		q.Options = []string{reviewpost.OptionDefer, reviewpost.OptionStop}
 	}
-	for _, tried := range chainOf(e, entries, status) {
+	chain := chainOf(e, entries, status)
+	q.Redesign = reviewloop.Redesigned(e, chain)
+	for _, tried := range chain {
 		commit := ledgerdoc.Prefix(ledgerdoc.AsString(tried["commit"]), 12)
 		q.Chain = append(q.Chain, reviewpost.ChainLink{Finding: ledgerdoc.AsString(tried["fingerprint"]), Commit: commit})
 		attempt := reviewpost.Attempt{Pass: ledgerdoc.AsInt(tried["pass"]), Path: ledgerdoc.AsString(tried["path"]),

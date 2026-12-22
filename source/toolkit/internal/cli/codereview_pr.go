@@ -165,6 +165,8 @@ type pullRequestReader interface {
 	ReadPullRequest(ctx context.Context, number int) (githubapp.PullRequest, error)
 	ReadReviewThreads(ctx context.Context, number int) ([]githubapp.ReviewThread, error)
 	ReadSubmittedReviews(ctx context.Context, number int) ([]githubapp.SubmittedReview, error)
+	ReadAnsweredThreads(ctx context.Context, number int) ([]githubapp.AnsweredThread, error)
+	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
 }
 
 // tokenVariables are where a token to read with is looked for, in order.

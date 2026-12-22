@@ -39,8 +39,6 @@ type ReviewThread struct {
 	// evidence of ByViewer: ByViewer is what GitHub says about the viewer,
 	// and a reader under a credential other than the App's clears it whatever
 	// RootAuthor says.
-	//
-	// Set by ReadReviewThreads.
 	RootAuthor string
 	// LastAuthor is the login of whoever wrote the thread's latest comment —
 	// the root when nobody has replied — and empty when that account has been

@@ -1,0 +1,362 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"go.vipengele.org/cli/spec"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
+	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
+)
+
+const (
+	codeReviewAnswersSummary = "Read the owner's answers on a pull request and apply them to its review loop"
+	codeReviewAnswersLong    = "Reads the newest reply starting `agtk: <option>` on each question\n" +
+		"`code-review ask` posted, and says what it decides. With --apply it writes\n" +
+		"the effect to the pr phase's ledger, so the loop goes on:\n" +
+		"\n" +
+		"  defer         the finding is its owner's deferral; the next pass removes\n" +
+		"                its patches and records it with its issue\n" +
+		"  direct <how>  the next pass fixes it as directed, and one more reviews that\n" +
+		"  more          the count of the step's refused reports starts again\n" +
+		"  cleared       the prompt-injection finding is cleared by its owner\n" +
+		"  stop          the loop ends\n" +
+		"\n" +
+		"defer and direct give the phase the passes they take, never past ten.\n" +
+		"\n" +
+		"Any account that can push to the repository may answer, except the App. A\n" +
+		"reply from another account, or naming an option the question does not offer,\n" +
+		"is reported and never applied, and so is an answer to a question the ledger\n" +
+		"has moved past. An answer is applied once.\n" +
+		"\n" +
+		"With no ledger on this machine, the part of it the questions state is rebuilt\n" +
+		"from the pull request. Once no question waits for an answer, --apply takes\n" +
+		"agtk:needs-human off the pull request, with the token in GH_TOKEN,\n" +
+		"GITHUB_TOKEN or gh's login; it writes nothing else to GitHub. Run it from a\n" +
+		"checkout of the pull request's head branch, which the ledger is kept for.\n" +
+		"\n" +
+		"Exit status: 0 every answer was read, 1 something could not be read or\n" +
+		"written, 2 a usage error."
+	codeReviewAnswersPRUsage    = "pull request whose owner was asked"
+	codeReviewAnswersApplyUsage = "write each answer's effect to the ledger; without it, only say what would be written"
+)
+
+func newCodeReviewAnswersSpec(seam clientSeam) *spec.Command {
+	number := spec.IntFlag("pr", codeReviewAnswersPRUsage)
+	apply := spec.BoolFlag("apply", codeReviewAnswersApplyUsage)
+	return &spec.Command{
+		Name:        "answers",
+		Summary:     codeReviewAnswersSummary,
+		Description: codeReviewAnswersLong,
+		Flags:       []spec.Flag{number, apply},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return codeReviewAnswers(ctx, invocationEnv(inv), number.Get(inv), apply.Get(inv), seam)
+		},
+	}
+}
+
+// askedThread is a question the App posted and what its thread answers.
+type askedThread struct {
+	ref     reviewpost.QuestionRef
+	thread  githubapp.AnsweredThread
+	answer  *reviewpost.Answer
+	refused []reviewpost.RefusedReply
+}
+
+func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, seam clientSeam) error {
+	if number < 1 {
+		return fmt.Errorf("%d is not a pull request number", number)
+	}
+	root, err := review.RepoRoot(env.WorkDir)
+	if err != nil {
+		return fmt.Errorf("locate the repository: %w", err)
+	}
+	read, err := readUnanchored(ctx, root, number, seam)
+	if err != nil {
+		return err
+	}
+	if read.pr.State != "open" {
+		return fmt.Errorf("%s#%d is %s: no answer was read", read.slug, number, read.pr.State)
+	}
+	git := reviewgit.Repo{Dir: root}
+	if branch := git.GitQuiet("symbolic-ref", "--quiet", "--short", "HEAD"); branch != read.pr.HeadRef {
+		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", read.slug, number, read.pr.HeadRef, branch)
+	}
+	threads, err := read.reader.ReadAnsweredThreads(ctx, number)
+	if err != nil {
+		return fmt.Errorf("read the answers on %s#%d: %w", read.slug, number, err)
+	}
+	ledger, lost, err := reviewloop.Load(root, "pr")
+	if err != nil {
+		return err
+	}
+	defer func() { ledger.Release() }()
+	app, err := reviewAppLogin(threads, ledger)
+	if err != nil {
+		return err
+	}
+	asked := askedThreads(ctx, threads, app, read.reader)
+	if ledger == nil {
+		asked = liveQuestions(env, asked, threads, app)
+		if len(asked) == 0 {
+			fmt.Fprintf(env.Stdout, "Nothing to apply: this machine has no ledger of the pr phase (%s), and no question on %s#%d is open.\n",
+				cmp.Or(lost, "absent"), read.slug, number)
+			return nil
+		}
+		if ledger, err = rebuildLedger(root, asked, git.GitQuiet("merge-base", read.pr.BaseSHA, "HEAD")); err != nil {
+			return err
+		}
+		fmt.Fprintf(env.Stdout, "This machine has no ledger of the pr phase (%s). Rebuilt from %d question(s): the passes taken, the last commit reviewed, "+
+			"and each finding asked about with its chain of fixes. Not rebuilt: every other finding and its decision, "+
+			"what a refused report had settled, and a cap the owner raised.\n", cmp.Or(lost, "absent"), len(asked))
+	}
+	return applyAnswers(ctx, env, ledger, asked, apply, read, seam)
+}
+
+// applyAnswers says what each question's thread decides and, when apply is set,
+// writes it to ledger.
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asked []askedThread, apply bool, read unanchoredRead, seam clientSeam) error {
+	asking, err := askingOf(ledger)
+	if err != nil {
+		return err
+	}
+	due, before := map[string]bool{}, map[string]reviewloop.Answer{}
+	for _, q := range asking.questions {
+		due[q.ID] = true
+	}
+	for _, a := range ledger.Answers() {
+		before[a.Question] = a
+	}
+	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
+	settled, waiting, stop := 0, 0, false
+	for _, q := range asked {
+		if a, ok := before[q.ref.ID]; ok {
+			settled++
+			fmt.Fprintf(env.Stdout, "already applied: %s %s, by %s: %s\n", q.ref.ID, a.Option, a.By, a.URL)
+			if q.answer != nil && q.answer.Reply.URL != a.URL {
+				fmt.Fprintf(env.Stdout, "not applied: %s: the question is answered, and a later reply changes nothing: %s\n", q.ref.ID, q.answer.Reply.URL)
+			}
+			continue
+		}
+		if !due[q.ref.ID] {
+			if q.answer != nil {
+				fmt.Fprintf(env.Stdout, "not applied: %s %s: the loop has moved past this question: %s\n", q.ref.ID, q.answer.Option, q.answer.Reply.URL)
+			}
+			continue
+		}
+		for _, r := range q.refused {
+			fmt.Fprintf(env.Stdout, "refused: %s: %s: %s\n", q.ref.ID, r.Reason, r.Reply.URL)
+		}
+		if q.thread.Truncated {
+			fmt.Fprintf(env.Stdout, "refused: %s: its thread holds more replies than were read, so the newest is not known\n", q.ref.ID)
+			waiting++
+			continue
+		}
+		if q.answer == nil {
+			fmt.Fprintf(env.Stdout, "no answer yet: %s\n", q.ref.ID)
+			waiting++
+			continue
+		}
+		a := q.answer
+		if err := ledger.ApplyAnswer(reviewloop.Answer{Question: q.ref.ID, Option: a.Option, Finding: q.ref.Finding, Step: q.ref.Step,
+			How: a.How, By: a.Reply.Author, URL: a.Reply.URL, At: a.Reply.CreatedAt}); err != nil {
+			return err
+		}
+		settled++
+		stop = stop || a.Option == reviewpost.OptionStop
+		how := ""
+		if a.How != "" {
+			how = " " + reviewpost.QuoteAnswer(a.How)
+		}
+		fmt.Fprintf(env.Stdout, "%s: %s %s%s, by %s at %s: %s\n", verb, q.ref.ID, a.Option, how, a.Reply.Author, a.Reply.CreatedAt, a.Reply.URL)
+	}
+	if settled+waiting == 0 {
+		fmt.Fprintln(env.Stdout, "Nothing to apply: the loop waits for no answer on this pull request.")
+	}
+	if stop {
+		fmt.Fprintf(env.Stdout, "The owner stops the loop. Its backlog item, if it has one, is to be labelled %s; the pull request stays open.\n", backlog.LabelFailed)
+	}
+	if !apply {
+		return unreadable(asked)
+	}
+	if len(ledger.Answers()) > len(before) || ledger.Unsaved() {
+		if err := ledger.Save(); err != nil {
+			return fmt.Errorf("no answer was applied: %w", err)
+		}
+	}
+	if settled > 0 && waiting == 0 {
+		if err := unlabelNeedsHuman(ctx, env, read, seam); err != nil {
+			return err
+		}
+	}
+	return unreadable(asked)
+}
+
+// unreadable is the first permission that could not be read, once everything
+// that could be judged was.
+func unreadable(asked []askedThread) error {
+	for _, q := range asked {
+		for _, r := range q.refused {
+			if r.Unreadable != nil {
+				return fmt.Errorf("an answer to %s was not judged: %w", q.ref.ID, r.Unreadable)
+			}
+		}
+	}
+	return nil
+}
+
+// reviewAppLogin is the review App's login as threads give it, for a reader no
+// ByViewer speaks for, and "" when it cannot be told.
+//
+// With a ledger it is the account that posted the ledger's findings. With none,
+// it is the one App's account that posts findings here: two such accounts leave
+// nothing to choose between them by.
+func reviewAppLogin(threads []githubapp.AnsweredThread, ledger *reviewloop.Ledger) (string, error) {
+	known := map[string]bool{}
+	if ledger != nil {
+		asking, err := askingOf(ledger)
+		if err != nil {
+			return "", err
+		}
+		known = asking.findings
+	}
+	app := ""
+	for _, t := range threads {
+		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
+		switch {
+		case t.ByViewer:
+			return t.RootAuthor, nil
+		case !ok || !t.RootBot:
+		case known[fp]:
+			return t.RootAuthor, nil
+		case ledger != nil:
+		case app != "" && !githubapp.SameLogin(app, t.RootAuthor):
+			return "", nil
+		default:
+			app = t.RootAuthor
+		}
+	}
+	return app, nil
+}
+
+// askedThreads is every question the App posted with what its thread answers. A
+// marker anybody else wrote asks nothing.
+func askedThreads(ctx context.Context, threads []githubapp.AnsweredThread, app string, perms reviewpost.PermissionReader) []askedThread {
+	var out []askedThread
+	for _, t := range threads {
+		ref, ok := reviewpost.ParseQuestionMarker(t.Body)
+		if !ok || !reviewpost.AskedByApp(t, app) {
+			continue
+		}
+		q := askedThread{ref: ref, thread: t}
+		q.answer, q.refused = reviewpost.ReadAnswer(ctx, ref, t, app, perms)
+		out = append(out, q)
+	}
+	return out
+}
+
+// liveQuestions is the questions of asked the loop still waits on, on a machine
+// with no ledger to say. It prints why each other answer is not applied.
+//
+// Another machine may have applied an answer and left no ledger here. A question
+// asked again since is over. So is a deferral, a direction or another try once
+// the finding's thread was replied to after it, as the loop does when it has
+// carried one out. That reply can be anybody's, so the answer is reported and
+// answering again on the question brings it back. Applying a clearance or a stop
+// again changes nothing, so those always stand.
+func liveQuestions(env *Env, asked []askedThread, threads []githubapp.AnsweredThread, app string) []askedThread {
+	var live []askedThread
+	for _, q := range asked {
+		over := ""
+		switch {
+		case slices.ContainsFunc(asked, func(o askedThread) bool { return supersedes(o.ref, q.ref) }):
+			over = "the loop has asked again since"
+		case q.answer == nil && q.thread.Resolved:
+			continue
+		case q.answer != nil && q.answer.Option != reviewpost.OptionStop && q.answer.Option != reviewpost.OptionCleared &&
+			repliedAfter(threads, app, q.ref.Finding, q.answer.Reply.CreatedAt):
+			over = "the finding's thread has a newer reply, so the answer may be carried out already; to have it applied, answer again"
+		}
+		if over == "" {
+			live = append(live, q)
+			continue
+		}
+		if q.answer != nil {
+			fmt.Fprintf(env.Stdout, "not applied: %s %s: %s: %s\n", q.ref.ID, q.answer.Option, over, q.answer.Reply.URL)
+		}
+	}
+	return live
+}
+
+// supersedes reports whether o was asked after q about the same finding, or, for
+// a rejected step, after the phase moved on from it.
+func supersedes(o, q reviewpost.QuestionRef) bool {
+	if q.Finding != "" {
+		return o.Finding == q.Finding && o.Pass > q.Pass
+	}
+	return o.Passes > q.Passes || o.Finding == "" && (o.Pass > q.Pass || o.Subject() == q.Subject() && o.ID > q.ID)
+}
+
+// repliedAfter reports whether the App's thread of finding, or of any finding
+// when it is empty, holds a reply written after at.
+func repliedAfter(threads []githubapp.AnsweredThread, app, finding, at string) bool {
+	return slices.ContainsFunc(threads, func(t githubapp.AnsweredThread) bool {
+		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
+		return ok && reviewpost.AskedByApp(t, app) && (finding == "" || fp == finding) &&
+			slices.ContainsFunc(t.Replies, func(r githubapp.ThreadReply) bool { return r.CreatedAt > at })
+	})
+}
+
+// rebuildLedger puts back the part of the pr phase's ledger the questions state.
+func rebuildLedger(root string, live []askedThread, originBase string) (*reviewloop.Ledger, error) {
+	var asked []reviewloop.Asked
+	for _, q := range live {
+		a := reviewloop.Asked{ID: q.ref.ID, Finding: q.ref.Finding, Path: q.thread.Path, Injection: q.ref.About == reviewpost.AskInjection,
+			Step: q.ref.Step, RejectedAt: q.ref.ID[strings.LastIndex(q.ref.ID, ".")+1:], Pass: q.ref.Pass, Passes: q.ref.Passes,
+			Reviewed: q.ref.Reviewed, Redesigned: q.ref.Redesigned, Redesign: q.ref.Redesign}
+		for _, l := range q.ref.Chain {
+			a.Chain = append(a.Chain, reviewloop.AskedFix(l))
+		}
+		asked = append(asked, a)
+	}
+	ledger, err := reviewloop.Rebuild(root, asked, originBase)
+	var refusal *ledgerdoc.Refusal
+	if errors.As(err, &refusal) {
+		return nil, fmt.Errorf("the ledger is not rebuilt: %w", err)
+	}
+	return ledger, err
+}
+
+// unlabelNeedsHuman takes agtk:needs-human off the pull request, with a token:
+// the App writes no label. The answers are in the ledger by now, so a failure
+// says so and running the command again only takes the label off.
+func unlabelNeedsHuman(ctx context.Context, env *Env, read unanchoredRead, seam clientSeam) error {
+	slug, number := read.slug.String(), read.pr.Number
+	failed := func(err error) error {
+		return fmt.Errorf("the answers are applied, and %s is still on %s#%d: %w", backlog.LabelNeedsHuman, slug, number, err)
+	}
+	token, _, lookupErr := seam.token()
+	if token == "" {
+		return failed(fmt.Errorf("there is no token to remove it with: set GH_TOKEN or GITHUB_TOKEN, or run `gh auth login`%s", ghLookupNote(lookupErr)))
+	}
+	writer, err := githubapp.NewLabelClient(token, slug, seam.options()...)
+	if err != nil {
+		return failed(err)
+	}
+	if err := writer.RemoveLabelFromIssue(ctx, number, backlog.LabelNeedsHuman); err != nil {
+		return failed(err)
+	}
+	fmt.Fprintf(env.Stdout, "%s is off %s#%d: no question waits for an answer.\n", backlog.LabelNeedsHuman, slug, number)
+	return nil
+}

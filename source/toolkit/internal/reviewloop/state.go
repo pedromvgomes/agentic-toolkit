@@ -45,22 +45,30 @@ func HandedOn(phase string) string {
 }
 
 // handedOn is every finding that stands carried or asked, sorted. Only a later
-// fix of it or the owner's acceptance settles one: a real finding is not
-// closed because its fix failed.
+// fix of it, the owner's acceptance or a deferral its owner chose settles one:
+// a real finding is not closed because its fix failed. One whose question is
+// answered stands no longer: the next pass carries the answer out.
 func handedOn(ledger obj) []string {
 	standing := map[string]bool{}
+	answers := bugAnswers(ledger)
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
 		e := raw.(obj)
 		if Remark(e) {
 			continue
 		}
-		switch fp := ledgerdoc.AsString(e["fingerprint"]); e["outcome"] {
+		fp := ledgerdoc.AsString(e["fingerprint"])
+		switch answer := answers[fp]; e["outcome"] {
 		case "carried", "asked":
-			standing[fp] = true
+			standing[fp] = !answer.answers(ledgerdoc.AsInt(e["pass"]))
 		case "fixed", "accepted":
 			delete(standing, fp)
+		case "deferred":
+			if answer.Option == AnswerDefer {
+				delete(standing, fp)
+			}
 		}
 	}
+	maps.DeleteFunc(standing, func(_ string, stands bool) bool { return !stands })
 	return ledgerdoc.SortedKeys(standing)
 }
 
@@ -177,7 +185,13 @@ func chainSummary(ledger obj) []any {
 }
 
 // state is what the phase does next: review, check, clean, left, carried,
-// asked, stalled, capped, rejected or open.
+// asked, stalled, capped, rejected, stopped or open.
+//
+// Stopped is the owner's answer to a question of the loop, and is final.
+//
+// An owner's deferral or direction reopens the phase: the next pass carries it
+// out (DueAnswers). It waits until every question of the ending is answered, so
+// no pass is spent while the owner is still deciding.
 //
 // Rejected is a step whose reports a person has to look at: MaxViolations of
 // them were rejected, or commits one of them covered have left the branch's
@@ -211,6 +225,9 @@ func chainSummary(ledger obj) []any {
 // no review has read.
 func (l *Ledger) state() (obj, error) {
 	ledger := l.doc
+	if answer := stopped(ledger); answer != nil {
+		return obj{"next": "stopped", "answer": answer}, nil
+	}
 	rejected, err := l.Rejected()
 	if err != nil {
 		return nil, err
@@ -279,10 +296,11 @@ func (l *Ledger) state() (obj, error) {
 		}
 		return obj{"next": "review", "base": cleanAt, "head": current, "reopened": true, "clean_at": cleanAt}, nil
 	}
-	left := map[string]bool{}
+	left, settled := map[string]bool{}, cleared(ledger)
 	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
-		if e := raw.(obj); e["outcome"] == "left" && !Remark(e) {
-			left[ledgerdoc.AsString(e["fingerprint"])] = true
+		e := raw.(obj)
+		if fp := ledgerdoc.AsString(e["fingerprint"]); e["outcome"] == "left" && !Remark(e) && !settled[fp] {
+			left[fp] = true
 		}
 	}
 	if len(left) > 0 {
@@ -290,6 +308,9 @@ func (l *Ledger) state() (obj, error) {
 	}
 	if standing := handedOn(ledger); len(standing) > 0 {
 		return obj{"next": HandedOn(ledgerdoc.AsString(ledger["phase"])), "standing": ledgerdoc.StrsToAny(standing)}, nil
+	}
+	if len(dueAnswers(ledger)) > 0 {
+		return obj{"next": "review", "base": cleanAt, "head": current}, nil
 	}
 	return obj{"next": "clean"}, nil
 }
@@ -421,10 +442,10 @@ func sinceLastPass(steps []any) []obj {
 
 // ending is what the steps since the last pass leave the phase to do whatever
 // awaits the Dismissal check: stalled while a finding any of them left unfixed
-// stands, and, once one of them landed commits, review from where the pass
-// began, or capped when capped is true. Stalled and capped both carry the
-// commits landed since as unreviewed. It is nil when they left nothing unfixed
-// and landed nothing.
+// stands and no answer of the owner decides it, and, once one of them landed
+// commits, review from where the pass began, or capped when capped is true.
+// Stalled and capped both carry the commits landed since as unreviewed. It is
+// nil when they left nothing unfixed and landed nothing.
 //
 // The range ends at HEAD, not at a step's head_after: a commit made since,
 // while the phase sat capped or between steps, is otherwise outside every
@@ -432,9 +453,12 @@ func sinceLastPass(steps []any) []obj {
 func (l *Ledger) ending(since []obj, capped bool) (obj, error) {
 	standing := map[string]bool{}
 	landed := false
+	answers := bugAnswers(l.doc)
 	for _, s := range since {
 		for _, fp := range ledgerdoc.AsStrings(s["unfixed"]) {
-			standing[fp] = true
+			if !answers[fp].answers(ledgerdoc.AsInt(s["pass"])) {
+				standing[fp] = true
+			}
 		}
 		landed = landed || ledgerdoc.Truthy(s["commits"])
 	}
@@ -514,6 +538,7 @@ func (l *Ledger) Summary(extra obj) (obj, error) {
 		out["chains"] = chains
 	}
 	acceptanceSummary(ledger, out)
+	answerSummary(ledger, out)
 	for k, v := range extra {
 		out[k] = v
 	}

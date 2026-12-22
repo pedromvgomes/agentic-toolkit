@@ -67,9 +67,11 @@ its approval run as Phase 3 says.
 
 A thread whose root comment is by the review App and carries `<!-- agtk:question` is a question the
 review loop asked the pull request's owner. It is the App's own and never a finding: never assess,
-triage, fix or reply to it, in any mode, and leave out the review summary that starts
+triage, fix or answer it yourself, in any mode, and leave out the review summary that starts
 `<!-- agtk:owner-questions -->`. Report it by its link as waiting for the owner. When the phase ends,
-the loop asks as `references/triage.md`'s "Asking the owner" says.
+the loop asks as `references/triage.md`'s "Asking the owner" says. A run that resumes the phase first
+applies the owner's answers, as that file's "Applying the owner's answers" says; with a person
+present it asks them and posts their choice as the reply.
 
 ## Lydite mutant threads
 

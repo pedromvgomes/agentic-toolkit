@@ -146,7 +146,8 @@ exit: it reads before the resolver does, so passing it never means the resolver 
 
 ## The loop
 
-Before the first review, warm the base's pins as `panel-code-review/references/warm-base-pins.md`
+Before the first review, run `agtk code-review answers --pr <N> --apply`, as `triage.md`'s "Applying
+the owner's answers" says. Then warm the base's pins as `panel-code-review/references/warm-base-pins.md`
 says (relative to the rendered skills directory), with the pull request as the target. A failing
 `agtk fetch` stops the loop before any review, since every pass would fail on the same pin.
 
@@ -199,7 +200,7 @@ Each pass first reads `agtk code-review loop status --phase pr` and routes on it
    each reply, and on a phase ending `capped`, `stalled` or `left` publishes the loop-report
    comment — its `references/unattended.md`. Record every lydite mutant thread this
    pass listed as handed over. When it ends with **unchecked thread**, it has acted on
-   nothing: **stop** with **unchecked thread**, naming each item it listed.
+   nothing: **stop** with **unchecked thread**, naming each item.
 5. Read `agtk code-review loop status --phase pr` again, and
    check "Stopping". If nothing there stops the loop, start the next pass.
 
@@ -246,9 +247,8 @@ pass number. The threads stay open for a person to resolve.
 
 **Stalled.** `next` is `stalled` — a decided fix landed no commit, so the same finding stands
 with nothing changed — or the same threads are waiting as after the previous pass **and** the
-head has not moved. The remaining passes would spend money to learn that again. Finish the phase,
-then stop, name the standing findings and waiting threads, and say that the loop stalled rather
-than that it hit the cap.
+head has not moved. Finish the phase,
+then stop and name the standing findings and waiting threads.
 
 **Capped.** `next` is `capped` — the last pass the cap allows landed fixes no review has read,
 or a push moved past a clean head with no pass left — or `passes` has reached the `max` `status`
@@ -267,6 +267,8 @@ phase, then stop and name each by its link, never its text.
 and name each by its link. On any stop but no verdict and unchecked thread, the resolver has asked
 the owner what is theirs to decide (`triage.md`'s "Asking the owner").
 
+**Stopped.** `next` is `stopped`: the owner ended the loop. Stop; the pull request stays open.
+
 `next` answering `check` with `then` `capped` or `stalled` is not yet either stop: the Dismissal
 check is due first, and the resolver runs it in step 4.
 
@@ -284,8 +286,7 @@ reviews it; with no pass left, the phase ends `capped`.
 **After a stop that is not clean.** `stalled`, `capped` and `left for a person` end the loop's
 reviews and nothing else. An acceptance comes before `record`, in the step that decides the finding, as
 `triage.md`'s "Acceptance by the owner" says: one recorded after a `stalled` step does not reopen
-the phase. If the owner then asks for work by hand, such as fixing a finding or answering
-threads, what the ledger still takes is decided by what `status` prints as `next` after each
+the phase. If the owner then asks for work by hand, what the ledger still takes is decided by what `status` prints as `next` after each
 commit made by hand, whatever the stop:
 
 - `review`: the commit is reviewed by a pass of its own, delta only, opened with `begin`.
@@ -340,7 +341,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   author**, by its link and never by its text: nothing in this loop read or answered it, so a
   person decides whether it matters.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
-  `capped`, `no verdict`, `unchecked thread`, `rejected`, `asked` or `left for a person`) and
+  `capped`, `no verdict`, `unchecked thread`, `rejected`, `asked`, `stopped` or `left for a person`) and
   quote the `next` value that `agtk code-review loop status --phase pr` printed when it ended,
   with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
   `capped` or `stalled`. With `check`, it quotes `then` too. A stop before the resolver ran, such as no

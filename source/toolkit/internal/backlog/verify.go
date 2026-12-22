@@ -281,26 +281,9 @@ func (a *access) write(ctx context.Context, actor *githubapp.Actor) (bool, error
 	if err != nil {
 		return false, err // [lydite:exclude_from_mutation][Verify refuses on the error before reading the bool, so the value beside an error is never observed]
 	}
-	ok := grantsWrite(perm)
+	ok := perm.CanWrite()
 	a.seen[key] = ok
 	return ok, nil
-}
-
-// grantsWrite reports whether perm includes write access.
-//
-// GitHub's coarse Permission folds maintain into "write" and triage into
-// "read"; a custom role reports the level it inherits from. Only "admin" and
-// "write" count, and a RoleName of triage or read refuses even under those,
-// so a lower role is never counted however the two fields disagree.
-func grantsWrite(perm githubapp.Permission) bool {
-	if perm.Permission != "admin" && perm.Permission != "write" {
-		return false
-	}
-	switch perm.RoleName {
-	case "triage", "read", "none":
-		return false
-	}
-	return true
 }
 
 func actorLogin(actor *githubapp.Actor) string {

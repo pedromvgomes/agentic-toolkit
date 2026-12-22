@@ -560,7 +560,7 @@ Then act on how the loop came back, as `references/review.md` says. Clean, stall
 (an overturned dismissal left unfixed at the cap included) go on to step 9: a stalled or capped
 loop finished its replies and posted its loop-report comment, whose link step 10 reports with the
 review as not clean. No verdict, rejected, **unchecked thread** and left for a person →
-**stop**; an unchecked thread is linked, never quoted. Items reported **not read: unchecked author** are no stop: link them in the report, never
+**stop**, and so does **stopped**, with `agtk:failed`; an unchecked thread is linked, never quoted. Items reported **not read: unchecked author** are no stop: link them in the report, never
 quoting them.
 
 ## 9 — Make the pull request mergeable
@@ -569,9 +569,11 @@ This step runs after a clean, stalled or capped review loop alike: the review's 
 owner's to weigh, and the checks are still this run's to get green.
 
 A reviewed pull request is not a mergeable one. Wait on it until it is, or until the clock runs
-out — and hand the waiting to `agtk`:
+out — and hand the waiting to `agtk`, applying the owner's answers before every wait, as
+`references/pr-wait.md` says:
 
 ```bash
+agtk code-review answers --pr <N> --apply
 agtk pr wait <owner/repo#N> --json        # polls every 5 minutes; --cap 2h is the default
 ```
 

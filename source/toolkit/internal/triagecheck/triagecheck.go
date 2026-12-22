@@ -50,7 +50,10 @@
 // is fixed only by a redesign (redesign: true), a fresh run that replaces every
 // attempt. When the redesign fails, or a later finding lands on the chain, the
 // finding ends carried in the local phase and asked in the pr phase. It stalls
-// nothing and stands: only its fix or the owner's acceptance settles it. A
+// nothing and stands: only its fix, the owner's acceptance or the owner's answer
+// settles it. The next pass carries an answer out: a finding the owner deferred
+// is deferred, and one the owner gave a direction for is fixed as directed or
+// ends unfixed or asked, whatever chain it is in. A
 // finding that is not worth fixing is dismissed whatever it lands on. A finding
 // carried to the pull request after a redesign names the chain that was
 // redesigned (redesigned_chain, read off its thread): the findings of that
@@ -178,6 +181,9 @@ type checker struct {
 	// the ledger holds no owner's acceptance of recorded while the step was
 	// open, in the order it was judged.
 	unrecordedAcceptances []string
+	// answered is the owner's answers the pass being recorded carries out, by
+	// fingerprint.
+	answered map[string]reviewloop.Answer
 	// ledger is the phase's ledger, whose fix chains say what fixes a finding,
 	// and handedOn the outcome the phase gives one no further fix is tried on.
 	ledger   *reviewloop.Ledger

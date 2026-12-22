@@ -147,6 +147,23 @@ func (r *ReadClient) ReadReviewThreads(ctx context.Context, number int) ([]Revie
 	return threads, nil
 }
 
+// ReadAnsweredThreads reads every comment thread on a pull request with its
+// replies, none of them by the viewer, for the reason ReadReviewThreads clears
+// it. The authors are logins and are returned as GitHub reports them.
+func (r *ReadClient) ReadAnsweredThreads(ctx context.Context, number int) ([]AnsweredThread, error) {
+	threads, err := r.c.ReadAnsweredThreads(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	for i := range threads {
+		threads[i].ByViewer = false
+		for j := range threads[i].Replies {
+			threads[i].Replies[j].ByViewer = false
+		}
+	}
+	return threads, nil
+}
+
 // ReadSubmittedReviews reads every review on a pull request, none of them by
 // the viewer.
 //

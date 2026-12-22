@@ -61,7 +61,10 @@ type prComment struct {
 	AuthorAssociation string `json:"author_association"`
 	User              struct {
 		Login string `json:"login"`
+		Type  string `json:"type"`
 	} `json:"user"`
+	URL       string `json:"html_url"`
+	CreatedAt string `json:"created_at"`
 }
 
 // commentsPerPage bounds one page of the paginated comment read that backs

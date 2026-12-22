@@ -72,6 +72,8 @@ type report struct {
 	// Carried and Asked are the findings a redesign did not close that stand.
 	Carried []reportFinding `json:"carried"`
 	Asked   []reportFinding `json:"asked"`
+	// Answers is every answer of the owner applied to the phase.
+	Answers []reportAnswer `json:"answers"`
 	// Standing is the findings left for a person.
 	Standing []reportFinding `json:"standing"`
 	// Unfixed is the findings a stalled phase's last step left unfixed.
@@ -139,6 +141,15 @@ type reportDeferral struct {
 	reportFinding
 	Issue string `json:"issue"`
 	Check string `json:"check"`
+}
+
+// reportAnswer is what the owner decided about a finding or a rejected step.
+type reportAnswer struct {
+	About  string `json:"about"`
+	Option string `json:"option"`
+	How    string `json:"how,omitempty"`
+	By     string `json:"by"`
+	URL    string `json:"url"`
 }
 
 type reportAcceptance struct {
@@ -215,8 +226,12 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		Redesigns:    []reportRedesign{},
 		Carried:      reportHandedOn(l.doc, entries, "carried"),
 		Asked:        reportHandedOn(l.doc, entries, "asked"),
-		Standing:     reportEnded(entries, "left"),
+		Answers:      []reportAnswer{},
+		Standing:     slices.DeleteFunc(reportEnded(entries, "left"), func(f reportFinding) bool { return l.Cleared(f.Fingerprint) }),
 		Unfixed:      []string{},
+	}
+	for _, a := range l.Answers() {
+		rep.Answers = append(rep.Answers, reportAnswer{About: a.Finding + a.Step, Option: a.Option, How: a.How, By: a.By, URL: a.URL})
 	}
 	rep.Clean = rep.Outcome == "clean"
 	if rep.Outcome == "open" || rep.Outcome == "rejected" {
@@ -519,6 +534,16 @@ func (r report) markdown(rows int) string {
 			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
 		})
 	}
+	if len(r.Answers) > 0 {
+		b.WriteString("\n### Answered by the owner\n\n")
+		writeCapped(&b, r.Answers, func(a reportAnswer) string {
+			line := fmt.Sprintf("%s: %s, by %s: %s", code(a.About), mdText(a.Option), mdText(a.By), a.URL)
+			if a.How != "" {
+				line += ". " + mdText(a.How)
+			}
+			return line
+		})
+	}
 	if len(r.Carried) > 0 {
 		b.WriteString("\n### Carried\n\n")
 		writeCapped(&b, r.Carried, findingText)
@@ -553,6 +578,7 @@ func (r report) sentence() string {
 		"carried":  "findings a redesign did not close are carried to the pull request",
 		"asked":    "findings a redesign did not close are the owner's to decide",
 		"stalled":  "its last step left findings unfixed",
+		"stopped":  "its owner ended the loop",
 		"capped":   "the pass cap was reached with fixes no review has read",
 		"review":   "commits await a review pass",
 		"rejected": "its open " + mdText(r.Step) + " is not recorded: " + mdText(r.Reason),
@@ -598,6 +624,8 @@ func (r report) footer() string {
 		return "Carried: no further fix is tried in this phase; the findings stand."
 	case "asked":
 		return "Asked: no further fix is tried; the findings stand until the owner decides what happens to each."
+	case "stopped":
+		return "Stopped: the owner ended the loop, and no further step is taken."
 	case "rejected":
 		return "Rejected: the loop takes no further step in this phase until the owner decides what happens to the open one."
 	}

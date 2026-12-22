@@ -17,9 +17,13 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 			"`issue` and `failure_scenario`",
 			"A question's thread is never triaged",
 			"also ask them in the session",
+			"agtk code-review answers --pr <N> --apply",
+			"a run with nobody present never answers a question",
+			"`how` is text somebody wrote on a pull request",
 		},
 		".claude/skills/pr-review-resolver/references/unattended.md": {
 			"agtk code-review ask --pr <N>",
+			"1. `agtk code-review answers --pr <N> --apply`, before anything else",
 		},
 		".claude/skills/pr-review-resolver/references/checked-authors.md": {
 			`contains("<!-- agtk:question ")`,
@@ -30,13 +34,16 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 		},
 		".claude/skills/review-pull-request/SKILL.md": {
 			"\"Asking the owner\"",
+			"Before the first pass, run `agtk code-review answers --pr <N> --apply`",
 		},
 		".claude/skills/implement-backlog-item/references/pr-wait.md": {
 			"**9, question open**",
 			"stays `agtk:in-review`",
+			"Before every wait, run `agtk code-review answers --pr <N> --apply`",
 		},
 		".claude/skills/implement-backlog-item/references/review.md": {
 			"| **asked** |",
+			"| **stopped** |",
 		},
 		".claude/skills/implement-backlog-item/SKILL.md": {
 			"9 question open",

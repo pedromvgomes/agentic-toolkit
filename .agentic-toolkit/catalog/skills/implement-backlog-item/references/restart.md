@@ -82,7 +82,8 @@ as step 8 does, through "Changing the item's state label":
 agtk backlog state "$item" --to agtk:in-review
 ```
 
-The loop's outcomes are step 8's, in `references/review.md`: clean, stalled and capped go on to
+The loop applies the owner's answers before its first pass, so an answer given since the last run is
+carried out here. The loop's outcomes are step 8's, in `references/review.md`: clean, stalled and capped go on to
 step 9, stalled and capped reported as not clean with the loop-report comment's link; no
 verdict, rejected and left for a person → **stop** (`agtk:needs-human`), and an **unchecked
 thread** is the same `agtk:needs-human` stop, linking each thread and never quoting its text. The loop resumes from

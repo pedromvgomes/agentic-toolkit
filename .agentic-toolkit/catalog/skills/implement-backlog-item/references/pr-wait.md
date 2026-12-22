@@ -3,6 +3,20 @@
 Read this when `agtk pr wait` exits with anything but 0, when it cannot read, and when the pull
 request has to be brought current with its source.
 
+## The owner's answers come first
+
+Before every wait, run `agtk code-review answers --pr <N> --apply`, then
+`agtk code-review loop status --phase pr`, as "Applying the owner's answers" in
+`pr-review-resolver/references/triage.md` says. The wait counts a question as answered once this
+session's account has replied on it, so without this it can exit clean with the answer not carried
+out. When the command applied an answer:
+
+- `status` answers `review`, `check` or `open` → run the review loop again as step 8 does, then wait;
+- `stopped` → **stop**: the item is `agtk:failed`, and the pull request stays open;
+- anything else → go on to the wait.
+
+A pull request the phase never ran on has nothing to apply, and the command says so.
+
 ## Verdicts other than clean
 
 - **8, action needed** → fix what it names on the branch:

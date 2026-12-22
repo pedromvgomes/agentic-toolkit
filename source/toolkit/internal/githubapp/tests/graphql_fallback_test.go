@@ -399,6 +399,9 @@ func TestReadAnsweredThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t 
 	if thread.Body != "a finding" || !thread.ByViewer {
 		t.Errorf("the thread's own root read as %+v", thread)
 	}
+	if thread.RootAuthor != "agtk-code-review[bot]" || len(thread.Replies) == 1 && thread.Replies[0].Author != "someone" {
+		t.Errorf("the authors read as %+v", thread)
+	}
 	if len(thread.Replies) != 1 || thread.Replies[0].Body != "not a defect" || thread.Replies[0].AuthorAssociation != "OWNER" {
 		t.Errorf("the reply read as %+v", thread.Replies)
 	}

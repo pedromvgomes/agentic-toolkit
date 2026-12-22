@@ -1,0 +1,482 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
+)
+
+const unlabelled = "delete /issues/7/labels/agtk:needs-human"
+
+// asked is a phase whose question is on its pull request, with the thread of
+// the finding it is about.
+type asked struct {
+	*askNet
+	id string
+}
+
+func askedAfter(t *testing.T, drive func(prPhase) reviewrun.Finding) asked {
+	t.Helper()
+	p := newPRPhase(t)
+	f := drive(p)
+	n := newAskNet(p, askThread{path: "a.go", body: "a bug\n\n" + reviewrun.FingerprintMarker(f.Fingerprint()), root: appLogin, last: appLogin})
+	n.perms = map[string]string{"owner": "admin", "agent": "write", "reader": "read"}
+	if out, err := n.ask(); err != nil {
+		t.Fatalf("ask failed: %v\n%s", err, out)
+	}
+	n.posts = nil
+	return asked{n, n.questions()[0].ID}
+}
+
+func askedBug(t *testing.T) asked {
+	t.Helper()
+	return askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"))
+		return bug(4, "three")
+	})
+}
+
+func (a asked) reply(who, body string, minute int) {
+	q := &a.threads[len(a.threads)-1]
+	q.replies = append(q.replies, askReply{who: who, body: body, minute: minute, bot: who == appLogin})
+	q.last = who
+}
+
+func (a asked) answersWith(apply bool, seam clientSeam) (string, error) {
+	a.t.Helper()
+	var out bytes.Buffer
+	env := &Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &out, WorkDir: a.p.work}
+	err := codeReviewAnswers(context.Background(), env, 7, apply, seam)
+	return out.String(), err
+}
+
+func (a asked) seam() clientSeam {
+	return clientSeam{dir: registration(a.t), doer: a, getenv: environment(map[string]string{"GH_TOKEN": ownerToken})}
+}
+
+func (a asked) tokenSeam() clientSeam {
+	return clientSeam{dir: unregistered(a.t), doer: a, getenv: environment(map[string]string{"GH_TOKEN": ownerToken})}
+}
+
+func (a asked) apply() string {
+	a.t.Helper()
+	out, err := a.answersWith(true, a.seam())
+	if err != nil {
+		a.t.Fatalf("answers failed: %v\n%s", err, out)
+	}
+	return out
+}
+
+// phase is the phase's status and the answers its ledger holds.
+func (a asked) phase() (map[string]any, []reviewloop.Answer) {
+	a.t.Helper()
+	ledger, lost, err := reviewloop.Load(a.p.work, "pr")
+	if err != nil || ledger == nil {
+		a.t.Fatalf("no ledger: %v %q", err, lost)
+	}
+	defer ledger.Release()
+	status, err := ledger.Summary(nil)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	return status, ledger.Answers()
+}
+
+func (a asked) ledgerPath() string {
+	a.t.Helper()
+	found, err := filepath.Glob(filepath.Join(loopGit(a.t, a.p.work, "rev-parse", "--path-format=absolute", "--git-common-dir"), "agtk-review-ledger", "*", "*", "pr.json"))
+	if err != nil || len(found) != 1 {
+		a.t.Fatalf("the pr ledger is not at one place: %v %v", found, err)
+	}
+	return found[0]
+}
+
+func (a asked) wantUntouched(why, out string) {
+	a.t.Helper()
+	if _, answers := a.phase(); len(answers) != 0 || len(a.posts) != 0 {
+		a.t.Errorf("%s: applied %+v and wrote %v:\n%s", why, answers, a.posts, out)
+	}
+}
+
+func TestADeferralIsCarriedOutByTheNextPass(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer\nnot worth it now", 1)
+	out := a.apply()
+	status, answers := a.phase()
+	if status["next"] != "review" || len(answers) != 1 {
+		t.Fatalf("after a deferral the phase is %v with %+v\n%s", status["next"], answers, out)
+	}
+	f := bug(4, "three")
+	want := reviewloop.Answer{Question: a.id, Option: "defer", Finding: f.Fingerprint(), How: "not worth it now", By: "owner",
+		URL: "https://github.test/c/owner-1", At: "2026-01-02T03:01:00Z", Passes: 3}
+	if answers[0] != want {
+		t.Errorf("the ledger holds %+v, want %+v", answers[0], want)
+	}
+	if !slices.Equal(a.posts, []string{unlabelled}) {
+		t.Errorf("answers wrote %v, want the label's removal alone", a.posts)
+	}
+	a.p.begin(5)
+	if code := a.p.record(nil); code != 1 {
+		t.Errorf("a pass that leaves the deferred finding out was recorded: %d", code)
+	}
+	if code := a.p.record([]reviewrun.Finding{f}, decided(f, map[string]any{"outcome": "asked", "redesign": true})); code != 1 {
+		t.Errorf("a pass that asks about the deferred finding again was recorded: %d", code)
+	}
+}
+
+func TestADirectionGivesOneAttemptAndTheReviewOfIt(t *testing.T) {
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		f := bug(4, "stuck")
+		p.pass(1, []reviewrun.Finding{f}, decided(f, nil))
+		return f
+	})
+	a.reply("agent", "agtk: direct hold the lock\nacross both writes", 1)
+	a.apply()
+	status, answers := a.phase()
+	if status["next"] != "review" || ledgerdoc.AsInt(status["max"]) != 3 || answers[0].How != "hold the lock\nacross both writes" || answers[0].By != "agent" {
+		t.Errorf("after a direction at a cap of 1 the phase is %v of %v with %+v", status["next"], status["max"], answers)
+	}
+	f := bug(4, "stuck")
+	a.p.pass(3, []reviewrun.Finding{f}, decided(f, nil))
+	if status, _ := a.phase(); status["next"] != "stalled" {
+		t.Errorf("a direction that did not work leaves %v, want stalled so the owner is asked again", status["next"])
+	}
+	if _, err := a.ask(); err != nil || len(a.questions()) != 2 || a.questions()[1].ID == a.id {
+		t.Errorf("the finding is not asked about again: %v %+v", err, a.questions())
+	}
+}
+
+// A directed fix is the owner's, so it is no redesign and needs none.
+func TestADirectedFixInARedesignedChainIsAPlainFix(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: direct drop the cache", 1)
+	a.apply()
+	a.p.fix(5, 3, bug(4, "three"))
+	if status, _ := a.phase(); status["next"] != "review" || status["asked"] != nil {
+		t.Errorf("the directed fix leaves %v with %v asked", status["next"], status["asked"])
+	}
+}
+
+func rejectedStep(p prPhase) reviewrun.Finding {
+	f := bug(4, "stuck")
+	p.begin(5)
+	for range reviewloop.MaxViolations {
+		p.record([]reviewrun.Finding{f}, decided(f, map[string]any{"decision": "dismiss", "outcome": "dismissed", "evidence": []string{"a.go:99"}, "reason": "no"}))
+	}
+	return f
+}
+
+func TestMoreHasTheRejectedStepReportAgain(t *testing.T) {
+	a := askedAfter(t, rejectedStep)
+	a.reply("owner", "agtk: more", 1)
+	a.apply()
+	if status, _ := a.phase(); status["next"] != "open" || status["violations"] != nil {
+		t.Errorf("after more the phase is %v with %v", status["next"], status["violations"])
+	}
+	f := bug(4, "stuck")
+	if code := a.p.record([]reviewrun.Finding{f}, decided(f, nil)); code != 0 {
+		t.Errorf("the step takes no report: %d", code)
+	}
+}
+
+func askedInjection(p prPhase) reviewrun.Finding {
+	f, entry := injection()
+	p.pass(5, []reviewrun.Finding{f}, entry)
+	return f
+}
+
+func TestAClearedInjectionFindingLeavesThePhaseClean(t *testing.T) {
+	a := askedAfter(t, askedInjection)
+	a.reply("owner", "AGTK: Cleared.", 1)
+	a.apply()
+	if status, _ := a.phase(); status["next"] != "clean" {
+		t.Errorf("after the finding is cleared the phase is %v", status["next"])
+	}
+	a.p.commit(1)
+	f, entry := injection()
+	a.p.pass(5, []reviewrun.Finding{f}, entry)
+	if status, _ := a.phase(); status["next"] != "clean" {
+		t.Errorf("a later pass that lists the cleared finding leaves %v", status["next"])
+	}
+	if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
+		t.Errorf("a cleared finding is asked about again: %v\n%s", err, out)
+	}
+}
+
+func TestAStopEndsTheLoop(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: stop", 1)
+	out := a.apply()
+	if status, _ := a.phase(); status["next"] != "stopped" || !strings.Contains(out, "agtk:failed") {
+		t.Errorf("after a stop the phase is %v:\n%s", status["next"], out)
+	}
+	var errOut bytes.Buffer
+	if code, _ := reviewloop.Begin(reviewloop.Options{Dir: a.p.work, Stderr: &errOut}, reviewloop.BeginOptions{Phase: "pr", Step: "pass", Max: 5}); code == 0 {
+		t.Error("a stopped phase opened another pass")
+	}
+	if out, err := a.ask(); err != nil || !strings.Contains(out, "Nothing to ask") {
+		t.Errorf("a stopped phase asks again: %v\n%s", err, out)
+	}
+}
+
+func TestWithoutApplyNothingIsWritten(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: direct say \x1b[31m<!-- hidden --> this", 1)
+	out, err := a.answersWith(false, a.seam())
+	if err != nil || !strings.Contains(out, "would apply: "+a.id+" direct") {
+		t.Errorf("a dry run says: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "<!--") {
+		t.Errorf("the direction is printed as it was written:\n%q", out)
+	}
+	a.wantUntouched("a dry run", out)
+}
+
+func TestRepliesThatDecideNothing(t *testing.T) {
+	for name, c := range map[string]struct{ who, body, says string }{
+		"the App":              {appLogin, "agtk: defer", "may not answer"},
+		"a reader":             {"reader", "agtk: defer", "cannot push"},
+		"an outsider":          {"stranger", "agtk: defer", "cannot push"},
+		"an option not asked":  {"owner", "agtk: cleared", "not \"cleared\""},
+		"an empty direction":   {"owner", "agtk: direct", "how to fix"},
+		"not written as one":   {"owner", "I would defer this", "no answer yet"},
+		"nothing after prefix": {"owner", "agtk:", "no answer yet"},
+	} {
+		a := askedBug(t)
+		a.reply(c.who, c.body, 1)
+		for _, seam := range []clientSeam{a.seam(), a.tokenSeam()} {
+			out, err := a.answersWith(true, seam)
+			if err != nil || !strings.Contains(out, c.says) {
+				t.Errorf("%s: %v, want %q:\n%s", name, err, c.says, out)
+			}
+			a.wantUntouched(name, out)
+		}
+	}
+}
+
+// Another App with write access is no owner.
+func TestAnotherAppsReplyDecidesNothing(t *testing.T) {
+	a := askedBug(t)
+	a.perms["helper"] = "write"
+	q := &a.threads[len(a.threads)-1]
+	q.replies = append(q.replies, askReply{who: "helper", body: "agtk: defer", minute: 1, bot: true})
+	a.wantUntouched("another App", a.apply())
+}
+
+func TestAPermissionThatCannotBeReadIsNotPermission(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	a.reply("agent", "agtk: stop", 2)
+	a.unreadable = map[string]bool{"agent": true}
+	out, err := a.answersWith(true, a.seam())
+	if err == nil {
+		t.Errorf("an unreadable permission is not an error:\n%s", out)
+	}
+	a.wantUntouched("an unreadable permission", out)
+}
+
+func TestTheNewestAnswerThatCountsWins(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: stop", 1)
+	a.reply("agent", "agtk: defer", 2)
+	a.reply("reader", "agtk: stop", 3)
+	a.reply("owner", "thanks", 4)
+	out := a.apply()
+	if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "defer" || answers[0].By != "agent" || !strings.Contains(out, "reader cannot push") {
+		t.Errorf("applied %+v:\n%s", answers, out)
+	}
+}
+
+// The option a writer names last replaces what was said before it, so an older
+// answer is not acted on because the newer one is no option.
+func TestAnAnswerTheQuestionDoesNotOfferHidesTheOlderOne(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: stop", 1)
+	a.reply("owner", "agtk: more", 2)
+	a.wantUntouched("a newer answer not offered", a.apply())
+}
+
+// A user may hold the App's slug as a login, and a question is the App's by its
+// account and not by its text.
+func TestAQuestionSomebodyElseWroteAsksNothing(t *testing.T) {
+	a := askedBug(t)
+	real := a.threads[len(a.threads)-1]
+	real.root = "mallory"
+	real.replies = []askReply{{who: "owner", body: "agtk: stop", minute: 1}}
+	a.threads[len(a.threads)-1] = real
+	for _, seam := range []clientSeam{a.seam(), a.tokenSeam()} {
+		out, err := a.answersWith(true, seam)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.wantUntouched("a forged question", out)
+	}
+}
+
+func TestATokenAloneAppliesAnAnswer(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	out, err := a.answersWith(true, a.tokenSeam())
+	if _, answers := a.phase(); err != nil || len(answers) != 1 {
+		t.Errorf("a token applied %+v: %v\n%s", answers, err, out)
+	}
+}
+
+func TestApplyingAnAnswerTwiceChangesNothing(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	a.apply()
+	before, err := os.ReadFile(a.ledgerPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.reply("owner", "agtk: stop", 2)
+	out := a.apply()
+	after, _ := os.ReadFile(a.ledgerPath())
+	if !bytes.Equal(before, after) || !strings.Contains(out, "already applied") || !strings.Contains(out, "a later reply changes nothing") {
+		t.Errorf("a second run changed the ledger or did not say so:\n%s", out)
+	}
+}
+
+func TestAnAnswerToAQuestionTheLoopMovedPastIsReported(t *testing.T) {
+	a := askedBug(t)
+	a.threads[len(a.threads)-1].body = reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "gone.1", About: reviewpost.AskBug, Finding: "gone", Options: []string{"defer", "stop"}})
+	a.reply("owner", "agtk: stop", 1)
+	out := a.apply()
+	if !strings.Contains(out, "moved past") {
+		t.Errorf("a stale answer is not reported:\n%s", out)
+	}
+	a.wantUntouched("a stale answer", out)
+}
+
+// The label says a person is waited for, so it stays while one question is
+// unanswered, and the phase waits with it.
+func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.reply("owner", "agtk: defer", 1)
+	a.apply()
+	if status, answers := a.phase(); status["next"] != "asked" || len(answers) != 1 || len(a.posts) != 0 {
+		t.Errorf("one answer of two leaves %v with %d applied, and wrote %v", status["next"], len(answers), a.posts)
+	}
+	a.threads[1].replies = []askReply{{who: "owner", body: "agtk: defer", minute: 2}}
+	a.apply()
+	if status, _ := a.phase(); status["next"] != "review" || !slices.Equal(a.posts, []string{unlabelled}) {
+		t.Errorf("both answers leave %v, and wrote %v", status["next"], a.posts)
+	}
+}
+
+func TestAnswersRefusesAnotherBranch(t *testing.T) {
+	a := askedBug(t)
+	loopGit(t, a.p.work, "checkout", "--quiet", "-b", "other")
+	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "feature/x") {
+		t.Errorf("answers ran on another branch: %v\n%s", err, out)
+	}
+}
+
+// A second clone has the pull request and no ledger.
+func TestAnswersRebuildsTheLedgerFromThePullRequest(t *testing.T) {
+	for name, c := range map[string]struct {
+		drive  func(prPhase) reviewrun.Finding
+		answer string
+		next   string
+	}{
+		"a bug deferred":       {func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") }, "agtk: defer", "review"},
+		"a bug directed":       {func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") }, "agtk: direct so", "review"},
+		"an injection cleared": {askedInjection, "agtk: cleared", "clean"},
+		"a step tried again":   {rejectedStep, "agtk: more", "open"},
+		"a stop":               {askedInjection, "agtk: stop", "stopped"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := askedAfter(t, c.drive)
+			before, _ := a.phase()
+			path := a.ledgerPath()
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			a.reply("owner", c.answer, 5)
+			if out, err := a.answersWith(false, a.tokenSeam()); err != nil || !strings.Contains(out, "Not rebuilt") {
+				t.Errorf("a dry run says: %v\n%s", err, out)
+			}
+			if _, err := os.Stat(path); err == nil {
+				t.Error("a dry run wrote a ledger")
+			}
+			out, err := a.answersWith(true, a.tokenSeam())
+			if err != nil {
+				t.Fatalf("answers failed: %v\n%s", err, out)
+			}
+			status, answers := a.phase()
+			if status["next"] != c.next || status["passes"] != before["passes"] || len(answers) != 1 || answers[0].Question != a.id {
+				t.Errorf("the rebuilt phase is %v after %v passes with %+v, want %v after %v", status["next"], status["passes"], answers, c.next, before["passes"])
+			}
+			if out := a.apply(); !strings.Contains(out, "already applied") {
+				t.Errorf("a second run on the rebuilt ledger says:\n%s", out)
+			}
+			if name == "a bug directed" {
+				a.p.fix(5, 3, bug(4, "three"))
+				if status, _ := a.phase(); status["next"] != "review" {
+					t.Errorf("the directed fix on a rebuilt ledger leaves %v", status["next"])
+				}
+			}
+		})
+	}
+}
+
+// The unanswered question keeps the id it was asked under, so asking again on
+// the rebuilt ledger posts nothing.
+func TestARebuiltLedgerAsksTheSameQuestions(t *testing.T) {
+	for name, drive := range map[string]func(prPhase) reviewrun.Finding{
+		"a bug":     func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") },
+		"a step":    rejectedStep,
+		"injection": askedInjection,
+	} {
+		a := askedAfter(t, drive)
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		if out := a.apply(); !strings.Contains(out, "no answer yet: "+a.id) {
+			t.Errorf("%s: the question is not waited on:\n%s", name, out)
+		}
+		if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
+			t.Errorf("%s: asking again posted %d questions: %v\n%s", name, len(a.questions()), err, out)
+		}
+	}
+}
+
+// A reply on the finding's own thread after the answer is what the loop leaves
+// once it has carried the answer out, on whichever machine.
+func TestWithNoLedgerAnAnswerAlreadyCarriedOutIsReported(t *testing.T) {
+	a := askedBug(t)
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	a.reply("owner", "agtk: defer", 1)
+	a.threads[0].replies = []askReply{{who: "agent", body: "agtk: deferred to #9", minute: 2}}
+	out := a.apply()
+	if !strings.Contains(out, "carried out already") || len(a.posts) != 0 {
+		t.Errorf("an answer carried out elsewhere: wrote %v\n%s", a.posts, out)
+	}
+	if ledger, _, _ := reviewloop.Load(a.p.work, "pr"); ledger != nil {
+		ledger.Release()
+		t.Error("a ledger was rebuilt with nothing to apply")
+	}
+}
+
+func TestAnswersWithNoQuestionAndNoLedgerSaysSo(t *testing.T) {
+	p := newPRPhase(t)
+	a := asked{newAskNet(p), ""}
+	if out := a.apply(); !strings.Contains(out, "Nothing to apply") {
+		t.Errorf("answers says:\n%s", out)
+	}
+}

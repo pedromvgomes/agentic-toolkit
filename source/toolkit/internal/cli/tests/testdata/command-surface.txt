@@ -14,6 +14,7 @@ cloud:
 cloud init: --render --render-root
 code-review:
 code-review accept: --fingerprint --phase
+code-review answers: --apply --pr
 code-review approve: --pr
 code-review ask: --pr
 code-review explain: --base --context --head --json --panel --pr

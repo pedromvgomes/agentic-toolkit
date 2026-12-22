@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // QuestionMarkerPrefix opens the HTML comment an Owner question's thread
@@ -35,11 +36,11 @@ const (
 
 // The options a question offers. A reply takes one as "agtk: <option>".
 const (
-	OptionDefer   = "defer"
-	OptionDirect  = "direct"
-	OptionMore    = "more"
-	OptionCleared = "cleared"
-	OptionStop    = "stop"
+	OptionDefer   = reviewloop.AnswerDefer
+	OptionDirect  = reviewloop.AnswerDirect
+	OptionMore    = reviewloop.AnswerMore
+	OptionCleared = reviewloop.AnswerCleared
+	OptionStop    = reviewloop.AnswerStop
 )
 
 // QuestionRef is what a question's marker says, enough for a machine with no
@@ -54,8 +55,14 @@ type QuestionRef struct {
 	// Step is the rejected step, pass or check, and empty otherwise.
 	Step string
 	Pass int64
+	// Passes is how many passes the phase had recorded when it asked, and
+	// Reviewed the commit its last review read.
+	Passes   int64
+	Reviewed string
 	// Head is the pull request's head when the question was asked.
 	Head string
+	// Redesign reports that the bug's chain of fixes had its redesign.
+	Redesign bool
 	// Redesigned names the chain the finding was carried from, redesigned
 	// before the pull request.
 	Redesigned string
@@ -112,7 +119,12 @@ func QuestionMarker(r QuestionRef) string {
 	add("finding", r.Finding)
 	add("step", r.Step)
 	add("pass", strconv.FormatInt(r.Pass, 10))
+	add("passes", strconv.FormatInt(r.Passes, 10))
+	add("reviewed", r.Reviewed)
 	add("head", r.Head)
+	if r.Redesign {
+		add("redesign", "yes")
+	}
 	add("redesigned", r.Redesigned)
 	links := make([]string, len(r.Chain))
 	for i, l := range r.Chain {
@@ -147,8 +159,9 @@ func ParseQuestionMarker(body string) (QuestionRef, bool) {
 		values[key] = value
 	}
 	r := QuestionRef{ID: values["id"], About: values["about"], Finding: values["finding"], Step: values["step"],
-		Head: values["head"], Redesigned: values["redesigned"]}
+		Head: values["head"], Reviewed: values["reviewed"], Redesign: values["redesign"] == "yes", Redesigned: values["redesigned"]}
 	r.Pass, _ = strconv.ParseInt(values["pass"], 10, 64)
+	r.Passes, _ = strconv.ParseInt(values["passes"], 10, 64)
 	if v := values["chain"]; v != "" {
 		for _, link := range strings.Split(v, ",") {
 			finding, commit, _ := strings.Cut(link, "@")

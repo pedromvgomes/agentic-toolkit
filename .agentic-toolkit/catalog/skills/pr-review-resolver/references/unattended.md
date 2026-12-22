@@ -47,7 +47,9 @@ Follow `references/triage.md` with phase `pr`; `agtk code-review triage` is its 
 working files go in the ledger's directory (`agtk code-review loop path --phase pr`), never in
 the worktree. Each run:
 
-1. `agtk code-review loop status --phase pr`. On `rejected`, triage nothing, ask
+1. `agtk code-review answers --pr <N> --apply`, before anything else, as `triage.md`'s "Applying the
+   owner's answers" says. Then `agtk code-review loop status --phase pr`. On `stopped`, triage nothing, ask nothing,
+   update the loop-report comment and report the outcome. On `rejected`, triage nothing, ask
    the owner (step 7) and report the outcome. On `stalled`, `left`, `asked` or `capped`, triage nothing, but still handle the other threads
    (Phase 2 above), post every reply the ledger's entries are owed that their threads do not yet
    carry (below), publish the loop-report comment as `triage.md`'s "On a pull request" says, and
@@ -70,7 +72,8 @@ the worktree. Each run:
    `loop raise`. Write `pr-pass<N>-review.json` from the threads, as "On a pull request" says, with every
    prompt-injection thread, resolved or not, even one whose latest comment is this account's: a
    ledger lost since its left-for-a-person reply then records it left again, and one its author
-   resolved is still left, not clean. That is this pass's review.
+   resolved is still left, not clean. Add each finding `status` lists under `answered`, from its own
+   thread. That is this pass's review.
 3. Dispatch `review-triager` with its RED and AMBER findings and the names of the files the
    change touches, as "Roles and what each is handed" in `triage.md` says, settle every escalation and apply
    every fix as "Resolving an escalation" and "Applying fixes" say, write the report, and

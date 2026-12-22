@@ -13,7 +13,8 @@ import (
 func bugQuestion() reviewpost.Question {
 	return reviewpost.Question{
 		QuestionRef: reviewpost.QuestionRef{
-			ID: "0123456789ab.3", About: reviewpost.AskBug, Finding: "0123456789ab", Pass: 3, Head: strings.Repeat("a", 40),
+			ID: "0123456789ab.3", About: reviewpost.AskBug, Finding: "0123456789ab", Pass: 3, Passes: 4, Head: strings.Repeat("a", 40),
+			Reviewed: strings.Repeat("b", 40), Redesign: true,
 			Redesigned: "feedfacefeed",
 			Chain:      []reviewpost.ChainLink{{Finding: "111111111111", Commit: "aaaaaaaaaaaa"}, {Finding: "0123456789ab"}},
 			Options:    []string{reviewpost.OptionDefer, reviewpost.OptionDirect, reviewpost.OptionStop},

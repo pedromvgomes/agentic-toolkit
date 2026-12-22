@@ -27,6 +27,9 @@ type Ledger struct {
 	// unlock releases the ledger's lock; it is nil for a ledger read without
 	// it, which is never saved.
 	unlock func()
+	// replaces is a ledger Rebuild put together, whose first Save sets aside
+	// whatever unreadable file is in its place.
+	replaces bool
 }
 
 // OpenStep is the step a ledger holds open.
@@ -135,6 +138,12 @@ var errUnlocked = errors.New("the ledger is saved only under its lock")
 func (l *Ledger) Save() error {
 	if l.unlock == nil {
 		return errUnlocked
+	}
+	if l.replaces {
+		if err := setAside(l.path); err != nil {
+			return err
+		}
+		l.replaces = false
 	}
 	return save(l.path, l.doc)
 }

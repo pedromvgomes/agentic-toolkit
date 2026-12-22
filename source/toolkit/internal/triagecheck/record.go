@@ -631,7 +631,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return nil, err
 	}
 	rawEntries := report["entries"]
-	c.acceptances, c.open = ledger.Acceptances(), open
+	c.acceptances, c.open, c.answered = ledger.Acceptances(), open, ledger.DueAnswers()
 	c.locks = c.passLocks(rawFindings, rawEntries)
 	reported, _ := splitFindings(named(rawFindings))
 	c.findings = reported.byFP
@@ -648,6 +648,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	}
 	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
 	c.checkReviewed(open, want, &errs)
+	c.checkAnswered(want, &errs)
 	checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
 	lands := c.landings(open, want)
 	var fixes []fix
@@ -760,6 +761,26 @@ func (c *checker) checkReviewed(open reviewloop.OpenStep, want orderedFindings, 
 		slices.Sort(missing)
 		*errs = append(*errs, "the findings document leaves out findings the pass's review reported: "+strings.Join(missing, ", "))
 	}
+}
+
+// checkAnswered fails the pass when the findings document leaves out a finding
+// whose owner answered what happens to it: the answer is due in this pass, and
+// one left out would never be carried out.
+func (c *checker) checkAnswered(want orderedFindings, errs *[]string) {
+	for _, fp := range slices.Sorted(maps.Keys(c.answered)) {
+		if _, ok := want.byFP[fp]; !ok {
+			c.form(errs, "%s: the owner answered %s, and the findings document leaves it out; this pass carries the answer out", fp, c.answered[fp].Option)
+		}
+	}
+}
+
+// answeredOutcomes is how a finding may end in the pass that carries out the
+// owner's answer.
+func (c *checker) answeredOutcomes(option string) []string {
+	if option == reviewloop.AnswerDefer {
+		return []string{"deferred", "accepted"}
+	}
+	return []string{"fixed", "unfixed", c.handedOn, "accepted"}
 }
 
 // remarks is the GREEN remarks a pass's review reported, by fingerprint, in
@@ -1070,6 +1091,11 @@ func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing,
 		c.form(errs, "%s: %s/%s cannot end %s", fp, ledgerdoc.Str(decision), ledgerdoc.Str(e["escalation"]), ledgerdoc.Str(outcome))
 		return nil
 	}
+	answer, answered := c.answered[fp]
+	if ends := c.answeredOutcomes(answer.Option); answered && !slices.Contains(ends, outcome.(string)) {
+		c.form(errs, "%s: the owner answered %s, so it ends %s, not %s", fp, answer.Option, strings.Join(ends, "|"), ledgerdoc.Str(outcome))
+		return nil
+	}
 	var found *fix
 	switch outcome {
 	case "fixed":
@@ -1086,7 +1112,7 @@ func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing,
 		for _, problem := range c.worthFixingErrors(fp, e) {
 			c.form(errs, "%s", problem)
 		}
-		if e["decision"] != "defer" {
+		if e["decision"] != "defer" && !answered {
 			c.checkFixDue(fp, e, landing, ledgerdoc.AsString(f["redesigned_chain"]), errs)
 		}
 	}

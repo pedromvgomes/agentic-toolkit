@@ -169,7 +169,7 @@ func (lp *loop) continuable(phase string, open obj, head string) (bool, error) {
 	if step != "pass" {
 		return false, ledgerdoc.Refuse("a %s step is open: record it with `agtk code-review triage record` before a pass reviews", step)
 	}
-	if open["violations"] != nil {
+	if open["violations"] != nil || open["locks"] != nil {
 		return false, ledgerdoc.Refuse("this pass holds a rejected report; correct it and record it again with `agtk code-review triage record`")
 	}
 	if open["reviewed"] != nil {
@@ -219,6 +219,8 @@ func refuseReview(phase string, ledger obj, current obj) error {
 		return ledgerdoc.Refuse("the phase is stalled: its last step left findings unfixed")
 	case "rejected":
 		return refuseRejected(current)
+	case "stopped":
+		return ledgerdoc.Refuse("the phase is stopped: its owner ended the loop")
 	}
 	return ledgerdoc.Refuse("the phase is %s; a review runs only when it is review", next)
 }
