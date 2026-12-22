@@ -272,6 +272,9 @@ the scenario needs, not merely lead to the code that mishandles it:
   but that nobody ships, and no documentation shows or recommends, is one that might be written one
   day. That the documentation allows customising in general, or does not forbid this, is not a
   documented use.
+- **An ordinary use needs no example.** Somebody using features the documentation describes, for what
+  they are for and with sensible values, is a documented use, even when nothing in the tree combines
+  them that way. Redefining a built-in part so that it does what it was not made for is not.
 - **An ordinary value reaches; an absurd one needs a source.** When the scenario needs a value no
   ordinary user would write (out of any sensible range, not a number, the wrong type), it is reached
   only where somebody untrusted supplies that value.

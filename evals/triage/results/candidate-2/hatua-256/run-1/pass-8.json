@@ -1,0 +1,148 @@
+{
+  "dataset": "hatua-256",
+  "pass": "8",
+  "run": 1,
+  "commit": "21fc1656f051a17598a2107144d94d6553c1c6d5",
+  "handed": [
+    "2026-12-22T01:56:09Z|source/runner/board.go|1371|The attempt ceiling bounds the number of retries while leavi",
+    "2026-12-22T01:56:11Z|source/runner/board.go|1|A concurrent fork can discard an attempts-limit failure that",
+    "2026-12-22T01:56:12Z|source/runner/board.go|1|Retry work multiplies with nesting despite the per-try ceili",
+    "2026-12-22T01:56:13Z|source/runner/engine.go|1|The public Run documentation leads execution-record consumer"
+  ],
+  "prompt_sha256": "27816c921d4e651bc490a5410e1e170249cfaa53f957b66a03b735855030db3b",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 58.8,
+  "cost_usd": 0.9073992,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "3207346a95e3",
+      "decision": "dismiss",
+      "reason": "The behaviour is as described: try waits in-process between attempts (board.go:1397), so the walk keeps its Serve slot for the backoff. But that wait is the one the workflow author wrote in `backoff_ms`. It is documented as a fixed wait between tries that cancelling the run interrupts, and wait() does return when the context ends. Under the contract's \"Worth fixing\" section, how long a workflow waits between tries belongs to whoever writes it, and what a long wait holds meanwhile is not a defect.",
+      "evidence": [
+        "source/runner/board.go:1397",
+        "source/runner/board.go:1450-1462",
+        "docs/adr/0013-control-flow-nests.md:474-476",
+        "source/schemas/core-manifests.yaml:73-77"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `backoff_ms` in the repository's documents, schemas and conformance cases. The core.try default is no wait, and the literal values in use are at most 500 ms. No shipped or documented workflow sets an hour-long backoff. The delay is the workflow author's own choice, the runner honours it as documented, and the slot it holds meanwhile follows from that choice. Nobody loses anything to wrong behaviour.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "79819bea4e6e",
+      "decision": "dismiss",
+      "reason": "The interleaving is possible: report keeps only the first error (board.go:938-945), so a later attempts-limit error from a sibling is dropped. That is the fork's documented rule: the first Branch to fail by time fails the fork, and every later error is discarded. The error the outer try then handles is branch A's genuine, catchable failure. The oversized try still never runs its body, because the limit is checked before the body on each entry (board.go:1356-1358), so the refused budget is never admitted.",
+      "evidence": [
+        "source/runner/board.go:938-945",
+        "source/runner/board.go:1356-1358",
+        "docs/adr/0040-a-concurrent-fork-is-bounded-per-fork-and-fails-on-its-first-outcome.md:40-42",
+        "source/schemas/core-manifests.yaml:68-72"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The scenario needs a try declaring more than 1000 attempts. I searched the Go, YAML, Markdown, TypeScript and JSON files under source for such a value and found it only in the runner's own tests of the limit; the core.try default is 1 and the ADR's example uses 3. An author who writes 1001 affects only their own run. Even then nothing is lost: the outer try handles a real failure of branch A under the documented first-outcome rule, and the over-limit body never executes.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "a07d41599718",
+      "decision": "dismiss",
+      "reason": "Nested tries do multiply, since each entry into an inner try resolves a fresh budget. That is the documented meaning of the construct: each attempt re-runs the whole body, and `attempts` counts the tries of that one core.try. The total is the product of budgets the workflow author wrote. Under the contract's \"Worth fixing\" section, how often a workflow is retried belongs to whoever writes or runs it, so a missing run-wide limit is not a defect. Cancelling the run stops the retries, because wait() checks the context even for a zero backoff.",
+      "evidence": [
+        "source/runner/board.go:1377-1400",
+        "source/runner/board.go:1450-1462",
+        "docs/adr/0013-control-flow-nests.md:474-477",
+        "source/schemas/core-manifests.yaml:68-72"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the source tree and ADRs for large `attempts` values. The default is 1, the ADR's example is 3, and the only 1000-attempt try is a runner test of the ceiling itself. No shipped or documented workflow nests three 1000-attempt tries whose handlers all fail again. The retry count is the author's own choice and the runner carries it out as documented, so nobody loses anything to a defect.",
+      "no_gain": false,
+      "harm": "none"
+    },
+    {
+      "fingerprint": "917d114be233",
+      "decision": "dismiss",
+      "reason": "The finding's premise that this is public documentation is wrong. The comment at engine.go:696-700 sits on the unexported method `(*engine).run` (engine.go:752), which godoc does not publish; the only exported `Run` found is a test helper in served_test.go. The comment does omit the attempts-limit code from its summary. The documentation an integrator reads is on the exported constants: errors.go:38-49 says these codes replace the error's type for failures no core.try catches, and documents ErrorCodeAttemptsLimit as the code of a try whose `attempts` is above the limit. The complete mapping is also stated on recordedCode.",
+      "evidence": [
+        "source/runner/engine.go:752",
+        "source/runner/errors.go:38-49",
+        "source/runner/record.go:783-789",
+        "source/runner/served_test.go:174"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the runner package for an exported Run and for public documentation of record error codes. The Runner's exported methods are Submit, Resume, Signal, Await and Serve, and neither the package documentation nor Result says an attempts-limit failure is recorded as `error`. The exported constant documents the code correctly, so no execution-record consumer is led to the wrong code by the unexported method's comment, and nobody loses anything.",
+      "no_gain": false,
+      "harm": "none"
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 56967,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.9073992,
+    "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 91061,
+      "cache_read_input_tokens": 222656,
+      "output_tokens": 6717,
+      "output_tokens_details": {
+        "thinking_tokens": 1370
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 91061,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 2210,
+          "cache_read_input_tokens": 83500,
+          "cache_creation_input_tokens": 12626,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 12626
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 10,
+        "outputTokens": 6717,
+        "cacheReadInputTokens": 222656,
+        "cacheCreationInputTokens": 91061,
+        "webSearchRequests": 0,
+        "costUSD": 0.9073992,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1370,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 91061,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 24,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"3207346a95e3\", \"decision\": \"dismiss\", \"reason\": \"The behaviour is as described: try waits in-process between attempts (board.go:1397), so the walk keeps its Serve slot for the backoff. But that wait is the one the workflow author wrote in `backoff_ms`. It is documented as a fixed wait between tries that cancelling the run interrupts, and wait() does return when the context ends. Under the contract's \\\"Worth fixing\\\" section, how long a workflow waits between tries belongs to whoever writes it, and what a long wait holds meanwhile is not a defect.\", \"evidence\": [\"source/runner/board.go:1397\", \"source/runner/board.go:1450-1462\", \"docs/adr/0013-control-flow-nests.md:474-476\", \"source/schemas/core-manifests.yaml:73-77\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every `backoff_ms` in the repository's documents, schemas and conformance cases. The core.try default is no wait, and the literal values in use are at most 500 ms. No shipped or documented workflow sets an hour-long backoff. The delay is the workflow author's own choice, the runner honours it as documented, and the slot it holds meanwhile follows from that choice. Nobody loses anything to wrong behaviour.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"79819bea4e6e\", \"decision\": \"dismiss\", \"reason\": \"The interleaving is possible: report keeps only the first error (board.go:938-945), so a later attempts-limit error from a sibling is dropped. That is the fork's documented rule: the first Branch to fail by time fails the fork, and every later error is discarded. The error the outer try then handles is branch A's genuine, catchable failure. The oversized try still never runs its body, because the limit is checked before the body on each entry (board.go:1356-1358), so the refused budget is never admitted.\", \"evidence\": [\"source/runner/board.go:938-945\", \"source/runner/board.go:1356-1358\", \"docs/adr/0040-a-concurrent-fork-is-bounded-per-fork-and-fails-on-its-first-outcome.md:40-42\", \"source/schemas/core-manifests.yaml:68-72\"], \"not_worth_fixing\": true, \"not_worth_because\": \"The scenario needs a try declaring more than 1000 attempts. I searched the Go, YAML, Markdown, TypeScript and JSON files under source for such a value and found it only in the runner's own tests of the limit; the core.try default is 1 and the ADR's example uses 3. An author who writes 1001 affects only their own run. Even then nothing is lost: the outer try handles a real failure of branch A under the documented first-outcome rule, and the over-limit body never executes.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"a07d41599718\", \"decision\": \"dismiss\", \"reason\": \"Nested tries do multiply, since each entry into an inner try resolves a fresh budget. That is the documented meaning of the construct: each attempt re-runs the whole body, and `attempts` counts the tries of that one core.try. The total is the product of budgets the workflow author wrote. Under the contract's \\\"Worth fixing\\\" section, how often a workflow is retried belongs to whoever writes or runs it, so a missing run-wide limit is not a defect. Cancelling the run stops the retries, because wait() checks the context even for a zero backoff.\", \"evidence\": [\"source/runner/board.go:1377-1400\", \"source/runner/board.go:1450-1462\", \"docs/adr/0013-control-flow-nests.md:474-477\", \"source/schemas/core-manifests.yaml:68-72\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched the source tree and ADRs for large `attempts` values. The default is 1, the ADR's example is 3, and the only 1000-attempt try is a runner test of the ceiling itself. No shipped or documented workflow nests three 1000-attempt tries whose handlers all fail again. The retry count is the author's own choice and the runner carries it out as documented, so nobody loses anything to a defect.\", \"no_gain\": false, \"harm\": \"none\"},\n{\"fingerprint\": \"917d114be233\", \"decision\": \"dismiss\", \"reason\": \"The finding's premise that this is public documentation is wrong. The comment at engine.go:696-700 sits on the unexported method `(*engine).run` (engine.go:752), which godoc does not publish; the only exported `Run` found is a test helper in served_test.go. The comment does omit the attempts-limit code from its summary. The documentation an integrator reads is on the exported constants: errors.go:38-49 says these codes replace the error's type for failures no core.try catches, and documents ErrorCodeAttemptsLimit as the code of a try whose `attempts` is above the limit. The complete mapping is also stated on recordedCode.\", \"evidence\": [\"source/runner/engine.go:752\", \"source/runner/errors.go:38-49\", \"source/runner/record.go:783-789\", \"source/runner/served_test.go:174\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched the runner package for an exported Run and for public documentation of record error codes. The Runner's exported methods are Submit, Resume, Signal, Await and Serve, and neither the package documentation nor Result says an attempts-limit failure is recorded as `error`. The exported constant documents the code correctly, so no execution-record consumer is led to the wrong code by the unexported method's comment, and nobody loses anything.\", \"no_gain\": false, \"harm\": \"none\"}\n]}",
+    "duration_ms": 57833
+  }
+}

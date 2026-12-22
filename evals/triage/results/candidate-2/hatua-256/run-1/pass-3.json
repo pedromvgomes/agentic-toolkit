@@ -1,0 +1,257 @@
+{
+  "dataset": "hatua-256",
+  "pass": "3",
+  "run": 1,
+  "commit": "a03775986b63113e914f9e3e32eb66e870e13579",
+  "handed": [
+    "2026-12-21T05:22:16Z|source/runner/board.go|None|A workflow author can supply a numeric try budget outside th",
+    "2026-12-21T05:22:16Z|source/runner/board.go|1650|The invalid-instant diagnostic discloses the original value ",
+    "2026-12-21T05:22:16Z|source/runner/board.go|1707|A Host can declare the `core.signal` name secret and still e",
+    "2026-12-21T05:22:16Z|source/runner/board.go|1707|A signal name declared secret still goes to the Store in pla",
+    "2026-12-21T05:22:16Z|source/runner/memorystore.go|338|Draining a large inbox still does quadratic work while holdi",
+    "2026-12-21T05:22:16Z|source/runner/runner.go|543|The pending wake map grows with the number of distinct runs ",
+    "2026-12-21T05:22:16Z|source/runner/scheduler.go|232|A timed park loses its deadline wake if another Store client",
+    "2026-12-21T05:22:16Z|source/runner/scheduler_test.go|1009|The revised scheduler test passes when a wake for one run st",
+    "2026-12-21T05:22:19Z|source/runner/resume.go|1|Upgrading a Host with runs parked by the prior code leaves t",
+    "2026-12-21T05:22:19Z|source/runner/resume.go|1|A worker can write old plaintext try and wait inputs into a ",
+    "2026-12-21T05:22:21Z|source/runner/runner.go|1|A Host can successfully requeue a parked run while its prior"
+  ],
+  "prompt_sha256": "d839dae86059e27437360251952622afd935d0791aad0b8f6247b82cd970c016",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 122.5,
+  "cost_usd": 1.8074348000000002,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "fb30ac91ebd2",
+      "decision": "dismiss",
+      "reason": "The float64-to-int conversion at board.go:1340 is unguarded, but it only misbehaves for an attempt count beyond the native integer range. That is an absurd value, and the person who writes it spoils only their own run.",
+      "evidence": [
+        "source/runner/board.go:1340",
+        "source/schemas/core-manifests.yaml:68-72"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every definition, fixture, conformance scenario and app under source/ for try budgets. None has an out-of-range `attempts`, and none takes `attempts` from an untrusted party. The field is documented as a small count of how many times to run the steps. An author who writes 1e20 changes only when their own handler runs, so nobody else loses anything.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "2250d5eef134",
+      "decision": "dismiss",
+      "reason": "The error at board.go:1610 does quote `until`. It would disclose a secret only if a Host replaced the core.wait@1 manifest and redeclared `until` as `kind: secret`, and no shipped or documented manifest does that.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:209-213",
+        "source/conformance/manifest/catalogue.yaml:163-166",
+        "docs/adr/0014-namespace-roots-are-closed.md:65-71"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the tree for `kind: secret` and for every core.wait manifest. The SDK's manifest and the conformance catalogue both declare `until` as `kind: text`. The only core override with a secret is a test helper that adds a separate `key` field. ADR-0014 says a Host declares none of the core manifests and that refusing overrides is the direction. The code accepts a secret `until`, but nobody ships or documents one.",
+      "harm": "security"
+    },
+    {
+      "fingerprint": "c799c45e9888",
+      "decision": "dismiss",
+      "reason": "WaitState.Signal, Park.Signal and SignalTimeoutError do carry the signal name in plaintext. The name is a secret only if a Host redeclares core.signal@1's `name` as `kind: secret`, and no shipped or documented manifest does that.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:222-226",
+        "source/conformance/manifest/catalogue.yaml:175-179",
+        "docs/adr/0014-namespace-roots-are-closed.md:65-71"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the tree for `kind: secret` and for every core.signal manifest. The SDK's manifest and the conformance catalogue both declare `name` as `kind: text`. The only override with a secret is a test helper that adds an unrelated `key` field and leaves `name` as text. The name is the routing key a sender passes to Runner.Signal, and no documentation shows it as a secret.",
+      "harm": "security"
+    },
+    {
+      "fingerprint": "7157b0ddda94",
+      "decision": "dismiss",
+      "reason": "The plaintext path through WaitState.Signal, Park.Signal and SignalTimeoutError exists. It discloses a secret only if a Host redeclares core.signal@1's `name` as `kind: secret`, and no shipped or documented manifest does that.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:222-226",
+        "source/conformance/manifest/catalogue.yaml:175-179",
+        "docs/adr/0014-namespace-roots-are-closed.md:65-71"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every manifest in the tree that declares core.signal and every `kind: secret` field. `name` is `kind: text` everywhere, and the one test override adds a separate `key` field. ADR-0014 says a Host declares none of the core manifests. Nothing that ships or is documented supplies the secret name the scenario needs.",
+      "harm": "security"
+    },
+    {
+      "fingerprint": "71a7ae5e98a3",
+      "decision": "dismiss",
+      "reason": "Draining N signals does copy and scan the remaining entries at each step. What is copied is a slice of small entry headers with shared payload maps, in the in-memory Store meant for tests and short-lived single-process Hosts, so the cost is not a loss to anyone.",
+      "evidence": [
+        "source/runner/memorystore.go:335-338",
+        "source/runner/memorystore.go:312-314",
+        "source/runner/engine.go:30",
+        "source/runner/doc.go:58-61"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched for non-test callers of Runner.Signal, Store.Deliver and NewMemoryStore and found none that queues a large batch. Payloads are not copied on a read. One entry into a repeat is capped at 1000 passes by default, so draining such a batch copies about half a million small headers in total, spread over 1000 short lock holds. A Host that shares a Store between workers supplies its own implementation.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "ddc9066ab4e2",
+      "decision": "dismiss",
+      "reason": "The set can hold ids of runs that are not in flight, and it can outlive a Serve that returns. It holds one short id per distinct run, is emptied each time Serve reads the wake, and stops growing once Serve has returned.",
+      "evidence": [
+        "source/runner/runner.go:521-528",
+        "source/runner/runner.go:534-540",
+        "source/runner/scheduler.go:132-138",
+        "source/runner/scheduler.go:279-281"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I traced every writer (Runner.Signal and the wake timer, both through wakeFor) and the one reader. Serve's Due call is bounded by a Session ttl, 30 seconds by default, so ids build up only for that long before takeWoken drops the whole set. After Serve returns, wakeFor records nothing, so what remains is one bounded batch of short strings. A later Serve discards ids that are not in flight. Nobody loses a run, a wake or a meaningful amount of memory.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "b54e6a3d2227",
+      "decision": "fix",
+      "reason": "The timer deletes itself and wakes Serve once. If another Session holds the run at that moment, Due skips it. The run is not in this Serve's inFlight, so no missed wake is recorded, and nothing polls again until the interval. A Submit retry of an existing run id on another Runner sharing the Store takes the Session, finds the run and closes it without changing its Schedule. Its wake reaches only that other Runner.",
+      "evidence": [
+        "source/runner/scheduler.go:205-212",
+        "source/runner/scheduler.go:132-138",
+        "source/runner/memorystore.go:188-190",
+        "source/runner/runner.go:365-386"
+      ],
+      "reachable_by": "source/runner/runner.go:365",
+      "loses": "The owner of a run parked on a core.wait or a core.signal timeout: the run resumes up to a whole poll interval (30 seconds by default, longer if configured) after its deadline, although Serve documents that it takes the run at its wake time.",
+      "harm": "none",
+      "fix": "Keep a fired deadline until it is settled. When the wake timer fires, record the run as an overdue deadline in the scheduler. After the poll that follows, if the run was neither listed by Due nor in flight, re-arm a short retry through the existing wakeTimer/arm mechanism on the Runner's Clock, which calls wakeFor again. Drop the entry once a worker starts for the run, Store.Lookup reports it is no longer parked, or the next interval poll has run, so the retries are bounded. Clear it in disarm and stopTimers too. The repository has no retry for a fired deadline today, so this extends the timer map. Add a scheduler test in which another Session holds the run across its deadline and closes without a commit, on a clock whose poll interval never fires.",
+      "fix_files": [
+        "source/runner/scheduler.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": true
+    },
+    {
+      "fingerprint": "311a0dc53433",
+      "decision": "dismiss",
+      "reason": "The test's name and comments promise that a signalled run which ends after another run is carried on without a poll interval, and that the other run's end leaves its missed wake in place. The test checks both. It does not claim to check that an unrelated run's end causes no extra poll.",
+      "evidence": [
+        "source/runner/scheduler_test.go:997",
+        "source/runner/scheduler_test.go:1036-1041"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Under the regression described (a wake marking every in-flight run), the behaviour the test names still holds, because run_a is still carried on. What is missing is a separate case for an extra Due call, which is a case no test covers rather than a test that passes with its own promise broken. The regression itself would cost only redundant polls.",
+      "harm": "none"
+    },
+    {
+      "fingerprint": "4ce9e1ed4ac5",
+      "decision": "dismiss",
+      "reason": "A resume does commit the loaded Run State before it walks. For that state to hold a plaintext secret in Tries.Input or Waits.Input, a Host must have replaced a core.try, core.wait or core.signal manifest with one that declares a secret field, and nobody ships or documents one.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:67-77",
+        "source/schemas/core-manifests.yaml:203-213",
+        "source/schemas/core-manifests.yaml:221-231",
+        "docs/adr/0014-namespace-roots-are-closed.md:65-71"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every manifest and every `kind: secret` field in the tree. The shipped core.try, core.wait and core.signal manifests, and the conformance catalogue's copies, declare no secret field. The only one that does is the test helper secretCoreManifests in park_test.go. With the shipped manifests, a run parked by earlier code has no secret in those inputs to carry forward.",
+      "harm": "security"
+    },
+    {
+      "fingerprint": "2c1b9f2a5552",
+      "decision": "dismiss",
+      "reason": "The first commit of a resume does write the loaded inputs back as they are. They can hold a plaintext secret only where a Host's own core.try, core.wait or core.signal manifest declares a secret field, and nobody ships or documents one.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:67-77",
+        "source/schemas/core-manifests.yaml:203-213",
+        "source/schemas/core-manifests.yaml:221-231",
+        "docs/adr/0014-namespace-roots-are-closed.md:65-71"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the tree for `kind: secret` and for overrides of the three verbs. The shipped manifests and the conformance catalogue declare only text and number fields for them, and the only secret field on one is in a test helper. No checkpoint written with the shipped manifests holds a raw secret in Tries.Input or Waits.Input.",
+      "harm": "security"
+    },
+    {
+      "fingerprint": "bd39d92dc288",
+      "decision": "fix",
+      "reason": "Resume sends an anonymous wake. walk releases the Session before it hands the finished record to the recorder, so a Resume made then succeeds while the old worker is still in flight. The wake's poll skips the run at scheduler.go:297 and nothing enters `missed`. The worker's end then polls only if the last poll was full or a retry is pending, so the queued run waits for the next interval. The same window exists between Await returning a failed Result and Serve reading the worker's end.",
+      "evidence": [
+        "source/runner/runner.go:443-448",
+        "source/runner/engine.go:968-970",
+        "source/runner/scheduler.go:297-299",
+        "source/runner/scheduler.go:139-145"
+      ],
+      "reachable_by": "source/runner/engine.go:968",
+      "loses": "A Host that resumes a run as soon as it sees it end or park: the run stays queued for up to a poll interval (30 seconds by default) with a slot free, although Resume documents that Serve polls for it at once.",
+      "harm": "none",
+      "fix": "In Runner.Resume, replace `signal(r.wake)` with `r.wakeFor(runID)` after queue succeeds. This is the named-wake mechanism Runner.Signal and the wake timers already use, so Serve marks the run missed while its old worker is in flight and polls as that worker ends. Update the comments on `woken` and `missed` to name Resume as a source. Add a test that holds the recorder on the final record after the Session is released, calls Resume, releases the recorder, and expects the run to be carried on under a clock whose poll interval never fires.",
+      "fix_files": [
+        "source/runner/runner.go",
+        "source/runner/scheduler.go",
+        "source/runner/scheduler_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 120125,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.8074348000000002,
+    "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 171794,
+      "cache_read_input_tokens": 735634,
+      "output_tokens": 14295,
+      "output_tokens_details": {
+        "thinking_tokens": 4996
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 171794,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4373,
+          "cache_read_input_tokens": 173394,
+          "cache_creation_input_tokens": 3465,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 3465
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 14,
+        "outputTokens": 14295,
+        "cacheReadInputTokens": 735634,
+        "cacheCreationInputTokens": 171794,
+        "webSearchRequests": 0,
+        "costUSD": 1.8074348000000002,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 4996,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 171794,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 39,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"fb30ac91ebd2\", \"decision\": \"dismiss\", \"reason\": \"The float64-to-int conversion at board.go:1340 is unguarded, but it only misbehaves for an attempt count beyond the native integer range. That is an absurd value, and the person who writes it spoils only their own run.\", \"evidence\": [\"source/runner/board.go:1340\", \"source/schemas/core-manifests.yaml:68-72\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every definition, fixture, conformance scenario and app under source/ for try budgets. None has an out-of-range `attempts`, and none takes `attempts` from an untrusted party. The field is documented as a small count of how many times to run the steps. An author who writes 1e20 changes only when their own handler runs, so nobody else loses anything.\", \"harm\": \"none\"},\n{\"fingerprint\": \"2250d5eef134\", \"decision\": \"dismiss\", \"reason\": \"The error at board.go:1610 does quote `until`. It would disclose a secret only if a Host replaced the core.wait@1 manifest and redeclared `until` as `kind: secret`, and no shipped or documented manifest does that.\", \"evidence\": [\"source/schemas/core-manifests.yaml:209-213\", \"source/conformance/manifest/catalogue.yaml:163-166\", \"docs/adr/0014-namespace-roots-are-closed.md:65-71\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched the tree for `kind: secret` and for every core.wait manifest. The SDK's manifest and the conformance catalogue both declare `until` as `kind: text`. The only core override with a secret is a test helper that adds a separate `key` field. ADR-0014 says a Host declares none of the core manifests and that refusing overrides is the direction. The code accepts a secret `until`, but nobody ships or documents one.\", \"harm\": \"security\"},\n{\"fingerprint\": \"c799c45e9888\", \"decision\": \"dismiss\", \"reason\": \"WaitState.Signal, Park.Signal and SignalTimeoutError do carry the signal name in plaintext. The name is a secret only if a Host redeclares core.signal@1's `name` as `kind: secret`, and no shipped or documented manifest does that.\", \"evidence\": [\"source/schemas/core-manifests.yaml:222-226\", \"source/conformance/manifest/catalogue.yaml:175-179\", \"docs/adr/0014-namespace-roots-are-closed.md:65-71\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched the tree for `kind: secret` and for every core.signal manifest. The SDK's manifest and the conformance catalogue both declare `name` as `kind: text`. The only override with a secret is a test helper that adds an unrelated `key` field and leaves `name` as text. The name is the routing key a sender passes to Runner.Signal, and no documentation shows it as a secret.\", \"harm\": \"security\"},\n{\"fingerprint\": \"7157b0ddda94\", \"decision\": \"dismiss\", \"reason\": \"The plaintext path through WaitState.Signal, Park.Signal and SignalTimeoutError exists. It discloses a secret only if a Host redeclares core.signal@1's `name` as `kind: secret`, and no shipped or documented manifest does that.\", \"evidence\": [\"source/schemas/core-manifests.yaml:222-226\", \"source/conformance/manifest/catalogue.yaml:175-179\", \"docs/adr/0014-namespace-roots-are-closed.md:65-71\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every manifest in the tree that declares core.signal and every `kind: secret` field. `name` is `kind: text` everywhere, and the one test override adds a separate `key` field. ADR-0014 says a Host declares none of the core manifests. Nothing that ships or is documented supplies the secret name the scenario needs.\", \"harm\": \"security\"},\n{\"fingerprint\": \"71a7ae5e98a3\", \"decision\": \"dismiss\", \"reason\": \"Draining N signals does copy and scan the remaining entries at each step. What is copied is a slice of small entry headers with shared payload maps, in the in-memory Store meant for tests and short-lived single-process Hosts, so the cost is not a loss to anyone.\", \"evidence\": [\"source/runner/memorystore.go:335-338\", \"source/runner/memorystore.go:312-314\", \"source/runner/engine.go:30\", \"source/runner/doc.go:58-61\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched for non-test callers of Runner.Signal, Store.Deliver and NewMemoryStore and found none that queues a large batch. Payloads are not copied on a read. One entry into a repeat is capped at 1000 passes by default, so draining such a batch copies about half a million small headers in total, spread over 1000 short lock holds. A Host that shares a Store between workers supplies its own implementation.\", \"harm\": \"none\"},\n{\"fingerprint\": \"ddc9066ab4e2\", \"decision\": \"dismiss\", \"reason\": \"The set can hold ids of runs that are not in flight, and it can outlive a Serve that returns. It holds one short id per distinct run, is emptied each time Serve reads the wake, and stops growing once Serve has returned.\", \"evidence\": [\"source/runner/runner.go:521-528\", \"source/runner/runner.go:534-540\", \"source/runner/scheduler.go:132-138\", \"source/runner/scheduler.go:279-281\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I traced every writer (Runner.Signal and the wake timer, both through wakeFor) and the one reader. Serve's Due call is bounded by a Session ttl, 30 seconds by default, so ids build up only for that long before takeWoken drops the whole set. After Serve returns, wakeFor records nothing, so what remains is one bounded batch of short strings. A later Serve discards ids that are not in flight. Nobody loses a run, a wake or a meaningful amount of memory.\", \"harm\": \"none\"},\n{\"fingerprint\": \"b54e6a3d2227\", \"decision\": \"fix\", \"reason\": \"The timer deletes itself and wakes Serve once. If another Session holds the run at that moment, Due skips it. The run is not in this Serve's inFlight, so no missed wake is recorded, and nothing polls again until the interval. A Submit retry of an existing run id on another Runner sharing the Store takes the Session, finds the run and closes it without changing its Schedule. Its wake reaches only that other Runner.\", \"evidence\": [\"source/runner/scheduler.go:205-212\", \"source/runner/scheduler.go:132-138\", \"source/runner/memorystore.go:188-190\", \"source/runner/runner.go:365-386\"], \"reachable_by\": \"source/runner/runner.go:365\", \"loses\": \"The owner of a run parked on a core.wait or a core.signal timeout: the run resumes up to a whole poll interval (30 seconds by default, longer if configured) after its deadline, although Serve documents that it takes the run at its wake time.\", \"harm\": \"none\", \"fix\": \"Keep a fired deadline until it is settled. When the wake timer fires, record the run as an overdue deadline in the scheduler. After the poll that follows, if the run was neither listed by Due nor in flight, re-arm a short retry through the existing wakeTimer/arm mechanism on the Runner's Clock, which calls wakeFor again. Drop the entry once a worker starts for the run, Store.Lookup reports it is no longer parked, or the next interval poll has run, so the retries are bounded. Clear it in disarm and stopTimers too. The repository has no retry for a fired deadline today, so this extends the timer map. Add a scheduler test in which another Session holds the run across its deadline and closes without a commit, on a clock whose poll interval never fires.\", \"fix_files\": [\"source/runner/scheduler.go\", \"source/runner/scheduler_test.go\"], \"local_fix\": false, \"intricate\": true},\n{\"fingerprint\": \"311a0dc53433\", \"decision\": \"dismiss\", \"reason\": \"The test's name and comments promise that a signalled run which ends after another run is carried on without a poll interval, and that the other run's end leaves its missed wake in place. The test checks both. It does not claim to check that an unrelated run's end causes no extra poll.\", \"evidence\": [\"source/runner/scheduler_test.go:997\", \"source/runner/scheduler_test.go:1036-1041\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Under the regression described (a wake marking every in-flight run), the behaviour the test names still holds, because run_a is still carried on. What is missing is a separate case for an extra Due call, which is a case no test covers rather than a test that passes with its own promise broken. The regression itself would cost only redundant polls.\", \"harm\": \"none\"},\n{\"fingerprint\": \"4ce9e1ed4ac5\", \"decision\": \"dismiss\", \"reason\": \"A resume does commit the loaded Run State before it walks. For that state to hold a plaintext secret in Tries.Input or Waits.Input, a Host must have replaced a core.try, core.wait or core.signal manifest with one that declares a secret field, and nobody ships or documents one.\", \"evidence\": [\"source/schemas/core-manifests.yaml:67-77\", \"source/schemas/core-manifests.yaml:203-213\", \"source/schemas/core-manifests.yaml:221-231\", \"docs/adr/0014-namespace-roots-are-closed.md:65-71\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched every manifest and every `kind: secret` field in the tree. The shipped core.try, core.wait and core.signal manifests, and the conformance catalogue's copies, declare no secret field. The only one that does is the test helper secretCoreManifests in park_test.go. With the shipped manifests, a run parked by earlier code has no secret in those inputs to carry forward.\", \"harm\": \"security\"},\n{\"fingerprint\": \"2c1b9f2a5552\", \"decision\": \"dismiss\", \"reason\": \"The first commit of a resume does write the loaded inputs back as they are. They can hold a plaintext secret only where a Host's own core.try, core.wait or core.signal manifest declares a secret field, and nobody ships or documents one.\", \"evidence\": [\"source/schemas/core-manifests.yaml:67-77\", \"source/schemas/core-manifests.yaml:203-213\", \"source/schemas/core-manifests.yaml:221-231\", \"docs/adr/0014-namespace-roots-are-closed.md:65-71\"], \"not_worth_fixing\": true, \"not_worth_because\": \"I searched the tree for `kind: secret` and for overrides of the three verbs. The shipped manifests and the conformance catalogue declare only text and number fields for them, and the only secret field on one is in a test helper. No checkpoint written with the shipped manifests holds a raw secret in Tries.Input or Waits.Input.\", \"harm\": \"security\"},\n{\"fingerprint\": \"bd39d92dc288\", \"decision\": \"fix\", \"reason\": \"Resume sends an anonymous wake. walk releases the Session before it hands the finished record to the recorder, so a Resume made then succeeds while the old worker is still in flight. The wake's poll skips the run at scheduler.go:297 and nothing enters `missed`. The worker's end then polls only if the last poll was full or a retry is pending, so the queued run waits for the next interval. The same window exists between Await returning a failed Result and Serve reading the worker's end.\", \"evidence\": [\"source/runner/runner.go:443-448\", \"source/runner/engine.go:968-970\", \"source/runner/scheduler.go:297-299\", \"source/runner/scheduler.go:139-145\"], \"reachable_by\": \"source/runner/engine.go:968\", \"loses\": \"A Host that resumes a run as soon as it sees it end or park: the run stays queued for up to a poll interval (30 seconds by default) with a slot free, although Resume documents that Serve polls for it at once.\", \"harm\": \"none\", \"fix\": \"In Runner.Resume, replace `signal(r.wake)` with `r.wakeFor(runID)` after queue succeeds. This is the named-wake mechanism Runner.Signal and the wake timers already use, so Serve marks the run missed while its old worker is in flight and polls as that worker ends. Update the comments on `woken` and `missed` to name Resume as a source. Add a test that holds the recorder on the final record after the Session is released, calls Resume, releases the recorder, and expects the run to be carried on under a clock whose poll interval never fires.\", \"fix_files\": [\"source/runner/runner.go\", \"source/runner/scheduler.go\", \"source/runner/scheduler_test.go\"], \"local_fix\": false, \"intricate\": false}\n]}",
+    "duration_ms": 121126
+  }
+}
