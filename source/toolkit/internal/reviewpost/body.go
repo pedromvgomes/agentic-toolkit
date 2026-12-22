@@ -517,7 +517,7 @@ func pluralNoun(n int, what string) string {
 //
 // Each finding's words are clipped to c, but its evidence is never cut: the
 // list states fewer findings instead. It passes through prose like the rest,
-// because a code fence hides a marker from a reader and not from a parser of
+// because a code fence hides an HTML comment from a reader and not from a parser of
 // the raw body. The fingerprint is taken over the finding, not this rendering.
 // A prompt-injection finding is stated before any other, and one the cap
 // leaves out is counted by name: it is the finding that closes approval, and a
