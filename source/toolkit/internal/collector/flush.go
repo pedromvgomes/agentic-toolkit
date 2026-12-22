@@ -55,15 +55,9 @@ func (s *Server) flush(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = release() }()
-	pending, err := s.store.Pending()
+	mine, err := s.store.PendingHere()
 	if err != nil {
 		return s.failed(ctx, err)
-	}
-	var mine []usagestate.Batch
-	for _, b := range pending {
-		if b.Destination == s.dest {
-			mine = append(mine, b)
-		}
 	}
 	if len(mine) == 0 {
 		return nil

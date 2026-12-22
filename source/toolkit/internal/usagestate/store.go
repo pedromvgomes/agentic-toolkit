@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagerow"
@@ -339,10 +340,23 @@ func fitNewest(id, dest string, rows []usagerow.Row, room int64) (int, []byte, e
 }
 
 // Pending returns every batch in the Outbox, oldest first, whatever
-// destination each is bound to: choosing which to send is the caller's. A
-// corrupt batch is
-// moved aside to a quarantine name and left out; Stats lists it.
-func (s *Store) Pending() (batches []Batch, err error) {
+// destination each is bound to. A corrupt batch is moved aside to a quarantine
+// name and left out; Stats lists it.
+func (s *Store) Pending() ([]Batch, error) {
+	return s.pending()
+}
+
+// PendingHere is Pending for the batches bound to the Store's destination
+// only. A batch bound to another is read once and not again until its file
+// changes.
+func (s *Store) PendingHere() ([]Batch, error) {
+	batches, err := s.pending(s.dest)
+	return slices.DeleteFunc(batches, func(b Batch) bool { return b.Destination != s.dest }), err
+}
+
+// pending returns every batch in the Outbox, oldest first, with the rows of
+// those bound to one of dests, or of all when none is given.
+func (s *Store) pending(dests ...string) (batches []Batch, err error) {
 	lk, err := acquire(s.dir)
 	if err != nil {
 		return nil, err
@@ -352,7 +366,7 @@ func (s *Store) Pending() (batches []Batch, err error) {
 			err = fmt.Errorf("usagestate: release lock: %w", rerr)
 		}
 	}()
-	ob, _, err := s.cache.readOutbox(s.dir, true, true)
+	ob, _, err := s.cache.readOutbox(s.dir, true, true, dests...)
 	if err != nil {
 		return nil, err
 	}

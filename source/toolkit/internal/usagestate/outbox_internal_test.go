@@ -80,6 +80,50 @@ func TestPendingReturnsRowsOfBatchesAlreadyCached(t *testing.T) {
 	}
 }
 
+func TestPendingHereReadsAnUnchangedBatchOfAnotherDestinationOnce(t *testing.T) {
+	dir := t.TempDir()
+	staging := openTest(t, dir)
+	stageID(t, staging.WithDestination("other"), "a")
+	stageID(t, staging, "b")
+	stageID(t, staging.WithDestination("here"), "c")
+
+	s := openTest(t, dir).WithDestination("here")
+	reads := readsOf(s)
+	wantHere := func() {
+		t.Helper()
+		bs, err := s.PendingHere()
+		if err != nil || len(bs) != 1 || bs[0].Number != 3 || len(bs[0].Rows) != 1 || bs[0].Rows[0].RequestID != "c" {
+			t.Fatalf("PendingHere = %+v, %v; want batch 3 with its row", bs, err)
+		}
+	}
+	wantHere()
+	wantReads(t, reads(), 1, 2, 3)
+	wantHere()
+	wantReads(t, reads(), 3)
+
+	if st, err := s.Stats(); err != nil || st.PendingBatches != 3 || st.PendingRows != 3 {
+		t.Errorf("Stats = %+v, %v; want all three batches counted", st, err)
+	}
+	if res := stageID(t, s, "a"); res.Skipped != 1 {
+		t.Errorf("result %+v, want the row held by the unread batch skipped", res)
+	}
+	wantReads(t, reads())
+
+	// A batch bound to this destination since the last scan is read again.
+	bs, err := s.Pending()
+	if err != nil || len(bs) != 3 || len(bs[0].Rows) != 1 {
+		t.Fatalf("Pending = %+v, %v; want every batch with its rows", bs, err)
+	}
+	if _, ok, err := s.Bind(bs[0], "here"); err != nil || !ok {
+		t.Fatalf("Bind = %v, %v", ok, err)
+	}
+	reads()
+	if bs, err := s.PendingHere(); err != nil || len(bs) != 2 || len(bs[0].Rows) != 1 {
+		t.Errorf("PendingHere = %+v, %v; want the rebound batch with its row too", bs, err)
+	}
+	wantReads(t, reads(), 1, 3)
+}
+
 func TestABatchFileReplacedByAnotherProcessIsReadAgain(t *testing.T) {
 	dir := t.TempDir()
 	s := openTest(t, dir)

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -173,8 +174,8 @@ type outbox struct {
 }
 
 // batchCache holds what the last scan of the Outbox read from each batch file,
-// by file name, so a scan that needs no rows reads only the files that are new
-// or changed. The directory stays the source of truth: an entry is used only
+// by file name, so a scan reads only the files that are new or changed and
+// those whose rows it needs. The directory stays the source of truth: an entry is used only
 // while the file still matches the one it was read from.
 type batchCache struct {
 	mu sync.Mutex
@@ -223,12 +224,14 @@ func readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []stri
 // left in place and skipped, so the scan writes nothing. Either way a corrupt
 // batch never stops the scan. A skipped or quarantined batch still counts
 // towards highest, so a new batch is never written over it. Batch.Rows is
-// filled only when withRows is true; the request ids come either way. Without
-// rows, a file unchanged since the last scan is taken from the cache.
+// filled only when withRows is true; the request ids come either way. Given
+// dests, only a batch bound to one of them is sure to have its rows. A file
+// unchanged since the last scan is taken from the cache unless its rows are
+// wanted.
 // An Outbox directory that is a symlink, is owned by another account or is
 // writable by one is an error, as it is to writeBatch: a batch planted there
 // would be sent under the operator's credential.
-func (c *batchCache) readOutbox(dir string, mend, withRows bool) (ob *outbox, quarantined []string, err error) {
+func (c *batchCache) readOutbox(dir string, mend, withRows bool, dests ...string) (ob *outbox, quarantined []string, err error) {
 	ob = &outbox{pending: map[string]int{}}
 	odir := outboxDir(dir)
 	fi, err := os.Lstat(odir)
@@ -249,7 +252,7 @@ func (c *batchCache) readOutbox(dir string, mend, withRows bool) (ob *outbox, qu
 		return nil, nil, fmt.Errorf("usagestate: read %s: %w", odir, err)
 	}
 	cached := c.load()
-	scanned := make(map[string]cachedBatch, len(entries))
+	scanned := make(map[string]cachedBatch, len(cached))
 	for _, e := range entries {
 		if !e.Type().IsRegular() {
 			continue
@@ -267,7 +270,8 @@ func (c *batchCache) readOutbox(dir string, mend, withRows bool) (ob *outbox, qu
 		info, rerr := e.Info()
 		prev := cached[e.Name()]
 		b := prev.batch
-		if rerr == nil && (withRows || !prev.matches(info)) {
+		wanted := withRows && (len(dests) == 0 || slices.Contains(dests, b.Destination))
+		if rerr == nil && (wanted || !prev.matches(info)) {
 			if c.onRead != nil {
 				c.onRead(e.Name())
 			}
