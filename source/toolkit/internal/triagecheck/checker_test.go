@@ -283,7 +283,8 @@ func dismissal(fp string) obj {
 }
 
 func fixedBy(fp, sha string) obj {
-	return obj{"fingerprint": fp, "decision": "fix", "outcome": "fixed", "commit": sha, "test": "TestIt", "harm": "none"}
+	return obj{"fingerprint": fp, "decision": "fix", "outcome": "fixed", "commit": sha, "test": "TestIt", "harm": "none",
+		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value"}
 }
 
 // refusedReport is what record prints for a report that does not hold
@@ -551,7 +552,7 @@ func TestACappedPhaseListsCommitsMadeAfterItsLastFix(t *testing.T) {
 // ending once the check is recorded: never clean, with every commit no review
 // has read listed, an overturn's fix among them.
 func TestAPhaseThatEndsCappedOrStalledRunsTheDismissalCheckFirst(t *testing.T) {
-	unfixed := obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"}
+	unfixed := heldReal(obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"})
 	agree := []any{obj{"fingerprint": "fp-2", "verdict": "agree", "reason": "it holds"}}
 	for _, c := range []struct {
 		name string

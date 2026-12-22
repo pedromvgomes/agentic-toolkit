@@ -43,7 +43,8 @@ var (
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"improbable", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"improbable_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"reachable_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"loses", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"not_worth_fixing", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"not_worth_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"no_gain", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}, {"no_gain_because", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
@@ -158,35 +159,47 @@ func (c *checker) checkCitations(fp string, evidence any, errs *[]string, what s
 		return
 	}
 	for _, cite := range list {
-		m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
-		if m == nil {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not path:line or path:start-end", fp, ledgerdoc.Repr(cite)))
-			continue
-		}
-		file := group(citation, m, "path")
-		// The HEAD lookup and the changed-file lookup key on the same string only
-		// when it is canonical: ./a.go reads at HEAD and is never a changed name.
-		if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is not a repo-relative path", fp, ledgerdoc.Repr(cite)))
-			continue
-		}
-		body, ok := c.git.FileAtHead(file)
-		if !ok {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s names a file absent at HEAD", fp, ledgerdoc.Repr(cite)))
-			continue
-		}
-		count := countLines(body)
-		// A line number too large to hold reads as the largest int64, which
-		// is past any file's end.
-		start, _ := strconv.ParseInt(group(citation, m, "start"), 10, 64)
-		end := start
-		if e := group(citation, m, "end"); e != "" {
-			end, _ = strconv.ParseInt(e, 10, 64)
-		}
-		if start < 1 || end < start || end > count {
-			*errs = append(*errs, fmt.Sprintf("%s: evidence %s is outside %s's %d lines at HEAD", fp, ledgerdoc.Repr(cite), file, count))
-		}
+		c.checkCitation(fp, "evidence", cite, errs)
 	}
+}
+
+// checkCitation fails the step unless cite, which the entry gives as what, is
+// a path:line or path:start-end that exists at HEAD.
+func (c *checker) checkCitation(fp, what string, cite any, errs *[]string) {
+	if problem := c.citationProblem(cite, "HEAD"); problem != "" {
+		*errs = append(*errs, fmt.Sprintf("%s: %s %s %s", fp, what, ledgerdoc.Repr(cite), problem))
+	}
+}
+
+// citationProblem is why cite is not a path:line or path:start-end that exists
+// at commit, or "" when it is one.
+func (c *checker) citationProblem(cite any, commit string) string {
+	m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
+	if m == nil {
+		return "is not path:line or path:start-end"
+	}
+	file := group(citation, m, "path")
+	// The file lookup and the changed-file lookup key on the same string only
+	// when it is canonical: ./a.go reads at HEAD and is never a changed name.
+	if path.Clean(file) != file || file == "." || file == ".." || strings.HasPrefix(file, "../") || strings.HasPrefix(file, "/") {
+		return "is not a repo-relative path"
+	}
+	body, ok := c.git.FileAt(commit, file)
+	if !ok {
+		return "names a file absent at " + commit
+	}
+	count := countLines(body)
+	// A line number too large to hold reads as the largest int64, which
+	// is past any file's end.
+	start, _ := strconv.ParseInt(group(citation, m, "start"), 10, 64)
+	end := start
+	if e := group(citation, m, "end"); e != "" {
+		end, _ = strconv.ParseInt(e, 10, 64)
+	}
+	if start < 1 || end < start || end > count {
+		return fmt.Sprintf("is outside %s's %d lines at %s", file, count, commit)
+	}
+	return ""
 }
 
 // deferralLabels are the labels the issue a finding is deferred to must
@@ -1002,8 +1015,56 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 	case "accepted":
 		c.checkAcceptance(fp, e, errs)
 	}
+	if worthFixing(e) {
+		c.checkWorthFixing(fp, e, errs)
+	}
+	c.checkNotWorthFixing(fp, e, errs)
 	checkHarm(fp, e, errs)
 	return found
+}
+
+// worthFixing reports whether e's decision holds that the finding is worth
+// fixing: a fix, a deferral, or an escalation settled by a fix.
+func worthFixing(e obj) bool {
+	switch e["decision"] {
+	case "fix", "defer":
+		return true
+	case "escalate":
+		return e["escalation"] == "local-fix" || e["escalation"] == "reproduced"
+	}
+	return false
+}
+
+// checkWorthFixing requires a finding held worth fixing to say what reaches
+// its scenario and who loses what by it. The line may exist at HEAD or where
+// the step began, since a fix can move or delete the code that reached the
+// scenario. A line at neither is a form error: it says the citation is wrong,
+// not the decision, so it neither counts towards rejection nor locks the finding.
+func (c *checker) checkWorthFixing(fp string, e obj, errs *[]string) {
+	if by := ledgerdoc.AsString(e["reachable_by"]); strings.TrimSpace(by) == "" {
+		c.form(errs, "%s: worth fixing with no reachable_by: the path:line of the caller, the entry point or the documentation that triggers it", fp)
+	} else if problem := c.citationProblem(by, "HEAD"); problem != "" &&
+		(c.open.Head == "" || c.citationProblem(by, c.open.Head) != "") {
+		c.form(errs, "%s: reachable_by %s %s", fp, ledgerdoc.Repr(by), problem)
+	}
+	if strings.TrimSpace(ledgerdoc.AsString(e["loses"])) == "" {
+		c.form(errs, "%s: worth fixing with no loses: who loses what by it", fp)
+	}
+}
+
+// checkNotWorthFixing holds not_worth_fixing to the contract: it is a reason
+// only to dismiss, and says why. Its harm is not judged, since harm nobody can
+// cause is not harm.
+func (c *checker) checkNotWorthFixing(fp string, e obj, errs *[]string) {
+	if !ledgerdoc.Truthy(e["not_worth_fixing"]) {
+		return
+	}
+	if e["decision"] != "dismiss" {
+		*errs = append(*errs, fp+": not worth fixing is only a reason to dismiss")
+	}
+	if strings.TrimSpace(ledgerdoc.AsString(e["not_worth_because"])) == "" {
+		c.form(errs, "%s: dismissed as not worth fixing with no not_worth_because naming what was searched and not found, or why nobody loses anything", fp)
+	}
 }
 
 // allowedOutcomes is the outcomes e's decision and escalation may end in, and
@@ -1122,33 +1183,23 @@ func (c *checker) checkAcceptance(fp string, e obj, errs *[]string) {
 	}
 }
 
-// checkHarm holds a decision's harm to the contract: improbable and no gain
-// are each a reason only to dismiss, only with harm none and only with their
-// grounds named, and a harm is one of harms.
+// checkHarm holds a decision's harm to the contract: a harm is one of harms,
+// and no gain is a reason only to dismiss, only with harm none and only with
+// its grounds named.
 func checkHarm(fp string, e obj, errs *[]string) {
-	checkHarmlessDismissal(fp, e, errs, "improbable", "improbable_because", "its unlikely preconditions")
-	checkHarmlessDismissal(fp, e, errs, "no_gain", "no_gain_because", "who writes the input and what the failure gives them")
+	if ledgerdoc.Truthy(e["no_gain"]) {
+		if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
+			*errs = append(*errs, fp+": no gain is only a reason to dismiss")
+		}
+		if e["harm"] != "none" {
+			*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain with harm %s; only harm none may be", fp, ledgerdoc.Repr(e["harm"])))
+		}
+		if strings.TrimSpace(ledgerdoc.AsString(e["no_gain_because"])) == "" {
+			*errs = append(*errs, fp+": dismissed as no gain with no no_gain_because naming who writes the input and what the failure gives them")
+		}
+	}
 	if harm := e["harm"]; harm != nil && !slices.Contains(harms, ledgerdoc.AsString(harm)) {
 		*errs = append(*errs, fmt.Sprintf("%s: harm %s is not one of %s", fp, ledgerdoc.Repr(harm), strings.Join(harms, "|")))
-	}
-}
-
-// checkHarmlessDismissal holds one reason a dismissal may rest on only when
-// its scenario harms nothing: the flag key is a reason only to dismiss, only
-// with harm none, and only with the because key naming what grounds names.
-func checkHarmlessDismissal(fp string, e obj, errs *[]string, key, because, grounds string) {
-	if !ledgerdoc.Truthy(e[key]) {
-		return
-	}
-	label := strings.ReplaceAll(key, "_", " ")
-	if e["decision"] != "dismiss" || e["outcome"] != "dismissed" {
-		*errs = append(*errs, fmt.Sprintf("%s: %s is only a reason to dismiss", fp, label))
-	}
-	if e["harm"] != "none" {
-		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with harm %s; only harm none may be", fp, label, ledgerdoc.Repr(e["harm"])))
-	}
-	if strings.TrimSpace(ledgerdoc.AsString(e[because])) == "" {
-		*errs = append(*errs, fmt.Sprintf("%s: dismissed as %s with no %s naming %s", fp, label, because, grounds))
 	}
 }
 
@@ -1227,32 +1278,34 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			reason = ""
 		}
 		out = append(out, obj{
-			"pass":               pass,
-			"fingerprint":        fp,
-			"path":               f["path"],
-			"line":               f["start_line"],
-			"severity":           severityOf(f),
-			"category":           f["category"],
-			"origin":             originOf(f),
-			"decision":           e["decision"],
-			"escalation":         e["escalation"],
-			"outcome":            e["outcome"],
-			"evidence":           ledgerdoc.ListOrEmpty(e["evidence"]),
-			"reason":             reason,
-			"improbable":         ledgerdoc.Truthy(e["improbable"]),
-			"improbable_because": e["improbable_because"],
-			"no_gain":            ledgerdoc.Truthy(e["no_gain"]),
-			"no_gain_because":    e["no_gain_because"],
-			"harm":               e["harm"],
-			"commit":             commit,
-			"test":               e["test"],
-			"fix_files":          ledgerdoc.ListOrEmpty(e["fix_files"]),
-			"issue":              issue,
-			"accepted_by":        acceptedBy,
-			"acceptance":         ownerAcceptance,
-			"risk":               risk,
-			"tracked":            tracked,
-			"dismissal_check":    nil,
+			"pass":              pass,
+			"fingerprint":       fp,
+			"path":              f["path"],
+			"line":              f["start_line"],
+			"severity":          severityOf(f),
+			"category":          f["category"],
+			"origin":            originOf(f),
+			"decision":          e["decision"],
+			"escalation":        e["escalation"],
+			"outcome":           e["outcome"],
+			"evidence":          ledgerdoc.ListOrEmpty(e["evidence"]),
+			"reason":            reason,
+			"reachable_by":      e["reachable_by"],
+			"loses":             e["loses"],
+			"not_worth_fixing":  ledgerdoc.Truthy(e["not_worth_fixing"]),
+			"not_worth_because": e["not_worth_because"],
+			"no_gain":           ledgerdoc.Truthy(e["no_gain"]),
+			"no_gain_because":   e["no_gain_because"],
+			"harm":              e["harm"],
+			"commit":            commit,
+			"test":              e["test"],
+			"fix_files":         ledgerdoc.ListOrEmpty(e["fix_files"]),
+			"issue":             issue,
+			"accepted_by":       acceptedBy,
+			"acceptance":        ownerAcceptance,
+			"risk":              risk,
+			"tracked":           tracked,
+			"dismissal_check":   nil,
 		})
 	}
 	sort.Strings(unfixed)

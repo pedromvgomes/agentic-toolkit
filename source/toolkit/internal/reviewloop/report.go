@@ -61,10 +61,12 @@ type report struct {
 	Passes     []reportPass   `json:"passes"`
 	Unreviewed []reportCommit `json:"unreviewed"`
 	// OtherCommits is the commits the steps landed that no finding's fix names.
-	OtherCommits []reportOther      `json:"other_commits"`
-	Dismissals   []reportDismissal  `json:"dismissals"`
-	Deferrals    []reportDeferral   `json:"deferrals"`
-	Accepted     []reportAcceptance `json:"accepted"`
+	OtherCommits []reportOther `json:"other_commits"`
+	// WorthFixing is the findings decided worth fixing, however each ended.
+	WorthFixing []reportWorthFixing `json:"worth_fixing"`
+	Dismissals  []reportDismissal   `json:"dismissals"`
+	Deferrals   []reportDeferral    `json:"deferrals"`
+	Accepted    []reportAcceptance  `json:"accepted"`
 	// Standing is the findings left for a person.
 	Standing []reportFinding `json:"standing"`
 	// Unfixed is the findings a stalled phase's last step left unfixed.
@@ -97,8 +99,21 @@ type reportFinding struct {
 	Line        int64  `json:"line,omitempty"`
 }
 
+// reportWorthFixing is a finding with what reaches its scenario and who loses
+// what by it.
+type reportWorthFixing struct {
+	reportFinding
+	Outcome     string `json:"outcome"`
+	ReachableBy string `json:"reachable_by"`
+	Loses       string `json:"loses"`
+}
+
 type reportDismissal struct {
 	reportFinding
+	// Ground is the named ground the finding was dismissed on, and Because what
+	// the entry gives for it. A plain dismissal has neither.
+	Ground   string   `json:"ground,omitempty"`
+	Because  string   `json:"because,omitempty"`
 	Reason   string   `json:"reason"`
 	Evidence []string `json:"evidence"`
 	// Check is the Dismissal check's verdict: agree, overturn, superseded, or
@@ -179,6 +194,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		Passes:       reportPasses(l.doc, entries),
 		Unreviewed:   []reportCommit{},
 		OtherCommits: reportOthers(l.doc),
+		WorthFixing:  []reportWorthFixing{},
 		Dismissals:   []reportDismissal{},
 		Deferrals:    []reportDeferral{},
 		Accepted:     reportAcceptances(l.doc, entries),
@@ -203,6 +219,10 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		rep.Unreviewed = append(rep.Unreviewed, reportCommit{SHA: sha, Subject: subject})
 	}
 	for _, e := range entries {
+		if by := ledgerdoc.AsString(e["reachable_by"]); by != "" {
+			rep.WorthFixing = append(rep.WorthFixing, reportWorthFixing{reportFinding: findingOf(e),
+				Outcome: ledgerdoc.AsString(e["outcome"]), ReachableBy: by, Loses: ledgerdoc.AsString(e["loses"])})
+		}
 		check := ledgerdoc.AsString(e["dismissal_check"])
 		if check == "" {
 			check = "unchecked"
@@ -215,7 +235,8 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		case e["outcome"] == "deferred" || (overturned && e["decision"] == "defer"):
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
 		case e["outcome"] == "dismissed" || overturned:
-			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e),
+			ground, because := groundOf(e)
+			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because,
 				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
 		}
 	}
@@ -335,6 +356,22 @@ func findingOf(e obj) reportFinding {
 		Path: ledgerdoc.AsString(e["path"]), Line: ledgerdoc.AsInt(e["line"])}
 }
 
+// groundOf is the named ground a dismissal was made on and what its entry gives
+// for it, and "" for a plain one. improbable is a ground only a ledger holds:
+// the checker records none.
+func groundOf(e obj) (ground, because string) {
+	for _, g := range []struct{ flag, because, name string }{
+		{"not_worth_fixing", "not_worth_because", "Not worth fixing"},
+		{"no_gain", "no_gain_because", "No gain"},
+		{"improbable", "improbable_because", "Improbable"},
+	} {
+		if ledgerdoc.Truthy(e[g.flag]) {
+			return g.name, ledgerdoc.AsString(e[g.because])
+		}
+	}
+	return "", ""
+}
+
 func evidenceOf(e obj) []string {
 	out := []string{}
 	for _, item := range ledgerdoc.AsList(e["evidence"]) {
@@ -400,10 +437,20 @@ func (r report) markdown(rows int) string {
 			return fmt.Sprintf("%s (%s %d): %s", code(ledgerdoc.Prefix(o.SHA, 12)), mdText(o.Step), o.Pass, mdText(o.Reason))
 		})
 	}
+	if len(r.WorthFixing) > 0 {
+		b.WriteString("\n### Worth fixing\n\n")
+		writeCapped(&b, r.WorthFixing, func(w reportWorthFixing) string {
+			return fmt.Sprintf("%s, %s, reachable by: %s, loses: %s", findingText(w.reportFinding), mdText(w.Outcome),
+				code(w.ReachableBy), mdText(w.Loses))
+		})
+	}
 	if len(r.Dismissals) > 0 {
 		b.WriteString("\n### Dismissals\n\n")
 		writeCapped(&b, r.Dismissals, rows, func(d reportDismissal) string {
 			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Check))
+			if d.Ground != "" {
+				line += ". " + d.Ground + ": " + mdText(d.Because)
+			}
 			if d.Reason != "" {
 				line += ". " + mdText(d.Reason)
 			}

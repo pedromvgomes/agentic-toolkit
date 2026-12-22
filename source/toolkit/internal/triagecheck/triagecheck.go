@@ -7,7 +7,9 @@
 // range must be a reported fix or be named in the report's other_commits with
 // the reason it is there, every dismissal must cite lines that exist at
 // HEAD, and a prompt-injection finding is never dismissed: it is left for a
-// person. Record is the only writer of a recorded step, so the ledger never
+// person. A finding decided worth fixing cites what reaches its scenario
+// (reachable_by) and says who loses what (loses); one that is not is dismissed
+// with not_worth_fixing and why, whatever its harm. Record is the only writer of a recorded step, so the ledger never
 // holds a step that failed those checks. A fix whose commit touches neither the
 // finding's file nor a file the entry's fix_files names is recorded with a
 // warning, because a finding can be closed by a change elsewhere.
@@ -116,9 +118,9 @@ var (
 	// much each matters are read off its labels.
 	severities = []string{"RED", "AMBER", "GREEN"}
 	// What a failure scenario damages if it happens, never discounted by who
-	// could make it happen. An improbable or no-gain dismissal is judged by
-	// this, never by the finding's category: only harm none may be dismissed
-	// as either, whatever the finding is filed under.
+	// could make it happen. A no-gain dismissal is judged by this, never by the
+	// finding's category: only harm none may be dismissed as one, whatever the
+	// finding is filed under.
 	harms = []string{"none", "security", "data", "silent"}
 )
 

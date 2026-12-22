@@ -124,7 +124,7 @@ and so does the report.
 End with the Phase 5.4 table, then everything `triage.md`'s "Reporting" lists for this run:
 each fix with how its `Fails when:` scenario was closed and its test; each escalation's outcome;
 and **every dismissal posted as an `agtk: false positive` marking**, with its reason and its
-`path:line` evidence, marked **improbable**, **no gain** or **no repro** where it is one. Whoever resolves
+`path:line` evidence, marked **not worth fixing**, **no gain** or **no repro** where it is one. Whoever resolves
 those threads is agreeing with them, so they need to see each one. Then every finding left for
 a person, by its thread's link, noting each whose thread someone resolved: resolving it settled
 nothing, and it still stands. Then the ledger's `next`, with `then` when it printed one,

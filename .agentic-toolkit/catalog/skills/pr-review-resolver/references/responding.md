@@ -52,9 +52,9 @@ Impossible because: <path:line of the code that prevents it, and what that code 
 Dismissal check: agreed
 ```
 
-- **Improbable.** The reason says it is improbable, and `Improbable because:` replaces
-  `Impossible because:`, citing by `path:line` the callers that cannot produce the input, or the
-  code behind each independent condition the scenario needs.
+- **Not worth fixing.** The reason says it is not worth fixing, and `Not worth fixing because:`
+  replaces `Impossible because:`, saying what was searched and not found, or why nobody loses
+  anything, and citing by `path:line` the callers or code that show it.
 - **No gain.** The reason says the failure yields nothing, and `No gain because:` replaces
   `Impossible because:`, citing by `path:line` where the input is set, who can write it there,
   and why that access already covers what the failure gives.

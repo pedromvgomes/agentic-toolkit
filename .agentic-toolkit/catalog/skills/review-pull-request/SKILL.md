@@ -322,7 +322,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   outcome but clean, the link to the loop-report comment, and on capped the `loop raise` command
   it names.
 - **Every dismissal**, with its finding, its `path:line` evidence, its reason and its reply's
-  link, marked **improbable**, **no gain** or **no repro** where it is one, with the Dismissal check's
+  link, marked **not worth fixing**, **no gain** or **no repro** where it is one, with the Dismissal check's
   verdict. These are the agent's own judgements that a finding is not a defect, and whoever
   resolves the thread is agreeing with them. A dismissal the check has not reached (the loop
   stopped on no verdict, an unchecked thread or rejected first) is listed as unchecked,

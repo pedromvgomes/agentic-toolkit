@@ -25,7 +25,7 @@ left for a person, and a loop with one standing ends **left for a person**, not 
 
 Each loop reports as "Reporting" in `triage.md` says, and the item's report carries both, phase
 `local` first: each pass's findings, fixes, dismissals and escalations with each escalation's
-outcome, and what the pass cost; every dismissal with its `path:line` evidence, marked improbable,
+outcome, and what the pass cost; every dismissal with its `path:line` evidence, marked not worth fixing,
 no gain or no repro where it is one, and its Dismissal check verdict; the outcome; and whether a ledger
 was lost and its phase restarted. On a stop, the stop's comment or report carries the same.
 A loop that ended anything but clean also carries its own account: phase `local`, the text

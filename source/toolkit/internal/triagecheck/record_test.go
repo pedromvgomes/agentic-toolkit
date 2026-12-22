@@ -85,17 +85,17 @@ func TestAReportThatDoesNotHoldTogetherIsRefused(t *testing.T) {
 		{"a fix that ends deferred", red, []any{with(dismissal("fp-1"), obj{"decision": "fix", "outcome": "deferred"})},
 			[]string{"fp-1: fix/None cannot end deferred"}},
 		{"a deferral with no reason", []any{finding("fp-1", "AMBER")},
-			[]any{with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred", "reason": " ", "issue": "#3"})},
+			[]any{heldReal(with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred", "reason": " ", "issue": "#3"}))},
 			[]string{"fp-1: a deferral gives no reason it is not fixed here",
 				"fp-1: a deferral names its issue with its repository, not as a bare #3: record the URL gh issue create printed, or owner/repo#N"}},
 		{"a deferral to a dotted repository", []any{finding("fp-1", "AMBER")},
-			[]any{with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred", "issue": "../x#3"})},
+			[]any{heldReal(with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred", "issue": "../x#3"}))},
 			[]string{"fp-1: a deferral names an issue as owner/repo#N or an issue URL, not '../x#3'"}},
 		{"a deferral to a dotted owner", []any{finding("fp-1", "AMBER")},
-			[]any{with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred", "issue": "https://github.com/./x/issues/3"})},
+			[]any{heldReal(with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred", "issue": "https://github.com/./x/issues/3"}))},
 			[]string{"fp-1: a deferral names an issue as owner/repo#N or an issue URL, not 'https://github.com/./x/issues/3'"}},
 		{"a deferral to no issue", []any{finding("fp-1", "AMBER")},
-			[]any{with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred"})},
+			[]any{heldReal(with(dismissal("fp-1"), obj{"decision": "defer", "outcome": "deferred"}))},
 			[]string{"fp-1: a deferral names an issue as owner/repo#N or an issue URL, not None"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -112,26 +112,23 @@ func TestAReportThatDoesNotHoldTogetherIsRefused(t *testing.T) {
 // A report that contradicts git or the contract is rejected, naming every way
 // it does, and its step stays open.
 func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
-	improbable := func(set obj) obj {
-		return with(dismissal("fp-1"), with(obj{"improbable": true, "improbable_because": "only a root user reaches it"}, set))
-	}
 	noGain := func(set obj) obj {
 		return with(dismissal("fp-1"), with(obj{"no_gain": true,
 			"no_gain_because": "only a maintainer edits the workflow, and they already run code"}, set))
 	}
-	cites := func(evidence ...any) obj { return improbable(obj{"evidence": evidence}) }
+	cites := func(evidence ...any) obj { return with(dismissal("fp-1"), obj{"evidence": evidence}) }
 	for _, c := range []struct {
 		name     string
 		findings []any
 		entries  []any
 		errs     []string
 	}{
-		{"evidence that is not a list", nil, []any{improbable(obj{"evidence": "a.go:3"})},
+		{"evidence that is not a list", nil, []any{with(dismissal("fp-1"), obj{"evidence": "a.go:3"})},
 			[]string{"report entries 0 'evidence' is str"}},
 		{"evidence that is not strings", nil, []any{cites("a.go:3", 4)},
 			[]string{"report entries 0 'evidence' holds something that is not a string"}},
-		{"no evidence", nil, []any{without(improbable(obj{}), "evidence")}, []string{"fp-1: a dismissal cites no code"}},
-		{"empty evidence", nil, []any{improbable(obj{"evidence": []any{}})}, []string{"fp-1: a dismissal cites no code"}},
+		{"no evidence", nil, []any{without(dismissal("fp-1"), "evidence")}, []string{"fp-1: a dismissal cites no code"}},
+		{"empty evidence", nil, []any{cites()}, []string{"fp-1: a dismissal cites no code"}},
 		{"evidence that is not a citation", nil, []any{cites("a.go", "a.go:x")},
 			[]string{"fp-1: evidence 'a.go' is not path:line or path:start-end",
 				"fp-1: evidence 'a.go:x' is not path:line or path:start-end"}},
@@ -150,18 +147,8 @@ func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
 				"fp-1: evidence 'a.go:4-11' is outside a.go's 10 lines at HEAD",
 				"fp-1: evidence 'a.go:99999999999999999999' is outside a.go's 10 lines at HEAD",
 				"fp-1: evidence 'a.go:1-99999999999999999999' is outside a.go's 10 lines at HEAD"}},
-		{"improbable but not dismissed", nil,
-			[]any{improbable(obj{"decision": "escalate", "escalation": "no-repro"})},
-			[]string{"fp-1: improbable is only a reason to dismiss"}},
-		{"improbable but not ending dismissed", nil,
-			[]any{improbable(obj{"decision": "escalate", "escalation": "local-fix", "outcome": "unfixed"})},
-			[]string{"fp-1: improbable is only a reason to dismiss"}},
-		{"improbable with harm", nil, []any{improbable(obj{"harm": "data"})},
-			[]string{"fp-1: dismissed as improbable with harm 'data'; only harm none may be"}},
-		{"improbable without preconditions", nil, []any{improbable(obj{"improbable_because": " "})},
-			[]string{"fp-1: dismissed as improbable with no improbable_because naming its unlikely preconditions"}},
 		{"no gain but not dismissed", nil,
-			[]any{noGain(obj{"decision": "escalate", "escalation": "local-fix", "outcome": "unfixed"})},
+			[]any{heldReal(noGain(obj{"decision": "escalate", "escalation": "local-fix", "outcome": "unfixed"}))},
 			[]string{"fp-1: no gain is only a reason to dismiss"}},
 		{"no gain with harm", nil, []any{noGain(obj{"harm": "security"})},
 			[]string{"fp-1: dismissed as no gain with harm 'security'; only harm none may be"}},
@@ -174,9 +161,9 @@ func TestAReportThatContradictsTheContractIsRejected(t *testing.T) {
 			[]string{"fp-1: harm 'mild' is not one of none|security|data|silent"}},
 		{"a form error beside a contradiction",
 			[]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
-			[]any{with(dismissal("fp-1"), obj{"decision": "ignore"}), improbable(obj{"fingerprint": "fp-2", "harm": "data"})},
+			[]any{with(dismissal("fp-1"), obj{"decision": "ignore"}), noGain(obj{"fingerprint": "fp-2", "harm": "data"})},
 			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer|accept",
-				"fp-2: dismissed as improbable with harm 'data'; only harm none may be"}},
+				"fp-2: dismissed as no gain with harm 'data'; only harm none may be"}},
 		{"ill-shaped documents", []any{"fp-1", obj{"severity": "RED"}}, []any{3, obj{"fingerprint": 1}},
 			[]string{"findings 0 is a str, not an object", "findings 1 has no 'fingerprint'",
 				"report entries 0 is a int, not an object", "report entries 1 'fingerprint' is int"}},
@@ -217,8 +204,7 @@ func TestEvidenceIsHeldToTheLinesAtHead(t *testing.T) {
 	r.commitFile("n.go", "x\ny")
 	r.mustBegin("pass")
 	cites := func(evidence ...any) []any {
-		return []any{with(dismissal("fp-1"), obj{"evidence": evidence, "improbable": true,
-			"improbable_because": "only a root user reaches it"})}
+		return []any{with(dismissal("fp-1"), obj{"evidence": evidence})}
 	}
 	wantFailure(t, "evidence past the ends", r.recordPass([]any{finding("fp-1", "RED")}, cites("e.go:1", "n.go:3")),
 		violating("fp-1: evidence 'e.go:1' is outside e.go's 0 lines at HEAD",
@@ -229,8 +215,7 @@ func TestEvidenceIsHeldToTheLinesAtHead(t *testing.T) {
 	r.mustBegin("pass")
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, cites("a.go:1-10", "a.go:3-3", "a.go:10", "n.go:2", "a.go:0010\n"))
 	e := entry(t, r.ledger(), 1, "fp-1")
-	wantFields(t, "the improbable dismissal", e, map[string]any{"improbable": true, "harm": "none",
-		"improbable_because": "only a root user reaches it", "outcome": "dismissed", "dismissal_check": nil,
+	wantFields(t, "the dismissal", e, map[string]any{"harm": "none", "outcome": "dismissed", "dismissal_check": nil,
 		"evidence": []any{"a.go:1-10", "a.go:3-3", "a.go:10", "n.go:2", "a.go:0010\n"}})
 }
 
@@ -245,7 +230,7 @@ func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 		[]any{with(dismissal("fp-1"), obj{"no_gain": true, "no_gain_because": because})}))
 	e := entry(t, r.ledger(), 1, "fp-1")
 	wantFields(t, "the no-gain dismissal", e, map[string]any{"no_gain": true, "no_gain_because": because,
-		"improbable": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
+		"not_worth_fixing": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
 }
 
 // A no-gain dismissal rests on who can write an input, which only code
@@ -429,7 +414,7 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 	r.mustBegin("pass")
 	start := r.head()
 	sha := r.commit("a.go", 1)
-	unfixed := obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"}
+	unfixed := heldReal(obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"})
 	findings := []any{
 		with(finding("fp-3", " red "), obj{"origin": " Preexisting "}),
 		finding("fp-2", "AMBER"),
@@ -448,7 +433,7 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 	wantFields(t, "the fixed entry", entry(t, ledger, 1, "fp-3"), map[string]any{
 		"pass": 1.0, "path": "a.go", "line": 3.0, "severity": "RED", "category": "correctness", "origin": "preexisting",
 		"decision": "fix", "escalation": nil, "outcome": "fixed", "evidence": []any{}, "reason": "the guard was missing",
-		"improbable": false, "improbable_because": nil, "harm": "none", "commit": sha, "test": "TestIt",
+		"not_worth_fixing": false, "not_worth_because": nil, "reachable_by": "a.go:1", "loses": "a caller reads a wrong value", "harm": "none", "commit": sha, "test": "TestIt",
 		"fix_files": []any{"a.go"}, "issue": nil, "dismissal_check": nil})
 	wantFields(t, "the unfixed entry", entry(t, ledger, 1, "fp-1"), map[string]any{
 		"origin": "introduced", "escalation": "reproduced", "commit": nil, "reason": "", "harm": nil, "fix_files": []any{}})
@@ -777,7 +762,7 @@ func labelled(state string, labels ...string) string {
 }
 
 func deferral(fp, issue string) obj {
-	return with(dismissal(fp), obj{"decision": "defer", "outcome": "deferred", "issue": issue})
+	return heldReal(with(dismissal(fp), obj{"decision": "defer", "outcome": "deferred", "issue": issue}))
 }
 
 // A deferral's issue is read through gh, and a deferral gh cannot vouch for
@@ -1253,7 +1238,7 @@ func TestAnAcceptanceTheOwnerRecordedLetsThePassReachClean(t *testing.T) {
 func TestAnAcceptanceAfterAStalledStepLeavesThePhaseStalled(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
-	unfixed := obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"}
+	unfixed := heldReal(obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"})
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{unfixed})
 	wantFields(t, "the step", lastStep(t, r.ledger()), map[string]any{"unfixed": []any{"fp-1"}})
 	wantFields(t, "the phase after the pass", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})

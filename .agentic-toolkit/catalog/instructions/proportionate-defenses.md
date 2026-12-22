@@ -24,9 +24,9 @@ it as untrusted.
   re-validation.
 - Safe idioms cost nothing and are always used: parameterised queries, argv arrays, framework
   escaping.
-- Always guarded, whatever the estimate: authorisation, secrets in logs or output, untrusted data
-  reaching a shell, query, eval, template or path, outbound URLs, deserialisation, archive
-  extraction, redirects, fetched-then-run code, tenant isolation.
+- Always guarded when something can reach them in the code as it ships: authorisation, secrets in
+  logs or output, untrusted data reaching a shell, query, eval, template or path, outbound URLs,
+  deserialisation, archive extraction, redirects, fetched-then-run code, tenant isolation.
 - No code for cosmetic cases or attacks that yield nothing. No defensive try/catch, fallback
   defaults or redundant checks around internal logic: let it fail loudly. None of this cuts what
   "Write the least code" says never to cut.
@@ -39,5 +39,4 @@ Fixing a review finding:
   wrapping) and route the fix through it, before writing anything new.
 - Removing or disabling the behaviour a finding is about is not a fix. Unless the task asked for
   it, raise it with the person.
-- A finding you will not fix is dismissed with the evidence the review flow asks for, not by
-  saying it does not matter.
+- A finding you will not fix is dismissed with the evidence the review flow asks for.

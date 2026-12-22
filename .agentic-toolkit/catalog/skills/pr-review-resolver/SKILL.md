@@ -230,7 +230,7 @@ Once the plan is approved:
    For a comment that was intentionally **not** fixed, reply with a polite explanation of why
    the team chose not to address it. An agtk finding dismissed with cited evidence, once the
    Dismissal check agrees, gets a reply whose first line is `agtk: false positive: <reason>`,
-   followed by the scenario and the code that makes it impossible, improbable or of no gain.
+   followed by the scenario and the code that makes it impossible, not worth fixing or of no gain.
    `agtk code-review approve` reads that line, and without it the finding keeps blocking
    approval. A fix reply says how the scenario is closed, what now prevents it and what checks
    it. `references/responding.md` has each reply's shape. Reply on every thread and resolve

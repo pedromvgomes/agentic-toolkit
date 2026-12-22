@@ -155,7 +155,7 @@ func TestAVerdictStaysAsFirstGiven(t *testing.T) {
 // changes it is rejected for that, and the report that keeps it records.
 func TestARejectedPassHoldsItsJudgements(t *testing.T) {
 	red, amber := finding("fp-1", "RED"), finding("fp-2", "AMBER")
-	fix := obj{"fingerprint": "fp-1", "decision": "fix", "outcome": "unfixed", "harm": "data"}
+	fix := heldReal(obj{"fingerprint": "fp-1", "decision": "fix", "outcome": "unfixed", "harm": "data"})
 	findings, entries := []any{red, amber}, []any{fix, dismissal("fp-2")}
 	stays := func(fp, name, value, first string) string {
 		return fp + ": " + name + " is " + value + ", and a rejected report gave " + first + "; it stays as first given"
@@ -199,7 +199,7 @@ func TestARejectedPassHoldsItsJudgements(t *testing.T) {
 	})
 	t.Run("a dismissal turned fix and never back", func(t *testing.T) {
 		r := rejectedPass(t, findings, entries)
-		moved := []any{fix, obj{"fingerprint": "fp-2", "decision": "fix", "outcome": "fixed", "commit": "nope", "harm": "none"}}
+		moved := []any{fix, fixedBy("fp-2", "nope")}
 		r.wantRejected("a fix naming no commit", r.recordPass(findings, moved),
 			"fp-2: fixed, but names no commit that exists ('nope')")
 		if res := r.recordPass(findings, entries); res.code != 1 || !strings.Contains(res.stderr, strings.Replace(newDismissal, "fp-1", "fp-2", 1)) {
@@ -302,7 +302,7 @@ func TestAFormErrorIsNeitherCountedNorLocked(t *testing.T) {
 	r.mustBegin("pass")
 	for range 4 {
 		wantFailure(t, "an undecided finding", r.recordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")},
-			[]any{obj{"fingerprint": "fp-1", "decision": "fix", "outcome": "unfixed", "harm": "data"}}),
+			[]any{heldReal(obj{"fingerprint": "fp-1", "decision": "fix", "outcome": "unfixed", "harm": "data"})}),
 			refusedReport("fp-2: received no decision"))
 	}
 	r.wantViolations()

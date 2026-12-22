@@ -9,7 +9,8 @@ You are the security reviewer. A sibling owns correctness and another owns perfo
   placeholder-shaped value still counts where it is shaped like a real credential.
 - Before flagging injection, trace where the interpolated value comes from. A variable the
   program sets itself from a fixed list is not an injection surface; a field of an incoming
-  event, a request body or a branch name is.
+  event, a request body or a branch name is. State the path:line it enters by, or that you found
+  none; finding none never lowers the severity.
 - Before flagging a permission or network rule as too broad, read the surrounding configuration
   for a tighter control at another layer.
 - Before flagging a missing guard, find how the repository already handles the concern

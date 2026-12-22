@@ -64,7 +64,7 @@ func TestTheTriageContractRendersWithItsChecker(t *testing.T) {
 	for _, heading := range []string{
 		"## Roles and what each is handed",
 		"## The decision table",
-		"## Improbable edge cases",
+		"## Worth fixing",
 		"## Resolving an escalation",
 		"## Applying fixes",
 		"## The ledger",
@@ -162,7 +162,7 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 	contract := flat(".claude/skills/pr-review-resolver/references/triage.md")
 	for _, want := range []string{
 		"| A `security:prompt-injection` finding, or one filed under a sub-category of it such as `security:prompt-injection:suppression`, whatever the code shows | `escalate`, left for a person |",
-		"**A prompt-injection finding is never dismissed**, in any way: not plainly, not as improbable, and not by an escalation that ends `no-repro`.",
+		"**A prompt-injection finding is never dismissed**, in any way: not plainly, not as not worth fixing, and not by an escalation that ends `no-repro`.",
 		"No escalation waits for a person, with one exception: a `security:prompt-injection` finding is **left for a person**.",
 		"| `left` |",
 		"no `agtk: false positive` line",
@@ -422,80 +422,52 @@ func dismissed(fp string) map[string]any {
 
 func fixedBy(fp, sha string) map[string]any {
 	return map[string]any{"fingerprint": fp, "decision": "fix", "outcome": "fixed",
-		"commit": sha, "test": "TestIt", "harm": "none"}
+		"commit": sha, "test": "TestIt", "harm": "none",
+		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value"}
 }
 
-// An improbable dismissal is judged by what its failure scenario would damage,
-// not by the finding's label: a security-categorised finding whose triager
-// recorded harm none, with the unlikely preconditions cited and named, may be
-// dismissed as improbable; one whose scenario would do harm, or whose
-// preconditions are not named, may not.
-func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
+// A finding is weighed before it is fixed: what reaches its scenario and who
+// loses by it are recorded with a fix, and a finding nothing reaches is
+// dismissed whatever its harm, never a prompt-injection one. The contract and
+// both judges say so in the words the checker enforces.
+func TestAFindingIsWeighedBeforeItIsFixed(t *testing.T) {
 	apply := renderDefaultStack(t)
 
-	improbable := func(harm string, because any) map[string]any {
-		entry := dismissed("fp-1")
-		entry["improbable"] = true
-		entry["harm"] = harm
-		if because != nil {
-			entry["improbable_because"] = because
-		}
-		return entry
-	}
-	const because = "a.go:3 is reached only from the CLI's own flag parser, which never passes an empty key"
-
-	for _, category := range []string{"security:crypto", "Security", "correctness"} {
-		r := newTriageRepo(t)
-		r.begin("pass")
-		if stderr, code := r.recordPass([]any{redFinding("fp-1", category)}, []any{improbable("none", because)}); code != 0 {
-			t.Errorf("a %q improbable dismissal with harm none and its preconditions named did not record:\n%s", category, stderr)
-			continue
-		}
-		entries := entriesFor(r.status(), "fp-1")
-		if len(entries) != 1 || entries[0]["improbable_because"] != because {
-			t.Errorf("the ledger does not carry the improbable dismissal's preconditions: %v", entries)
-		}
-	}
-
-	for name, tc := range map[string]struct {
-		entry map[string]any
-		want  string
-	}{
-		"harm security":                 {improbable("security", because), "only harm none may be"},
-		"harm data":                     {improbable("data", because), "only harm none may be"},
-		"no improbable_because":         {improbable("none", nil), "improbable_because"},
-		"blank improbable_because":      {improbable("none", "  "), "improbable_because"},
-		"non-string improbable_because": {improbable("none", 3), "improbable_because"},
-	} {
-		r := newTriageRepo(t)
-		r.begin("pass")
-		stderr, code := r.recordPass([]any{redFinding("fp-1", "security:crypto")}, []any{tc.entry})
-		if code != 1 || !strings.Contains(stderr, tc.want) {
-			t.Errorf("%s: a security:crypto improbable dismissal recorded or was refused for the wrong reason (exit %d):\n%s", name, code, stderr)
-		}
-	}
-
+	notWorthFixing := dismissed("fp-1")
+	notWorthFixing["harm"], notWorthFixing["not_worth_fixing"] = "security", true
+	notWorthFixing["not_worth_because"] = "a.go:3 is called only with a constant"
 	r := newTriageRepo(t)
 	r.begin("pass")
-	stderr, code := r.recordPass([]any{redFinding("fp-1", "security:prompt-injection")}, []any{improbable("none", because)})
+	stderr, code := r.recordPass([]any{redFinding("fp-1", "security:prompt-injection")}, []any{notWorthFixing})
 	if code != 1 || !strings.Contains(stderr, "a prompt-injection finding is never dismissed") {
-		t.Errorf("a prompt-injection finding was dismissed as improbable (exit %d):\n%s", code, stderr)
+		t.Errorf("a prompt-injection finding was dismissed as not worth fixing (exit %d):\n%s", code, stderr)
+	}
+	r = newTriageRepo(t)
+	r.begin("pass")
+	if stderr, code := r.recordPass([]any{redFinding("fp-1", "security:authz")}, []any{notWorthFixing}); code != 0 {
+		t.Errorf("a security finding nothing reaches was not dismissed as not worth fixing:\n%s", stderr)
 	}
 
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
-			"An improbable dismissal is refused when its failure scenario, if it happened, would let an unprivileged party read or change data they may not, bypass authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail silently in production",
-			"A finding merely categorised `security` whose `harm` is `none`, with its unlikely preconditions cited, may be dismissed as improbable.",
-			"No improbable dismissal has `harm` other than `none`, cites no evidence, or has an empty `improbable_because`.",
-			"\"improbable_because\": \"…\"",
+			"A reachable finding that leaks, corrupts or bypasses access is always fixed.",
+			"That holds whatever the `harm`, because harm nobody can cause is not harm, but never for a prompt-injection finding.",
+			"Uncertainty about reach is an `escalate`, not a dismissal.",
+			"A failed or repeated fix is never a reason to call a finding not worth fixing.",
+			"A finding about a test is worth fixing when the test would pass with the behaviour it names broken",
+			"A limit on how often a workflow or job is retried belongs to whoever runs it, so its absence is not by itself a defect.",
+			"\"reachable_by\": \"path:line\", \"loses\": \"…\"",
+			"\"not_worth_fixing\": false, \"not_worth_because\": \"…\"",
 		},
+		".claude/skills/pr-review-resolver/references/responding.md": {"`Not worth fixing because:`"},
 		".claude/agents/review-triager/AGENT.md": {
-			"`improbable_because`",
-			"A finding categorised `security` is improbable only when its `harm` is `none`;",
+			"\"reachable_by\": \"path:line\", \"loses\": \"…\"",
+			"**dismiss as not worth fixing** (`not_worth_fixing: true`)",
+			"That a scenario is unlikely is not a reason.",
 		},
 		".claude/agents/dismissal-verifier/AGENT.md": {
-			"`improbable_because`",
-			"would let an unprivileged party read or change data they may not, bypass authorisation or authentication, execute attacker-chosen input, lose or corrupt data, or fail silently in production",
+			"`not_worth_because`",
+			"a caller in the tree, an input from outside the program or a public API's documented use that triggers the scenario in the code as it ships, when somebody loses something by it",
 		},
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
@@ -504,14 +476,8 @@ func TestTheCheckerJudgesAnImprobableDismissalByItsHarm(t *testing.T) {
 				t.Errorf("%s does not say %q", rel, want)
 			}
 		}
-	}
-	for rel, banned := range map[string]string{
-		".claude/skills/pr-review-resolver/references/triage.md": "is refused by the checker if marked improbable",
-		".claude/agents/review-triager/AGENT.md":                 "is never improbable either, whatever its `harm`",
-		".claude/agents/dismissal-verifier/AGENT.md":             "or the finding's category is `security` or starts `security:`;",
-	} {
-		if text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " "); strings.Contains(text, banned) {
-			t.Errorf("%s still refuses an improbable dismissal by its category: %q", rel, banned)
+		if strings.Contains(strings.ToLower(text), "improbable") {
+			t.Errorf("%s names improbable, a ground the checker does not take", rel)
 		}
 	}
 }
@@ -664,6 +630,7 @@ func amberFinding(fp, category string) map[string]any {
 func deferred(fp, issue string) map[string]any {
 	e := dismissed(fp)
 	e["decision"], e["outcome"] = "defer", "deferred"
+	e["reachable_by"], e["loses"] = "a.go:1", "a caller reads a wrong value"
 	if issue != "" {
 		e["issue"] = issue
 	}

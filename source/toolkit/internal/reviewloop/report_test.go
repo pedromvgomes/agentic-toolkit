@@ -647,3 +647,60 @@ func TestTheReportListsTheOtherCommitsOfEachStep(t *testing.T) {
 	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"other_commits": []any{
 		map[string]any{"sha": sha, "step": "pass", "pass": 1.0, "reason": "kills a <mutant>"}}})
 }
+
+// A dismissal is listed with the ground it was made on. A ledger entry may
+// hold improbable, a ground the checker does not take, and is still reported
+// with it.
+func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	var entries []obj
+	for _, key := range []string{"not_worth", "no_gain", "improbable"} {
+		e := finding(1, "fp-"+key, "AMBER", "dismiss", "dismissed")
+		flag := key
+		if key == "not_worth" {
+			flag = "not_worth_fixing"
+		}
+		e[flag], e[key+"_because"] = true, "nothing <calls> it"
+		entries = append(entries, e)
+	}
+	plain := finding(1, "fp-plain", "AMBER", "dismiss", "dismissed")
+	plain["improbable"], plain["improbable_because"] = false, nil
+	r.recordStep(append(entries, plain), nil, nil)
+	out := r.mustReport()
+	for _, want := range []string{
+		"- `fp-not_worth` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing: nothing &lt;calls> it\n",
+		"- `fp-no_gain` at `a.go:3` (pass 1), Dismissal check: unchecked. No gain: nothing &lt;calls> it\n",
+		"- `fp-improbable` at `a.go:3` (pass 1), Dismissal check: unchecked. Improbable: nothing &lt;calls> it\n",
+		"- `fp-plain` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report does not hold %q:\n%s", want, out)
+		}
+	}
+	dismissals := r.report(true).out(t)["dismissals"].([]any)
+	wantFields(t, "the improbable dismissal", dismissals[2].(map[string]any),
+		map[string]any{"ground": "Improbable", "because": "nothing <calls> it"})
+}
+
+// Each finding held worth fixing is listed with what reaches it and who loses
+// by it, whichever way it ended.
+func TestTheReportSaysWhatMadeEachFindingWorthFixing(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	deferred := finding(1, "fp-defer", "AMBER", "defer", "deferred")
+	unfixed := finding(1, "fp-red", "RED", "fix", "unfixed")
+	for _, e := range []obj{deferred, unfixed} {
+		e["reachable_by"], e["loses"] = "a.go:7", "the @caller"
+	}
+	r.recordStep([]obj{deferred, unfixed}, []string{"fp-red"}, nil)
+	want := "### Worth fixing\n\n" +
+		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller\n" +
+		"- `fp-red` at `a.go:3` (pass 1), unfixed, reachable by: `a.go:7`, loses: the &#64;caller\n"
+	if out := r.mustReport(); !strings.Contains(out, want) {
+		t.Errorf("the report does not hold %q:\n%s", want, out)
+	}
+	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"worth_fixing": []any{
+		map[string]any{"fingerprint": "fp-defer", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "deferred", "reachable_by": "a.go:7", "loses": "the @caller"},
+		map[string]any{"fingerprint": "fp-red", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "unfixed", "reachable_by": "a.go:7", "loses": "the @caller"}}})
+}

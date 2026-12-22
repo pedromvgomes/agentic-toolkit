@@ -122,7 +122,7 @@ func TestARemarkNeverChangesWhatThePhaseDoesNext(t *testing.T) {
 
 	r = newRepo(t)
 	r.mustBegin("pass")
-	unfixed := obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"}
+	unfixed := heldReal(obj{"fingerprint": "fp-1", "decision": "escalate", "escalation": "reproduced", "outcome": "unfixed"})
 	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-g", "GREEN")}, []any{unfixed})
 	wantFields(t, "a stalled phase with a remark", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
 

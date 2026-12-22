@@ -185,7 +185,7 @@ impossible — and the test that would fail if it returned. A fix that cannot sa
 closed the scenario.
 
 Then the dismissals: each with its finding, its `path:line` evidence and its reason, marked
-**improbable**, **no gain** or **no repro** where it is one, and the Dismissal check's verdict. Then the
+**not worth fixing**, **no gain** or **no repro** where it is one, and the Dismissal check's verdict. Then the
 roles the session played itself, if any; whether the ledger was lost; the outcome; and the total
 spent across every pass. A loop is the one place where the cost of a review is not obvious from
 a single number, and somebody deciding whether to raise `--max` needs it.

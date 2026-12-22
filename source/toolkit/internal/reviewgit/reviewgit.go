@@ -134,10 +134,10 @@ func (r Repo) ResolveCommit(ref string) string {
 	return r.GitQuiet("rev-parse", "--verify", "--quiet", ref+"^{commit}")
 }
 
-// FileAtHead is what path holds at HEAD, and false when HEAD has no such
-// file.
-func (r Repo) FileAtHead(path string) ([]byte, bool) {
-	cmd := exec.Command("git", "show", "HEAD:"+path) // #nosec G204 -- the HEAD: prefix makes the cited path an object name, so it cannot be read as an option
+// FileAt is what path holds at commit, and false when commit has no such file.
+// commit is HEAD or a full sha, never text a report supplies.
+func (r Repo) FileAt(commit, path string) ([]byte, bool) {
+	cmd := exec.Command("git", "show", commit+":"+path) // #nosec G204 -- the commit: prefix makes the cited path an object name, so it cannot be read as an option
 	cmd.Dir = r.Dir
 	out, err := cmd.Output()
 	return out, err == nil

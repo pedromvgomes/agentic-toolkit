@@ -284,12 +284,13 @@ five passes by default and ten at most. Every pass is the same three roles, each
   later pass reads only the fix commits of the pass before it, and the reviewer is never handed
   what an earlier pass found or dismissed, so a dismissed finding is not raised again.
 - **The Fixer** triages every RED and AMBER finding against the code: fix, dismiss with cited
-  `path:line` evidence, or escalate. An escalation never waits for a person: a small local fix is
+  `path:line` evidence, or escalate. A finding is worth fixing when something reaches it in the code
+  as it ships and somebody loses by it; one that is not is dismissed, whatever its scenario would
+  damage (ADR 0062). An escalation never waits for a person: a small local fix is
   applied, and anything else goes to a fresh run that tries to reproduce the failure — reproduced,
-  it is fixed with the reproducing test kept; not reproduced, it is dismissed. An improbable
-  dismissal is judged by impact, not by category: one whose scenario would breach security, lose
-  or corrupt data, or fail silently is never dismissed as improbable, nor as yielding nothing
-  (whoever can write the input already holding what the failure gives). The one exception is a
+  it is fixed with the reproducing test kept; not reproduced, it is dismissed. A finding
+  whose scenario would breach security, lose or corrupt data, or fail silently is never dismissed as
+  yielding nothing (whoever can write the input already holding what the failure gives). The one exception is a
   `security:prompt-injection` finding: never dismissed or fixed, it is left for a person, and the
   loop ends **left for a person** rather than clean while one stands. A fix goes through the
   mechanism the repository already has for its concern, and removing the behaviour is escalated,

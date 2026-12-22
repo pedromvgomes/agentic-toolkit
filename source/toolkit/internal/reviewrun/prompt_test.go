@@ -51,6 +51,30 @@ func TestAReviewerPromptCarriesTheSharedPreamble(t *testing.T) {
 	}
 }
 
+// A GREEN finding is never triaged, so a reviewer that lowers one for want of
+// reach closes it with nobody checking. A reviewer states the reach it found
+// and leaves what it means to triage.
+func TestAReviewerStatesReachAndNeverLowersASeverityForIt(t *testing.T) {
+	for _, name := range []string{"correctness", "security", "performance", "unified"} {
+		body, err := builtinPrompt(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Join(strings.Fields(body), " ")
+		for _, want := range []string{
+			"state in the scenario what can trigger it, by path:line, or that you found none",
+			"Reach never lowers it",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the %s prompt does not say %q", name, want)
+			}
+		}
+		if strings.Contains(text, "Preconditions lower the level") {
+			t.Errorf("the %s prompt lowers a severity for its preconditions", name)
+		}
+	}
+}
+
 // The judge and the validator are not filing findings against an axis, so the
 // reviewer preamble would describe a job they are not doing.
 func TestTheJudgeAndValidatorDoNotCarryTheReviewerPreamble(t *testing.T) {
