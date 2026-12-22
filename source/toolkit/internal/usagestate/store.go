@@ -38,6 +38,8 @@ type Store struct {
 	// dest is the destination every batch this Store stages is bound to; ""
 	// stages unbound batches.
 	dest string
+	// cache is shared by every copy WithDestination makes.
+	cache *batchCache
 }
 
 // Open returns the Store in dir, creating dir when absent, holding at most
@@ -56,7 +58,7 @@ func OpenWith(dir string, maxBytes int64, h Hooks) (*Store, error) {
 	if err := EnsureDir(dir); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, hooks: h, maxBytes: maxBytes}, nil
+	return &Store{dir: dir, hooks: h, maxBytes: maxBytes, cache: &batchCache{}}, nil
 }
 
 // WithDestination returns a Store over the same directory that binds every
@@ -132,7 +134,7 @@ func (s *Store) Stage(rows []usagerow.Row) (res StageResult, err error) {
 		}
 	}()
 
-	ob, qs, err := readOutbox(s.dir, true, false)
+	ob, qs, err := s.cache.readOutbox(s.dir, true, false)
 	res.Quarantined = append(res.Quarantined, qs...)
 	if err != nil {
 		return res, err
@@ -350,7 +352,7 @@ func (s *Store) Pending() (batches []Batch, err error) {
 			err = fmt.Errorf("usagestate: release lock: %w", rerr)
 		}
 	}()
-	ob, _, err := readOutbox(s.dir, true, true)
+	ob, _, err := s.cache.readOutbox(s.dir, true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +442,7 @@ func (s *Store) Stats() (st Stats, err error) {
 			err = fmt.Errorf("usagestate: release lock: %w", rerr)
 		}
 	}()
-	ob, _, err := readOutbox(s.dir, true, false)
+	ob, _, err := s.cache.readOutbox(s.dir, true, false)
 	if err != nil {
 		return st, err
 	}
