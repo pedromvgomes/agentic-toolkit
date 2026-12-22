@@ -18,7 +18,6 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
 const (
@@ -83,12 +82,15 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if t.pr.State != "open" {
 		return fmt.Errorf("%s#%d is %s: nothing was asked", t.slug, number, t.pr.State)
 	}
+	if t.pr.Fork {
+		return forkRefused(t.slug, number)
+	}
 	if t.pr.HeadRef != asking.branch {
 		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", t.slug, number, t.pr.HeadRef, asking.branch)
 	}
 	// Unread threads could hold these questions already, so nothing is asked
 	// without them.
-	threads, err := t.reader.ReadReviewThreads(ctx, number)
+	threads, err := t.reader.ReadAnsweredThreads(ctx, number)
 	if err != nil {
 		return fmt.Errorf("read what is already asked on %s#%d: %w", t.slug, number, err)
 	}
@@ -118,26 +120,29 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 type asking struct {
 	branch    string
 	questions []reviewpost.Question
-	// findings is every fingerprint the ledger holds.
-	findings map[string]bool
+	// findings is every fingerprint the ledger holds, and answered the ID of
+	// every question whose answer it holds.
+	findings, answered map[string]bool
 }
 
 // due splits the questions into those to post and the IDs of those already
-// open with no reply. One whose own asking has a reply is neither: the answer
-// has yet to be acted on, and asking again would leave two threads to answer.
-func (a asking) due(threads []githubapp.ReviewThread) (due []reviewpost.Question, waiting []string) {
-	app := a.appLogin(threads)
+// open with no reply. One whose question has a reply the ledger holds no answer
+// from is neither, whichever pass it was asked about: the answer has yet to be
+// acted on, and asking again would leave two threads to answer.
+func (a asking) due(threads []githubapp.AnsweredThread) (due []reviewpost.Question, waiting []string) {
+	app := loginOfApp(threads, a.findings)
 	for _, q := range a.questions {
 		open, replied := "", false
 		for _, t := range threads {
 			ref, ok := reviewpost.ParseQuestionMarker(t.Body)
-			if !ok || t.Resolved || ref.Subject() != q.Subject() || !t.ByViewer && (app == "" || !strings.EqualFold(t.RootAuthor, app)) {
+			if !ok || t.Resolved || ref.Subject() != q.Subject() || !reviewpost.AskedByApp(t, app) {
 				continue
 			}
-			if _, unanswered := reviewpost.OpenQuestion(t); unanswered {
+			if t.Truncated || slices.ContainsFunc(t.Replies, func(r githubapp.ThreadReply) bool { return !githubapp.SameLogin(r.Author, t.RootAuthor) }) {
+				replied = replied || !a.answered[ref.ID]
+			} else {
 				open = ref.ID
 			}
-			replied = replied || ref.ID == q.ID
 		}
 		switch {
 		case open != "":
@@ -147,19 +152,6 @@ func (a asking) due(threads []githubapp.ReviewThread) (due []reviewpost.Question
 		}
 	}
 	return due, waiting
-}
-
-// appLogin is the account that posts findings here: the author of the first
-// thread that carries a finding of the ledger. A token is not told which
-// account is the App's, and a finding's fingerprint is nobody's to write before
-// the App has posted it.
-func (a asking) appLogin(threads []githubapp.ReviewThread) string {
-	for _, t := range threads {
-		if _, fp, ok := reviewrun.ParseFingerprintMarker(t.Body); ok && a.findings[fp] {
-			return t.RootAuthor
-		}
-	}
-	return ""
 }
 
 // postQuestions posts due by the path a run posts its review by: as the App
@@ -249,7 +241,10 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	if err != nil {
 		return asking{}, err
 	}
-	a := asking{branch: ledgerdoc.AsString(status["branch"]), findings: map[string]bool{}}
+	a := asking{branch: ledgerdoc.AsString(status["branch"]), findings: map[string]bool{}, answered: map[string]bool{}}
+	for _, answer := range ledger.Answers() {
+		a.answered[answer.Question] = true
+	}
 	entries := ledger.Entries()
 	for _, e := range entries {
 		a.findings[ledgerdoc.AsString(e["fingerprint"])] = true
@@ -340,8 +335,7 @@ func findingQuestion(e map[string]any, entries []map[string]any, status map[stri
 		q.Why = "It is in code that was already redesigned once because its fixes kept causing new bugs."
 	}
 	q.Options = []string{reviewpost.OptionDefer, reviewpost.OptionDirect, reviewpost.OptionStop}
-	// A direction is given one more pass, and a phase takes no more than ten.
-	if ledgerdoc.AsInt(status["passes"]) >= reviewloop.RaiseCeiling {
+	if !reviewloop.RoomToDirect(ledgerdoc.AsInt(status["passes"])) {
 		q.Options = []string{reviewpost.OptionDefer, reviewpost.OptionStop}
 	}
 	chain := chainOf(e, entries, status)

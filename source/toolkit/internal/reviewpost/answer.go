@@ -1,6 +1,7 @@
 package reviewpost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -113,6 +114,13 @@ const quotedAnswer = 200
 // with no line break, control character or HTML comment of its own.
 func QuoteAnswer(s string) string {
 	return strconv.QuoteToGraphic(oneLine(s, quotedAnswer))
+}
+
+// AskedAfter reports whether question a, on thread on, was asked after b, on
+// thread than. The pass each names only settles a tie: a ledger lost to a
+// rewritten history starts its passes at 1 again.
+func AskedAfter(a QuestionRef, on githubapp.AnsweredThread, b QuestionRef, than githubapp.AnsweredThread) bool {
+	return cmp.Or(cmp.Compare(on.CreatedAt, than.CreatedAt), cmp.Compare(a.Pass, b.Pass)) > 0
 }
 
 // AskedByApp reports whether the review App opened thread. app is the App's

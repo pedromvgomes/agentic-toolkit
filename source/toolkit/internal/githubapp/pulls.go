@@ -17,9 +17,13 @@ type PullRequest struct {
 	HeadSHA string
 	BaseRef string
 	HeadRef string
-	State   string
-	Title   string
-	Draft   bool
+	// Fork reports that the head branch is in another repository, or in one
+	// since deleted, so HeadRef is a name its author chose and not a branch of
+	// the reviewed repository.
+	Fork  bool
+	State string
+	Title string
+	Draft bool
 }
 
 // ReadPullRequest fetches one pull request's commits and refs.
@@ -33,12 +37,18 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 		Title  string `json:"title"`
 		Draft  bool   `json:"draft"`
 		Base   struct {
-			SHA string `json:"sha"`
-			Ref string `json:"ref"`
+			SHA  string `json:"sha"`
+			Ref  string `json:"ref"`
+			Repo struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"base"`
 		Head struct {
-			SHA string `json:"sha"`
-			Ref string `json:"ref"`
+			SHA  string `json:"sha"`
+			Ref  string `json:"ref"`
+			Repo struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"head"`
 	}
 	path := fmt.Sprintf("/repos/%s/pulls/%d", c.slug, number)
@@ -58,6 +68,7 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 		HeadSHA: payload.Head.SHA,
 		BaseRef: payload.Base.Ref,
 		HeadRef: payload.Head.Ref,
+		Fork:    payload.Head.Repo.FullName != payload.Base.Repo.FullName,
 		State:   payload.State,
 		Title:   payload.Title,
 		Draft:   payload.Draft,

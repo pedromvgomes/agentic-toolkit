@@ -65,3 +65,16 @@ func TestAnOpenQuestionWaitsForTheChecks(t *testing.T) {
 		t.Errorf("verdict %q after %d polls, want question-open after 2", res.Verdict, res.Polls)
 	}
 }
+
+// A head just pushed has no checks for a moment, so a question does not end the
+// wait before a check that then fails.
+func TestAnOpenQuestionWaitsForTheFirstChecksOfAHead(t *testing.T) {
+	threads := []githubapp.ReviewThread{questionThread("review-app")}
+	res := waitForOwner(&fakeReader{states: []state{
+		{pr: open(headA), threads: threads},
+		{pr: open(headA), runs: []githubapp.CheckRun{run("build", "completed", "failure")}, threads: threads},
+	}}, newClock())
+	if res.Verdict != prwait.ActionNeeded || res.Polls != 2 {
+		t.Errorf("verdict %q after %d polls, want action-needed after 2", res.Verdict, res.Polls)
+	}
+}

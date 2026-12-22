@@ -120,6 +120,9 @@ type askNet struct {
 	threads []askThread
 	reviews []githubapp.ReviewPayload
 	labels  string
+	// headRepo is the repository the pull request's branch is in, when it is
+	// not the reviewed one.
+	headRepo string
 	// posts is every write, with who made it.
 	posts []string
 	// perms is each account's permission, and unreadable the accounts whose
@@ -152,6 +155,9 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 	asApp := req.Header.Get("Authorization") == "Bearer ghs_x"
 	rest := prDoer(n.p.base, n.p.headSHA, reviewsOf(), n.threadsAnswer(asApp))
 	rest.rest["/repos/acme/widgets/labels"] = n.labels
+	if n.headRepo != "" {
+		rest.rest["/repos/acme/widgets/pulls/7"] = pullFrom(n.headRepo, n.p.base, n.p.headSHA)
+	}
 	for who, perm := range n.perms {
 		rest.rest["/repos/acme/widgets/collaborators/"+who+"/permission"] = fmt.Sprintf(`{"permission": %q}`, perm)
 	}
@@ -192,6 +198,12 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 		}
 	}
 	return rest.Do(req)
+}
+
+// pullFrom is pull request 7 with its head branch in the repository named.
+func pullFrom(repo, base, head string) string {
+	return fmt.Sprintf(`{"number": 7, "state": "open", "base": {"sha": %q, "ref": "main", "repo": {"full_name": "acme/widgets"}}, `+
+		`"head": {"sha": %q, "ref": "feature/x", "repo": {"full_name": %q}}}`, base, head, repo)
 }
 
 func (n *askNet) threadsAnswer(asApp bool) string {
@@ -316,6 +328,23 @@ func TestAskOffersNoDirectionAtTenPasses(t *testing.T) {
 	}
 }
 
+// A direction takes the pass that makes the edit and the one that reviews it, so
+// it is no option with one pass left.
+func TestAskOffersADirectionOnlyWithItsReviewLeft(t *testing.T) {
+	for taken, offered := range map[int]bool{8: true, 9: false} {
+		p := newPRPhase(t)
+		for n := range taken - 1 {
+			p.pass(10, nil)
+			p.commit(n + 1)
+		}
+		f := bug(4, "stuck")
+		p.pass(10, []reviewrun.Finding{f}, decided(f, nil))
+		if q, _ := newAskNet(p).asks(); slices.Contains(q.Options, "direct") != offered {
+			t.Errorf("after %d passes the question offers %v", taken, q.Options)
+		}
+	}
+}
+
 func TestAskPostsAStepRejectedThreeTimes(t *testing.T) {
 	p := newPRPhase(t)
 	f := bug(4, "stuck")
@@ -405,11 +434,13 @@ func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
 		t.Errorf("an unanswered question was asked %d times: %v", len(n.reviews), err)
 	}
 	labelled := len(n.posts)
-	n.threads[0].last = "owner"
+	n.threads[0].replies = []askReply{{who: "owner", body: "agtk: direct hold the lock", minute: 1}}
 	if _, err := n.ask(); err != nil || len(n.reviews) != 1 || len(n.posts) != labelled {
 		t.Errorf("a question with a reply not acted on yet was asked again, or labelled: %v, %v", n.posts, err)
 	}
 
+	n.perms = map[string]string{"owner": "admin"}
+	asked{n, first.ID}.apply()
 	again := bug(4, "three")
 	p.pass(5, []reviewrun.Finding{again}, decided(again, map[string]any{"outcome": "asked", "reason": "the direction did not work"}))
 	if _, err := n.ask(); err != nil {
@@ -516,4 +547,38 @@ func TestAQuestionHoldsApprovalAndNeverCountsAsAReview(t *testing.T) {
 	if got := reviewapprove.Check(in); len(got) != 1 || !strings.Contains(got[0].Missing, "unresolved: a.go") {
 		t.Errorf("a clean review with an open question is refused with %+v, want the open thread alone", got)
 	}
+}
+
+// On a machine that reads with a token the App is known by its account, and only
+// an App's account: a person's comment holding a finding's marker is not it.
+func TestAPersonsMarkerDoesNotMakeThemTheApp(t *testing.T) {
+	p := newPRPhase(t)
+	f := bug(4, "three")
+	p.failedRedesign(f)
+	marked := "a bug\n\n" + reviewrun.FingerprintMarker(f.Fingerprint())
+	n := newAskNet(p,
+		askThread{path: "a.go", body: marked, root: "mallory", last: "mallory"},
+		askThread{path: "a.go", body: reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x", About: reviewpost.AskBug, Finding: f.Fingerprint()}), root: "mallory", last: "mallory"},
+		askThread{path: "a.go", body: marked, root: appLogin, last: appLogin})
+	net := &relayNet{conclusion: "success", next: n}
+	if out, err := askWith(p, clientSeam{dir: unregistered(t), doer: net, getenv: environment(relayed())}); err != nil || net.dispatched == "" {
+		t.Errorf("a person's comments silenced the question: %v\n%s", err, out)
+	}
+}
+
+// A fork's author names its branch, so a ledger kept for a branch of that name
+// here is not the fork's.
+func TestTheLoopAsksAndAnswersNothingOnAFork(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	a.headRepo = "mallory/widgets"
+	out, err := a.answersWith(true, a.seam())
+	if err == nil || !strings.Contains(err.Error(), "comes from a fork") {
+		t.Errorf("answers ran on a fork: %v\n%s", err, out)
+	}
+	if out, err = a.ask(); err == nil || !strings.Contains(err.Error(), "comes from a fork") {
+		t.Errorf("ask ran on a fork: %v\n%s", err, out)
+	}
+	a.headRepo = ""
+	a.wantUntouched("a fork", out)
 }

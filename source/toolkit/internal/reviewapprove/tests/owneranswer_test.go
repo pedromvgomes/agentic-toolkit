@@ -112,7 +112,7 @@ func TestAQuestionNobodyAnsweredKeepsItsFindingBlocking(t *testing.T) {
 		"a reader's answer":       {aboutBug(saying("reader", "agtk: defer")), "reader cannot push"},
 		"the App's answer":        {aboutBug(app), "may not answer it"},
 		"an unreadable author":    {aboutBug(saying("owner", "agtk: defer"), saying("ghost", "agtk: stop")), "could not be read"},
-		"more replies than read":  {truncated, "too many to read whole"},
+		"more replies than read":  {truncated, "holds more than the 20 comments that are read"},
 		"an option not offered":   {aboutBug(saying("owner", "agtk: cleared")), "not \"cleared\""},
 		"a stop":                  {aboutBug(saying("owner", "agtk: stop")), "answered stop"},
 		"a deferral taken back":   {aboutBug(saying("owner", "agtk: defer"), saying("owner", "agtk: stop")), "answered stop"},
@@ -156,6 +156,19 @@ func TestTheNewestQuestionAboutAFindingDecides(t *testing.T) {
 		}
 		if ok, said := approves(t, reviews, threadFor(red), deferred, directed); !ok {
 			t.Errorf("%s: a deferral that followed a direction was refused:\n%s", name, said)
+		}
+	}
+}
+
+// A ledger lost to a rewritten history starts its passes at 1 again, so the
+// newest question is the one asked last and not the one of the highest pass.
+func TestTheQuestionAskedLastDecidesWhateverItsPass(t *testing.T) {
+	deferred := question(red, reviewpost.AskBug, 3, saying("owner", "agtk: defer"))
+	stopped := question(red, reviewpost.AskBug, 1, saying("owner", "agtk: stop"))
+	deferred.CreatedAt, stopped.CreatedAt = "2026-01-02T03:00:00Z", "2026-01-03T03:00:00Z"
+	for name, reviews := range bothChains() {
+		if ok, _ := approves(t, reviews, threadFor(red, answer("x")), deferred, stopped); ok {
+			t.Errorf("%s: an older deferral of a higher pass was read over a newer stop", name)
 		}
 	}
 }

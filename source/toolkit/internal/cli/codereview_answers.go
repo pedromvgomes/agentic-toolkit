@@ -89,6 +89,9 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	if read.pr.State != "open" {
 		return fmt.Errorf("%s#%d is %s: no answer was read", read.slug, number, read.pr.State)
 	}
+	if read.pr.Fork {
+		return forkRefused(read.slug, number)
+	}
 	git := reviewgit.Repo{Dir: root}
 	if branch := git.GitQuiet("symbolic-ref", "--quiet", "--short", "HEAD"); branch != read.pr.HeadRef {
 		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", read.slug, number, read.pr.HeadRef, branch)
@@ -133,7 +136,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 	}
 	due, before := map[string]bool{}, map[string]reviewloop.Answer{}
 	for _, q := range asking.questions {
-		due[q.ID] = true
+		due[dueKey(q.QuestionRef)] = true
 	}
 	for _, a := range ledger.Answers() {
 		before[a.Question] = a
@@ -149,7 +152,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 			}
 			continue
 		}
-		if !due[q.ref.ID] {
+		if !due[dueKey(q.ref)] || slices.ContainsFunc(asked, func(o askedThread) bool { return supersedes(o, q) }) {
 			if q.answer != nil {
 				fmt.Fprintf(env.Stdout, "not applied: %s %s: the loop has moved past this question: %s\n", q.ref.ID, q.answer.Option, q.answer.Reply.URL)
 			}
@@ -159,7 +162,8 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 			fmt.Fprintf(env.Stdout, "refused: %s: %s: %s\n", q.ref.ID, r.Reason, r.Reply.URL)
 		}
 		if q.thread.Truncated {
-			fmt.Fprintf(env.Stdout, "refused: %s: its thread holds more replies than were read, so the newest is not known\n", q.ref.ID)
+			fmt.Fprintf(env.Stdout, "refused: %s: its thread holds more than the %d comments that are read, so the newest answer is not known; delete some of them\n",
+				q.ref.ID, githubapp.CommentsPerThread)
 			waiting++
 			continue
 		}
@@ -203,6 +207,13 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 	return unreadable(asked)
 }
 
+// dueKey is what a posted question and the ledger's are matched by. A finding is
+// matched by itself: `ask` leaves a question with no reply standing when a later
+// pass leaves its finding open again, so that thread is where the owner answers.
+// A rejected step is matched by its question, since a step rejected again after
+// an answer is another question.
+func dueKey(q reviewpost.QuestionRef) string { return cmp.Or(q.Finding, q.ID) }
+
 // unreadable is the first permission that could not be read, once everything
 // that could be judged was.
 func unreadable(asked []askedThread) error {
@@ -223,31 +234,36 @@ func unreadable(asked []askedThread) error {
 // it is the one App's account that posts findings here: two such accounts leave
 // nothing to choose between them by.
 func reviewAppLogin(threads []githubapp.AnsweredThread, ledger *reviewloop.Ledger) (string, error) {
-	known := map[string]bool{}
-	if ledger != nil {
-		asking, err := askingOf(ledger)
-		if err != nil {
-			return "", err
-		}
-		known = asking.findings
+	if ledger == nil {
+		return loginOfApp(threads, nil), nil
 	}
+	asking, err := askingOf(ledger)
+	if err != nil {
+		return "", err
+	}
+	return loginOfApp(threads, asking.findings), nil
+}
+
+// loginOfApp is reviewAppLogin for a ledger that holds the findings known, or for
+// no ledger when known is nil.
+func loginOfApp(threads []githubapp.AnsweredThread, known map[string]bool) string {
 	app := ""
 	for _, t := range threads {
 		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
 		switch {
 		case t.ByViewer:
-			return t.RootAuthor, nil
+			return t.RootAuthor
 		case !ok || !t.RootBot:
 		case known[fp]:
-			return t.RootAuthor, nil
-		case ledger != nil:
+			return t.RootAuthor
+		case known != nil:
 		case app != "" && !githubapp.SameLogin(app, t.RootAuthor):
-			return "", nil
+			return ""
 		default:
 			app = t.RootAuthor
 		}
 	}
-	return app, nil
+	return app
 }
 
 // askedThreads is every question the App posted with what its thread answers. A
@@ -280,7 +296,7 @@ func liveQuestions(env *Env, asked []askedThread, threads []githubapp.AnsweredTh
 	for _, q := range asked {
 		over := ""
 		switch {
-		case slices.ContainsFunc(asked, func(o askedThread) bool { return supersedes(o.ref, q.ref) }):
+		case slices.ContainsFunc(asked, func(o askedThread) bool { return supersedes(o, q) }):
 			over = "the loop has asked again since"
 		case q.answer == nil && q.thread.Resolved:
 			continue
@@ -299,11 +315,12 @@ func liveQuestions(env *Env, asked []askedThread, threads []githubapp.AnsweredTh
 	return live
 }
 
-// supersedes reports whether o was asked after q about the same finding, or, for
-// a rejected step, after the phase moved on from it.
-func supersedes(o, q reviewpost.QuestionRef) bool {
+// supersedes reports whether other was asked after asked about the same finding,
+// or, for a rejected step, after the phase moved on from it.
+func supersedes(other, asked askedThread) bool {
+	o, q := other.ref, asked.ref
 	if q.Finding != "" {
-		return o.Finding == q.Finding && o.Pass > q.Pass
+		return o.Finding == q.Finding && reviewpost.AskedAfter(o, other.thread, q, asked.thread)
 	}
 	return o.Passes > q.Passes || o.Finding == "" && (o.Pass > q.Pass || o.Subject() == q.Subject() && o.ID > q.ID)
 }

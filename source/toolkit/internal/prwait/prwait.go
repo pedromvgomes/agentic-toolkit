@@ -421,7 +421,9 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 			case (len(j.failing) > 0 || len(j.waiting) > 0) && (opts.FailFast || j.settled()):
 				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
 				return finish(ActionNeeded)
-			case len(j.questions) > 0 && (opts.FailFast || j.settled()):
+			// A head just pushed has no checks yet, and one that fails is work
+			// that comes before the question.
+			case len(j.questions) > 0 && (opts.FailFast || j.settled()) && (!j.empty || emptyPolls >= MaxEmptyPolls):
 				return finish(QuestionOpen)
 			case emptyPolls >= MaxEmptyPolls:
 				return finish(NoChecks)

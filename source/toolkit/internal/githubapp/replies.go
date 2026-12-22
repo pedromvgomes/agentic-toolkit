@@ -84,6 +84,8 @@ type AnsweredThread struct {
 	ReviewThread
 	// RootBot reports that RootAuthor is an App's account.
 	RootBot bool
+	// CreatedAt is when the thread was opened, as GitHub gives it.
+	CreatedAt string
 	// Replies are the comments under the one that opened the thread, in the
 	// order they were written.
 	Replies []ThreadReply
@@ -118,7 +120,7 @@ var answeredThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$numb
       }
     }
   }
-}`, answeredThreadsPerPage, commentsPerThread)
+}`, answeredThreadsPerPage, CommentsPerThread)
 
 // How much of a pull request's conversation one page of this query carries.
 //
@@ -128,7 +130,7 @@ var answeredThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$numb
 // are usually a sentence.
 const (
 	answeredThreadsPerPage = 10
-	commentsPerThread      = 20
+	CommentsPerThread      = 20
 )
 
 // ReadAnsweredThreads reads every comment thread on a pull request together
@@ -221,6 +223,7 @@ func (c *Client) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo str
 					thread.Body = comment.Body
 					thread.ByViewer = comment.ViewerDidAuthor
 					thread.RootAuthor, thread.RootBot = comment.Author.Login, comment.Author.Type == accountBot
+					thread.CreatedAt = comment.CreatedAt
 					continue
 				}
 				thread.Replies = append(thread.Replies, ThreadReply{
@@ -286,6 +289,7 @@ func (c *Client) readAnsweredThreadsViaProxy(ctx context.Context, owner, repo st
 				thread.Body = comment.Body
 				thread.ByViewer = viewer != "" && comment.User.Login == viewer
 				thread.RootAuthor, thread.RootBot = comment.User.Login, comment.User.Type == accountBot
+				thread.CreatedAt = comment.CreatedAt
 				continue
 			}
 			thread.Replies = append(thread.Replies, ThreadReply{

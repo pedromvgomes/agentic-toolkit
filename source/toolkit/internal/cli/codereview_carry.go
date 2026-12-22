@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
@@ -21,7 +22,13 @@ import (
 //
 // What cannot be added is said on stderr, never dropped quietly: the pull
 // request would read as holding everything that is known to be wrong.
+//
+// A fork's pull request is given nothing: its author names its branch, and could
+// name one whose private findings are on this machine.
 func carriedFindings(env *Env, root string, t *pullRequestTarget) ([]reviewrun.Finding, error) {
+	if t.pr.Fork {
+		return nil, nil
+	}
 	open, lost, err := reviewloop.OpenFindings(root, t.pr.HeadRef, t.pr.HeadSHA, t.pr.Number)
 	if err != nil {
 		return nil, fmt.Errorf("read what the local review of %s left open: %w", t.pr.HeadRef, err)
@@ -90,4 +97,11 @@ func handOver(env *Env, root string, t *pullRequestTarget) {
 	if err := reviewloop.HandOver(root, t.pr.HeadRef, t.pr.HeadSHA, t.pr.Number); err != nil {
 		fmt.Fprintf(env.Stderr, "agtk: the local ledger does not record that its open findings were posted, so the next review may add them again: %v\n", err)
 	}
+}
+
+// forkRefused is the refusal of a loop on a fork's pull request: the ledger is
+// kept for a branch of the repository, which a fork's branch of the same name is
+// not.
+func forkRefused(slug gitremote.Slug, number int) error {
+	return fmt.Errorf("%s#%d comes from a fork, and the review loop runs only on a branch of %s", slug, number, slug)
 }

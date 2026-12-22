@@ -368,7 +368,7 @@ Reply on the question's thread, from any account that can push, with one of the 
 | Reply | Offered for | What happens |
 |---|---|---|
 | `agtk: defer` | a bug | an issue is opened for it, its patches are taken out, and the loop goes on |
-| `agtk: direct <how>` | a bug, before ten passes | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
+| `agtk: direct <how>` | a bug, while two of the ten passes are left | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
 | `agtk: more` | a refused step | the step is tried again |
 | `agtk: cleared` | text addressed to the reviewer | it is recorded as harmless |
 | `agtk: stop` | any | the loop ends, the pull request stays open and the item is labelled `agtk:failed` |

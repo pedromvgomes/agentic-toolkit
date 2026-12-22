@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -148,9 +149,23 @@ func (r Repo) FileAt(commit, path string) ([]byte, bool) {
 // stands at commit, a line moved within the file staying with the commit that
 // wrote it. It is empty when commit has no such file or line: the lines are a
 // reviewer's claim, and one git cannot place was written by no commit.
+//
+// No commit is ignored, whatever the user's blame.ignoreRevsFile lists. Git reads
+// that file before it can be told not to, and fails every blame where the
+// repository has no such file, so a blame that failed is made again without the
+// user's configuration: every fix would otherwise read as nobody's.
 func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool {
 	commits := map[string]bool{}
-	out := r.GitQuiet("blame", "--porcelain", "-M", fmt.Sprintf("-L%d,%d", start, end), commit, "--", path)
+	blame := func(env ...string) (string, error) {
+		cmd := exec.Command("git", "blame", "--ignore-revs-file=", "--porcelain", "-M", fmt.Sprintf("-L%d,%d", start, end), commit, "--", path) // #nosec G204 -- the commit is a sha and the path follows --, so neither is read as an option
+		cmd.Dir, cmd.Env = r.Dir, append(os.Environ(), env...)
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	out, err := blame()
+	if err != nil {
+		out, _ = blame("GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	}
 	for _, line := range SplitLines(out) {
 		if m := blamed.FindStringSubmatch(line); m != nil {
 			commits[m[1]] = true

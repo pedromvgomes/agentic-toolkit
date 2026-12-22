@@ -85,6 +85,10 @@ func readLocal(dir, branch, head string) (*Ledger, string, error) {
 	if doc == nil || err != nil {
 		return nil, lost, err
 	}
+	// A ledger with no recorded step is held to the history by its open one.
+	if open := openStepOf(doc); open.Head != "" && !git.IsAncestor(open.Head, head) {
+		return nil, "its open step began at " + ledgerdoc.Prefix(open.Head, 12) + ", which is not in this branch's history", nil
+	}
 	return &Ledger{path: path, git: git, doc: doc}, "", nil
 }
 
@@ -125,6 +129,11 @@ func (l *Ledger) openFindings() []OpenFinding {
 			e["lands_on"] = landing.Doc()
 		}
 		add(l.openFinding(OpenUndecided, e, e))
+	}
+	// What the open pass's review reported and no report ever named has only its
+	// fingerprint here.
+	for _, fp := range open.Reviewed {
+		add(OpenFinding{Fingerprint: fp, Outcome: OpenUndecided})
 	}
 	return out
 }

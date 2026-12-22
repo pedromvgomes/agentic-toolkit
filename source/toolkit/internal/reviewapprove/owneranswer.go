@@ -20,8 +20,8 @@ type OwnerAnswer struct {
 	// Resolved reports whether the question's thread is.
 	Resolved bool
 
-	// pass is the pass the question was asked about.
-	pass int64
+	ref    reviewpost.QuestionRef
+	thread githubapp.AnsweredThread
 }
 
 // clears reports whether the owner's answer clears the finding thread carries:
@@ -65,17 +65,17 @@ func readOwnerAnswers(ctx context.Context, threads []githubapp.AnsweredThread, p
 		if !ok || ref.Finding == "" || !reviewpost.AskedByApp(thread, "") {
 			continue
 		}
-		if newest, asked := out[ref.Finding]; asked && newest.pass > ref.Pass {
+		if newest, asked := out[ref.Finding]; asked && reviewpost.AskedAfter(newest.ref, newest.thread, ref, thread) {
 			continue
 		}
-		a := OwnerAnswer{Clears: reviewpost.OptionDefer, Resolved: thread.Resolved, pass: ref.Pass}
+		a := OwnerAnswer{Clears: reviewpost.OptionDefer, Resolved: thread.Resolved, ref: ref, thread: thread}
 		if slices.Contains(ref.Options, reviewpost.OptionCleared) {
 			a.Clears = reviewpost.OptionCleared
 		}
 		answer, refused := reviewpost.ReadAnswer(ctx, ref, thread, "", perms)
 		switch {
 		case thread.Truncated:
-			a.Why = "and its replies were too many to read whole"
+			a.Why = fmt.Sprintf("since its thread holds more than the %d comments that are read, so delete some of them first", githubapp.CommentsPerThread)
 		case answer != nil:
 			a.Option = answer.Option
 		case len(refused) > 0:

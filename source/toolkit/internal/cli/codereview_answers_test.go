@@ -480,3 +480,27 @@ func TestAnswersWithNoQuestionAndNoLedgerSaysSo(t *testing.T) {
 		t.Errorf("answers says:\n%s", out)
 	}
 }
+
+// `ask` leaves an unanswered question standing when a later pass leaves its
+// finding open again, so the answer on that thread is the answer to the finding.
+func TestAnAnswerCountsAfterALaterPassLeftTheFindingAgain(t *testing.T) {
+	for _, repliedFirst := range []bool{false, true} {
+		a := askedAfter(t, askedInjection)
+		if repliedFirst {
+			a.reply("owner", "agtk: cleared", 1)
+		}
+		f, left := injection()
+		a.p.commit(3)
+		a.p.pass(5, []reviewrun.Finding{f}, left)
+		if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
+			t.Fatalf("the finding was asked about twice: %v\n%s", err, out)
+		}
+		if !repliedFirst {
+			a.reply("owner", "agtk: cleared", 1)
+		}
+		out := a.apply()
+		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "cleared" || answers[0].Question != a.id {
+			t.Errorf("replied first: %v: applied %+v:\n%s", repliedFirst, answers, out)
+		}
+	}
+}

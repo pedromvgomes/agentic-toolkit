@@ -428,3 +428,70 @@ func TestAFindingTheLedgerHoldsNoWordsOfIsNamed(t *testing.T) {
 		t.Errorf("a finding with no words gave %v, %v and said %q", got, err, errOut.String())
 	}
 }
+
+// carries is what carriedFindings gives for l's branch, and what it said.
+func (l *localPhase) carries(fork bool) ([]reviewrun.Finding, string) {
+	l.t.Helper()
+	var errOut bytes.Buffer
+	got, err := carriedFindings(&Env{Stderr: &errOut}, l.work,
+		&pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA, Fork: fork}})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return got, errOut.String()
+}
+
+// A fork's author names its branch, and what the local review of a branch of
+// that name found here is not theirs to read.
+func TestAForksPullRequestIsGivenNoLocalFinding(t *testing.T) {
+	l := newLocalPhase(t)
+	f := bug(4, "unfixed")
+	l.pass([]reviewrun.Finding{f}, decided(f, nil))
+	if got, _ := l.carries(false); len(got) != 1 {
+		t.Fatalf("the branch's own pull request carries %v", got)
+	}
+	if got, _ := l.carries(true); len(got) != 0 {
+		t.Errorf("a fork's pull request carries %v", got)
+	}
+}
+
+// A ledger whose first pass was never recorded is held to the history by where
+// that pass began, so a branch made anew under the same name carries none of it.
+func TestAnUnrecordedPassOfAnotherHistoryIsLost(t *testing.T) {
+	l := newLocalPhase(t)
+	f := bug(4, "first")
+	l.begin("pass")
+	bad := decided(f, map[string]any{"decision": "dismiss", "outcome": "dismissed", "evidence": []string{"a.go:99"}, "reason": "no such line"})
+	if code := l.report([]reviewrun.Finding{f}, bad); code != 1 {
+		t.Fatalf("a report citing no line was recorded: %d", code)
+	}
+	if got, _ := l.carries(false); len(got) != 1 {
+		t.Fatalf("the rejected pass carries %v", got)
+	}
+	loopGit(t, l.work, "commit", "--quiet", "--amend", "-m", "head, reworded")
+	l.headSHA = loopGit(t, l.work, "rev-parse", "HEAD")
+	if got, said := l.carries(false); len(got) != 0 || !strings.Contains(said, "is lost") {
+		t.Errorf("another history carries %v and said %q", got, said)
+	}
+}
+
+// A pass whose review was recorded and whose findings no report ever named holds
+// only their fingerprints, and each is named rather than dropped.
+func TestTheFindingsOfAnUnreportedPassAreNamed(t *testing.T) {
+	l := newLocalPhase(t)
+	f := bug(4, "never triaged")
+	l.begin("pass")
+	ledger := storedLedger(t, l.work, "local")
+	ledger["open"].(map[string]any)["reviewed"] = map[string]any{"head": l.headSHA, "at": "t", "available": true, "already_reviewed": false,
+		"cost_usd": 0, "scope": "", "fingerprints": []any{f.Fingerprint()}}
+	raw, err := json.Marshal(ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ledgerOf(t, l.work, "local"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, said := l.carries(false); len(got) != 0 || !strings.Contains(said, f.Fingerprint()) {
+		t.Errorf("a finding nobody triaged gave %v and said %q", got, said)
+	}
+}

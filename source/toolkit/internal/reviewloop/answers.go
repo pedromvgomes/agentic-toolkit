@@ -26,6 +26,10 @@ const (
 // given: one that makes the edit and one that reviews it.
 const passesPerAnswer = 2
 
+// RoomToDirect reports whether a phase that recorded taken passes can still give
+// a direction the pass that makes the edit and the one that reviews it.
+func RoomToDirect(taken int64) bool { return taken+passesPerAnswer <= RaiseCeiling }
+
 // Answer is an owner's answer as the ledger holds it, under answers.
 type Answer struct {
 	// Question is the id of the question it answers, and Option one of the

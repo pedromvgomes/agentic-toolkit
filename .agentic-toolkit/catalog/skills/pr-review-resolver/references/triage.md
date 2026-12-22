@@ -963,7 +963,7 @@ It reads the ledger and posts, as the review App, one comment thread for each of
 | on `rejected`, the open step | `agtk: more`, `agtk: stop` |
 | a prompt-injection finding, `left` | `agtk: cleared`, `agtk: stop` |
 
-`agtk: direct` is not offered once ten passes are taken. Reaching the cap alone asks nothing, and
+`agtk: direct` is offered only while two of the ten passes are left, one for the fix and one to review it. Reaching the cap alone asks nothing, and
 neither does a review with no verdict. The command decides what is due, prints `Nothing to ask` when
 nothing is, and asks nothing twice while a question is open with no reply, so it is run on every
 ending but `clean`. It then labels the pull request `agtk:needs-human`; the backlog item stays
