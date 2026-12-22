@@ -1,0 +1,15 @@
+{
+  "label": "candidate",
+  "ref": "feat/review-loop-decides-and-asks",
+  "commit": "4958e3727aa076ea4b7e8b473868435dfe3655a4",
+  "model": "opus",
+  "effort": "high",
+  "instructions_sha256": "e296767ce7810102f3f7ce8642e204fe7d9befdea5bd7907773a84a192469147",
+  "contract_sha256": "73ff3bd86abfe54adfc8014349890fc4b07d10776ed28fbad4f87d33e28192e0",
+  "prompt_template_sha256": "64f39a8248fa19d69435268329cc0a3bc01e811cad3a793c2773ddb5ab625bc2",
+  "not_isolated": [
+    "the signed-in Claude account, and any settings its organisation manages",
+    "the machine: Claude Code's version, and whatever it adds to the prompt by itself",
+    "the `opus` alias, which can move to another model between two runs"
+  ]
+}

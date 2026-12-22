@@ -45,9 +45,10 @@ through — the callers that reach it and the callees it relies on. Then:
 
 - **fix** when the scenario follows from the code as written and the finding is worth fixing: a
   caller in the tree, an input from outside the program or a public API's documented use can
-  trigger it in the code as it ships, and somebody loses something by it. Give both on the
-  decision: `reachable_by`, the `path:line` of that caller, entry point or documentation, and
-  `loses`, who loses what. The checker refuses a fix without them. A reachable finding that leaks,
+  trigger it in the code as it ships, and somebody loses something by it. Find what supplies the
+  value or state the scenario needs: a configuration or caller the code would accept, but nobody
+  ships or documents, does not. Give both on the decision: `reachable_by`, the `path:line` of that
+  caller, entry point or documentation, and `loses`, who loses what. The checker refuses a fix without them. A reachable finding that leaks,
   corrupts or bypasses access is always fixed. Before you write the change, find
   how the repository already handles the finding's concern elsewhere (redaction, escaping,
   authorisation, validation, error wrapping) and route the fix through that mechanism, naming it

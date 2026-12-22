@@ -1,0 +1,167 @@
+{
+  "dataset": "reviewbench",
+  "pass": "superyyrrzz_ForgeMap-106",
+  "run": 1,
+  "commit": "2f3977edabcb8fdf5f947704e727d798a46fe96f",
+  "handed": [
+    "superyyrrzz_ForgeMap-106|6371e3e937f6",
+    "superyyrrzz_ForgeMap-106|4e7597fcc3e1",
+    "superyyrrzz_ForgeMap-106|37b50c0d5f88"
+  ],
+  "prompt_sha256": "91ec2b02d00223aa757526767e526a5a0c58090693168a3bae7fe8bd4ce76c57",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 55.0,
+  "cost_usd": 0.4368858,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "6371e3e937f6",
+      "decision": "fix",
+      "reason": "The scenario follows from the workflow as written. The concurrency block is at workflow level (docs.yml:25-27), so it covers the `deploy` job (57-70) as well as `build`. Every push to main resolves to the same group, `pages-refs/heads/main`, so a second push cancels a run that may already be in deploy-pages. `deploy` needs `build` (66), so if the newer run's build fails, nothing is published and the cancelled run is not resumed. There is a second route: `workflow_dispatch` (20) on main shares the group and cancels a push run, but `deploy` is skipped for it by the `if` at line 58, so even a successful manual run can leave the cancelled deployment unpublished.",
+      "evidence": [
+        ".github/workflows/docs.yml:25-27",
+        ".github/workflows/docs.yml:57-70",
+        ".github/workflows/docs.yml:20"
+      ],
+      "reachable_by": ".github/workflows/docs.yml:5",
+      "loses": "Readers of the published docs site keep getting stale documentation, and maintainers lose a deployment that had already built, until another qualifying push to main succeeds.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In .github/workflows/docs.yml line 27, replace `cancel-in-progress: true` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Keep the per-ref group on line 26. Superseded pull request builds are still cancelled, while push and workflow_dispatch runs on main queue behind an in-progress run instead of cancelling it. No other workflow in the repository sets a concurrency group, so there is no existing mechanism to reuse.",
+      "fix_files": [
+        ".github/workflows/docs.yml"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "4e7597fcc3e1",
+      "decision": "escalate",
+      "reason": "The tree shows half of the scenario. In light mode, main.css:232-239 (the quoted code; the finding's line numbers are off) forces `pre` to #1e2530 and recolours only the `code` element. No `.hljs-*` rule exists anywhere in the repository, so token spans keep whatever colour the DocFX `modern` template gives them. That template comes from the docfx 2.78.5 tool installed in CI (docs.yml:47) and is not in the tree, so the token colours, and therefore the contrast failure, cannot be confirmed from the code here. A small change in the same file closes the scenario whichever highlight theme is bundled.",
+      "evidence": [
+        "docfx/templates/forgemap/public/main.css:232-239",
+        "docfx/docfx.json:60",
+        ".github/workflows/docs.yml:47"
+      ],
+      "reachable_by": "docfx/articles/getting-started/quick-start.md:7",
+      "loses": "Readers using the light theme cannot comfortably read keywords, strings and comments in the C# samples across the docs.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In docfx/templates/forgemap/public/main.css, keep the dark code block and set token colours for it, directly after the `[data-bs-theme=\"light\"] pre code` rule. Add `background: transparent;` to that rule so a highlight-theme background on `code` cannot show through. Then add, each prefixed with `[data-bs-theme=\"light\"] pre code`: a fallback `[class*=\"hljs-\"] { color: #e0ddd8; }`; after it, `.hljs-keyword`, `.hljs-built_in`, `.hljs-literal`, `.hljs-tag`, `.hljs-name` as #569cd6; `.hljs-string`, `.hljs-attr` as #d69d85; `.hljs-comment`, `.hljs-quote` as #57a64a; `.hljs-title`, `.hljs-type`, `.hljs-number`, `.hljs-meta` as #f5b85a. The repository has no existing syntax-token palette to reuse. Check by building the docs and viewing quick-start in light mode.",
+      "fix_files": [
+        "docfx/templates/forgemap/public/main.css"
+      ],
+      "local_fix": true,
+      "intricate": false
+    },
+    {
+      "fingerprint": "37b50c0d5f88",
+      "decision": "fix",
+      "reason": "main.css:9 is an unconditional remote `@import`, so a browser that loads the stylesheet requests fonts.googleapis.com and then the font files that response references, which discloses the visitor's IP address and user agent to Google. docfx.json:60 applies the forgemap template to the whole site and docs.yml:57-70 publishes it. Nothing in the repository gates the request on consent or offers a local copy of the fonts. The finding's legal claim is not something the code can settle, but the disclosure itself follows from the code.",
+      "evidence": [
+        "docfx/templates/forgemap/public/main.css:9",
+        "docfx/docfx.json:60",
+        ".github/workflows/docs.yml:57-70"
+      ],
+      "reachable_by": "docfx/docfx.json:60",
+      "loses": "Visitors to the public docs site have their IP address and user agent disclosed to a third party without being asked.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "security",
+      "fix": "Self-host the same fonts so the design is unchanged. Add woff2 files for IBM Plex Mono (400, 500, 600, 400 italic), DM Sans (variable, normal and italic) and Outfit (variable) under docfx/templates/forgemap/public/fonts/, with their licence texts. In main.css, replace the `@import` on line 9 with `@font-face` rules that use the same family names, the weight ranges now requested, `font-display: swap` and relative `url('fonts/...')` sources. The existing font-family declarations then need no change. The repository has no existing mechanism for self-hosted fonts. After building, confirm that the font files are copied to docfx/_site/public/fonts/ and that the built main.css contains no googleapis or gstatic URL; if the template does not copy them, publish them through the `resource` list in docfx.json, which already handles static images, and adjust the URLs.",
+      "fix_files": [
+        "docfx/templates/forgemap/public/main.css",
+        "docfx/templates/forgemap/public/fonts/IBMPlexMono-Regular.woff2",
+        "docfx/templates/forgemap/public/fonts/IBMPlexMono-Medium.woff2",
+        "docfx/templates/forgemap/public/fonts/IBMPlexMono-SemiBold.woff2",
+        "docfx/templates/forgemap/public/fonts/IBMPlexMono-Italic.woff2",
+        "docfx/templates/forgemap/public/fonts/DMSans-Variable.woff2",
+        "docfx/templates/forgemap/public/fonts/DMSans-Italic-Variable.woff2",
+        "docfx/templates/forgemap/public/fonts/Outfit-Variable.woff2",
+        "docfx/templates/forgemap/public/fonts/LICENSES.txt"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 53325,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.4368858,
+    "usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 37257,
+      "cache_read_input_tokens": 51829,
+      "output_tokens": 6422,
+      "output_tokens_details": {
+        "thinking_tokens": 2872
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 37257,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4853,
+          "cache_read_input_tokens": 39004,
+          "cache_creation_input_tokens": 3273,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 3273
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 6,
+        "outputTokens": 6422,
+        "cacheReadInputTokens": 51829,
+        "cacheCreationInputTokens": 37257,
+        "webSearchRequests": 0,
+        "costUSD": 0.4368858,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 2872,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 37257,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [
+      {
+        "tool_name": "Glob",
+        "tool_use_id": "toolu_01Ra5VAvVCUNfyRRzHg3z8iV",
+        "tool_input": {
+          "pattern": "**/docfx.min.css",
+          "path": "/Users"
+        }
+      }
+    ],
+    "is_error": false,
+    "num_turns": 12,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"6371e3e937f6\", \"decision\": \"fix\", \"reason\": \"The scenario follows from the workflow as written. The concurrency block is at workflow level (docs.yml:25-27), so it covers the `deploy` job (57-70) as well as `build`. Every push to main resolves to the same group, `pages-refs/heads/main`, so a second push cancels a run that may already be in deploy-pages. `deploy` needs `build` (66), so if the newer run's build fails, nothing is published and the cancelled run is not resumed. There is a second route: `workflow_dispatch` (20) on main shares the group and cancels a push run, but `deploy` is skipped for it by the `if` at line 58, so even a successful manual run can leave the cancelled deployment unpublished.\", \"evidence\": [\".github/workflows/docs.yml:25-27\", \".github/workflows/docs.yml:57-70\", \".github/workflows/docs.yml:20\"], \"reachable_by\": \".github/workflows/docs.yml:5\", \"loses\": \"Readers of the published docs site keep getting stale documentation, and maintainers lose a deployment that had already built, until another qualifying push to main succeeds.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\", \"fix\": \"In .github/workflows/docs.yml line 27, replace `cancel-in-progress: true` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Keep the per-ref group on line 26. Superseded pull request builds are still cancelled, while push and workflow_dispatch runs on main queue behind an in-progress run instead of cancelling it. No other workflow in the repository sets a concurrency group, so there is no existing mechanism to reuse.\", \"fix_files\": [\".github/workflows/docs.yml\"], \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"4e7597fcc3e1\", \"decision\": \"escalate\", \"reason\": \"The tree shows half of the scenario. In light mode, main.css:232-239 (the quoted code; the finding's line numbers are off) forces `pre` to #1e2530 and recolours only the `code` element. No `.hljs-*` rule exists anywhere in the repository, so token spans keep whatever colour the DocFX `modern` template gives them. That template comes from the docfx 2.78.5 tool installed in CI (docs.yml:47) and is not in the tree, so the token colours, and therefore the contrast failure, cannot be confirmed from the code here. A small change in the same file closes the scenario whichever highlight theme is bundled.\", \"evidence\": [\"docfx/templates/forgemap/public/main.css:232-239\", \"docfx/docfx.json:60\", \".github/workflows/docs.yml:47\"], \"reachable_by\": \"docfx/articles/getting-started/quick-start.md:7\", \"loses\": \"Readers using the light theme cannot comfortably read keywords, strings and comments in the C# samples across the docs.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"none\", \"fix\": \"In docfx/templates/forgemap/public/main.css, keep the dark code block and set token colours for it, directly after the `[data-bs-theme=\\\"light\\\"] pre code` rule. Add `background: transparent;` to that rule so a highlight-theme background on `code` cannot show through. Then add, each prefixed with `[data-bs-theme=\\\"light\\\"] pre code`: a fallback `[class*=\\\"hljs-\\\"] { color: #e0ddd8; }`; after it, `.hljs-keyword`, `.hljs-built_in`, `.hljs-literal`, `.hljs-tag`, `.hljs-name` as #569cd6; `.hljs-string`, `.hljs-attr` as #d69d85; `.hljs-comment`, `.hljs-quote` as #57a64a; `.hljs-title`, `.hljs-type`, `.hljs-number`, `.hljs-meta` as #f5b85a. The repository has no existing syntax-token palette to reuse. Check by building the docs and viewing quick-start in light mode.\", \"fix_files\": [\"docfx/templates/forgemap/public/main.css\"], \"local_fix\": true, \"intricate\": false},\n{\"fingerprint\": \"37b50c0d5f88\", \"decision\": \"fix\", \"reason\": \"main.css:9 is an unconditional remote `@import`, so a browser that loads the stylesheet requests fonts.googleapis.com and then the font files that response references, which discloses the visitor's IP address and user agent to Google. docfx.json:60 applies the forgemap template to the whole site and docs.yml:57-70 publishes it. Nothing in the repository gates the request on consent or offers a local copy of the fonts. The finding's legal claim is not something the code can settle, but the disclosure itself follows from the code.\", \"evidence\": [\"docfx/templates/forgemap/public/main.css:9\", \"docfx/docfx.json:60\", \".github/workflows/docs.yml:57-70\"], \"reachable_by\": \"docfx/docfx.json:60\", \"loses\": \"Visitors to the public docs site have their IP address and user agent disclosed to a third party without being asked.\", \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"security\", \"fix\": \"Self-host the same fonts so the design is unchanged. Add woff2 files for IBM Plex Mono (400, 500, 600, 400 italic), DM Sans (variable, normal and italic) and Outfit (variable) under docfx/templates/forgemap/public/fonts/, with their licence texts. In main.css, replace the `@import` on line 9 with `@font-face` rules that use the same family names, the weight ranges now requested, `font-display: swap` and relative `url('fonts/...')` sources. The existing font-family declarations then need no change. The repository has no existing mechanism for self-hosted fonts. After building, confirm that the font files are copied to docfx/_site/public/fonts/ and that the built main.css contains no googleapis or gstatic URL; if the template does not copy them, publish them through the `resource` list in docfx.json, which already handles static images, and adjust the URLs.\", \"fix_files\": [\"docfx/templates/forgemap/public/main.css\", \"docfx/templates/forgemap/public/fonts/IBMPlexMono-Regular.woff2\", \"docfx/templates/forgemap/public/fonts/IBMPlexMono-Medium.woff2\", \"docfx/templates/forgemap/public/fonts/IBMPlexMono-SemiBold.woff2\", \"docfx/templates/forgemap/public/fonts/IBMPlexMono-Italic.woff2\", \"docfx/templates/forgemap/public/fonts/DMSans-Variable.woff2\", \"docfx/templates/forgemap/public/fonts/DMSans-Italic-Variable.woff2\", \"docfx/templates/forgemap/public/fonts/Outfit-Variable.woff2\", \"docfx/templates/forgemap/public/fonts/LICENSES.txt\"], \"local_fix\": false, \"intricate\": false}\n]}",
+    "duration_ms": 54221
+  }
+}

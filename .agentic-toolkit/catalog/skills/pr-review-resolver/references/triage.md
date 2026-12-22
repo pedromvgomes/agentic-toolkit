@@ -261,10 +261,22 @@ Before anything is fixed, a finding is weighed. It is worth fixing when **both**
 finding included:
 
 1. **Something reaches it.** A caller in the tree, an input from outside the program or a public
-   API's documented use can trigger the scenario in the code as it ships. A caller that might be
-   written one day is not one. `reachable_by` cites that caller, entry point or documentation,
-   as it stands before or after the fixes.
+   API's documented use triggers the scenario in the code as it ships. `reachable_by` cites that
+   caller, entry point or documentation, as it stands before or after the fixes.
 2. **Somebody loses by it.** `loses` says who loses what.
+
+Trace the trigger, not only the path. The line `reachable_by` cites has to supply the value or state
+the scenario needs, not merely lead to the code that mishandles it:
+
+- **Possible is not reached.** A configuration, manifest, plugin or caller that the code would accept
+  but that nobody ships, and no documentation shows or recommends, is one that might be written one
+  day. That the documentation allows customising in general, or does not forbid this, is not a
+  documented use.
+- **An ordinary value reaches; an absurd one needs a source.** When the scenario needs a value no
+  ordinary user would write (out of any sensible range, not a number, the wrong type), it is reached
+  only where somebody untrusted supplies that value.
+- **Somebody else has to lose.** A person whose own odd value spoils only their own run has lost
+  nothing to a defect. Wrong behaviour on an ordinary value is a loss, theirs included.
 
 A reachable finding that leaks, corrupts or bypasses access is always fixed. When either fails,
 the finding is dismissed with `not_worth_fixing: true`, `not_worth_because` (what was searched and
@@ -275,12 +287,13 @@ prompt-injection finding. Every report and reply names the dismissal as **not wo
 - Uncertainty about reach is an `escalate`, not a dismissal. A scenario that is only unlikely is
   not uncertain: something reaches it or nothing does.
 - A failed or repeated fix is never a reason to call a finding not worth fixing.
-- A finding about a test is worth fixing when the test would pass with the behaviour it names
-  broken: `reachable_by` cites the test, `loses` names the behaviour left unguarded.
+- A finding about a test is worth fixing when the test would pass with the behaviour its own name
+  or comment promises broken: `reachable_by` cites the test, `loses` names that behaviour. A case
+  no test covers, a check that could be stricter, and a miss that needs unlucky scheduling are not.
 - A broken written rule of the repository is reached where the change breaks it: `reachable_by`
   cites that line, `loses` names what the rule protects.
-- A limit on how often a workflow or job is retried belongs to whoever runs it, so its absence is
-  not by itself a defect.
+- How often a workflow or job is retried, and how long it waits between tries, belong to whoever
+  writes or runs it, so a missing limit, or what a long wait holds meanwhile, is not a defect.
 
 The checker reads a category with surrounding whitespace stripped and case ignored, so
 `Security:Prompt-Injection` is a prompt-injection finding; beyond that it matches as the review

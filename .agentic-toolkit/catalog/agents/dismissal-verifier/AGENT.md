@@ -51,7 +51,8 @@ Overturn when:
 - the scenario reaches the failure by a caller or a state the evidence does not account for;
 - it is a dismissal as not worth fixing and you find what the triager missed. Search for yourself:
   a caller in the tree, an input from outside the program or a public API's documented use that
-  triggers the scenario in the code as it ships, when somebody loses something by it. Overturn too
+  triggers the scenario in the code as it ships, when somebody loses something by it. One the code
+  would accept, but nobody ships or documents, is not one. Overturn too
   when the reason is that a fix failed. Its `harm` alone is no reason to overturn: harm nobody can
   cause is not harm;
 - it is a no-gain dismissal and any condition fails: the scenario happens on ordinary input; the

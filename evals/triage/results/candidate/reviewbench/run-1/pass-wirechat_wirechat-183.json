@@ -1,0 +1,200 @@
+{
+  "dataset": "reviewbench",
+  "pass": "wirechat_wirechat-183",
+  "run": 1,
+  "commit": "6e3156e78da9b47cb4c6d596883b3ef0730b8cf8",
+  "handed": [
+    "wirechat_wirechat-183|32696b8a9cb1",
+    "wirechat_wirechat-183|0cb5a1976fe4",
+    "wirechat_wirechat-183|98283f8aa699",
+    "wirechat_wirechat-183|5f11e4a280b0",
+    "wirechat_wirechat-183|66cbf035ecac"
+  ],
+  "prompt_sha256": "66aff5ab96de624d2e4258e88759d1c8a79d5c226d5c88f735f2656a236eb4c4",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 140.5,
+  "cost_usd": 1.1557358,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.355 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "32696b8a9cb1",
+      "decision": "fix",
+      "reason": "pushMessage (Chat.php:644-657) appends to the end of the loaded window without checking that the window ends at the latest message. It then takes the pushed message as the newer cursor, so syncCanLoadFlags (716-724) finds nothing newer and sets canLoadNewer=false. Anything between the old window end and the pushed message is absent, and loadNewer (951) refuses to fetch it. After jumpToMessage this happens exactly as described. No view in the tree dispatches 'open-attachment', but it is a registered listener and jumpToMessage is a public Livewire method. The shipped UI also reaches the same gap without a jump. appendNewMessage returns at 176-178 without pushing the user's own message sent from another tab, so the next send from this tab jumps the cursor over it. appendNewMessage also dispatches scroll-bottom before any check (169), which pulls a reader of a historical window to the bottom.",
+      "evidence": [
+        "src/Livewire/Chat/Chat.php:644-657",
+        "src/Livewire/Chat/Chat.php:716-724",
+        "src/Livewire/Chat/Chat.php:951-953",
+        "src/Livewire/Chat/Chat.php:110",
+        "src/Livewire/Chat/Chat.php:169-181"
+      ],
+      "reachable_by": "resources/views/livewire/chat/partials/footer.blade.php:314",
+      "loses": "The chat participant: messages between the loaded window and the new one are missing from the conversation with no sign of it, and cannot be scrolled to until the chat is reloaded.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "Reuse the existing loadLatestWindow() and cursor helpers. (1) Add a private helper that checks whether the conversation has messages newer than the last loaded one (the same created_at/id comparison as syncCanLoadFlags) and, if so, calls loadLatestWindow(). Call it in sendMessage (after validation) and in sendLike, before any message is created. Do not put it inside pushMessage: sendMessage creates all attachment messages before pushing them, so a check there would see the sibling attachments as a gap and collapse the loaded history. (2) In appendNewMessage, move the scroll-bottom dispatch below the own-message check. If canLoadNewer is already true, do not push and do not dispatch scroll-bottom; leave canLoadNewer true so loadNewer reaches the message in order, and still refresh the chat list. If canLoadNewer is false but other messages lie between the window end and the incoming one, call loadLatestWindow() instead of pushing. (3) Make pushMessage skip a message whose id is already loaded, so a reload never duplicates it. Add tests in ChatTest: jump to message 12 of 30, then sendMessage, and assert that the loaded ids are contiguous up to the new message; do the same for sendLike; jump, then appendNewMessage, and assert that canLoadNewer stays true, scroll-bottom is not dispatched, and loadNewer returns the skipped messages; and send several attachments with older history loaded, asserting no duplicates and no lost history.",
+      "fix_files": [
+        "src/Livewire/Chat/Chat.php",
+        "tests/Feature/ChatTest.php"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "0cb5a1976fe4",
+      "decision": "fix",
+      "reason": "chunk is a public property with no #[Locked] (Chat.php:63) and goes straight into take() in loadLatestWindow, jumpToMessage, loadOlder and loadNewer with no bound. A participant can therefore set it in a Livewire update and make one call load the whole conversation with its relations. hydrateLoadedMessages (752-759) then walks every loaded message on each later request. The cursor and flag properties at 69-81 are equally writable, as ChatTest.php:119-121 shows. The queries stay scoped to the user's own conversation, so this is resource exhaustion and not a data leak.",
+      "evidence": [
+        "src/Livewire/Chat/Chat.php:63",
+        "src/Livewire/Chat/Chat.php:69-81",
+        "src/Livewire/Chat/Chat.php:929",
+        "src/Livewire/Chat/Chat.php:752-759",
+        "tests/Feature/ChatTest.php:119-121"
+      ],
+      "reachable_by": "src/WirechatServiceProvider.php:168",
+      "loses": "The host application and its other users: one participant of a large conversation can tie up PHP memory, workers and database time with cheap requests.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Use the repository's existing mechanism for server-owned component state, Livewire's #[Locked] attribute, already imported in Chat.php and used on TYPE and totalMessageCount. Put #[Locked] on chunk, canLoadMore, canLoadOlder, canLoadNewer, olderCreatedAt, olderId, newerCreatedAt, newerId and anchorId. The Blade code only reads $wire.canLoadOlder and $wire.canLoadNewer, which still works on locked properties. The test at ChatTest.php:102-127 sets three of these from the client and will now throw. Rewrite it to make the cursor stale on the server: mount with more messages than one chunk so canLoadOlder is true, force-delete the messages older than the window from the database, then call loadOlder and assert that older-loaded is dispatched and both flags are false. Add a test that setting chunk from the client is rejected.",
+      "fix_files": [
+        "src/Livewire/Chat/Chat.php",
+        "tests/Feature/ChatTest.php"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "98283f8aa699",
+      "decision": "escalate",
+      "reason": "The duplicate trigger is real: the script listens for NotifyParticipant and dispatches refresh-chats (WirechatServiceProvider.php:238-242), while Chats already listens for the same event on the same channel pattern (Chats.php:90-91), and both end in hardRefresh. Whether anyone pays for it is not settled by this repository. hardRefresh (Chats.php:244-251) only resets fields and runs no query; the list is queried once per render. The claimed two round-trips and two list queries therefore happen only if Livewire sends the two calls as separate requests. Both callbacks run on the same socket event, and Livewire may batch calls to one component made close together into a single request with a single render. Livewire's source is not in the tree, so neither outcome can be cited. The pagination reset is not caused by the new line, because the existing listener already does it through refreshComponent (277-280). A reproduction should count the Livewire update requests the Chats component sends for one NotifyParticipant event with web push enabled. If there are two, remove the dispatch at 240-242 and keep the refresh-chats listener in Chats.",
+      "evidence": [
+        "src/WirechatServiceProvider.php:238-242",
+        "src/Livewire/Chats/Chats.php:90-91",
+        "src/Livewire/Chats/Chats.php:244-257",
+        "src/Livewire/Chats/Chats.php:277-280"
+      ],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "5f11e4a280b0",
+      "decision": "fix",
+      "reason": "loadOlderWithStableScroll sets loadingOlder and pendingPrependRestore before the call (body.blade.php:92-94). Only the older-loaded event (65-68, 236) or a rejected promise (102-105) clears them. The early return in loadOlder (Chat.php:914-916) dispatches nothing, so a call that lands there leaves both flags set. The same happens when a request fails without rejecting the promise. composer.json:35 supports Livewire 3.7, where to my knowledge the promise of a failed call never settles; Livewire's source is not in the tree to cite. With the flags stuck, isNearTop (78) and the guard at 87 block every later load, and onAnyMediaLoad (166-169) keeps pulling the scroll back to the old anchor.",
+      "evidence": [
+        "resources/views/livewire/chat/partials/body.blade.php:86-106",
+        "resources/views/livewire/chat/partials/body.blade.php:65-79",
+        "src/Livewire/Chat/Chat.php:914-916",
+        "composer.json:35"
+      ],
+      "reachable_by": "resources/views/livewire/chat/partials/body.blade.php:205",
+      "loses": "The chat participant: after one failed or early-returned load, such as a dropped connection while scrolling up, older messages can no longer be loaded until the page is reloaded.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Route every ending through the existing older-loaded / restoreAfterOlderLoaded mechanism. (1) In Chat::loadOlder, dispatch 'older-loaded' on the early-return path, as the empty-result path at 936 already does. (2) In loadOlderWithStableScroll, after the await, if pendingPrependRestore is still true, call restoreAfterOlderLoaded() from a deferred callback (setTimeout or requestAnimationFrame) instead of clearing the flags in a plain finally: the event may arrive after the promise resolves, and clearing pendingPrependRestore first would make line 66 skip the scroll restoration. Keep the catch. (3) A finally does not cover a promise that never settles, so also reset loadingOlder, pendingPrependRestore and loadingNewer when a Livewire request fails, for example with Livewire.hook('request', ({ fail }) => fail(...)) registered in the component's init and removed in destroy; confirm the hook works on both supported Livewire majors. The repository has no existing request-failure handling to reuse. Add a ChatTest case that calls loadOlder with canLoadOlder false and asserts that older-loaded is dispatched.",
+      "fix_files": [
+        "resources/views/livewire/chat/partials/body.blade.php",
+        "src/Livewire/Chat/Chat.php",
+        "tests/Feature/ChatTest.php"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "66cbf035ecac",
+      "decision": "fix",
+      "reason": "The image example in the scenario does not happen: attachment images have a fixed height (image.blade.php:16, h-[200px] min-h-[210px]), so loading them does not grow the content. The defect the finding describes still holds for video, which it also names. Video attachments get only max-h-[400px] (body.blade.php:454, video.blade.php:19-20) and no reserved height, so the element grows from the browser default once its metadata arrives. The view scrolls to the bottom at 100ms and stops following at 220ms (213-221). After that onAnyMediaLoad does nothing outside a prepend or a jump (166-181). Video elements also do not fire 'load', so the listener at 224 never sees them, even during the first 220ms.",
+      "evidence": [
+        "resources/views/livewire/chat/partials/body.blade.php:213-225",
+        "resources/views/livewire/chat/partials/body.blade.php:159-183",
+        "resources/views/livewire/chat/partials/image.blade.php:16",
+        "resources/views/components/video.blade.php:19-20"
+      ],
+      "reachable_by": "resources/views/livewire/chat/partials/body.blade.php:454",
+      "loses": "The chat participant: a conversation with a recent video opens with its newest messages pushed below the fold.",
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Extend the existing onAnyMediaLoad / scrollToBottom mechanism in body.blade.php. Add a stickToBottom flag: set it true in scrollToBottom, recompute it in onScroll from the distance to the bottom (the same 30px threshold as isNearBottom, without the loadingNewer condition), and set it false when a jump starts in scrollToMessageCenterWithRetry. In onAnyMediaLoad, after the prepend, initializing and jump branches, call scrollToBottom when stickToBottom is true and $wire.canLoadNewer is false, so a historical window is not dragged down. Add x-on:loadedmetadata.capture=\"$data.onAnyMediaLoad()\" beside the load and error listeners so videos are seen. Add a render test asserting that the loadedmetadata listener is present, and check the scroll behaviour in a browser with a slow-loading video as the last message.",
+      "fix_files": [
+        "resources/views/livewire/chat/partials/body.blade.php",
+        "tests/Feature/ChatTest.php"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 137654,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.1557358,
+    "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 99043,
+      "cache_read_input_tokens": 170299,
+      "output_tokens": 16465,
+      "output_tokens_details": {
+        "thinking_tokens": 9326
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 99043,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 9961,
+          "cache_read_input_tokens": 86555,
+          "cache_creation_input_tokens": 17508,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 17508
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 8,
+        "outputTokens": 16465,
+        "cacheReadInputTokens": 170299,
+        "cacheCreationInputTokens": 99043,
+        "webSearchRequests": 0,
+        "costUSD": 1.1557358,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 9326,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 99043,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 23,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"32696b8a9cb1\",\n    \"decision\": \"fix\",\n    \"reason\": \"pushMessage (Chat.php:644-657) appends to the end of the loaded window without checking that the window ends at the latest message. It then takes the pushed message as the newer cursor, so syncCanLoadFlags (716-724) finds nothing newer and sets canLoadNewer=false. Anything between the old window end and the pushed message is absent, and loadNewer (951) refuses to fetch it. After jumpToMessage this happens exactly as described. No view in the tree dispatches 'open-attachment', but it is a registered listener and jumpToMessage is a public Livewire method. The shipped UI also reaches the same gap without a jump. appendNewMessage returns at 176-178 without pushing the user's own message sent from another tab, so the next send from this tab jumps the cursor over it. appendNewMessage also dispatches scroll-bottom before any check (169), which pulls a reader of a historical window to the bottom.\",\n    \"evidence\": [\"src/Livewire/Chat/Chat.php:644-657\", \"src/Livewire/Chat/Chat.php:716-724\", \"src/Livewire/Chat/Chat.php:951-953\", \"src/Livewire/Chat/Chat.php:110\", \"src/Livewire/Chat/Chat.php:169-181\"],\n    \"reachable_by\": \"resources/views/livewire/chat/partials/footer.blade.php:314\",\n    \"loses\": \"The chat participant: messages between the loaded window and the new one are missing from the conversation with no sign of it, and cannot be scrolled to until the chat is reloaded.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"silent\",\n    \"fix\": \"Reuse the existing loadLatestWindow() and cursor helpers. (1) Add a private helper that checks whether the conversation has messages newer than the last loaded one (the same created_at/id comparison as syncCanLoadFlags) and, if so, calls loadLatestWindow(). Call it in sendMessage (after validation) and in sendLike, before any message is created. Do not put it inside pushMessage: sendMessage creates all attachment messages before pushing them, so a check there would see the sibling attachments as a gap and collapse the loaded history. (2) In appendNewMessage, move the scroll-bottom dispatch below the own-message check. If canLoadNewer is already true, do not push and do not dispatch scroll-bottom; leave canLoadNewer true so loadNewer reaches the message in order, and still refresh the chat list. If canLoadNewer is false but other messages lie between the window end and the incoming one, call loadLatestWindow() instead of pushing. (3) Make pushMessage skip a message whose id is already loaded, so a reload never duplicates it. Add tests in ChatTest: jump to message 12 of 30, then sendMessage, and assert that the loaded ids are contiguous up to the new message; do the same for sendLike; jump, then appendNewMessage, and assert that canLoadNewer stays true, scroll-bottom is not dispatched, and loadNewer returns the skipped messages; and send several attachments with older history loaded, asserting no duplicates and no lost history.\",\n    \"fix_files\": [\"src/Livewire/Chat/Chat.php\", \"tests/Feature/ChatTest.php\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"0cb5a1976fe4\",\n    \"decision\": \"fix\",\n    \"reason\": \"chunk is a public property with no #[Locked] (Chat.php:63) and goes straight into take() in loadLatestWindow, jumpToMessage, loadOlder and loadNewer with no bound. A participant can therefore set it in a Livewire update and make one call load the whole conversation with its relations. hydrateLoadedMessages (752-759) then walks every loaded message on each later request. The cursor and flag properties at 69-81 are equally writable, as ChatTest.php:119-121 shows. The queries stay scoped to the user's own conversation, so this is resource exhaustion and not a data leak.\",\n    \"evidence\": [\"src/Livewire/Chat/Chat.php:63\", \"src/Livewire/Chat/Chat.php:69-81\", \"src/Livewire/Chat/Chat.php:929\", \"src/Livewire/Chat/Chat.php:752-759\", \"tests/Feature/ChatTest.php:119-121\"],\n    \"reachable_by\": \"src/WirechatServiceProvider.php:168\",\n    \"loses\": \"The host application and its other users: one participant of a large conversation can tie up PHP memory, workers and database time with cheap requests.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Use the repository's existing mechanism for server-owned component state, Livewire's #[Locked] attribute, already imported in Chat.php and used on TYPE and totalMessageCount. Put #[Locked] on chunk, canLoadMore, canLoadOlder, canLoadNewer, olderCreatedAt, olderId, newerCreatedAt, newerId and anchorId. The Blade code only reads $wire.canLoadOlder and $wire.canLoadNewer, which still works on locked properties. The test at ChatTest.php:102-127 sets three of these from the client and will now throw. Rewrite it to make the cursor stale on the server: mount with more messages than one chunk so canLoadOlder is true, force-delete the messages older than the window from the database, then call loadOlder and assert that older-loaded is dispatched and both flags are false. Add a test that setting chunk from the client is rejected.\",\n    \"fix_files\": [\"src/Livewire/Chat/Chat.php\", \"tests/Feature/ChatTest.php\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"98283f8aa699\",\n    \"decision\": \"escalate\",\n    \"reason\": \"The duplicate trigger is real: the script listens for NotifyParticipant and dispatches refresh-chats (WirechatServiceProvider.php:238-242), while Chats already listens for the same event on the same channel pattern (Chats.php:90-91), and both end in hardRefresh. Whether anyone pays for it is not settled by this repository. hardRefresh (Chats.php:244-251) only resets fields and runs no query; the list is queried once per render. The claimed two round-trips and two list queries therefore happen only if Livewire sends the two calls as separate requests. Both callbacks run on the same socket event, and Livewire may batch calls to one component made close together into a single request with a single render. Livewire's source is not in the tree, so neither outcome can be cited. The pagination reset is not caused by the new line, because the existing listener already does it through refreshComponent (277-280). A reproduction should count the Livewire update requests the Chats component sends for one NotifyParticipant event with web push enabled. If there are two, remove the dispatch at 240-242 and keep the refresh-chats listener in Chats.\",\n    \"evidence\": [\"src/WirechatServiceProvider.php:238-242\", \"src/Livewire/Chats/Chats.php:90-91\", \"src/Livewire/Chats/Chats.php:244-257\", \"src/Livewire/Chats/Chats.php:277-280\"],\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"5f11e4a280b0\",\n    \"decision\": \"fix\",\n    \"reason\": \"loadOlderWithStableScroll sets loadingOlder and pendingPrependRestore before the call (body.blade.php:92-94). Only the older-loaded event (65-68, 236) or a rejected promise (102-105) clears them. The early return in loadOlder (Chat.php:914-916) dispatches nothing, so a call that lands there leaves both flags set. The same happens when a request fails without rejecting the promise. composer.json:35 supports Livewire 3.7, where to my knowledge the promise of a failed call never settles; Livewire's source is not in the tree to cite. With the flags stuck, isNearTop (78) and the guard at 87 block every later load, and onAnyMediaLoad (166-169) keeps pulling the scroll back to the old anchor.\",\n    \"evidence\": [\"resources/views/livewire/chat/partials/body.blade.php:86-106\", \"resources/views/livewire/chat/partials/body.blade.php:65-79\", \"src/Livewire/Chat/Chat.php:914-916\", \"composer.json:35\"],\n    \"reachable_by\": \"resources/views/livewire/chat/partials/body.blade.php:205\",\n    \"loses\": \"The chat participant: after one failed or early-returned load, such as a dropped connection while scrolling up, older messages can no longer be loaded until the page is reloaded.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Route every ending through the existing older-loaded / restoreAfterOlderLoaded mechanism. (1) In Chat::loadOlder, dispatch 'older-loaded' on the early-return path, as the empty-result path at 936 already does. (2) In loadOlderWithStableScroll, after the await, if pendingPrependRestore is still true, call restoreAfterOlderLoaded() from a deferred callback (setTimeout or requestAnimationFrame) instead of clearing the flags in a plain finally: the event may arrive after the promise resolves, and clearing pendingPrependRestore first would make line 66 skip the scroll restoration. Keep the catch. (3) A finally does not cover a promise that never settles, so also reset loadingOlder, pendingPrependRestore and loadingNewer when a Livewire request fails, for example with Livewire.hook('request', ({ fail }) => fail(...)) registered in the component's init and removed in destroy; confirm the hook works on both supported Livewire majors. The repository has no existing request-failure handling to reuse. Add a ChatTest case that calls loadOlder with canLoadOlder false and asserts that older-loaded is dispatched.\",\n    \"fix_files\": [\"resources/views/livewire/chat/partials/body.blade.php\", \"src/Livewire/Chat/Chat.php\", \"tests/Feature/ChatTest.php\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"66cbf035ecac\",\n    \"decision\": \"fix\",\n    \"reason\": \"The image example in the scenario does not happen: attachment images have a fixed height (image.blade.php:16, h-[200px] min-h-[210px]), so loading them does not grow the content. The defect the finding describes still holds for video, which it also names. Video attachments get only max-h-[400px] (body.blade.php:454, video.blade.php:19-20) and no reserved height, so the element grows from the browser default once its metadata arrives. The view scrolls to the bottom at 100ms and stops following at 220ms (213-221). After that onAnyMediaLoad does nothing outside a prepend or a jump (166-181). Video elements also do not fire 'load', so the listener at 224 never sees them, even during the first 220ms.\",\n    \"evidence\": [\"resources/views/livewire/chat/partials/body.blade.php:213-225\", \"resources/views/livewire/chat/partials/body.blade.php:159-183\", \"resources/views/livewire/chat/partials/image.blade.php:16\", \"resources/views/components/video.blade.php:19-20\"],\n    \"reachable_by\": \"resources/views/livewire/chat/partials/body.blade.php:454\",\n    \"loses\": \"The chat participant: a conversation with a recent video opens with its newest messages pushed below the fold.\",\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Extend the existing onAnyMediaLoad / scrollToBottom mechanism in body.blade.php. Add a stickToBottom flag: set it true in scrollToBottom, recompute it in onScroll from the distance to the bottom (the same 30px threshold as isNearBottom, without the loadingNewer condition), and set it false when a jump starts in scrollToMessageCenterWithRetry. In onAnyMediaLoad, after the prepend, initializing and jump branches, call scrollToBottom when stickToBottom is true and $wire.canLoadNewer is false, so a historical window is not dragged down. Add x-on:loadedmetadata.capture=\\\"$data.onAnyMediaLoad()\\\" beside the load and error listeners so videos are seen. Add a render test asserting that the loadedmetadata listener is present, and check the scroll behaviour in a browser with a slow-loading video as the last message.\",\n    \"fix_files\": [\"resources/views/livewire/chat/partials/body.blade.php\", \"tests/Feature/ChatTest.php\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 139566
+  }
+}
