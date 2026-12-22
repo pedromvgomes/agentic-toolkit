@@ -12,7 +12,7 @@ import (
 )
 
 // driverModule is the import path prefix a model call arrives through.
-const driverModule = "github.com/pedromvgomes/agentic-driver"
+const driverModule = "go.pedromvgomes.dev/agentic-driver"
 
 // driverSeams are the files outside the model-invoking packages that may name
 // the driver.

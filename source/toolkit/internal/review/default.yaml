@@ -18,8 +18,11 @@
 # Each codex reviewer runs at the tier of its Claude twin: Fable pairs with
 # gpt-6.2-astra, Opus with gpt-6.2-sol, Sonnet with the terra family and Haiku
 # with the luna family. The Claude reviewers are Opus, so the codex ones are
-# gpt-6.2-sol. A codex model is named by its full id: the codex CLI refuses a
-# bare family name such as `sol` on a ChatGPT account.
+# gpt-6.2-sol. A Claude model is named by its family alias, which agtk's driver
+# (agentic-driver) resolves to a model id before the claude CLI sees it, so the
+# driver version decides which release reviews. A codex model is named by its
+# full id: the codex CLI refuses a bare family name such as `sol` on a ChatGPT
+# account.
 #
 # Every panel names its twin on the other provider as its fallback, so a
 # provider that blocks a run — a spent quota, a rejected token — is retried
@@ -31,8 +34,8 @@
 version: 1
 
 reviewers:
-  unified:  {provider: claudecode, model: claude-opus-5-5, prompt: builtin:unified}
-  security: {provider: claudecode, model: claude-opus-5-5, prompt: builtin:security}
+  unified:  {provider: claudecode, model: opus, prompt: builtin:unified}
+  security: {provider: claudecode, model: opus, prompt: builtin:security}
 
   unified-codex:  {provider: codex, model: gpt-6.2-sol, prompt: builtin:unified}
   security-codex: {provider: codex, model: gpt-6.2-sol, prompt: builtin:security}

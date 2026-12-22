@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	agentic "github.com/pedromvgomes/agentic-driver"
+	agentic "go.pedromvgomes.dev/agentic-driver"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )

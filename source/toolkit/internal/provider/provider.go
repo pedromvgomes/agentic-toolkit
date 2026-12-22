@@ -23,9 +23,9 @@ import (
 	"fmt"
 	"strings"
 
-	agentic "github.com/pedromvgomes/agentic-driver"
-	"github.com/pedromvgomes/agentic-driver/claudecode"
-	"github.com/pedromvgomes/agentic-driver/codex"
+	agentic "go.pedromvgomes.dev/agentic-driver"
+	"go.pedromvgomes.dev/agentic-driver/claudecode"
+	"go.pedromvgomes.dev/agentic-driver/codex"
 )
 
 // Names are the provider names agtk accepts, in the order help lists them.
