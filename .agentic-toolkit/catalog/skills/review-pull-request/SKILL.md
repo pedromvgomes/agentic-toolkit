@@ -44,9 +44,7 @@ pre-approve.
 ## Arguments
 
 - a **pull request number**. Required: this skill never guesses which pull request to review.
-- `--max <n>`: a cap other than the default 5, from 1 to 10. A pull request that keeps needing
-  passes is not converging, and spending more on it hides that rather than fixing it: the default
-  stops at five, a person raises it knowingly, and never above ten. Passed through to the
+- `--max <n>`: a cap other than the default 5, from 1 to 10. Passed through to the
   resolver, which opens the phase's ledger with it. It never raises the cap of a ledger already
   open: that is the owner's `agtk code-review loop raise`.
 - `--checked-authors`: the resolver runs as
@@ -154,9 +152,10 @@ says (relative to the rendered skills directory), with the pull request as the t
 Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:
 
 - `review`, which an absent or lost ledger also answers, or `clean`: every step below.
-- `rejected`: **stop** with **rejected**; no step below runs.
-- `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the
-  resolver once in step 4. It posts the replies still owed and publishes the loop-report comment.
+- `stopped`: **stop** with **stopped**; no step below runs.
+- `open`, `check`, `capped`, `stalled`, `left`, `asked` or `rejected`: skip step 1, so no panel runs,
+  and run the resolver once in step 4. It finishes what the phase still owes, the question to the
+  owner included.
 
 1. Run the review and keep what it printed:
 
@@ -215,9 +214,7 @@ person** end the reviews only, and the loop finishes the phase before it stops (
 phase that is not clean").
 
 **No verdict.** The review could not look: a reviewer did not answer, an engine did not start,
-or every provider was blocked. Stop and say so. A review that could not look and a review that
-found nothing both leave nothing to answer, and only the second means the pull request is
-clean.
+or every provider was blocked. Stop and say so: it leaves nothing to answer, and is not clean.
 
 **Unchecked thread.** Under `--checked-authors`, a waiting thread holds a comment from an author
 that is not checked, or the resolver ended with **unchecked thread** because an unresolved thread

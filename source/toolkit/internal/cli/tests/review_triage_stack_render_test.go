@@ -1976,9 +1976,9 @@ func TestThePullRequestLoopRoutesOnTheLedgerBeforeItRunsAPanel(t *testing.T) {
 	for _, want := range []string{
 		"Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:",
 		"- `review`, which an absent or lost ledger also answers, or `clean`: every step below.",
-		"- `rejected`: **stop** with **rejected**; no step below runs.",
-		"- `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the resolver once in step 4. " +
-			"It posts the replies still owed and publishes the loop-report comment.",
+		"- `stopped`: **stop** with **stopped**; no step below runs.",
+		"- `open`, `check`, `capped`, `stalled`, `left`, `asked` or `rejected`: skip step 1, so no panel runs, and run the resolver once in step 4. " +
+			"It finishes what the phase still owes, the question to the owner included.",
 		"1. Run the review and keep what it printed:",
 		"If step 1 was skipped, any thread is waiting,",
 	} {
