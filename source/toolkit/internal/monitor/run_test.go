@@ -87,13 +87,13 @@ func TestRunServesIdentityWithItsPidAndRemovesThePidFileOnShutdown(t *testing.T)
 	port := freePort(t)
 	stop, _ := start(t, runConfig(t, dir, port))
 
-	waitFor(t, "the pid file", func() bool { _, err := ReadPid(dir); return err == nil })
+	waitFor(t, "the pid file", func() bool { _, _, err := ReadPid(dir); return err == nil })
 	got := Probe(context.Background(), port)
 	if got.Kind != Daemon || got.PID != os.Getpid() || got.Version != "v9.9.9" {
 		t.Errorf("probe = %+v", got)
 	}
-	if pid, _ := ReadPid(dir); pid != os.Getpid() {
-		t.Errorf("pid file holds %d", pid)
+	if pid, recorded, _ := ReadPid(dir); pid != os.Getpid() || recorded != port {
+		t.Errorf("pid file holds pid %d, port %d, want port %d", pid, recorded, port)
 	}
 
 	if err := stop(); err != nil {
@@ -111,7 +111,7 @@ func TestRunLeavesAnExistingPidFileAloneWhenThePortIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := WritePid(dir, 4242); err != nil {
+	if err := WritePid(dir, 4242, 47123); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,7 +119,7 @@ func TestRunLeavesAnExistingPidFileAloneWhenThePortIsHeld(t *testing.T) {
 	if err == nil {
 		t.Fatal("Run bound a port that is held")
 	}
-	if pid, err := ReadPid(dir); err != nil || pid != 4242 {
+	if pid, _, err := ReadPid(dir); err != nil || pid != 4242 {
 		t.Errorf("pid file = %d, %v", pid, err)
 	}
 }
@@ -130,7 +130,7 @@ func TestRunErrorsWhenShutdownOutlivesItsDeadline(t *testing.T) {
 	cfg := runConfig(t, dir, port)
 	cfg.ShutdownTimeout = 50 * time.Millisecond
 	stop, _ := start(t, cfg)
-	waitFor(t, "the pid file", func() bool { _, err := ReadPid(dir); return err == nil })
+	waitFor(t, "the pid file", func() bool { _, _, err := ReadPid(dir); return err == nil })
 
 	// A request whose header never ends is in flight for as long as the
 	// connection stays open.

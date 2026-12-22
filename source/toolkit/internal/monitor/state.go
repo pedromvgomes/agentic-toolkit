@@ -40,41 +40,52 @@ func LogPath(dir string) string { return filepath.Join(dir, logFileName) }
 // LockPath is the lock serialising start and stop in dir.
 func LockPath(dir string) string { return filepath.Join(dir, lockName) }
 
-// WritePid records pid in the pid file, owner-only.
-func WritePid(dir string, pid int) error {
+// WritePid records pid and the port it serves in the pid file, owner-only, as
+// "<pid> <port>".
+func WritePid(dir string, pid, port int) error {
 	path := PidPath(dir)
-	if err := os.WriteFile(path, []byte(strconv.Itoa(pid)+"\n"), fileMode); err != nil {
+	if err := os.WriteFile(path, fmt.Appendf(nil, "%d %d\n", pid, port), fileMode); err != nil {
 		return fmt.Errorf("monitor: write %s: %w", path, err)
 	}
 	// WriteFile keeps the mode of a file that already exists.
 	return os.Chmod(path, fileMode)
 }
 
-// ReadPid returns the pid in the pid file. A missing file is an error that
-// satisfies os.IsNotExist.
-func ReadPid(dir string) (int, error) {
+// ReadPid returns the pid and port in the pid file. A file holding only a pid
+// reads as port 0, which means the port is unknown. A missing file is an error
+// that satisfies os.IsNotExist.
+func ReadPid(dir string) (pid, port int, err error) {
 	b, err := os.ReadFile(PidPath(dir)) // #nosec G304 -- agtk's own pid file in its state directory
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || pid <= 0 {
-		return 0, fmt.Errorf("monitor: %s does not hold a pid", PidPath(dir))
+	fields := strings.Fields(string(b))
+	if len(fields) == 1 {
+		fields = append(fields, "0")
 	}
-	return pid, nil
+	if len(fields) == 2 {
+		var pidErr, portErr error
+		pid, pidErr = strconv.Atoi(fields[0])
+		port, portErr = strconv.Atoi(fields[1])
+		if pidErr == nil && portErr == nil && pid > 0 && port >= 0 {
+			return pid, port, nil
+		}
+	}
+	return 0, 0, fmt.Errorf("monitor: %s does not hold a pid and a port", PidPath(dir))
 }
 
 // RemovePid removes the pid file only when it holds pid, so a daemon that is
 // exiting never deletes the file of the one that replaced it.
 func RemovePid(dir string, pid int) error {
-	got, err := ReadPid(dir)
+	got, _, err := ReadPid(dir)
 	if err != nil || got != pid {
 		return nil
 	}
 	return removeIfPresent(PidPath(dir))
 }
 
-// RemoveStalePid removes the pid file whatever it holds.
+// RemoveStalePid removes the pid file whatever it holds. It is only for a file
+// that names no live process: removing a live collector's file orphans it.
 func RemoveStalePid(dir string) error { return removeIfPresent(PidPath(dir)) }
 
 func removeIfPresent(path string) error {

@@ -24,7 +24,8 @@ type StopConfig struct {
 	// Dir is the usage state directory, which holds the pid file and the
 	// lock. It must exist.
 	Dir string
-	// Port is the collector's loopback port.
+	// Port is the collector's loopback port, probed when the pid file does
+	// not record the port of a live process.
 	Port int
 	// Probe asks the port who answers. Nil is Probe.
 	Probe func(ctx context.Context, port int) Result
@@ -63,7 +64,8 @@ func (e *StopError) Error() string {
 
 func (e *StopError) Unwrap() error { return e.Err }
 
-// Stop stops the collector on cfg.Port while holding the monitor lock.
+// Stop stops the collector the pid file records, or finds none on cfg.Port,
+// while holding the monitor lock.
 func Stop(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	if cfg.LockBound <= 0 {
 		cfg.LockBound = DefaultLockBound
@@ -83,7 +85,12 @@ func Stop(ctx context.Context, cfg StopConfig) (Outcome, error) {
 // an unrelated process, and the answer alone may come from a daemon this
 // state directory does not own. Success waits for the process to exit, not
 // for the port to go quiet: the daemon closes its listener at once on SIGTERM
-// while the forwards in flight still run.
+// while the forwards in flight still run. For the same reason a quiet port with
+// a live recorded pid is a collector still draining: it is waited for, never
+// signalled, and its pid file stays until it has exited.
+//
+// The port probed is the one a live recorded process serves, which differs from
+// cfg.Port once usage.collector_port has changed under a running collector.
 func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 	probe, signal, alive := cfg.Probe, cfg.Signal, cfg.Alive
 	if probe == nil {
@@ -103,25 +110,56 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 		poll = defaultStopPoll
 	}
 
-	res := probe(ctx, cfg.Port)
-	switch res.Kind {
-	case None:
-		if err := RemoveStalePid(cfg.Dir); err != nil {
-			return Outcome{}, &StopError{Message: "monitor: remove stale pid file", Err: err}
+	awaitExit := func(pid int) error {
+		deadline := time.NewTimer(wait)
+		defer deadline.Stop()
+		tick := time.NewTicker(poll)
+		defer tick.Stop()
+		for alive(pid) {
+			select {
+			case <-tick.C:
+			case <-deadline.C:
+				return &StopError{Message: fmt.Sprintf("monitor: the collector (pid %d in %s) did not exit within %s; it is left running", pid, PidPath(cfg.Dir), wait)}
+			case <-ctx.Done():
+				return &StopError{Message: fmt.Sprintf("monitor: stopped waiting for the collector (pid %d) to exit", pid), Err: ctx.Err()}
+			}
 		}
-		return Outcome{Message: "not running"}, nil
-	case Foreign:
-		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled", cfg.Port)}
+		return nil
 	}
 
-	pid, err := ReadPid(cfg.Dir)
+	pid, port, err := ReadPid(cfg.Dir)
+	live := err == nil && alive(pid)
+	if !live || port == 0 {
+		port = cfg.Port
+	}
+
+	res := probe(ctx, port)
+	switch res.Kind {
+	case None:
+		if !live {
+			if err := RemoveStalePid(cfg.Dir); err != nil {
+				return Outcome{}, &StopError{Message: "monitor: remove stale pid file", Err: err}
+			}
+			return Outcome{Message: "not running"}, nil
+		}
+		if err := awaitExit(pid); err != nil {
+			return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: nothing answers on port %d and nothing was signalled; if pid %d is not the collector, remove %s", port, pid, PidPath(cfg.Dir)), Err: err}
+		}
+		if err := RemovePid(cfg.Dir, pid); err != nil {
+			return Outcome{}, &StopError{Message: "monitor: remove stale pid file", Err: err}
+		}
+		return Outcome{Message: fmt.Sprintf("stopped (pid %d)", pid)}, nil
+	case Foreign:
+		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled", port)}
+	}
+
 	switch {
 	case os.IsNotExist(err):
-		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s does not exist; nothing signalled", cfg.Port, res.PID, PidPath(cfg.Dir))}
+		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s does not exist; nothing signalled", port, res.PID, PidPath(cfg.Dir))}
 	case err != nil:
-		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s cannot be read; nothing signalled", cfg.Port, res.PID, PidPath(cfg.Dir)), Err: err}
+		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s cannot be read; nothing signalled", port, res.PID, PidPath(cfg.Dir)), Err: err}
 	case pid != res.PID:
-		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s holds pid %d; nothing signalled", cfg.Port, res.PID, PidPath(cfg.Dir), pid)}
+		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector on port %d reports pid %d but %s holds pid %d; nothing signalled", port, res.PID, PidPath(cfg.Dir), pid)}
 	}
 
 	if err := signal(pid, syscall.SIGTERM); err != nil {
@@ -130,18 +168,8 @@ func stopLocked(ctx context.Context, cfg StopConfig) (Outcome, error) {
 		}
 		return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: signal the collector (pid %d)", pid), Err: err}
 	}
-	deadline := time.NewTimer(wait)
-	defer deadline.Stop()
-	tick := time.NewTicker(poll)
-	defer tick.Stop()
-	for alive(pid) {
-		select {
-		case <-tick.C:
-		case <-deadline.C:
-			return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: the collector (pid %d) did not exit within %s; it is left running", pid, wait)}
-		case <-ctx.Done():
-			return Outcome{}, &StopError{Message: fmt.Sprintf("monitor: stopped waiting for the collector (pid %d) to exit", pid), Err: ctx.Err()}
-		}
+	if err := awaitExit(pid); err != nil {
+		return Outcome{}, err
 	}
 	return Outcome{Message: fmt.Sprintf("stopped (pid %d)", pid)}, nil
 }

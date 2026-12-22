@@ -77,15 +77,16 @@ func (e *StartError) Unwrap() error { return e.Err }
 // Start ensures a collector of this binary's version, sending with the
 // current ingest token, serves cfg.Port, holding
 // the monitor lock throughout so concurrent starts and stops never race on
-// the port. A collector of another version, or one whose reported token key id
-// or destination differs from the current token's, is stopped, and its process has
-// exited, before the replacement is spawned: two collectors overlapping on
-// one Store would forward the same rows twice. Nothing is spawned without an
+// the port. A collector of another version, one whose reported token key id
+// or destination differs from the current token's, or one the pid file records
+// on another port is stopped, and its process has exited, before the
+// replacement is spawned; one already draining is waited for: two collectors
+// overlapping on one Store would forward the same rows twice. Nothing is spawned without an
 // ingest token. Only the token's non-secret identifiers are compared; its
 // secret is never read, printed or passed by this package: the collector
 // inherits the environment and resolves the token itself.
 func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
-	probe, resolve := cfg.Probe, cfg.ResolveToken
+	probe, resolve, alive := cfg.Probe, cfg.ResolveToken, cfg.Alive
 	if probe == nil {
 		probe = Probe
 	}
@@ -94,6 +95,9 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 			tok, _, err := usagetoken.Resolve()
 			return tok.KeyID(), tok.Destination(), err
 		}
+	}
+	if alive == nil {
+		alive = processAlive
 	}
 	lockBound := cfg.LockBound
 	if lockBound <= 0 {
@@ -113,23 +117,39 @@ func Start(ctx context.Context, cfg StartConfig) (Outcome, error) {
 		return Outcome{}, &StartError{Message: "monitor: no usable ingest token; run `agtk usage login`"}
 	}
 
-	res := probe(ctx, cfg.Port)
-	switch {
-	case res.Kind == Foreign:
-		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled (set usage.collector_port to another port)", cfg.Port)}
-	case res.Kind == Daemon && res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination:
-		return Outcome{Message: "already running"}, nil
-	case res.Kind == Daemon:
+	stop := func() error {
 		_, err := stopLocked(ctx, StopConfig{
 			Dir:    cfg.Dir,
 			Port:   cfg.Port,
 			Probe:  probe,
 			Signal: cfg.Signal,
-			Alive:  cfg.Alive,
+			Alive:  alive,
 			Wait:   cfg.StopWait,
 			Poll:   cfg.StopPoll,
 		})
-		if err != nil {
+		return err
+	}
+
+	// Read before the probe: a pid recorded by then has bound its port, so a
+	// quiet port means it is draining, not still coming up.
+	pid, port, err := ReadPid(cfg.Dir)
+	live := err == nil && alive(pid)
+	elsewhere := live && port != 0 && port != cfg.Port
+
+	res := probe(ctx, cfg.Port)
+	if res.Kind == Foreign {
+		return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: port %d is held by a program that is not the collector; nothing signalled (set usage.collector_port to another port)", cfg.Port)}
+	}
+	if elsewhere || live && res.Kind == None {
+		if err := stop(); err != nil {
+			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector recorded in %s", PidPath(cfg.Dir)), Err: err}
+		}
+	}
+	if res.Kind == Daemon {
+		if res.Version == cfg.Version && res.KeyID == keyID && res.Destination == destination {
+			return Outcome{Message: "already running"}, nil
+		}
+		if err := stop(); err != nil {
 			return Outcome{}, &StartError{Message: fmt.Sprintf("monitor: cannot replace the collector of version %q", res.Version), Err: err}
 		}
 	}

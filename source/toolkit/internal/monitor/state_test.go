@@ -10,7 +10,7 @@ import (
 
 func TestPidFileIsOwnerOnlyAndReadsBack(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242); err != nil {
+	if err := WritePid(dir, 4242, 47123); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(PidPath(dir))
@@ -20,20 +20,33 @@ func TestPidFileIsOwnerOnlyAndReadsBack(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v", fi.Mode().Perm())
 	}
-	if pid, err := ReadPid(dir); err != nil || pid != 4242 {
-		t.Errorf("ReadPid = %d, %v", pid, err)
+	if pid, port, err := ReadPid(dir); err != nil || pid != 4242 || port != 47123 {
+		t.Errorf("ReadPid = %d, %d, %v", pid, port, err)
+	}
+}
+
+func TestReadPidAcceptsAFileWithoutAPortAndRefusesGarbage(t *testing.T) {
+	dir := t.TempDir()
+	for content, want := range map[string]int{"4242\n": 4242, "": 0, "x 1": 0, "4242 x": 0, "-1 47123": 0, "1 2 3": 0} {
+		if err := os.WriteFile(PidPath(dir), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pid, port, err := ReadPid(dir)
+		if pid != want || port != 0 || (err == nil) != (want != 0) {
+			t.Errorf("ReadPid(%q) = %d, %d, %v, want pid %d", content, pid, port, err, want)
+		}
 	}
 }
 
 func TestRemovePidOnlyRemovesItsOwn(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 7); err != nil {
+	if err := WritePid(dir, 7, 47123); err != nil {
 		t.Fatal(err)
 	}
 	if err := RemovePid(dir, 8); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadPid(dir); err != nil {
+	if _, _, err := ReadPid(dir); err != nil {
 		t.Fatalf("another pid's removal deleted the file: %v", err)
 	}
 	if err := RemovePid(dir, 7); err != nil {
@@ -46,7 +59,7 @@ func TestRemovePidOnlyRemovesItsOwn(t *testing.T) {
 
 func TestRemoveStalePidRemovesWhateverItHolds(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 7); err != nil {
+	if err := WritePid(dir, 7, 47123); err != nil {
 		t.Fatal(err)
 	}
 	if err := RemoveStalePid(dir); err != nil {

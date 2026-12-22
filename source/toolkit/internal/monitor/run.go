@@ -52,12 +52,12 @@ type RunConfig struct {
 }
 
 // Run serves the collector on the loopback port until ctx ends, which is how
-// the caller delivers SIGTERM or SIGINT. The pid file is written once the
-// port is bound, so a Run that cannot bind leaves the pid file of the daemon
-// that holds the port alone. On ctx ending Run shuts the server down within
-// the shutdown timeout, removes the pid file when it holds this process's pid
-// and returns nil; a shutdown that outlives the timeout returns an error. The
-// token is never printed or logged.
+// the caller delivers SIGTERM or SIGINT. The pid file, which records the port,
+// is written once the port is bound, so a Run that cannot bind leaves the pid
+// file of the daemon that holds the port alone. On ctx ending Run shuts the
+// server down within the shutdown timeout, removes the pid file when it holds
+// this process's pid and returns nil; a shutdown that outlives the timeout
+// returns an error. The token is never printed or logged.
 func Run(ctx context.Context, cfg RunConfig) error {
 	tok := cfg.Token
 	if tok.IsZero() {
@@ -85,7 +85,7 @@ func Run(ctx context.Context, cfg RunConfig) error {
 		return fmt.Errorf("monitor: %w", err)
 	}
 	pid := os.Getpid()
-	if err := WritePid(cfg.Dir, pid); err != nil {
+	if err := WritePid(cfg.Dir, pid, cfg.Port); err != nil {
 		_ = l.Close()
 		return err
 	}

@@ -87,7 +87,7 @@ func TestStopSucceedsWhenNothingRuns(t *testing.T) {
 
 func TestStopRemovesAStalePidFileWithoutSignallingIt(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242); err != nil {
+	if err := WritePid(dir, 4242, 47123); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: None}}}
@@ -105,7 +105,7 @@ func TestStopRemovesAStalePidFileWithoutSignallingIt(t *testing.T) {
 
 func TestStopRefusesAForeignListener(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242); err != nil {
+	if err := WritePid(dir, 4242, 47123); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Foreign}}}
@@ -127,7 +127,7 @@ func TestStopRefusesADaemonWithoutAPidFile(t *testing.T) {
 
 func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 5151); err != nil {
+	if err := WritePid(dir, 5151, 47123); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}}
@@ -140,12 +140,12 @@ func TestStopRefusesADaemonWhosePidFileDisagrees(t *testing.T) {
 
 func TestStopSignalsTheAgreedPidOnceAndSucceedsOnlyOnceItExits(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242); err != nil {
+	if err := WritePid(dir, 4242, 47123); err != nil {
 		t.Fatal(err)
 	}
 	// The port goes quiet straight after the signal while the process keeps
-	// running for three more checks.
-	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}, {Kind: None}}, aliveFor: 3}
+	// running for three more checks. The first check precedes the probe.
+	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}, {Kind: None}}, aliveFor: 4}
 	out, err := Stop(context.Background(), f.config(dir))
 	if err != nil || !strings.Contains(out.Message, "4242") {
 		t.Fatalf("Stop = %+v, %v", out, err)
@@ -156,14 +156,82 @@ func TestStopSignalsTheAgreedPidOnceAndSucceedsOnlyOnceItExits(t *testing.T) {
 	if f.probeCalls != 1 {
 		t.Errorf("probed %d times, want 1: a quiet port is not a stopped process", f.probeCalls)
 	}
-	if f.aliveCalls != 4 {
-		t.Errorf("liveness checked %d times, want 4: success came before the process exited", f.aliveCalls)
+	if f.aliveCalls != 5 {
+		t.Errorf("liveness checked %d times, want 5: success came before the process exited", f.aliveCalls)
+	}
+}
+
+func TestStopFindsTheCollectorOnItsRecordedPort(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 40001); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{aliveFor: 2}
+	cfg := f.config(dir)
+	cfg.Probe = func(_ context.Context, port int) Result {
+		if port == 40001 {
+			return Result{Kind: Daemon, PID: 4242}
+		}
+		return Result{Kind: None}
+	}
+	out, err := Stop(context.Background(), cfg)
+	if err != nil || out.Message != "stopped (pid 4242)" {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	if len(f.signalled) != 1 || f.signalled[0] != 4242 {
+		t.Errorf("signalled %v, want [4242]", f.signalled)
+	}
+}
+
+func TestStopWaitsForADrainingCollectorWithoutSignallingIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 4}
+	cfg := f.config(dir)
+	cfg.Alive = func(pid int) bool {
+		if _, err := os.Stat(PidPath(dir)); err != nil {
+			t.Errorf("the pid file was gone before the process: %v", err)
+		}
+		return f.alive(pid)
+	}
+	out, err := Stop(context.Background(), cfg)
+	if err != nil || out.Message != "stopped (pid 4242)" {
+		t.Fatalf("Stop = %+v, %v", out, err)
+	}
+	if f.aliveCalls != 5 {
+		t.Errorf("liveness checked %d times, want 5: success came before the process exited", f.aliveCalls)
+	}
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+	if _, err := os.Stat(PidPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("pid file remains after the process exited: %v", err)
+	}
+}
+
+func TestStopKeepsThePidFileOfADrainingCollectorThatOutlivesTheWait(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, 4242, 47123); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeProcs{probes: []Result{{Kind: None}}, aliveFor: 1 << 30}
+	cfg := f.config(dir)
+	cfg.Wait = 30 * time.Millisecond
+	_, err := Stop(context.Background(), cfg)
+	wantStopError(t, err, "4242", PidPath(dir), "did not exit", "left running")
+	if len(f.signalled) != 0 {
+		t.Errorf("signalled %v", f.signalled)
+	}
+	if pid, _, err := ReadPid(dir); err != nil || pid != 4242 {
+		t.Errorf("pid file = %d, %v", pid, err)
 	}
 }
 
 func TestStopLeavesADaemonThatOutlivesTheWaitRunning(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, 4242); err != nil {
+	if err := WritePid(dir, 4242, 47123); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeProcs{probes: []Result{{Kind: Daemon, PID: 4242}}, aliveFor: 1 << 30}
@@ -209,7 +277,7 @@ func TestStopTerminatesARealProcessAndReturnsAfterItExits(t *testing.T) {
 
 	pid := cmd.Process.Pid
 	dir := t.TempDir()
-	if err := WritePid(dir, pid); err != nil {
+	if err := WritePid(dir, pid, 47123); err != nil {
 		t.Fatal(err)
 	}
 	cfg := StopConfig{

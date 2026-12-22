@@ -168,10 +168,10 @@ func TestStartReplacesACollectorOfAnotherVersionOnlyOnceItHasExited(t *testing.T
 	for _, old := range []string{"v0.33.0", "v1.0.0", "v0.33.1-0.20261221120000-abcdef123456-dirty"} {
 		t.Run(old, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, oldPID); err != nil {
+			if err := WritePid(dir, oldPID, startPort); err != nil {
 				t.Fatal(err)
 			}
-			w := &fakeWorld{port: Result{Kind: Daemon, Version: old, PID: oldPID}, aliveFor: 3}
+			w := &fakeWorld{port: Result{Kind: Daemon, Version: old, PID: oldPID}, aliveFor: 5}
 			out, err := Start(context.Background(), w.config(dir))
 			if err != nil || out.Message != "started (pid 5151)" {
 				t.Fatalf("Start = %+v, %v", out, err)
@@ -194,11 +194,11 @@ func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := WritePid(dir, oldPID); err != nil {
+			if err := WritePid(dir, oldPID, startPort); err != nil {
 				t.Fatal(err)
 			}
 			old.Kind, old.Version, old.PID = Daemon, startVersion, oldPID
-			w := &fakeWorld{port: old, aliveFor: 3}
+			w := &fakeWorld{port: old, aliveFor: 5}
 			out, err := Start(context.Background(), w.config(dir))
 			if err != nil || out.Message != "started (pid 5151)" {
 				t.Fatalf("Start = %+v, %v", out, err)
@@ -207,6 +207,61 @@ func TestStartReplacesACollectorSendingWithAnotherToken(t *testing.T) {
 				t.Errorf("events %v, want %v", w.events, want)
 			}
 		})
+	}
+}
+
+func TestStartReplacesACollectorRecordedOnAnotherPort(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, 40001); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 5}
+	cfg := w.config(dir)
+	cfg.Probe = func(ctx context.Context, port int) Result {
+		if port == 40001 {
+			return Result{Kind: Daemon, Version: startVersion, PID: oldPID, KeyID: startKeyID, Destination: startDest}
+		}
+		return w.probe(ctx, port)
+	}
+	out, err := Start(context.Background(), cfg)
+	if err != nil || out.Message != "started (pid 5151)" {
+		t.Fatalf("Start = %+v, %v", out, err)
+	}
+	if !slices.Equal(w.signalled, []int{oldPID}) {
+		t.Errorf("signalled %v, want [%d]", w.signalled, oldPID)
+	}
+	if want := []string{"signal", "exited", "spawn"}; !slices.Equal(w.events, want) {
+		t.Errorf("events %v, want %v", w.events, want)
+	}
+}
+
+func TestStartWaitsForADrainingCollectorBeforeSpawning(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, startPort); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 5}
+	out, err := Start(context.Background(), w.config(dir))
+	if err != nil || out.Message != "started (pid 5151)" {
+		t.Fatalf("Start = %+v, %v", out, err)
+	}
+	if want := []string{"exited", "spawn"}; !slices.Equal(w.events, want) {
+		t.Errorf("events %v, want %v: the replacement overlapped a draining collector", w.events, want)
+	}
+}
+
+func TestStartSpawnsNothingWhileADrainingCollectorOutlivesTheWait(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePid(dir, oldPID, startPort); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWorld{port: Result{Kind: None}, aliveFor: 1 << 30}
+	cfg := w.config(dir)
+	cfg.StopWait = 30 * time.Millisecond
+	_, err := Start(context.Background(), cfg)
+	wantStartError(t, err, "4242", PidPath(dir), "left running")
+	if len(w.spawned) != 0 || len(w.signalled) != 0 {
+		t.Errorf("spawned %d, signalled %v", len(w.spawned), w.signalled)
 	}
 }
 
@@ -226,7 +281,7 @@ func TestStartFailsWithoutSpawningWhenTheStopFails(t *testing.T) {
 
 func TestStartRefusesAForeignListener(t *testing.T) {
 	dir := t.TempDir()
-	if err := WritePid(dir, oldPID); err != nil {
+	if err := WritePid(dir, oldPID, startPort); err != nil {
 		t.Fatal(err)
 	}
 	w := &fakeWorld{port: Result{Kind: Foreign}}
@@ -369,11 +424,11 @@ func TestStartKeepsTheRegisteredSessionsAcrossAReplacement(t *testing.T) {
 	if err := store.PutSession("s-1", sess); err != nil {
 		t.Fatal(err)
 	}
-	if err := WritePid(dir, oldPID); err != nil {
+	if err := WritePid(dir, oldPID, startPort); err != nil {
 		t.Fatal(err)
 	}
 
-	w := &fakeWorld{port: Result{Kind: Daemon, Version: "v0.33.0", PID: oldPID}, aliveFor: 1}
+	w := &fakeWorld{port: Result{Kind: Daemon, Version: "v0.33.0", PID: oldPID}, aliveFor: 3}
 	if _, err := Start(context.Background(), w.config(dir)); err != nil {
 		t.Fatal(err)
 	}
