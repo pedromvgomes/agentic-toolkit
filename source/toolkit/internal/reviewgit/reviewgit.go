@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -142,6 +143,25 @@ func (r Repo) FileAt(commit, path string) ([]byte, bool) {
 	out, err := cmd.Output()
 	return out, err == nil
 }
+
+// LineCommits is the commits that last wrote lines start to end of path as it
+// stands at commit, a line moved within the file staying with the commit that
+// wrote it. It is empty when commit has no such file or line: the lines are a
+// reviewer's claim, and one git cannot place was written by no commit.
+func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool {
+	commits := map[string]bool{}
+	out := r.GitQuiet("blame", "--porcelain", "-M", fmt.Sprintf("-L%d,%d", start, end), commit, "--", path)
+	for _, line := range SplitLines(out) {
+		if m := blamed.FindStringSubmatch(line); m != nil {
+			commits[m[1]] = true
+		}
+	}
+	return commits
+}
+
+// blamed is the line git blame --porcelain opens each blamed line with. The
+// blamed text itself starts with a tab, so none of it is read as one.
+var blamed = regexp.MustCompile(`^([0-9a-f]{40,64}) [0-9]+ [0-9]+`)
 
 // SplitLines splits text at each line break, a carriage return included.
 func SplitLines(text string) []string {

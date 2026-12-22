@@ -1,7 +1,10 @@
 package reviewloop
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
@@ -30,8 +33,146 @@ func awaitingCheck(ledger obj) int {
 	return n
 }
 
-// state is what the phase does next: review, check, clean, left, stalled,
-// capped, rejected or open.
+// HandedOn is the outcome of a finding worth fixing that no further fix is
+// tried on in phase, because its redesign failed or it lands on one: carried
+// to the pull request from the local phase, and asked of the owner on the
+// pull request. It is neither unfixed, which stalls a phase, nor settled.
+func HandedOn(phase string) string {
+	if phase == "pr" {
+		return "asked"
+	}
+	return "carried"
+}
+
+// handedOn is every finding that stands carried or asked, sorted. Only a later
+// fix of it or the owner's acceptance settles one: a real finding is not
+// closed because its fix failed.
+func handedOn(ledger obj) []string {
+	standing := map[string]bool{}
+	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
+		e := raw.(obj)
+		if Remark(e) {
+			continue
+		}
+		switch fp := ledgerdoc.AsString(e["fingerprint"]); e["outcome"] {
+		case "carried", "asked":
+			standing[fp] = true
+		case "fixed", "accepted":
+			delete(standing, fp)
+		}
+	}
+	return ledgerdoc.SortedKeys(standing)
+}
+
+// chains groups the ledger's findings and more by the fixes they land on: a
+// finding, the fix of it, every finding that landed on that fix, and so on.
+// Two chains one commit or finding joins are one. A finding that is neither
+// fixed nor on a fix is in none, and a chain may hold a single fix nothing
+// landed on.
+func chains(ledger obj, more ...obj) [][]obj {
+	var out [][]obj
+	add := func(e obj) {
+		own, on := fixCommit(e), EntryLanding(e).Commit
+		if own == "" && on == "" {
+			return
+		}
+		var joined []obj
+		out = slices.DeleteFunc(out, func(chain []obj) bool {
+			meets := slices.ContainsFunc(chain, func(f obj) bool {
+				sha := fixCommit(f)
+				return sha != "" && (sha == own || sha == on)
+			})
+			if meets {
+				joined = append(joined, chain...)
+			}
+			return meets
+		})
+		out = append(out, append(joined, e))
+	}
+	for _, raw := range ledgerdoc.AsList(ledger["entries"]) {
+		add(raw.(obj))
+	}
+	for _, e := range more {
+		add(e)
+	}
+	for _, chain := range out {
+		slices.SortStableFunc(chain, func(a, b obj) int {
+			return cmp.Compare(ledgerdoc.AsInt(a["pass"]), ledgerdoc.AsInt(b["pass"]))
+		})
+	}
+	return out
+}
+
+// NextFix is what fixes a finding worth fixing that lands on a chain.
+type NextFix int
+
+const (
+	// Correction is a plain fix: the chain's fix has had no correction.
+	Correction NextFix = iota
+	// Redesign is one fresh run that replaces every attempt in the chain.
+	Redesign
+	// NoFix is none: the chain was redesigned, and the finding is handed on.
+	NoFix
+)
+
+// NextFix is what fixes a finding that lands on the fix commit.
+func (l *Ledger) NextFix(commit string) NextFix {
+	for _, chain := range chains(l.doc) {
+		if slices.ContainsFunc(chain, func(e obj) bool { return fixCommit(e) == commit }) {
+			return nextFix(chain)
+		}
+	}
+	return Correction
+}
+
+// nextFix reads what a chain's next fix is off what was tried in it. A
+// redesign that failed counts as one: nothing says a second would not.
+func nextFix(chain []obj) NextFix {
+	next := Correction
+	for _, e := range chain {
+		if ledgerdoc.Truthy(e["redesign"]) {
+			return NoFix
+		}
+		if fixCommit(e) != "" && e["lands_on"] != nil {
+			next = Redesign
+		}
+	}
+	return next
+}
+
+// chainSummary is what status prints of each fix a finding landed on: the
+// chain's findings with the fix of each, those of the open pass included, and
+// what fixes the next finding on it.
+func chainSummary(ledger obj) []any {
+	open := openStepOf(ledger)
+	var landing []obj
+	for _, fp := range slices.Sorted(maps.Keys(open.LandsOn)) {
+		landing = append(landing, obj{"pass": open.Pass, "fingerprint": fp, "lands_on": open.LandsOn[fp].Doc()})
+	}
+	var out []any
+	for _, chain := range chains(ledger, landing...) {
+		if !slices.ContainsFunc(chain, func(e obj) bool { return e["lands_on"] != nil }) {
+			continue
+		}
+		var findings []any
+		for _, e := range chain {
+			f := obj{}
+			for _, key := range []string{"pass", "fingerprint", "path", "line", "outcome", "commit", "lands_on", "redesign"} {
+				if v := e[key]; v != nil {
+					f[key] = v
+				}
+			}
+			findings = append(findings, f)
+		}
+		next := map[NextFix]string{Correction: "correction", Redesign: "redesign",
+			NoFix: HandedOn(ledgerdoc.AsString(ledger["phase"]))}[nextFix(chain)]
+		out = append(out, obj{"findings": findings, "next_fix": next})
+	}
+	return out
+}
+
+// state is what the phase does next: review, check, clean, left, carried,
+// asked, stalled, capped, rejected or open.
 //
 // Rejected is a step whose reports a person has to look at: MaxViolations of
 // them were rejected, or commits one of them covered have left the branch's
@@ -43,7 +184,9 @@ func awaitingCheck(ledger obj) int {
 // phase to review its fixes, or clean.
 //
 // Left is clean but for findings left for a person: the phase has nothing
-// more to do, and it is not clean while one of them stands.
+// more to do, and it is not clean while one of them stands. Carried and asked
+// are the same for findings a redesign did not close (HandedOn); a phase that
+// has both answers left.
 //
 // Clean holds for the head it was reached at. Commits past that head are
 // unreviewed, and a later review of them can report findings the ledger has
@@ -139,6 +282,9 @@ func (l *Ledger) state() (obj, error) {
 	}
 	if len(left) > 0 {
 		return obj{"next": "left", "standing": ledgerdoc.StrsToAny(ledgerdoc.SortedKeys(left))}, nil
+	}
+	if standing := handedOn(ledger); len(standing) > 0 {
+		return obj{"next": HandedOn(ledgerdoc.AsString(ledger["phase"])), "standing": ledgerdoc.StrsToAny(standing)}, nil
 	}
 	return obj{"next": "clean"}, nil
 }
@@ -355,6 +501,12 @@ func (l *Ledger) Summary(extra obj) (obj, error) {
 	}
 	if len(deferred) > 0 {
 		out["deferred"] = deferred
+	}
+	if standing := handedOn(ledger); len(standing) > 0 {
+		out[HandedOn(ledgerdoc.AsString(ledger["phase"]))] = ledgerdoc.StrsToAny(standing)
+	}
+	if chains := chainSummary(ledger); len(chains) > 0 {
+		out["chains"] = chains
 	}
 	acceptanceSummary(ledger, out)
 	for k, v := range extra {

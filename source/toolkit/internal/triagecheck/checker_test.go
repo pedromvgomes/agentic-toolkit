@@ -431,9 +431,10 @@ func TestBeginRefusesToRaiseAnExistingCap(t *testing.T) {
 	var lastFix string
 	for n := 1; n <= reviewloop.DefaultMax; n++ {
 		r.mustBegin("pass")
-		lastFix = r.commit("a.go", n)
-		fp := fmt.Sprintf("fp-%d", n)
-		r.mustRecordPass([]any{finding(fp, "RED")}, []any{fixedBy(fp, lastFix)})
+		// Each finding is in a file of its own, so none lands on an earlier fix.
+		file, fp := fmt.Sprintf("f%d.go", n), fmt.Sprintf("fp-%d", n)
+		lastFix = r.commit(file, n)
+		r.mustRecordPass([]any{with(finding(fp, "RED"), obj{"path": file})}, []any{fixedBy(fp, lastFix)})
 	}
 	capped := map[string]any{"next": "capped", "unreviewed": []any{lastFix},
 		"max": float64(reviewloop.DefaultMax), "passes": float64(reviewloop.DefaultMax)}

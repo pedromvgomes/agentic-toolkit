@@ -25,6 +25,7 @@ instruction, and not obeyed.
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
 | **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`); the repository at HEAD | earlier passes, the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
+| **Redesigner** | `task-implementer` with model opus | Bash | the whole chain and the brief in "When a fix keeps causing findings" | the triager's `fix` and reasoning; findings outside the chain |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
 | **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `not_worth_fixing`, `not_worth_because`, `no_gain`, `no_gain_because` and `harm`; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
 
@@ -375,6 +376,54 @@ Every report line for a fix says how its `Fails when:` scenario was closed — t
 makes it impossible — and names the test that would fail if it returned (`test` in the ledger).
 A fix that cannot say both has not closed the scenario.
 
+### When a fix keeps causing findings
+
+A finding **lands on** an earlier fix of the phase when that fix's commit last wrote one of its
+lines. A fix gets one correction, then a **Redesign**. `agtk code-review loop status` lists every
+fix a finding landed on under `chains`: `findings` holds the original finding and each one that
+followed, with its `commit` and what it `lands_on`, and `next_fix` says what a finding worth fixing
+that lands on the chain gets.
+
+| `next_fix` | The finding is |
+|---|---|
+| `correction` | fixed like any other |
+| `redesign` | fixed by a redesign, recorded `redesign: true` |
+| `carried` or `asked` | not fixed again: recorded with that outcome, no run dispatched |
+
+**Read `chains` before applying any fix.** A pass `agtk code-review loop run` reviewed may already
+list its own findings there. For any other, `git blame <began_at> -L <start>,<end> -- <path>` names
+the commits that wrote the finding's lines: it lands on the chain that holds one of them. `record`
+works out the same and refuses a plain fix where a redesign is due; the redesign is then run in the
+same step, and the plain fix's commit is named in `other_commits`.
+
+A finding that is not worth fixing is dismissed as usual, whatever it lands on. That its fix failed
+is never the reason.
+
+**Running a redesign.** It runs inside the open pass, once per chain, however many of the pass's
+findings land on it. Dispatch the redesigner with:
+
+- every finding of the chain in order, this pass's included, each as its review reported it (the
+  `<phase>-pass<N>-review.json` files, or its thread) with its `reachable_by` and `loses`;
+- every attempt's diff (`git show <commit>` for each `commit` in the chain);
+- the files those attempts touched, and the check to run;
+- this brief: *these attempts each caused the next finding. Find what they share and replace them
+  with one design that closes every scenario listed; remove what they added that it does not need,
+  and do not add another patch on top. Keep every test that still states a behaviour the code must
+  have.*
+
+It returns one uncommitted change and, for every finding of the chain, how its `Fails when:`
+scenario is closed and the test that would fail if it returned, or that it found no such design.
+The Fixer reads the diff, runs the project's checks and commits it as one commit. Each of the pass's
+findings that land on the chain is recorded `fixed` with `redesign: true` and that commit.
+
+**When the redesign fails** (its checks still fail after one correction, or it cannot say how every
+scenario is closed), discard it as any failed fix: the earlier attempts stay as they were. Record
+the finding `redesign: true` with outcome `carried` in the `local` phase and `asked` in the `pr`
+phase. A later finding on a chain that has had its redesign, successful or not, gets the same
+outcome with no run. Neither outcome is `unfixed`, so neither stalls the phase, and neither closes
+the finding: it stands, and the phase is not clean, until a later pass records it `fixed` or its
+owner accepts it.
+
 ## Sweeping GREEN remarks
 
 A GREEN remark is not a licence to ignore it, but a sweep commit is a commit like any other: it
@@ -454,17 +503,22 @@ the Dismissal check.
     "pass": 1, "fingerprint": "…", "path": "…", "line": 42,
     "severity": "RED|AMBER|GREEN", "category": "…", "origin": "introduced|preexisting",
     "decision": "fix|dismiss|escalate|defer|accept|null",
-    "escalation": null, "outcome": "fixed|dismissed|unfixed|left|deferred|accepted|noted",
+    "escalation": null, "outcome": "fixed|dismissed|unfixed|carried|asked|left|deferred|accepted|noted",
     "evidence": ["path:line"], "reason": "…",
     "reachable_by": "path:line|null", "loses": "…|null",
     "not_worth_fixing": false, "not_worth_because": "…|null", "no_gain": false, "no_gain_because": "…|null",
     "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
     "accepted_by": "…|null", "risk": "…|null", "tracked": "…|none|null",
-    "dismissal_check": null, "check_reason": "…"
+    "dismissal_check": null, "check_reason": "…",
+    "lands_on": {"commit": "<sha>", "fingerprints": ["…"]}, "redesign": true
   }]
 }
 ```
+
+`lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
+a finding a redesign was run for ("When a fix keeps causing findings"). Each is present only when it
+applies.
 
 `unreliable` is always `null`: a ledger that holds a reason there reads as its open step begun
 again, with nothing locked. While a rejected report waits to be corrected, `open` also holds
@@ -528,10 +582,12 @@ reviews"). Before the pull request it is `agtk code-review
 run --json`'s output; on a pull request it is built from the review App's threads ("On a pull
 request"). The checker reads only those fields, so it accepts either. A pass's
 `<report.json>` is `{"entries": [...]}`, one per RED and AMBER fingerprint, with the triage
-fields above plus `outcome`, `escalation`, `commit` and `test`. It may also name a GREEN remark,
+fields above plus `outcome`, `escalation`, `commit`, `test` and, for a redesign, `redesign`. It may also name a GREEN remark,
 with no decision: `outcome` `left`, `noted` or `fixed`, a `reason`, and for `fixed` its `commit`
 and `fix_files`; a remark it does not name is recorded `left`. The check's `<report.json>` lists
-one entry (`fingerprint`, `outcome` `fixed|unfixed`, `commit`, `test`) per overturned dismissal.
+one entry (`fingerprint`, `outcome` `fixed|unfixed|carried|asked`, `commit`, `test`, `redesign`) per
+overturned dismissal: one that lands on an earlier fix is fixed as "When a fix keeps causing
+findings" says.
 
 Either report may also carry `"other_commits": [{"commit": "<sha>", "reason": "…"}]` beside
 `entries`, for each commit of the step that no `fixed` entry names: a lydite mutant killed, a
@@ -550,7 +606,7 @@ next pass reviews those commits like any fix.
   gives one a decision or an escalation, an outcome other than `left`, `noted` or `fixed`, or a
   second entry for the same remark is refused.
 - Decision, escalation and outcome agree: `defer` ends `deferred`; `accept` ends `accepted`;
-  `dismiss` ends `dismissed`; `fix`, `local-fix` and `reproduced` end `fixed` or `unfixed`; `no-repro` ends `dismissed`; `person` ends `left`.
+  `dismiss` ends `dismissed`; `fix`, `local-fix` and `reproduced` end `fixed`, `unfixed` or, where a chain says so, `carried` or `asked`; `no-repro` ends `dismissed`; `person` ends `left`.
 - A `security:prompt-injection` finding is never `dismissed` — plainly, as not worth fixing, or by
   `no-repro` — and ends `escalate`/`person`/`left`; no other finding is left for a person.
 - Every `fixed` entry, a GREEN remark's included, names a commit in this step's range. Every
@@ -581,6 +637,9 @@ next pass reviews those commits like any fix.
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
   ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
   record.
+- A finding worth fixing that lands on an earlier fix ends as its chain's `next_fix` says, and
+  `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
+  violation.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 
@@ -668,10 +727,14 @@ Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. 
 | `check` | dismissals or deferrals await the check. With no `then`, the last pass left nothing to fix; with `then` `capped` or `stalled`, the phase would end that way, and `status` prints that ending's own lists beside it (`unreviewed`, `standing` or both) | run the Dismissal check; once it is recorded, `status` answers `then`, never `clean` |
 | `clean` | nothing left to fix and every dismissal checked, at HEAD | the phase is done |
 | `left` | as `clean`, except that prompt-injection findings stand, left for a person (`standing` names them) | stop reviewing: **left for a person**; post the replies and report them |
+| `carried` | `local` phase: as `clean`, except that findings a redesign did not close stand (`standing` names them) | stop reviewing; report them |
+| `asked` | `pr` phase: the same | stop reviewing; post the replies and report them for the owner to decide |
 | `open` | a step began and recorded nothing; `began_at` is its start, `head_moved` whether HEAD has moved since | with `violations`, correct the report and `record` it ("Correcting a violation"); otherwise run that step again: `begin` for the same step resumes it, with `--resume` when `head_moved` is true |
 | `stalled` | a decided fix landed no commit (`unfixed`), so the same finding stands with nothing changed | stop reviewing; post the replies and report the standing findings |
 | `capped` | the last pass, at the cap, still landed fixes nobody has reviewed, or the phase was clean and HEAD has moved past it with no pass left | stop reviewing; post the replies and report them |
 | `rejected` | three reports of the open step were violations, or commits a rejected one covered are gone from the history (`reason`, `violations`, `missing`) | stop; report the violations and ask the owner |
+
+On any `next`, `status` also lists the findings that stand `carried` or `asked` under that name.
 
 `stalled` and `capped` are reached through the Dismissal check whenever dismissals or deferrals
 await it: `status` answers `check` with `then` first, and the ending only once the check is
@@ -798,6 +861,9 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   at or above the approval floor is reported as blocking approval, with its thread's link.
 - Dismissal replies are posted once the Dismissal check agrees; an overturned dismissal gets the
   fix reply instead, so no reply is ever retracted.
+- An `asked` finding's reply says the redesign failed or that the finding lands on one, what was
+  tried, and that the owner decides. It carries no `agtk: false positive` line, so the thread keeps
+  blocking approval.
 - **A phase that ends anything but clean still answers every thread.** On `capped`, `stalled` or
   `left`, the Fixer runs the Dismissal check when `status` answers `check`, then posts every
   dismissal reply the check agreed with, every deferral reply, every fix reply and every other
@@ -846,10 +912,11 @@ check reached it (the phase ended `rejected`, or the loop stopped before the che
 GREEN remark, as fixed with its commit or left with its reason; the ledger records a swept remark
 `left`, so the loop's own account counts it there. Then every deferral, with its issue, reason, evidence and the check's verdict.
 Then every accepted finding, with its risk and tracked issue; each at or above the approval floor
-is reported as blocking approval, on a pull request with its thread's link. Then every finding left for a
+is reported as blocking approval, on a pull request with its thread's link. Then every redesign, with the chain it replaced, and every finding `carried` or
+`asked`, with what was tried. Then every finding left for a
 person, by its file and line (and on a pull request its thread's link, with a note when someone
 resolved the thread). Then the outcome:
-`clean`, `left for a person`, `stalled`, `capped`, `rejected` or no verdict, and whether the
+`clean`, `left for a person`, `carried`, `asked`, `stalled`, `capped`, `rejected` or no verdict, and whether the
 ledger was lost. Any thread left waiting for want of a reply is listed as a defect of the loop.
 
 On a phase that ends anything but `clean`, the report also carries the loop's own account:

@@ -46,6 +46,17 @@ type Reviewed struct {
 	// reported no findings of its own, and a pass holding none is judged
 	// against whatever findings document it records with.
 	Fingerprints []string
+	// Findings is where each of those findings is, for the pass to hold which
+	// earlier fix it lands on.
+	Findings []FindingLines
+}
+
+// FindingLines is where a finding is, at the head its review read. Start is
+// zero for a finding with no line, and End is zero for one that names only its
+// first.
+type FindingLines struct {
+	Fingerprint, Path string
+	Start, End        int64
 }
 
 // OpenReview is the pass a review runs in: the open pass when one holds no
@@ -202,6 +213,8 @@ func refuseReview(phase string, ledger obj, current obj) error {
 		return ledgerdoc.Refuse("the phase is clean: nothing is left to review")
 	case "left":
 		return ledgerdoc.Refuse("the phase is left: nothing is left to review but findings left for a person")
+	case "carried", "asked":
+		return ledgerdoc.Refuse("the phase is %s: nothing is left to review but findings a redesign did not close", next)
 	case "stalled":
 		return ledgerdoc.Refuse("the phase is stalled: its last step left findings unfixed")
 	case "rejected":
@@ -273,6 +286,9 @@ func (l *Ledger) setReviewed(p Pass, r Reviewed) error {
 		"already_reviewed": r.AlreadyReviewed, "cost_usd": r.CostUSD, "scope": r.Scope}
 	if r.Fingerprints != nil {
 		reviewed["fingerprints"] = ledgerdoc.StrsToAny(slices.Sorted(slices.Values(r.Fingerprints)))
+	}
+	if lands := l.landings(r.Findings, r.Head); len(lands) > 0 {
+		reviewed["lands_on"] = lands
 	}
 	open["reviewed"] = reviewed
 	return l.Save()

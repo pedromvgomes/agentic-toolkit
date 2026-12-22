@@ -44,6 +44,28 @@ type OpenStep struct {
 	// review ran no panel, holds none.
 	Reviewed             []string
 	ReviewedFingerprints bool
+	// LandsOn is the fix each finding of the step's `loop run` review lands
+	// on, by fingerprint. A finding that lands on none is absent.
+	LandsOn map[string]Landing
+}
+
+// Landing is the recorded fix a finding lands on: the commit that last wrote
+// one of the finding's lines, and the fingerprints that commit fixed.
+type Landing struct {
+	Commit       string
+	Fingerprints []string
+}
+
+// Doc is the landing as the ledger stores it.
+func (n Landing) Doc() obj {
+	return obj{"commit": n.Commit, "fingerprints": ledgerdoc.StrsToAny(n.Fingerprints)}
+}
+
+// landingOf is the landing raw stores, and the zero Landing when it stores
+// none.
+func landingOf(raw any) Landing {
+	n, _ := raw.(obj)
+	return Landing{Commit: ledgerdoc.AsString(n["commit"]), Fingerprints: ledgerdoc.AsStrings(n["fingerprints"])}
 }
 
 // Step is what a step established when it is recorded.
@@ -136,8 +158,65 @@ func openStepOf(ledger obj) OpenStep {
 		if _, present := reviewed["fingerprints"]; present {
 			step.Reviewed, step.ReviewedFingerprints = ledgerdoc.AsStrings(reviewed["fingerprints"]), true
 		}
+		lands, _ := reviewed["lands_on"].(obj)
+		step.LandsOn = map[string]Landing{}
+		for fp, raw := range lands {
+			step.LandsOn[fp] = landingOf(raw)
+		}
 	}
 	return step
+}
+
+// LandsOn is the fix f lands on at head, and false when no commit the ledger
+// records as a fix wrote any of its lines. Of several, it is the newest: the
+// newest fix's chain is the longest, so a finding attributed to the wrong one
+// is at worst redesigned early.
+func (l *Ledger) LandsOn(f FindingLines, head string) (Landing, bool) {
+	fixed := map[string][]string{}
+	for _, raw := range ledgerdoc.AsList(l.doc["entries"]) {
+		e := raw.(obj)
+		if sha := fixCommit(e); sha != "" {
+			fixed[sha] = append(fixed[sha], ledgerdoc.AsString(e["fingerprint"]))
+		}
+	}
+	if len(fixed) == 0 || f.Path == "" || f.Start < 1 {
+		return Landing{}, false
+	}
+	wrote := l.git.LineCommits(head, f.Path, f.Start, max(f.Start, f.End))
+	for _, step := range slices.Backward(ledgerdoc.AsList(l.doc["steps"])) {
+		for _, sha := range slices.Backward(ledgerdoc.AsStrings(step.(obj)["commits"])) {
+			if wrote[sha] && fixed[sha] != nil {
+				return Landing{Commit: sha, Fingerprints: fixed[sha]}, true
+			}
+		}
+	}
+	return Landing{}, false
+}
+
+// landings is the fix each of findings lands on at head, by fingerprint, as
+// the ledger stores it.
+func (l *Ledger) landings(findings []FindingLines, head string) obj {
+	out := obj{}
+	for _, f := range findings {
+		if n, ok := l.LandsOn(f, head); ok {
+			out[f.Fingerprint] = n.Doc()
+		}
+	}
+	return out
+}
+
+// EntryLanding is the fix the finding entry records lands on, and the zero
+// Landing when it lands on none.
+func EntryLanding(entry obj) Landing {
+	return landingOf(entry["lands_on"])
+}
+
+// fixCommit is the commit that fixed entry, and "" when none did.
+func fixCommit(entry obj) string {
+	if entry["outcome"] != "fixed" {
+		return ""
+	}
+	return ledgerdoc.AsString(entry["commit"])
 }
 
 // Entries is a copy of every entry the ledger holds, in the order they were

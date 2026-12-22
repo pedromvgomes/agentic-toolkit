@@ -50,12 +50,13 @@ var (
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"risk", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"tracked", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"risk", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"tracked", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}}
 	verdictFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"verdict", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	checkFixFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}}
+		{"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}}
 	otherCommitFields = []field{{"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 )
 
@@ -642,9 +643,10 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
 	c.checkReviewed(open, want, &errs)
 	checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
+	lands := c.landings(open, want)
 	var fixes []fix
 	for _, fp := range seen.order {
-		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], &errs); f != nil {
+		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], lands[fp], &errs); f != nil {
 			fixes = append(fixes, *f)
 		}
 	}
@@ -668,7 +670,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return errs, nil
 	}
 
-	entriesOut, unfixed := c.passEntries(open.Pass, want, seen)
+	entriesOut, unfixed := c.passEntries(open.Pass, want, seen, lands)
 	entriesOut = append(entriesOut, c.remarkEntries(open.Pass, remarks)...)
 	// The first pass reviews the whole change, so its origin base is the
 	// phase's; a later pass's is whatever it was handed, and records nothing.
@@ -681,6 +683,50 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	ledger.AppendPass(step, entriesOut, originBase)
 	supersede(ledger)
 	return nil, nil
+}
+
+// landings is the earlier fix each finding of want lands on, by fingerprint:
+// the one the pass's review recorded, and for a pass that holds none, as one
+// opened by begin does, the one that wrote the finding's lines where the pass
+// began.
+func (c *checker) landings(open reviewloop.OpenStep, want orderedFindings) map[string]reviewloop.Landing {
+	out := map[string]reviewloop.Landing{}
+	for _, fp := range want.order {
+		f := want.byFP[fp]
+		landing, ok := open.LandsOn[fp]
+		if !ok {
+			landing, ok = c.ledger.LandsOn(reviewloop.FindingLines{Fingerprint: fp, Path: ledgerdoc.AsString(f["path"]),
+				Start: ledgerdoc.AsInt(f["start_line"]), End: ledgerdoc.AsInt(f["end_line"])}, open.Head)
+		}
+		if ok {
+			out[fp] = landing
+		}
+	}
+	return out
+}
+
+// checkFixDue holds the outcome of a finding worth fixing to what the fix it
+// lands on allows: a plain fix corrects it once, a redesign replaces it, and
+// after that the finding is handed on. Each error is a form error, so the
+// redesign it asks for is still run and reported in the same step.
+func (c *checker) checkFixDue(fp string, e obj, landing reviewloop.Landing, errs *[]string) {
+	outcome, redesign := e["outcome"], ledgerdoc.Truthy(e["redesign"])
+	commit := ledgerdoc.Prefix(landing.Commit, 12)
+	switch c.ledger.NextFix(landing.Commit) {
+	case reviewloop.Correction:
+		if outcome == c.handedOn {
+			c.form(errs, "%s: %s, and no redesign is due: only a finding whose redesign failed, or that lands on one, is handed on", fp, c.handedOn)
+		}
+	case reviewloop.Redesign:
+		if !redesign || outcome == "unfixed" {
+			c.form(errs, "%s: lands on %s, in a chain whose fix was already corrected once: a redesign fixes it (redesign: true), "+
+				"and it ends %s when the redesign fails", fp, commit, c.handedOn)
+		}
+	case reviewloop.NoFix:
+		if outcome != c.handedOn {
+			c.form(errs, "%s: lands on %s, in a chain already redesigned: no further fix is tried on it, and it ends %s", fp, commit, c.handedOn)
+		}
+	}
 }
 
 // checkReviewed fails the pass when the review `loop run` recorded in it
@@ -994,7 +1040,7 @@ func (c *checker) remarkEntries(pass int64, rem remarks) []obj {
 // returns the fix it reports when it ends fixed. A decision that names no
 // known decision or outcome, or whose outcome its decision cannot follow, is
 // judged no further.
-func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
+func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing, errs *[]string) *fix {
 	decision, outcome := e["decision"], e["outcome"]
 	if !slices.Contains(decisions, ledgerdoc.AsString(decision)) {
 		c.form(errs, "%s: decision %s is not one of %s", fp, ledgerdoc.Repr(decision), strings.Join(decisions, "|"))
@@ -1027,6 +1073,9 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 	if worthFixing(e) {
 		for _, problem := range c.worthFixingErrors(fp, e) {
 			c.form(errs, "%s", problem)
+		}
+		if e["decision"] != "defer" {
+			c.checkFixDue(fp, e, landing, errs)
 		}
 	}
 	c.checkNotWorthFixing(fp, e, errs)
@@ -1113,7 +1162,7 @@ func (c *checker) allowedOutcomes(fp string, e obj, injected bool, errs *[]strin
 	case "accept":
 		return []string{"accepted"}
 	default:
-		return []string{"fixed", "unfixed"}
+		return []string{"fixed", "unfixed", c.handedOn}
 	}
 }
 
@@ -1134,7 +1183,7 @@ func (c *checker) escalatedOutcomes(fp string, esc any, injected bool, errs *[]s
 	case esc == "person":
 		return []string{"left"}
 	default:
-		return []string{"fixed", "unfixed"}
+		return []string{"fixed", "unfixed", c.handedOn}
 	}
 }
 
@@ -1268,7 +1317,7 @@ func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pas
 
 // passEntries is the ledger entry of each decision a pass recorded, in the
 // order the report gave them, and the fingerprints it left unfixed, sorted.
-func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []string) {
+func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[string]reviewloop.Landing) ([]obj, []string) {
 	var out []obj
 	var unfixed []string
 	for _, fp := range seen.order {
@@ -1290,7 +1339,7 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 		if !present {
 			reason = ""
 		}
-		out = append(out, obj{
+		entry := obj{
 			"pass":              pass,
 			"fingerprint":       fp,
 			"path":              f["path"],
@@ -1319,7 +1368,14 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			"risk":              risk,
 			"tracked":           tracked,
 			"dismissal_check":   nil,
-		})
+		}
+		if landing, ok := lands[fp]; ok {
+			entry["lands_on"] = landing.Doc()
+		}
+		if ledgerdoc.Truthy(e["redesign"]) && worthFixing(e) {
+			entry["redesign"] = true
+		}
+		out = append(out, entry)
 	}
 	sort.Strings(unfixed)
 	return out, unfixed
@@ -1364,7 +1420,10 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	for _, fp := range got.order {
 		held(fp, reviewloop.LockVerdict, ledgerdoc.AsString(got.byFP[fp]["verdict"]), locks[fp], &errs)
 	}
-	done := matchCheckFixes(entries, got, &errs)
+	done := c.matchCheckFixes(entries, got, &errs)
+	for _, fp := range done.order {
+		c.checkFixDue(fp, done.byFP[fp], pending.landing(fp), &errs)
+	}
 	step, err := c.checkCommits(open, checkFixes(done, pending), others, &errs)
 	if err != nil {
 		return nil, err
@@ -1390,6 +1449,17 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 type pendingChecks struct {
 	order []string
 	byFP  map[string][]obj
+}
+
+// landing is the fix fp last landed on, of the entries of it awaiting the
+// check, and the zero Landing when none landed on one.
+func (p pendingChecks) landing(fp string) reviewloop.Landing {
+	for _, e := range slices.Backward(p.byFP[fp]) {
+		if landing := reviewloop.EntryLanding(e); landing.Commit != "" {
+			return landing
+		}
+	}
+	return reviewloop.Landing{}
 }
 
 // byFingerprint is the entries at each index of awaiting, by fingerprint.
@@ -1434,9 +1504,9 @@ func matchVerdicts(verdicts []obj, pending pendingChecks, errs *[]string) ordere
 
 // matchCheckFixes is the one fix reported for each overturned dismissal. A
 // fix for a dismissal the check did not overturn, a second one, one that ends
-// neither fixed nor unfixed, and an overturn left without one are each an
-// error.
-func matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) orderedFindings {
+// neither fixed, unfixed nor handed on, and an overturn left without one are
+// each an error.
+func (c *checker) matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) orderedFindings {
 	overturned := map[string]bool{}
 	for fp, v := range got.byFP {
 		if v["verdict"] == "overturn" {
@@ -1451,8 +1521,8 @@ func matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) ordered
 			*errs = append(*errs, fmt.Sprintf("%s: a fix reported for a dismissal the check did not overturn", ledgerdoc.Repr(fp)))
 		case done.byFP[fp] != nil:
 			*errs = append(*errs, fp+": reported more than once")
-		case e["outcome"] != "fixed" && e["outcome"] != "unfixed":
-			*errs = append(*errs, fmt.Sprintf("%s: an overturned dismissal ends fixed or unfixed, not %s", fp, ledgerdoc.Repr(e["outcome"])))
+		case e["outcome"] != "fixed" && e["outcome"] != "unfixed" && e["outcome"] != c.handedOn:
+			*errs = append(*errs, fmt.Sprintf("%s: an overturned dismissal ends fixed, unfixed or %s, not %s", fp, c.handedOn, ledgerdoc.Repr(e["outcome"])))
 		default:
 			done.set(fp, e)
 		}
@@ -1504,6 +1574,9 @@ func (c *checker) verdictUpdates(recorded []obj, awaiting []int, got, done order
 				update["commit"] = c.git.ResolveCommit(ledgerdoc.AsString(d["commit"]))
 			}
 			update["test"] = d["test"]
+			if ledgerdoc.Truthy(d["redesign"]) {
+				update["redesign"] = true
+			}
 		}
 		updates[n] = update
 	}

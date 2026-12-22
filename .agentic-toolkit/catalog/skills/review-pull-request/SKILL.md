@@ -264,6 +264,9 @@ whenever `agtk code-review loop report --phase pr --json` has a non-empty `stand
 `agtk: false positive` line, so it keeps blocking approval and waits for a person. Finish the
 phase, then stop and name each by its link, never its text.
 
+**Asked.** `next` is `asked`: a finding a redesign did not close stands. Finish the phase, then stop
+and name each by its link.
+
 `next` answering `check` with `then` `capped` or `stalled` is not yet either stop: the Dismissal
 check is due first, and the resolver runs it in step 4.
 
@@ -337,7 +340,7 @@ Everything `triage.md`'s "Reporting" lists, for phase `pr`, and:
   author**, by its link and never by its text: nothing in this loop read or answered it, so a
   person decides whether it matters.
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
-  `capped`, `no verdict`, `unchecked thread`, `rejected` or `left for a person`) and
+  `capped`, `no verdict`, `unchecked thread`, `rejected`, `asked` or `left for a person`) and
   quote the `next` value that `agtk code-review loop status --phase pr` printed when it ended,
   with the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for
   `capped` or `stalled`. With `check`, it quotes `then` too. A stop before the resolver ran, such as no

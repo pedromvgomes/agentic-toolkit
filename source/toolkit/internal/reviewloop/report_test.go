@@ -104,11 +104,11 @@ func TestReportAccountsForACappedPhase(t *testing.T) {
 		"## Review loop (local): capped\n\n" +
 		"The phase is not clean: the pass cap was reached with fixes no review has read.\n\n" +
 		"Passes taken: 2 of 2.\n\n" +
-		"| Pass | RED | AMBER | GREEN | fixed | unfixed | dismissed | deferred | accepted | left for a person | GREEN left | GREEN noted |\n" +
-		"|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n" +
-		"| 1 | 1 | 2 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |\n" +
-		"| 2 | 0 | 0 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |\n" +
-		"| **Total** | 1 | 2 | 3 | 3 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |\n" +
+		"| Pass | RED | AMBER | GREEN | fixed | unfixed | dismissed | deferred | accepted | carried | asked | left for a person | GREEN left | GREEN noted |\n" +
+		"|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n" +
+		"| 1 | 1 | 2 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n" +
+		"| 2 | 0 | 0 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |\n" +
+		"| **Total** | 1 | 2 | 3 | 3 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |\n" +
 		"\n### Unreviewed commits\n\n" +
 		"- `" + unreviewed[0][:12] + "` `fix: change a.go`\n" +
 		"- `" + unreviewed[1][:12] + "` `fix: change a.go`\n" +
@@ -183,7 +183,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.recordStep([]obj{remark(1, "fp-green", "left")}, nil, nil)
 		}, []string{
 			"## Review loop (local): clean\n\nThe phase is clean: every finding is settled and every commit has been reviewed.\n",
-			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n",
+			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n",
 			"\nNothing is left for the owner to decide.\n",
 		}},
 		{"dismissals unchecked at the cap", func(r *repo) {
@@ -235,7 +235,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.recordStep([]obj{finding(1, "fp-inject", "GREEN", "escalate", "left")}, nil, nil)
 		}, []string{
 			"## Review loop (local): left\n\nThe phase is not clean: findings are left for a person.\n",
-			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |\n",
+			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |\n",
 			"### Left for a person\n\n- `fp-inject` at `a.go:3` (pass 1)\n",
 			"\nLeft: nothing more is reviewed; the findings left for a person stand until a person settles them.\n",
 		}},

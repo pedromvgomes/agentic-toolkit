@@ -36,10 +36,10 @@ var reportSeverities = []string{"RED", "AMBER", "GREEN"}
 // reportOutcomes are the outcomes a pass's entries are counted by, in the
 // order the table prints them. escalated is a finding left for a person; left
 // and noted are a GREEN remark's. A GREEN remark fixed counts as fixed.
-var reportOutcomes = []string{"fixed", "unfixed", "dismissed", "deferred", "accepted", "escalated", "left", "noted"}
+var reportOutcomes = []string{"fixed", "unfixed", "dismissed", "deferred", "accepted", "carried", "asked", "escalated", "left", "noted"}
 
 // reportOutcomeHeads are the table's headings for reportOutcomes.
-var reportOutcomeHeads = []string{"fixed", "unfixed", "dismissed", "deferred", "accepted", "left for a person", "GREEN left", "GREEN noted"}
+var reportOutcomeHeads = []string{"fixed", "unfixed", "dismissed", "deferred", "accepted", "carried", "asked", "left for a person", "GREEN left", "GREEN noted"}
 
 // report is the account `loop report` prints of a phase's ledger. Every field
 // is read from the ledger, or from git for an unreviewed commit's subject.
@@ -67,6 +67,11 @@ type report struct {
 	Dismissals  []reportDismissal   `json:"dismissals"`
 	Deferrals   []reportDeferral    `json:"deferrals"`
 	Accepted    []reportAcceptance  `json:"accepted"`
+	// Redesigns is every finding a redesign was run for, however it ended.
+	Redesigns []reportRedesign `json:"redesigns"`
+	// Carried and Asked are the findings a redesign did not close that stand.
+	Carried []reportFinding `json:"carried"`
+	Asked   []reportFinding `json:"asked"`
 	// Standing is the findings left for a person.
 	Standing []reportFinding `json:"standing"`
 	// Unfixed is the findings a stalled phase's last step left unfixed.
@@ -106,6 +111,15 @@ type reportWorthFixing struct {
 	Outcome     string `json:"outcome"`
 	ReachableBy string `json:"reachable_by"`
 	Loses       string `json:"loses"`
+}
+
+// reportRedesign is a finding a redesign was run for: the commit that fixed
+// it, when one did, and the fix it replaced.
+type reportRedesign struct {
+	reportFinding
+	Outcome  string `json:"outcome"`
+	Commit   string `json:"commit,omitempty"`
+	Replaces string `json:"replaces,omitempty"`
 }
 
 type reportDismissal struct {
@@ -198,7 +212,10 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		Dismissals:   []reportDismissal{},
 		Deferrals:    []reportDeferral{},
 		Accepted:     reportAcceptances(l.doc, entries),
-		Standing:     reportStanding(entries),
+		Redesigns:    []reportRedesign{},
+		Carried:      reportHandedOn(l.doc, entries, "carried"),
+		Asked:        reportHandedOn(l.doc, entries, "asked"),
+		Standing:     reportEnded(entries, "left"),
 		Unfixed:      []string{},
 	}
 	rep.Clean = rep.Outcome == "clean"
@@ -222,6 +239,10 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 		if by := ledgerdoc.AsString(e["reachable_by"]); by != "" && e["outcome"] != "dismissed" {
 			rep.WorthFixing = append(rep.WorthFixing, reportWorthFixing{reportFinding: findingOf(e),
 				Outcome: ledgerdoc.AsString(e["outcome"]), ReachableBy: by, Loses: ledgerdoc.AsString(e["loses"])})
+		}
+		if ledgerdoc.Truthy(e["redesign"]) {
+			rep.Redesigns = append(rep.Redesigns, reportRedesign{reportFinding: findingOf(e),
+				Outcome: ledgerdoc.AsString(e["outcome"]), Commit: fixCommit(e), Replaces: EntryLanding(e).Commit})
 		}
 		check := ledgerdoc.AsString(e["dismissal_check"])
 		if check == "" {
@@ -303,7 +324,7 @@ func reportOthers(ledger obj) []reportOther {
 func outcomeKey(e obj) string {
 	outcome := ledgerdoc.AsString(e["outcome"])
 	switch outcome {
-	case "fixed", "unfixed", "dismissed", "deferred", "accepted":
+	case "fixed", "unfixed", "dismissed", "deferred", "accepted", "carried", "asked":
 		return outcome
 	case "left":
 		if !Remark(e) {
@@ -336,19 +357,28 @@ func reportAcceptances(ledger obj, entries []obj) []reportAcceptance {
 	return out
 }
 
-// reportStanding is every finding left for a person, once, in the order each
-// was first recorded: the findings that keep a phase left rather than clean.
-func reportStanding(entries []obj) []reportFinding {
+// reportEnded is every finding that ended outcome, once, in the order each was
+// first recorded. Those that ended left keep a phase left rather than clean.
+func reportEnded(entries []obj, outcome string) []reportFinding {
 	out, seen := []reportFinding{}, map[string]bool{}
 	for _, e := range entries {
 		fp := ledgerdoc.AsString(e["fingerprint"])
-		if e["outcome"] != "left" || Remark(e) || seen[fp] {
+		if e["outcome"] != outcome || Remark(e) || seen[fp] {
 			continue
 		}
 		seen[fp] = true
 		out = append(out, findingOf(e))
 	}
 	return out
+}
+
+// reportHandedOn is every finding that ended outcome, carried or asked, and
+// still stands.
+func reportHandedOn(ledger obj, entries []obj, outcome string) []reportFinding {
+	standing := handedOn(ledger)
+	return slices.DeleteFunc(reportEnded(entries, outcome), func(f reportFinding) bool {
+		return !slices.Contains(standing, f.Fingerprint)
+	})
 }
 
 func findingOf(e obj) reportFinding {
@@ -444,6 +474,19 @@ func (r report) markdown(rows int) string {
 				code(w.ReachableBy), mdText(w.Loses))
 		})
 	}
+	if len(r.Redesigns) > 0 {
+		b.WriteString("\n### Redesigns\n\n")
+		writeCapped(&b, r.Redesigns, func(d reportRedesign) string {
+			line := findingText(d.reportFinding) + ", " + mdText(d.Outcome)
+			if d.Commit != "" {
+				line += " by " + code(ledgerdoc.Prefix(d.Commit, 12))
+				if d.Replaces != "" {
+					line += ", in place of " + code(ledgerdoc.Prefix(d.Replaces, 12))
+				}
+			}
+			return line
+		})
+	}
 	if len(r.Dismissals) > 0 {
 		b.WriteString("\n### Dismissals\n\n")
 		writeCapped(&b, r.Dismissals, rows, func(d reportDismissal) string {
@@ -476,6 +519,14 @@ func (r report) markdown(rows int) string {
 			return fmt.Sprintf("%s, risk: %s, tracked: %s", code(a.Fingerprint), mdText(a.Risk), mdText(a.Tracked))
 		})
 	}
+	if len(r.Carried) > 0 {
+		b.WriteString("\n### Carried\n\n")
+		writeCapped(&b, r.Carried, findingText)
+	}
+	if len(r.Asked) > 0 {
+		b.WriteString("\n### Asked\n\n")
+		writeCapped(&b, r.Asked, findingText)
+	}
 	if len(r.Standing) > 0 {
 		b.WriteString("\n### Left for a person\n\n")
 		writeCapped(&b, r.Standing, rows, findingText)
@@ -499,6 +550,8 @@ func (r report) outcomeName() string {
 func (r report) sentence() string {
 	why := map[string]string{
 		"left":     "findings are left for a person",
+		"carried":  "findings a redesign did not close are carried to the pull request",
+		"asked":    "findings a redesign did not close are the owner's to decide",
 		"stalled":  "its last step left findings unfixed",
 		"capped":   "the pass cap was reached with fixes no review has read",
 		"review":   "commits await a review pass",
@@ -541,6 +594,10 @@ func (r report) footer() string {
 			"and a fix committed by hand stays unreviewed."
 	case "left":
 		return "Left: nothing more is reviewed; the findings left for a person stand until a person settles them."
+	case "carried":
+		return "Carried: no further fix is tried in this phase; the findings stand."
+	case "asked":
+		return "Asked: no further fix is tried; the findings stand until the owner decides what happens to each."
 	case "rejected":
 		return "Rejected: the loop takes no further step in this phase until the owner decides what happens to the open one."
 	}

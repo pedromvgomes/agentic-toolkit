@@ -279,7 +279,31 @@ func checkReviewedShape(step obj, where string) error {
 			return err
 		}
 	}
+	// A review none of whose findings lands on an earlier fix has no lands_on.
+	lands, err := ledgerdoc.Require(reviewed, "lands_on", []string{ledgerdoc.KindDict}, where, true)
+	if err != nil || lands == nil {
+		return err
+	}
+	for fp := range lands.(obj) {
+		if err := checkLandingShape(lands.(obj), fp, where); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// checkLandingShape fails unless the fix container's key says a finding lands
+// on, when it says one, names its commit and the fingerprints it fixed.
+func checkLandingShape(container obj, key, where string) error {
+	raw, err := ledgerdoc.Require(container, key, []string{ledgerdoc.KindDict}, where, true)
+	if err != nil || raw == nil {
+		return err
+	}
+	where += " " + ledgerdoc.Repr(key)
+	if _, err := ledgerdoc.Require(raw.(obj), "commit", []string{ledgerdoc.KindStr}, where, false); err != nil {
+		return err
+	}
+	return ledgerdoc.RequireStrings(raw.(obj), "fingerprints", where)
 }
 
 // checkStepShape fails unless recorded step n has every key the commands
@@ -347,10 +371,11 @@ func checkEntryShape(n int, raw any) error {
 		{"outcome", []string{ledgerdoc.KindStr}, false},
 		{"dismissal_check", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, false},
 		{"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}, true},
+		{"redesign", []string{ledgerdoc.KindBool}, true},
 	} {
 		if _, err := ledgerdoc.Require(entry, f.key, f.kinds, where, f.optional); err != nil {
 			return err
 		}
 	}
-	return nil
+	return checkLandingShape(entry, "lands_on", where)
 }

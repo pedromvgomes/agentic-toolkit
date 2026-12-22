@@ -214,7 +214,7 @@ func wholeBranchOrigin(dir, reviewBase string) (string, error) {
 func recordLoopPass(env *Env, o reviewloop.Options, phase string, p reviewloop.Pass, res reviewRunResult) error {
 	code, err := reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
 		Head: res.HeadSHA, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
-		CostUSD: res.CostUSD, Scope: res.Scope, Fingerprints: res.Fingerprints,
+		CostUSD: res.CostUSD, Scope: res.Scope, Fingerprints: res.Fingerprints, Findings: res.Findings,
 	})
 	if err != nil {
 		return err

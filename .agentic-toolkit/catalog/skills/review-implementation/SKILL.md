@@ -95,7 +95,8 @@ no new review or triage. Then, each pass:
 3. If the run reached no verdict, stop (see "Stopping").
 4. Dispatch `review-triager` with this pass's RED and AMBER findings and the output of
    `git diff --name-only <origin_base>..HEAD`, nothing else.
-5. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
+5. Read `chains` in `agtk code-review loop status --phase local`: a finding on a fix already corrected
+   once takes a redesign. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
    project's own checks and committing each fix — "Resolving an escalation" and "Applying
    fixes" in `triage.md`.
 6. `agtk code-review triage record --phase local --findings <review.json> --report <report.json>`.
@@ -152,6 +153,10 @@ awaits it: `status` answers `check` with `then` first, and the check runs before
 `security:prompt-injection` finding stands, which the Fixer never dismisses or fixes. Stop, name
 each by file and line, and say the branch is not clean: a person decides what it takes.
 
+**Carried.** `next` is `carried`: nothing else is left to do, and a finding stands that a redesign did
+not close, as `triage.md`'s "When a fix keeps causing findings" says. Stop, name each by file and
+line, and say the branch is not clean. It is not a stall: the finding is not tried again here.
+
 **Dry run.** With `--dry-run`, the run stops once it has reported the triager's decisions, as
 "The loop" says. It records nothing and reads no `status`.
 
@@ -193,7 +198,7 @@ spent across every pass. A loop is the one place where the cost of a review is n
 a single number, and somebody deciding whether to raise `--max` needs it.
 
 - **The stop, by name.** Say which condition in "Stopping" ended the loop (`clean`, `stalled`,
-  `capped`, `no verdict`, `rejected`, `left for a person` or `dry run`) and quote the
+  `capped`, `carried`, `no verdict`, `rejected`, `left for a person` or `dry run`) and quote the
   `next` value that `agtk code-review loop status --phase local` printed when it ended, with
   the list it printed beside it: `standing` for `stalled` and `left`, `unreviewed` for `capped` or `stalled`. A
   stop reached before its pass read `status`, such as no verdict, says that pass read no status;

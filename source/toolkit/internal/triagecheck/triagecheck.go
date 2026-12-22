@@ -45,6 +45,14 @@
 // and establish nothing. An accepted finding never stalls the phase, and the
 // Dismissal check does not judge it.
 //
+// A finding that lands on the lines an earlier fix of the phase wrote is that
+// fix's: the first is corrected by a plain fix, and the next one in the chain
+// is fixed only by a redesign (redesign: true), a fresh run that replaces every
+// attempt. When the redesign fails, or a later finding lands on the chain, the
+// finding ends carried in the local phase and asked in the pr phase. It stalls
+// nothing and stands: only its fix or the owner's acceptance settles it. A
+// finding that is not worth fixing is dismissed whatever it lands on.
+//
 // The first pass's review document names the origin base every finding's
 // origin was judged against (origin_base). The ledger keeps it, and status
 // prints it, so a later pass that reviews only fix commits judges origin
@@ -104,7 +112,7 @@ type obj = ledgerdoc.Obj
 var (
 	decisions   = []string{"fix", "dismiss", "escalate", "defer", "accept"}
 	escalations = []string{"local-fix", "reproduced", "no-repro", "person"}
-	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred", "accepted"}
+	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred", "accepted", "carried", "asked"}
 	// A deferred finding is real and is not fixed in this change: an open
 	// issue records it. A finding of these severities is deferred only when its
 	// origin is preexisting: a RED the change introduced is never deferred.
@@ -167,6 +175,10 @@ type checker struct {
 	// the ledger holds no owner's acceptance of recorded while the step was
 	// open, in the order it was judged.
 	unrecordedAcceptances []string
+	// ledger is the phase's ledger, whose fix chains say what fixes a finding,
+	// and handedOn the outcome the phase gives one no further fix is tried on.
+	ledger   *reviewloop.Ledger
+	handedOn string
 	// locks is what the step's documents fix if the report is rejected.
 	locks reviewloop.Locks
 }
@@ -306,6 +318,7 @@ func (c *checker) record(r RecordOptions) error {
 		return ledgerdoc.Refuse("no ledger to record into (%s)", lost)
 	}
 	defer ledger.Release()
+	c.ledger, c.handedOn = ledger, reviewloop.HandedOn(r.Phase)
 	open, ok := ledger.Open()
 	if !ok {
 		return ledgerdoc.Refuse("no step is open: run begin first")
