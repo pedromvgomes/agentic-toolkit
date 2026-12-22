@@ -388,3 +388,39 @@ func blockPidPath(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 }
+
+func TestReadRecordReturnsZeroesWithAnError(t *testing.T) {
+	for name, content := range map[string]*string{
+		"missing":                      nil,
+		"a directory":                  nil,
+		"a FIFO":                       nil,
+		"four fields":                  ptr("1 2 3 4"),
+		"a bound that is not a number": ptr("1 2 x"),
+		"a negative bound":             ptr("1 2 -3"),
+		"a negative port":              ptr("1 -2 3"),
+		"a zero pid":                   ptr("0 2 3"),
+		"empty":                        ptr(""),
+	} {
+		dir := t.TempDir()
+		switch {
+		case content != nil:
+			if err := os.WriteFile(PidPath(dir), []byte(*content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		case name == "a directory":
+			if err := os.Mkdir(PidPath(dir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		case name == "a FIFO":
+			if err := syscall.Mkfifo(PidPath(dir), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pid, port, bound, err := readRecord(dir)
+		if err == nil || pid != 0 || port != 0 || bound != 0 {
+			t.Errorf("%s: readRecord = %d, %d, %v, %v, want zeroes and an error", name, pid, port, bound, err)
+		}
+	}
+}
+
+func ptr(s string) *string { return &s }
