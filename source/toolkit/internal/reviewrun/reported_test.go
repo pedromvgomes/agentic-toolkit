@@ -180,6 +180,7 @@ func TestAReviewThatMayMissAFindingDoesNotVouch(t *testing.T) {
 		"whole":                          {review: Review{Available: true}},
 		"no verdict":                     {review: Review{}, want: "no verdict"},
 		"partial":                        {review: Review{Available: true, Reports: []RunReport{answered, failed}}, want: "partial"},
+		"delta":                          {review: Review{Available: true, Since: "abc123"}, want: "changed since abc123"},
 		"refused":                        {review: Review{Available: true, Reports: []RunReport{refused}}, want: "refused"},
 		"named panel":                    {review: Review{Available: true}, named: true, want: "named the panel"},
 		"threads unreadable":             {review: Review{Available: true, Threads: ThreadsUnreadable("502")}, want: "could not be read"},

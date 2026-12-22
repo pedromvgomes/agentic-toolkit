@@ -93,6 +93,8 @@ func (r *Review) unvouched(namedPanel bool, excluded []review.ChangedFile, code 
 		return "the review reached no verdict"
 	case r.Partial():
 		return "the review is partial: a run could not answer"
+	case r.Since != "":
+		return "the review read only what changed since " + r.Since + ", so a finding in code outside that is missing from the list"
 	case r.Refused() > 0:
 		return fmt.Sprintf("%d finding(s) were refused for stating no failure scenario", r.Refused())
 	case namedPanel:
