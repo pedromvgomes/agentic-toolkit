@@ -73,7 +73,9 @@ because the fix commits do not touch it.
 ## The loop
 
 Commit everything before the loop starts: each step begins from a clean worktree, so every
-change a pass makes is a commit the checker can account for. Then, each pass:
+change a pass makes is a commit the checker can account for. When `status` answers `open` with
+`violations`, first correct the refused report as `triage.md`'s "Correcting a violation" says, with
+no new review or triage. Then, each pass:
 
 1. `agtk code-review loop begin --phase local [--max <n>]`, passing `--max` only when the
    owner gave it. On a phase already under way it refuses a `--max` above the phase's cap: stop

@@ -136,7 +136,9 @@ agtk code-review loop status --phase local   # or --phase pr
   never a reason to run the step over for a different answer. A `pr` phase that is `stalled` or
   `capped` has its replies and loop-report comment checked and finished first, as
   `review-pull-request`'s "Finishing a phase that is not clean" says.
-- **`open`** — a step began and recorded nothing. Run that step again from its start; `begin`
+- **`open` with `violations`** — the step's report was refused and is corrected, never triaged or
+  reviewed again: follow "Correcting a violation" in `triage.md`.
+- **`open`** without them — a step began and recorded nothing. Run that step again from its start; `begin`
   for the same step resumes it at the HEAD it began at, with `--resume` when `status` reports
   `head_moved`, so the commits made since are checked as part of that step when it is recorded.
   When `begin --resume` refuses because HEAD no longer descends from where the step began, those

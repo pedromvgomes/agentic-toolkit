@@ -250,6 +250,17 @@ func TestAFindingTheReviewReportedIsAddedToARejectedPass(t *testing.T) {
 	r.mustRecordPass([]any{finding("fp-1", "RED"), finding("fp-2", "RED")}, []any{dismissal("fp-1"), dismissal("fp-2")})
 }
 
+// Another review's findings document holds none of this pass's judgements, so
+// what it names is not held against the right one.
+func TestAnotherReviewsFindingsAreNotLockedIntoThePass(t *testing.T) {
+	r := newRepo(t)
+	r.reviewedPass([]string{"fp-1"})
+	r.wantRejected("another review's document",
+		r.recordPass([]any{finding("fp-old", "RED"), finding("fp-remark", "GREEN")}, []any{dismissal("fp-old")}),
+		"the findings document leaves out findings the pass's review reported: fp-1")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{dismissal("fp-1")})
+}
+
 // A value the contract does not know is not locked, so it is corrected, but a
 // finding whose severity was no known one is a finding to decide and never
 // becomes a remark.

@@ -790,7 +790,9 @@ func named(raw any) []obj {
 // finding, its severity, category and origin, each harm other than none, and
 // that a finding decided otherwise was not dismissed. A value that is not one
 // the contract knows is not locked, so it can be corrected, and neither is a
-// decision that holds a finding worth fixing on no valid reach or loss.
+// decision that holds a finding worth fixing on no valid reach or loss. Once the
+// pass's review recorded what it reported, only those findings are locked: a
+// document that names others is not this review's.
 func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 	locks := reviewloop.Locks{}
 	want, found := splitFindings(named(rawFindings))
@@ -826,6 +828,9 @@ func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 		if decidedOtherwise(e) && len(unfounded) == 0 {
 			locks.Set(fp, reviewloop.LockNotDismissed, reviewloop.LockSet)
 		}
+	}
+	if c.open.ReviewedFingerprints {
+		maps.DeleteFunc(locks, func(fp string, _ map[string]string) bool { return !slices.Contains(c.open.Reviewed, fp) })
 	}
 	return locks
 }

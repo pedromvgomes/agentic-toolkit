@@ -58,8 +58,9 @@ the worktree. Each run:
    `agtk code-review loop raise --phase pr --max <n>`: raising a cap is the owner's decision, so
    the run never raises it, with that command or with `begin --max`. On `clean`, triage nothing: the phase is clean at HEAD. A push past the
    clean head reopens it, so `status` answers `review` and a later review's findings are
-   triaged in a pass of their own. On `open`, begin that step again as "Clean, stalled, capped"
-   says, with `--resume` when `head_moved` is true.
+   triaged in a pass of their own. On `open` with `violations`, correct the refused report as
+   "Correcting a violation" says, with no new review or triage. On `open` without them, begin that
+   step again as "Clean, stalled, capped" says, with `--resume` when `head_moved` is true.
 2. On `review`: `agtk code-review loop begin --phase pr [--max <n>]`, which gives the pass
    number, passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin`
    refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the
