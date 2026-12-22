@@ -439,7 +439,7 @@ func (r report) markdown(rows int) string {
 	}
 	if len(r.WorthFixing) > 0 {
 		b.WriteString("\n### Worth fixing\n\n")
-		writeCapped(&b, r.WorthFixing, func(w reportWorthFixing) string {
+		writeCapped(&b, r.WorthFixing, rows, func(w reportWorthFixing) string {
 			return fmt.Sprintf("%s, %s, reachable by: %s, loses: %s", findingText(w.reportFinding), mdText(w.Outcome),
 				code(w.ReachableBy), mdText(w.Loses))
 		})
