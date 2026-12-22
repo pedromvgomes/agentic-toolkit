@@ -205,6 +205,12 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			"### Left unfixed\n\n- `fp-red`\n",
 			"\nStalled: ",
 		}},
+		{"a step still open", func(r *repo) {
+			r.begin(BeginOptions{})
+		}, []string{
+			"## Review loop (local): open\n\nThe phase is not clean: a pass step is open and not yet recorded.\n",
+			"\nThe loop has not finished this phase.\n",
+		}},
 		{"stalled", func(r *repo) {
 			r.begin(BeginOptions{})
 			r.recordStep([]obj{finding(1, "fp-red", "RED", "fix", "unfixed")}, []string{"fp-red"}, nil)
