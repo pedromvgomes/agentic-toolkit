@@ -6,12 +6,15 @@ package monitor
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/usagestate"
 )
 
 const (
@@ -41,21 +44,27 @@ func LogPath(dir string) string { return filepath.Join(dir, logFileName) }
 func LockPath(dir string) string { return filepath.Join(dir, lockName) }
 
 // WritePid records pid and the port it serves in the pid file, owner-only, as
-// "<pid> <port>".
+// "<pid> <port>". The file is replaced by rename, so a symlink at its path is
+// replaced rather than followed.
 func WritePid(dir string, pid, port int) error {
 	path := PidPath(dir)
-	if err := os.WriteFile(path, fmt.Appendf(nil, "%d %d\n", pid, port), fileMode); err != nil {
-		return fmt.Errorf("monitor: write %s: %w", path, err)
+	if err := usagestate.WriteFileAtomic(path, fmt.Appendf(nil, "%d %d\n", pid, port)); err != nil {
+		return fmt.Errorf("monitor: %w", err)
 	}
-	// WriteFile keeps the mode of a file that already exists.
-	return os.Chmod(path, fileMode)
+	return nil
 }
 
 // ReadPid returns the pid and port in the pid file. A file holding only a pid
 // reads as port 0, which means the port is unknown. A missing file is an error
-// that satisfies os.IsNotExist.
+// that satisfies os.IsNotExist. A symlink at the pid path is refused rather
+// than followed.
 func ReadPid(dir string) (pid, port int, err error) {
-	b, err := os.ReadFile(PidPath(dir)) // #nosec G304 -- agtk's own pid file in its state directory
+	f, err := os.OpenFile(PidPath(dir), os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- agtk's own pid file in its state directory
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(f)
 	if err != nil {
 		return 0, 0, err
 	}

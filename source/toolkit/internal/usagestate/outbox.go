@@ -249,7 +249,7 @@ func writeBatch(dir string, number int, raw []byte) error {
 	if err := EnsureDir(odir); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(odir, batchFileName(number)), raw)
+	return WriteFileAtomic(filepath.Join(odir, batchFileName(number)), raw)
 }
 
 // removeBatch deletes b's file from dir's Outbox when the file there is still

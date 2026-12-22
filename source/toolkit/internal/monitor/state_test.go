@@ -156,3 +156,41 @@ func TestAcquireAndPrepareLogRefuseSymlinks(t *testing.T) {
 		t.Errorf("the symlink target was changed: %v %v", fi, err)
 	}
 }
+
+func TestWritePidReplacesASymlinkWithoutTouchingItsTarget(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, PidPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePid(dir, 7, 47123); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep\n" {
+		t.Errorf("target content = %q", b)
+	}
+	if fi, _ := os.Stat(target); fi.Mode().Perm() != 0o644 {
+		t.Errorf("target mode = %v", fi.Mode().Perm())
+	}
+	fi, err := os.Lstat(PidPath(dir))
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+		t.Errorf("pid file = %v, %v; want a regular 0600 file", fi, err)
+	}
+}
+
+func TestReadPidRefusesASymlinkedPidFile(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, []byte("7 47123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, PidPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadPid(dir); err == nil {
+		t.Error("ReadPid followed a symlinked pid file")
+	}
+}

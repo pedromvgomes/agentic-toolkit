@@ -150,5 +150,5 @@ func (s *Store) updateSessions(change func(map[string]Session) bool) (err error)
 	if err != nil {
 		return fmt.Errorf("usagestate: marshal sessions: %w", err)
 	}
-	return writeFileAtomic(path, append(out, '\n'))
+	return WriteFileAtomic(path, append(out, '\n'))
 }

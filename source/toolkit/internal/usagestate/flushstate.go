@@ -183,5 +183,5 @@ func (s *Store) updateFlushIf(change func(*FlushState) (bool, error)) (err error
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data)
+	return WriteFileAtomic(path, data)
 }
