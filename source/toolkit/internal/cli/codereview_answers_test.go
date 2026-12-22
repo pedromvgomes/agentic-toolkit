@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
@@ -140,7 +141,9 @@ func TestADirectionGivesOneAttemptAndTheReviewOfIt(t *testing.T) {
 		return f
 	})
 	a.reply("agent", "agtk: direct hold the lock\nacross both writes", 1)
-	a.apply()
+	if out := a.apply(); !strings.Contains(out, ` direct "hold the lock across both writes", by agent`) {
+		t.Errorf("the direction is not repeated:\n%s", out)
+	}
 	status, answers := a.phase()
 	if status["next"] != "review" || ledgerdoc.AsInt(status["max"]) != 3 || answers[0].How != "hold the lock\nacross both writes" || answers[0].By != "agent" {
 		t.Errorf("after a direction at a cap of 1 the phase is %v of %v with %+v", status["next"], status["max"], answers)
@@ -340,7 +343,11 @@ func TestApplyingAnAnswerTwiceChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.reply("owner", "agtk: stop", 2)
+	a.posts = nil
 	out := a.apply()
+	if !slices.Equal(a.posts, []string{unlabelled}) || strings.Contains(out, "Nothing to apply") {
+		t.Errorf("a second run does not take a label left behind off: %v\n%s", a.posts, out)
+	}
 	after, _ := os.ReadFile(a.ledgerPath())
 	if !bytes.Equal(before, after) || !strings.Contains(out, "already applied") || !strings.Contains(out, "a later reply changes nothing") {
 		t.Errorf("a second run changed the ledger or did not say so:\n%s", out)
@@ -352,7 +359,7 @@ func TestAnAnswerToAQuestionTheLoopMovedPastIsReported(t *testing.T) {
 	a.threads[len(a.threads)-1].body = reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "gone.1", About: reviewpost.AskBug, Finding: "gone", Options: []string{"defer", "stop"}})
 	a.reply("owner", "agtk: stop", 1)
 	out := a.apply()
-	if !strings.Contains(out, "moved past") {
+	if !strings.Contains(out, "moved past") || !strings.Contains(out, "Nothing to apply: the loop waits for no answer") {
 		t.Errorf("a stale answer is not reported:\n%s", out)
 	}
 	a.wantUntouched("a stale answer", out)
@@ -366,12 +373,16 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 		return bug(4, "three")
 	})
 	a.reply("owner", "agtk: defer", 1)
-	a.apply()
+	if out := a.apply(); strings.Contains(out, "Nothing to apply") || !strings.Contains(out, " defer, by owner at ") {
+		t.Errorf("one answer of two is reported as:\n%s", out)
+	}
 	if status, answers := a.phase(); status["next"] != "asked" || len(answers) != 1 || len(a.posts) != 0 {
 		t.Errorf("one answer of two leaves %v with %d applied, and wrote %v", status["next"], len(answers), a.posts)
 	}
 	a.threads[1].replies = []askReply{{who: "owner", body: "agtk: defer", minute: 2}}
-	a.apply()
+	if out := a.apply(); !strings.Contains(out, "agtk:needs-human is off acme/widgets#7") {
+		t.Errorf("the label's removal is not reported:\n%s", out)
+	}
 	if status, _ := a.phase(); status["next"] != "review" || !slices.Equal(a.posts, []string{unlabelled}) {
 		t.Errorf("both answers leave %v, and wrote %v", status["next"], a.posts)
 	}
@@ -501,6 +512,87 @@ func TestAnAnswerCountsAfterALaterPassLeftTheFindingAgain(t *testing.T) {
 		out := a.apply()
 		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "cleared" || answers[0].Question != a.id {
 			t.Errorf("replied first: %v: applied %+v:\n%s", repliedFirst, answers, out)
+		}
+	}
+}
+
+// The answers stand when the label cannot be taken off, and the command says so.
+func TestALabelThatCannotBeRemovedIsAnError(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	a.labelStays = true
+	out, err := a.answersWith(true, a.seam())
+	if err == nil || !strings.Contains(err.Error(), "the answers are applied, and agtk:needs-human is still on acme/widgets#7") {
+		t.Errorf("a label left on gave %v:\n%s", err, out)
+	}
+	if _, answers := a.phase(); len(answers) != 1 {
+		t.Errorf("the answer was lost: %+v", answers)
+	}
+}
+
+func TestTheLoopTakesOnlyAPullRequestNumber(t *testing.T) {
+	p := newPRPhase(t)
+	for number, refused := range map[int]bool{0: true, -1: true, 1: false} {
+		env := &Env{Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, WorkDir: p.work}
+		seam := clientSeam{dir: unregistered(t), doer: newAskNet(p), getenv: environment(nil)}
+		for name, err := range map[string]error{
+			"ask": codeReviewAsk(context.Background(), env, number, seam), "answers": codeReviewAnswers(context.Background(), env, number, true, seam),
+		} {
+			if err == nil || strings.Contains(err.Error(), "is not a pull request number") != refused {
+				t.Errorf("%s of %d gave %v", name, number, err)
+			}
+		}
+	}
+}
+
+func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
+	bugAt := func(finding string, pass int64) reviewpost.QuestionRef {
+		return reviewpost.QuestionRef{ID: finding, Finding: finding, Pass: pass, Passes: pass}
+	}
+	step := func(id, name string, pass, passes int64) reviewpost.QuestionRef {
+		return reviewpost.QuestionRef{ID: id, Step: name, Pass: pass, Passes: passes}
+	}
+	for name, c := range map[string]struct {
+		other, asked reviewpost.QuestionRef
+		want         bool
+	}{
+		"the same finding, later":              {bugAt("a", 3), bugAt("a", 2), true},
+		"the same finding, earlier":            {bugAt("a", 2), bugAt("a", 3), false},
+		"another finding, later":               {bugAt("b", 3), bugAt("a", 2), false},
+		"a finding, after a pass more":         {bugAt("a", 3), step("s.1", "pass", 3, 2), true},
+		"a finding of the step's own pass":     {bugAt("a", 3), step("s.1", "pass", 2, 3), false},
+		"a step of a later pass":               {step("s.2", "pass", 3, 2), step("s.1", "pass", 2, 2), true},
+		"the same step rejected again":         {step("s.2", "pass", 2, 1), step("s.1", "pass", 2, 1), true},
+		"the same step's earlier rejection":    {step("s.1", "pass", 2, 1), step("s.2", "pass", 2, 1), false},
+		"the question itself":                  {step("s.1", "pass", 2, 1), step("s.1", "pass", 2, 1), false},
+		"another step of the pass, by its ID":  {step("s.2", "check", 2, 1), step("s.1", "pass", 2, 1), false},
+		"a step of an earlier pass, by its ID": {step("s.2", "pass", 1, 1), step("s.1", "pass", 2, 1), false},
+	} {
+		if got := supersedes(askedThread{ref: c.other}, askedThread{ref: c.asked}); got != c.want {
+			t.Errorf("%s: supersedes = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
+	thread := func(root, finding, at string) []githubapp.AnsweredThread {
+		return []githubapp.AnsweredThread{{RootBot: true, Replies: []githubapp.ThreadReply{{Author: "owner", CreatedAt: at}},
+			ReviewThread: githubapp.ReviewThread{RootAuthor: root, Body: reviewrun.FingerprintMarker(finding)}}}
+	}
+	const one, two, at = "111111111111", "222222222222", "2026-01-02T03:00:00Z"
+	for name, c := range map[string]struct {
+		threads []githubapp.AnsweredThread
+		finding string
+		want    bool
+	}{
+		"later on its thread":            {thread(appLogin, one, "2026-01-02T03:01:00Z"), one, true},
+		"at the same moment":             {thread(appLogin, one, at), one, false},
+		"on another finding's":           {thread(appLogin, two, "2026-01-02T03:01:00Z"), one, false},
+		"on any finding's, for a step":   {thread(appLogin, two, "2026-01-02T03:01:00Z"), "", true},
+		"on a thread the App never made": {thread("mallory", one, "2026-01-02T03:01:00Z"), one, false},
+	} {
+		if got := repliedAfter(c.threads, appLogin, c.finding, at); got != c.want {
+			t.Errorf("%s: repliedAfter = %v, want %v", name, got, c.want)
 		}
 	}
 }

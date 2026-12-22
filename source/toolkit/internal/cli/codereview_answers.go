@@ -194,10 +194,8 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aske
 	if !apply {
 		return unreadable(asked)
 	}
-	if len(ledger.Answers()) > len(before) || ledger.Unsaved() {
-		if err := ledger.Save(); err != nil {
-			return fmt.Errorf("no answer was applied: %w", err)
-		}
+	if err := ledger.Save(); err != nil {
+		return fmt.Errorf("no answer was applied: %w", err)
 	}
 	if settled > 0 && waiting == 0 {
 		if err := unlabelNeedsHuman(ctx, env, read, seam); err != nil {

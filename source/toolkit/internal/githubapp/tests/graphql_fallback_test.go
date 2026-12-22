@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -57,10 +58,18 @@ func prComments(comments ...string) string {
 
 // prComment renders one comment as the substitute route's ordinary,
 // paginated comments endpoint reports it.
+//
+// A login ending in [bot] is an App's account, and a comment is written at the
+// minute its id names.
 func prComment(id int64, body, login, authorAssociation string) string {
+	kind := "User"
+	if strings.HasSuffix(login, "[bot]") {
+		kind = "Bot"
+	}
 	raw, err := json.Marshal(map[string]any{
 		"id": id, "body": body, "author_association": authorAssociation,
-		"user": map[string]any{"login": login},
+		"created_at": fmt.Sprintf("2026-01-02T03:%02d:00Z", id),
+		"user":       map[string]any{"login": login, "type": kind},
 	})
 	if err != nil {
 		panic(err)
@@ -401,6 +410,12 @@ func TestReadAnsweredThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t 
 	}
 	if thread.RootAuthor != "agtk-code-review[bot]" || len(thread.Replies) == 1 && thread.Replies[0].Author != "someone" {
 		t.Errorf("the authors read as %+v", thread)
+	}
+	if !thread.RootBot || thread.Replies[0].Bot {
+		t.Errorf("the kinds of account read as %+v", thread)
+	}
+	if thread.CreatedAt != "2026-01-02T03:01:00Z" || thread.Replies[0].CreatedAt != "2026-01-02T03:02:00Z" {
+		t.Errorf("the times read as %+v", thread)
 	}
 	if len(thread.Replies) != 1 || thread.Replies[0].Body != "not a defect" || thread.Replies[0].AuthorAssociation != "OWNER" {
 		t.Errorf("the reply read as %+v", thread.Replies)

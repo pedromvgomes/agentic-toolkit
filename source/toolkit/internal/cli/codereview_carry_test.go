@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -493,5 +494,55 @@ func TestTheFindingsOfAnUnreportedPassAreNamed(t *testing.T) {
 	}
 	if got, said := l.carries(false); len(got) != 0 || !strings.Contains(said, f.Fingerprint()) {
 		t.Errorf("a finding nobody triaged gave %v and said %q", got, said)
+	}
+}
+
+// A carried finding keeps what its validator answered, and one nobody validated
+// is given no verdict.
+func TestACarriedFindingKeepsItsVerdict(t *testing.T) {
+	for _, verdict := range []*reviewrun.Verdict{nil, {Verdict: "confirmed", Severity: reviewrun.SeverityRed, Reason: "it runs"}} {
+		f := bug(4, "unfixed")
+		f.Severity, f.Verdict = reviewrun.SeverityRed, verdict
+		raw, err := json.Marshal(findingRow(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row map[string]any
+		if err := json.Unmarshal(raw, &row); err != nil {
+			t.Fatal(err)
+		}
+		got, err := findingOf(reviewloop.OpenFinding{Fingerprint: f.Fingerprint(), Outcome: reviewloop.OpenCarried, Finding: row})
+		if err != nil || !reflect.DeepEqual(got.Verdict, verdict) {
+			t.Errorf("a finding with verdict %+v is carried with %+v: %v", verdict, got.Verdict, err)
+		}
+	}
+}
+
+// Only a review that carried findings hands the local phase over, so what a
+// later local pass leaves open is still carried.
+func TestAReviewThatCarriedNothingHandsNothingOver(t *testing.T) {
+	l := newLocalPhase(t)
+	l.pass(nil, []map[string]any{}...)
+	wantPosted(t, "the review of a clean branch", l.review(false))
+	l.commit(1)
+	f := bug(4, "found later")
+	l.pass([]reviewrun.Finding{f}, decided(f, nil))
+	if got, said := l.carries(false); len(got) != 1 {
+		t.Errorf("a finding left open after a review that carried none gives %v, and said %q", got, said)
+	}
+}
+
+func TestAHandOverThatFailsIsReported(t *testing.T) {
+	l := newLocalPhase(t)
+	f := bug(4, "unfixed")
+	l.pass([]reviewrun.Finding{f}, decided(f, nil))
+	target := &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}
+	for ref, warns := range map[string]bool{"feature/x": false, "feature/gone": true} {
+		var errOut bytes.Buffer
+		target.pr.HeadRef = ref
+		handOver(&Env{Stderr: &errOut}, l.work, target)
+		if strings.Contains(errOut.String(), "the next review may add them again") != warns {
+			t.Errorf("handing %s over said %q", ref, errOut.String())
+		}
 	}
 }

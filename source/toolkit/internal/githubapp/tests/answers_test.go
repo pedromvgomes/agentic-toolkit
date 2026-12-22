@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
@@ -32,6 +33,23 @@ func TestOnlyWriteAccessIsWriteAccess(t *testing.T) {
 	} {
 		if p.CanWrite() != want {
 			t.Errorf("%+v can write: %v", p, !want)
+		}
+	}
+}
+
+// A fork's branch is named by its author, and a fork since deleted names no
+// repository at all.
+func TestAPullRequestSaysWhetherItsBranchIsAForks(t *testing.T) {
+	for head, want := range map[string]bool{`{"full_name":"acme/widgets"}`: false, `{"full_name":"mallory/widgets"}`: true, `null`: true} {
+		c, net := readClient(t, exchange{method: http.MethodGet, path: "/repos/acme/widgets/pulls/7", status: 200,
+			body: `{"number":7,"state":"open","base":{"sha":"b","ref":"main","repo":{"full_name":"acme/widgets"}},"head":{"sha":"h","ref":"feature/x","repo":` + head + `}}`})
+		pr, err := c.ReadPullRequest(context.Background(), 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		net.done()
+		if pr.Fork != want {
+			t.Errorf("a head repository of %s reads as a fork: %v", head, pr.Fork)
 		}
 	}
 }

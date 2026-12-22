@@ -368,10 +368,6 @@ func (l *Ledger) addAsked(q Asked) {
 	l.doc["entries"] = entries
 }
 
-// Unsaved reports whether the ledger is one Rebuild put together that no Save
-// has written yet.
-func (l *Ledger) Unsaved() bool { return l.replaces }
-
 // answerSummary adds to out the answers the next pass carries out, and that the
 // ledger was put back from its pull request.
 func answerSummary(ledger, out obj) {

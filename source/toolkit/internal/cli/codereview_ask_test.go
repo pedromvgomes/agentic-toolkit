@@ -120,6 +120,8 @@ type askNet struct {
 	threads []askThread
 	reviews []githubapp.ReviewPayload
 	labels  string
+	// labelStays has GitHub refuse to take a label off.
+	labelStays bool
 	// headRepo is the repository the pull request's branch is in, when it is
 	// not the reviewed one.
 	headRepo string
@@ -165,6 +167,9 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "/collaborators/"+who+"/permission") {
 			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 		}
+	}
+	if req.Method == http.MethodDelete && n.labelStays {
+		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 	}
 	if req.Method == http.MethodDelete {
 		n.posts = append(n.posts, "delete "+strings.TrimPrefix(req.URL.Path, "/repos/acme/widgets"))
@@ -435,8 +440,8 @@ func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
 	}
 	labelled := len(n.posts)
 	n.threads[0].replies = []askReply{{who: "owner", body: "agtk: direct hold the lock", minute: 1}}
-	if _, err := n.ask(); err != nil || len(n.reviews) != 1 || len(n.posts) != labelled {
-		t.Errorf("a question with a reply not acted on yet was asked again, or labelled: %v, %v", n.posts, err)
+	if out, err := n.ask(); err != nil || len(n.reviews) != 1 || len(n.posts) != labelled || !strings.Contains(out, "Nothing to ask: every question has a reply") {
+		t.Errorf("a question with a reply not acted on yet was asked again, or labelled: %v, %v\n%s", n.posts, err, out)
 	}
 
 	n.perms = map[string]string{"owner": "admin"}
@@ -522,8 +527,9 @@ func TestAskSaysHowToCreateAMissingLabelAndKeepsTheQuestion(t *testing.T) {
 		t.Errorf("the question was lost or its address not printed:\n%s", out)
 	}
 	n.labels = `[{"name":"agtk:needs-human"}]`
-	if _, err := n.ask(); err != nil || len(n.reviews) != 1 || n.posts[len(n.posts)-1] != "token /issues/7/labels" {
-		t.Errorf("the next ask did not label the pull request alone: %v, %v", n.posts, err)
+	if out, err = n.ask(); err != nil || len(n.reviews) != 1 || n.posts[len(n.posts)-1] != "token /issues/7/labels" ||
+		!strings.Contains(out, "Labelled acme/widgets#7 agtk:needs-human.") {
+		t.Errorf("the next ask did not label the pull request alone, or did not say so: %v, %v\n%s", n.posts, err, out)
 	}
 }
 
@@ -581,4 +587,28 @@ func TestTheLoopAsksAndAnswersNothingOnAFork(t *testing.T) {
 	}
 	a.headRepo = ""
 	a.wantUntouched("a fork", out)
+}
+
+// A run that posts one question beside one still open has something to say of
+// each.
+func TestAskNamesTheQuestionPostedAndTheOneStillOpen(t *testing.T) {
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"), bug(4, "four"))
+	n := newAskNet(p)
+	if _, err := n.ask(); err != nil || len(n.threads) != 2 {
+		t.Fatalf("%d questions were posted: %v", len(n.threads), err)
+	}
+	n.threads = n.threads[:1]
+	out, err := n.ask()
+	if err != nil || !strings.Contains(out, "asked: ") || !strings.Contains(out, "already asked, no reply yet: ") || strings.Contains(out, "Nothing to ask") {
+		t.Errorf("ask says %v:\n%s", err, out)
+	}
+}
+
+func TestAskWithNoLedgerSaysItIsAbsent(t *testing.T) {
+	l := newLocalPhase(t)
+	_, err := readAsking(l.work)
+	if err == nil || !strings.Contains(err.Error(), "no ledger of the pr phase to read a question from (absent)") {
+		t.Errorf("a missing ledger gave %v", err)
+	}
 }
