@@ -13,7 +13,6 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
 
 // exitCodeError ends the command with code. When err is set it is printed
@@ -155,7 +154,7 @@ const (
 		"  8  action needed: a check run or status failed, or a review thread is\n" +
 		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
 		"  9  question open: nothing needs action and the review loop's question to\n" +
-		"     the owner has no reply; each is named\n" +
+		"     the owner has no answer that counts; each is named\n" +
 		"  1  the command did not start: a malformed pull request reference, or an\n" +
 		"     argument rejected before polling (--poll, --cap, --lydite-app)\n" +
 		"  2  the command did not start: a flag or argument-count error\n" +
@@ -248,8 +247,8 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
-		Question: func(t githubapp.ReviewThread) bool {
-			return reviewpost.OpenQuestion(ctx, t, func() ([]githubapp.AnsweredThread, error) { return reader.ReadAnsweredThreads(ctx, number) }, reader)
+		Questions: func(ctx context.Context, threads []githubapp.ReviewThread) (map[int]bool, error) {
+			return openQuestions(ctx, reader, number, threads)
 		},
 		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})

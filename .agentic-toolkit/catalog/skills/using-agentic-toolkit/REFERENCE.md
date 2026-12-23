@@ -377,8 +377,8 @@ put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
 ## 3g. Answer the review loop's questions
 
 A pull request labelled `agtk:needs-human` waits for its owner: `agtk code-review ask --pr N` posted an
-**Owner question** thread per decision, and `agtk pr wait` exits 9 while one has no reply and nothing
-else needs action. The pull request opens whatever the review before it ended as, so such a thread can
+**Owner question** thread per decision, and `agtk pr wait` exits 9 while one has no answer from an
+account that can push and nothing else needs action. The pull request opens whatever the review before it ended as, so such a thread can
 concern a finding carried from there.
 
 The owner replies on the thread, from an account that can push, with a line it offers: `agtk: defer` (to

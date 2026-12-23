@@ -295,6 +295,44 @@ func readQuestions(ctx context.Context, threads []githubapp.AnsweredThread, app 
 	return out
 }
 
+// openQuestions is the index of each of threads that is a question an App's account
+// asked, not resolved and with no answer that counts, as `ask` and `answers` judge
+// it. It reads the replies once, and only when a thread holds a question's marker.
+func openQuestions(ctx context.Context, reader answeredThreadReader, number int, threads []githubapp.ReviewThread) (map[int]bool, error) {
+	asked := map[string]bool{}
+	for _, t := range threads {
+		if ref, ok := reviewpost.ParseQuestionMarker(t.Body); ok && !t.Resolved {
+			asked[ref.ID] = true
+		}
+	}
+	if len(asked) == 0 {
+		return nil, nil
+	}
+	answered, err := reader.ReadAnsweredThreads(ctx, number)
+	if err != nil {
+		return nil, fmt.Errorf("read the replies to the owner's questions on pull request %d: %w", number, err)
+	}
+	open := map[int]bool{}
+	for _, q := range readQuestions(ctx, answered, loginOfApp(answered, asked), reader, nil) {
+		if err := q.unreadable(); err != nil && !q.thread.Truncated && !q.thread.Resolved {
+			return nil, fmt.Errorf("an answer to %s was not judged: %w", q.ref.ID, err)
+		}
+		for i, t := range threads {
+			if t.Body == q.thread.Body && t.RootAuthor == q.thread.RootAuthor && !t.Resolved && (q.answer == nil || q.thread.Truncated) {
+				open[i] = true
+			}
+		}
+	}
+	return open, nil
+}
+
+// answeredThreadReader reads a pull request's threads with their replies, and who
+// may answer on them.
+type answeredThreadReader interface {
+	reviewpost.PermissionReader
+	ReadAnsweredThreads(ctx context.Context, number int) ([]githubapp.AnsweredThread, error)
+}
+
 // liveQuestions is the questions of asked the loop still waits on, on a machine
 // with no ledger to say. It prints why each other answer is not applied.
 //

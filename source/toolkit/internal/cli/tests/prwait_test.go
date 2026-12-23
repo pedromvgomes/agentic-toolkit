@@ -232,7 +232,7 @@ func TestPRWaitExitsQuestionOpenWhileTheOwnerHasNotReplied(t *testing.T) {
 	pr := cleanPR()
 	pr.threads = `[{"path":"calc.go","isResolved":false,"isOutdated":false,"comments":{"nodes":[{"body":` +
 		`"This bug needs your decision\n\n<!-- agtk:question v1 id=0123456789ab.3 about=bug finding=0123456789ab pass=3 options=defer,stop -->",` +
-		`"viewerDidAuthor":false,"author":{"login":"review-app"}}]},"latest":{"nodes":[{"author":{"login":"review-app"}}]}}]`
+		`"viewerDidAuthor":false,"createdAt":"2026-01-02T03:00:00Z","author":{"login":"review-app","__typename":"Bot"}}]},"latest":{"nodes":[{"author":{"login":"review-app"}}]}}]`
 	useGitHub(t, pr.handle)
 
 	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--json")

@@ -92,12 +92,10 @@
 // opened, or anybody else spoke last on, is judged as above, so copying
 // lydite's text into a comment does not hide it.
 //
-// An Owner question the review loop asked, unresolved and with nobody else
-// having spoken on it, is left out of the thread judgement too: the session
-// cannot answer it. Once somebody replies, it is judged as above. A question is
-// known by its marker alone, because a token cannot tell which account is the
-// App's; a marker somebody else wrote ends the wait for a person to look, as
-// their thread would have, and hides no failing check and no other thread.
+// An Owner question the review loop asked, unresolved and with no answer that
+// counts, is left out of the thread judgement too: the session cannot answer it.
+// Once an account that can push answers it, it is judged as above, and so is a
+// marker an App's account did not write.
 //
 // Only a person resolves a thread, so an answered thread stays unresolved
 // until one does. It is reported as a count beside the verdict and never
@@ -248,10 +246,11 @@ type Options struct {
 	// read, and only a thread wholly by that account is left out of the
 	// thread judgement. DefaultLyditeApp when empty.
 	LyditeApp string
-	// Question tells an open Owner question from any other thread. It is handed
-	// in because the marker it reads belongs to a package that also posts,
-	// which a wait may not import. No thread is a question when nil.
-	Question func(githubapp.ReviewThread) bool
+	// Questions gives the index of each of a poll's threads that is an open Owner
+	// question. It is handed in because the marker it reads belongs to a package
+	// that also posts, which a wait may not import. An error fails the poll as any
+	// other read's does. No thread is a question when nil.
+	Questions func(context.Context, []githubapp.ReviewThread) (map[int]bool, error)
 	// FailFast ends the wait on the first poll that finds a failure, a
 	// waiting thread or an open question, with checks still running. Left
 	// unset, each is judged only once nothing is pending: a check still
@@ -373,6 +372,9 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 	for {
 		res.Polls++
 		poll, err := read(ctx, reader, opts.Number, res.HeadSHA, &res.Viewer)
+		if err == nil && opts.Questions != nil {
+			poll.questions, err = opts.Questions(ctx, poll.threads)
+		}
 		if err == nil {
 			res.State = poll.pr.State
 			switch {
@@ -397,7 +399,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		} else {
 			failures = 0
 			res.Err = nil
-			j := judge(poll, res.Viewer, lyditeApp, opts.WaitForReferral, opts.Question)
+			j := judge(poll, res.Viewer, lyditeApp, opts.WaitForReferral)
 			res.Failing, res.Pending, res.WaitingThreads, res.ReferralPending = j.failing, j.pending, j.waiting, j.referral
 			res.AnsweredUnresolved, res.Questions = j.answered, j.questions
 			now := clock.Now()
@@ -460,6 +462,8 @@ type polled struct {
 	statuses  githubapp.CombinedStatus
 	comments  []githubapp.IssueComment
 	threads   []githubapp.ReviewThread
+	// questions is the index of each of threads that is an open Owner question.
+	questions map[int]bool
 }
 
 // read makes one poll's reads. The head's checks are read only once the pull
@@ -526,7 +530,7 @@ type judgement struct {
 // passingConclusions are the check run conclusions a clean head may carry.
 var passingConclusions = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-func judge(p polled, viewer, lyditeApp string, waitForReferral bool, question func(githubapp.ReviewThread) bool) judgement {
+func judge(p polled, viewer, lyditeApp string, waitForReferral bool) judgement {
 	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}, questions: []Thread{}}
 	runs, bare := current(p.runs, p.workflows)
 	for _, run := range runs {
@@ -561,12 +565,12 @@ func judge(p polled, viewer, lyditeApp string, waitForReferral bool, question fu
 		j.empty = true
 		j.pending = append(j.pending, Item{Kind: "none", Name: "no checks registered on the head", State: "pending"})
 	}
-	for _, thread := range p.threads {
+	for i, thread := range p.threads {
 		named := Thread{Path: thread.Path, Outdated: thread.Outdated, Excerpt: excerpt(thread.Body)}
 		switch {
 		case thread.Resolved:
 		case lyditeThread(thread, lyditeApp):
-		case question != nil && question(thread):
+		case p.questions[i]:
 			j.questions = append(j.questions, named)
 		case answeredBy(thread, viewer):
 			j.answered++

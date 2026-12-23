@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,13 +10,6 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
-
-// anybodyWrites is a repository every account can push to.
-type anybodyWrites struct{}
-
-func (anybodyWrites) ReadPermission(context.Context, string) (githubapp.Permission, error) {
-	return githubapp.Permission{Permission: "write"}, nil
-}
 
 func questionThread(last string) githubapp.ReviewThread {
 	ref := reviewpost.QuestionRef{ID: "0123456789ab.3", About: reviewpost.AskBug, Finding: "0123456789ab", Pass: 3, Options: []string{"defer", "stop"}}
@@ -26,10 +20,13 @@ func questionThread(last string) githubapp.ReviewThread {
 func waitForOwner(reader *fakeReader, clock *fakeClock) prwait.Result {
 	return prwait.Wait(context.Background(), reader, prwait.Options{
 		Number: 7, Poll: 5 * time.Minute, Cap: 2 * time.Hour, Clock: clock,
-		Question: func(t githubapp.ReviewThread) bool {
-			return reviewpost.OpenQuestion(context.Background(), t, func() ([]githubapp.AnsweredThread, error) {
-				return []githubapp.AnsweredThread{{ReviewThread: t, Replies: []githubapp.ThreadReply{{Author: t.LastAuthor, Body: "agtk: stop"}}}}, nil
-			}, anybodyWrites{})
+		Questions: func(_ context.Context, threads []githubapp.ReviewThread) (map[int]bool, error) {
+			open := map[int]bool{}
+			for i, t := range threads {
+				_, asks := reviewpost.ParseQuestionMarker(t.Body)
+				open[i] = asks && !t.Resolved && t.LastAuthor == t.RootAuthor
+			}
+			return open, nil
 		},
 	})
 }
@@ -87,5 +84,25 @@ func TestAnOpenQuestionWaitsForTheFirstChecksOfAHead(t *testing.T) {
 	}}, newClock())
 	if res.Verdict != prwait.ActionNeeded || res.Polls != 2 {
 		t.Errorf("verdict %q after %d polls, want action-needed after 2", res.Verdict, res.Polls)
+	}
+}
+
+// What a question's thread answers may fail to be read as anything else may, which
+// is no verdict until it fails three polls in a row.
+func TestAQuestionThatCannotBeReadIsAFailedPoll(t *testing.T) {
+	for fails, want := range map[int]prwait.Verdict{2: prwait.Clean, 3: prwait.CouldNotRead} {
+		reads := 0
+		res := prwait.Wait(context.Background(), &fakeReader{states: []state{{pr: open(headA), runs: []githubapp.CheckRun{run("build", "completed", "success")}}}}, prwait.Options{
+			Number: 7, Poll: 5 * time.Minute, Cap: 2 * time.Hour, Clock: newClock(),
+			Questions: func(context.Context, []githubapp.ReviewThread) (map[int]bool, error) {
+				if reads++; reads <= fails {
+					return nil, errors.New("bad gateway")
+				}
+				return nil, nil
+			},
+		})
+		if res.Verdict != want {
+			t.Errorf("after %d failed reads the verdict is %q, want %q", fails, res.Verdict, want)
+		}
 	}
 }

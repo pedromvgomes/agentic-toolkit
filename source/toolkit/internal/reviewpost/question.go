@@ -2,7 +2,6 @@ package reviewpost
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -178,31 +177,6 @@ func ParseQuestionMarker(body string) (QuestionRef, bool) {
 		r.Options = strings.Split(v, ",")
 	}
 	return r, r.ID != "" && r.Subject() != ""
-}
-
-// OpenQuestion reports whether thread asks a question that is not resolved and has
-// no answer that counts, as ReadAnswer judges it. replies reads the pull request's
-// threads with their replies, and is called only when somebody other than whoever
-// asked spoke last. A question whose replies cannot be read is open.
-func OpenQuestion(ctx context.Context, thread githubapp.ReviewThread, replies func() ([]githubapp.AnsweredThread, error), perms PermissionReader) bool {
-	ref, ok := ParseQuestionMarker(thread.Body)
-	if !ok || thread.Resolved {
-		return false
-	}
-	if strings.EqualFold(thread.LastAuthor, thread.RootAuthor) {
-		return true
-	}
-	threads, err := replies()
-	if err != nil {
-		return true
-	}
-	return !slices.ContainsFunc(threads, func(t githubapp.AnsweredThread) bool {
-		if t.Body != thread.Body || t.RootAuthor != thread.RootAuthor {
-			return false
-		}
-		answer, _ := ReadAnswer(ctx, ref, t, t.RootAuthor, perms)
-		return answer != nil
-	})
 }
 
 // questionTitles opens a question's thread, by what it is about.
