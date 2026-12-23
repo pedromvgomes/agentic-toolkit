@@ -47,19 +47,7 @@ func OpenFindings(dir, branch, head string, pr int) (findings []OpenFinding, los
 	if handed, ok := l.doc["handed_over"].(obj); ok && ledgerdoc.AsInt(handed["pull_request"]) == int64(pr) {
 		return nil, "", nil
 	}
-	// The open step's findings are of a history the head left. The recorded
-	// steps' are not, and stand without it.
-	if l.openedOutside(head) {
-		l.doc["open"] = nil
-	}
 	return l.openFindings(), "", nil
-}
-
-// openedOutside reports whether the open step began at a commit head's history
-// does not hold.
-func (l *Ledger) openedOutside(head string) bool {
-	open := openStepOf(l.doc)
-	return open.Head != "" && !l.git.IsAncestor(open.Head, head)
 }
 
 // HandOver records that the open findings of branch's local phase are on pull
@@ -97,12 +85,13 @@ func readLocal(dir, branch, head string) (*Ledger, string, error) {
 	if doc == nil || err != nil {
 		return nil, lost, err
 	}
-	l := &Ledger{path: path, git: git, doc: doc}
-	// A ledger with no recorded step is held to the history by its open one.
-	if len(ledgerdoc.AsList(doc["steps"])) == 0 && l.openedOutside(head) {
-		return nil, "its open step began at " + ledgerdoc.Prefix(openStepOf(doc).Head, 12) + ", which is not in this branch's history", nil
+	// A ledger with no recorded step is held to the history by its open one. With
+	// one, the branch is the ledger's, and what the open step's review reported
+	// stands though the commit it began at was reworded since.
+	if open := openStepOf(doc); len(ledgerdoc.AsList(doc["steps"])) == 0 && open.Head != "" && !git.IsAncestor(open.Head, head) {
+		return nil, "its open step began at " + ledgerdoc.Prefix(open.Head, 12) + ", which is not in this branch's history", nil
 	}
-	return l, "", nil
+	return &Ledger{path: path, git: git, doc: doc}, "", nil
 }
 
 // openFindings is every finding that stands, in the order each was first left

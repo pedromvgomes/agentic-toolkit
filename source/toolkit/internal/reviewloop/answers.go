@@ -1,7 +1,6 @@
 package reviewloop
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 
@@ -69,8 +68,9 @@ func answersOf(ledger obj) []Answer {
 	return out
 }
 
-// Created is when the ledger was begun.
-func (l *Ledger) Created() string { return ledgerdoc.AsString(l.doc["created"]) }
+// ID names the ledger among those the branch has had. It is empty for one written
+// without it.
+func (l *Ledger) ID() string { return ledgerdoc.AsString(l.doc["id"]) }
 
 // Answers is every answer applied to the phase, oldest first.
 func (l *Ledger) Answers() []Answer { return answersOf(l.doc) }
@@ -208,6 +208,15 @@ func (l *Ledger) Reviewed() string {
 	return ""
 }
 
+// Recorded is the last commit the ledger recorded, or where its open step began
+// when it recorded none.
+func (l *Ledger) Recorded() string {
+	if steps := ledgerdoc.AsList(l.doc["steps"]); len(steps) > 0 {
+		return ledgerdoc.AsString(steps[len(steps)-1].(obj)["head_after"])
+	}
+	return openStepOf(l.doc).Head
+}
+
 // Redesigned reports whether a redesign was run in the chain of the finding as
 // entry records it, or it was handed on because one was.
 func Redesigned(entry obj, chain []obj) bool {
@@ -221,8 +230,8 @@ type Asked struct {
 	// ID is the question's id. A rejected step's ends in the time of its last
 	// rejected report.
 	ID string
-	// At is when it was asked.
-	At string
+	// Ledger is the ID of the ledger that asked it.
+	Ledger string
 	// Finding is the fingerprint asked about, Path its file, and Injection that
 	// it is a prompt-injection finding.
 	Finding, Path string
@@ -247,8 +256,9 @@ type AskedFix struct {
 	Finding, Commit string
 }
 
-// Rebuild is the pr phase's ledger put back from the questions on its pull
-// request, for a machine that has none. It takes the ledger's lock as Load does,
+// Rebuild is the pr phase's ledger put back from the questions it left on its pull
+// request, for a machine that has none. asked is of one ledger, whose ID the
+// rebuilt one keeps. It takes the ledger's lock as Load does,
 // returns the stored ledger when there is one after all, and writes nothing
 // until Save.
 //
@@ -292,8 +302,6 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 		return err
 	}
 	last := slices.MaxFunc(asked, func(a, b Asked) int { return int(a.Passes - b.Passes) })
-	// The questions were asked under the ledger this one stands for.
-	created := slices.MinFunc(asked, func(a, b Asked) int { return cmp.Compare(a.At, b.At) }).At
 	if !l.git.IsAncestor(last.Reviewed, head) {
 		return ledgerdoc.Refuse("question %s was asked after a review of %s, which is not in this branch's history: "+
 			"check out the pull request's head", last.ID, ledgerdoc.Prefix(last.Reviewed, 12))
@@ -303,7 +311,7 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 		steps = append(steps, obj{"step": "pass", "pass": n + 1, "head_before": last.Reviewed, "head_after": last.Reviewed,
 			"commits": []any{}, "fingerprints": []any{}, "unfixed": []any{}, "warnings": []any{}, "recorded": now()})
 	}
-	l.doc = obj{"version": Version, "phase": "pr", "branch": branch, "max": max(DefaultMax, last.Passes), "created": cmp.Or(created, now()),
+	l.doc = obj{"version": Version, "id": last.Ledger, "phase": "pr", "branch": branch, "max": max(DefaultMax, last.Passes), "created": now(),
 		"rebuilt": now(), "unreliable": nil, "open": nil, "steps": ledgerdoc.ListOrEmpty(steps), "entries": []any{}}
 	if originBase != "" {
 		l.doc["origin_base"] = originBase

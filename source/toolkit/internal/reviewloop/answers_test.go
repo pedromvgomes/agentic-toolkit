@@ -184,13 +184,13 @@ func TestRebuildGivesBackTheLedgerThereIs(t *testing.T) {
 
 func TestRebuildKeepsAChainRedesignedBeforeThePullRequest(t *testing.T) {
 	r := newRepo(t)
-	l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Pass: 1, Passes: 1, Reviewed: r.head(), Redesigned: "abcabcabcabc", At: "2026-01-02T03:00:00Z"}}, "")
+	l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Pass: 1, Passes: 1, Reviewed: r.head(), Redesigned: "abcabcabcabc", Ledger: "abc"}}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Release()
-	if e := l.Entries(); len(e) != 1 || e[0]["redesigned_chain"] != "abcabcabcabc" || l.Created() != "2026-01-02T03:00:00Z" {
-		t.Errorf("the rebuilt ledger holds %v, begun %s", e, l.Created())
+	if e := l.Entries(); len(e) != 1 || e[0]["redesigned_chain"] != "abcabcabcabc" || l.ID() != "abc" {
+		t.Errorf("the rebuilt ledger holds %v, with id %s", e, l.ID())
 	}
 }
 
@@ -203,9 +203,9 @@ func TestRebuildPutsBackWhatTheQuestionsState(t *testing.T) {
 		return []AskedFix{{"fp-1", one}, {"fp-2", two}, {"fp-gone", "0123456789ab"}, {"fp-none", ""}, {self, two}}
 	}
 	asked := []Asked{
-		{ID: "fp-3.3", Finding: "fp-3", Path: "a.go", Pass: 3, Passes: 3, Reviewed: two, Redesign: true, Chain: chain("fp-3"), At: "2026-01-02T04:00:00Z"},
-		{ID: "fp-4.3", Finding: "fp-4", Path: "a.go", Pass: 3, Passes: 3, Reviewed: two, Chain: chain("fp-4"), At: "2026-01-02T05:00:00Z"},
-		{ID: "fp-0.1", Finding: "fp-0", Path: "a.go", Injection: true, Pass: 1, Passes: 1, Reviewed: one, At: "2026-01-02T03:00:00Z"},
+		{ID: "fp-3.3", Finding: "fp-3", Path: "a.go", Pass: 3, Passes: 3, Reviewed: two, Redesign: true, Chain: chain("fp-3"), Ledger: "abc"},
+		{ID: "fp-4.3", Finding: "fp-4", Path: "a.go", Pass: 3, Passes: 3, Reviewed: two, Chain: chain("fp-4"), Ledger: "abc"},
+		{ID: "fp-0.1", Finding: "fp-0", Path: "a.go", Injection: true, Pass: 1, Passes: 1, Reviewed: one, Ledger: "abc"},
 	}
 	fix := func(fp, commit string, on any) obj {
 		e := obj{"pass": int64(2), "fingerprint": fp, "decision": "fix", "outcome": "fixed", "commit": commit, "dismissal_check": nil}
@@ -232,7 +232,7 @@ func TestRebuildPutsBackWhatTheQuestionsState(t *testing.T) {
 		t.Errorf("the entries are\n%v, want\n%v", got, want)
 	}
 	steps := ledgerdoc.AsList(l.doc["steps"])
-	if len(steps) != 3 || l.Created() != "2026-01-02T03:00:00Z" || l.doc["origin_base"] != "base" {
+	if len(steps) != 3 || l.ID() != "abc" || l.doc["origin_base"] != "base" {
 		t.Fatalf("the ledger is %v", l.doc)
 	}
 	for n, raw := range steps {

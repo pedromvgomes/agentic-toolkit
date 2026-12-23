@@ -40,10 +40,12 @@
 package reviewloop
 
 import (
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
@@ -105,6 +107,11 @@ func newLoop(o Options) *loop {
 }
 
 func (lp *loop) finish(err error) (int, error) { return ledgerdoc.Finish(lp.Stderr, err) }
+
+// newID names a ledger, so that a question can say which one asks it.
+func newID() string {
+	return strings.ToLower(rand.Text()[:12])
+}
 
 func now() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05Z")
@@ -261,7 +268,7 @@ func (lp *loop) readForBegin(b BeginOptions, path, branch string) (*Ledger, obj,
 		extra = obj{"ledger_state": "resumed"}
 	}
 	if doc == nil {
-		doc = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": max,
+		doc = obj{"version": Version, "id": newID(), "phase": b.Phase, "branch": branch, "max": max,
 			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
 	}
 	return &Ledger{path: path, git: lp.git, doc: doc}, extra, nil

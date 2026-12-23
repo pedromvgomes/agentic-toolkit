@@ -109,7 +109,9 @@ type askThread struct {
 	replies []askReply
 }
 
-// askReply is a reply on a thread, at a minute after every thread was posted. bot
+// askReply is a reply on a thread, at a minute after every thread was posted. Both
+// are years behind the clock the ledger is kept by, as GitHub's need not agree with
+// it. bot
 // writes it from an App's account.
 type askReply struct {
 	who, body string
@@ -234,9 +236,9 @@ func (n *askNet) threadsAnswer(asApp bool) string {
 			return fmt.Sprintf(`{"body":%s,"viewerDidAuthor":%v,"author":{"login":%q,"__typename":%q},"url":%q,"createdAt":%q}`,
 				quoted(body), asApp && who == appLogin && bot, who, kind, askReply{who: who, minute: minute}.url(), at)
 		}
-		comments := []string{comment(t.root, t.body, t.root == appLogin, 0, cmp.Or(t.at, fmt.Sprintf("2099-01-02T03:00:%02dZ", place)))}
+		comments := []string{comment(t.root, t.body, t.root == appLogin, 0, cmp.Or(t.at, fmt.Sprintf("2020-01-02T03:00:%02dZ", place)))}
 		for _, r := range t.replies {
-			comments = append(comments, comment(r.who, r.body, r.bot, r.minute, fmt.Sprintf("2099-01-02T03:%02d:00Z", r.minute)))
+			comments = append(comments, comment(r.who, r.body, r.bot, r.minute, fmt.Sprintf("2020-01-02T03:%02d:00Z", r.minute)))
 		}
 		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":%v},"nodes":[%s]},`+
 			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, n.longThreads, strings.Join(comments, ","), t.last))
@@ -454,12 +456,12 @@ func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
 		t.Errorf("an unanswered question was asked %d times: %v", len(n.reviews), err)
 	}
 	labelled := len(n.posts)
+	n.perms = map[string]string{"owner": "admin"}
 	n.threads[0].replies = []askReply{{who: "owner", body: "agtk: direct hold the lock", minute: 1}}
-	if out, err := n.ask(); err != nil || len(n.reviews) != 1 || len(n.posts) != labelled || !strings.Contains(out, "Nothing to ask: every question has a reply") {
-		t.Errorf("a question with a reply not acted on yet was asked again, or labelled: %v, %v\n%s", n.posts, err, out)
+	if out, err := n.ask(); err != nil || len(n.reviews) != 1 || len(n.posts) != labelled || !strings.Contains(out, "Nothing to ask: every question has an answer") {
+		t.Errorf("a question with an answer not acted on yet was asked again, or labelled: %v, %v\n%s", n.posts, err, out)
 	}
 
-	n.perms = map[string]string{"owner": "admin"}
 	asked{n, first.ID}.apply()
 	again := bug(4, "three")
 	p.pass(5, []reviewrun.Finding{again}, decided(again, map[string]any{"outcome": "asked", "reason": "the direction did not work"}))
@@ -615,7 +617,7 @@ func TestAskNamesTheQuestionPostedAndTheOneStillOpen(t *testing.T) {
 	}
 	n.threads = n.threads[:1]
 	out, err := n.ask()
-	if err != nil || !strings.Contains(out, "asked: ") || !strings.Contains(out, "already asked, no reply yet: ") || strings.Contains(out, "Nothing to ask") {
+	if err != nil || !strings.Contains(out, "asked: ") || !strings.Contains(out, "already asked, no answer yet: ") || strings.Contains(out, "Nothing to ask") {
 		t.Errorf("ask says %v:\n%s", err, out)
 	}
 }

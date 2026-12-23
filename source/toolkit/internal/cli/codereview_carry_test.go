@@ -548,7 +548,7 @@ func TestAHandOverThatFailsIsReported(t *testing.T) {
 }
 
 // The findings of recorded passes stand though the pass opened after them began
-// at a commit since rewritten.
+// at a commit since rewritten, and so does what that pass's review reported.
 func TestARewrittenOpenPassLosesNoRecordedFinding(t *testing.T) {
 	l := newLocalPhase(t)
 	for n, name := range []string{"one", "two"} {
@@ -563,10 +563,20 @@ func TestARewrittenOpenPassLosesNoRecordedFinding(t *testing.T) {
 	loopGit(t, l.work, "add", "c.go")
 	loopGit(t, l.work, "commit", "--quiet", "-m", "docs: another file")
 	l.begin("pass")
+	held := storedLedger(t, l.work, "local")
+	held["open"].(map[string]any)["reviewed"] = map[string]any{"head": l.headSHA, "at": "t", "available": true, "already_reviewed": false,
+		"cost_usd": 0, "scope": "", "fingerprints": []any{"999999999999"}}
+	raw, err := json.Marshal(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ledgerOf(t, l.work, "local"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	loopGit(t, l.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
 	l.headSHA = loopGit(t, l.work, "rev-parse", "HEAD")
-	if got, said := l.carries(false); len(got) != 1 || got[0].Fingerprint() != f.Fingerprint() {
-		t.Errorf("the recorded finding is not carried: %v, and said %q", got, said)
+	if got, said := l.carries(false); len(got) != 1 || got[0].Fingerprint() != f.Fingerprint() || !strings.Contains(said, "999999999999") {
+		t.Errorf("the recorded finding is not carried, or the open pass's not named: %v, and said %q", got, said)
 	}
 	handOver(&Env{Stderr: &bytes.Buffer{}}, l.work, &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}})
 	if storedLedger(t, l.work, "local")["open"] == nil {

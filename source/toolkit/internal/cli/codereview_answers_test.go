@@ -119,7 +119,7 @@ func TestADeferralIsCarriedOutByTheNextPass(t *testing.T) {
 	}
 	f := bug(4, "three")
 	want := reviewloop.Answer{Question: a.id, Option: "defer", Finding: f.Fingerprint(), How: "not worth it now", By: "owner",
-		URL: "https://github.test/c/owner-1", At: "2099-01-02T03:01:00Z", Passes: 3}
+		URL: "https://github.test/c/owner-1", At: "2020-01-02T03:01:00Z", Passes: 3}
 	if answers[0] != want {
 		t.Errorf("the ledger holds %+v, want %+v", answers[0], want)
 	}
@@ -548,14 +548,14 @@ func TestTheLoopTakesOnlyAPullRequestNumber(t *testing.T) {
 
 func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
 	const early, late = "2026-01-02T03:00:00Z", "2026-01-02T04:00:00Z"
-	bugAt := func(at, finding string, passes int64) askedThread {
-		return askedThread{ref: reviewpost.QuestionRef{ID: finding + ".1", Finding: finding, Pass: passes, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
+	bugAt := func(at, finding string, passes int64) postedQuestion {
+		return postedQuestion{ref: reviewpost.QuestionRef{ID: finding + ".1", Finding: finding, Pass: passes, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
 	}
-	step := func(at, id string, passes int64) askedThread {
-		return askedThread{ref: reviewpost.QuestionRef{ID: id, Step: "pass", Pass: passes + 1, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
+	step := func(at, id string, passes int64) postedQuestion {
+		return postedQuestion{ref: reviewpost.QuestionRef{ID: id, Step: "pass", Pass: passes + 1, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
 	}
 	for name, c := range map[string]struct {
-		other, asked askedThread
+		other, asked postedQuestion
 		want         bool
 	}{
 		"the same finding, later":                  {bugAt(late, "a", 3), bugAt(early, "a", 2), true},
@@ -603,7 +603,7 @@ func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
 // stale is a thread of a question asked before the ledger was begun, under one a
 // rewritten history lost.
 func stale(ref reviewpost.QuestionRef, reply string) askThread {
-	return askThread{path: "a.go", body: reviewpost.QuestionMarker(ref), root: appLogin, last: "owner", at: "2020-01-02T03:00:00Z",
+	return askThread{path: "a.go", body: reviewpost.QuestionMarker(ref), root: appLogin, last: "owner", at: "2019-01-02T03:00:00Z",
 		replies: []askReply{{who: "owner", body: reply, minute: 1}}}
 }
 
@@ -788,8 +788,10 @@ func TestWithNoLedgerOnlyTheQuestionAskedLastIsLive(t *testing.T) {
 	again := a.threads[len(a.threads)-1]
 	again.replies, again.last = nil, appLogin
 	again.body = strings.Replace(again.body, "id="+a.id, "id="+a.id+"9", 1)
+	other, _ := reviewpost.ParseQuestionMarker(again.body)
+	other.ID, other.Finding = "x.1", "222222222222"
 	resolved := again
-	resolved.resolved, resolved.body = true, reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x.1", About: reviewpost.AskBug, Finding: "222222222222"})
+	resolved.resolved, resolved.body = true, reviewpost.QuestionMarker(other)
 	a.threads = append(a.threads, again, resolved)
 	out := a.apply()
 	if !strings.Contains(out, "the loop has asked again since") || !strings.Contains(out, "no answer yet: "+a.id+"9") || strings.Contains(out, "x.1") {
@@ -811,5 +813,102 @@ func TestALedgerIsNotRebuiltOnAnotherHistory(t *testing.T) {
 	loopGit(t, a.p.work, "reset", "--quiet", "--hard", a.p.base)
 	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "the ledger is not rebuilt: ") || !strings.Contains(err.Error(), "check out the pull request's head") {
 		t.Errorf("a ledger was rebuilt on another history: %v\n%s", err, out)
+	}
+}
+
+// With no ledger the options are what the rebuilt one offers, as they are with
+// one: the passes taken since the older question count.
+func TestAnAnswerIsHeldToWhatTheLoopCanStillDoWithNoLedger(t *testing.T) {
+	a := tenPasses(t)
+	first, _ := reviewpost.ParseQuestionMarker(a.threads[1].body)
+	later := first
+	later.ID, later.Finding, later.Pass, later.Passes, later.Options, later.Chain = "222222222222.10", "222222222222", 10, 10, []string{"defer", "stop"}, nil
+	a.reply("owner", "agtk: direct hold the lock", 1)
+	a.threads = append(a.threads, askThread{path: "a.go", body: reviewpost.QuestionMarker(later), root: appLogin, last: appLogin})
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	out := a.apply()
+	if _, answers := a.phase(); len(answers) != 0 || !strings.Contains(out, "the question offers defer, stop, not") {
+		t.Errorf("a direction with no pass left was applied: %+v\n%s", answers, out)
+	}
+}
+
+// An owner resolves the threads they are done with, and an answer on one is still
+// to be applied.
+func TestAnAnswerOnAResolvedQuestionIsNotAskedForAgain(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	a.threads[len(a.threads)-1].resolved = true
+	if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
+		t.Fatalf("an answered question was asked again: %v\n%s", err, out)
+	}
+	a.apply()
+	if _, answers := a.phase(); len(answers) != 1 {
+		t.Errorf("the answer was not applied: %+v", answers)
+	}
+}
+
+// Anybody can reply on a public pull request. Whoever cannot push neither answers
+// for the owner nor takes their answer back.
+func TestAReplyFromWhoeverCannotPushChangesNoQuestion(t *testing.T) {
+	for name, c := range map[string]struct {
+		owner, reader string
+		questions     int
+		option        string
+	}{
+		"a refused answer is still asked again": {"agtk: direct hold the lock", "agtk: stop", 2, ""},
+		"an answer is not asked for again":      {"agtk: stop", "agtk: direct x", 1, "stop"},
+		"a comment is no answer":                {"", "agtk: defer", 2, ""},
+	} {
+		a := tenPasses(t)
+		if c.owner != "" {
+			a.reply("owner", c.owner, 1)
+		}
+		a.reply("reader", c.reader, 2)
+		if out, err := a.ask(); err != nil || len(a.questions()) != c.questions {
+			t.Errorf("%s: %d questions, want %d: %v\n%s", name, len(a.questions()), c.questions, err, out)
+		}
+		a.apply()
+		if _, answers := a.phase(); (len(answers) == 1) != (c.option != "") || len(answers) == 1 && answers[0].Option != c.option {
+			t.Errorf("%s: applied %+v", name, answers)
+		}
+	}
+}
+
+// Without a ledger the questions of one lost to a rewritten history neither end
+// the loop begun after it nor stand in its way.
+func TestWithNoLedgerOnlyTheNewestLedgersQuestionsAreLive(t *testing.T) {
+	for _, passes := range []int64{1, 9} {
+		a := askedBug(t)
+		old := stale(reviewpost.QuestionRef{ID: "111111111111.9", About: reviewpost.AskBug, Ledger: "old", Finding: "111111111111", Pass: passes, Passes: passes,
+			Reviewed: strings.Repeat("1", 40), Recorded: strings.Repeat("1", 40), Options: []string{"defer", "stop"}}, "agtk: stop")
+		a.threads = append([]askThread{old}, a.threads...)
+		a.reply("owner", "agtk: defer", 2)
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		out := a.apply()
+		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "defer" || !strings.Contains(out, "not applied: 111111111111.9 stop: it was asked before") {
+			t.Errorf("an old question of %d passes: applied %+v\n%s", passes, answers, out)
+		}
+	}
+}
+
+// The branch was rewritten and no loop has asked since, so there is nothing to
+// apply and the loop may start over.
+func TestWithNoLedgerNoQuestionOfARewrittenHistoryIsLive(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: stop", 1)
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	loopGit(t, a.p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
+	a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
+	loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	n := *a.askNet
+	n.p = a.p
+	if out := (asked{&n, a.id}).apply(); !strings.Contains(out, "before the branch's history was rewritten") || !strings.Contains(out, "Nothing to apply") {
+		t.Errorf("answers says:\n%s", out)
 	}
 }

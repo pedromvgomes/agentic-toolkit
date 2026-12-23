@@ -59,6 +59,9 @@ type QuestionRef struct {
 	// Reviewed the commit its last review read.
 	Passes   int64
 	Reviewed string
+	// Ledger is the ID of the ledger that asks, and Recorded the last commit it
+	// recorded: the ledger is lost when the branch no longer holds it.
+	Ledger, Recorded string
 	// Head is the pull request's head when the question was asked.
 	Head string
 	// Redesign reports that the bug's chain of fixes had its redesign.
@@ -116,11 +119,13 @@ func QuestionMarker(r QuestionRef) string {
 			fields = append(fields, key+"="+value)
 		}
 	}
+	add("ledger", r.Ledger)
 	add("finding", r.Finding)
 	add("step", r.Step)
 	add("pass", strconv.FormatInt(r.Pass, 10))
 	add("passes", strconv.FormatInt(r.Passes, 10))
 	add("reviewed", r.Reviewed)
+	add("recorded", r.Recorded)
 	add("head", r.Head)
 	if r.Redesign {
 		add("redesign", "yes")
@@ -158,8 +163,8 @@ func ParseQuestionMarker(body string) (QuestionRef, bool) {
 		key, value, _ := strings.Cut(f, "=")
 		values[key] = value
 	}
-	r := QuestionRef{ID: values["id"], About: values["about"], Finding: values["finding"], Step: values["step"],
-		Head: values["head"], Reviewed: values["reviewed"], Redesign: values["redesign"] == "yes", Redesigned: values["redesigned"]}
+	r := QuestionRef{ID: values["id"], About: values["about"], Ledger: values["ledger"], Finding: values["finding"], Step: values["step"],
+		Head: values["head"], Reviewed: values["reviewed"], Recorded: values["recorded"], Redesign: values["redesign"] == "yes", Redesigned: values["redesigned"]}
 	r.Pass, _ = strconv.ParseInt(values["pass"], 10, 64)
 	r.Passes, _ = strconv.ParseInt(values["passes"], 10, 64)
 	if v := values["chain"]; v != "" {

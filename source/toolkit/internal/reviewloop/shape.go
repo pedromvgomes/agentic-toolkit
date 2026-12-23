@@ -24,6 +24,7 @@ func checkShape(doc any) error {
 		kinds    []string
 		optional bool
 	}{
+		{"id", []string{ledgerdoc.KindStr}, true},
 		{"phase", []string{ledgerdoc.KindStr}, false},
 		{"branch", []string{ledgerdoc.KindStr}, false},
 		{"max", []string{ledgerdoc.KindInt}, false},

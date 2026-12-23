@@ -66,11 +66,13 @@ func newCodeReviewAnswersSpec(seam clientSeam) *spec.Command {
 	}
 }
 
-// askedThread is a question the App posted and what its thread answers.
-type askedThread struct {
+// postedQuestion is a question the App posted and what its thread answers.
+type postedQuestion struct {
 	// on is the thread's index among those read.
-	on      int
-	ref     reviewpost.QuestionRef
+	on  int
+	ref reviewpost.QuestionRef
+	// offered is the options it was posted with; ref holds those offered now.
+	offered []string
 	thread  githubapp.AnsweredThread
 	answer  *reviewpost.Answer
 	refused []reviewpost.RefusedReply
@@ -107,23 +109,10 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 		return err
 	}
 	defer func() { ledger.Release() }()
-	var app string
-	offers := map[string][]string{}
-	if ledger != nil {
-		asking, err := askingOf(ledger)
-		if err != nil {
-			return err
-		}
-		app = loginOfApp(threads, asking.known)
-		for _, q := range asking.questions {
-			offers[dueKey(q.QuestionRef)] = q.Options
-		}
-	} else {
-		app = loginOfApp(threads, nil)
-	}
-	asked := askedThreads(ctx, threads, app, read.reader, offers)
-	if ledger == nil {
-		asked = liveQuestions(env, asked, threads, app)
+	rebuilt := ledger == nil
+	if rebuilt {
+		app := loginOfApp(threads, nil)
+		asked := liveQuestions(env, git, read.pr.HeadSHA, readQuestions(ctx, threads, app, read.reader, nil), threads, app)
 		if len(asked) == 0 {
 			fmt.Fprintf(env.Stdout, "Nothing to apply: this machine has no ledger of the pr phase (%s), and no question on %s#%d is open.\n",
 				cmp.Or(lost, "absent"), read.slug, number)
@@ -136,21 +125,24 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 			"and each finding asked about with its chain of fixes. Not rebuilt: every other finding and its decision, "+
 			"what a refused report had settled, and a cap the owner raised.\n", cmp.Or(lost, "absent"), len(asked))
 	}
-	return applyAnswers(ctx, env, ledger, threads, app, asked, apply, read, seam)
-}
-
-// applyAnswers says what each question's thread decides and, when apply is set,
-// writes it to ledger.
-func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, threads []githubapp.AnsweredThread, app string, asked []askedThread,
-	apply bool, read unanchoredRead, seam clientSeam) error {
 	asking, err := askingOf(ledger)
 	if err != nil {
 		return err
 	}
-	due, before := map[int]bool{}, map[string]reviewloop.Answer{}
-	for _, q := range asking.questions {
-		due[asking.threadOf(threads, app, q.QuestionRef)] = true
+	posted := readQuestions(ctx, threads, loginOfApp(threads, asking.known), read.reader, asking.offers())
+	if rebuilt {
+		// What the ledger was not rebuilt from is reported already.
+		open := asking.open(posted)
+		posted = slices.DeleteFunc(posted, func(q postedQuestion) bool { on, ok := open[dueKey(q.ref)]; return !ok || on.on != q.on })
 	}
+	return applyAnswers(ctx, env, ledger, asking, posted, apply, read, seam)
+}
+
+// applyAnswers says what each question's thread decides and, when apply is set,
+// writes it to ledger.
+func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, asking asking, asked []postedQuestion, apply bool,
+	read unanchoredRead, seam clientSeam) error {
+	open, before := asking.open(asked), map[string]reviewloop.Answer{}
 	for _, a := range ledger.Answers() {
 		before[a.Question] = a
 	}
@@ -165,7 +157,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, thre
 			}
 			continue
 		}
-		if !due[q.on] {
+		if on, ok := open[dueKey(q.ref)]; !ok || on.on != q.on {
 			if q.answer != nil {
 				fmt.Fprintf(env.Stdout, "not applied: %s %s: the loop has moved past this question: %s\n", q.ref.ID, q.answer.Option, q.answer.Reply.URL)
 			}
@@ -224,12 +216,21 @@ func dueKey(q reviewpost.QuestionRef) string { return cmp.Or(q.Finding, q.ID) }
 
 // unreadable is the first permission that could not be read, once everything
 // that could be judged was.
-func unreadable(asked []askedThread) error {
+func unreadable(asked []postedQuestion) error {
 	for _, q := range asked {
-		for _, r := range q.refused {
-			if r.Unreadable != nil {
-				return fmt.Errorf("an answer to %s was not judged: %w", q.ref.ID, r.Unreadable)
-			}
+		if err := q.unreadable(); err != nil {
+			return fmt.Errorf("an answer to %s was not judged: %w", q.ref.ID, err)
+		}
+	}
+	return nil
+}
+
+// unreadable is why who wrote a reply on q's thread could not be judged, and nil
+// when everyone was.
+func (q postedQuestion) unreadable() error {
+	for _, r := range q.refused {
+		if r.Unreadable != nil {
+			return r.Unreadable
 		}
 	}
 	return nil
@@ -265,23 +266,23 @@ func loginOfApp(threads []githubapp.AnsweredThread, known map[string]bool) strin
 	return app
 }
 
-// askedThreads is every question the App posted with what its thread answers. A
+// readQuestions is every question the App posted with what its thread answers. A
 // marker anybody else wrote asks nothing.
 //
 // offers is the options of each question the ledger asks. They replace the ones
 // its thread was posted with, which a later pass can have left no room for.
-func askedThreads(ctx context.Context, threads []githubapp.AnsweredThread, app string, perms reviewpost.PermissionReader, offers map[string][]string) []askedThread {
-	var out []askedThread
+func readQuestions(ctx context.Context, threads []githubapp.AnsweredThread, app string, perms reviewpost.PermissionReader, offers map[string][]string) []postedQuestion {
+	var out []postedQuestion
 	for i, t := range threads {
 		ref, ok := reviewpost.ParseQuestionMarker(t.Body)
 		if !ok || !reviewpost.AskedByApp(t, app) {
 			continue
 		}
+		q := postedQuestion{on: i, ref: ref, offered: ref.Options, thread: t}
 		if now, ok := offers[dueKey(ref)]; ok {
-			ref.Options = now
+			q.ref.Options = now
 		}
-		q := askedThread{on: i, ref: ref, thread: t}
-		q.answer, q.refused = reviewpost.ReadAnswer(ctx, ref, t, app, perms)
+		q.answer, q.refused = reviewpost.ReadAnswer(ctx, q.ref, t, app, perms)
 		out = append(out, q)
 	}
 	return out
@@ -290,18 +291,34 @@ func askedThreads(ctx context.Context, threads []githubapp.AnsweredThread, app s
 // liveQuestions is the questions of asked the loop still waits on, on a machine
 // with no ledger to say. It prints why each other answer is not applied.
 //
+// They are the newest ledger's, which is the one that asked last: an answer given
+// under one before it was carried out then or never will be. None is live when
+// commits that ledger recorded have left the branch, as the loop starts over then.
+//
 // Another machine may have applied an answer and left no ledger here. A question
 // asked again since is over. So is a deferral, a direction or another try once
 // the finding's thread was replied to after it, as the loop does when it has
 // carried one out. That reply can be anybody's, so the answer is reported and
 // answering again on the question brings it back. Applying a clearance or a stop
 // again changes nothing, so those always stand.
-func liveQuestions(env *Env, asked []askedThread, threads []githubapp.AnsweredThread, app string) []askedThread {
-	var live []askedThread
+func liveQuestions(env *Env, git reviewgit.Repo, head string, asked []postedQuestion, threads []githubapp.AnsweredThread, app string) []postedQuestion {
+	var live []postedQuestion
+	var last postedQuestion
+	for _, q := range asked {
+		if last.ref.ID == "" || reviewpost.AskedAfter(q.ref, q.thread, last.ref, last.thread) {
+			last = q
+		}
+	}
+	// A checkout that is behind the pull request or holds part of its history does
+	// not show that, and Rebuild refuses it.
+	rewritten := last.ref.ID != "" && !git.IsAncestor(last.ref.Recorded, "HEAD") &&
+		git.IsAncestor(head, "HEAD") && git.GitQuiet("rev-parse", "--is-shallow-repository") == "false"
 	for _, q := range asked {
 		over := ""
 		switch {
-		case slices.ContainsFunc(asked, func(o askedThread) bool { return supersedes(o, q) }):
+		case rewritten || q.ref.Ledger != last.ref.Ledger:
+			over = "it was asked before the branch's history was rewritten and the loop started over"
+		case slices.ContainsFunc(asked, func(o postedQuestion) bool { return supersedes(o, q) }):
 			over = "the loop has asked again since"
 		case q.answer == nil && q.thread.Resolved:
 			continue
@@ -324,7 +341,7 @@ func liveQuestions(env *Env, asked []askedThread, threads []githubapp.AnsweredTh
 // or, for a rejected step, after the phase moved on from it. Only the time orders
 // them: a ledger begun anew counts its passes from 1 again. A finding's question
 // posted beside a step's holds the same count of passes, and is no later one.
-func supersedes(other, asked askedThread) bool {
+func supersedes(other, asked postedQuestion) bool {
 	o, q := other.ref, asked.ref
 	if q.Finding != "" {
 		return o.Finding == q.Finding && reviewpost.AskedAfter(o, other.thread, q, asked.thread)
@@ -343,10 +360,10 @@ func repliedAfter(threads []githubapp.AnsweredThread, app, finding, at string) b
 }
 
 // rebuildLedger puts back the part of the pr phase's ledger the questions state.
-func rebuildLedger(root string, live []askedThread, originBase string) (*reviewloop.Ledger, error) {
+func rebuildLedger(root string, live []postedQuestion, originBase string) (*reviewloop.Ledger, error) {
 	var asked []reviewloop.Asked
 	for _, q := range live {
-		a := reviewloop.Asked{ID: q.ref.ID, At: q.thread.CreatedAt, Finding: q.ref.Finding, Path: q.thread.Path, Injection: q.ref.About == reviewpost.AskInjection,
+		a := reviewloop.Asked{ID: q.ref.ID, Ledger: q.ref.Ledger, Finding: q.ref.Finding, Path: q.thread.Path, Injection: q.ref.About == reviewpost.AskInjection,
 			Step: q.ref.Step, RejectedAt: q.ref.ID[strings.LastIndex(q.ref.ID, ".")+1:], Pass: q.ref.Pass, Passes: q.ref.Passes,
 			Reviewed: q.ref.Reviewed, Redesigned: q.ref.Redesigned, Redesign: q.ref.Redesign}
 		for _, l := range q.ref.Chain {
