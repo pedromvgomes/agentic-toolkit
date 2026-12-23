@@ -40,8 +40,10 @@ const (
 		"head branch, which the ledger is kept for.\n" +
 		"\n" +
 		"Exit status: 0 every question is on the pull request or there is none, 1 a\n" +
-		"question or the label could not be written, or there is no ledger to read, 2 a\n" +
-		"usage error."
+		"question or the label could not be written, there is no ledger to read, or\n" +
+		"whether a question is answered could not be told, 2 a usage error. In that last\n" +
+		"case the question is on the pull request and the label is on: each such\n" +
+		"question is printed as not judged, with the reason."
 	codeReviewAskPRUsage = "pull request whose owner to ask"
 )
 

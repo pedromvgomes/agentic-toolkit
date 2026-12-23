@@ -970,6 +970,11 @@ thread was resolved or it offers what the loop can no longer do, so it is run on
 ending but `clean`. It then labels the pull request `agtk:needs-human`; the backlog item stays
 `agtk:in-review`. When it exits 1 because the repository has no such label, the question is posted all
 the same: run the `agtk backlog labels sync` command it prints, then `ask` again, which only labels.
+When it exits 1 after printing `not judged:` for a question, that question and the label are on the
+pull request, and syncing labels changes nothing. A permission that could not be read is GitHub's to
+answer: run `ask` once more, and report it when it fails again. A thread with more comments than are read
+is the owner's to clear: report its link, and that deleting some of its comments has it read, or resolving
+it has it asked again.
 Never post a question by any other means, and never apply the label in place of one.
 
 **A question's thread is never triaged.** Its root comment is the App's and carries
