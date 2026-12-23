@@ -1040,3 +1040,30 @@ func TestAResolvedThreadTooLongToReadIsAskedAgain(t *testing.T) {
 		t.Errorf("%d questions are asked: %v\n%s", len(a.questions()), err, out)
 	}
 }
+
+// The first pass may be rejected and the commit it began at reworded, which loses
+// no pass: the owner's answer counts where there is no ledger too.
+func TestWithNoLedgerARejectedFirstPassWhoseStartWasRewordedTakesItsAnswer(t *testing.T) {
+	for option, next := range map[string]string{"more": "review", "stop": "stopped"} {
+		p := newPRPhase(t)
+		rejectedStep(p)
+		loopGit(t, p.work, "commit", "--quiet", "--amend", "-m", "feat: reworded")
+		p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
+		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		n := newAskNet(p)
+		n.perms = map[string]string{"owner": "admin"}
+		q, body := n.asks()
+		if strings.Contains(body, "recorded=") {
+			t.Errorf("the question names a commit no pass recorded:\n%s", body)
+		}
+		a := asked{n, q.ID}
+		a.reply("owner", "agtk: "+option, 1)
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		out := a.apply()
+		if status, answers := a.phase(); len(answers) != 1 || answers[0].Option != option || status["next"] != next {
+			t.Errorf("after %s the phase answers %v with %+v\n%s", option, status["next"], answers, out)
+		}
+	}
+}

@@ -208,13 +208,13 @@ func (l *Ledger) Reviewed() string {
 	return ""
 }
 
-// Recorded is the last commit the ledger recorded, or where its open step began
-// when it recorded none.
+// Recorded is the last commit the ledger recorded, and empty when it recorded
+// none: where its open step began may be reworded with no pass lost.
 func (l *Ledger) Recorded() string {
 	if steps := ledgerdoc.AsList(l.doc["steps"]); len(steps) > 0 {
 		return ledgerdoc.AsString(steps[len(steps)-1].(obj)["head_after"])
 	}
-	return openStepOf(l.doc).Head
+	return ""
 }
 
 // Redesigned reports whether a redesign was run in the chain of the finding as
@@ -309,7 +309,7 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 	if !l.git.IsAncestor(at, head) {
 		at = last.Recorded
 	}
-	if !l.git.IsAncestor(at, head) {
+	if last.Passes > 0 && !l.git.IsAncestor(at, head) {
 		return ledgerdoc.Refuse("question %s was asked after a review of %s, which is not in this branch's history: "+
 			"check out the pull request's head, with its whole history", last.ID, ledgerdoc.Prefix(last.Reviewed, 12))
 	}

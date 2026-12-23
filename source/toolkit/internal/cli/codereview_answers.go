@@ -319,7 +319,7 @@ func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head strin
 	}
 	// A checkout that is behind the pull request or holds part of its history does
 	// not show that, and Rebuild refuses it.
-	rewritten := last.ref.ID != "" && !git.IsAncestor(last.ref.Recorded, "HEAD") &&
+	rewritten := last.ref.Recorded != "" && !git.IsAncestor(last.ref.Recorded, "HEAD") &&
 		git.IsAncestor(head, "HEAD") && git.GitQuiet("rev-parse", "--is-shallow-repository") == "false"
 	for _, q := range asked {
 		over := ""
