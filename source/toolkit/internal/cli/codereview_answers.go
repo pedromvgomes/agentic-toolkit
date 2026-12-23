@@ -216,9 +216,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 	if err := ledger.Save(); err != nil {
 		return fmt.Errorf("no answer was applied: %w", err)
 	}
-	// A question the loop moved past waits for nobody either.
-	past := len(asked) > 0 && len(asking.questions) == 0 && read.pr.HasLabel(backlog.LabelNeedsHuman)
-	if (settled > 0 || past) && waiting == 0 {
+	if settled > 0 && waiting == 0 {
 		if err := unlabelNeedsHuman(ctx, env, read, seam); err != nil {
 			return err
 		}
