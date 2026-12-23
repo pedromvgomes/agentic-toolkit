@@ -958,14 +958,19 @@ func TestWithNoLedgerAReplyThatCannotBeJudgedIsReported(t *testing.T) {
 // The commit a rejected pass began at may be reworded before the owner is asked.
 // What was recorded before it still holds, and so does their answer.
 func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing.T) {
-	for _, option := range []string{"more", "stop"} {
+	for _, c := range []struct{ option, next string }{{"more", "review"}, {"stop", "stopped"}, {"more, dropped", "review"}} {
+		option, dropped := strings.CutSuffix(c.option, ", dropped")
 		p := newPRPhase(t)
 		p.fix(5, 3, bug(4, "three"))
 		writeTestFile(t, p.work, "c.go", "package a\n")
 		loopGit(t, p.work, "add", "c.go")
 		loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
 		rejectedStep(p)
-		loopGit(t, p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
+		if dropped {
+			loopGit(t, p.work, "reset", "--quiet", "--hard", "HEAD~1")
+		} else {
+			loopGit(t, p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
+		}
 		p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
 		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
 		n := newAskNet(p)
@@ -977,8 +982,13 @@ func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing
 			t.Fatal(err)
 		}
 		out := a.apply()
-		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != option {
-			t.Errorf("%s was not applied: %+v\n%s", option, answers, out)
+		status, answers := a.phase()
+		if len(answers) != 1 || answers[0].Option != option || status["next"] != c.next {
+			t.Errorf("%s was not applied, or leaves %v: %+v\n%s", c.option, status["next"], answers, out)
+		}
+		// What the pass before it fixed was for the rejected one to read.
+		if option == "more" && status["base"] != p.base {
+			t.Errorf("after %s the next review reads from %v, want %s", c.option, status["base"], p.base)
 		}
 	}
 }

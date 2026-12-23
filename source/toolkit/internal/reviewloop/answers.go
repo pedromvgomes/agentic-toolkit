@@ -1,6 +1,7 @@
 package reviewloop
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -305,9 +306,11 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 	last := slices.MaxFunc(asked, func(a, b Asked) int { return int(a.Passes - b.Passes) })
 	// A rejected pass may have begun at a commit reworded before the question was
 	// asked. The passes recorded before it stand at the last commit they recorded.
-	at := last.Reviewed
+	// What the last of them fixed was for the rejected pass to read, so the whole
+	// change is reviewed again.
+	at, unread := last.Reviewed, false
 	if !l.git.IsAncestor(at, head) {
-		at = last.Recorded
+		at, unread = last.Recorded, true
 	}
 	if last.Passes > 0 && !l.git.IsAncestor(at, head) {
 		return ledgerdoc.Refuse("question %s was asked after a review of %s, which is not in this branch's history: "+
@@ -317,6 +320,10 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 	for n := range last.Passes {
 		steps = append(steps, obj{"step": "pass", "pass": n + 1, "head_before": at, "head_after": at,
 			"commits": []any{}, "fingerprints": []any{}, "unfixed": []any{}, "warnings": []any{}, "recorded": now()})
+	}
+	if unread && len(steps) > 0 {
+		step := steps[len(steps)-1].(obj)
+		step["head_before"], step["commits"] = cmp.Or(originBase, at), []any{at}
 	}
 	l.doc = obj{"version": Version, "id": last.Ledger, "phase": "pr", "branch": branch, "max": max(DefaultMax, last.Passes), "created": now(),
 		"rebuilt": now(), "unreliable": nil, "open": nil, "steps": ledgerdoc.ListOrEmpty(steps), "entries": []any{}}
