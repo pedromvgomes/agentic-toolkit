@@ -589,6 +589,10 @@ func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
 		return []githubapp.AnsweredThread{{RootBot: true, Replies: []githubapp.ThreadReply{{Author: "owner", CreatedAt: at}},
 			ReviewThread: githubapp.ReviewThread{RootAuthor: root, Body: reviewrun.FingerprintMarker(finding)}}}
 	}
+	cut := func(threads []githubapp.AnsweredThread) []githubapp.AnsweredThread {
+		threads[0].Truncated = true
+		return threads
+	}
 	const one, two, at = "111111111111", "222222222222", "2026-01-02T03:00:00Z"
 	for name, c := range map[string]struct {
 		threads []githubapp.AnsweredThread
@@ -596,6 +600,8 @@ func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
 		want    bool
 	}{
 		"later on its thread":            {thread(appLogin, one, "2026-01-02T03:01:00Z"), one, true},
+		"past the comments read":         {cut(thread(appLogin, one, at)), one, true},
+		"past another finding's":         {cut(thread(appLogin, two, at)), one, false},
 		"at the same moment":             {thread(appLogin, one, at), one, false},
 		"on another finding's":           {thread(appLogin, two, "2026-01-02T03:01:00Z"), one, false},
 		"on any finding's, for a step":   {thread(appLogin, two, "2026-01-02T03:01:00Z"), "", true},

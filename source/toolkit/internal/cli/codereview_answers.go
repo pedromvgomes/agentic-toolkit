@@ -336,7 +336,7 @@ func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head strin
 				return nil, fmt.Errorf("whether the answer to %s was carried out is not known: %w", q.ref.ID, err)
 			}
 			if replied {
-				over = "the finding's thread has a newer reply, so the answer may be carried out already; to have it applied, answer again"
+				over = "the finding's thread has a newer reply, or more comments than are read, so the answer may be carried out already; to have it applied, answer again"
 			}
 		}
 		if over == "" {
@@ -364,7 +364,8 @@ func supersedes(other, asked postedQuestion) bool {
 
 // repliedAfter reports whether the App's thread of finding, or of any finding
 // when it is empty, holds a reply written after at by the App or by an account that
-// can push. Anybody else's carries nothing out.
+// can push. Anybody else's carries nothing out. A thread not read whole may hold
+// one.
 func repliedAfter(ctx context.Context, threads []githubapp.AnsweredThread, app, finding, at string, perms reviewpost.PermissionReader) (bool, error) {
 	for _, t := range threads {
 		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
@@ -387,6 +388,9 @@ func repliedAfter(ctx context.Context, threads []githubapp.AnsweredThread, app, 
 			if err == nil && perm.CanWrite() {
 				return true, nil
 			}
+		}
+		if t.Truncated {
+			return true, nil
 		}
 	}
 	return false, nil
