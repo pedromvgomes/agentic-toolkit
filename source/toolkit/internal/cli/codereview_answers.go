@@ -426,8 +426,8 @@ func rebuildLedger(root string, live []postedQuestion, originBase string) (*revi
 }
 
 // unlabelNeedsHuman takes agtk:needs-human off the pull request, with a token:
-// the App writes no label. The answers are in the ledger by now, so a failure
-// says so and running the command again only takes the label off.
+// the App writes no label. Whatever there was to apply is in the ledger by now,
+// so running the command again after a failure only takes the label off.
 func unlabelNeedsHuman(ctx context.Context, env *Env, read unanchoredRead, seam clientSeam) error {
 	slug, number := read.slug.String(), read.pr.Number
 	failed := func(err error) error {
