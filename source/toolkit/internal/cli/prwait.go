@@ -11,8 +11,10 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/backlog"
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
 
 // exitCodeError ends the command with code. When err is set it is printed
@@ -106,7 +108,8 @@ type prWaitJSON struct {
 	WaitingThreads []prwait.Thread `json:"waiting_threads"`
 	Questions      []prwait.Thread `json:"questions,omitempty"`
 	// AnsweredUnresolved counts the unresolved threads the token's account
-	// spoke last on, which never hold the wait.
+	// spoke last on and the questions that are not open, which never hold the
+	// wait.
 	AnsweredUnresolved int                  `json:"answered_unresolved"`
 	ReferralPending    bool                 `json:"referral_pending"`
 	Lydite             *prwait.LyditeDetail `json:"lydite,omitempty"`
@@ -123,9 +126,12 @@ const (
 		"An unresolved review thread is answered when its latest comment was\n" +
 		"written by the account the token belongs to, and waiting otherwise,\n" +
 		"outdated or not; a thread whose latest author is a deleted account is\n" +
-		"waiting. Answered threads are counted and never hold the wait. A question\n" +
-		"the review loop asked the owner is a question and not a waiting thread until\n" +
-		"an account that can push gives it an answer it offers.\n" +
+		"waiting. Answered threads are counted and never hold the wait. A thread on\n" +
+		"which the review loop asked its owner a question is never waiting: it is an\n" +
+		"open question while the pull request is labelled agtk:needs-human, whatever\n" +
+		"was replied on it, and counts as answered once the label is off.\n" +
+		"`agtk code-review answers --apply` takes the label off once no question waits.\n" +
+		"Taken off by hand it leaves a question unseen here, answered or not.\n" +
 		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com (`gh auth token`), and never as an App registration, even\n" +
@@ -153,8 +159,8 @@ const (
 		"     second poll; one empty poll right after a push stays pending\n" +
 		"  8  action needed: a check run or status failed, or a review thread is\n" +
 		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
-		"  9  question open: nothing needs action and the review loop's question to\n" +
-		"     the owner has no answer that counts; each is named\n" +
+		"  9  question open: nothing needs action, and the pull request is labelled\n" +
+		"     agtk:needs-human with a question to the owner on it; each is named\n" +
 		"  1  the command did not start: a malformed pull request reference, or an\n" +
 		"     argument rejected before polling (--poll, --cap, --lydite-app)\n" +
 		"  2  the command did not start: a flag or argument-count error\n" +
@@ -247,8 +253,12 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
-		Questions: func(ctx context.Context, threads []githubapp.ReviewThread) (map[int]bool, error) {
-			return openQuestions(ctx, reader, number, threads)
+		QuestionLabel: backlog.LabelNeedsHuman,
+		// Anybody can write the marker, so only an App's thread is taken out of the
+		// waiting ones by it.
+		Question: func(t githubapp.ReviewThread) bool {
+			_, asks := reviewpost.ParseQuestionMarker(t.Body)
+			return asks && t.RootBot
 		},
 		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})

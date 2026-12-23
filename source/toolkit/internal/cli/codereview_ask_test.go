@@ -103,6 +103,8 @@ func injection() (reviewrun.Finding, map[string]any) {
 type askThread struct {
 	path, body, root, last string
 	resolved               bool
+	// long has GitHub hold more comments of it than it gives.
+	long bool
 	// at is when it was posted, and the time of its place among the threads
 	// when empty.
 	at      string
@@ -138,6 +140,8 @@ type askNet struct {
 	// headRepo is the repository the pull request's branch is in, when it is
 	// not the reviewed one.
 	headRepo string
+	// unlabelled is that the pull request does not carry agtk:needs-human.
+	unlabelled bool
 	// posts is every write, with who made it.
 	posts []string
 	// perms is each account's permission, and unreadable the accounts whose
@@ -147,7 +151,7 @@ type askNet struct {
 }
 
 func newAskNet(p prPhase, threads ...askThread) *askNet {
-	return &askNet{t: p.t, p: p, threads: threads, labels: `[{"name":"agtk:needs-human"}]`}
+	return &askNet{t: p.t, p: p, threads: threads, unlabelled: true, labels: `[{"name":"agtk:needs-human"}]`}
 }
 
 // posted adds what a review and its file-level comments open.
@@ -181,6 +185,10 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 		}
 	}
+	if !n.unlabelled {
+		pull := rest.rest["/repos/acme/widgets/pulls/7"]
+		rest.rest["/repos/acme/widgets/pulls/7"] = strings.Replace(pull, "{", `{"labels": [{"name": "agtk:needs-human"}], `, 1)
+	}
 	if n.state != "" {
 		rest.rest["/repos/acme/widgets/pulls/7"] = strings.Replace(pullFrom("acme/widgets", n.p.base, n.p.headSHA), `"open"`, strconv.Quote(n.state), 1)
 	}
@@ -191,6 +199,7 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 	if req.Method == http.MethodDelete {
 		n.posts = append(n.posts, "delete "+strings.TrimPrefix(req.URL.Path, "/repos/acme/widgets"))
 		rest.rest[req.URL.Path] = `[]`
+		n.unlabelled = true
 	}
 	if req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/repos/acme/widgets/") {
 		who := "token"
@@ -211,6 +220,7 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 			n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin, last: appLogin})
 		case "/repos/acme/widgets/issues/7/labels":
 			rest.rest[req.URL.Path] = `[]`
+			n.unlabelled = false
 			if string(raw) != `{"labels":["agtk:needs-human"]}` {
 				n.t.Errorf("the pull request was labelled with %s", raw)
 			}
@@ -241,7 +251,7 @@ func (n *askNet) threadsAnswer(asApp bool) string {
 			comments = append(comments, comment(r.who, r.body, r.bot, r.minute, fmt.Sprintf("2020-01-02T03:%02d:00Z", r.minute)))
 		}
 		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":%v},"nodes":[%s]},`+
-			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, n.longThreads, strings.Join(comments, ","), t.last))
+			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, n.longThreads || t.long, strings.Join(comments, ","), t.last))
 	}
 	return threadsAnswer(nodes...)
 }

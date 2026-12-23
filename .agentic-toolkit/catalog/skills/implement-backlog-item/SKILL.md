@@ -569,7 +569,7 @@ This step runs after a clean, stalled or capped review loop alike: the review's 
 owner's to weigh, and the checks are still this run's to get green.
 
 A reviewed pull request is not a mergeable one. Wait on it until it is, or until the clock runs
-out — and hand the waiting to `agtk`, applying the owner's answers before every wait, as
+out — and hand the waiting to `agtk`, applying the owner's answers around every wait, as
 `references/pr-wait.md` says:
 
 ```bash

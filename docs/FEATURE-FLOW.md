@@ -376,7 +376,10 @@ Reply on the question's thread, from any account that can push, with one of the 
 Then run `review-pull-request` or `/implement-backlog-item` again. It starts with
 `agtk code-review answers --pr <N> --apply`, which reads the newest reply that counts, writes its effect
 to the review ledger and takes the label off once no question waits. Without `--apply` it only says what
-it would do. Removing the label yourself answers nothing. With a person in the session, the loop asks
+it would do. Removing the label yourself says an answer is ready and is not itself one: reply, then remove
+it, and the next run applies the reply. On a machine with no ledger, `agtk: defer`, `agtk: direct` and
+`agtk: more` count when they are newer than the last commit pushed; an older one is reported, and you answer
+again. With a person in the session, the loop asks
 there too and posts the choice as the reply.
 
 Only the newest question about a bug takes an answer, and it takes what the loop can still do when you
@@ -406,7 +409,8 @@ fresh implementer, a waiting thread through `pr-review-resolver` under the same 
 contract — pushes, and runs the wait
 again. Lydite green or a referral is done, red is fixed even where lydite is not a required
 check, and `lydite/referral` is the only check allowed to stay pending. Exit 9 means nothing is left to act on
-and a question to you has no answer that counts: the run stops there and reports the question's link. It merges the source into the
+and the pull request carries `agtk:needs-human` with a question to you: the run applies the answers given by then,
+and with none to apply it stops there and reports the question's link. It merges the source into the
 branch, never rebases it, when the repository requires a current branch. The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again
 after a fix aimed at it stops the run. A session where `agtk` finds no token in `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login, such as a

@@ -82,8 +82,6 @@ func (r ThreadReply) CanWrite() bool {
 // which one an empty slice is.
 type AnsweredThread struct {
 	ReviewThread
-	// RootBot reports that RootAuthor is an App's account.
-	RootBot bool
 	// CreatedAt is when the thread was opened, as GitHub gives it.
 	CreatedAt string
 	// Replies are the comments under the one that opened the thread, in the

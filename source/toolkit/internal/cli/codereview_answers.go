@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.vipengele.org/cli/spec"
 
@@ -41,10 +43,16 @@ const (
 		"has moved past. An answer is applied once.\n" +
 		"\n" +
 		"With no ledger on this machine, the part of it the questions state is rebuilt\n" +
-		"from the pull request. Once no question waits for an answer, --apply takes\n" +
-		"agtk:needs-human off the pull request, with the token in GH_TOKEN,\n" +
-		"GITHUB_TOKEN or gh's login; it writes nothing else to GitHub. Run it from a\n" +
-		"checkout of the pull request's head branch, which the ledger is kept for.\n" +
+		"from the pull request. A defer, direct or more given before a commit on\n" +
+		"the branch may be carried out already: it is reported and not applied, and\n" +
+		"answering again has it applied. Merging the base branch in does not count.\n" +
+		"Whether agtk:needs-human is still on decides nothing, so an owner may take it\n" +
+		"off to say the answer is ready.\n" +
+		"\n" +
+		"Once no question waits for an answer, --apply takes agtk:needs-human off the\n" +
+		"pull request, with the token in GH_TOKEN, GITHUB_TOKEN or gh's login; it\n" +
+		"writes nothing else to GitHub. Run it from a checkout of the pull request's\n" +
+		"head branch, which the ledger is kept for.\n" +
 		"\n" +
 		"Exit status: 0 every answer was read, 1 something could not be read or\n" +
 		"written, 2 a usage error."
@@ -111,8 +119,7 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	defer func() { ledger.Release() }()
 	rebuilt := ledger == nil
 	if rebuilt {
-		app := loginOfApp(threads, nil)
-		asked, err := liveQuestions(ctx, env, git, read.pr.HeadSHA, readQuestions(ctx, threads, app, read.reader, nil), threads, app, read.reader)
+		asked, err := liveQuestions(env, git, read.pr, readQuestions(ctx, threads, loginOfApp(threads, nil), read.reader, nil))
 		if err != nil {
 			return err
 		}
@@ -209,7 +216,9 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 	if err := ledger.Save(); err != nil {
 		return fmt.Errorf("no answer was applied: %w", err)
 	}
-	if settled > 0 && waiting == 0 {
+	// A question the loop moved past waits for nobody either.
+	past := len(asked) > 0 && len(asking.questions) == 0 && read.pr.HasLabel(backlog.LabelNeedsHuman)
+	if (settled > 0 || past) && waiting == 0 {
 		if err := unlabelNeedsHuman(ctx, env, read, seam); err != nil {
 			return err
 		}
@@ -295,44 +304,6 @@ func readQuestions(ctx context.Context, threads []githubapp.AnsweredThread, app 
 	return out
 }
 
-// openQuestions is the index of each of threads that is a question an App's account
-// asked, not resolved and with no answer that counts, as `ask` and `answers` judge
-// it. It reads the replies once, and only when a thread holds a question's marker.
-func openQuestions(ctx context.Context, reader answeredThreadReader, number int, threads []githubapp.ReviewThread) (map[int]bool, error) {
-	asked := map[string]bool{}
-	for _, t := range threads {
-		if ref, ok := reviewpost.ParseQuestionMarker(t.Body); ok && !t.Resolved {
-			asked[ref.ID] = true
-		}
-	}
-	if len(asked) == 0 {
-		return nil, nil
-	}
-	answered, err := reader.ReadAnsweredThreads(ctx, number)
-	if err != nil {
-		return nil, fmt.Errorf("read the replies to the owner's questions on pull request %d: %w", number, err)
-	}
-	open := map[int]bool{}
-	for _, q := range readQuestions(ctx, answered, loginOfApp(answered, asked), reader, nil) {
-		if err := q.unreadable(); err != nil && !q.thread.Truncated && !q.thread.Resolved {
-			return nil, fmt.Errorf("an answer to %s was not judged: %w", q.ref.ID, err)
-		}
-		for i, t := range threads {
-			if t.Body == q.thread.Body && t.RootAuthor == q.thread.RootAuthor && !t.Resolved && (q.answer == nil || q.thread.Truncated) {
-				open[i] = true
-			}
-		}
-	}
-	return open, nil
-}
-
-// answeredThreadReader reads a pull request's threads with their replies, and who
-// may answer on them.
-type answeredThreadReader interface {
-	reviewpost.PermissionReader
-	ReadAnsweredThreads(ctx context.Context, number int) ([]githubapp.AnsweredThread, error)
-}
-
 // liveQuestions is the questions of asked the loop still waits on, on a machine
 // with no ledger to say. It prints why each other answer is not applied.
 //
@@ -341,13 +312,14 @@ type answeredThreadReader interface {
 // commits that ledger recorded have left the branch, as the loop starts over then.
 //
 // Another machine may have applied an answer and left no ledger here. A question
-// asked again since is over. So is a deferral, a direction or another try once
-// the finding's thread was replied to after it, as the loop does when it has
-// carried one out. Anybody who can push may have written that reply, so the answer
-// is reported and answering again on the question brings it back. Applying a clearance or a stop
-// again changes nothing, so those always stand.
-func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head string, asked []postedQuestion, threads []githubapp.AnsweredThread,
-	app string, perms reviewpost.PermissionReader) ([]postedQuestion, error) {
+// asked again since is over. So is a deferral, a direction or another try once a
+// commit landed after it, which only an account that can push makes, and which
+// carrying one out does unless there was nothing to change. The commit may be
+// another one, so the answer is reported, and answering again is newer than it.
+// The label decides nothing: its owner takes it off to say that an answer is
+// ready. Applying a clearance or a stop again changes nothing, so those always
+// stand.
+func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked []postedQuestion) ([]postedQuestion, error) {
 	var live []postedQuestion
 	var last postedQuestion
 	for _, q := range asked {
@@ -358,7 +330,7 @@ func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head strin
 	// A checkout that is behind the pull request or holds part of its history does
 	// not show that, and Rebuild refuses it.
 	rewritten := last.ref.Recorded != "" && !git.IsAncestor(last.ref.Recorded, "HEAD") &&
-		git.IsAncestor(head, "HEAD") && git.GitQuiet("rev-parse", "--is-shallow-repository") == "false"
+		git.IsAncestor(pr.HeadSHA, "HEAD") && git.GitQuiet("rev-parse", "--is-shallow-repository") == "false"
 	for _, q := range asked {
 		over := ""
 		switch {
@@ -368,13 +340,15 @@ func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head strin
 			over = "the loop has asked again since"
 		case q.answer == nil && q.thread.Resolved:
 			continue
-		case q.answer != nil && q.answer.Option != reviewpost.OptionStop && q.answer.Option != reviewpost.OptionCleared:
-			replied, err := repliedAfter(ctx, threads, app, q.ref.Finding, q.answer.Reply.CreatedAt, perms)
+		case q.answer == nil || q.answer.Option == reviewpost.OptionStop || q.answer.Option == reviewpost.OptionCleared:
+		case q.ref.Head == pr.HeadSHA:
+		default:
+			landed, err := landedSince(git, pr, q.answer.Reply.CreatedAt)
 			if err != nil {
-				return nil, fmt.Errorf("whether the answer to %s was carried out is not known: %w", q.ref.ID, err)
+				return nil, fmt.Errorf("whether the answer to %s was carried out is not known: check out the pull request's head, with its whole history and its base's: %w", q.ref.ID, err)
 			}
-			if replied {
-				over = "the finding's thread has a newer reply, or more comments than are read, so the answer may be carried out already; to have it applied, answer again"
+			if landed {
+				over = "a commit landed on the branch after it, so it may be carried out already; to have it applied, answer again"
 			}
 		}
 		if over == "" {
@@ -388,6 +362,27 @@ func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head strin
 	return live, nil
 }
 
+// landedSince reports whether the newest commit of the pull request is no older
+// than at. A merge is none of its own, and neither is what one brought in from the
+// base branch.
+//
+// at is GitHub's clock and a commit's time its committer's. A committer's clock
+// running fast has an answer given that soon after a push reported, and one
+// running slow has an answer carried out that soon after it was given applied
+// again.
+func landedSince(git reviewgit.Repo, pr githubapp.PullRequest, at string) (bool, error) {
+	answered, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return false, fmt.Errorf("read when it was given: %w", err)
+	}
+	newest, err := git.Git("log", "-1", "--no-merges", "--format=%ct", pr.HeadSHA, "^"+pr.BaseSHA)
+	if err != nil || newest == "" {
+		return false, err
+	}
+	landed, err := strconv.ParseInt(newest, 10, 64)
+	return landed >= answered.Unix(), err
+}
+
 // supersedes reports whether other was asked after asked about the same finding,
 // or, for a rejected step, after the phase moved on from it. Only the time orders
 // them: a ledger begun anew counts its passes from 1 again. A finding's question
@@ -398,40 +393,6 @@ func supersedes(other, asked postedQuestion) bool {
 		return o.Finding == q.Finding && reviewpost.AskedAfter(o, other.thread, q, asked.thread)
 	}
 	return other.thread.CreatedAt > asked.thread.CreatedAt && (o.Passes != q.Passes || o.Finding == "" && o.ID != q.ID)
-}
-
-// repliedAfter reports whether the App's thread of finding, or of any finding
-// when it is empty, holds a reply written after at by the App or by an account that
-// can push. Anybody else's carries nothing out. A thread not read whole may hold
-// one.
-func repliedAfter(ctx context.Context, threads []githubapp.AnsweredThread, app, finding, at string, perms reviewpost.PermissionReader) (bool, error) {
-	for _, t := range threads {
-		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
-		if !ok || !reviewpost.AskedByApp(t, app) || finding != "" && fp != finding {
-			continue
-		}
-		for _, r := range t.Replies {
-			switch {
-			case r.CreatedAt <= at || r.Author == "":
-				continue
-			case r.ByViewer || r.Bot && githubapp.SameLogin(r.Author, app):
-				return true, nil
-			case r.Bot:
-				continue
-			}
-			perm, err := perms.ReadPermission(ctx, r.Author)
-			if err != nil && !errors.Is(err, githubapp.ErrNotFound) {
-				return false, fmt.Errorf("whether %s can push to the repository could not be read: %w", r.Author, err)
-			}
-			if err == nil && perm.CanWrite() {
-				return true, nil
-			}
-		}
-		if t.Truncated {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // rebuildLedger puts back the part of the pr phase's ledger the questions state.

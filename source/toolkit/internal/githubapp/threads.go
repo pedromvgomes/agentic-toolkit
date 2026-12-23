@@ -40,6 +40,8 @@ type ReviewThread struct {
 	// and a reader under a credential other than the App's clears it whatever
 	// RootAuthor says.
 	RootAuthor string
+	// RootBot reports that RootAuthor is an App's account rather than a user's.
+	RootBot bool
 	// LastAuthor is the login of whoever wrote the thread's latest comment —
 	// the root when nobody has replied — and empty when that account has been
 	// deleted. It says who spoke last, which is what tells a thread somebody
@@ -56,7 +58,7 @@ type ReviewThread struct {
 // One comment body per thread: the root is what agtk posted and therefore the
 // only comment that carries a fingerprint marker agtk wrote. Asking for
 // replies would fetch text no decision is made from, and enlarge a response
-// that is read under a size cap. The root is also read for its author's login,
+// that is read under a size cap. The root is also read for its author's login and type,
 // and the latest comment for its author's login alone, under the alias latest.
 var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String){
   repository(owner:$owner,name:$repo){
@@ -67,7 +69,7 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
           path
           isResolved
           isOutdated
-          comments(first:1){nodes{body viewerDidAuthor author{login}}}
+          comments(first:1){nodes{body viewerDidAuthor author{login __typename}}}
           latest:comments(last:1){nodes{author{login}}}
         }
       }
@@ -125,6 +127,7 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 									// been deleted.
 									Author *struct {
 										Login string `json:"login"`
+										Type  string `json:"__typename"`
 									} `json:"author"`
 								} `json:"nodes"`
 							} `json:"comments"`
@@ -160,6 +163,7 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 				thread.ByViewer = node.Comments.Nodes[0].ViewerDidAuthor
 				if node.Comments.Nodes[0].Author != nil {
 					thread.RootAuthor = node.Comments.Nodes[0].Author.Login
+					thread.RootBot = node.Comments.Nodes[0].Author.Type == accountBot
 				}
 			}
 			if len(node.Latest.Nodes) > 0 && node.Latest.Nodes[0].Author != nil {
@@ -211,7 +215,7 @@ func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo stri
 			}
 			thread.Body = root.Body
 			thread.ByViewer = viewer != "" && root.User.Login == viewer
-			thread.RootAuthor = root.User.Login
+			thread.RootAuthor, thread.RootBot = root.User.Login, root.User.Type == accountBot
 			lastID := node.CommentIDs[len(node.CommentIDs)-1]
 			last, ok := comments[lastID]
 			if !ok {

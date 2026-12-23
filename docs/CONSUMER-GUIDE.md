@@ -584,11 +584,16 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
   `agtk: stop`.
 - `agtk code-review answers --pr N --apply`, run from a checkout of the pull
-  request's head branch, applies the answers to the review ledger and removes the label.
+  request's head branch, applies the answers to the review ledger and removes the label
+  once no question waits.
   Without `--apply` it only reports. With no ledger on the machine it rebuilds
-  what the questions state.
-- `agtk pr wait` exits 9 when nothing else needs action and a question has no
-  answer from an account that can push.
+  what the questions state, and an answer older than the newest commit pushed
+  is reported and not applied, as it may be carried out already: answer again
+  to have it applied.
+- `agtk pr wait` exits 9 when nothing else needs action and the pull request
+  carries `agtk:needs-human` with a question on it, whatever was replied.
+- You may remove the label yourself to say an answer is ready. That is not an
+  answer: reply first. `agtk pr wait` sees no open question once it is off.
 
 A finding answered `agtk: defer` or `agtk: cleared` stops blocking
 `agtk code-review approve` once its own thread and the question's are both

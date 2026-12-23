@@ -7,13 +7,24 @@ request has to be brought current with its source.
 
 Before every wait, run `agtk code-review answers --pr <N> --apply`, then
 `agtk code-review loop status --phase pr`, as "Applying the owner's answers" in
-`pr-review-resolver/references/triage.md` says. The wait counts a question as answered once an
-account that can push has answered it, so without this it can exit clean with the answer not carried
-out. When the command applied an answer:
+`pr-review-resolver/references/triage.md` says. The wait knows an open question by
+`agtk:needs-human` on the pull request alone, and never by what was replied. When the command
+applied an answer:
 
 - `status` answers `review`, `check` or `open` → run the review loop again as step 8 does, then wait;
 - `stopped` → **stop**: the item is `agtk:failed`, and the pull request stays open;
 - anything else → go on to the wait.
+
+When `status` answers `asked`, `stalled`, `capped`, `rejected` or `left`, applied or not, run
+`agtk code-review ask --pr <N>` before the wait. It asks nothing that is not due and nothing twice,
+asks again what somebody resolved unanswered, and puts the label back over a question with no answer,
+without which the wait can exit clean. When it exits 1 over the label, do what it prints and run it
+again.
+
+The owner can answer, or take the label off, while the wait runs. So when the pull request holds a
+question's thread, run the two commands once more after a wait that exits 0 or 9. When an answer was
+applied, act on it as above. When the command prints `no answer yet`, run `ask` again, and take a 0
+for a 9.
 
 A pull request the phase never ran on has nothing to apply, and the command says so.
 
@@ -57,10 +68,12 @@ A pull request the phase never ran on has nothing to apply, and the command says
 - **6, could not read** → `error` says why. With no token to read with, wait without the command
   (below). Reads that failed three polls in a row are GitHub not answering: **stop** and report
   it — "could not read" is not clean.
-- **9, question open** → nothing needs action, and the review loop's question to the owner has no
-  answer that counts. Only the owner can answer it: never reply on its thread, resolve it or act on it.
-  **Stop**, and report each thread `questions` names. The pull request carries `agtk:needs-human`,
-  which is what a person looks for, so unattended the item stays `agtk:in-review`. A failing check
+- **9, question open** → nothing needs action, and the pull request carries `agtk:needs-human` with a
+  question of the review loop on it. Run the answers once more, as above; with none applied, **stop**.
+  Only the owner can answer: never reply on a question's thread, resolve it or act on it. Report each
+  question `answers` says has no answer. `questions` names every unresolved question thread, an
+  answered one included. The label is what a person looks for, so unattended the item stays
+  `agtk:in-review`. A failing check
   or a waiting thread beside a question is an 8, and `questions` still names the question: fix what
   the 8 names first.
 - **7, no checks** → the head still had no check runs and no statuses a poll after the first.

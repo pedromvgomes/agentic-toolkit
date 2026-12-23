@@ -47,6 +47,13 @@ func askedBug(t *testing.T) asked {
 	})
 }
 
+// askedBugAt is askedBug with every commit made at the time given.
+func askedBugAt(t *testing.T, at string) asked {
+	t.Helper()
+	landsAt(t, at)
+	return askedBug(t)
+}
+
 func (a asked) reply(who, body string, minute int) {
 	q := &a.threads[len(a.threads)-1]
 	q.replies = append(q.replies, askReply{who: who, body: body, minute: minute, bot: who == appLogin})
@@ -389,6 +396,24 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 	}
 }
 
+// A question the loop leaves no decision on waits for nobody, so its label comes
+// off, and one somebody put on a pull request with no question is theirs.
+func TestTheLabelComesOffWhenTheLoopMovedPastEveryQuestion(t *testing.T) {
+	for posted, want := range map[bool][]string{true: {unlabelled}, false: nil} {
+		p := newPRPhase(t)
+		p.pass(5, nil)
+		n := newAskNet(p)
+		n.unlabelled = false
+		if posted {
+			n.threads = []askThread{{path: "a.go", root: appLogin, last: appLogin, body: reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "111111111111.1",
+				About: reviewpost.AskBug, Finding: "111111111111", Options: []string{"defer", "stop"}})}}
+		}
+		if out, err := (asked{n, ""}).answersWith(true, clientSeam{dir: registration(t), doer: n, getenv: environment(map[string]string{"GH_TOKEN": ownerToken})}); err != nil || !slices.Equal(n.posts, want) {
+			t.Errorf("a question asked: %v: wrote %v, want %v: %v\n%s", posted, n.posts, want, err, out)
+		}
+	}
+}
+
 func TestAnswersRefusesAnotherBranch(t *testing.T) {
 	a := askedBug(t)
 	loopGit(t, a.p.work, "checkout", "--quiet", "-b", "other")
@@ -466,22 +491,155 @@ func TestARebuiltLedgerAsksTheSameQuestions(t *testing.T) {
 	}
 }
 
-// A reply on the finding's own thread after the answer is what the loop leaves
-// once it has carried the answer out, on whichever machine.
-func TestWithNoLedgerAnAnswerAlreadyCarriedOutIsReported(t *testing.T) {
-	a := askedBug(t)
+// An owner answers and takes the label off to say so, and a machine that has no
+// ledger starts because of it.
+func TestWithNoLedgerAnAnswerCountsWithTheLabelTakenOffByHand(t *testing.T) {
+	for option, drive := range map[string]func(prPhase) reviewrun.Finding{
+		"defer":  func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") },
+		"direct": func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") },
+		"more":   rejectedStep,
+	} {
+		a := askedAfter(t, drive)
+		a.reply("owner", "agtk: "+option+" so", 1)
+		a.unlabelled = true
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		out := a.apply()
+		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != option {
+			t.Errorf("%s with the label off: applied %+v\n%s", option, answers, out)
+		}
+	}
+}
+
+// landsAt has the next commits made by a clock that says at.
+func landsAt(t *testing.T, at string) {
+	t.Helper()
+	t.Setenv("GIT_AUTHOR_DATE", at)
+	t.Setenv("GIT_COMMITTER_DATE", at)
+}
+
+// Carrying an answer out lands a commit, on whichever machine, and what a stranger
+// writes lands none.
+func TestWithNoLedgerAnAnswerOlderThanACommitIsReported(t *testing.T) {
+	const before, after = "2020-01-02T03:05:00Z", "2020-01-02T03:15:00Z"
+	mergeBase := func(a asked) {
+		loopGit(t, a.p.work, "checkout", "--quiet", "--detach", a.p.base)
+		writeTestFile(t, a.p.work, "base.go", "package a\n")
+		loopGit(t, a.p.work, "add", "base.go")
+		loopGit(t, a.p.work, "commit", "--quiet", "-m", "feat: on the base")
+		a.p.base = loopGit(t, a.p.work, "rev-parse", "HEAD")
+		loopGit(t, a.p.work, "checkout", "--quiet", "feature/x")
+		loopGit(t, a.p.work, "merge", "--quiet", "--no-edit", a.p.base)
+		a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
+		loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	}
+	for name, c := range map[string]struct {
+		push    func(asked)
+		applied bool
+	}{
+		"nothing pushed":                  {func(asked) {}, true},
+		"a push before the answer":        {func(a asked) { landsAt(t, before); a.p.commit(3) }, true},
+		"a push after the answer":         {func(a asked) { landsAt(t, after); a.p.commit(3) }, false},
+		"a push in the same second":       {func(a asked) { landsAt(t, "2020-01-02T03:10:00Z"); a.p.commit(3) }, false},
+		"the base merged after it":        {func(a asked) { landsAt(t, before); a.p.commit(3); landsAt(t, after); mergeBase(a) }, true},
+		"a push, then the base merged in": {func(a asked) { landsAt(t, after); a.p.commit(3); mergeBase(a) }, false},
+	} {
+		a := askedBugAt(t, "2020-01-02T03:00:00Z")
+		a.reply("owner", "agtk: defer", 10)
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		c.push(a)
+		out := a.apply()
+		if !c.applied {
+			if !strings.Contains(out, "not applied: "+a.id+" defer: a commit landed") || !strings.Contains(out, "Nothing to apply") || len(a.posts) != 0 {
+				t.Errorf("%s: wrote %v\n%s", name, a.posts, out)
+			}
+			a.reply("owner", "agtk: defer", 20)
+			out = a.apply()
+		}
+		if _, answers := a.phase(); len(answers) != 1 {
+			t.Errorf("%s: applied %+v\n%s", name, answers, out)
+		}
+	}
+}
+
+// One of two questions can be answered and carried out before the other is
+// answered.
+func TestWithNoLedgerOnlyTheAnswerNotCarriedOutIsApplied(t *testing.T) {
+	landsAt(t, "2020-01-02T03:00:00Z")
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.threads[1].replies = []askReply{{who: "owner", body: "agtk: defer", minute: 1}}
+	landsAt(t, "2020-01-02T03:05:00Z")
+	a.p.commit(3)
+	a.reply("owner", "agtk: defer", 10)
 	if err := os.Remove(a.ledgerPath()); err != nil {
 		t.Fatal(err)
 	}
-	a.reply("owner", "agtk: defer", 1)
-	a.threads[0].replies = []askReply{{who: "agent", body: "agtk: deferred to #9", minute: 2}}
 	out := a.apply()
-	if !strings.Contains(out, "carried out already") || len(a.posts) != 0 {
-		t.Errorf("an answer carried out elsewhere: wrote %v\n%s", a.posts, out)
+	carried, due := a.questions()[0].ID, a.questions()[1].ID
+	if _, answers := a.phase(); len(answers) != 1 || answers[0].Question != due || !strings.Contains(out, "not applied: "+carried+" defer: a commit landed") {
+		t.Errorf("applied %+v, want the answer to %s alone:\n%s", answers, due, out)
 	}
-	if ledger, _, _ := reviewloop.Load(a.p.work, "pr"); ledger != nil {
-		ledger.Release()
-		t.Error("a ledger was rebuilt with nothing to apply")
+}
+
+// A clone that lacks the commits cannot tell, and says what to fetch.
+func TestWithNoLedgerACommitThatCannotBeReadIsReported(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	a.p.headSHA = strings.Repeat("9", 40)
+	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "whether the answer to "+a.id+" was carried out is not known: check out the pull request's head") {
+		t.Errorf("answers says %v\n%s", err, out)
+	}
+}
+
+// One question nobody can judge holds back no other answer.
+func TestAThreadNotReadWholeHoldsBackNoOtherAnswer(t *testing.T) {
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.reply("owner", "agtk: defer", 1)
+	a.threads[1].long = true
+	out := a.apply()
+	if _, answers := a.phase(); len(answers) != 1 || !strings.Contains(out, "refused: ") || len(a.posts) != 0 {
+		t.Errorf("applied %+v and wrote %v\n%s", answers, a.posts, out)
+	}
+}
+
+// Comments on a finding's own thread, however many and whoever wrote them, say
+// nothing about an answer.
+func TestWithNoLedgerAFindingsThreadTakesNoAnswerBack(t *testing.T) {
+	for _, drive := range []func(prPhase) reviewrun.Finding{
+		func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") }, rejectedStep,
+	} {
+		for _, who := range []string{"reader", "agent", appLogin, "x"} {
+			a := askedAfter(t, drive)
+			option := reviewpost.OptionDefer
+			if q := a.questions()[0]; q.Step != "" {
+				option = reviewpost.OptionMore
+			}
+			a.reply("owner", "agtk: "+option, 1)
+			a.unreadable = map[string]bool{"x": true}
+			for n := range githubapp.CommentsPerThread {
+				a.threads[0].replies = append(a.threads[0].replies, askReply{who: who, body: "noted", minute: 2 + n, bot: who == appLogin})
+			}
+			a.threads[0].long = true
+			if err := os.Remove(a.ledgerPath()); err != nil {
+				t.Fatal(err)
+			}
+			out := a.apply()
+			if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != option {
+				t.Errorf("after comments by %s on the finding's thread %s is not applied: %+v\n%s", who, option, answers, out)
+			}
+		}
 	}
 }
 
@@ -573,42 +731,6 @@ func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
 	} {
 		if got := supersedes(c.other, c.asked); got != c.want {
 			t.Errorf("%s: supersedes = %v, want %v", name, got, c.want)
-		}
-	}
-}
-
-// everyoneWrites is a repository every account can push to.
-type everyoneWrites struct{}
-
-func (everyoneWrites) ReadPermission(context.Context, string) (githubapp.Permission, error) {
-	return githubapp.Permission{Permission: "write"}, nil
-}
-
-func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
-	thread := func(root, finding, at string) []githubapp.AnsweredThread {
-		return []githubapp.AnsweredThread{{RootBot: true, Replies: []githubapp.ThreadReply{{Author: "owner", CreatedAt: at}},
-			ReviewThread: githubapp.ReviewThread{RootAuthor: root, Body: reviewrun.FingerprintMarker(finding)}}}
-	}
-	cut := func(threads []githubapp.AnsweredThread) []githubapp.AnsweredThread {
-		threads[0].Truncated = true
-		return threads
-	}
-	const one, two, at = "111111111111", "222222222222", "2026-01-02T03:00:00Z"
-	for name, c := range map[string]struct {
-		threads []githubapp.AnsweredThread
-		finding string
-		want    bool
-	}{
-		"later on its thread":            {thread(appLogin, one, "2026-01-02T03:01:00Z"), one, true},
-		"past the comments read":         {cut(thread(appLogin, one, at)), one, true},
-		"past another finding's":         {cut(thread(appLogin, two, at)), one, false},
-		"at the same moment":             {thread(appLogin, one, at), one, false},
-		"on another finding's":           {thread(appLogin, two, "2026-01-02T03:01:00Z"), one, false},
-		"on any finding's, for a step":   {thread(appLogin, two, "2026-01-02T03:01:00Z"), "", true},
-		"on a thread the App never made": {thread("mallory", one, "2026-01-02T03:01:00Z"), one, false},
-	} {
-		if got, err := repliedAfter(context.Background(), c.threads, appLogin, c.finding, at, everyoneWrites{}); err != nil || got != c.want {
-			t.Errorf("%s: repliedAfter = %v, %v, want %v", name, got, err, c.want)
 		}
 	}
 }
@@ -778,7 +900,7 @@ func TestAThreadNotReadWholeAnswersNothing(t *testing.T) {
 // tell the review App by.
 func TestWithNoLedgerTwoAppsLeaveNoneToTrust(t *testing.T) {
 	post := func(who string) githubapp.AnsweredThread {
-		return githubapp.AnsweredThread{RootBot: true, ReviewThread: githubapp.ReviewThread{RootAuthor: who, Body: reviewrun.FingerprintMarker("111111111111")}}
+		return githubapp.AnsweredThread{ReviewThread: githubapp.ReviewThread{RootBot: true, RootAuthor: who, Body: reviewrun.FingerprintMarker("111111111111")}}
 	}
 	for want, threads := range map[string][]githubapp.AnsweredThread{
 		appLogin: {post(appLogin + "[bot]"), post(appLogin)}, "": {post(appLogin), post("other-app")},
@@ -832,6 +954,7 @@ func TestALedgerIsNotRebuiltOnAnotherHistory(t *testing.T) {
 // With no ledger the options are what the rebuilt one offers, as they are with
 // one: the passes taken since the older question count.
 func TestAnAnswerIsHeldToWhatTheLoopCanStillDoWithNoLedger(t *testing.T) {
+	landsAt(t, "2020-01-02T02:00:00Z")
 	a := tenPasses(t)
 	first, _ := reviewpost.ParseQuestionMarker(a.threads[1].body)
 	later := first
@@ -923,41 +1046,6 @@ func TestWithNoLedgerNoQuestionOfARewrittenHistoryIsLive(t *testing.T) {
 	n.p = a.p
 	if out := (asked{&n, a.id}).apply(); !strings.Contains(out, "before the branch's history was rewritten") || !strings.Contains(out, "Nothing to apply") {
 		t.Errorf("answers says:\n%s", out)
-	}
-}
-
-// A reply after the answer says the loop carried it out only when somebody who can
-// push wrote it: on a public pull request anybody can reply.
-func TestWithNoLedgerAStrangersReplyDoesNotTakeAnAnswerBack(t *testing.T) {
-	for who, want := range map[string]bool{"reader": true, "nobody": true, "other-app": true, "": true, "writer": false, appLogin: false} {
-		a := askedBug(t)
-		a.reply("owner", "agtk: defer", 1)
-		a.perms["reader"], a.perms["writer"] = "read", "write"
-		fp := strings.SplitN(a.id, ".", 2)[0]
-		a.threads = append(a.threads, askThread{path: "a.go", body: "a finding\n\n" + reviewrun.FingerprintMarker(fp), root: appLogin, last: who,
-			replies: []askReply{{who: who, body: "noted", minute: 9, bot: who == appLogin || who == "other-app"}}})
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
-		out := a.apply()
-		if applied := strings.Contains(out, "applied: "+a.id+" defer") && !strings.Contains(out, "not applied"); applied != want {
-			t.Errorf("after a reply by %q the answer is applied: %v, want %v\n%s", who, applied, want, out)
-		}
-	}
-}
-
-func TestWithNoLedgerAReplyThatCannotBeJudgedIsReported(t *testing.T) {
-	a := askedBug(t)
-	a.reply("owner", "agtk: defer", 1)
-	fp := strings.SplitN(a.id, ".", 2)[0]
-	a.threads = append(a.threads, askThread{path: "a.go", body: "a finding\n\n" + reviewrun.FingerprintMarker(fp), root: appLogin, last: "x",
-		replies: []askReply{{who: "x", body: "noted", minute: 9}}})
-	a.unreadable = map[string]bool{"x": true}
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "whether x can push") {
-		t.Errorf("answers says %v:\n%s", err, out)
 	}
 }
 

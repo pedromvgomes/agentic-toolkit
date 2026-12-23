@@ -138,7 +138,7 @@ func TestAThreadCarriesItsLatestCommentsAuthor(t *testing.T) {
 // spoke last, and nobody when that account is deleted.
 func TestAThreadCarriesItsRootCommentsAuthor(t *testing.T) {
 	c, net := client(t, append(auth(far()), query(threadsPage(
-		threadNodeAuthors("a.go", false, false, false, "a surviving mutant", `{"login":"lydite[bot]"}`, `{"login":"alice"}`)+","+
+		threadNodeAuthors("a.go", false, false, false, "a surviving mutant", `{"login":"lydite[bot]","__typename":"Bot"}`, `{"login":"alice"}`)+","+
 			threadNodeAuthors("b.go", false, false, false, "opened by a deleted account", `null`, `{"login":"alice"}`),
 		false, "")))...)
 
@@ -153,11 +153,14 @@ func TestAThreadCarriesItsRootCommentsAuthor(t *testing.T) {
 	if threads[0].RootAuthor != "lydite[bot]" || threads[0].LastAuthor != "alice" {
 		t.Errorf("the root and latest authors were not read apart: %+v", threads[0])
 	}
+	if !threads[0].RootBot || threads[1].RootBot {
+		t.Errorf("the App's account is not told from any other: %+v", threads)
+	}
 	if threads[1].RootAuthor != "" {
 		t.Errorf("a deleted root author read as a login: %q", threads[1].RootAuthor)
 	}
 	sent := net.bodies[len(net.bodies)-1]
-	if !regexp.MustCompile(`comments\(first:1\)\{nodes\{body viewerDidAuthor author\{login\}\}\}`).MatchString(sent) {
+	if !regexp.MustCompile(`comments\(first:1\)\{nodes\{body viewerDidAuthor author\{login __typename\}\}\}`).MatchString(sent) {
 		t.Errorf("the query does not ask for the root comment's author: %s", sent)
 	}
 }

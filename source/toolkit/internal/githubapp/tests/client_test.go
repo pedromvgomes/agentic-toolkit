@@ -521,3 +521,17 @@ func TestAReadClientPassesThroughAReadFailure(t *testing.T) {
 	}
 	net2.done()
 }
+
+// GitHub compares label names without case.
+func TestAPullRequestCarriesItsLabels(t *testing.T) {
+	c, net := client(t, append(auth(time.Now().Add(time.Hour)), exchange{method: http.MethodGet, path: pullPath, status: 200,
+		body: strings.Replace(pullBody, "{", `{"labels": [{"name": "bug"}, {"name": "Agtk:Needs-Human"}],`, 1)})...)
+	pr, err := c.ReadPullRequest(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net.done()
+	if !pr.HasLabel("bug") || !pr.HasLabel("agtk:needs-human") || pr.HasLabel("needs-human") || pr.HasLabel("") {
+		t.Errorf("the labels read are %v", pr.Labels)
+	}
+}

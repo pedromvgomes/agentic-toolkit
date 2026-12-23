@@ -53,7 +53,7 @@ func TestTheAppsQuestionIsKnownInBothFormsOfItsLogin(t *testing.T) {
 		{"other", true, "agtk-code-review", false},
 		{"", true, "", false},
 	} {
-		thread := githubapp.AnsweredThread{ReviewThread: githubapp.ReviewThread{RootAuthor: c.root}, RootBot: c.bot}
+		thread := githubapp.AnsweredThread{ReviewThread: githubapp.ReviewThread{RootAuthor: c.root, RootBot: c.bot}}
 		if got := reviewpost.AskedByApp(thread, c.app); got != c.want {
 			t.Errorf("root %q (bot %v) against %q: %v", c.root, c.bot, c.app, got)
 		}

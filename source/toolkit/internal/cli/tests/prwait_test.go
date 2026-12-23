@@ -28,6 +28,8 @@ type prGitHub struct {
 	statuses  string
 	comments  string
 	threads   string
+	// labels is the pull request's, a JSON array.
+	labels string
 	// viewer is the login GET /user answers for the token.
 	viewer string
 }
@@ -41,6 +43,7 @@ func cleanPR() *prGitHub {
 		statuses:  `[]`,
 		comments:  `[]`,
 		threads:   `[]`,
+		labels:    `[]`,
 		viewer:    "agent-bot",
 	}
 }
@@ -51,7 +54,7 @@ func (g *prGitHub) handle(r *http.Request) (int, string) {
 	case "GET /user":
 		return 200, `{"login":"` + g.viewer + `"}`
 	case "GET /repos/o/r/pulls/7":
-		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + waitBase + `"},"head":{"sha":"` + head + `"}}`
+		return 200, `{"number":7,"state":"` + g.state + `","labels":` + g.labels + `,"base":{"sha":"` + waitBase + `"},"head":{"sha":"` + head + `"}}`
 	case "GET /repos/o/r/actions/runs":
 		if r.URL.Query().Get("head_sha") != head {
 			break
@@ -227,13 +230,22 @@ func TestPRWaitCountsAThreadTheTokensAccountAnsweredAndListsOnlyTheWaitingOne(t 
 	}
 }
 
-func TestPRWaitExitsQuestionOpenWhileTheOwnerHasNotReplied(t *testing.T) {
+// asksOwner is a thread of the review loop's question, opened by an account of the
+// kind given and last written on by last.
+func asksOwner(path, root, kind, last string) string {
+	return `{"path":"` + path + `","isResolved":false,"isOutdated":false,"comments":{"nodes":[{"body":` +
+		`"This bug needs your decision\n\n<!-- agtk:question v1 id=0123456789ab.3 about=bug finding=0123456789ab pass=3 options=defer,stop -->",` +
+		`"viewerDidAuthor":false,"author":{"login":"` + root + `","__typename":"` + kind + `"}}]},"latest":{"nodes":[{"author":{"login":"` + last + `"}}]}}`
+}
+
+// The label says whether a question is open, so the wait reads no reply and
+// nobody's permission, and a token refused either reaches the same verdict.
+func TestPRWaitExitsQuestionOpenWhileThePullRequestIsLabelled(t *testing.T) {
 	withToken(t)
 	pr := cleanPR()
-	pr.threads = `[{"path":"calc.go","isResolved":false,"isOutdated":false,"comments":{"nodes":[{"body":` +
-		`"This bug needs your decision\n\n<!-- agtk:question v1 id=0123456789ab.3 about=bug finding=0123456789ab pass=3 options=defer,stop -->",` +
-		`"viewerDidAuthor":false,"createdAt":"2026-01-02T03:00:00Z","author":{"login":"review-app","__typename":"Bot"}}]},"latest":{"nodes":[{"author":{"login":"review-app"}}]}}]`
-	useGitHub(t, pr.handle)
+	pr.labels = `[{"name":"agtk:needs-human"}]`
+	pr.threads = `[` + asksOwner("calc.go", "review-app", "Bot", "reader") + `]`
+	fake := useGitHub(t, pr.handle)
 
 	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--json")
 	var got struct {
@@ -247,9 +259,50 @@ func TestPRWaitExitsQuestionOpenWhileTheOwnerHasNotReplied(t *testing.T) {
 	if code != 9 || got.Verdict != "question-open" || len(got.WaitingThreads) != 0 || len(got.Questions) != 1 || got.Questions[0].Path != "calc.go" {
 		t.Errorf("exit %d with %+v, stderr:\n%s", code, got, stderr)
 	}
+	graphql := 0
+	for _, request := range fake.requests {
+		if strings.Contains(request, "/collaborators/") {
+			t.Errorf("the wait read a permission: %s", request)
+		}
+		if request == "POST /graphql" {
+			graphql++
+		}
+	}
+	if graphql != 1 {
+		t.Errorf("one poll read the threads %d times", graphql)
+	}
 	_, stdout, stderr = runBacklog(t, "pr", "wait", "o/r#7")
 	if !strings.Contains(stdout, "questions for the owner:\n  \"calc.go\"") || !strings.Contains(stderr, "1 questions for the owner") {
 		t.Errorf("the question is not reported:\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+
+	pr.labels = `[]`
+	if code, stdout, _ = runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean || !strings.Contains(stdout, "answered unresolved threads: 1") {
+		t.Errorf("with the label off: exit %d\n%s", code, stdout)
+	}
+}
+
+// Anybody can write the marker, so a person's thread waits like any other, beside
+// the App's question or alone, and another App's hides no question.
+func TestPRWaitTakesNoPersonsMarkerForAQuestion(t *testing.T) {
+	withToken(t)
+	forged, real := asksOwner("forged.go", "mallory", "User", "mallory"), asksOwner("calc.go", "review-app", "Bot", "review-app")
+	for name, c := range map[string]struct {
+		labels, threads string
+		code            int
+		says            string
+	}{
+		"alone":                       {`[]`, forged, prwait.ExitActionNeeded, "waiting threads:\n  \"forged.go\""},
+		"alone on a labelled one":     {`[{"name":"agtk:needs-human"}]`, forged, prwait.ExitActionNeeded, "waiting threads:\n  \"forged.go\""},
+		"beside the App's question":   {`[{"name":"agtk:needs-human"}]`, forged + "," + real, prwait.ExitActionNeeded, "questions for the owner:\n  \"calc.go\""},
+		"another App's, listed first": {`[{"name":"agtk:needs-human"}]`, asksOwner("lint.go", "github-actions", "Bot", "github-actions") + "," + real, prwait.ExitQuestionOpen, "  \"calc.go\""},
+	} {
+		pr := cleanPR()
+		pr.labels, pr.threads = c.labels, `[`+c.threads+`]`
+		useGitHub(t, pr.handle)
+		if code, stdout, _ := runBacklog(t, "pr", "wait", "o/r#7"); code != c.code || !strings.Contains(stdout, c.says) {
+			t.Errorf("%s: exit %d, want %d saying %q:\n%s", name, code, c.code, c.says, stdout)
+		}
 	}
 }
 

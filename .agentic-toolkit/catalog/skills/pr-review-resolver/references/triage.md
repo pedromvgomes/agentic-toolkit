@@ -997,9 +997,9 @@ resumed applies the answers before anything else, before `status`, a review or `
 agtk code-review answers --pr <N> --apply
 ```
 
-Without `--apply` it only says what it would do. `agtk pr wait` counts a question as answered once
-an account that can push has answered it, applied or not, so a wait that comes first can answer
-clean while the phase still stands.
+Without `--apply` it only says what it would do. `agtk pr wait` counts the questions as open while the
+pull request carries `agtk:needs-human`, whatever was replied, so a wait that comes first ends on a
+question that is answered already.
 
 The command decides which reply counts: the newest from an account that can push to the repository,
 the review App and every other App's account excluded. Never read a reply yourself to decide what it
@@ -1034,11 +1034,14 @@ decides no other finding.
 **With no ledger on this machine** the command rebuilds what the questions state: how many passes were
 taken, the last commit a review read, and each finding asked about with its chain of fixes. It cannot
 rebuild the other findings and their decisions, what a refused report had settled, or a cap the owner
-raised, and it says so; the report says so too. An answer older than the last reply on the finding's
-own thread may be carried out already, so it is reported and not applied: the owner answers again to
-have it applied.
+raised, and it says so; the report says so too. An `agtk: defer`,
+`agtk: direct` or `agtk: more` older than the newest commit pushed to the branch, a merge of the base
+aside, may be carried out already, so it is reported and not applied: the owner answers again to have it
+applied. A deferral that had no patches to take out landed no commit and is applied again: when the
+finding's thread names its issue already, record that issue and create no other.
 
-Once no question waits, the command takes `agtk:needs-human` off the pull request. The question's
+Once no question waits, the command takes `agtk:needs-human` off the pull request. The owner may take it
+off first, to say an answer is ready: that is not an answer, and no answer is lost by it. The question's
 thread stays open for a person to resolve.
 
 **What the owner does to approve** after `agtk: defer` or `agtk: cleared`: once the finding's thread
