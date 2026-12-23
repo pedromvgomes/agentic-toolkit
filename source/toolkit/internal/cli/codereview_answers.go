@@ -127,6 +127,9 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 		if len(asked) == 0 {
 			fmt.Fprintf(env.Stdout, "Nothing to apply: this machine has no ledger of the pr phase (%s), and no question on %s#%d is open.\n",
 				cmp.Or(lost, "absent"), read.slug, number)
+			if err := unreadable(posted); err != nil {
+				return err
+			}
 			if apply && len(posted) > 0 && !unsure && read.pr.HasLabel(backlog.LabelNeedsHuman) {
 				return unlabelNeedsHuman(ctx, env, read, seam)
 			}

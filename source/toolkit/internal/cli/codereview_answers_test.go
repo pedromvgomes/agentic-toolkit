@@ -296,6 +296,24 @@ func TestAPermissionThatCannotBeReadIsNotPermission(t *testing.T) {
 	a.wantUntouched("an unreadable permission", out)
 }
 
+// A resolved question whose reply could not be judged may hold the owner's answer:
+// with no ledger to say otherwise, the label stays and the command fails.
+func TestWithNoLedgerAReplyThatCannotBeJudgedKeepsTheLabel(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: stop", 1)
+	a.threads[len(a.threads)-1].resolved = true
+	a.unreadable, a.unlabelled = map[string]bool{"owner": true}, false
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	for _, apply := range []bool{false, true} {
+		out, err := a.answersWith(apply, a.tokenSeam())
+		if err == nil || !strings.Contains(err.Error(), "was not judged") || len(a.posts) != 0 {
+			t.Errorf("apply %v: %v, wrote %v:\n%s", apply, err, a.posts, out)
+		}
+	}
+}
+
 func TestTheNewestAnswerThatCountsWins(t *testing.T) {
 	a := askedBug(t)
 	a.reply("owner", "agtk: stop", 1)
