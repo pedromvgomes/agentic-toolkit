@@ -128,8 +128,9 @@ guard and verdicts: every **5 minutes**, waiting between polls as a background c
 whatever the harness offers to wake the session later, never a long foreground sleep. Each poll
 reads, once and for the current head, the check runs and statuses (`gh pr checks <N>`, or the
 session's own GitHub tools), the latest `<!-- lydite:results -->` comment, and the unresolved
-review threads, one of which waits unless your account wrote its latest comment. A thread carrying
-`<!-- agtk:question` never waits: it is a 9 while the pull request carries `agtk:needs-human`. Never a
+review threads, one of which waits unless your account wrote its latest comment. A thread the
+review App opened that carries `<!-- agtk:question` never waits: it is a 9 while the pull request
+carries `agtk:needs-human`. In anybody else's thread the marker changes nothing. Never a
 blocking `--watch` or `--fail-fast`: it holds the session on one state of the pipeline while
 the others change underneath it. A head with no checks right after a push is the next poll's
 question; still none a poll later means no CI.
