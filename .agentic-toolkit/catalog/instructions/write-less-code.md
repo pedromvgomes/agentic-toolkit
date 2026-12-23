@@ -1,5 +1,5 @@
 ---
-description: Write the least code that fully solves the task, reusing before adding and deleting before writing, and name what was skipped.
+description: Write the least code that fully solves the task, reusing before adding and deleting before writing, rethink an approach whose fixes need fixing, and name what was skipped.
 ---
 
 ## Write the least code that fully solves the task
@@ -21,3 +21,18 @@ Never cut validation at trust boundaries (see "Proportionate defenses"), error h
 prevents data loss, security, accessibility, or anything asked for; less code never means leaving
 part of the change undone. End a reply with one line only when you skipped something, did not check
 something, or took a risk the user must know about.
+
+### When a fix needs a fix
+
+A fix that causes or leaves another problem in the same place says the approach is weak, not that the
+fix was careless. Do not fix it again, and do not rewrite the same approach more neatly. Stop and
+rethink it:
+
+1. List every problem the place has had, and name what they share: the assumption, the state that is
+   guessed, or the responsibility in the wrong place.
+2. Ask whether the thing is needed at all, then for a design where those problems cannot occur. A
+   design that handles each of them with a check is the old one.
+3. Replace the old approach and delete what it needed. When that changes what was agreed, put it to
+   the person first, with what the rethink found.
+
+Moving the problem to an issue, or dismissing it, does not make a weak approach sound.
