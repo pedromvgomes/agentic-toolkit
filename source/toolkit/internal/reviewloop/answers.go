@@ -240,8 +240,9 @@ type Asked struct {
 	Step, RejectedAt string
 	// Pass is the pass asked about, and Passes how many were recorded.
 	Pass, Passes int64
-	// Reviewed is the commit the last review read.
-	Reviewed string
+	// Reviewed is the commit the last review read, and Recorded the last one the
+	// ledger recorded.
+	Reviewed, Recorded string
 	// Redesigned is the chain the finding was carried here from, and Redesign
 	// that its chain had its redesign on the pull request.
 	Redesigned string
@@ -302,13 +303,19 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 		return err
 	}
 	last := slices.MaxFunc(asked, func(a, b Asked) int { return int(a.Passes - b.Passes) })
-	if !l.git.IsAncestor(last.Reviewed, head) {
+	// A rejected pass may have begun at a commit reworded before the question was
+	// asked. The passes recorded before it stand at the last commit they recorded.
+	at := last.Reviewed
+	if !l.git.IsAncestor(at, head) {
+		at = last.Recorded
+	}
+	if !l.git.IsAncestor(at, head) {
 		return ledgerdoc.Refuse("question %s was asked after a review of %s, which is not in this branch's history: "+
-			"check out the pull request's head", last.ID, ledgerdoc.Prefix(last.Reviewed, 12))
+			"check out the pull request's head, with its whole history", last.ID, ledgerdoc.Prefix(last.Reviewed, 12))
 	}
 	var steps []any
 	for n := range last.Passes {
-		steps = append(steps, obj{"step": "pass", "pass": n + 1, "head_before": last.Reviewed, "head_after": last.Reviewed,
+		steps = append(steps, obj{"step": "pass", "pass": n + 1, "head_before": at, "head_after": at,
 			"commits": []any{}, "fingerprints": []any{}, "unfixed": []any{}, "warnings": []any{}, "recorded": now()})
 	}
 	l.doc = obj{"version": Version, "id": last.Ledger, "phase": "pr", "branch": branch, "max": max(DefaultMax, last.Passes), "created": now(),

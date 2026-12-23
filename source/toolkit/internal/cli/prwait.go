@@ -125,8 +125,8 @@ const (
 		"written by the account the token belongs to, and waiting otherwise,\n" +
 		"outdated or not; a thread whose latest author is a deleted account is\n" +
 		"waiting. Answered threads are counted and never hold the wait. A question\n" +
-		"the review loop asked the owner, with no reply yet, is a question and not a\n" +
-		"waiting thread.\n" +
+		"the review loop asked the owner is a question and not a waiting thread until\n" +
+		"an account that can push gives it an answer it offers.\n" +
 		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com (`gh auth token`), and never as an App registration, even\n" +
@@ -248,7 +248,9 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
-		Question: func(t githubapp.ReviewThread) bool { _, open := reviewpost.OpenQuestion(t); return open },
+		Question: func(t githubapp.ReviewThread) bool {
+			return reviewpost.OpenQuestion(ctx, t, func() ([]githubapp.AnsweredThread, error) { return reader.ReadAnsweredThreads(ctx, number) }, reader)
+		},
 		Progress: func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})
 	if opts.jsonOut {

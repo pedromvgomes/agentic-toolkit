@@ -30,8 +30,9 @@ const (
 		"reached no verdict.\n" +
 		"\n" +
 		"The post is not a review: it approves nothing and counts for nothing, and its\n" +
-		"open threads hold approval. A question already open with no reply is not\n" +
-		"asked again. The pull request is then labelled agtk:needs-human, with the\n" +
+		"open threads hold approval. A question already open with no\n" +
+		"answer that counts is not asked again, unless its thread was resolved or it\n" +
+		"offers what the loop can no longer do. The pull request is then labelled agtk:needs-human, with the\n" +
 		"token in GH_TOKEN, GITHUB_TOKEN or gh's login.\n" +
 		"\n" +
 		"It posts as the App, or through the relay AGTK_CODE_REVIEW_RELAY names on a\n" +

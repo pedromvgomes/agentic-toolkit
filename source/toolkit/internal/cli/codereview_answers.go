@@ -112,11 +112,18 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	rebuilt := ledger == nil
 	if rebuilt {
 		app := loginOfApp(threads, nil)
-		asked := liveQuestions(env, git, read.pr.HeadSHA, readQuestions(ctx, threads, app, read.reader, nil), threads, app)
+		asked, err := liveQuestions(ctx, env, git, read.pr.HeadSHA, readQuestions(ctx, threads, app, read.reader, nil), threads, app, read.reader)
+		if err != nil {
+			return err
+		}
 		if len(asked) == 0 {
 			fmt.Fprintf(env.Stdout, "Nothing to apply: this machine has no ledger of the pr phase (%s), and no question on %s#%d is open.\n",
 				cmp.Or(lost, "absent"), read.slug, number)
 			return nil
+		}
+		if !git.IsAncestor(read.pr.HeadSHA, "HEAD") {
+			return fmt.Errorf("the ledger is not rebuilt: %s, the head of %s#%d, is not in this branch's history: check out the pull request's head",
+				ledgerdoc.Prefix(read.pr.HeadSHA, 12), read.slug, number)
 		}
 		if ledger, err = rebuildLedger(root, asked, git.GitQuiet("merge-base", read.pr.BaseSHA, "HEAD")); err != nil {
 			return err
@@ -298,10 +305,11 @@ func readQuestions(ctx context.Context, threads []githubapp.AnsweredThread, app 
 // Another machine may have applied an answer and left no ledger here. A question
 // asked again since is over. So is a deferral, a direction or another try once
 // the finding's thread was replied to after it, as the loop does when it has
-// carried one out. That reply can be anybody's, so the answer is reported and
-// answering again on the question brings it back. Applying a clearance or a stop
+// carried one out. Anybody who can push may have written that reply, so the answer
+// is reported and answering again on the question brings it back. Applying a clearance or a stop
 // again changes nothing, so those always stand.
-func liveQuestions(env *Env, git reviewgit.Repo, head string, asked []postedQuestion, threads []githubapp.AnsweredThread, app string) []postedQuestion {
+func liveQuestions(ctx context.Context, env *Env, git reviewgit.Repo, head string, asked []postedQuestion, threads []githubapp.AnsweredThread,
+	app string, perms reviewpost.PermissionReader) ([]postedQuestion, error) {
 	var live []postedQuestion
 	var last postedQuestion
 	for _, q := range asked {
@@ -322,9 +330,14 @@ func liveQuestions(env *Env, git reviewgit.Repo, head string, asked []postedQues
 			over = "the loop has asked again since"
 		case q.answer == nil && q.thread.Resolved:
 			continue
-		case q.answer != nil && q.answer.Option != reviewpost.OptionStop && q.answer.Option != reviewpost.OptionCleared &&
-			repliedAfter(threads, app, q.ref.Finding, q.answer.Reply.CreatedAt):
-			over = "the finding's thread has a newer reply, so the answer may be carried out already; to have it applied, answer again"
+		case q.answer != nil && q.answer.Option != reviewpost.OptionStop && q.answer.Option != reviewpost.OptionCleared:
+			replied, err := repliedAfter(ctx, threads, app, q.ref.Finding, q.answer.Reply.CreatedAt, perms)
+			if err != nil {
+				return nil, fmt.Errorf("whether the answer to %s was carried out is not known: %w", q.ref.ID, err)
+			}
+			if replied {
+				over = "the finding's thread has a newer reply, so the answer may be carried out already; to have it applied, answer again"
+			}
 		}
 		if over == "" {
 			live = append(live, q)
@@ -334,7 +347,7 @@ func liveQuestions(env *Env, git reviewgit.Repo, head string, asked []postedQues
 			fmt.Fprintf(env.Stdout, "not applied: %s %s: %s: %s\n", q.ref.ID, q.answer.Option, over, q.answer.Reply.URL)
 		}
 	}
-	return live
+	return live, nil
 }
 
 // supersedes reports whether other was asked after asked about the same finding,
@@ -350,13 +363,33 @@ func supersedes(other, asked postedQuestion) bool {
 }
 
 // repliedAfter reports whether the App's thread of finding, or of any finding
-// when it is empty, holds a reply written after at.
-func repliedAfter(threads []githubapp.AnsweredThread, app, finding, at string) bool {
-	return slices.ContainsFunc(threads, func(t githubapp.AnsweredThread) bool {
+// when it is empty, holds a reply written after at by the App or by an account that
+// can push. Anybody else's carries nothing out.
+func repliedAfter(ctx context.Context, threads []githubapp.AnsweredThread, app, finding, at string, perms reviewpost.PermissionReader) (bool, error) {
+	for _, t := range threads {
 		_, fp, ok := reviewrun.ParseFingerprintMarker(t.Body)
-		return ok && reviewpost.AskedByApp(t, app) && (finding == "" || fp == finding) &&
-			slices.ContainsFunc(t.Replies, func(r githubapp.ThreadReply) bool { return r.CreatedAt > at })
-	})
+		if !ok || !reviewpost.AskedByApp(t, app) || finding != "" && fp != finding {
+			continue
+		}
+		for _, r := range t.Replies {
+			switch {
+			case r.CreatedAt <= at || r.Author == "":
+				continue
+			case r.ByViewer || r.Bot && githubapp.SameLogin(r.Author, app):
+				return true, nil
+			case r.Bot:
+				continue
+			}
+			perm, err := perms.ReadPermission(ctx, r.Author)
+			if err != nil && !errors.Is(err, githubapp.ErrNotFound) {
+				return false, fmt.Errorf("whether %s can push to the repository could not be read: %w", r.Author, err)
+			}
+			if err == nil && perm.CanWrite() {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // rebuildLedger puts back the part of the pr phase's ledger the questions state.
@@ -365,7 +398,7 @@ func rebuildLedger(root string, live []postedQuestion, originBase string) (*revi
 	for _, q := range live {
 		a := reviewloop.Asked{ID: q.ref.ID, Ledger: q.ref.Ledger, Finding: q.ref.Finding, Path: q.thread.Path, Injection: q.ref.About == reviewpost.AskInjection,
 			Step: q.ref.Step, RejectedAt: q.ref.ID[strings.LastIndex(q.ref.ID, ".")+1:], Pass: q.ref.Pass, Passes: q.ref.Passes,
-			Reviewed: q.ref.Reviewed, Redesigned: q.ref.Redesigned, Redesign: q.ref.Redesign}
+			Reviewed: q.ref.Reviewed, Recorded: q.ref.Recorded, Redesigned: q.ref.Redesigned, Redesign: q.ref.Redesign}
 		for _, l := range q.ref.Chain {
 			a.Chain = append(a.Chain, reviewloop.AskedFix(l))
 		}

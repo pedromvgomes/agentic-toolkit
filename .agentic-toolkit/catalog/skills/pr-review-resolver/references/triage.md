@@ -965,7 +965,8 @@ It reads the ledger and posts, as the review App, one comment thread for each of
 
 `agtk: direct` is offered only while two of the ten passes are left, one for the fix and one to review it. Reaching the cap alone asks nothing, and
 neither does a review with no verdict. The command decides what is due, prints `Nothing to ask` when
-nothing is, and asks nothing twice while a question is open with no reply, so it is run on every
+nothing is, and asks nothing twice while a question is open with no answer that counts, unless its
+thread was resolved or it offers what the loop can no longer do, so it is run on every
 ending but `clean`. It then labels the pull request `agtk:needs-human`; the backlog item stays
 `agtk:in-review`. When it exits 1 because the repository has no such label, the question is posted all
 the same: run the `agtk backlog labels sync` command it prints, then `ask` again, which only labels.
@@ -997,7 +998,7 @@ agtk code-review answers --pr <N> --apply
 ```
 
 Without `--apply` it only says what it would do. `agtk pr wait` counts a question as answered once
-the session's own account has replied on it, applied or not, so a wait that comes first can answer
+an account that can push has answered it, applied or not, so a wait that comes first can answer
 clean while the phase still stands.
 
 The command decides which reply counts: the newest from an account that can push to the repository,

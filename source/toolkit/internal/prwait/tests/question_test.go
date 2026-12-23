@@ -10,8 +10,15 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 )
 
+// anybodyWrites is a repository every account can push to.
+type anybodyWrites struct{}
+
+func (anybodyWrites) ReadPermission(context.Context, string) (githubapp.Permission, error) {
+	return githubapp.Permission{Permission: "write"}, nil
+}
+
 func questionThread(last string) githubapp.ReviewThread {
-	ref := reviewpost.QuestionRef{ID: "0123456789ab.3", About: reviewpost.AskBug, Finding: "0123456789ab", Pass: 3}
+	ref := reviewpost.QuestionRef{ID: "0123456789ab.3", About: reviewpost.AskBug, Finding: "0123456789ab", Pass: 3, Options: []string{"defer", "stop"}}
 	return githubapp.ReviewThread{Path: "calc.go", Body: "**This bug needs your decision.**\n\n" + reviewpost.QuestionMarker(ref),
 		RootAuthor: "review-app", LastAuthor: last}
 }
@@ -19,7 +26,11 @@ func questionThread(last string) githubapp.ReviewThread {
 func waitForOwner(reader *fakeReader, clock *fakeClock) prwait.Result {
 	return prwait.Wait(context.Background(), reader, prwait.Options{
 		Number: 7, Poll: 5 * time.Minute, Cap: 2 * time.Hour, Clock: clock,
-		Question: func(t githubapp.ReviewThread) bool { _, open := reviewpost.OpenQuestion(t); return open },
+		Question: func(t githubapp.ReviewThread) bool {
+			return reviewpost.OpenQuestion(context.Background(), t, func() ([]githubapp.AnsweredThread, error) {
+				return []githubapp.AnsweredThread{{ReviewThread: t, Replies: []githubapp.ThreadReply{{Author: t.LastAuthor, Body: "agtk: stop"}}}}, nil
+			}, anybodyWrites{})
+		},
 	})
 }
 

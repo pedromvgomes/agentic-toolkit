@@ -588,7 +588,7 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   Without `--apply` it only reports. With no ledger on the machine it rebuilds
   what the questions state.
 - `agtk pr wait` exits 9 when nothing else needs action and a question has no
-  reply.
+  answer from an account that can push.
 
 A finding answered `agtk: defer` or `agtk: cleared` stops blocking
 `agtk code-review approve` once its own thread and the question's are both

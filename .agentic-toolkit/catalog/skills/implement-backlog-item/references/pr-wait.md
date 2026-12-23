@@ -7,8 +7,8 @@ request has to be brought current with its source.
 
 Before every wait, run `agtk code-review answers --pr <N> --apply`, then
 `agtk code-review loop status --phase pr`, as "Applying the owner's answers" in
-`pr-review-resolver/references/triage.md` says. The wait counts a question as answered once this
-session's account has replied on it, so without this it can exit clean with the answer not carried
+`pr-review-resolver/references/triage.md` says. The wait counts a question as answered once an
+account that can push has answered it, so without this it can exit clean with the answer not carried
 out. When the command applied an answer:
 
 - `status` answers `review`, `check` or `open` → run the review loop again as step 8 does, then wait;
@@ -58,7 +58,7 @@ A pull request the phase never ran on has nothing to apply, and the command says
   (below). Reads that failed three polls in a row are GitHub not answering: **stop** and report
   it — "could not read" is not clean.
 - **9, question open** → nothing needs action, and the review loop's question to the owner has no
-  reply. Only the owner can answer it: never reply on its thread, resolve it or act on it.
+  answer that counts. Only the owner can answer it: never reply on its thread, resolve it or act on it.
   **Stop**, and report each thread `questions` names. The pull request carries `agtk:needs-human`,
   which is what a person looks for, so unattended the item stays `agtk:in-review`. A failing check
   or a waiting thread beside a question is an 8, and `questions` still names the question: fix what

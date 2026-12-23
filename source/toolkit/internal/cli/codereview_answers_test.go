@@ -577,6 +577,13 @@ func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
 	}
 }
 
+// everyoneWrites is a repository every account can push to.
+type everyoneWrites struct{}
+
+func (everyoneWrites) ReadPermission(context.Context, string) (githubapp.Permission, error) {
+	return githubapp.Permission{Permission: "write"}, nil
+}
+
 func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
 	thread := func(root, finding, at string) []githubapp.AnsweredThread {
 		return []githubapp.AnsweredThread{{RootBot: true, Replies: []githubapp.ThreadReply{{Author: "owner", CreatedAt: at}},
@@ -594,8 +601,8 @@ func TestAReplyCountsAsNewerOnlyOnTheAppsThreadOfTheFinding(t *testing.T) {
 		"on any finding's, for a step":   {thread(appLogin, two, "2026-01-02T03:01:00Z"), "", true},
 		"on a thread the App never made": {thread("mallory", one, "2026-01-02T03:01:00Z"), one, false},
 	} {
-		if got := repliedAfter(c.threads, appLogin, c.finding, at); got != c.want {
-			t.Errorf("%s: repliedAfter = %v, want %v", name, got, c.want)
+		if got, err := repliedAfter(context.Background(), c.threads, appLogin, c.finding, at, everyoneWrites{}); err != nil || got != c.want {
+			t.Errorf("%s: repliedAfter = %v, %v, want %v", name, got, err, c.want)
 		}
 	}
 }
@@ -910,5 +917,93 @@ func TestWithNoLedgerNoQuestionOfARewrittenHistoryIsLive(t *testing.T) {
 	n.p = a.p
 	if out := (asked{&n, a.id}).apply(); !strings.Contains(out, "before the branch's history was rewritten") || !strings.Contains(out, "Nothing to apply") {
 		t.Errorf("answers says:\n%s", out)
+	}
+}
+
+// A reply after the answer says the loop carried it out only when somebody who can
+// push wrote it: on a public pull request anybody can reply.
+func TestWithNoLedgerAStrangersReplyDoesNotTakeAnAnswerBack(t *testing.T) {
+	for who, want := range map[string]bool{"reader": true, "nobody": true, "other-app": true, "": true, "writer": false, appLogin: false} {
+		a := askedBug(t)
+		a.reply("owner", "agtk: defer", 1)
+		a.perms["reader"], a.perms["writer"] = "read", "write"
+		fp := strings.SplitN(a.id, ".", 2)[0]
+		a.threads = append(a.threads, askThread{path: "a.go", body: "a finding\n\n" + reviewrun.FingerprintMarker(fp), root: appLogin, last: who,
+			replies: []askReply{{who: who, body: "noted", minute: 9, bot: who == appLogin || who == "other-app"}}})
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		out := a.apply()
+		if applied := strings.Contains(out, "applied: "+a.id+" defer") && !strings.Contains(out, "not applied"); applied != want {
+			t.Errorf("after a reply by %q the answer is applied: %v, want %v\n%s", who, applied, want, out)
+		}
+	}
+}
+
+func TestWithNoLedgerAReplyThatCannotBeJudgedIsReported(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	fp := strings.SplitN(a.id, ".", 2)[0]
+	a.threads = append(a.threads, askThread{path: "a.go", body: "a finding\n\n" + reviewrun.FingerprintMarker(fp), root: appLogin, last: "x",
+		replies: []askReply{{who: "x", body: "noted", minute: 9}}})
+	a.unreadable = map[string]bool{"x": true}
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "whether x can push") {
+		t.Errorf("answers says %v:\n%s", err, out)
+	}
+}
+
+// The commit a rejected pass began at may be reworded before the owner is asked.
+// What was recorded before it still holds, and so does their answer.
+func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing.T) {
+	for _, option := range []string{"more", "stop"} {
+		p := newPRPhase(t)
+		p.fix(5, 3, bug(4, "three"))
+		writeTestFile(t, p.work, "c.go", "package a\n")
+		loopGit(t, p.work, "add", "c.go")
+		loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
+		rejectedStep(p)
+		loopGit(t, p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
+		p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
+		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		n := newAskNet(p)
+		n.perms = map[string]string{"owner": "admin"}
+		q, _ := n.asks()
+		a := asked{n, q.ID}
+		a.reply("owner", "agtk: "+option, 1)
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		out := a.apply()
+		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != option {
+			t.Errorf("%s was not applied: %+v\n%s", option, answers, out)
+		}
+	}
+}
+
+// A checkout behind the pull request holds what was recorded and not where the
+// rejected pass began, which is not a rewritten history.
+func TestALedgerIsNotRebuiltBehindThePullRequest(t *testing.T) {
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.fix(5, 3, bug(4, "three"))
+		writeTestFile(t, p.work, "c.go", "package a\n")
+		loopGit(t, p.work, "add", "c.go")
+		loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
+		return rejectedStep(p)
+	})
+	a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
+	loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	n := *a.askNet
+	n.p = a.p
+	a = asked{&n, a.id}
+	a.reply("owner", "agtk: stop", 1)
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	loopGit(t, a.p.work, "reset", "--quiet", "--hard", "HEAD~1")
+	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "check out the pull request's head") {
+		t.Errorf("a ledger was rebuilt behind the pull request: %v\n%s", err, out)
 	}
 }
