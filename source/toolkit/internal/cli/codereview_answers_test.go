@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -520,7 +521,7 @@ func TestAnAnswerCountsAfterALaterPassLeftTheFindingAgain(t *testing.T) {
 func TestALabelThatCannotBeRemovedIsAnError(t *testing.T) {
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
-	a.labelStays = true
+	a.refused = []string{"DELETE /issues/7/labels"}
 	out, err := a.answersWith(true, a.seam())
 	if err == nil || !strings.Contains(err.Error(), "the answers are applied, and agtk:needs-human is still on acme/widgets#7") {
 		t.Errorf("a label left on gave %v:\n%s", err, out)
@@ -711,5 +712,104 @@ func TestTheAppIsKnownByItsQuestionWhenNoFindingNamesIt(t *testing.T) {
 	out, err := a.answersWith(true, a.tokenSeam())
 	if status, answers := a.phase(); err != nil || status["next"] != "open" || len(answers) != 1 {
 		t.Errorf("the answer left the step %v with %+v: %v\n%s", status["next"], answers, err, out)
+	}
+}
+
+func TestAnswersSaysWhatFailed(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	for name, c := range map[string]struct {
+		net  askNet
+		want string
+	}{
+		"a merged pull request":   {askNet{state: "closed"}, "acme/widgets#7 is closed: no answer was read"},
+		"no pull request":         {askNet{refused: []string{"GET /pulls/7"}}, "403"},
+		"threads nobody can read": {askNet{refused: []string{"POST /graphql"}}, "read the answers on acme/widgets#7"},
+	} {
+		a.state, a.refused = c.net.state, c.net.refused
+		if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s gave %v, want an error that says %q\n%s", name, err, c.want, out)
+		}
+	}
+	a.state, a.refused = "", nil
+	a.wantUntouched("a failed read", "")
+	if err := codeReviewAnswers(context.Background(), &Env{WorkDir: t.TempDir()}, 7, true, a.seam()); err == nil || !strings.Contains(err.Error(), "locate the repository") {
+		t.Errorf("answers outside a repository gave %v", err)
+	}
+	seam := a.seam()
+	seam.getenv, seam.ghToken = environment(nil), func(context.Context) (string, error) { return "", errors.New("no gh") }
+	if _, err := a.answersWith(true, seam); err == nil || !strings.Contains(err.Error(), "the answers are applied, and agtk:needs-human is still on acme/widgets#7: there is no token to remove it with") {
+		t.Errorf("no token to unlabel with gave %v", err)
+	}
+}
+
+// Past the comments that are read a newer answer may follow, so the ones read
+// decide nothing and the question waits.
+func TestAThreadNotReadWholeAnswersNothing(t *testing.T) {
+	a := askedBug(t)
+	for n := range githubapp.CommentsPerThread {
+		a.reply("owner", "agtk: defer", n+1)
+	}
+	a.longThreads = true
+	out := a.apply()
+	if !strings.Contains(out, "its thread holds more than the 20 comments that are read") {
+		t.Errorf("a thread cut short is not reported:\n%s", out)
+	}
+	a.wantUntouched("a thread cut short", out)
+	if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
+		t.Errorf("a thread cut short was asked again: %v\n%s", err, out)
+	}
+}
+
+// With no ledger to name a finding, two Apps that post findings leave nothing to
+// tell the review App by.
+func TestWithNoLedgerTwoAppsLeaveNoneToTrust(t *testing.T) {
+	post := func(who string) githubapp.AnsweredThread {
+		return githubapp.AnsweredThread{RootBot: true, ReviewThread: githubapp.ReviewThread{RootAuthor: who, Body: reviewrun.FingerprintMarker("111111111111")}}
+	}
+	for want, threads := range map[string][]githubapp.AnsweredThread{
+		appLogin: {post(appLogin + "[bot]"), post(appLogin)}, "": {post(appLogin), post("other-app")},
+	} {
+		if got := loginOfApp(threads, nil); got != want {
+			t.Errorf("of %d threads the App is %q, want %q", len(threads), got, want)
+		}
+	}
+	if got := loginOfApp([]githubapp.AnsweredThread{post("other-app")}, map[string]bool{"222222222222": true}); got != "" {
+		t.Errorf("an App whose finding the ledger does not hold is taken for the review App: %q", got)
+	}
+}
+
+func TestWithNoLedgerOnlyTheQuestionAskedLastIsLive(t *testing.T) {
+	a := askedBug(t)
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	a.reply("owner", "agtk: stop", 1)
+	again := a.threads[len(a.threads)-1]
+	again.replies, again.last = nil, appLogin
+	again.body = strings.Replace(again.body, "id="+a.id, "id="+a.id+"9", 1)
+	resolved := again
+	resolved.resolved, resolved.body = true, reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x.1", About: reviewpost.AskBug, Finding: "222222222222"})
+	a.threads = append(a.threads, again, resolved)
+	out := a.apply()
+	if !strings.Contains(out, "the loop has asked again since") || !strings.Contains(out, "no answer yet: "+a.id+"9") || strings.Contains(out, "x.1") {
+		t.Errorf("answers says:\n%s", out)
+	}
+	if _, answers := a.phase(); len(answers) != 0 {
+		t.Errorf("an answer to a question asked again was applied: %+v", answers)
+	}
+}
+
+// A clone that has not fetched the commit the questions were asked after has no
+// phase to put back.
+func TestALedgerIsNotRebuiltOnAnotherHistory(t *testing.T) {
+	a := askedBug(t)
+	if err := os.Remove(a.ledgerPath()); err != nil {
+		t.Fatal(err)
+	}
+	a.reply("owner", "agtk: stop", 1)
+	loopGit(t, a.p.work, "reset", "--quiet", "--hard", a.p.base)
+	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "the ledger is not rebuilt: ") || !strings.Contains(err.Error(), "check out the pull request's head") {
+		t.Errorf("a ledger was rebuilt on another history: %v\n%s", err, out)
 	}
 }

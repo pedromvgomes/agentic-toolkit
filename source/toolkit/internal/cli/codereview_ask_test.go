@@ -5,10 +5,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -124,8 +126,13 @@ type askNet struct {
 	threads []askThread
 	reviews []githubapp.ReviewPayload
 	labels  string
-	// labelStays has GitHub refuse to take a label off.
-	labelStays bool
+	// refused is the start of each request, as "METHOD /path", GitHub answers
+	// with a refusal.
+	refused []string
+	// longThreads has GitHub hold more comments of each thread than it gives.
+	longThreads bool
+	// state is the pull request's, and open when empty.
+	state string
 	// headRepo is the repository the pull request's branch is in, when it is
 	// not the reviewed one.
 	headRepo string
@@ -172,7 +179,11 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 		}
 	}
-	if req.Method == http.MethodDelete && n.labelStays {
+	if n.state != "" {
+		rest.rest["/repos/acme/widgets/pulls/7"] = strings.Replace(pullFrom("acme/widgets", n.p.base, n.p.headSHA), `"open"`, strconv.Quote(n.state), 1)
+	}
+	call := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/repos/acme/widgets")
+	if slices.ContainsFunc(n.refused, func(start string) bool { return strings.HasPrefix(call, start) }) {
 		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 	}
 	if req.Method == http.MethodDelete {
@@ -227,8 +238,8 @@ func (n *askNet) threadsAnswer(asApp bool) string {
 		for _, r := range t.replies {
 			comments = append(comments, comment(r.who, r.body, r.bot, r.minute, fmt.Sprintf("2099-01-02T03:%02d:00Z", r.minute)))
 		}
-		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"nodes":[%s]},`+
-			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, strings.Join(comments, ","), t.last))
+		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":%v},"nodes":[%s]},`+
+			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, n.longThreads, strings.Join(comments, ","), t.last))
 	}
 	return threadsAnswer(nodes...)
 }
@@ -614,5 +625,54 @@ func TestAskWithNoLedgerSaysItIsAbsent(t *testing.T) {
 	_, err := readAsking(l.work)
 	if err == nil || !strings.Contains(err.Error(), "no ledger of the pr phase to read a question from (absent)") {
 		t.Errorf("a missing ledger gave %v", err)
+	}
+}
+
+// Each way asking can fail says what stands on the pull request by then, and
+// what to do about it.
+func TestAskSaysWhatFailed(t *testing.T) {
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	registered := clientSeam{dir: registration(t), getenv: environment(map[string]string{"GH_TOKEN": ownerToken})}
+	tokenless := clientSeam{dir: registered.dir, getenv: environment(nil), ghToken: func(context.Context) (string, error) { return "", errors.New("no gh") }}
+	for name, c := range map[string]struct {
+		net  askNet
+		seam clientSeam
+		want string
+	}{
+		"a merged pull request":   {askNet{state: "closed"}, registered, "acme/widgets#7 is closed: nothing was asked"},
+		"no pull request":         {askNet{refused: []string{"GET /pulls/7"}}, registered, "403"},
+		"threads nobody can read": {askNet{refused: []string{"POST /graphql"}}, registered, "read what is already asked on acme/widgets#7"},
+		"a review refused":        {askNet{refused: []string{"POST /pulls/7/reviews"}}, registered, "post the questions to acme/widgets#7"},
+		"labels nobody can read":  {askNet{refused: []string{"GET /labels"}}, registered, "the owner is asked on acme/widgets#7, and the pull request is not labelled"},
+		"a label refused":         {askNet{refused: []string{"POST /issues/7/labels"}}, registered, "the owner is asked on acme/widgets#7, and the pull request is not labelled"},
+		"no token to label with":  {askNet{}, tokenless, "there is no token to label it with"},
+	} {
+		n := newAskNet(p)
+		n.state, n.refused = c.net.state, c.net.refused
+		c.seam.doer = n
+		if out, err := askWith(p, c.seam); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s gave %v, want an error that says %q\n%s", name, err, c.want, out)
+		}
+	}
+	if err := codeReviewAsk(context.Background(), &Env{WorkDir: t.TempDir()}, 7, registered); err == nil || !strings.Contains(err.Error(), "locate the repository") {
+		t.Errorf("asking outside a repository gave %v", err)
+	}
+}
+
+// A question on a line the diff does not hold is a comment of its own, and one
+// GitHub refuses leaves the owner unasked, so it is asked again.
+func TestAskSaysWhichQuestionGotNoThread(t *testing.T) {
+	p := newPRPhase(t)
+	f := bug(1, "off the diff")
+	p.pass(1, []reviewrun.Finding{f}, decided(f, nil))
+	n := newAskNet(p)
+	n.refused = []string{"POST /pulls/7/comments"}
+	if out, err := n.ask(); err == nil || !strings.Contains(err.Error(), "1 question(s) got no thread, so run `agtk code-review ask --pr 7` again: a.go: ") {
+		t.Errorf("a refused comment gave %v\n%s", err, out)
+	}
+	n.refused = nil
+	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
+		t.Errorf("the question is not asked again: %v\n%s", err, out)
 	}
 }

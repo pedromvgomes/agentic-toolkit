@@ -49,6 +49,11 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		{"the open step 'locks' is list", func(l obj) { l["open"].(obj)["locks"] = []any{} }},
 		{"the lock of 'fp' is a str, not an object", func(l obj) { l["open"].(obj)["locks"] = obj{"fp": "RED"} }},
 		{"the lock of 'fp' 'severity' is int", func(l obj) { l["open"].(obj)["locks"] = obj{"fp": obj{"severity": 1}} }},
+		{"the ledger 'answers' is dict", func(l obj) { l["answers"] = obj{} }},
+		{"answer 0 is a str, not an object", func(l obj) { l["answers"] = []any{"stop"} }},
+		{"answer 0 'how' is int", func(l obj) {
+			l["answers"] = []any{obj{"question": "q", "option": "stop", "by": "o", "url": "u", "at": "t", "passes": 1, "how": 1}}
+		}},
 		{"the ledger has no 'steps'", func(l obj) { delete(l, "steps") }},
 		{"step 0 is a str, not an object", func(l obj) { l["steps"] = []any{"pass"} }},
 		{"step 0 has no 'step'", func(l obj) { delete(l["steps"].([]any)[0].(obj), "step") }},

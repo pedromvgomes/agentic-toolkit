@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -55,5 +57,36 @@ func TestTheAppsQuestionIsKnownInBothFormsOfItsLogin(t *testing.T) {
 		if got := reviewpost.AskedByApp(thread, c.app); got != c.want {
 			t.Errorf("root %q (bot %v) against %q: %v", c.root, c.bot, c.app, got)
 		}
+	}
+}
+
+func TestADeletedAccountsReplyDecidesNothing(t *testing.T) {
+	ref := reviewpost.QuestionRef{Options: []string{reviewpost.OptionStop}}
+	thread := githubapp.AnsweredThread{Replies: []githubapp.ThreadReply{{Body: "agtk: stop"}}}
+	answer, refused := reviewpost.ReadAnswer(context.Background(), ref, thread, "review-app", nil)
+	if answer != nil || len(refused) != 1 || refused[0].Reason != "its author's account is deleted" {
+		t.Errorf("a deleted account answered %+v, refused %+v", answer, refused)
+	}
+}
+
+func TestAQuestionMarkerCutShortAsksNothing(t *testing.T) {
+	whole := reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x", About: reviewpost.AskBug})
+	for _, body := range []string{strings.TrimSuffix(whole, " -->"), strings.Replace(whole, "v1", "v9", 1), whole + whole, ""} {
+		if ref, ok := reviewpost.ParseQuestionMarker(body); ok {
+			t.Errorf("%q asks %+v", body, ref)
+		}
+	}
+}
+
+// A rejected step can hold more errors than a comment should.
+func TestAQuestionListsTheFirstErrorsAndCountsTheRest(t *testing.T) {
+	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", About: reviewpost.AskRejected, Step: "pass", Options: []string{reviewpost.OptionMore}}}
+	for range 200 {
+		q.Errors = append(q.Errors, "no such line")
+	}
+	body := reviewpost.QuestionBody(q)
+	shown := strings.Count(body, "- no such line")
+	if shown == 0 || shown == 200 || !strings.Contains(body, fmt.Sprintf("- and %d more", 200-shown)) {
+		t.Errorf("%d errors are shown and the rest not counted:\n%s", shown, body)
 	}
 }

@@ -218,3 +218,12 @@ func TestCodeReviewLoopFailsOutsideAGitRepository(t *testing.T) {
 		t.Errorf("loop status outside a repository exited %d: %v\n%s", code, err, stderr)
 	}
 }
+
+func TestTheOwnersQuestionsTakeAPullRequestNumber(t *testing.T) {
+	for _, command := range []string{"ask", "answers"} {
+		_, stderr, err := runCLI(t, t.TempDir(), "code-review", command, "--pr", "0")
+		if err == nil || !strings.Contains(err.Error()+stderr, "0 is not a pull request number") {
+			t.Errorf("code-review %s --pr 0 gave %v\n%s", command, err, stderr)
+		}
+	}
+}
