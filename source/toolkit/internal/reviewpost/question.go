@@ -61,7 +61,7 @@ type QuestionRef struct {
 	Passes   int64
 	Reviewed string
 	// Ledger is the ID of the ledger that asks, and Recorded the last commit it
-	// recorded: the ledger is lost when the branch no longer holds it.
+	// recorded, if any: the ledger is lost when the branch no longer holds it.
 	Ledger, Recorded string
 	// Head is the pull request's head when the question was asked.
 	Head string
@@ -226,6 +226,9 @@ var optionEffects = map[string]string{
 // questionErrors is the most refusals a rejected step's question lists.
 const questionErrors = 10
 
+// triedInFull is the most findings of a chain a question shows unfolded.
+const triedInFull = 3
+
 // QuestionBody renders q as its thread's markdown.
 //
 // Everything quoted from a finding or from a run's report is clipped, on one
@@ -251,13 +254,21 @@ func QuestionBody(q Question) string {
 	}
 	line("Who loses what:", oneLine(q.Loses, carriedField))
 	if len(q.Tried) > 0 {
-		b.WriteString("**What was tried:**\n\n")
+		folded := len(q.Tried) > triedInFull
+		if folded {
+			fmt.Fprintf(&b, "<details><summary><b>What was tried:</b> %d findings and their fixes</summary>\n\n", len(q.Tried))
+		} else {
+			b.WriteString("**What was tried:**\n\n")
+		}
 		for _, a := range q.Tried {
 			fmt.Fprintf(&b, "- pass %d, `%s:%d`, %s", a.Pass, clip(label(a.Path), nameCap), a.Line, oneLine(a.Outcome, carriedField))
 			if issue := oneLine(a.Issue, carriedField); issue != "" {
 				fmt.Fprintf(&b, ": %s", issue)
 			}
 			b.WriteString("\n")
+		}
+		if folded {
+			b.WriteString("\n</details>\n")
 		}
 		b.WriteString("\n")
 	}
