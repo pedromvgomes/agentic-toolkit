@@ -678,13 +678,17 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 	}
 	plain := finding(1, "fp-plain", "AMBER", "dismiss", "dismissed")
 	plain["improbable"], plain["improbable_because"] = false, nil
-	r.recordStep(append(entries, plain), nil, nil)
+	unlikely := finding(1, "fp-unlikely", "AMBER", "dismiss", "dismissed")
+	unlikely["not_worth_fixing"], unlikely["not_worth_because"] = true, nil
+	unlikely["needs"] = []any{obj{"condition": "a <retry>", "line": "a.go:8"}, obj{"condition": "a restart", "line": "a.go:9"}}
+	r.recordStep(append(entries, plain, unlikely), nil, nil)
 	out := r.mustReport()
 	for _, want := range []string{
 		"- `fp-not_worth` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing: nothing &lt;calls> it\n",
 		"- `fp-no_gain` at `a.go:3` (pass 1), Dismissal check: unchecked. No gain: nothing &lt;calls> it\n",
 		"- `fp-improbable` at `a.go:3` (pass 1), Dismissal check: unchecked. Improbable: nothing &lt;calls> it\n",
 		"- `fp-plain` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
+		"- `fp-unlikely` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing. Needs: a &lt;retry> (`a.go:8`); a restart (`a.go:9`)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report does not hold %q:\n%s", want, out)
@@ -712,14 +716,17 @@ func TestTheReportSaysWhatMadeEachFindingWorthFixing(t *testing.T) {
 	for _, e := range []obj{deferred, unfixed, dismissed} {
 		e["reachable_by"], e["loses"] = "a.go:7", "the @caller"
 	}
+	unfixed["needs"] = []any{}
+	deferred["needs"] = []any{obj{"condition": "a <retry>", "line": "a.go:8"}, obj{"condition": "a restart", "line": "a.go:9"}}
 	r.recordStep([]obj{deferred, unfixed, dismissed}, []string{"fp-red"}, nil)
 	want := "### Worth fixing\n\n" +
-		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller\n" +
+		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller, needs: a &lt;retry> (`a.go:8`); a restart (`a.go:9`)\n" +
 		"- `fp-red` at `a.go:3` (pass 1), unfixed, reachable by: `a.go:7`, loses: the &#64;caller\n"
 	if out := r.mustReport(); !strings.Contains(out, want) {
 		t.Errorf("the report does not hold %q:\n%s", want, out)
 	}
 	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"worth_fixing": []any{
-		map[string]any{"fingerprint": "fp-defer", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "deferred", "reachable_by": "a.go:7", "loses": "the @caller"},
+		map[string]any{"fingerprint": "fp-defer", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "deferred", "reachable_by": "a.go:7", "loses": "the @caller",
+			"needs": []any{map[string]any{"condition": "a <retry>", "line": "a.go:8"}, map[string]any{"condition": "a restart", "line": "a.go:9"}}},
 		map[string]any{"fingerprint": "fp-red", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "unfixed", "reachable_by": "a.go:7", "loses": "the @caller"}}})
 }

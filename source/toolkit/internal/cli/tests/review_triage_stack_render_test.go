@@ -449,7 +449,7 @@ func dismissed(fp string) map[string]any {
 func fixedBy(fp, sha string) map[string]any {
 	return map[string]any{"fingerprint": fp, "decision": "fix", "outcome": "fixed",
 		"commit": sha, "test": "TestIt", "harm": "none",
-		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value"}
+		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value", "needs": []any{}}
 }
 
 // A finding is weighed before it is fixed: what reaches its scenario and who
@@ -486,15 +486,20 @@ func TestAFindingIsWeighedBeforeItIsFixed(t *testing.T) {
 			"How often a workflow or job is retried, and how long it waits between tries, belong to whoever writes or runs it, so a missing limit, or what a long wait holds meanwhile, is not a defect.",
 			"\"reachable_by\": \"path:line\", \"loses\": \"…\"",
 			"\"not_worth_fixing\": false, \"not_worth_because\": \"…\"",
+			"\"needs\": [{\"condition\": \"…\", \"line\": \"path:line\"}]",
+			"**Two or more unlikely conditions, and a `harm` of `none` or `silent`: it is dismissed.**",
 		},
 		".claude/skills/pr-review-resolver/references/responding.md": {"`Not worth fixing because:`"},
 		".claude/agents/review-triager/AGENT.md": {
 			"\"reachable_by\": \"path:line\", \"loses\": \"…\"",
 			"**dismiss as not worth fixing** (`not_worth_fixing: true`)",
-			"That a scenario is unlikely is not a reason.",
+			"\"needs\": [{\"condition\": \"…\", \"line\": \"path:line\"}]",
+			"two or more `needs` and a `harm` of `none` or `silent`",
 		},
 		".claude/agents/dismissal-verifier/AGENT.md": {
 			"`not_worth_because`",
+			"one condition is in fact normal use",
+			"one follows from another",
 			"a caller in the tree, an input from outside the program or a public API's documented use that triggers the scenario in the code as it ships, when somebody loses something by it",
 		},
 	} {
@@ -658,7 +663,7 @@ func amberFinding(fp, category string) map[string]any {
 func deferred(fp, issue string) map[string]any {
 	e := dismissed(fp)
 	e["decision"], e["outcome"] = "defer", "deferred"
-	e["reachable_by"], e["loses"] = "a.go:1", "a caller reads a wrong value"
+	e["reachable_by"], e["loses"], e["needs"] = "a.go:1", "a caller reads a wrong value", []any{}
 	if issue != "" {
 		e["issue"] = issue
 	}

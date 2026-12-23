@@ -284,7 +284,7 @@ func dismissal(fp string) obj {
 
 func fixedBy(fp, sha string) obj {
 	return obj{"fingerprint": fp, "decision": "fix", "outcome": "fixed", "commit": sha, "test": "TestIt", "harm": "none",
-		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value"}
+		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value", "needs": []any{}}
 }
 
 // refusedReport is what record prints for a report that does not hold

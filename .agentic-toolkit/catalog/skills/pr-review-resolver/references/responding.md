@@ -54,7 +54,9 @@ Dismissal check: agreed
 
 - **Not worth fixing.** The reason says it is not worth fixing, and `Not worth fixing because:`
   replaces `Impossible because:`, saying what was searched and not found, or why nobody loses
-  anything, and citing by `path:line` the callers or code that show it.
+  anything, and citing by `path:line` the callers or code that show it. A dismissal on its `needs`
+  lists each unlikely condition there with its `path:line`, and says that the bug is real and why its
+  harm is minor.
 - **No gain.** The reason says the failure yields nothing, and `No gain because:` replaces
   `Impossible because:`, citing by `path:line` where the input is set, who can write it there,
   and why that access already covers what the failure gives.

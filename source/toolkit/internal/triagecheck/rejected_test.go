@@ -294,7 +294,7 @@ func TestADecisionOnAThreadHeldBesideTheReviewStands(t *testing.T) {
 	r.reviewedPass([]string{"fp-new"})
 	findings := []any{finding("fp-new", "RED"), finding("fp-held", "RED")}
 	fix := with(dismissal("fp-held"), obj{"decision": "fix", "outcome": "unfixed",
-		"reachable_by": "a.go:1", "loses": "the caller's data"})
+		"reachable_by": "a.go:1", "loses": "the caller's data", "needs": []any{}})
 	r.writeFile("a.go", "a change, not committed\n")
 	if res := r.recordPass(findings, []any{fix, dismissal("fp-new")}); res.code != 1 {
 		t.Fatalf("an uncommitted change exited %d:\n%s", res.code, res.stderr)

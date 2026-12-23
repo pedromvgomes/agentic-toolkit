@@ -428,5 +428,22 @@ func checkEntryShape(n int, raw any) error {
 			return err
 		}
 	}
+	// An entry that says nothing of how unlikely its scenario is has no needs.
+	needs, err := ledgerdoc.Require(entry, "needs", []string{ledgerdoc.KindList, ledgerdoc.KindNone}, where, true)
+	if err != nil {
+		return err
+	}
+	for i, raw := range ledgerdoc.AsList(needs) {
+		at := fmt.Sprintf("%s need %d", where, i)
+		need, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", at, ledgerdoc.KindOf(raw))
+		}
+		for _, key := range []string{"condition", "line"} {
+			if _, err := ledgerdoc.Require(need, key, []string{ledgerdoc.KindStr}, at, false); err != nil {
+				return err
+			}
+		}
+	}
 	return checkLandingShape(entry, "lands_on", where)
 }

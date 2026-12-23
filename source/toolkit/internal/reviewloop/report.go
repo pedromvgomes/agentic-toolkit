@@ -106,13 +106,14 @@ type reportFinding struct {
 	Line        int64  `json:"line,omitempty"`
 }
 
-// reportWorthFixing is a finding with what reaches its scenario and who loses
-// what by it.
+// reportWorthFixing is a finding with what reaches its scenario, who loses
+// what by it and the unlikely conditions it depends on.
 type reportWorthFixing struct {
 	reportFinding
 	Outcome     string `json:"outcome"`
 	ReachableBy string `json:"reachable_by"`
 	Loses       string `json:"loses"`
+	Needs       []Need `json:"needs,omitempty"`
 }
 
 // reportRedesign is a finding a redesign was run for: the commit that fixed
@@ -127,9 +128,11 @@ type reportRedesign struct {
 type reportDismissal struct {
 	reportFinding
 	// Ground is the named ground the finding was dismissed on, and Because what
-	// the entry gives for it. A plain dismissal has neither.
+	// the entry gives for it. A plain dismissal has neither, and one that rests
+	// on its scenario's unlikely conditions has Needs, with or without Because.
 	Ground   string   `json:"ground,omitempty"`
 	Because  string   `json:"because,omitempty"`
+	Needs    []Need   `json:"needs,omitempty"`
 	Reason   string   `json:"reason"`
 	Evidence []string `json:"evidence"`
 	// Check is the Dismissal check's verdict: agree, overturn, superseded, or
@@ -259,7 +262,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 	for _, e := range entries {
 		if by := ledgerdoc.AsString(e["reachable_by"]); by != "" && e["outcome"] != "dismissed" {
 			rep.WorthFixing = append(rep.WorthFixing, reportWorthFixing{reportFinding: findingOf(e),
-				Outcome: ledgerdoc.AsString(e["outcome"]), ReachableBy: by, Loses: ledgerdoc.AsString(e["loses"])})
+				Outcome: ledgerdoc.AsString(e["outcome"]), ReachableBy: by, Loses: ledgerdoc.AsString(e["loses"]), Needs: NeedsOf(e)})
 		}
 		if ledgerdoc.Truthy(e["redesign"]) {
 			rep.Redesigns = append(rep.Redesigns, reportRedesign{reportFinding: findingOf(e),
@@ -281,7 +284,7 @@ func (l *Ledger) report(phase string, subjects int) (report, error) {
 			rep.Deferrals = append(rep.Deferrals, reportDeferral{reportFinding: findingOf(e), Issue: issueText(e["issue"]), Check: check})
 		case e["outcome"] == "dismissed" || overturned:
 			ground, because := groundOf(e)
-			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because,
+			rep.Dismissals = append(rep.Dismissals, reportDismissal{reportFinding: findingOf(e), Ground: ground, Because: because, Needs: NeedsOf(e),
 				Reason: ledgerdoc.AsString(e["reason"]), Evidence: evidenceOf(e), Check: check})
 		}
 	}
@@ -426,6 +429,16 @@ func groundOf(e obj) (ground, because string) {
 	return "", ""
 }
 
+// needsText is a finding's unlikely conditions as the report prints them, each
+// with its line.
+func needsText(needs []Need) string {
+	out := make([]string, len(needs))
+	for i, n := range needs {
+		out[i] = mdText(n.Condition) + " (" + code(n.Line) + ")"
+	}
+	return strings.Join(out, "; ")
+}
+
 func evidenceOf(e obj) []string {
 	out := []string{}
 	for _, item := range ledgerdoc.AsList(e["evidence"]) {
@@ -494,8 +507,12 @@ func (r report) markdown(rows int) string {
 	if len(r.WorthFixing) > 0 {
 		b.WriteString("\n### Worth fixing\n\n")
 		writeCapped(&b, r.WorthFixing, rows, func(w reportWorthFixing) string {
-			return fmt.Sprintf("%s, %s, reachable by: %s, loses: %s", findingText(w.reportFinding), mdText(w.Outcome),
+			line := fmt.Sprintf("%s, %s, reachable by: %s, loses: %s", findingText(w.reportFinding), mdText(w.Outcome),
 				code(w.ReachableBy), mdText(w.Loses))
+			if len(w.Needs) > 0 {
+				line += ", needs: " + needsText(w.Needs)
+			}
+			return line
 		})
 	}
 	if len(r.Redesigns) > 0 {
@@ -516,7 +533,13 @@ func (r report) markdown(rows int) string {
 		writeCapped(&b, r.Dismissals, rows, func(d reportDismissal) string {
 			line := fmt.Sprintf("%s, Dismissal check: %s", findingText(d.reportFinding), mdText(d.Check))
 			if d.Ground != "" {
-				line += ". " + d.Ground + ": " + mdText(d.Because)
+				line += ". " + d.Ground
+			}
+			if d.Because != "" {
+				line += ": " + mdText(d.Because)
+			}
+			if len(d.Needs) > 0 {
+				line += ". Needs: " + needsText(d.Needs)
 			}
 			if d.Reason != "" {
 				line += ". " + mdText(d.Reason)

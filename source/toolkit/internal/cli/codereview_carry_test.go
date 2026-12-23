@@ -105,7 +105,7 @@ func bug(line int, name string) reviewrun.Finding {
 
 func decided(f reviewrun.Finding, fields map[string]any) map[string]any {
 	e := map[string]any{"fingerprint": f.Fingerprint(), "decision": "fix", "outcome": "unfixed", "reason": "the checks failed",
-		"reachable_by": "a.go:3", "loses": "the caller loses its answer", "harm": "none"}
+		"reachable_by": "a.go:3", "loses": "the caller loses its answer", "harm": "none", "needs": []any{}}
 	for k, v := range fields {
 		e[k] = v
 	}

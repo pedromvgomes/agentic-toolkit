@@ -9,8 +9,12 @@
 // HEAD, and a prompt-injection finding is never dismissed: it is left for a
 // person. A finding decided worth fixing cites what reaches its scenario
 // (reachable_by) and says who loses what (loses); one that is not is dismissed
-// with not_worth_fixing and why, whatever its harm. Record is the only writer of a recorded step, so the ledger never
-// holds a step that failed those checks. A fix whose commit touches neither the
+// with not_worth_fixing and why, whatever its harm. It also lists the unlikely
+// conditions its scenario depends on (needs), empty for normal use: with two or
+// more of them it is fixed only when its harm is security or data or its owner
+// answered about it, and is otherwise dismissed on those conditions. Record is
+// the only writer of a recorded step, so the ledger never holds a step that
+// failed those checks. A fix whose commit touches neither the
 // finding's file nor a file the entry's fix_files names is recorded with a
 // warning, because a finding can be closed by a change elsewhere.
 //
@@ -77,9 +81,10 @@
 // A report that contradicts git or the contract is rejected: the step stays
 // open here too, and holds the violation, HEAD and what the report validly
 // judged, which is locked. Each finding stays in the step with its severity,
-// category and origin, each harm other than none and each Dismissal check
-// verdict stays as first given, and a finding that was not dismissed is never
-// dismissed; a report that changes one of these is rejected for it. What a
+// category and origin, each harm other than none, each list of needs, with a
+// harm of none beside two or more, and each Dismissal check verdict stays as
+// first given, and a finding that was not dismissed is never dismissed, unless
+// its needs refused its fix and are the ground; a report that changes one of these is rejected for it. What a
 // report says was done is not locked. The locks keep a rejected step from
 // being triaged again for a different answer. After reviewloop.MaxViolations
 // rejected reports, or once commits a rejected one covered have left the
@@ -136,9 +141,16 @@ var (
 	// finding's category: only harm none may be dismissed as one, whatever the
 	// finding is filed under.
 	harms = []string{"none", "security", "data", "silent"}
+	// A finding whose scenario needs several unlikely conditions at once is
+	// fixed only for a graveHarm, and dismissed on them only for a minorHarm.
+	graveHarms = []string{"security", "data"}
+	minorHarms = []string{"none", "silent"}
 )
 
 const (
+	// severalNeeds is how many unlikely conditions close a finding whose harm
+	// is minor.
+	severalNeeds  = 2
 	deferredLabel = "agtk:deferred"
 	// trackedByNone is what an accepted finding's tracked names when no issue
 	// carries its fix.

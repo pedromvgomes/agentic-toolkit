@@ -70,6 +70,11 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		{"the ledger 'entries' is dict", func(l obj) { l["entries"] = obj{} }},
 		{"entry 0 is a int, not an object", func(l obj) { l["entries"] = []any{1} }},
 		{"entry 0 'dismissal_check' is bool", func(l obj) { l["entries"].([]any)[0].(obj)["dismissal_check"] = false }},
+		{"entry 0 'needs' is str", func(l obj) { l["entries"].([]any)[0].(obj)["needs"] = "x" }},
+		{"entry 0 need 0 is a str, not an object", func(l obj) { l["entries"].([]any)[0].(obj)["needs"] = []any{"x"} }},
+		{"entry 0 need 0 has no 'line'", func(l obj) {
+			l["entries"].([]any)[0].(obj)["needs"] = []any{obj{"condition": "x"}}
+		}},
 		{"the ledger 'acceptances' is dict", func(l obj) { l["acceptances"] = obj{} }},
 		{"acceptance 0 is a str, not an object", func(l obj) { l["acceptances"] = []any{"fp"} }},
 		{"acceptance 0 has no 'head'", func(l obj) { l["acceptances"] = []any{obj{"fingerprint": "fp", "time": "t"}} }},

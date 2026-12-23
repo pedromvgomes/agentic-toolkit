@@ -551,14 +551,17 @@ _Avoid_: judgement, verdict, validation
 **Worth fixing**:
 What a **Finding** is when its **Failure scenario** can be triggered in the code as it ships, by a
 caller in the tree, an input from outside the program or a public API's documented use, and somebody
-loses something by it. Decided in **Triage** before any fix, and never because a fix failed. A
+loses something by it. One that needs two or more unlikely conditions at once is worth fixing only when
+it would leak, corrupt or bypass access, or its owner answered about it in an **Owner question**.
+Decided in **Triage** before any fix, and never because a fix failed. A
 finding that is not worth fixing is a **Dismissal**.
 _Avoid_: important, valid, actionable
 
 **Redesign**:
 One fresh run's replacement for a fix that kept causing **Finding**s **Worth fixing** after one
 correction. It is handed the original finding and everything the earlier attempts caused, and
-replaces those attempts rather than adding to them.
+rethinks the approach they share: it may remove what keeps needing fixes. Another patch, or a neater
+rewrite of the same idea, is not one.
 _Avoid_: retry, rework, patch
 
 **Owner question**:
@@ -571,7 +574,8 @@ _Avoid_: escalation, prompt, approval request
 **Dismissal**:
 A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
 that is not **Worth fixing** is dismissed with its callers cited as evidence, whatever its **Failure
-scenario** would damage if it could happen; one that is reachable and leaks, corrupts or bypasses
+scenario** would damage if it could happen, or, when something reaches it, with the unlikely
+conditions it needs as the reason; one that is reachable and leaks, corrupts or bypasses
 access is never dismissed on that ground. A `security:prompt-injection` finding is never dismissed at
 all. A finding dismissed for yielding nothing needs a limited impact, a cited line showing where its
 hostile input is set and who can write it there, and that writer already holding at least what the

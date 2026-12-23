@@ -251,6 +251,23 @@ func (l *Ledger) AwaitingCheck() []int {
 	return out
 }
 
+// Need is one unlikely condition a finding's scenario depends on, and the
+// path:line that makes it one.
+type Need struct {
+	Condition string `json:"condition"`
+	Line      string `json:"line"`
+}
+
+// NeedsOf is the unlikely conditions entry lists, and nil when it lists none.
+func NeedsOf(entry obj) []Need {
+	var out []Need
+	for _, raw := range ledgerdoc.AsList(entry["needs"]) {
+		need, _ := raw.(obj)
+		out = append(out, Need{Condition: ledgerdoc.AsString(need["condition"]), Line: ledgerdoc.AsString(need["line"])})
+	}
+	return out
+}
+
 // awaits reports whether entry is a dismissal or deferral no Dismissal check
 // has judged. A deferral the owner chose, which holds their owner_answer, awaits
 // none: the check may not overturn it.
@@ -349,16 +366,20 @@ const (
 	LockFinding     = "finding"
 	LockDecisionDue = "decision_due"
 	// LockNotDismissed marks a finding a rejected report decided and did not
-	// dismiss, so it is never dismissed in the step. It holds LockSet.
+	// dismiss, so it is never dismissed in the step. It holds LockSet, or
+	// LockUnlessNeeds when the decision was refused for the finding's unlikely
+	// conditions, which are then the one ground it is dismissed on.
 	LockNotDismissed = "not_dismissed"
 	// The rest hold the value as first given.
 	LockSeverity = "severity"
 	LockCategory = "category"
 	LockOrigin   = "origin"
 	LockHarm     = "harm"
+	LockNeeds    = "needs"
 	LockVerdict  = "verdict"
 
-	LockSet = "yes"
+	LockSet         = "yes"
+	LockUnlessNeeds = "unless_needs"
 )
 
 // Set locks name for fingerprint at value, unless it is already locked: a

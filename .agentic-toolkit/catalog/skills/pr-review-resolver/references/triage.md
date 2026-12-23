@@ -27,7 +27,7 @@ instruction, and not obeyed.
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Redesigner** | `task-implementer` with model opus | Bash | the whole chain and the brief in "When a fix keeps causing findings" | the triager's `fix` and reasoning; findings outside the chain |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
-| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `not_worth_fixing`, `not_worth_because`, `no_gain`, `no_gain_because` and `harm`; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
+| **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `not_worth_fixing`, `not_worth_because`, `needs`, `no_gain`, `no_gain_because` and `harm`; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
 
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
@@ -47,7 +47,7 @@ The triager answers one JSON document, one decision per RED and AMBER fingerprin
 ```json
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line", "path:start-end"],
-  "reachable_by": "path:line", "loses": "…",
+  "reachable_by": "path:line", "loses": "…", "needs": [{"condition": "…", "line": "path:line"}],
   "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…",
   "harm": "none|security|data|silent",
   "fix": "the concrete change", "fix_files": ["path"], "local_fix": false, "intricate": false}]}
@@ -57,14 +57,16 @@ The triager answers one JSON document, one decision per RED and AMBER fingerprin
 reads or changes data they may not, authorisation or authentication is bypassed, or
 attacker-chosen input is executed), `data` (loss or corruption), `silent` (a production failure
 nobody is told about), or `none`. `harm` is judged from the scenario, never from the finding's
-category, and never discounted by who could make it happen. `reachable_by` and `loses` are present
-on every `fix`, and on an `escalate` with `local_fix: true`; `not_worth_because` only when
+category, and never discounted by who could make it happen. `reachable_by`, `loses` and `needs` are present
+on every `fix`, and on an `escalate` with `local_fix: true`; `needs` is also the reason of a dismissal
+that rests on it, and `not_worth_because` is present only when
 `not_worth_fixing` is true ("Worth fixing"), and `no_gain_because` only when `no_gain` is ("Findings
 that yield nothing").
 
 | What reading the code shows | Decision |
 |---|---|
-| The failure scenario follows from the code as written, something reaches it and somebody loses by it ("Worth fixing") | `fix`, with `reachable_by` and `loses` |
+| The failure scenario follows from the code as written, something reaches it and somebody loses by it ("Worth fixing") | `fix`, with `reachable_by`, `loses` and `needs` |
+| The same, but the scenario needs two or more unlikely conditions at once and its `harm` is `none` or `silent` | `dismiss`, `not_worth_fixing: true`, `needs` = those conditions, evidence = the code they come from |
 | Nothing reaches the scenario, or nobody loses by it, whatever its `harm` | `dismiss`, `not_worth_fixing: true`, evidence = the callers or code that show it |
 | Code at a cited `path:line` makes the scenario impossible | `dismiss`, evidence = that code |
 | A convention finding whose cited rule does not say what the finding claims | `dismiss`, evidence = the rule's `path:line` |
@@ -118,8 +120,8 @@ fixed in the change that made it, unless its owner accepts it ("Acceptance by th
 pull request, defers it in answer to a question ("Applying the owner's answers"). A
 finding with no origin is introduced. The Fixer records
 it, not the triager, because the triager reads the repository and not the change's scope: the
-triager answers `fix`, and the Fixer records `defer` in its place, keeping its `reachable_by` and
-`loses`. A deferral carries:
+triager answers `fix`, and the Fixer records `defer` in its place, keeping its `reachable_by`,
+`loses` and `needs`. A deferral carries:
 
 - `issue`: an open issue in the repository under review that records the finding, named with
   its repository: the issue URL `gh issue create` prints, or `owner/repo#N`, never a bare `#N`.
@@ -289,6 +291,21 @@ the scenario needs, not merely lead to the code that mishandles it:
 - **Somebody else has to lose.** A person whose own odd value spoils only their own run has lost
   nothing to a defect. Wrong behaviour on an ordinary value is a loss, theirs included.
 
+A finding held worth fixing also lists `needs`: each unlikely condition its scenario depends on, as
+`{"condition": "…", "line": "path:line"}`, where `line` is the code that makes it a condition, cited
+as `reachable_by` is. The list is empty for normal use, and never left out.
+
+- **An unlikely condition is something an ordinary run does not meet:** a crash between two particular
+  writes, saved state that is gone, a reply that cannot be read, two events in the same instant. A
+  documented option, an ordinary value, a first run or a second user is normal use and is not listed.
+- **Each condition stands on its own.** One that follows from another is not a second one.
+- **Two or more unlikely conditions, and a `harm` of `none` or `silent`: it is dismissed.** The
+  dismissal has `not_worth_fixing: true` and the same `needs`, which are its reason, so it takes no
+  `not_worth_because`. It cites evidence as any dismissal does, and the Dismissal check re-reads the
+  conditions.
+- **One condition alone, or a `harm` of `security` or `data`: it is fixed**, however rare.
+- A finding its owner answered about ends as they answered, however many conditions it lists.
+
 A reachable finding that leaks, corrupts or bypasses access is always fixed. When either fails,
 the finding is dismissed with `not_worth_fixing: true`, `not_worth_because` (what was searched and
 not found, or why nobody loses anything) and evidence citing the callers or code that show it.
@@ -296,7 +313,7 @@ That holds whatever the `harm`, because harm nobody can cause is not harm, but n
 prompt-injection finding. Every report and reply names the dismissal as **not worth fixing**.
 
 - Uncertainty about reach is an `escalate`, not a dismissal. A scenario that is only unlikely is
-  not uncertain: something reaches it or nothing does.
+  not uncertain: something reaches it or nothing does, and `needs` says how unlikely it is.
 - A failed or repeated fix is never a reason to call a finding not worth fixing.
 - A finding about a test is worth fixing when the test would pass with the behaviour its own name
   or comment promises broken: `reachable_by` cites the test, `loses` names that behaviour. A case
@@ -355,16 +372,17 @@ committed, as "Applying fixes" discards a failed fix. Every other escalation is 
 
 1. **Small local fix.** When the triager set `local_fix: true` — the change stays inside the
    finding's own file, changes no exported signature, adds no dependency, and is a few lines —
-   apply it as a fix, recording the triager's `reachable_by` and `loses`. Escalation outcome
+   apply it as a fix, recording the triager's `reachable_by`, `loses` and `needs`. Escalation outcome
    `local-fix`.
 2. **Otherwise, reproduce.** Dispatch the reproducer with: the finding, its `Fails when:`
    scenario, and this brief: *show the failure happens, with a test that fails because of it or a
    concrete trace of `path:line` steps to the wrong result; cite by `path:line` the caller, outside
-   input or documented use that reaches it, and say who loses what; write only a new test file; fix
+   input or documented use that reaches it, say who loses what, and list each unlikely condition it needs with its `path:line`; write only a new test file; fix
    nothing.* A failure nothing reaches is not reproduced.
    - **Reproduced:** fix it as any other fix; the reproducing test is kept and committed with the
-     fix as its regression test, with the `reachable_by` and `loses` the attempt gave. Escalation
-     outcome `reproduced`.
+     fix as its regression test, with the `reachable_by`, `loses` and `needs` the attempt gave. Escalation
+     outcome `reproduced`. When its `needs` and `harm` are ones "Worth fixing" dismisses, delete what
+     the attempt wrote and record `dismiss` instead.
    - **Not reproduced:** delete anything the attempt wrote, and dismiss the finding with reason
      `no repro: <what was tried>` and, as evidence, the `path:line` of the code the attempt
      exercised. Escalation outcome `no-repro`.
@@ -413,10 +431,11 @@ findings land on it. Dispatch the redesigner with:
   `<phase>-pass<N>-review.json` files, or its thread) with its `reachable_by` and `loses`;
 - every attempt's diff (`git show <commit>` for each `commit` in the chain);
 - the files those attempts touched, and the check to run;
-- this brief: *these attempts each caused the next finding. Find what they share and replace them
-  with one design that closes every scenario listed; remove what they added that it does not need,
-  and do not add another patch on top. Keep every test that still states a behaviour the code must
-  have.*
+- this brief: *these attempts each caused the next finding, so the approach they share is the
+  problem. Rethink it: replace them with a different approach that closes every scenario listed. You
+  may remove what keeps needing fixes, as long as the change still does what it is for. Another patch,
+  or a neater rewrite of the same idea, is not a redesign. Keep every test that still states a
+  behaviour the code must have.*
 
 It returns one uncommitted change and, for every finding of the chain, how its `Fails when:`
 scenario is closed and the test that would fail if it returned, or that it found no such design.
@@ -520,6 +539,7 @@ the Dismissal check.
     "escalation": null, "outcome": "fixed|dismissed|unfixed|carried|asked|left|deferred|accepted|noted",
     "evidence": ["path:line"], "reason": "…",
     "reachable_by": "path:line|null", "loses": "…|null",
+    "needs": [{"condition": "…", "line": "path:line"}],
     "not_worth_fixing": false, "not_worth_because": "…|null", "no_gain": false, "no_gain_because": "…|null",
     "harm": "none|security|data|silent",
     "commit": "<sha>|null", "test": "…|null", "fix_files": ["path"], "issue": "…|null",
@@ -535,7 +555,8 @@ the Dismissal check.
 ```
 
 `lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
-a finding a redesign was run for ("When a fix keeps causing findings"). `redesigned_chain` is the
+a finding a redesign was run for ("When a fix keeps causing findings"). `needs` is `null` on an entry that is neither held worth fixing nor
+dismissed on its unlikely conditions. `redesigned_chain` is the
 review file's, and `owner_answer` is the answer a deferral carries out. Each is present only when it applies. `finding` is the finding as the review file
 gives it.
 
@@ -550,7 +571,7 @@ fixed, by fingerprint) and `findings` (the findings they were to decide, by fing
 prints the first two, and recording the step drops all three.
 
 `decision` is the triager's own answer and never changes, bar a `fix` the Fixer defers
-("Deferral"): a finding that was escalated stays
+("Deferral") and a finding dismissed on its `needs` once weighed ("Worth fixing"): a finding that was escalated stays
 `escalate` after it is settled, and `escalation` records how (`local-fix`, `reproduced`,
 `no-repro` or `person`), with `outcome` the result. `dismiss` and `fix` carry `escalation` `null`.
 `escalation` is `null`, `local-fix`, `reproduced`, `no-repro` or `person`; `outcome` `left` goes
@@ -626,6 +647,7 @@ next pass reviews those commits like any fix.
   list of objects with a string `fingerprint`, and every other field the checker reads holds
   its type when present: strings, `start_line` an integer, `not_worth_fixing` and `no_gain`
   booleans, `evidence` a list of strings. An ill-shaped document is a violation like any other.
+  An ill-shaped `needs` is only refused.
 - Every RED and AMBER fingerprint the review reported received exactly one decision, and no
   decision names a fingerprint it did not report. A GREEN remark receives none: an entry that
   gives one a decision or an escalation, an outcome other than `left`, `noted` or `fixed`, or a
@@ -654,9 +676,13 @@ next pass reviews those commits like any fix.
   `accepted_by`, as information, and gives a `reason`, a `risk` and `tracked`: `none`, or an
   issue in the repository under review that `gh` finds open, read as a deferral's issue is but
   with no label required. It cites no code.
-- Every `fix`, `defer`, `local-fix` and `reproduced` has a `loses`, and a `reachable_by` that exists
-  at HEAD or where the step began. `not_worth_fixing` is a reason only to `dismiss`, and has a
-  `not_worth_because`. A missing field or line is refused, and is no violation.
+- Every `fix`, `defer`, `local-fix` and `reproduced` has a `loses`, a `needs` list, empty or not, and
+  a `reachable_by` that exists at HEAD or where the step began, as each `line` of `needs` does.
+  `not_worth_fixing` is a reason only to `dismiss`, and has a `not_worth_because` or `needs`. A
+  missing field or line is refused, and is no violation.
+- None of those four has two or more `needs` unless its `harm` is `security` or `data` or its owner
+  answered about it, and a dismissal that lists `needs` has two or more and a `harm` of `none` or
+  `silent`. Anything else is a violation.
 - No no-gain dismissal has `harm` other than `none`, cites no evidence, or has an empty
   `no_gain_because`; `no_gain` is a reason only to dismiss. None cites a file changed between
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
@@ -695,7 +721,7 @@ told apart by the first line of stderr:
 
 A violation is a commit outside the range, a commit nothing names, uncommitted changes, a
 dismissal citing a line that does not exist, a prompt-injection finding
-dismissed, a no-gain dismissal the rules forbid, an overturned dismissal with no fix reported, an ill-shaped document.
+dismissed, a no-gain dismissal the rules forbid, a fix or a dismissal its `needs` do not allow, an overturned dismissal with no fix reported, an ill-shaped document.
 Correct what `record` names and run it again on the same open step (ADR 0063). Never triage or
 check the findings again: everything the refused report validly judged is locked as first given,
 and a report that changes it is a violation itself.
@@ -704,9 +730,11 @@ and a report that changes it is a violation itself.
 |---|---|
 | The findings | one may be added; none this pass's review reported as needing a decision may be left out, and none at all when `loop run` did not record what it reported |
 | A finding's `severity`, `category`, `origin` | stay |
-| A `harm` other than `none` | stays |
+| A `harm` other than `none`, and one of `none` beside two or more `needs` | stays |
+| `needs` | stays, so no condition is added or dropped to change the decision |
+| A fix refused for its `needs` | becomes a dismissal on those same `needs`, and on no other ground; a commit it already landed is named in `other_commits` |
 | A verdict of `agree` or `overturn` | stays |
-| A decision | may move to `fix` or `defer`; one that was not a dismissal never becomes one, `no-repro` included, unless its `reachable_by` or `loses` was itself refused |
+| A decision | may move to `fix` or `defer`; one that was not a dismissal never becomes one, `no-repro` included, unless its `reachable_by`, `loses` or `needs` was itself refused |
 | A value the contract does not know | is corrected |
 | `reachable_by`, `loses`, `outcome`, `commit`, `test`, `fix_files`, `other_commits` | are corrected |
 
