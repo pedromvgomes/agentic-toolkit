@@ -614,8 +614,9 @@ where lydite left a results comment, its `lydite` rows.
 
 - **0, clean** → every check run passed (success, neutral or skipped), every commit status
   succeeded except lydite's `lydite/referral`, which is the only one allowed to stay pending,
-  and no review thread is waiting for an answer. Read the lydite verdict (below), then go on to
-  the merge conditions.
+  and no review thread is waiting for an answer. With a question's thread on it, first apply the
+  answers again (`references/pr-wait.md`). Read the lydite verdict (below), then go on to the merge
+  conditions.
 - **Any other exit** (3 cap reached, 4 head moved, 5 closed, 6 could not read, 7 no checks,
   8 action needed, 9 question open) → read `references/pr-wait.md`. It says what to fix, when to
   stop, what answers need a person, whose threads an unattended run acts on, and how to wait without a token.

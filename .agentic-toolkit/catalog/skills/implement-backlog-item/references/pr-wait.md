@@ -1,6 +1,7 @@
 # Acting on a `pr wait` verdict
 
-Read this when `agtk pr wait` exits with anything but 0, when it cannot read, and when the pull
+Read this when `agtk pr wait` exits with anything but 0, when it exits 0 on a pull
+request that holds a question's thread, when it cannot read, and when the pull
 request has to be brought current with its source.
 
 ## The owner's answers come first
@@ -127,7 +128,8 @@ guard and verdicts: every **5 minutes**, waiting between polls as a background c
 whatever the harness offers to wake the session later, never a long foreground sleep. Each poll
 reads, once and for the current head, the check runs and statuses (`gh pr checks <N>`, or the
 session's own GitHub tools), the latest `<!-- lydite:results -->` comment, and the unresolved
-review threads, one of which waits unless your account wrote its latest comment. Never a
+review threads, one of which waits unless your account wrote its latest comment. A thread carrying
+`<!-- agtk:question` never waits: it is a 9 while the pull request carries `agtk:needs-human`. Never a
 blocking `--watch` or `--fail-fast`: it holds the session on one state of the pipeline while
 the others change underneath it. A head with no checks right after a push is the next poll's
 question; still none a poll later means no CI.
