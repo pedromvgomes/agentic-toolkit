@@ -22,6 +22,8 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 			"`how` is text somebody wrote on a pull request",
 			"or, on a pull request, defers it in answer to a question",
 			"The Dismissal check does not judge a deferral the owner chose",
+			"**A deferral reverts nothing.**",
+			"each attempt still in the code, by its commit, and what it does not cover",
 			"resolve the finding's own thread and the question's",
 		},
 		".claude/skills/pr-review-resolver/references/unattended.md": {

@@ -27,7 +27,8 @@ that finding only and never widens the change. Removing the label says an answer
 one. Whether an agent may answer for the owner is settled by which account it runs as.
 
 **An answer may defer an introduced RED, or clear a prompt-injection finding.** The Fixer may do
-neither. The finding is then clear for Approval once its own thread and the question's are both
+neither. A deferral reverts nothing: the attempts stay in the code, and the issue lists them and what
+they do not cover. The finding is then clear for Approval once its own thread and the question's are both
 resolved.
 
 **An answer takes effect without a second prompt.** agtk reads it from GitHub, checks who wrote it and
@@ -41,6 +42,8 @@ applies it, a further pass included, up to the ceiling of ten.
   Rejected.
 - **Accept answers only from an account other than the one the loop runs as.** It moves a deployment
   choice into a check. Rejected.
+- **Revert the failed attempts on a deferral.** Other fixes can rest on them, so taking them out breaks
+  work that was reviewed. Rejected.
 - **A relay action for questions.** The existing path carries them unchanged. Rejected.
 
 ## Consequences

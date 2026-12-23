@@ -26,8 +26,8 @@ func (r *repo) answer(a Answer) {
 	}
 }
 
-// Ten passes are the most there are, so a deferral given then adds none, and the
-// commit that takes the patches out is one nothing reviews.
+// Ten passes are the most there are, so a deferral given then adds none, and a
+// commit that lands after it is one nothing reviews.
 func TestADeferralAtTenPassesAddsNoPass(t *testing.T) {
 	r := newRepo(t)
 	for n := range RaiseCeiling {
@@ -48,7 +48,7 @@ func TestADeferralAtTenPassesAddsNoPass(t *testing.T) {
 		t.Errorf("at ten passes a deferral leaves %v", got)
 	}
 	r.commit("a.go", 99)
-	wantFields(t, "after the patches are out", r.status(), map[string]any{"next": "capped"})
+	wantFields(t, "after a later commit", r.status(), map[string]any{"next": "capped"})
 }
 
 // The answer covers the finding as the owner was asked about it. What a later

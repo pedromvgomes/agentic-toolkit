@@ -27,7 +27,7 @@ func (r *repo) answered(option string) {
 }
 
 // openRed is a phase whose first pass left the introduced RED fp-1 unfixed and
-// landed a patch its fix is to be taken out of.
+// landed a fix of another finding, which it returns.
 func openRed(t *testing.T) (*repo, string) {
 	t.Helper()
 	r := newRepo(t)
@@ -38,21 +38,22 @@ func openRed(t *testing.T) (*repo, string) {
 	return r, patch
 }
 
-// The pass that carries out the owner's deferral takes the patches out and
-// records it with its issue. The Dismissal check is not asked about the owner's
+// The pass that carries out the owner's deferral records it with its issue and
+// needs no commit: what earlier passes landed stays. The Dismissal check is not asked about the owner's
 // decision, and a later pass that reports the finding again keeps it.
 func TestTheOwnersDeferralOfAnIntroducedRedIsRecordedAndNotChecked(t *testing.T) {
-	r, _ := openRed(t)
+	r, landed := openRed(t)
 	r.answered(reviewloop.AnswerDefer)
 	red, deferred := []any{finding("fp-1", "RED")}, deferral("fp-1", "owner/repo#7")
 
 	r.mustBegin("pass")
-	out := r.commit("a.go", 2)
-	report := obj{"entries": []any{deferred}, "other_commits": []any{obj{"commit": out, "reason": "takes the patches out"}}}
-	mustHold(t, r.record(RecordOptions{Findings: r.doc("review.json", obj{"findings": red}), Report: r.doc("report.json", report)}))
+	r.mustRecordPass(red, []any{deferred})
+	wantFields(t, "the step", lastStep(t, r.ledger()), map[string]any{"head_before": landed, "head_after": landed, "commits": []any{}})
 	wantFields(t, "the entry", entry(t, r.ledger(), 2, "fp-1"), map[string]any{"outcome": "deferred", "issue": "owner/repo#7",
 		"dismissal_check": nil, "owner_answer": map[string]any{"question": "fp-1.1", "by": "owner", "url": "https://x/1"}})
-	wantFields(t, "after the deferral", r.status(), map[string]any{"next": "review", "dismissals_unchecked": 0.0})
+	wantFields(t, "after the deferral", r.status(), map[string]any{"next": "clean", "dismissals_unchecked": 0.0})
+
+	r.commit("a.go", 2)
 
 	r.mustBegin("pass")
 	r.mustRecordPass(red, []any{deferred})

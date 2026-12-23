@@ -28,8 +28,8 @@ const (
 		"`code-review ask` posted, and says what it decides. With --apply it writes\n" +
 		"the effect to the pr phase's ledger, so the loop goes on:\n" +
 		"\n" +
-		"  defer         the finding is its owner's deferral; the next pass removes\n" +
-		"                its patches and records it with its issue\n" +
+		"  defer         the finding is its owner's deferral; the next pass records\n" +
+		"                it with its issue and reverts nothing\n" +
 		"  direct <how>  the next pass fixes it as directed, and one more reviews that\n" +
 		"  more          the count of the step's refused reports starts again\n" +
 		"  cleared       the prompt-injection finding is cleared by its owner\n" +

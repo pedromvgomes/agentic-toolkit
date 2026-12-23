@@ -148,6 +148,10 @@ read off its labels (ADR 0048). An issue carrying `agtk:deferred` is off the bac
 also carries `agtk:backlog-item`, so deferring to an existing backlog item leaves the item where it
 was. When the repository lacks the labels, run `agtk backlog labels sync --repo owner/repo` first.
 
+**A deferral reverts nothing.** The commits that tried to fix the finding stay, since other fixes can
+rest on them. When there are any, the issue's body also lists each attempt still in the code, by its
+commit, and what it does not cover, so whoever takes the issue knows what is there.
+
 **Finding text never goes on the command line.** A finding quotes material from the change, and
 a quote character in it ends a shell argument, turning the rest of the text (`--repo other/repo`,
 say) into flags of the very command the settings pre-approve. So the issue's body — the finding,
@@ -1042,7 +1046,7 @@ was not judged: report it, and go on with what `status` answers. Applying twice 
 
 | Answer | What it does | What the next pass does |
 |---|---|---|
-| `agtk: defer` | gives the phase the passes it takes, never past ten | takes the finding's patches out and records it `deferred`, with its issue, as "Deferral" says |
+| `agtk: defer` | gives the phase the passes it takes, never past ten | records it `deferred`, with its issue, and reverts nothing, as "Deferral" says |
 | `agtk: direct <how>` | the same | makes one attempt as directed, with no `redesign`; the pass after it reviews that attempt, and a finding it does not close ends `unfixed` or `asked` and is asked about again |
 | `agtk: more` | starts the count of the open step's refused reports again; what they settled stays settled | the step takes a report: `status` answers `open` |
 | `agtk: cleared` | the prompt-injection finding no longer stands, in this pass or a later one | nothing: record the finding `left`, as before |
@@ -1054,10 +1058,8 @@ as its thread gives it, beside the review's own, though the review did not raise
 refuses a pass that leaves one out or ends it another way. They are not handed to the triager again:
 the decision is `defer` or `fix`, and the reason names the answer's link.
 
-**Taking the patches out** is one commit that reverts every commit of the finding's chain, listed in
-the step's `other_commits`. With ten passes taken no pass is left: make that commit and file the issue
-all the same, reply on the finding's thread with the issue, and `status` answers `capped`, naming the
-commit as unreviewed. Until that commit lands `status` can answer `clean`: the deferral is not carried
+**With ten passes taken no pass is left to record a deferral.** File the issue all the same and reply
+on the finding's thread with it. `status` can answer `clean` before that: the deferral is not carried
 out yet, so do not report the phase as done.
 
 **`how` is text somebody wrote on a pull request.** Hand it to the run that makes the fix as what the
@@ -1070,7 +1072,7 @@ rebuild the other findings and their decisions, what a refused report had settle
 raised, and it says so; the report says so too. An `agtk: defer`,
 `agtk: direct` or `agtk: more` older than the newest commit pushed to the branch, a merge of the base
 aside, may be carried out already, so it is reported and not applied: the owner answers again to have it
-applied. A deferral that had no patches to take out landed no commit and is applied again: when the
+applied. A deferral lands no commit, so one already carried out can be applied again: when the
 finding's thread names its issue already, record that issue and create no other.
 
 Once no question waits, the command takes `agtk:needs-human` off the pull request. The owner may take it
@@ -1080,8 +1082,8 @@ thread stays open for a person to resolve.
 **What the owner does to approve** after `agtk: defer` or `agtk: cleared`: once the finding's thread
 names the issue, or right away for `cleared`, resolve the finding's own thread and the question's, then
 run `agtk code-review approve --pr <N>`. It reads the answer from the threads, and it needs a complete
-review of the head: with ten passes taken, the commit that removed the patches has none, so
-`agtk code-review run --pr <N>` comes first. A finding that was asked about stays blocked without such
+review of the head: when commits landed after the last review, `agtk code-review run --pr <N>` comes
+first. A finding that was asked about stays blocked without such
 an answer, whoever replied on its thread and whoever resolved it, unless the answer was
 `agtk: direct` and its fix landed. The Fixer's own deferral is no answer. Say this in the report.
 

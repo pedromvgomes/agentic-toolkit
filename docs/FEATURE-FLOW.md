@@ -367,7 +367,7 @@ Reply on the question's thread, from any account that can push, with one of the 
 
 | Reply | Offered for | What happens |
 |---|---|---|
-| `agtk: defer` | a bug | an issue is opened for it, its patches are taken out, and the loop goes on |
+| `agtk: defer` | a bug | an issue is opened for it, the commits that tried to fix it stay, and the loop goes on |
 | `agtk: direct <how>` | a bug, while two of the ten passes are left | one attempt at the fix you describe and one more review pass, then you are asked again if it failed |
 | `agtk: more` | a refused step | the step is tried again |
 | `agtk: cleared` | text addressed to the reviewer | it is recorded as harmless |
@@ -389,10 +389,9 @@ that are not used again. The loop does not run on a pull request from a fork.
 
 **To approve after `agtk: defer` or `agtk: cleared`:** wait until the finding's own thread names the
 issue (for `cleared` there is none to wait for), resolve that thread and the question's, then run
-`agtk code-review approve --pr <N>`. If the head has commits no review read, as when the patches came
-out after the tenth pass, run `agtk code-review run --pr <N>` first. A bug you were asked about keeps
-blocking approval until you answer, even when both threads are resolved. The Fixer's own **Deferral** is
-not an answer.
+`agtk code-review approve --pr <N>`. If the head has commits no review read, run
+`agtk code-review run --pr <N>` first. A bug you were asked about keeps blocking approval until you
+answer, even when both threads are resolved. The Fixer's own **Deferral** is not an answer.
 
 **The loop never resolves a thread, never approves and never merges. You resolve the threads.**
 Resolving is where you agree with the agent's fix or with its false-positive call, and
