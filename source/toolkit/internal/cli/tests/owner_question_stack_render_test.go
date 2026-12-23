@@ -46,6 +46,7 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 			"**9, question open**",
 			"stays `agtk:in-review`",
 			"Before every wait, run `agtk code-review answers --pr <N> --apply`",
+			"run the two commands once more after a wait that exits 0 or 9",
 		},
 		".claude/skills/implement-backlog-item/references/review.md": {
 			"| **asked** |",
@@ -53,6 +54,7 @@ func TestTheSkillsAskTheOwnerAndNeverTriageAQuestion(t *testing.T) {
 		},
 		".claude/skills/implement-backlog-item/SKILL.md": {
 			"9 question open",
+			"With a question's thread on it, first apply the answers again (`references/pr-wait.md`)",
 		},
 	} {
 		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
