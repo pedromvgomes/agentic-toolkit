@@ -396,6 +396,24 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 	}
 }
 
+// A question the loop leaves no decision on waits for nobody, so its label comes
+// off, and one somebody put on a pull request with no question is theirs.
+func TestTheLabelComesOffWhenTheLoopMovedPastEveryQuestion(t *testing.T) {
+	for posted, want := range map[bool][]string{true: {unlabelled}, false: nil} {
+		p := newPRPhase(t)
+		p.pass(5, nil)
+		n := newAskNet(p)
+		n.unlabelled = false
+		if posted {
+			n.threads = []askThread{{path: "a.go", root: appLogin, last: appLogin, body: reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "111111111111.1",
+				About: reviewpost.AskBug, Finding: "111111111111", Options: []string{"defer", "stop"}})}}
+		}
+		if out, err := (asked{n, ""}).answersWith(true, clientSeam{dir: registration(t), doer: n, getenv: environment(map[string]string{"GH_TOKEN": ownerToken})}); err != nil || !slices.Equal(n.posts, want) {
+			t.Errorf("a question asked: %v: wrote %v, want %v: %v\n%s", posted, n.posts, want, err, out)
+		}
+	}
+}
+
 func TestAnswersRefusesAnotherBranch(t *testing.T) {
 	a := askedBug(t)
 	loopGit(t, a.p.work, "checkout", "--quiet", "-b", "other")
