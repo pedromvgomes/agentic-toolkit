@@ -95,7 +95,7 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if err != nil {
 		return fmt.Errorf("read what is already asked on %s#%d: %w", t.slug, number, err)
 	}
-	due, waiting := asking.due(readQuestions(ctx, threads, loginOfApp(threads, asking.known), t.reader, asking.offers()))
+	due, waiting, unjudged := asking.due(readQuestions(ctx, threads, loginOfApp(threads, asking.known), t.reader, asking.offers()))
 	if len(due) > 0 {
 		for i := range due {
 			due[i].Head = t.pr.HeadSHA
@@ -110,11 +110,18 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	for _, id := range waiting {
 		fmt.Fprintf(env.Stdout, "already asked, no answer yet: %s\n", id)
 	}
-	if len(due)+len(waiting) == 0 {
+	for _, q := range unjudged {
+		fmt.Fprintf(env.Stdout, "not judged: %s: %v\n", q.ref.ID, q.unjudged())
+	}
+	if len(due)+len(waiting)+len(unjudged) == 0 {
 		fmt.Fprintln(env.Stdout, "Nothing to ask: every question has an answer the loop has not acted on yet.")
 		return nil
 	}
-	return labelNeedsHuman(ctx, env, t, seam)
+	err = labelNeedsHuman(ctx, env, t, seam)
+	if len(unjudged) > 0 {
+		return errors.Join(err, fmt.Errorf("whether %s is answered is not known: %w", unjudged[0].ref.ID, unjudged[0].unjudged()))
+	}
+	return err
 }
 
 // asking is what the pr phase's ledger leaves to the owner.
@@ -162,24 +169,34 @@ func (a asking) open(posted []postedQuestion) map[string]postedQuestion {
 	return out
 }
 
-// due splits the questions into those to post and the IDs of those already open
-// with no answer. One with an answer is neither: it has yet to be acted on, and
-// asking again would leave two threads to answer. So is one whose thread cannot be
-// judged. One whose thread was resolved unanswered, or offers what the loop can no
-// longer do, is asked again.
-func (a asking) due(posted []postedQuestion) (due []reviewpost.Question, waiting []string) {
+// due splits the questions into those to post, the IDs of those already open with
+// no answer, and those whose thread cannot be judged. One with an answer is none of
+// them: it has yet to be acted on, and asking again would leave two threads to
+// answer. One whose thread was resolved with no answer read on it, or offers what
+// the loop can no longer do, is asked again.
+func (a asking) due(posted []postedQuestion) (due []reviewpost.Question, waiting []string, unjudged []postedQuestion) {
 	open := a.open(posted)
 	for _, q := range a.questions {
 		on, ok := open[dueKey(q.QuestionRef)]
 		switch {
-		case ok && (on.answer != nil || on.thread.Truncated || on.unreadable() != nil):
+		case ok && on.thread.Truncated && !on.thread.Resolved, ok && !on.thread.Truncated && on.unreadable() != nil:
+			unjudged = append(unjudged, on)
+		case ok && !on.thread.Truncated && on.answer != nil:
 		case ok && !on.thread.Resolved && slices.Equal(on.offered, q.Options):
 			waiting = append(waiting, on.ref.ID)
 		default:
 			due = append(due, q)
 		}
 	}
-	return due, waiting
+	return due, waiting, unjudged
+}
+
+// unjudged is why q's thread does not tell whether it is answered.
+func (q postedQuestion) unjudged() error {
+	if q.thread.Truncated {
+		return fmt.Errorf("its thread holds more than the %d comments that are read: delete some of them, or resolve it to be asked again", githubapp.CommentsPerThread)
+	}
+	return fmt.Errorf("whether who replied can push could not be read: %w", q.unreadable())
 }
 
 // postQuestions posts due by the path a run posts its review by: as the App

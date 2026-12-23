@@ -763,8 +763,8 @@ func TestAThreadNotReadWholeAnswersNothing(t *testing.T) {
 		t.Errorf("a thread cut short is not reported:\n%s", out)
 	}
 	a.wantUntouched("a thread cut short", out)
-	if out, err := a.ask(); err != nil || len(a.questions()) != 1 {
-		t.Errorf("a thread cut short was asked again: %v\n%s", err, out)
+	if out, err := a.ask(); err == nil || len(a.questions()) != 1 {
+		t.Errorf("a thread cut short was asked again, or passes for judged: %v\n%s", err, out)
 	}
 }
 
@@ -1005,5 +1005,38 @@ func TestALedgerIsNotRebuiltBehindThePullRequest(t *testing.T) {
 	loopGit(t, a.p.work, "reset", "--quiet", "--hard", "HEAD~1")
 	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "check out the pull request's head") {
 		t.Errorf("a ledger was rebuilt behind the pull request: %v\n%s", err, out)
+	}
+}
+
+// A question GitHub does not let be judged is neither answered nor asked again:
+// the owner is still waited on, and the run says it could not tell.
+func TestAskSaysWhichQuestionItCouldNotJudge(t *testing.T) {
+	for reason, spoil := range map[string]func(asked){
+		"whether who replied can push could not be read": func(a asked) { a.unreadable = map[string]bool{"owner": true} },
+		"comments that are read":                         func(a asked) { a.longThreads = true },
+	} {
+		a := askedBug(t)
+		a.reply("owner", "agtk: defer", 1)
+		spoil(a)
+		out, err := a.ask()
+		if err == nil || !strings.Contains(err.Error(), a.id) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("%s: ask ends with %v", reason, err)
+		}
+		if !strings.Contains(out, "not judged: "+a.id) || strings.Contains(out, "Nothing to ask") || len(a.questions()) != 1 {
+			t.Errorf("%s: %d questions are asked, and ask says:\n%s", reason, len(a.questions()), out)
+		}
+		if !slices.Contains(a.posts, "token /issues/7/labels") {
+			t.Errorf("%s: the pull request is not labelled: %v", reason, a.posts)
+		}
+	}
+}
+
+func TestAResolvedThreadTooLongToReadIsAskedAgain(t *testing.T) {
+	a := askedBug(t)
+	a.reply("owner", "agtk: defer", 1)
+	a.longThreads = true
+	a.threads[len(a.threads)-1].resolved = true
+	if out, err := a.ask(); err != nil || len(a.questions()) != 2 {
+		t.Errorf("%d questions are asked: %v\n%s", len(a.questions()), err, out)
 	}
 }
