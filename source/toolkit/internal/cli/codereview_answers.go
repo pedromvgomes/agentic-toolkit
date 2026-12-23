@@ -119,13 +119,17 @@ func codeReviewAnswers(ctx context.Context, env *Env, number int, apply bool, se
 	defer func() { ledger.Release() }()
 	rebuilt := ledger == nil
 	if rebuilt {
-		asked, err := liveQuestions(env, git, read.pr, readQuestions(ctx, threads, loginOfApp(threads, nil), read.reader, nil))
+		posted := readQuestions(ctx, threads, loginOfApp(threads, nil), read.reader, nil)
+		asked, unsure, err := liveQuestions(env, git, read.pr, posted)
 		if err != nil {
 			return err
 		}
 		if len(asked) == 0 {
 			fmt.Fprintf(env.Stdout, "Nothing to apply: this machine has no ledger of the pr phase (%s), and no question on %s#%d is open.\n",
 				cmp.Or(lost, "absent"), read.slug, number)
+			if apply && len(posted) > 0 && !unsure && read.pr.HasLabel(backlog.LabelNeedsHuman) {
+				return unlabelNeedsHuman(ctx, env, read, seam)
+			}
 			return nil
 		}
 		if !git.IsAncestor(read.pr.HeadSHA, "HEAD") {
@@ -319,8 +323,10 @@ func readQuestions(ctx context.Context, threads []githubapp.AnsweredThread, app 
 // The label decides nothing: its owner takes it off to say that an answer is
 // ready. Applying a clearance or a stop again changes nothing, so those always
 // stand.
-func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked []postedQuestion) ([]postedQuestion, error) {
-	var live []postedQuestion
+//
+// unsure is that an answer was reported because it may be carried out already, so
+// its question may still wait.
+func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked []postedQuestion) (live []postedQuestion, unsure bool, err error) {
 	var last postedQuestion
 	for _, q := range asked {
 		if last.ref.ID == "" || reviewpost.AskedAfter(q.ref, q.thread, last.ref, last.thread) {
@@ -345,9 +351,10 @@ func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked
 		default:
 			landed, err := landedSince(git, pr, q.answer.Reply.CreatedAt)
 			if err != nil {
-				return nil, fmt.Errorf("whether the answer to %s was carried out is not known: check out the pull request's head, with its whole history and its base's: %w", q.ref.ID, err)
+				return nil, false, fmt.Errorf("whether the answer to %s was carried out is not known: check out the pull request's head, with its whole history and its base's: %w", q.ref.ID, err)
 			}
 			if landed {
+				unsure = true
 				over = "a commit landed on the branch after it, so it may be carried out already; to have it applied, answer again"
 			}
 		}
@@ -359,7 +366,7 @@ func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked
 			fmt.Fprintf(env.Stdout, "not applied: %s %s: %s: %s\n", q.ref.ID, q.answer.Option, over, q.answer.Reply.URL)
 		}
 	}
-	return live, nil
+	return live, unsure, nil
 }
 
 // landedSince reports whether the newest commit of the pull request is no older
@@ -421,7 +428,7 @@ func rebuildLedger(root string, live []postedQuestion, originBase string) (*revi
 func unlabelNeedsHuman(ctx context.Context, env *Env, read unanchoredRead, seam clientSeam) error {
 	slug, number := read.slug.String(), read.pr.Number
 	failed := func(err error) error {
-		return fmt.Errorf("the answers are applied, and %s is still on %s#%d: %w", backlog.LabelNeedsHuman, slug, number, err)
+		return fmt.Errorf("no question waits for an answer, and %s is still on %s#%d: %w", backlog.LabelNeedsHuman, slug, number, err)
 	}
 	token, _, lookupErr := seam.token()
 	if token == "" {

@@ -681,7 +681,7 @@ func TestALabelThatCannotBeRemovedIsAnError(t *testing.T) {
 	a.reply("owner", "agtk: defer", 1)
 	a.refused = []string{"DELETE /issues/7/labels"}
 	out, err := a.answersWith(true, a.seam())
-	if err == nil || !strings.Contains(err.Error(), "the answers are applied, and agtk:needs-human is still on acme/widgets#7") {
+	if err == nil || !strings.Contains(err.Error(), "no question waits for an answer, and agtk:needs-human is still on acme/widgets#7") {
 		t.Errorf("a label left on gave %v:\n%s", err, out)
 	}
 	if _, answers := a.phase(); len(answers) != 1 {
@@ -873,7 +873,7 @@ func TestAnswersSaysWhatFailed(t *testing.T) {
 	}
 	seam := a.seam()
 	seam.getenv, seam.ghToken = environment(nil), func(context.Context) (string, error) { return "", errors.New("no gh") }
-	if _, err := a.answersWith(true, seam); err == nil || !strings.Contains(err.Error(), "the answers are applied, and agtk:needs-human is still on acme/widgets#7: there is no token to remove it with") {
+	if _, err := a.answersWith(true, seam); err == nil || !strings.Contains(err.Error(), "no question waits for an answer, and agtk:needs-human is still on acme/widgets#7: there is no token to remove it with") {
 		t.Errorf("no token to unlabel with gave %v", err)
 	}
 }
@@ -1032,20 +1032,32 @@ func TestWithNoLedgerOnlyTheNewestLedgersQuestionsAreLive(t *testing.T) {
 }
 
 // The branch was rewritten and no loop has asked since, so there is nothing to
-// apply and the loop may start over.
+// apply, no question waits, and the loop may start over.
 func TestWithNoLedgerNoQuestionOfARewrittenHistoryIsLive(t *testing.T) {
-	a := askedBug(t)
-	a.reply("owner", "agtk: stop", 1)
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
-	loopGit(t, a.p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
-	a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
-	loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
-	n := *a.askNet
-	n.p = a.p
-	if out := (asked{&n, a.id}).apply(); !strings.Contains(out, "before the branch's history was rewritten") || !strings.Contains(out, "Nothing to apply") {
-		t.Errorf("answers says:\n%s", out)
+	for _, answered := range []bool{true, false} {
+		a := askedBug(t)
+		if answered {
+			a.reply("owner", "agtk: stop", 1)
+		}
+		if err := os.Remove(a.ledgerPath()); err != nil {
+			t.Fatal(err)
+		}
+		loopGit(t, a.p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
+		a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
+		loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		n := *a.askNet
+		n.p, n.posts, n.unlabelled = a.p, nil, false
+		q := asked{&n, a.id}
+		if out, err := q.answersWith(false, q.seam()); err != nil || len(n.posts) != 0 {
+			t.Errorf("answered: %v: without --apply it wrote %v: %v\n%s", answered, n.posts, err, out)
+		}
+		out := q.apply()
+		if strings.Contains(out, "before the branch's history was rewritten") != answered || !strings.Contains(out, "Nothing to apply") {
+			t.Errorf("answered: %v: answers says:\n%s", answered, out)
+		}
+		if !slices.Equal(n.posts, []string{unlabelled}) {
+			t.Errorf("answered: %v: wrote %v, want the label off", answered, n.posts)
+		}
 	}
 }
 
