@@ -329,7 +329,7 @@ func readQuestions(ctx context.Context, threads []githubapp.AnsweredThread, app 
 func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked []postedQuestion) (live []postedQuestion, unsure bool, err error) {
 	var last postedQuestion
 	for _, q := range asked {
-		if last.ref.ID == "" || reviewpost.AskedAfter(q.ref, q.thread, last.ref, last.thread) {
+		if reviewpost.AskedAfter(q.ref, q.thread, last.ref, last.thread) {
 			last = q
 		}
 	}
@@ -351,7 +351,7 @@ func liveQuestions(env *Env, git reviewgit.Repo, pr githubapp.PullRequest, asked
 		default:
 			landed, err := landedSince(git, pr, q.answer.Reply.CreatedAt)
 			if err != nil {
-				return nil, false, fmt.Errorf("whether the answer to %s was carried out is not known: check out the pull request's head, with its whole history and its base's: %w", q.ref.ID, err)
+				return nil, false, fmt.Errorf("whether the answer to %s was carried out is not known: check out the pull request's head, with its whole history and its base's: %w", q.ref.ID, err) // [lydite:exclude_from_mutation][the caller reads unsure only when err is nil]
 			}
 			if landed {
 				unsure = true

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -646,8 +647,9 @@ func TestWithNoLedgerAFindingsThreadTakesNoAnswerBack(t *testing.T) {
 func TestAnswersWithNoQuestionAndNoLedgerSaysSo(t *testing.T) {
 	p := newPRPhase(t)
 	a := asked{newAskNet(p), ""}
-	if out := a.apply(); !strings.Contains(out, "Nothing to apply") {
-		t.Errorf("answers says:\n%s", out)
+	a.unlabelled = false
+	if out := a.apply(); !strings.Contains(out, "Nothing to apply") || len(a.posts) != 0 {
+		t.Errorf("answers wrote %v, and a label on a pull request with no question is its owner's:\n%s", a.posts, out)
 	}
 }
 
@@ -727,6 +729,7 @@ func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
 		"the same step rejected again":             {step(late, "s.2", 2), step(early, "s.1", 2), true},
 		"the same step's earlier rejection":        {step(early, "s.1", 2), step(late, "s.2", 2), false},
 		"an older step a lost ledger took further": {step(early, "s.1", 3), step(late, "s.2", 0), false},
+		"a finding asked in the same second":       {bugAt(early, "a", 3), step(early, "s.1", 2), false},
 		"the question itself":                      {step(early, "s.1", 2), step(early, "s.1", 2), false},
 	} {
 		if got := supersedes(c.other, c.asked); got != c.want {
@@ -1015,12 +1018,17 @@ func TestAReplyFromWhoeverCannotPushChangesNoQuestion(t *testing.T) {
 // Without a ledger the questions of one lost to a rewritten history neither end
 // the loop begun after it nor stand in its way.
 func TestWithNoLedgerOnlyTheNewestLedgersQuestionsAreLive(t *testing.T) {
-	for _, passes := range []int64{1, 9} {
+	for passes, oldLast := range map[int64]bool{1: false, 9: false, 2: true} {
 		a := askedBug(t)
+		a.reply("owner", "agtk: defer", 2)
 		old := stale(reviewpost.QuestionRef{ID: "111111111111.9", About: reviewpost.AskBug, Ledger: "old", Finding: "111111111111", Pass: passes, Passes: passes,
 			Reviewed: strings.Repeat("1", 40), Recorded: strings.Repeat("1", 40), Options: []string{"defer", "stop"}}, "agtk: stop")
-		a.threads = append([]askThread{old}, a.threads...)
-		a.reply("owner", "agtk: defer", 2)
+		// GitHub orders the threads by where they are, not by when they were posted.
+		if oldLast {
+			a.threads = append(a.threads, old)
+		} else {
+			a.threads = append([]askThread{old}, a.threads...)
+		}
 		if err := os.Remove(a.ledgerPath()); err != nil {
 			t.Fatal(err)
 		}
@@ -1144,6 +1152,32 @@ func TestAskSaysWhichQuestionItCouldNotJudge(t *testing.T) {
 		if !slices.Contains(a.posts, "token /issues/7/labels") {
 			t.Errorf("%s: the pull request is not labelled: %v", reason, a.posts)
 		}
+	}
+}
+
+// One question with no answer and one that cannot be judged both still wait.
+func TestAskKeepsTheLabelForAWaitingQuestionBesideOneItCouldNotJudge(t *testing.T) {
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	a.threads[1].long = true
+	a.unlabelled = true
+	out, err := a.ask()
+	if err == nil || !strings.Contains(out, "not judged: ") || !strings.Contains(out, "already asked, no answer yet: ") || strings.Contains(out, "Nothing to ask") {
+		t.Errorf("ask ends with %v and says:\n%s", err, out)
+	}
+	if !slices.Equal(a.posts, []string{"token /issues/7/labels"}) {
+		t.Errorf("ask wrote %v, want the label alone", a.posts)
+	}
+}
+
+// A branch that holds only merges has no commit of its own to carry an answer out.
+func TestNoCommitLandedOnABranchWithNoneOfItsOwn(t *testing.T) {
+	p := newPRPhase(t)
+	landed, err := landedSince(reviewgit.Repo{Dir: p.work}, githubapp.PullRequest{HeadSHA: p.base, BaseSHA: p.base}, "2020-01-02T03:00:00Z")
+	if landed || err != nil {
+		t.Errorf("landedSince = %v, %v", landed, err)
 	}
 }
 
