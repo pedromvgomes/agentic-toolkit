@@ -186,6 +186,11 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		return nil, err
 	}
 
+	if err := root.addBaseDocs(opts.Dir, opts.originBase(), !opts.Preview); err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+
 	reviewable := profile.ReviewableFiles()
 	names := make([]string, 0, len(reviewable))
 	for _, f := range reviewable {

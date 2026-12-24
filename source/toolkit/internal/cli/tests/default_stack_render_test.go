@@ -462,10 +462,9 @@ func TestMemorySeedsDispatchTargetsAreRenderedAlongsideIt(t *testing.T) {
 	}
 }
 
-// The review notes the default stack lists are the rules it also renders into
-// CLAUDE.md, so a review holds a change to the same files a session reads. Notes
-// are read only by a review: rendering the stack succeeds and writes no file for
-// them.
+// The comments and git notes include the rules the stack renders into CLAUDE.md,
+// and the other three point a reviewer at a document of the repository. Notes are
+// read only by a review: rendering the stack succeeds and writes no file for them.
 func TestTheDefaultStackListsItsReviewNotesAndRendersNothingForThem(t *testing.T) {
 	repo := repoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(repo, ".agentic-toolkit", "catalog", "stacks", "default.yaml"))
@@ -478,7 +477,7 @@ func TestTheDefaultStackListsItsReviewNotesAndRendersNothingForThem(t *testing.T
 	if err := yaml.Unmarshal(raw, &manifest); err != nil {
 		t.Fatalf("default.yaml does not parse: %v", err)
 	}
-	want := []string{"comments", "git"}
+	want := []string{"architecture", "comments", "design", "git", "threat-model"}
 	if !slices.Equal(manifest.ReviewNotes, want) {
 		t.Errorf("review-notes = %v, want %v", manifest.ReviewNotes, want)
 	}

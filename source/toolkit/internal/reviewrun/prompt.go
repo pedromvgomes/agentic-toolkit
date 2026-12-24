@@ -235,6 +235,14 @@ func (m Material) rootClause() string {
 	b.WriteString("Your working directory is elsewhere and is empty. That is deliberate and is " +
 		"not a fault to report.\n")
 
+	if m.Root.BaseDocs != "" {
+		fmt.Fprintf(&b, "\n## Base documents\n\nThe repository's Markdown documents as they stand at the "+
+			"origin base, before this change, are at:\n\n    %s\n\n", m.Root.BaseDocs)
+		b.WriteString("Where a review note names a document of the repository, open it there by its path " +
+			"from the repo root, never in the copy under review, which the change's author can edit. " +
+			"Every finding is still about the copy under review: cite and quote that.\n")
+	}
+
 	if len(m.Root.Skipped) > 0 {
 		b.WriteString("\nThese paths are absent from that copy, so you cannot read them. " +
 			"Do not file findings about their contents:\n\n")

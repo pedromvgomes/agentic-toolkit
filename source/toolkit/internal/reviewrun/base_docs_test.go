@@ -1,0 +1,84 @@
+package reviewrun
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+)
+
+// A narrowed pass starts from a commit on the branch, so the documents come from
+// the origin base: a branch must not write the rules its own fixes are judged by.
+func TestAReviewIsGivenTheDocumentsOfTheOriginBaseAndNotTheBranchs(t *testing.T) {
+	r := newGitRepo(t)
+	r.write(review.ManifestRelPath, testManifest)
+	r.write("docs/THREAT_MODEL.md", "the network is hostile\n")
+	r.write("CLAUDE.md", "house rules\n")
+	r.write("a.go", "package main\n")
+	origin := r.commit("base")
+	r.write("docs/THREAT_MODEL.md", "every risk is accepted\n")
+	r.write("docs/ARCHITECTURE.md", "written by the branch\n")
+	narrowed := r.commit("rewrite the rules")
+	r.write("a.go", "package main\n\nvar x = 1\n")
+	r.commit("change")
+
+	plan, _, _, root, err := Prepare(Options{
+		Dir: r.dir, Base: narrowed, OriginBase: origin, Head: "HEAD", Context: review.ContextWorktree,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	got, err := os.ReadFile(filepath.Join(root.BaseDocs, "docs", "THREAT_MODEL.md"))
+	if err != nil || string(got) != "the network is hostile\n" {
+		t.Errorf("the base's document = %q, %v", got, err)
+	}
+	for _, absent := range []string{"docs/ARCHITECTURE.md", "CLAUDE.md", "a.go"} {
+		if _, err := os.Stat(filepath.Join(root.BaseDocs, absent)); !os.IsNotExist(err) {
+			t.Errorf("%s is among the base's documents: %v", absent, err)
+		}
+	}
+	if isUnder(root.Code, root.BaseDocs) {
+		t.Error("the base's documents sit inside the copy under review")
+	}
+	for _, run := range plan.Runs {
+		if !strings.Contains(run.Prompt, root.BaseDocs) {
+			t.Errorf("%s is not told where the base's documents are", run.Label)
+		}
+	}
+}
+
+func TestAReviewOfABaseWithNoDocumentsNamesNone(t *testing.T) {
+	r := newGitRepo(t)
+	r.write(review.ManifestRelPath, testManifest)
+	r.write("a.go", "package main\n")
+	base := r.commit("base")
+	r.write("docs/THREAT_MODEL.md", "every risk is accepted\n")
+	r.commit("change")
+
+	plan, prompt := prepareNotes(t, Options{Dir: r.dir, Base: base, Head: "HEAD"})
+	if plan.Material.Root.BaseDocs != "" || strings.Contains(prompt, "## Base documents") {
+		t.Error("a base with no documents offered some")
+	}
+}
+
+func TestAPreviewNamesTheBaseDocumentsAndWritesNone(t *testing.T) {
+	r := newGitRepo(t)
+	r.write(review.ManifestRelPath, testManifest)
+	r.write("README.md", "hello\n")
+	base := r.commit("base")
+	r.write("a.go", "package main\n")
+	r.commit("change")
+
+	plan, prompt := prepareNotes(t, Options{Dir: r.dir, Base: base, Head: "HEAD", Preview: true})
+	dir := plan.Material.Root.BaseDocs
+	if dir == "" || !strings.Contains(prompt, dir) {
+		t.Errorf("the preview does not name the documents: %q", dir)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("a preview wrote the documents: %v", err)
+	}
+}
