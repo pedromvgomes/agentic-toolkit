@@ -13,6 +13,7 @@ requires:
   - skills/review-pull-request
   - skills/pr-review-resolver
   - instructions/git
+  - instructions/caller-named-tools
 extensions:
   claude:
     argument_hint: "owner/repo#N [--unattended --sha256 <hash>] [--trusted-app <slug>]"

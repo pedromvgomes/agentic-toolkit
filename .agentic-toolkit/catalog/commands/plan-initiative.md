@@ -33,6 +33,7 @@ requires:
   - skills/detail-backlog-item
   # The Initiative's body is checked for a diagram before it is posted and for its render after.
   - skills/issue-diagrams
+  - instructions/caller-named-tools
 ---
 
 Plan the request described by: $ARGUMENTS

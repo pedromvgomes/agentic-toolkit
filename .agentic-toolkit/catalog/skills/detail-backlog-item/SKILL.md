@@ -17,6 +17,7 @@ requires:
   # Every body written in full is checked for a diagram before it is posted and
   # for its render after.
   - skills/issue-diagrams
+  - instructions/caller-named-tools
 ---
 
 # Detail backlog item

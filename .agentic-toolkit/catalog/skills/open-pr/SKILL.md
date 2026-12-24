@@ -11,6 +11,7 @@ requires:
   - skills/panel-code-review
   - skills/review-pull-request
   - instructions/git
+  - instructions/caller-named-tools
 extensions:
   claude:
     argument_hint: "[pr title] [--base <branch>] [--checked-authors]"

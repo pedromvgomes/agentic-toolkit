@@ -12,6 +12,7 @@ extensions:
 requires:
   # The Feature's body is checked for a diagram before it is posted and for its render after.
   - skills/issue-diagrams
+  - instructions/caller-named-tools
 ---
 
 # Write feature

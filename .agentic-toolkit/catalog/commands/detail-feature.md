@@ -32,6 +32,7 @@ requires:
   # Every item's body is checked for a diagram before it is approved and posted, and for its
   # render after.
   - skills/issue-diagrams
+  - instructions/caller-named-tools
 ---
 
 Detail the backlog items of the Feature: $ARGUMENTS

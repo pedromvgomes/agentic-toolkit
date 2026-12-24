@@ -16,6 +16,7 @@ requires:
   - agents/dismissal-verifier
   - agents/task-implementer
   - instructions/git
+  - instructions/caller-named-tools
 extensions:
   claude:
     argument_hint: "<pr number> [--max <n>] [--checked-authors]"

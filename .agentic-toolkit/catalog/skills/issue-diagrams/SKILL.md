@@ -5,6 +5,8 @@ description: |
   with pinned `mermaid` and `jsdom` before it is posted, and confirm the render on GitHub afterwards when a browser tool is
   available. A diagram that fails is fixed or dropped, never posted broken or unchecked. Read by whatever writes an issue's
   body. Trigger on "add a diagram to the issue", "draw the flow", "diagram this state machine", "mermaid".
+requires:
+  - instructions/caller-named-tools
 ---
 
 # Issue diagrams

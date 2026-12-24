@@ -1,6 +1,8 @@
 ---
 name: settle-decisions
 description: Settle every decision a plan or design leaves open by interviewing the user one question at a time, with a recommended answer for each, stress-testing against the domain model and updating CONTEXT.md and ADRs inline. MUST be used before presenting any plan for approval (before ExitPlanMode), and whenever the user says "challenge this" or asks to stress-test a design. Use proactively when a plan has ambiguous decisions, trade-offs or unstated assumptions.
+requires:
+  - instructions/caller-named-tools
 ---
 
 # Settle decisions
