@@ -186,9 +186,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Both conditions hold at their lines and neither follows from the other. (1) relay.go:172 sends return_run_details, so RunID stays 0 only when GitHub accepts the dispatch without naming the run. (2) Even then, codereview_ask.go:276 waits in the same call, finding the run by title and Since (await.go:118-144), and codereview_ask.go:139 re-reads the threads. A duplicate therefore also needs the command killed, or its wait failed, before the run has posted. The harm is a second visible thread that a person can resolve: no security or data harm.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/relay/relay.go:172",
@@ -690,9 +691,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The only writer of handed_over is open.go:83-84, and it always writes fingerprints as a list (StrsToAny never yields null, ledgerdoc/values.go:201). It is called only from codereview_carry.go:113. shape.go:76-81 accepts a ledger without handed_over. I searched every local.json* ledger under all the repositories on this machine, including the lost ones, and none holds a handed_over key. No release note names it. Nothing supplies the older shape, so the recorded data harm cannot be caused.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewloop/open.go:83-85",
@@ -816,9 +818,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The scenario needs a token that reads pull requests but not contents, and I found no page, workflow or skill that sets one up. The help (prwait.go:138-141), the no-token message (prwait.go:241) and ADR 0029:122 require contents access. That does not rest only on the change's own text: the skills that run the wait do work that needs contents access, since implement-backlog-item pushes branches (SKILL.md:95) and merge-dependabot merges with gh (references/merge.md:12). docs/releases/v0.21.0.md:122, the one release note on this token's permissions, asks for actions: read and recommends no token without contents. With a token as documented, the 404 at prwait.go:286 means the state is absent.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prwait.go:138-141",
@@ -874,9 +877,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:fail-open",
+      "check_reason": "Same trigger as 3f369f5c8b58, and nothing in the tree supplies or recommends such a token. No less-trusted party can cause the 404: the token is the operator's (prwait.go:239), the ref is the constant loopstate.Branch (prwait.go:283), and a fork's pull request returns before the read (prwait.go:280). The unattended callers push or merge with the session's credential (implement-backlog-item/SKILL.md:95, merge-dependabot/references/merge.md:12). The wait only reads and grants nothing, so silent is the right harm.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/cli/prwait.go:138-141",
@@ -933,9 +937,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "The code no longer has the mechanism the finding describes. Run (reviewgit.go:45-59) sets no WaitDelay and has no SIGTERM grace period, and a search of source/ finds WaitDelay only in codereview_pr.go, cloudinit/render.go and sourcestore/git.go, none of them on this path. A successful git call therefore no longer waits a fixed five seconds. The opposite effect of the removal is finding 691a8b5fa02a, judged separately.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewgit/reviewgit.go:45-59"
@@ -1053,9 +1058,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "loopstate.go:258 does omit --progress, but nothing supplies the more than 120 seconds of server preparation the scenario needs. The fetch asks for one ref, agtk-state, whose tree holds only small loops/<branch>/pr.json files (loopstate.go:285-291) and not the repository's history, which is what reviewgit.go:178-184 asks for progress over. If it did happen, remoteTip returns the fetch error (loopstate.go:262-267). The command is then refused with git's reason, nothing is overwritten or lost, and it can be run again.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/loopstate/loopstate.go:254-268",
@@ -1363,9 +1369,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Run does wait for every holder of its output pipes (reviewgit.go:49-51), but I found nothing that ships or is documented that leaves one behind. The default ssh uses ControlPath=none (reviewgit.go:109), so it neither joins nor starts a persisted master. The Network calls run only ls-remote, fetch and push (loopstate.go:179, 231, 258, 262; reviewgit.go:145, 182), and the state push uses --no-verify, so no pre-push hook runs. ControlMaster, ControlPersist and credential-cache appear nowhere in the tree, and core.sshCommand only in reviewgit.go and tests. What remains is a user's own ssh command or helper whose background process keeps stderr open. The code accepts that, nobody documents it, and the finding names no program confirmed to do it.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/toolkit/internal/reviewgit/reviewgit.go:45-59",
@@ -1436,13 +1443,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
-    "pass": 4,
-    "review_base": null,
-    "started": "2026-12-24T09:04:20Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
   "steps": [
@@ -1695,6 +1696,25 @@
         "scope": "delta since a13f67ac4c7773ed3b722ee0c721e39e869a1eda, the last head a review by this installation reached a verdict on"
       },
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "3f369f5c8b58",
+        "40f305734f83",
+        "691a8b5fa02a",
+        "8b6c1e3bb68d",
+        "aeb0079d5bfc",
+        "efbf9113f8f6",
+        "f6b92c0a261b"
+      ],
+      "head_after": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+      "head_before": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+      "pass": 4,
+      "recorded": "2026-12-24T09:06:02Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
