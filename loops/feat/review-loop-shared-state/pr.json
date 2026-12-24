@@ -1950,6 +1950,28 @@
       ],
       "pass": 4,
       "thread": 5044359693
+    },
+    {
+      "closed": false,
+      "finding": "df5589ae6687",
+      "id": "dddcsjrtz2fd",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 6
+    },
+    {
+      "closed": false,
+      "finding": "f177579ef784",
+      "id": "2yu7kgw4fxrv",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 6
     }
   ],
   "raised": [
