@@ -1,11 +1,13 @@
 package reviewgit
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -145,4 +147,28 @@ func TestOnlyNetworkIsHandedAKeptVariable(t *testing.T) {
 
 	t.Setenv(name, "current")
 	want("Network with the variable set", "current unset", r.Network)
+}
+
+// Nobody is there to stop a git whose remote went silent, so it ends by itself,
+// even while a child of it still holds its output.
+func TestNetworkEndsWhenTheRemoteGoesSilent(t *testing.T) {
+	t.Parallel()
+	r := Repo{Dir: t.TempDir()}
+	began := time.Now()
+	_, err := r.network(200*time.Millisecond, "-c", "alias.silent=!sleep 60", "silent")
+	var refused *Error
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "did not answer in time") {
+		t.Errorf("err = %v, want a refusal that names the silence", err)
+	}
+	if took := time.Since(began); took > 30*time.Second {
+		t.Errorf("it took %s to give up", took)
+	}
+}
+
+func TestAGitThatLeavesAChildBehindStillSucceeds(t *testing.T) {
+	t.Parallel()
+	r := Repo{Dir: t.TempDir()}
+	if out, err := r.Git("-c", "alias.leave=!sleep 20 & echo done", "leave"); err != nil || out != "done" {
+		t.Errorf("git answered %q, %v, want its output", out, err)
+	}
 }

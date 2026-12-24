@@ -5,6 +5,7 @@ package reviewgit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Repo is the repository git runs in.
@@ -43,12 +45,23 @@ func (r Repo) Git(args ...string) (string, error) {
 // Run is Git with env added to the process's environment and stdin as git's
 // input, its output returned byte for byte.
 func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
+	return r.run(context.Background(), env, stdin, args...)
+}
+
+// run is Run, with git killed and refused once ctx ends.
+func (r Repo) run(ctx context.Context, env []string, stdin []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
 	cmd.Env = append(cmd.Environ(), env...)
+	// A child git leaves behind, such as ssh or a credential helper, can hold its
+	// output open. ErrWaitDelay says so of a git that succeeded.
+	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		if ctx.Err() != nil {
+			return nil, failed("git %s: the remote did not answer in time", strings.Join(args, " "))
+		}
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return nil, failed("git %s: %v", strings.Join(args, " "), err)
@@ -88,10 +101,20 @@ func KeepForRemotes(names ...string) {
 	}
 }
 
+// networkLimit is how long one git command may talk to a remote: enough for a
+// fetch of a whole history, and an end to a connection that went silent.
+const networkLimit = 5 * time.Minute
+
 // Network is Git for a command that talks to a remote, which fails where git
-// would otherwise wait for a password. Git is given the variables KeepForRemotes
+// would otherwise wait for a password, and after networkLimit. Git is given the variables KeepForRemotes
 // kept, except one the process's environment holds, whose value there wins.
 func (r Repo) Network(args ...string) (string, error) {
+	return r.network(networkLimit, args...)
+}
+
+func (r Repo) network(limit time.Duration, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
 	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	keptForRemotes.Range(func(name, value any) bool {
 		if _, set := os.LookupEnv(name.(string)); !set {
@@ -99,7 +122,7 @@ func (r Repo) Network(args ...string) (string, error) {
 		}
 		return true
 	})
-	out, err := r.Run(env, nil, args...)
+	out, err := r.run(ctx, env, nil, args...)
 	return strings.TrimSpace(string(out)), err
 }
 
