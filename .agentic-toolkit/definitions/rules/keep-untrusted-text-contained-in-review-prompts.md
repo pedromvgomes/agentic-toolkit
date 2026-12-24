@@ -8,7 +8,7 @@ A raw newline in a file name or in a model's sentence ends its bullet or heading
 
 ## Applies to
 
-Prompt composition in `source/toolkit/internal/reviewrun`: paths, thread bodies, diffs, evidence and every free-text field of a finding or verdict. `onOneLine` is for a value on a bullet or heading; `writeFenced` is for a block or a list.
+Prompt composition in `source/toolkit/internal/reviewrun`: paths, thread bodies, diffs, evidence and every free-text field of a finding or verdict. `onOneLine` is for a value on a bullet or heading; `writeFenced` is for a block or a list, and a list's items also go through `bulleted`, which keeps each to one line.
 
 ## Example
 

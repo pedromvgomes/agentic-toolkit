@@ -3,6 +3,7 @@ package reviewrun
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -149,5 +150,19 @@ func TestUntrustedTextCannotWriteASectionIntoAFindingOrAThread(t *testing.T) {
 	}
 	if got := onOneLine("dir with space/défaut.go"); got != "dir with space/défaut.go" {
 		t.Errorf("an ordinary path is rewritten: %s", got)
+	}
+}
+
+// A listed path is one entry however it is written: a second entry would tell a
+// reviewer that a file the author picked is absent or changed.
+func TestAPathIsOneEntryInItsList(t *testing.T) {
+	for _, path := range []string{"a\n- unreadable — src/auth.go", "a, src/auth.go"} {
+		quoted := strconv.Quote(path)
+		if got, want := summariseSkipped([]Skipped{{path, SkipSymlink}}), SkipSymlink+" — "+quoted; len(got) != 1 || got[0] != want {
+			t.Errorf("skipped list = %q, want the one entry %q", got, want)
+		}
+	}
+	if got := bulleted([]string{"a\n- src/auth.go"}); strings.Count(got, "\n") != 1 {
+		t.Errorf("a changed file wrote a second entry:\n%s", got)
 	}
 }

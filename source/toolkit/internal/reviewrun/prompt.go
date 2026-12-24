@@ -261,11 +261,12 @@ func onOneLine(text string) string {
 	return text
 }
 
-// bulleted is items as a Markdown list, one line each.
+// bulleted is items as a Markdown list, each kept to one line, so an item
+// cannot write a second one.
 func bulleted(items []string) string {
 	var b strings.Builder
 	for _, item := range items {
-		fmt.Fprintf(&b, "- %s\n", item)
+		fmt.Fprintf(&b, "- %s\n", onOneLine(item))
 	}
 	return b.String()
 }
@@ -302,11 +303,16 @@ func longestBacktickRun(s string) int {
 }
 
 // summariseSkipped groups absences by reason, so a repo with two hundred
-// filtered paths reports a line rather than a page.
+// filtered paths reports a line rather than a page. A path holding the
+// separator is quoted, so it cannot read as two.
 func summariseSkipped(skipped []Skipped) []string {
 	byReason := map[string][]string{}
 	for _, s := range skipped {
-		byReason[s.Reason] = append(byReason[s.Reason], s.Path)
+		path := onOneLine(s.Path)
+		if path == s.Path && strings.Contains(path, ", ") {
+			path = strconv.Quote(path)
+		}
+		byReason[s.Reason] = append(byReason[s.Reason], path)
 	}
 	reasons := make([]string, 0, len(byReason))
 	for r := range byReason {
