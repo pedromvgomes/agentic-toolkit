@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
@@ -247,6 +248,16 @@ func (m Material) rootClause() string {
 			"Every finding is still about the copy under review: cite and quote that.\n")
 	}
 	return b.String()
+}
+
+// onOneLine is a path as it stands, or quoted when it holds a character that
+// does not print, such as a newline. The change's author names the files, and a
+// raw newline would end the bullet or heading the path sits on.
+func onOneLine(path string) string {
+	if strings.ContainsFunc(path, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		return strconv.Quote(path)
+	}
+	return path
 }
 
 // bulleted is items as a Markdown list, one line each.

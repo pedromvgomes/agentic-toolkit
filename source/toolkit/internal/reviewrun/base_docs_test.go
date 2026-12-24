@@ -128,3 +128,18 @@ func TestAPathCannotWriteASectionIntoThePrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestAPathCannotWriteASectionIntoAFindingOrAThread(t *testing.T) {
+	for name, path := range forgedPaths {
+		t.Run(name, func(t *testing.T) {
+			finding := renderCandidateFinding(Finding{Path: path, Evidence: "x := 1"}, true)
+			threads := renderOpenThreads([]Thread{{Path: path, Body: "body"}})
+			if got := sectionsOutsideFences(finding) + sectionsOutsideFences(threads); got != 0 {
+				t.Errorf("%d forged sections outside a fence:\n%s\n%s", got, finding, threads)
+			}
+		})
+	}
+	if got := onOneLine("dir with space/défaut.go"); got != "dir with space/défaut.go" {
+		t.Errorf("an ordinary path is rewritten: %s", got)
+	}
+}

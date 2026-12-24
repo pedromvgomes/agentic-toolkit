@@ -1186,7 +1186,7 @@ func renderCandidateFinding(f Finding, withID bool) string {
 		fmt.Fprintf(&b, "## %s\n\n", f.ID)
 	}
 	fmt.Fprintf(&b, "- reviewer: %s\n", f.Reviewer)
-	fmt.Fprintf(&b, "- file: %s\n", f.Path)
+	fmt.Fprintf(&b, "- file: %s\n", onOneLine(f.Path))
 	fmt.Fprintf(&b, "- lines: %s\n", lineRange(f))
 	fmt.Fprintf(&b, "- category: %s\n", f.Category)
 	fmt.Fprintf(&b, "- severity: %s\n", f.Severity)
