@@ -1180,38 +1180,41 @@ func renderCandidateFindings(candidates []Finding) string {
 // renderCandidateFinding lays one candidate finding out. withID is false for a
 // validator, which is judging a claim rather than answering about an
 // identified one.
+//
+// A model wrote every free-text field, and it read the change author's text, so
+// each goes on one line where it can start no heading or bullet of its own.
 func renderCandidateFinding(f Finding, withID bool) string {
 	var b strings.Builder
 	if withID {
 		fmt.Fprintf(&b, "## %s\n\n", f.ID)
 	}
-	fmt.Fprintf(&b, "- reviewer: %s\n", f.Reviewer)
+	fmt.Fprintf(&b, "- reviewer: %s\n", onOneLine(f.Reviewer))
 	fmt.Fprintf(&b, "- file: %s\n", onOneLine(f.Path))
 	fmt.Fprintf(&b, "- lines: %s\n", lineRange(f))
-	fmt.Fprintf(&b, "- category: %s\n", f.Category)
+	fmt.Fprintf(&b, "- category: %s\n", onOneLine(f.Category))
 	fmt.Fprintf(&b, "- severity: %s\n", f.Severity)
-	fmt.Fprintf(&b, "- confidence: %s\n", f.Confidence)
+	fmt.Fprintf(&b, "- confidence: %s\n", onOneLine(f.Confidence))
 	fmt.Fprintf(&b, "- origin: %s\n", f.Origin)
 	if withID {
 		fmt.Fprintf(&b, "- reached independently by: %d reviewer instance(s)\n", f.Corroboration)
 		switch {
 		case f.Unverified():
-			fmt.Fprintf(&b, "- validator: unverified, severity already lowered one step — %s\n", f.Verdict.Reason)
+			fmt.Fprintf(&b, "- validator: unverified, severity already lowered one step — %s\n", onOneLine(f.Verdict.Reason))
 		case f.Verdict != nil:
-			fmt.Fprintf(&b, "- validator: %s — %s\n", f.Verdict.Verdict, f.Verdict.Reason)
+			fmt.Fprintf(&b, "- validator: %s — %s\n", f.Verdict.Verdict, onOneLine(f.Verdict.Reason))
 		case f.NotValidated:
 			fmt.Fprintf(&b, "- validator: did not answer, so nothing checked it\n")
 		default:
 			fmt.Fprintf(&b, "- validator: did not run\n")
 		}
 	}
-	fmt.Fprintf(&b, "- issue: %s\n", f.Issue)
+	fmt.Fprintf(&b, "- issue: %s\n", onOneLine(f.Issue))
 	if f.FailureScenario != "" {
-		fmt.Fprintf(&b, "- failure scenario: %s\n", f.FailureScenario)
+		fmt.Fprintf(&b, "- failure scenario: %s\n", onOneLine(f.FailureScenario))
 	}
 	writeFenced(&b, "- evidence:\n\n", "", f.Evidence)
 	if f.Suggestion != "" {
-		fmt.Fprintf(&b, "- suggested: %s\n", f.Suggestion)
+		fmt.Fprintf(&b, "- suggested: %s\n", onOneLine(f.Suggestion))
 	}
 	return b.String()
 }

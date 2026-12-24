@@ -250,14 +250,15 @@ func (m Material) rootClause() string {
 	return b.String()
 }
 
-// onOneLine is a path as it stands, or quoted when it holds a character that
-// does not print, such as a newline. The change's author names the files, and a
-// raw newline would end the bullet or heading the path sits on.
-func onOneLine(path string) string {
-	if strings.ContainsFunc(path, func(r rune) bool { return !strconv.IsPrint(r) }) {
-		return strconv.Quote(path)
+// onOneLine is untrusted text as it stands, or quoted when it holds a character
+// that does not print, such as a newline. A path the change's author named or a
+// sentence a model wrote sits on a bullet or a heading, and a raw newline would
+// end it.
+func onOneLine(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		return strconv.Quote(text)
 	}
-	return path
+	return text
 }
 
 // bulleted is items as a Markdown list, one line each.
