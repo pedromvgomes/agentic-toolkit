@@ -1,0 +1,91 @@
+# Architecture
+
+Read this before moving a module boundary, adding a dependency between modules or adding a component.
+Terms in bold are defined in [CONTEXT.md](../CONTEXT.md), and the reasons are in [adr/](adr/).
+
+## Overview
+
+`agtk` turns shared agent definitions into the files a coding agent reads. A repository commits an
+**Entry manifest** naming **Stack**s; `agtk` resolves them to pinned commits, merges their
+**Definition**s, and an **Adapter** per **Platform** writes the result. The same binary keeps a memory
+store in the repository and drives a multi-model code review. This repository holds both the binary and
+the catalog of definitions it is most often used with.
+
+## Code map
+
+Everything in Go is under `source/toolkit/`; packages below are in its `internal/`.
+
+```mermaid
+flowchart LR
+  manifest[Entry manifest] --> resolver
+  sourcestore -->|definitions at pinned commits| resolver
+  resolver -->|plan| adapters[adapters: claude, codex]
+  adapters --> files[rendered files]
+```
+
+| Where | Purpose | Depends on |
+|---|---|---|
+| `cli` | every command; the only package that joins the others | all of them |
+| `definitions`, `stack`, `lockfile`, `sourceref` | parse and validate the file formats | little else |
+| `resolver` | merges stacks and local content into one plan | the formats |
+| `sourcestore` | fetches and caches remote stacks | `resolver`, `linkfs`, the formats |
+| `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
+| `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote` |
+| `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
+| `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun` |
+| `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc` |
+| `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
+| `githubapp` | GitHub as the App, or read-only with a token | `identity` |
+| `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
+| `relay` | asks the relay repository to post for a machine without the App's key | nothing internal |
+| `usagetoken`, `usageingest`, `usagestate`, `collector`, `monitor` | collect usage and send it to the ingest server | never `githubapp` |
+
+Outside the Go module: `.agentic-toolkit/catalog/` is what this repository publishes,
+`.agentic-toolkit/definitions/` is what only it uses, and `contracts/usage-ingest/` is the contract with
+the ingest server.
+
+## Invariants
+
+Tests named here are in `source/toolkit/internal/cli/tests/`.
+
+- **Invariant:** only `curator` and `reviewrun` start a model. Every other command works with no model
+  provider installed. (ADR 0002, `TestADriverIsConstructedOnlyWhereAModelIsInvoked`)
+- **Invariant:** a package that starts a model cannot import `githubapp`. A model proposes and `agtk`
+  posts. (ADR 0006, `TestTheModelInvokingPackagesCannotReachTheCredential`)
+- **Invariant:** `relay` and the usage packages cannot import `githubapp`.
+  (`TestTheRelayCannotReachTheCredential`, `TestTheIngestTokenPackagesCannotReachTheCredential`)
+- **Invariant:** a client holding the user's token has no method that posts, and the one that writes,
+  writes labels only. (ADRs 0019 and 0034, `TestATokenClientReadsAndNothingElse`)
+- **Invariant:** nothing in the binary writes contents or refs to a GitHub repository, or merges,
+  although the App may. (ADR 0009, `TestNothingInTheBinaryWritesToARepository`)
+- **Invariant:** no review path reaches approval. Approving is a separate command.
+  (`TestNoReviewPathCanReachTheApproval`)
+- **Invariant:** `render`, `plan`, `fetch` and `status` use only the commits the lockfile pins. The one
+  exception is a stack named by `--with`. (ADR 0038, `live_resolution_surface_test.go`)
+- **Invariant:** a review takes its rules from the base, never from the branch under review.
+  (ADRs 0007, 0045 and 0066)
+- **Invariant:** only the curator writes a memory note. Everything else stages candidates. (ADR 0003)
+- **Invariant:** rendered output is never a source. A change is made in the definition and rendered.
+
+## Boundaries
+
+`agtk` meets the outside at GitHub (`githubapp`, `relay`), git remotes (`sourcestore`), the model
+command-line tools (`curator`, `reviewrun`), the ingest server (`usageingest`) and one loopback port
+(`collector`). What crosses each and who is trusted is in the [threat model](THREAT_MODEL.md).
+
+## Cross-cutting concerns
+
+- **Failure**: a command that produced something before it failed prints it, then returns the error. A
+  review that could not answer is never reported as a clean one.
+- **Exit codes** are part of the interface: 2 is a usage error. (ADR 0036)
+- **File formats** are decoded strictly: an unknown key is an error, so a new key or category needs a
+  released binary before a shared stack uses it.
+- **Generated files**: `docs/SCHEMA.md` and `docs/CONFIG-SCHEMA.md` come from the Go structs through
+  `make generate`.
+- **Testing**: a stack's rendered output and the command surface are pinned by tests in `cli/tests`.
+
+## What this is not
+
+- Not a service: nothing here is deployed, and the ingest server lives in another repository.
+- Not an importable Go library: every package is `internal/`.
+- Not a runner of workflow definitions: it validates and prints them. (ADR 0031)

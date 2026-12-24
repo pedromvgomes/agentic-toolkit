@@ -97,6 +97,8 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
   `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
+- `docs/THREAT_MODEL.md` and `docs/ARCHITECTURE.md` — this repo's own trust rules and module
+  invariants; there is no `DESIGN.md`, since nothing here has a user interface
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already
   settled
 - `docs/FEATURE-FLOW.md` — the feature flow (`/plan-initiative` puts an approved plan on the

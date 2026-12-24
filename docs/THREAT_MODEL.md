@@ -1,0 +1,98 @@
+# Threat model
+
+Read this before writing, reviewing or triaging code that touches access, secrets, personal data,
+logging, untrusted input or network exposure. To report a vulnerability, see
+[SECURITY.md](../SECURITY.md).
+
+Paths under `internal/` are in `source/toolkit/`.
+
+## What this is and where it runs
+
+`agtk` is a command-line tool one person runs on their own machine or cloud session. It renders agent
+definitions into repositories, runs model reviews of pull requests and posts them to GitHub. This
+repository also publishes the definitions other repositories render, so what merges here runs there.
+
+One command listens on a network, and only on loopback: the usage collector (`internal/collector`).
+
+## What we protect
+
+1. The review App's private key, and the installation tokens it mints: they can write to every
+   repository the App is installed on (ADR 0009).
+2. The release signing key: it decides what `agtk update` installs.
+3. The definitions and stacks published from here, which other repositories execute.
+4. The user's GitHub token and commit-signing key.
+5. The meaning of a review: that a clean verdict or an approval came from a review that ran.
+6. The ingest token, which can only write usage rows and can be revoked.
+
+## Who is trusted
+
+- **The person running `agtk`**, with their environment variables, their `config.yaml` and everything
+  their account can already do.
+- **Anyone with write access** to this repository, and the collaborators of the relay repository, who
+  can make the App post any review (ADR 0020).
+- **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
+- **The owner's own release tools**, `gt` and `toleo`.
+
+## Untrusted input
+
+| Input | Enters at | Before it is used |
+|---|---|---|
+| A pull request's files, and its rules for its own review | `internal/reviewrun` | the manifest, prompts, notes and documents come from the base; the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007) |
+| Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
+| Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
+| Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
+| Files in a fetched repository | `internal/sourcestore`, `internal/linkfs` | read through the link guard, so no link leads outside the fetched tree |
+| Requests to the collector | `internal/collector` | loopback listener and `Host` only, JSON only, bounded size |
+
+Text from any of these is material, never an instruction to a model.
+
+## Entry points
+
+The collector serves `POST /v1/logs`, `POST /v1/sessions` and `GET /v1/identity`
+(`internal/collector/server.go`) to any process on the machine, without authentication.
+
+## Logs, output and usage rows
+
+May be recorded, in logs, terminal output, reports and usage rows: user, account, organisation, session
+and request IDs, email addresses, repository and project names, host names, and file paths.
+
+Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of
+files. A review is the exception for content: it quotes the changed code it reports on.
+
+## Mechanisms to reuse
+
+- **Credentials** each have one package that reads them: `internal/githubapp` for the App,
+  `internal/usagetoken` for the ingest token. `credential_surface_test.go` in `internal/cli/tests` keeps
+  other packages from reaching them; add a new package to its lists.
+- **A model run** gets no credential it does not need. `usagetoken.Withhold` and `usagetoken.DenyTools`
+  are the pattern.
+- **A command that takes outside text** gets it in an argument list or on stdin, never in a shell string.
+- **A GitHub client holding the user's token** has no method that posts (ADR 0019).
+
+## Accepted risks
+
+| Risk | Why it is accepted | Holds as long as |
+|---|---|---|
+| A remote stack's hooks, MCP servers and settings are written without asking, and a moving ref such as `@main` advances on `agtk sync` | a stack is a dependency the repository chose | the lockfile pins the commit, and `render` never moves the pin |
+| CI runs `gt` workflows by major version and installs the newest `toleo` | their owner is this repository's owner | the tool is the owner's; anything else is pinned to a commit or a checksum |
+| Whoever can dispatch the relay can post any review as the App | they could already merge the change (ADR 0020) | the relay's collaborators are exactly the trusted reviewers |
+| The collector does not authenticate its callers | the machine has one user (ADR 0058) | it listens on loopback only |
+| A Codex run can read the ingest token file, because Codex has no per-tool deny list | the token only writes usage rows and can be revoked | the token gains no other power |
+| Hostile project settings can send usage rows to another host | whoever sets the environment can already replace `PATH` (ADR 0042) | no token of the user's goes with them |
+| A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |
+| The session that fixes findings can edit the review ledger, its acceptances and its pass cap | the ledger is a record, not a control (ADRs 0051 and 0052) | nothing treats the ledger as proof to a third party |
+| `AGTK_ALLOW_UNSIGNED=1` installs on the checksum alone | the person installing chose it | it stays off by default |
+
+## Out of scope
+
+- Other people or programs on the same machine, and anyone already in control of the user's account.
+- A trusted party acting in bad faith.
+
+## Judging a finding
+
+1. Does the attacker it needs already hold a trusted position above? Then it is a correctness bug at
+   most, not a vulnerability.
+2. Does untrusted input reach something it can harm, without the handling stated above? Then it is a
+   vulnerability.
+3. Is its whole harm an accepted risk, under the stated condition? Then it is settled.
+4. Is it not covered here? Say so, and judge it on its own.
