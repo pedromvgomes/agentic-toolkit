@@ -52,7 +52,7 @@ func TestAStopRemovesEverySessionLabelTheItemCarriesInOrder(t *testing.T) {
 	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelNeedsHuman); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"remove agtk:queued", "remove agtk:in-progress", "remove agtk:in-review", "add agtk:needs-human"}
+	want := []string{"remove agtk:queued", "add agtk:needs-human", "remove agtk:in-progress", "remove agtk:in-review"}
 	if !slices.Equal(store.calls, want) {
 		t.Errorf("calls = %v, want %v", store.calls, want)
 	}
@@ -125,6 +125,47 @@ func TestAnItemLeftWithNoStateLabelIsFlagged(t *testing.T) {
 	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress)
 	if err == nil || !res.NoStateLabel || res.StillQueued {
 		t.Errorf("result = %+v err = %v, want no state label and queued removed", res, err)
+	}
+}
+
+// A detailed item with no state label reads as ready to queue, so a stop whose
+// label cannot be written leaves the item in progress.
+func TestAStopWhoseLabelCannotBeAddedLeavesTheItemInProgress(t *testing.T) {
+	store := &fakeStateStore{
+		labels: []string{backlog.LabelQueued, backlog.LabelInProgress},
+		addErr: map[string]error{backlog.LabelNeedsHuman: errors.New("forbidden")},
+	}
+	res, err := backlog.SetState(context.Background(), store, 7, backlog.LabelNeedsHuman)
+	if err == nil {
+		t.Fatal("a failed add was not reported")
+	}
+	if want := []string{"remove agtk:queued", "add agtk:needs-human"}; !slices.Equal(store.calls, want) {
+		t.Errorf("calls = %v, want %v: agtk:in-progress stays", store.calls, want)
+	}
+	if res.NoStateLabel || res.StillQueued {
+		t.Errorf("result = %+v, want an item still carrying agtk:in-progress", res)
+	}
+}
+
+func TestAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
+	for _, old := range []string{backlog.LabelBlocked, backlog.LabelFailed, backlog.LabelNeedsHuman} {
+		store := &fakeStateStore{labels: []string{old, backlog.LabelQueued}}
+		if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInProgress); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"remove agtk:queued", "add agtk:in-progress", "remove " + old}; !slices.Equal(store.calls, want) {
+			t.Errorf("calls = %v, want %v", store.calls, want)
+		}
+	}
+}
+
+func TestOnlyAPickupTakesOffTheLabelsSayingWhyTheItemWaited(t *testing.T) {
+	store := &fakeStateStore{labels: []string{backlog.LabelBlocked, backlog.LabelInProgress}}
+	if _, err := backlog.SetState(context.Background(), store, 7, backlog.LabelInReview); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"add agtk:in-review", "remove agtk:in-progress"}; !slices.Equal(store.calls, want) {
+		t.Errorf("calls = %v, want %v", store.calls, want)
 	}
 }
 

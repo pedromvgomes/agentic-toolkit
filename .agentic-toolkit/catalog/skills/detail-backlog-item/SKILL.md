@@ -295,8 +295,7 @@ is what settles them (step 7).
 
 Editing the body of an item that carries `agtk:queued` makes `agtk backlog verify` refuse it,
 because an edit later than the queuing means nobody trusted queued the body as it now stands
-(ADR-0028). Do not re-apply the label to clear that. Tell the user the item has to be re-queued by
-a person who has read the new body.
+(ADR-0028). Do not re-apply the label to clear that. Tell the user the item has to be re-queued.
 
 ```bash
 rm -f "$body"
@@ -348,16 +347,17 @@ gh issue view "$predecessor" --repo "$repo" --json state,stateReason --jq '.stat
 # done only when it prints: CLOSED COMPLETED
 ```
 
-A new item with every predecessor done, or with none, carries no state label: it is left
-unqueued.
+A new item with every predecessor done, or with none, carries no state label, and a detailed one is
+then ready: a Factory that watches the repository may queue it. A mid-work save is the exception
+and is created with `agtk:needs-human`.
 
 **This skill never applies `agtk:queued`**, to a new item, to an edited one, or to a detailed stub,
 and never says it did. Queuing is the act that vouches for the body (ADR-0028): a person with write
-access applies it after reading the item, or the Factory does through the Factory App. A skill that
+access applies it, or the Factory does through the Factory App (ADR-0064). A skill that
 queued what it had just written would be vouching for its own text.
 
-It never applies `agtk:in-progress`, `agtk:in-review`, `agtk:failed` or `agtk:needs-human` either.
-Those belong to the session running the item and to the Factory. It applies `agtk:needs-info` to
+It never applies `agtk:in-progress`, `agtk:in-review` or `agtk:failed` either, nor
+`agtk:needs-human` to anything but a mid-work save. Those belong to the session running the item and to the Factory. It applies `agtk:needs-info` to
 no item: that flag is the implementing session's, and this skill only removes it.
 
 ## 7 — Shape-specific finish
@@ -369,7 +369,8 @@ Once the body is written:
 1. Replace the body with the full one: `gh issue edit "$number" --repo "$repo" --body-file
    "$body"`.
 2. Drop the flag the item carried — `agtk:stub` or `agtk:needs-info`, whichever it had — and only
-   once the body no longer leaves anything open:
+   once the body no longer leaves anything open. This releases the item: a Factory may queue and
+   run it with nobody reading it again:
 
    ```bash
    gh issue edit "$number" --repo "$repo" --remove-label agtk:stub     # a stub
@@ -378,7 +379,7 @@ Once the body is written:
 
    If something the item needs is still unknown, leave the flag on and say what is still open.
 3. Keep the predecessor links and the Feature link exactly as they are.
-4. Leave `agtk:blocked` in place. The Factory unblocks an item once its predecessors are done.
+4. Leave `agtk:blocked` in place. The Factory replaces it once the item's predecessors are done.
 
 ### B. Creating a stub
 
@@ -388,20 +389,20 @@ Done in step 4's second block, and linked in step 5. Nothing more.
 
 The save posts the item's **progress comment** — the one comment this skill writes — after renaming
 and pushing the branch. Read `references/mid-work-save.md`, "The progress comment", for the rename,
-the comment's shape and how to post it. This skill never deletes a branch, and the item carries no
-state label: it is unqueued.
+the comment's shape and how to post it. This skill never deletes a branch, and the item is created
+with `agtk:needs-human`.
 
 ## 8 — Say what happens next
 
 Output the item's URL and its `owner/repo#N`.
 
-You cannot start the next session yourself, and you never apply `agtk:queued`. Tell the user the
-item starts once a person with write access has read its body and added `agtk:queued`; queuing is
-what vouches for the body. After that:
+You cannot start the next session yourself, and you never apply `agtk:queued`. Tell the user how
+the item starts:
 
-- they run `/implement-backlog-item owner/repo#N` in a session themselves, or
-- where a Factory watches the repository, it dispatches the item.
+- where a Factory watches the repository, it may queue the item once its predecessors are done, and
+  dispatches it, or
+- a person with write access adds `agtk:queued` and runs `/implement-backlog-item owner/repo#N`.
 
-Never say the item is picked up automatically: nothing runs it until a person has queued it and
-then runs it or leaves it to a Factory. A stub, or an item still flagged `agtk:needs-info`, has no
+Do not say which of the two applies unless you know that a Factory watches the repository. A mid-work
+save waits for a person either way. A stub, or an item still flagged `agtk:needs-info`, has no
 way in until it is detailed.

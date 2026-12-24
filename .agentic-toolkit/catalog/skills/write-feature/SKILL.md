@@ -235,5 +235,5 @@ Output the Feature's URL and its `owner/repo#N`, then its stubs the same way, in
 and the mockups' permalinks.
 
 You never apply `agtk:queued`. The stubs cannot be queued: each holds a goal and nothing to
-implement. Say that `/detail-feature owner/repo#<feature>` detail every item of the Feature, and
-that a person queues the items once they have read their bodies.
+implement. Say that `/detail-feature owner/repo#<feature>` details every item of the Feature, and
+that a person or the Factory queues the items after that.

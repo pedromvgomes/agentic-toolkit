@@ -4,7 +4,7 @@ exit: 0
   {
     "name": "agtk:stub",
     "color": "57606a",
-    "description": "Holds a goal and nothing to implement yet; never queued while it is a stub"
+    "description": "A goal and nothing to implement yet; removing it lets the Factory queue the item"
   },
   {
     "name": "agtk:blocked",

@@ -404,15 +404,14 @@ they are lost with it.
 List the Initiative, then every Feature by `owner/repo#N` in landing order with its items, and the
 documents pull request when there is one. Name every issue whose diagrams are render unconfirmed.
 
-Then tell the user how the work starts, and that only a person starts it. A Feature's items are
+Then tell the user how the work starts. A Feature's items are
 stubs, so none can be queued yet: run `/detail-feature owner/repo#<first feature>` in a session to
 detail every item of the first Feature, and the same for each later Feature when it is wanted.
-Detailing writes bodies and queues nothing; queuing is what vouches for a body, and a person with
-write access does it after reading the items.
+Detailing writes bodies and queues nothing; a detailed item is queued by a person with write access,
+or by a Factory that watches the repository once the item's predecessors are done.
 
 **Never apply `agtk:queued` yourself**, to any item. Queuing is the act that vouches for an item's
-body, and a session that queued what it had just written would be vouching for its own text. Never
-say an item will be picked up on its own.
+body, and a session that queued what it had just written would be vouching for its own text.
 
 Do not start detailing and do not start implementing. Not the first item, not the easy one. Each
 has a session of its own because doing it here is what this flow is arranged to prevent.
