@@ -1912,25 +1912,161 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:unbounded-remote-wait",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:45-59",
+        "source/toolkit/internal/reviewgit/reviewgit.go:91-106",
+        "source/toolkit/internal/loopstate/loopstate.go:258",
+        "source/toolkit/internal/loopstate/loopstate.go:179",
+        "source/toolkit/internal/cli/codereview_pr.go:928-930",
+        "source/toolkit/internal/cli/codereview_pr.go:1062-1069",
+        "source/toolkit/internal/githubapp/client.go:168-170",
+        "source/toolkit/internal/reviewapprove/gate.go:129",
+        "source/toolkit/internal/reviewloop/lock.go:21-23"
+      ],
+      "finding": {
+        "category": "correctness:unbounded-remote-wait",
+        "end_line": 106,
+        "failure_scenario": "`agtk code-review loop run` for the pr phase takes the review lock (source/toolkit/internal/cli/codereview_loop_run.go:111), runs the panel, then records the review. Recording reads and saves the shared ledger through loopstate.Store, whose remoteTip and offer call Network (source/toolkit/internal/loopstate/loopstate.go:258 and :179). The git host, or a proxy in front of it, accepts the HTTPS request, keeps the TCP connection alive and never sends a response. Git has no low-speed limit by default, so it waits; cmd.Run has no deadline, so agtk waits too. The command never returns, the review is not recorded, and the held review lock makes any other run of that branch and phase in this clone refuse with 'a review of this pass is already running'. In an unattended session nobody is there to kill it. The same wait is reachable from every pr-phase command through CompleteHistory on a shallow clone (source/toolkit/internal/reviewloop/home.go:46) and RemoteHead (home.go:151).",
+        "fingerprint": "df5589ae6687",
+        "issue": "Network has no bound on a remote that stops answering. The change removes the HTTP low-speed limit and the ssh ConnectTimeout/ServerAlive options, and nothing replaces them: Run starts git with a plain exec.Command, with no context or deadline. Every fetch, ls-remote and push of the pr-phase review loop goes through here, so one silent connection leaves the agtk command waiting indefinitely with no output. If that happens while a finished review is being recorded, killing the command loses the record of a review already paid for. The repository already has a mechanism for this: sourcestore/git.go:231-247 runs its remote git calls under gitFetchTimeout and gitTimeout, so that a silent remote fails the call 'instead of hanging the run'.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5047893043
+        ],
+        "severity": "AMBER",
+        "start_line": 96,
+        "suggestion": "Keep a bound on remote calls. Either restore the transport silence limits, or run Network under a context deadline as sourcestore does, reusing its AGTK_GIT_TIMEOUT / AGTK_GIT_FETCH_TIMEOUT settings. With a deadline, end git with SIGTERM (cmd.Cancel plus WaitDelay) rather than SIGKILL, so it can remove shallow.lock. Keep a test in which a server accepts the request and never answers."
+      },
+      "fingerprint": "df5589ae6687",
+      "fix_files": [],
+      "harm": "silent",
+      "issue": "https://github.com/pedromvgomes/agentic-toolkit/issues/496",
+      "lands_on": {
+        "commit": "e30085895579518d943f57d80ac81466e93a82d3",
+        "fingerprints": [
+          "ebaab18c78cd",
+          "52bb25e78232",
+          "0a41900d6096",
+          "b137b2e8a73f"
+        ]
+      },
+      "line": 96,
+      "loses": "The owner loses an unattended review loop, which waits with no output until somebody kills it. If it hung while saving on a relay machine, or while carrying in local findings, they also pay for the panel again.",
+      "needs": [
+        {
+          "condition": "the connection to the remote goes silent without closing during a git call",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:104"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "dddcsjrtz2fd",
+        "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5050436589"
+      },
+      "pass": 7,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:50",
+      "reason": "A git call to a remote that goes silent without closing waits until somebody ends it, since Network sets no limit. The owner deferred it: https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5050436589. Each limit tried on this branch caused new bugs in ordinary use, and the issue lists them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:availability",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:45-59",
+        "source/toolkit/internal/reviewgit/reviewgit.go:91-106",
+        "docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md:24",
+        "source/toolkit/internal/reviewloop/home.go:46",
+        "source/toolkit/internal/cli/codereview_loop_run.go:111-127",
+        "source/toolkit/internal/cli/codereview_pr.go:928-930",
+        "source/toolkit/internal/cli/codereview_pr.go:1062-1069",
+        "source/toolkit/internal/githubapp/client.go:168-170",
+        "source/toolkit/internal/reviewapprove/gate.go:129",
+        "source/toolkit/internal/reviewloop/lock.go:21-23"
+      ],
+      "finding": {
+        "category": "security:availability",
+        "end_line": 105,
+        "failure_scenario": "A user or unattended session runs `agtk code-review loop run --pr N`. loopRun takes the review lock (source/toolkit/internal/cli/codereview_loop_run.go:111) and the panel finishes. recordLoopPass then reads and saves the shared state, which calls Repo.Network for `fetch` and `push` to origin (source/toolkit/internal/loopstate/loopstate.go:179 and :258). The server, a proxy on the path, or a dropped NAT/VPN connection accepts the request and sends nothing more. Git sets no HTTP low-speed limit by default and ssh sends no ServerAlive probes by default, so git never exits, cmd.Run never returns, and no error is reported. The command hangs until someone kills it, the review is not recorded, and a second run on that branch and phase is refused because the lock is held. CompleteHistory at source/toolkit/internal/reviewloop/home.go:46 can hang the same way at the start of any pr-phase step. The trigger is a network fault or whoever controls the remote or the path to it; the harm is work that never finishes, with no data exposed.",
+        "fingerprint": "f177579ef784",
+        "issue": "The change removes the only bound on a silent remote (GIT_HTTP_LOW_SPEED_LIMIT/TIME for HTTP, ConnectTimeout/ServerAlive for ssh) and puts nothing in its place. Run uses exec.Command with no context or deadline, so a remote that accepts the connection and then goes quiet blocks every pr-phase loop command indefinitely. ADR 0065 (docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md) says 'When GitHub does not answer, the step stops'; now it waits instead. When this happens in `loop run`, the phase's review lock stays held and a review already paid for is not recorded. Overlaps the correctness axis.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5047893047
+        ],
+        "severity": "AMBER",
+        "start_line": 96,
+        "suggestion": "Keep a bound on silence in Network: restore GIT_HTTP_LOW_SPEED_LIMIT/GIT_HTTP_LOW_SPEED_TIME and, when the user has configured no ssh command, ssh's ConnectTimeout and ServerAlive options. Keep the stderr fix that preserves ssh's CRLF messages, for example by stripping only text before a carriage return that is not followed by a newline."
+      },
+      "fingerprint": "f177579ef784",
+      "fix_files": [],
+      "harm": "silent",
+      "issue": "https://github.com/pedromvgomes/agentic-toolkit/issues/496",
+      "lands_on": {
+        "commit": "e30085895579518d943f57d80ac81466e93a82d3",
+        "fingerprints": [
+          "ebaab18c78cd",
+          "52bb25e78232",
+          "0a41900d6096",
+          "b137b2e8a73f"
+        ]
+      },
+      "line": 96,
+      "loses": "The owner loses an unattended review loop, which waits with no output until somebody kills it, and a reader of ADR 0065 is told that the step stops when it in fact waits.",
+      "needs": [
+        {
+          "condition": "the connection to the remote goes silent without closing during a git call",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:104"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "2yu7kgw4fxrv",
+        "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5050436687"
+      },
+      "pass": 7,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:50",
+      "reason": "A git call to a remote that goes silent without closing waits until somebody ends it, since Network sets no limit. The owner deferred it: https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5050436687. Each limit tried on this branch caused new bugs in ordinary use, and the issue lists them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 7,
-  "open": {
-    "head": "e30085895579518d943f57d80ac81466e93a82d3",
-    "opened_by": "run",
-    "pass": 7,
-    "review_base": "e30085895579518d943f57d80ac81466e93a82d3",
-    "reviewed": {
-      "already_reviewed": true,
-      "at": "2026-12-24T21:49:22Z",
-      "available": false,
-      "cost_usd": 0,
-      "head": "e30085895579518d943f57d80ac81466e93a82d3",
-      "scope": ""
-    },
-    "started": "2026-12-24T21:49:01Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
   "questions": [
@@ -2366,6 +2502,28 @@
           }
         },
         "scope": "delta since e507f1aee5a7c9ccea106f7ca038b230dac3c51f, the last head a review by this installation reached a verdict on"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "df5589ae6687",
+        "f177579ef784"
+      ],
+      "head_after": "e30085895579518d943f57d80ac81466e93a82d3",
+      "head_before": "e30085895579518d943f57d80ac81466e93a82d3",
+      "pass": 7,
+      "recorded": "2026-12-24T21:49:36Z",
+      "reviewed": {
+        "already_reviewed": true,
+        "at": "2026-12-24T21:49:22Z",
+        "available": false,
+        "cost_usd": 0,
+        "head": "e30085895579518d943f57d80ac81466e93a82d3",
+        "scope": ""
       },
       "step": "pass",
       "unfixed": [],
