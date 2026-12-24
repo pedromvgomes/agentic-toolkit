@@ -206,7 +206,7 @@ func TestTheStateCommandNamesAnItemLeftWithNoStateLabel(t *testing.T) {
 	_, errOut, err := runBacklogCmd(t, func(s clientSeam) *spec.Command {
 		return newBacklogStateSpec(s)
 	}, doer, "acme/widgets#7", "--to", "agtk:in-progress")
-	if err == nil || !strings.Contains(errOut, "has no agtk:in-progress: it waits for a person") {
+	if err == nil || !strings.Contains(errOut, "reads as ready to queue") {
 		t.Errorf("err = %v stderr = %s", err, errOut)
 	}
 }
