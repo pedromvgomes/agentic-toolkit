@@ -558,7 +558,8 @@ _Avoid_: important, valid, actionable
 A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
 that is not **Worth fixing** is dismissed with its callers cited as evidence, whatever its **Failure
 scenario** would damage if it could happen; one that is reachable and leaks, corrupts or bypasses
-access is never dismissed on that ground. A `security:prompt-injection` finding is never dismissed at
+access is never dismissed on that ground. One whose whole harm the **Threat model** accepts is dismissed
+on that entry, unless the change edits the document. A `security:prompt-injection` finding is never dismissed at
 all. A finding dismissed for yielding nothing needs a limited impact, a cited line showing where its
 hostile input is set and who can write it there, and that writer already holding at least what the
 failure would give them, on the same axis. A change

@@ -287,7 +287,8 @@ the scenario needs, not merely lead to the code that mishandles it:
 - **Somebody else has to lose.** A person whose own odd value spoils only their own run has lost
   nothing to a defect. Wrong behaviour on an ordinary value is a loss, theirs included.
 
-A reachable finding that leaks, corrupts or bypasses access is always fixed. When either fails,
+A reachable finding that leaks, corrupts or bypasses access is always fixed. The one exception is a
+harm the threat model accepts, as the decision table says. When either fails,
 the finding is dismissed with `not_worth_fixing: true`, `not_worth_because` (what was searched and
 not found, or why nobody loses anything) and evidence citing the callers or code that show it.
 That holds whatever the `harm`, because harm nobody can cause is not harm, but never for a

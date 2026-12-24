@@ -49,7 +49,7 @@ through — the callers that reach it and the callees it relies on. Then:
   value or state the scenario needs: a configuration or caller the code would accept, but nobody
   ships or documents, does not. Give both on the decision: `reachable_by`, the `path:line` of that
   caller, entry point or documentation, and `loses`, who loses what. The checker refuses a fix without them. A reachable finding that leaks,
-  corrupts or bypasses access is always fixed. Before you write the change, find
+  corrupts or bypasses access is always fixed, an accepted risk (below) aside. Before you write the change, find
   how the repository already handles the finding's concern elsewhere (redaction, escaping,
   authorisation, validation, error wrapping) and route the fix through that mechanism, naming it
   in `fix`; when there is none, say so. Say the concrete change in `fix`. A change that removes
@@ -62,6 +62,10 @@ through — the callers that reach it and the callees it relies on. Then:
 - **dismiss** only with evidence: the `path:line` (or `path:start-end`) of the code that makes
   the scenario impossible, and a `reason` that says how it does. A dismissal whose evidence you
   could not cite is an escalation.
+- **dismiss as an accepted risk** when `docs/THREAT_MODEL.md` lists the finding's whole harm as an
+  accepted risk, under the condition it states: `evidence` is that entry's `path:line`, and `harm`
+  stays what the scenario does. Never when the change touches that file, when there is no origin
+  base, or for a `security:prompt-injection` finding.
 - **dismiss as not worth fixing** (`not_worth_fixing: true`) when nothing triggers the scenario in
   the code as it ships, or nobody loses anything by it, whatever its `harm` and category. Search
   for every caller and entry point first: `not_worth_because` says what you searched and did not
