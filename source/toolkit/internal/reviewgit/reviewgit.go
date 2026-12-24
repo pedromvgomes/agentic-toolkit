@@ -5,7 +5,6 @@ package reviewgit
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,8 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
 )
 
 // Repo is the repository git runs in.
@@ -46,35 +43,24 @@ func (r Repo) Git(args ...string) (string, error) {
 // Run is Git with env added to the process's environment and stdin as git's
 // input, its output returned byte for byte.
 func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
-	return r.run(context.Background(), env, stdin, args...)
-}
-
-// run is Run, with git ended and refused once ctx ends.
-func (r Repo) run(ctx context.Context, env []string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
+	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
 	cmd.Env = append(cmd.Environ(), env...)
-	// A git that is asked to end removes its lock files; one that is killed leaves
-	// them, and the next git refuses to run beside them.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	// It is killed when it does not end by then. A child git leaves behind, such as
-	// ssh or a credential helper, can hold its output open that long too:
-	// ErrWaitDelay says so of a git that succeeded.
-	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
-	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		if ctx.Err() != nil {
-			return nil, failed("git %s: the remote took longer than allowed", strings.Join(args, " "))
-		}
+	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return nil, failed("git %s: %v", strings.Join(args, " "), err)
 		}
-		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))
+		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(overwritten.ReplaceAllString(stderr.String(), "")))
 	}
 	return stdout.Bytes(), nil
 }
+
+// overwritten is the text a terminal replaces with what follows it on the line,
+// as git writes each step of its progress.
+var overwritten = regexp.MustCompile(`.*\r`)
 
 // GitQuiet runs git and returns its output, trimmed, whether or not it
 // succeeded.
@@ -106,34 +92,51 @@ func KeepForRemotes(names ...string) {
 	}
 }
 
-// networkLimit and historyLimit are how long one git command may talk to a remote,
-// so that a connection that went silent ends. The second is for a fetch of a whole
-// history. Both count a transfer that is still under way: a slower one is ended.
-const (
-	networkLimit = 5 * time.Minute
-	historyLimit = time.Hour
-)
+// silenceLimit is the seconds a connection to a remote may carry no traffic
+// before it is given up. The transport counts them, since only it sees the
+// traffic: a transfer that still advances is never ended, however long it takes,
+// and git ends by itself, removing its lock files.
+//
+// Over HTTP the limit is on a speed under 1 byte a second, the least git can
+// ask for, and the 5 bytes a busy server sends after every 5 quiet seconds fall
+// under it. So a server that sends nothing but those is given up too, which is why
+// fetch asks for the server's progress.
+const silenceLimit = 120
+
+// sshCommand is the ssh git runs, which gives up once the server has been silent
+// for silenceLimit. It joins no connection the user shares: one that went silent
+// answers to the options it was opened with.
+var sshCommand = fmt.Sprintf("ssh -o ControlPath=none -o ConnectTimeout=%d -o ServerAliveInterval=%d -o ServerAliveCountMax=4", silenceLimit, silenceLimit/4)
 
 // Network is Git for a command that talks to a remote, which fails where git
-// would otherwise wait for a password, and after networkLimit. Git is given the
-// variables KeepForRemotes kept, except one the process's environment holds, whose
-// value there wins.
+// would otherwise wait for a password, and once the remote is silent for
+// silenceLimit. An ssh command the user configured is run as it is, with the
+// timeouts it sets. Git is given the variables KeepForRemotes kept, except one
+// the process's environment holds, whose value there wins.
 func (r Repo) Network(args ...string) (string, error) {
-	return r.network(networkLimit, args...)
+	return r.network(silenceLimit, args...)
 }
 
-func (r Repo) network(limit time.Duration, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	env := []string{"GIT_TERMINAL_PROMPT=0"}
+// network is Network with the limit, in seconds, HTTP is held to.
+func (r Repo) network(silence int, args ...string) (string, error) {
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_HTTP_LOW_SPEED_LIMIT=1", fmt.Sprintf("GIT_HTTP_LOW_SPEED_TIME=%d", silence)}
+	if !r.configuresSSH() {
+		env = append(env, "GIT_SSH_COMMAND="+sshCommand)
+	}
 	keptForRemotes.Range(func(name, value any) bool {
 		if _, set := os.LookupEnv(name.(string)); !set {
 			env = append(env, fmt.Sprintf("%s=%s", name, value))
 		}
 		return true
 	})
-	out, err := r.run(ctx, env, nil, args...)
+	out, err := r.Run(env, nil, args...)
 	return strings.TrimSpace(string(out)), err
+}
+
+// configuresSSH reports whether the user names the ssh git runs, in any of the
+// three places git reads it from. GIT_SSH_COMMAND overrides the other two.
+func (r Repo) configuresSSH() bool {
+	return os.Getenv("GIT_SSH_COMMAND") != "" || os.Getenv("GIT_SSH") != "" || r.GitQuiet("config", "core.sshCommand") != ""
 }
 
 // RemoteHead is the commit branch is at on remote, and "" when remote answers
@@ -150,7 +153,7 @@ func (r Repo) FetchCommit(remote, sha string) error {
 	if r.ResolveCommit(sha) != "" {
 		return nil
 	}
-	return r.fetch(networkLimit, remote, sha)
+	return r.fetch(remote, sha)
 }
 
 // CompleteHistory brings from remote the history a shallow clone leaves out. A
@@ -169,13 +172,14 @@ func (r Repo) CompleteHistory(remote string) error {
 	if err != nil {
 		return failed("read where this shallow clone's history stops: %v", err)
 	}
-	return r.fetch(historyLimit, append([]string{"--unshallow", remote}, strings.Fields(string(cut))...)...)
+	return r.fetch(append([]string{"--unshallow", remote}, strings.Fields(string(cut))...)...)
 }
 
 // fetch brings commits named by their id and moves no ref of the user's: the
-// empty refmap keeps the remote-tracking refs as they are.
-func (r Repo) fetch(limit time.Duration, args ...string) error {
-	_, err := r.network(limit, append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
+// empty refmap keeps the remote-tracking refs as they are. The server's progress is
+// traffic while it prepares a long history, which would otherwise pass for silence.
+func (r Repo) fetch(args ...string) error {
+	_, err := r.Network(append([]string{"fetch", "--progress", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
 	return err
 }
 

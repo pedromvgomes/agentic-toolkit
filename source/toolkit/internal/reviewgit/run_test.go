@@ -32,6 +32,16 @@ func TestAFailedRunIsARefusalCarryingGitsComplaint(t *testing.T) {
 	}
 }
 
+// Each step of git's progress overwrites the one before it, and only the last
+// belongs in the complaint.
+func TestAFailedRunLeavesOutOverwrittenProgress(t *testing.T) {
+	t.Parallel()
+	_, err := Repo{Dir: t.TempDir()}.Run(nil, nil, "-c", `alias.lose=!printf 'at 1%%\rat 2%%\rat 3%%\nfatal: lost\n' >&2; false`, "lose")
+	if err == nil || !strings.HasSuffix(err.Error(), ": at 3%\nfatal: lost") {
+		t.Errorf("err = %q", err)
+	}
+}
+
 func TestAGitThatCannotStartIsARefusal(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, err := Repo{}.Run(nil, nil, "version")
