@@ -15,7 +15,9 @@ git rebase --onto "origin/$source" "$based" "$branch"
 
 A rebase whose conflicts resolve without choosing between the two sides — both sides' changes kept,
 as when each added its own entry to the same list — is completed. A conflict that needs a
-judgement about which side wins → `git rebase --abort` and **stop**. After it:
+judgement about which side wins → `git rebase --abort` and **stop**. With `AGTK_ASK_TOOL` set, that
+stop is marked `ask` under `With a question tool` in "Every stop" (`references/stopping.md`) and is
+asked before the abort, as "An asked stop" there says. After the rebase:
 
 - Every commit id in the progress comment's table has changed. The table lists every commit on
   the branch past the source — a task's, a test fix's (step 7 records each as a row of its own)

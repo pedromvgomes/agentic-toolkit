@@ -4,6 +4,9 @@ Read this when `agtk pr wait` exits with anything but 0, when it exits 0 on a pu
 request that holds a question's thread, when it cannot read, and when the pull
 request has to be brought current with its source.
 
+With `AGTK_ASK_TOOL` set, a **stop** that "Every stop" in `references/stopping.md` marks `ask` under
+`With a question tool` is asked first, as "An asked stop" there says.
+
 ## The owner's answers come first
 
 Before every wait, run `agtk code-review answers --pr <N> --apply`, then
@@ -110,8 +113,8 @@ check made here reads earlier than the resolver and misses what is posted in bet
   on. The report links each such item and never quotes its text. This is why lydite's
   `<!-- lydite:results -->` comment, posted by an account that is neither the review App's nor
   one with write access, does not stop an unattended run: the resolver never takes it as work,
-  and the lydite verdict is read from the head's checks and statuses, as "The lydite verdict"
-  says.
+  and the lydite verdict is read from the head's checks and statuses, as
+  `references/lydite.md` says.
 
 Interactive, every waiting thread goes to `pr-review-resolver` without `--unattended`, whoever
 wrote it: the person present approves its plan before anything is committed, and that approval is

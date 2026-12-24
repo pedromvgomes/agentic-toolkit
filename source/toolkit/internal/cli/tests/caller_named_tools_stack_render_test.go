@@ -97,3 +97,57 @@ func TestEveryDefinitionThatAsksOrReportsRequiresTheCallerNamedTools(t *testing.
 		}
 	}
 }
+
+// A stop marked ask lets an answer carry the run on. A failed run and a gap in
+// the body are fixed outside the session, and an answer must never stand in for
+// queuing an item or vouching for a stranger's comment.
+func TestOnlyStopsAnAnswerCanSettleAreAsked(t *testing.T) {
+	stopping := readFile(t, filepath.Join(repoRoot(t), ".agentic-toolkit", "catalog",
+		"skills", "implement-backlog-item", "references", "stopping.md"))
+	_, table, ok := strings.Cut(stopping, "### Every stop\n")
+	if !ok {
+		t.Fatal("stopping.md has no \"Every stop\" table")
+	}
+
+	trust := []string{"not-trusted", "body-hash-mismatch", "unchecked thread", "left for a person"}
+	found := map[string]bool{}
+	for _, line := range strings.Split(table, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			break
+		}
+		if !strings.HasPrefix(line, "| ") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if len(cells) != 7 {
+			t.Errorf("a stop row does not have its five columns: %q", line)
+			continue
+		}
+		label, mark := cells[3], strings.TrimSpace(cells[5])
+		if strings.HasPrefix(line, "| Step ") {
+			if mark != "With a question tool" {
+				t.Errorf("the fifth column is %q, not \"With a question tool\"", mark)
+			}
+			continue
+		}
+		if mark != "ask" && mark != "stop" {
+			t.Errorf("a stop row says neither ask nor stop: %q", line)
+		}
+		if mark == "ask" && (strings.Contains(label, "agtk:failed") || strings.Contains(label, "agtk:needs-info")) {
+			t.Errorf("a stop that is fixed outside the session is asked: %q", line)
+		}
+		for _, term := range trust {
+			if strings.Contains(line, term) {
+				found[term] = true
+				if mark != "stop" {
+					t.Errorf("a trust stop is asked: %q", line)
+				}
+			}
+		}
+	}
+	for _, term := range trust {
+		if !found[term] {
+			t.Errorf("no stop row names %q", term)
+		}
+	}
+}
