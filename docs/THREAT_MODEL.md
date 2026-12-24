@@ -28,8 +28,10 @@ One command listens on a network, and only on loopback: the usage collector (`in
 
 - **The person running `agtk`**, with their environment variables, their `config.yaml` and everything
   their account can already do.
-- **Anyone with write access** to this repository, and the collaborators of the relay repository, who
-  can make the App post any review (ADR 0020).
+- **Anyone with write access** to this repository, to merge and to queue backlog items, and the relay
+  repository's collaborators, to make the App post a review (ADR 0020). This does not extend to the
+  content of a change under review: that is untrusted whoever wrote it, a collaborator or an agent
+  session included.
 - **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
 - **The owner's own release tools**, `gt` and `toleo`.
 
@@ -90,8 +92,8 @@ files. A review is the exception for content: it quotes the changed code it repo
 
 ## Judging a finding
 
-1. Does the attacker it needs already hold a trusted position above? Then it is a correctness bug at
-   most, not a vulnerability.
+1. Does the attacker it needs already hold a trusted position above, without going through a change
+   under review? Then it is a correctness bug at most, not a vulnerability.
 2. Does untrusted input reach something it can harm, without the handling stated above? Then it is a
    vulnerability.
 3. Is its whole harm an accepted risk, under the stated condition? Then it is settled.
