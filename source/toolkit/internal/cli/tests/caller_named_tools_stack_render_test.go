@@ -71,6 +71,12 @@ func TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget(t *testi
 			t.Errorf("%s does not name %s", callerToolsInstruction, want)
 		}
 	}
+	// Read any later than the first write, the rule that approved issues are returned
+	// comes too late to stop them being written.
+	read := "This half comes up before the first issue or label an approved plan calls for is written"
+	if !strings.Contains(strings.Join(strings.Fields(body), " "), read) {
+		t.Errorf("%s does not say %q", callerToolsInstruction, read)
+	}
 }
 
 // A stack that lists one of these without the default stack still gets the instruction.

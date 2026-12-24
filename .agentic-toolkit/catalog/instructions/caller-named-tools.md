@@ -27,9 +27,11 @@ never as text or through another tool.
 - An answer decides for the skill. It is no permission, and no substitute for an act on GitHub.
 - When the tool is missing or fails, say what happened and stop.
 
-**Result: `printenv AGTK_FINISH_TOOL`.** The outermost skill sends its final report through that
-tool, once, when it has finished or stopped, with the reason for a stop. A skill that still waits
-for something has not finished. When the tool is missing or fails, print the whole report.
+**Result: `printenv AGTK_FINISH_TOOL`.** This half comes up before the first issue or label an
+approved plan calls for is written: read the variable then, not only before the report. The
+outermost skill sends its final report through that tool, once, when it has finished or stopped,
+with the reason for a stop. A skill that still waits for something has not finished. When the tool
+is missing or fails, print the whole report.
 
 - Issues an approved plan would write are returned in it, not written, and no label is synced. Give
   each in landing order: its number or a temporary name, title, labels to add and remove, parent,
