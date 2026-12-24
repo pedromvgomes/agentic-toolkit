@@ -862,6 +862,19 @@ silently skipped. A repo's own **Definition**s may not be notes: those are read 
 working tree, which a branch controls.
 _Avoid_: conventions, convention docs, review instructions, house rules
 
+**Base documents**:
+A repository's own Markdown documents as they stand at a change's base, given to a **Review** beside
+the code under review and without the platforms' instruction files. A **Review note** points at one by
+path instead of including it, and the reviewer never takes a rule from the branch's copy.
+_Avoid_: context docs, convention docs, reference docs
+
+**Threat model**:
+The document (`docs/THREAT_MODEL.md`) in which a repository's owner states who and what is trusted,
+which input is not, what may be logged and which risks are accepted. Written for whoever writes,
+reviews or triages code. Not the security policy, `SECURITY.md`, which tells people how to report a
+vulnerability.
+_Avoid_: security model, security doc, security policy
+
 ### Feature flow
 **Predecessor**:
 A **Backlog item** another item is blocked by, through the issue's blocked-by link. An item does

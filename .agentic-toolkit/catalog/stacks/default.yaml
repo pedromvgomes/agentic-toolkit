@@ -10,6 +10,12 @@ description: |
   Concise output style that keeps replies terse, come from the lean stack it extends, with the
   review note that holds a change to the proportionate-defenses instruction.
 
+  A repo states its own trust, architecture and design rules in docs/THREAT_MODEL.md,
+  docs/ARCHITECTURE.md and DESIGN.md. The repository-documents instruction says when a session
+  reads each, a review note per document has reviewers read the base branch's copy, and the
+  write-threat-model, write-architecture and write-design skills write them. A repo without
+  one of them is unaffected.
+
   A session-start hook sets git's identity and commit signing from the AGTK_GH_USER,
   AGTK_GH_EMAIL and AGTK_SIGNING_KEY_B64 variables. It does nothing unless one of them is set.
   It renders nothing: the setup script's render is the only one.
@@ -46,6 +52,11 @@ skills:
   - review-implementation
   - review-pull-request
   - open-pr
+  # The documents a repo states its own rules in, each read by the
+  # repository-documents instruction and the review note named after it.
+  - write-threat-model
+  - write-architecture
+  - write-design
 agents:
   - wrap-session-reviewer
   - plan-reviewer
@@ -63,9 +74,13 @@ instructions:
   - git
   - plan-approval
   - rendered-output-stays-out-of-git
+  - repository-documents
 review-notes:
+  - architecture
   - comments
+  - design
   - git
+  - threat-model
 hooks:
   - cloud-init-claude-session-start
   - no-authoring-footers-claude-pre-tool-use

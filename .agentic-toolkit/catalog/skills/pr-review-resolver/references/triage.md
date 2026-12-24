@@ -67,6 +67,7 @@ that yield nothing").
 | Nothing reaches the scenario, or nobody loses by it, whatever its `harm` | `dismiss`, `not_worth_fixing: true`, evidence = the callers or code that show it |
 | Code at a cited `path:line` makes the scenario impossible | `dismiss`, evidence = that code |
 | A convention finding whose cited rule does not say what the finding claims | `dismiss`, evidence = the rule's `path:line` |
+| A security finding whose whole harm `docs/THREAT_MODEL.md` lists as an accepted risk, under the condition it states, when the change does not touch that file | `dismiss`, evidence = that entry's `path:line` |
 | A failure that meets every condition in "Findings that yield nothing": `harm` `none`, and whoever can write the input already holds what the failure gives | `dismiss`, `no_gain: true`, `no_gain_because` = who writes the input and what the failure gives them, evidence = where the input is set |
 | The same argument, but `harm` other than `none` | `escalate` |
 | Neither the code nor the finding settles whether the scenario happens, or whether anything reaches it | `escalate` |
@@ -81,8 +82,8 @@ checker refuses any other decision for it.
 A dismissal with no `path:line` that exists at HEAD and supports the reason is not a dismissal;
 the checker refuses it.
 
-The line has to stop the scenario on every path it can take. None of these does, and a dismissal
-resting on one is an escalation:
+A line of code cited as evidence has to stop the scenario on every path it can take. None of these
+does, and a dismissal resting on one is an escalation:
 
 - A guard in one caller, when the scenario can arrive through another. Find every caller before
   citing one.
