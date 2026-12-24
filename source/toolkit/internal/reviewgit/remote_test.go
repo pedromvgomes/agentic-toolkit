@@ -1,21 +1,11 @@
 package reviewgit
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
-	"io"
-	"maps"
-	"net/http"
-	"net/http/cgi"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -89,27 +79,6 @@ func TestCompleteHistoryBringsWhatAShallowCloneLeavesOut(t *testing.T) {
 	}
 }
 
-// The remote is asked for its progress: while it prepares a long history it sends
-// nothing else that HTTP's limit on silence counts.
-func TestCompleteHistoryAsksTheRemoteForItsProgress(t *testing.T) {
-	remote, _ := newRemote(t)
-	repo := Repo{Dir: cloneOf(t, remote, "--depth", "1")}
-	dir := t.TempDir()
-	hook, asked, config := filepath.Join(dir, "hook"), filepath.Join(dir, "asked"), filepath.Join(dir, "config")
-	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >'%s'\nexec \"$@\"\n", asked)
-	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil { // #nosec G306 -- a program has to be executable
-		t.Fatal(err)
-	}
-	gitIn(t, "", "config", "--file", config, "uploadpack.packObjectsHook", hook)
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
-	if err := repo.CompleteHistory("origin"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(asked); err != nil || !strings.Contains(string(got), " --progress") {
-		t.Errorf("the remote packed with %q, %v, want its progress", got, err)
-	}
-}
-
 func TestCompleteHistoryFailsWhenTheHistoryCannotBeFetched(t *testing.T) {
 	remote, _ := newRemote(t)
 	repo := Repo{Dir: cloneOf(t, remote, "--depth", "1")}
@@ -176,146 +145,4 @@ func TestOnlyNetworkIsHandedAKeptVariable(t *testing.T) {
 
 	t.Setenv(name, "current")
 	want("Network with the variable set", "current unset", r.Network)
-}
-
-// A server that accepts a request and never answers it ends the command.
-func TestAnHTTPRemoteThatGoesSilentEndsGit(t *testing.T) {
-	t.Parallel()
-	server := serve(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
-	_, err := Repo{Dir: t.TempDir()}.network(1, "ls-remote", server)
-	var refused *Error
-	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "Operation too slow") {
-		t.Errorf("err = %v, want a refusal that names the silence", err)
-	}
-}
-
-// The limit is on silence and not on the whole transfer: an answer that takes
-// several times as long, a few bytes at a time, arrives.
-func TestAnHTTPRemoteThatStillSendsIsNotEnded(t *testing.T) {
-	t.Parallel()
-	const sha = "1111111111111111111111111111111111111111"
-	answer := "001e# service=git-upload-pack\n0000" + "003d" + sha + " refs/heads/main\n" + "0000"
-	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-		for rest := answer; rest != ""; rest = rest[min(3, len(rest)):] {
-			_, _ = io.WriteString(w, rest[:min(3, len(rest))])
-			w.(http.Flusher).Flush()
-			time.Sleep(100 * time.Millisecond)
-		}
-	})
-	out, err := Repo{Dir: t.TempDir()}.network(1, "ls-remote", server)
-	if err != nil || out != sha+"\trefs/heads/main" {
-		t.Errorf("ls-remote = %q, %v", out, err)
-	}
-}
-
-// A remote that goes silent partway through a history leaves no lock behind: one
-// left there would stop every later fetch of that history.
-func TestAnUnshallowThatGoesSilentLeavesNoLock(t *testing.T) {
-	remote, commits := newRemote(t)
-	dir := cloneOf(t, remote, "--depth", "1")
-	lock := filepath.Join(dir, ".git", "shallow.lock")
-	execPath := gitIn(t, "", "--exec-path")
-	var held atomic.Bool
-	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		answer := httptest.NewRecorder()
-		(&cgi.Handler{Path: filepath.Join(execPath, "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + filepath.Dir(remote), "GIT_HTTP_EXPORT_ALL=1"}}).ServeHTTP(answer, r)
-		body, pack := answer.Body.Bytes(), bytes.Index(answer.Body.Bytes(), []byte("PACK"))
-		maps.Copy(w.Header(), answer.Header())
-		if pack < 0 {
-			_, _ = w.Write(body)
-			return
-		}
-		_, _ = w.Write(body[:pack+4])
-		w.(http.Flusher).Flush()
-		for r.Context().Err() == nil {
-			if _, err := os.Stat(lock); err == nil {
-				held.Store(true)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	})
-	if _, err := (Repo{Dir: dir}).network(1, "fetch", "--unshallow", server+"/remote.git", commits[2]); err == nil {
-		t.Fatal("a history cut short was fetched")
-	}
-	if !held.Load() {
-		t.Error("git held no lock while it fetched, so none could be left")
-	}
-	if _, err := os.Stat(lock); !os.IsNotExist(err) {
-		t.Errorf("the lock is still there: %v", err)
-	}
-}
-
-func serve(t *testing.T, handler http.HandlerFunc) string {
-	t.Helper()
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	return server.URL
-}
-
-// Every command that talks to a remote is held to the limit, over HTTP and over
-// ssh.
-func TestNetworkGivesEachTransportTheLimit(t *testing.T) {
-	calls := fakeSSH(t, "ssh")
-	r := Repo{Dir: t.TempDir()}
-	gitIn(t, r.Dir, "init", "--quiet")
-	if got, err := r.Network("-c", `alias.limits=!echo "$GIT_HTTP_LOW_SPEED_LIMIT $GIT_HTTP_LOW_SPEED_TIME"`, "limits"); err != nil || got != "1 120" {
-		t.Errorf("HTTP is given %q, %v", got, err)
-	}
-	if _, err := r.Network("ls-remote", "git@host:r.git"); err == nil {
-		t.Error("the fake ssh answered")
-	}
-	want := "ssh -o ControlPath=none -o ConnectTimeout=120 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "
-	if got := calls(); !strings.HasPrefix(got, want) {
-		t.Errorf("git ran %q, want %q", got, want)
-	}
-}
-
-func TestTheUsersOwnSSHCommandIsRunAsItIs(t *testing.T) {
-	for name, configure := range map[string]func(t *testing.T, dir string){
-		"GIT_SSH_COMMAND": func(t *testing.T, _ string) { t.Setenv("GIT_SSH_COMMAND", "own-ssh") },
-		"GIT_SSH":         func(t *testing.T, _ string) { t.Setenv("GIT_SSH", "own-ssh") },
-		"core.sshCommand": func(t *testing.T, dir string) { gitIn(t, dir, "config", "core.sshCommand", "own-ssh") },
-	} {
-		t.Run(name, func(t *testing.T) {
-			calls := fakeSSH(t, "own-ssh")
-			r := Repo{Dir: t.TempDir()}
-			gitIn(t, r.Dir, "init", "--quiet")
-			configure(t, r.Dir)
-			if _, err := r.Network("ls-remote", "git@host:r.git"); err == nil {
-				t.Error("the fake ssh answered")
-			}
-			if got := calls(); !strings.HasPrefix(got, "own-ssh ") || strings.Contains(got, "ServerAlive") {
-				t.Errorf("git ran %q, want the user's own command alone", got)
-			}
-		})
-	}
-}
-
-// fakeSSH puts a program called name first on PATH, in an environment that
-// configures no ssh. It connects to nothing, and calls is how it was last run.
-func fakeSSH(t *testing.T, name string) (calls func() string) {
-	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	for _, unset := range []string{"GIT_SSH_COMMAND", "GIT_SSH"} {
-		t.Setenv(unset, "") // restores the variable once the test ends
-		if err := os.Unsetenv(unset); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dir := t.TempDir()
-	seen := filepath.Join(dir, "seen")
-	script := fmt.Sprintf("#!/bin/sh\necho \"%s $*\" >'%s'\nexit 1\n", name, seen)
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil { // #nosec G306 -- a program has to be executable
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return func() string {
-		out, err := os.ReadFile(seen)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
 }

@@ -53,14 +53,10 @@ func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
 		if !errors.As(err, &exit) {
 			return nil, failed("git %s: %v", strings.Join(args, " "), err)
 		}
-		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(overwritten.ReplaceAllString(stderr.String(), "")))
+		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
 }
-
-// overwritten is the text a terminal replaces with what follows it on the line,
-// as git writes each step of its progress.
-var overwritten = regexp.MustCompile(`.*\r`)
 
 // GitQuiet runs git and returns its output, trimmed, whether or not it
 // succeeded.
@@ -92,37 +88,13 @@ func KeepForRemotes(names ...string) {
 	}
 }
 
-// silenceLimit is the seconds a connection to a remote may carry no traffic
-// before it is given up. The transport counts them, since only it sees the
-// traffic: a transfer that still advances is never ended, however long it takes,
-// and git ends by itself, removing its lock files.
-//
-// Over HTTP the limit is on a speed under 1 byte a second, the least git can
-// ask for, and the 5 bytes a busy server sends after every 5 quiet seconds fall
-// under it. So a server that sends nothing but those is given up too, which is why
-// fetch asks for the server's progress.
-const silenceLimit = 120
-
-// sshCommand is the ssh git runs, which gives up once the server has been silent
-// for silenceLimit. It joins no connection the user shares: one that went silent
-// answers to the options it was opened with.
-var sshCommand = fmt.Sprintf("ssh -o ControlPath=none -o ConnectTimeout=%d -o ServerAliveInterval=%d -o ServerAliveCountMax=4", silenceLimit, silenceLimit/4)
-
 // Network is Git for a command that talks to a remote, which fails where git
-// would otherwise wait for a password, and once the remote is silent for
-// silenceLimit. An ssh command the user configured is run as it is, with the
-// timeouts it sets. Git is given the variables KeepForRemotes kept, except one
-// the process's environment holds, whose value there wins.
+// would otherwise ask for a password. What ssh asks, and a remote that goes
+// silent, hold it as they hold any git command. Git is given the variables
+// KeepForRemotes kept, except one the process's environment holds, whose value
+// there wins.
 func (r Repo) Network(args ...string) (string, error) {
-	return r.network(silenceLimit, args...)
-}
-
-// network is Network with the limit, in seconds, HTTP is held to.
-func (r Repo) network(silence int, args ...string) (string, error) {
-	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_HTTP_LOW_SPEED_LIMIT=1", fmt.Sprintf("GIT_HTTP_LOW_SPEED_TIME=%d", silence)}
-	if !r.configuresSSH() {
-		env = append(env, "GIT_SSH_COMMAND="+sshCommand)
-	}
+	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	keptForRemotes.Range(func(name, value any) bool {
 		if _, set := os.LookupEnv(name.(string)); !set {
 			env = append(env, fmt.Sprintf("%s=%s", name, value))
@@ -131,12 +103,6 @@ func (r Repo) network(silence int, args ...string) (string, error) {
 	})
 	out, err := r.Run(env, nil, args...)
 	return strings.TrimSpace(string(out)), err
-}
-
-// configuresSSH reports whether the user names the ssh git runs, in any of the
-// three places git reads it from. GIT_SSH_COMMAND overrides the other two.
-func (r Repo) configuresSSH() bool {
-	return os.Getenv("GIT_SSH_COMMAND") != "" || os.Getenv("GIT_SSH") != "" || r.GitQuiet("config", "core.sshCommand") != ""
 }
 
 // RemoteHead is the commit branch is at on remote, and "" when remote answers
@@ -176,10 +142,9 @@ func (r Repo) CompleteHistory(remote string) error {
 }
 
 // fetch brings commits named by their id and moves no ref of the user's: the
-// empty refmap keeps the remote-tracking refs as they are. The server's progress is
-// traffic while it prepares a long history, which would otherwise pass for silence.
+// empty refmap keeps the remote-tracking refs as they are.
 func (r Repo) fetch(args ...string) error {
-	_, err := r.Network(append([]string{"fetch", "--progress", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
+	_, err := r.Network(append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
 	return err
 }
 
