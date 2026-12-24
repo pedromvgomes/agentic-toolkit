@@ -582,6 +582,9 @@ next pass reviews those commits like any fix.
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
   ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
   record.
+- No security finding is dismissed on evidence in `docs/THREAT_MODEL.md` when that file changed between
+  the origin base and HEAD, or when there is no origin base to compare against: a change cannot accept
+  its own risk.
 - After the step, no tracked file is modified and no untracked file exists that was not there
   when it began, so every change is a commit.
 
@@ -612,7 +615,7 @@ told apart by the first line of stderr:
 
 A violation is a commit outside the range, a commit nothing names, uncommitted changes, a
 dismissal citing a line that does not exist, a prompt-injection finding
-dismissed, a no-gain dismissal the rules forbid, an overturned dismissal with no fix reported, an ill-shaped document.
+dismissed, a no-gain or accepted-risk dismissal the rules forbid, an overturned dismissal with no fix reported, an ill-shaped document.
 Correct what `record` names and run it again on the same open step (ADR 0063). Never triage or
 check the findings again: everything the refused report validly judged is locked as first given,
 and a report that changes it is a violation itself.

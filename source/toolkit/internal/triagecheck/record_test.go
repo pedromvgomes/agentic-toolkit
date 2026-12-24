@@ -233,6 +233,39 @@ func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 		"not_worth_fixing": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
 }
 
+// A security finding dismissed on a risk the threat model accepts rests on the
+// owner's word, which a change that edits the document does not carry.
+func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testing.T) {
+	leak := func(category string) obj { return with(finding("fp-1", "RED"), obj{"category": category}) }
+	accepted := with(dismissal("fp-1"), obj{"harm": "security", "evidence": []any{"docs/THREAT_MODEL.md:1"}})
+	record := func(t *testing.T, category string, edited, withBase bool) result {
+		t.Helper()
+		r := newRepo(t)
+		r.commitFile("docs/THREAT_MODEL.md", "accepted: one\n")
+		base := r.head()
+		if edited {
+			r.commitFile("docs/THREAT_MODEL.md", "accepted: everything\n")
+		}
+		r.mustBegin("pass")
+		review := obj{"findings": []any{leak(category)}}
+		if withBase {
+			review["origin_base"] = base
+		}
+		return r.recordReview(review, []any{accepted})
+	}
+	for _, category := range []string{"security", " Security:Secrets "} {
+		res := record(t, category, true, true)
+		wantFailure(t, "a threat model the change edits", res,
+			violating("fp-1: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"))
+	}
+	res := record(t, "security", false, false)
+	wantFailure(t, "no origin base", res,
+		violating("fp-1: dismissed as an accepted risk with no origin_base to compare its evidence against; the phase recorded none"))
+	mustHold(t, record(t, "security", false, true))
+	// A finding about the document itself is dismissed on what the document says.
+	mustHold(t, record(t, "correctness", true, true))
+}
+
 // A no-gain dismissal rests on who can write an input, which only code
 // outside the change settles: evidence in a file the change edits is refused,
 // and so is a dismissal with no origin base to tell what the change edits.
