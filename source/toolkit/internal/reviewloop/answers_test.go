@@ -126,6 +126,9 @@ func TestMoreDropsAStepOfAnotherHistory(t *testing.T) {
 		if l.doc["open"] != nil {
 			t.Errorf("the step stays open: %v", l.doc["open"])
 		}
+		if got := ledgerdoc.AsList(l.doc["answers"]); len(got) != 1 {
+			t.Errorf("the ledger holds the answers %v, want the one given", got)
+		}
 	})
 }
 

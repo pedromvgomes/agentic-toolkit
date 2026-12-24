@@ -53,12 +53,10 @@ func homeOf(git reviewgit.Repo, branch, phase string) (home, error) {
 }
 
 // homeHere is homeOf for the branch checked out, which it returns too.
-func homeHere(git reviewgit.Repo, phase string) (home, string, error) {
-	branch, err := branchHere(git)
-	if err != nil {
-		return nil, "", err
+func homeHere(git reviewgit.Repo, phase string) (h home, branch string, err error) {
+	if branch, err = branchHere(git); err == nil {
+		h, err = homeOf(git, branch, phase)
 	}
-	h, err := homeOf(git, branch, phase)
 	return h, branch, err
 }
 
@@ -97,15 +95,15 @@ func (f *fileHome) head() (string, error) {
 	return f.git.Head()
 }
 
-func (f *fileHome) read() ([]byte, string, error) {
+func (f *fileHome) read() (data []byte, lost string, err error) {
 	if _, err := os.Stat(f.path); err != nil {
-		return nil, "", nil
+		return nil, lost, nil
 	}
-	data, err := os.ReadFile(f.path) // #nosec G304 -- the ledger at the path this package derives from the git common directory
+	data, err = os.ReadFile(f.path) // #nosec G304 -- the ledger at the path this package derives from the git common directory
 	if err != nil {
 		return nil, "unreadable: " + err.Error(), nil
 	}
-	return data, "", nil
+	return data, lost, nil
 }
 
 // errUnlocked is a save of a ledger whose lock is not held.
@@ -146,26 +144,22 @@ func (s *sharedHome) lock() error { return nil }
 func (s *sharedHome) release() {}
 
 // remoteHead is the branch's head on GitHub.
-func (s *sharedHome) remoteHead() (string, error) {
+func (s *sharedHome) remoteHead() (tip string, err error) {
 	if s.tip == "" {
-		tip, err := s.git.RemoteHead(loopstate.Remote, s.branch)
-		if err != nil {
-			return "", err
+		s.tip, err = s.git.RemoteHead(loopstate.Remote, s.branch)
+		if err == nil && s.tip == "" {
+			err = ledgerdoc.Refuse("push first: %s is not on GitHub", s.branch)
 		}
-		if tip == "" {
-			return "", ledgerdoc.Refuse("push first: %s is not on GitHub", s.branch)
-		}
-		s.tip = tip
 	}
-	return s.tip, nil
+	return s.tip, err
 }
 
 func (s *sharedHome) head() (string, error) {
 	tip, err := s.remoteHead()
-	if err != nil {
-		return "", err
+	if err == nil {
+		err = s.git.FetchCommit(loopstate.Remote, tip)
 	}
-	return tip, s.git.FetchCommit(loopstate.Remote, tip)
+	return tip, err
 }
 
 func (s *sharedHome) current() error {
@@ -188,13 +182,13 @@ func (s *sharedHome) current() error {
 		first, s.branch, ledgerdoc.Prefix(tip, 12), ledgerdoc.Prefix(head, 12))
 }
 
-func (s *sharedHome) read() ([]byte, string, error) {
+func (s *sharedHome) read() (data []byte, lost string, err error) {
 	data, found, err := s.store.Read(s.branch)
 	if err != nil || !found {
-		return nil, "", err
+		return nil, lost, err
 	}
 	// State that is there and empty is not absent.
-	return append([]byte{}, data...), "", nil
+	return append([]byte{}, data...), lost, nil
 }
 
 func (s *sharedHome) save(ledger obj) error {
@@ -215,21 +209,21 @@ func (s *sharedHome) setAside() error { return nil }
 func (s *sharedHome) shared() bool { return true }
 
 // branchHere is the branch checked out.
-func branchHere(git reviewgit.Repo) (string, error) {
-	branch := git.GitQuiet("symbolic-ref", "--quiet", "--short", "HEAD")
+func branchHere(git reviewgit.Repo) (branch string, err error) {
+	branch = git.GitQuiet("symbolic-ref", "--quiet", "--short", "HEAD")
 	if branch == "" {
-		return "", ledgerdoc.Refuse("HEAD is detached: the ledger is keyed by branch")
+		err = ledgerdoc.Refuse("HEAD is detached: the ledger is keyed by branch")
 	}
-	return branch, nil
+	return branch, err
 }
 
 // ledgerPath is branchLedgerPath for the branch checked out.
-func ledgerPath(git reviewgit.Repo, phase string) (string, error) {
+func ledgerPath(git reviewgit.Repo, phase string) (path string, err error) {
 	branch, err := branchHere(git)
-	if err != nil {
-		return "", err
+	if err == nil {
+		path, err = branchLedgerPath(git, branch, phase)
 	}
-	return branchLedgerPath(git, branch, phase)
+	return path, err
 }
 
 // branchLedgerPath is the file of the phase's ledger of branch, whatever is
@@ -237,10 +231,7 @@ func ledgerPath(git reviewgit.Repo, phase string) (string, error) {
 // files of its steps go beside that path all the same.
 func branchLedgerPath(git reviewgit.Repo, branch, phase string) (string, error) {
 	common, err := git.Git("rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(common, "agtk-review-ledger", branch, phase+".json"), nil
+	return filepath.Join(common, "agtk-review-ledger", branch, phase+".json"), err
 }
 
 // setAside moves a lost ledger to path.lost-<time>, beside where it was.

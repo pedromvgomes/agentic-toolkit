@@ -1,6 +1,7 @@
 package reviewgit
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,11 +123,12 @@ func TestFetchCommitBringsOnlyACommitTheRepositoryLacks(t *testing.T) {
 // A kept variable reaches only the git that talks to a remote, and only while
 // the process's environment does not hold it.
 func TestOnlyNetworkIsHandedAKeptVariable(t *testing.T) {
-	const name, unset = "AGTK_TEST_KEPT", "AGTK_TEST_NEVER_SET"
+	const name, second, unset = "AGTK_TEST_KEPT", "AGTK_TEST_KEPT_TOO", "AGTK_TEST_NEVER_SET"
 	t.Setenv(name, "kept")
-	KeepForRemotes(name, unset)
+	t.Setenv(second, "too")
+	KeepForRemotes(name, second, unset)
 	r := Repo{Dir: t.TempDir()}
-	show := []string{"-c", "alias.show-kept=!echo \"${" + name + "-unset} ${" + unset + "-unset}\"", "show-kept"}
+	show := []string{"-c", "alias.show-kept=!echo \"${" + name + "-unset} ${" + second + "-unset} ${" + unset + "-unset}\"", "show-kept"}
 	want := func(what, want string, run func(...string) (string, error)) {
 		t.Helper()
 		if got, err := run(show...); err != nil || got != want {
@@ -134,15 +136,15 @@ func TestOnlyNetworkIsHandedAKeptVariable(t *testing.T) {
 		}
 	}
 
-	if err := os.Unsetenv(name); err != nil {
+	if err := errors.Join(os.Unsetenv(name), os.Unsetenv(second)); err != nil {
 		t.Fatal(err)
 	}
-	want("Network with the variable gone", "kept unset", r.Network)
-	want("Git with the variable gone", "unset unset", r.Git)
+	want("Network with the variable gone", "kept too unset", r.Network)
+	want("Git with the variable gone", "unset unset unset", r.Git)
 	if _, set := os.LookupEnv(name); set {
 		t.Errorf("%s is back in the process's environment", name)
 	}
 
 	t.Setenv(name, "current")
-	want("Network with the variable set", "current unset", r.Network)
+	want("Network with the variable set", "current too unset", r.Network)
 }
