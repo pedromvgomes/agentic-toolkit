@@ -567,6 +567,46 @@
     "opened_by": "run",
     "pass": 2,
     "review_base": "cb9ea0cba83838cabc90397bc6c646f349404363",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-24T07:28:20Z",
+      "available": true,
+      "cost_usd": 4.707606,
+      "fingerprints": [
+        "63b46e7ea928",
+        "8b6c1e3bb68d",
+        "9be9428d9aaa",
+        "c23a67e3d3c3"
+      ],
+      "head": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+      "lands_on": {
+        "63b46e7ea928": {
+          "commit": "94f79398f7e69bbdc793b5c052dd8374754e6a33",
+          "fingerprints": [
+            "d1a073a9dc81"
+          ]
+        },
+        "8b6c1e3bb68d": {
+          "commit": "d24fd658083e8fee6bf900811fcf241d0106d9fd",
+          "fingerprints": [
+            "386de1e24244"
+          ]
+        },
+        "9be9428d9aaa": {
+          "commit": "cddb0dad1f77381a8000469329d574760251831b",
+          "fingerprints": [
+            "2bbf627dc7c1"
+          ]
+        },
+        "c23a67e3d3c3": {
+          "commit": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+          "fingerprints": [
+            "dddfbaee5106"
+          ]
+        }
+      },
+      "scope": "delta since cb9ea0cba83838cabc90397bc6c646f349404363, the last head a review by this installation reached a verdict on"
+    },
     "started": "2026-12-24T07:25:13Z",
     "step": "pass"
   },
