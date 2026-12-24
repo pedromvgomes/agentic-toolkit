@@ -20,6 +20,7 @@ var permissions = map[string]githubapp.Permission{
 }
 
 func (f *fakeGitHub) ReadPermission(_ context.Context, login string) (githubapp.Permission, error) {
+	f.permissionReads++
 	if perm, ok := permissions[login]; ok {
 		return perm, nil
 	}
@@ -130,6 +131,17 @@ func TestAQuestionNobodyAnsweredKeepsItsFindingBlocking(t *testing.T) {
 	}
 	if ok, said := approves(t, bothChains()["an earlier review"], threadFor(red), forged); ok || !strings.Contains(said, red) {
 		t.Errorf("a question somebody else wrote cleared an earlier finding:\n%s", said)
+	}
+}
+
+// Anybody can write any number of replies, so an approval reads an account's access
+// once, across every question.
+func TestAnApprovalReadsEachAccountsAccessOnce(t *testing.T) {
+	noise := saying("reader", "agtk: defer")
+	gh := &fakeGitHub{reviews: bothChains()["the head's review"], threads: []githubapp.AnsweredThread{
+		aboutBug(noise, noise), question(amber, reviewpost.AskBug, 3, noise, noise)}}
+	if _, err := approve(gh); err != nil || gh.permissionReads != 1 {
+		t.Errorf("four replies of one account cost %d reads: %v", gh.permissionReads, err)
 	}
 }
 

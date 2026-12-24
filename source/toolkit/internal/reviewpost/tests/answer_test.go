@@ -97,6 +97,50 @@ func TestTheNewestAnswerOfAnAccountThatCanPushCounts(t *testing.T) {
 	}
 }
 
+// flaky fails the first read of each account and then answers as access does, or
+// with a 404 for an account access does not name.
+type flaky struct {
+	access
+	reads map[string]int
+}
+
+func (f flaky) ReadPermission(ctx context.Context, login string) (githubapp.Permission, error) {
+	login = strings.ToLower(login)
+	f.reads[login]++
+	if f.reads[login] == 1 {
+		return githubapp.Permission{}, errors.New("GitHub is down")
+	}
+	if _, ok := f.access[login]; !ok {
+		return githubapp.Permission{}, fmt.Errorf("%w: %s", githubapp.ErrNotFound, login)
+	}
+	return f.access.ReadPermission(ctx, login)
+}
+
+// An answer about an account is kept, a 404 included, and a failed read is not one.
+func TestAnAccountsPermissionIsReadUntilItIsAnswered(t *testing.T) {
+	who := flaky{access{"reader": "read"}, map[string]int{}}
+	perms := reviewpost.ReadPermissionsOnce(who)
+	for _, login := range []string{"reader", "stranger"} {
+		var replies []githubapp.ThreadReply
+		for range 50 {
+			replies = append(replies, githubapp.ThreadReply{Author: login, Body: "agtk: stop"}, githubapp.ThreadReply{Author: strings.ToUpper(login), Body: "agtk: stop"})
+		}
+		replies = append(replies, githubapp.ThreadReply{Author: login, Body: "agtk: stop"})
+		_, refused := reviewpost.ReadAnswer(context.Background(), []string{reviewpost.OptionStop}, replies, "review-app", perms)
+		if who.reads[login] != 2 {
+			t.Errorf("%s: %d reads, want the failed one and the one that was answered", login, who.reads[login])
+		}
+		if len(refused) != 101 || refused[0].Unreadable == nil {
+			t.Fatalf("%s: refused %d replies, the first with %v", login, len(refused), refused[0].Unreadable)
+		}
+		for _, r := range refused[1:] {
+			if r.Unreadable != nil || !strings.Contains(r.Reason, "cannot push") {
+				t.Fatalf("%s: a kept answer reads as %+v", login, r)
+			}
+		}
+	}
+}
+
 func TestAQuestionMarkerCutShortAsksNothing(t *testing.T) {
 	whole := reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x"})
 	for _, body := range []string{reviewpost.QuestionMarker(reviewpost.QuestionRef{}), strings.TrimSuffix(whole, " -->"), strings.Replace(whole, "v1", "v9", 1), whole + whole, ""} {

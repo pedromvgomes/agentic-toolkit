@@ -37,6 +37,38 @@ type PermissionReader interface {
 	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
 }
 
+// ReadPermissionsOnce is perms asked once for each account, so that the number of
+// replies an account writes does not set the number of requests. It keeps a
+// permission and ErrNotFound; any other error is no answer, and the account is asked
+// about again. It keeps them for as long as it is used, so one command or approval
+// takes its own. It is not safe for concurrent use.
+func ReadPermissionsOnce(perms PermissionReader) PermissionReader {
+	return &permissionMemo{perms: perms, seen: map[string]permissionAnswer{}}
+}
+
+type permissionMemo struct {
+	perms PermissionReader
+	seen  map[string]permissionAnswer
+}
+
+// permissionAnswer is a permission, or the ErrNotFound given for one.
+type permissionAnswer struct {
+	perm githubapp.Permission
+	err  error
+}
+
+func (m *permissionMemo) ReadPermission(ctx context.Context, login string) (githubapp.Permission, error) {
+	key := strings.ToLower(login)
+	if a, ok := m.seen[key]; ok {
+		return a.perm, a.err
+	}
+	perm, err := m.perms.ReadPermission(ctx, login)
+	if err == nil || errors.Is(err, githubapp.ErrNotFound) {
+		m.seen[key] = permissionAnswer{perm, err}
+	}
+	return perm, err
+}
+
 // Answer is what a question's thread says its owner decided.
 type Answer struct {
 	Option string

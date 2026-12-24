@@ -121,6 +121,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		return false, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
 	}
 	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
+	perms := reviewpost.ReadPermissionsOnce(read.reader)
 	for _, q := range asking.questions {
 		subject := savedQuestion(q).Subject()
 		saved, _ := ledger.OpenQuestion(subject)
@@ -131,7 +132,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 			continue
 		}
 		name := questionName(saved.ID, subject)
-		answer, refused := reviewpost.ReadAnswer(ctx, q.Options, threads[n].Replies, saved.Bot, read.reader)
+		answer, refused := reviewpost.ReadAnswer(ctx, q.Options, threads[n].Replies, saved.Bot, perms)
 		for _, r := range refused {
 			fmt.Fprintf(env.Stdout, "refused: %s: %s: %s\n", name, r.Reason, r.Reply.URL)
 		}

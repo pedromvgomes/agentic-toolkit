@@ -57,6 +57,7 @@ func (a OwnerAnswer) refusal(number int, finding string) Refusal {
 // reply whose author's access cannot be read, and one on a thread that was not read
 // whole, is no answer: approval refuses on what it did not see.
 func readOwnerAnswers(ctx context.Context, threads []githubapp.AnsweredThread, perms reviewpost.PermissionReader) map[string]OwnerAnswer {
+	perms = reviewpost.ReadPermissionsOnce(perms)
 	out := map[string]OwnerAnswer{}
 	for _, thread := range threads {
 		// The App reads these threads itself, so ByViewer knows its own and its

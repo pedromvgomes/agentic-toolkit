@@ -346,6 +346,32 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 	}
 }
 
+// Anybody can write any number of replies, so a command reads an account's access
+// once however many of them it wrote, and the next command reads it again.
+func TestAnswersReadsEachAccountsAccessOnce(t *testing.T) {
+	t.Parallel()
+	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
+		p.failedRedesign(bug(4, "three"), bug(4, "four"))
+		return bug(4, "three")
+	})
+	for _, n := range []int{1, len(a.threads) - 1} {
+		a.threads[n].replies = []askReply{{who: "reader", body: "agtk: stop", minute: 1}, {who: "reader", body: "agtk: stop", minute: 2}}
+	}
+	reads := 0
+	a.after = func(call string) {
+		if call == "GET /collaborators/reader/permission" {
+			reads++
+		}
+	}
+	if out := a.apply(); reads != 1 || strings.Count(out, "reader cannot push") != 4 {
+		t.Errorf("four replies on two questions cost %d reads:\n%s", reads, out)
+	}
+	a.perms["reader"] = "write"
+	if out := a.apply(); reads != 2 || !strings.Contains(out, "stop, by reader") {
+		t.Errorf("the next command made %d reads in all and does not see the access given since:\n%s", reads, out)
+	}
+}
+
 func TestAnswersRefusesAnotherBranch(t *testing.T) {
 	t.Parallel()
 	a := askedBug(t)

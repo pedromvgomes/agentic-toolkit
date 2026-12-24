@@ -20,6 +20,8 @@ type fakeGitHub struct {
 	// sent is the payload CreateReview was called with, and is nil when it
 	// was not called at all.
 	sent *githubapp.ReviewPayload
+	// permissionReads counts the calls to ReadPermission.
+	permissionReads int
 }
 
 func (f *fakeGitHub) ReadSubmittedReviews(context.Context, int) ([]githubapp.SubmittedReview, error) {
