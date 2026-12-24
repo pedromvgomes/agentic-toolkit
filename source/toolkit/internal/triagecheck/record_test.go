@@ -237,7 +237,7 @@ func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 // owner's word, which a change that edits the document does not carry.
 func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testing.T) {
 	leak := func(category string) obj { return with(finding("fp-1", "RED"), obj{"category": category}) }
-	record := func(t *testing.T, category, harm string, edited, withBase bool) result {
+	record := func(t *testing.T, category string, harm any, edited, withBase bool) result {
 		t.Helper()
 		r := newRepo(t)
 		r.commitFile("docs/THREAT_MODEL.md", "accepted: one\n")
@@ -253,8 +253,12 @@ func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testi
 		return r.recordReview(review, []any{
 			with(dismissal("fp-1"), obj{"harm": harm, "evidence": []any{"docs/THREAT_MODEL.md:1"}})})
 	}
-	for _, f := range []struct{ category, harm string }{
+	for _, f := range []struct {
+		category string
+		harm     any
+	}{
 		{"security", "none"}, {" Security:Secrets ", "security"}, {"correctness", "security"},
+		{"correctness", "data"}, {"correctness", "silent"}, {"correctness", nil},
 	} {
 		res := record(t, f.category, f.harm, true, true)
 		wantFailure(t, "a threat model the change edits", res,

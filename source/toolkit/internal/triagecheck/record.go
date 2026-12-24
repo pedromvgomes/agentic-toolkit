@@ -1229,10 +1229,10 @@ func isSecurity(f obj) bool {
 // checkOutsideEvidence holds two kinds of dismissal to evidence the change did
 // not write, since the change's author writes everything inside it. A no-gain
 // dismissal rests on who can write an input, so none of its evidence may be the
-// change's. A finding that is security by its category or its harm, dismissed on
-// the threat model, rests on a risk the owner accepted, so that file may not be
-// the change's. The harm counts because it is judged from the scenario, while
-// the category is whatever the reviewer filed it under.
+// change's. A finding dismissed on the threat model rests on a risk the owner
+// accepted, so that file may not be the change's. The one exemption is a finding
+// that is not security by category and whose harm is stated as none, such as one
+// about the document itself.
 //
 // The change is every file that differs between its origin base and HEAD; the
 // base is the one the phase's first pass recorded. Only the first pass, which
@@ -1251,7 +1251,7 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, pa
 		files := citedFiles(e)
 		if ledgerdoc.Truthy(e["no_gain"]) {
 			all = append(all, held{fp, "as no gain", files})
-		} else if e["outcome"] == "dismissed" && (isSecurity(want.byFP[fp]) || e["harm"] == "security") && slices.Contains(files, threatModel) {
+		} else if e["outcome"] == "dismissed" && (isSecurity(want.byFP[fp]) || e["harm"] != "none") && slices.Contains(files, threatModel) {
 			all = append(all, held{fp, "as an accepted risk", []string{threatModel}})
 		}
 	}
