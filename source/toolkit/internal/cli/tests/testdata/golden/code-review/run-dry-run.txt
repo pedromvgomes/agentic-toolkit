@@ -237,7 +237,9 @@ Range: HEAD~1...working tree
 
 ## Changed files (1)
 
+```
 - a.go
+```
 
 ## Diff
 
@@ -265,7 +267,9 @@ Your working directory is elsewhere and is empty. That is deliberate and is not 
 
 These paths are absent from that copy, so you cannot read them. Do not file findings about their contents:
 
+```
 - instruction file: a CLI would read it as instructions before the prompt — CLAUDE.md
+```
 
 ## Base documents
 

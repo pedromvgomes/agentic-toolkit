@@ -210,10 +210,9 @@ func (m Material) composeWith(body, tail, clause string) string {
 
 	b.WriteString("\n\n---\n\n# The change\n\n")
 	fmt.Fprintf(&b, "Range: %s\n\n", m.Range)
-	fmt.Fprintf(&b, "## Changed files (%d)\n\n", len(m.ChangedFiles))
-	for _, f := range m.ChangedFiles {
-		fmt.Fprintf(&b, "- %s\n", f)
-	}
+	// The change's author names the files, and a name may hold newlines, so the
+	// two path lists are fenced as the diff is.
+	writeFenced(&b, fmt.Sprintf("## Changed files (%d)\n\n", len(m.ChangedFiles)), "", bulleted(m.ChangedFiles))
 	writeFenced(&b, "\n## Diff\n\n", "diff", m.Patch)
 
 	b.WriteString(m.rootClause())
@@ -236,11 +235,8 @@ func (m Material) rootClause() string {
 		"not a fault to report.\n")
 
 	if len(m.Root.Skipped) > 0 {
-		b.WriteString("\nThese paths are absent from that copy, so you cannot read them. " +
-			"Do not file findings about their contents:\n\n")
-		for _, s := range summariseSkipped(m.Root.Skipped) {
-			fmt.Fprintf(&b, "- %s\n", s)
-		}
+		writeFenced(&b, "\nThese paths are absent from that copy, so you cannot read them. "+
+			"Do not file findings about their contents:\n\n", "", bulleted(summariseSkipped(m.Root.Skipped)))
 	}
 
 	if m.Root.BaseDocs != "" {
@@ -249,6 +245,15 @@ func (m Material) rootClause() string {
 		b.WriteString("Where a review note names a document of the repository, open it there by its path " +
 			"from the repo root, never in the copy under review, which the change's author can edit. " +
 			"Every finding is still about the copy under review: cite and quote that.\n")
+	}
+	return b.String()
+}
+
+// bulleted is items as a Markdown list, one line each.
+func bulleted(items []string) string {
+	var b strings.Builder
+	for _, item := range items {
+		fmt.Fprintf(&b, "- %s\n", item)
 	}
 	return b.String()
 }
