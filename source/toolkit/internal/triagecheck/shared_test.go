@@ -95,3 +95,26 @@ func errText(err error) string {
 	}
 	return err.Error()
 }
+
+// A fingerprint copied wrongly from its thread would leave a ledger no command can
+// read, so nothing is saved: the step stays open for the right one, and what earlier
+// passes recorded is still there.
+func TestALedgerThatCouldNotBeReadBackIsNotSaved(t *testing.T) {
+	r := newRepo(t)
+	r.beginIn("pr")
+	mustHold(t, r.recordIn("pr", []any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", r.commit("a.go", 1))}))
+	r.beginIn("pr")
+	res := r.recordIn("pr", []any{finding("v1 0123456789ab", "GREEN")}, []any{})
+	want := "nothing was saved, since the ledger could not be read back: entry 1 'fingerprint' is 'v1 0123456789ab', not a fingerprint"
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: "+want) {
+		t.Fatalf("record exited %d, want 1 and %q:\n%s", res.code, want, res.stderr)
+	}
+	ledger, lost, err := reviewloop.Load(r.dir, "pr")
+	if err != nil || ledger == nil {
+		t.Fatalf("the ledger is not there any more: %v %q", err, lost)
+	}
+	if open, ok := ledger.Open(); !ok || open.Pass != 2 || len(ledger.Entries()) != 1 {
+		t.Errorf("the ledger holds %+v open and the entries %v, want pass 2 and the first pass's", open, ledger.Entries())
+	}
+	mustHold(t, r.recordIn("pr", []any{finding("0123456789ab", "GREEN")}, []any{}))
+}

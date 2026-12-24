@@ -198,11 +198,11 @@ func (s *sharedHome) read() ([]byte, string, error) {
 }
 
 func (s *sharedHome) save(ledger obj) error {
-	body, err := ledgerdoc.Dumps(ledger)
+	body, err := stored(ledger)
 	if err != nil {
 		return err
 	}
-	err = s.store.Write(s.branch, append(body, '\n'))
+	err = s.store.Write(s.branch, body)
 	if errors.Is(err, loopstate.ErrMoved) {
 		return ledgerdoc.Refuse("%v: run `agtk code-review loop status --phase pr` and go on from what it answers", err)
 	}

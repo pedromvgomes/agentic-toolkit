@@ -517,6 +517,23 @@ func lastRecorded(ledger obj) string {
 	return ledgerdoc.AsString(steps[len(steps)-1].(obj)["head_after"])
 }
 
+// stored is ledger as it is kept. One that could not be read back is refused:
+// saved, it would be lost whole, with every pass and decision before it.
+func stored(ledger obj) ([]byte, error) {
+	body, err := ledgerdoc.Dumps(ledger)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := ledgerdoc.ParseJSON(body)
+	if err == nil {
+		err = checkShape(doc)
+	}
+	if err != nil {
+		return nil, ledgerdoc.Refuse("nothing was saved, since the ledger could not be read back: %v", err)
+	}
+	return append(body, '\n'), nil
+}
+
 // save writes ledger to path whole, through a temporary file renamed over it,
 // so a reader never sees a torn ledger. The caller holds the ledger's lock:
 // without it, a write made between another writer's load and save is lost.
@@ -524,7 +541,7 @@ func save(path string, ledger obj) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	body, err := ledgerdoc.Dumps(ledger)
+	body, err := stored(ledger)
 	if err != nil {
 		return err
 	}
@@ -535,7 +552,7 @@ func save(path string, ledger obj) error {
 		return err
 	}
 	tmp := f.Name()
-	err = writeAndClose(f, append(body, '\n'))
+	err = writeAndClose(f, body)
 	if err == nil {
 		err = os.Rename(tmp, path)
 	}

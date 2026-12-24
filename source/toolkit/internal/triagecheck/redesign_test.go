@@ -98,11 +98,11 @@ func TestAFailedRedesignIsCarriedLocallyAndAskedOnThePullRequest(t *testing.T) {
 	for phase, c := range map[string]struct{ outcome, other string }{"local": {"carried", "asked"}, "pr": {"asked", "carried"}} {
 		t.Run(phase, func(t *testing.T) {
 			r, _, _ := corrected(t, phase)
-			findings := []any{finding("fp-3", "RED")}
-			wantFailure(t, "the other phase's outcome", r.recordIn(phase, findings, []any{redesigned(notFixed("fp-3", c.other))}),
-				refusedReport("fp-3: fix/None cannot end "+c.other))
-			out := mustHold(t, r.recordIn(phase, findings, []any{redesigned(notFixed("fp-3", c.outcome))}))
-			wantFields(t, "the phase", out, map[string]any{"next": c.outcome, "standing": []any{"fp-3"}, c.outcome: []any{"fp-3"}})
+			findings := []any{finding("f00000000003", "RED")}
+			wantFailure(t, "the other phase's outcome", r.recordIn(phase, findings, []any{redesigned(notFixed("f00000000003", c.other))}),
+				refusedReport("f00000000003: fix/None cannot end "+c.other))
+			out := mustHold(t, r.recordIn(phase, findings, []any{redesigned(notFixed("f00000000003", c.outcome))}))
+			wantFields(t, "the phase", out, map[string]any{"next": c.outcome, "standing": []any{"f00000000003"}, c.outcome: []any{"f00000000003"}})
 		})
 	}
 }
@@ -219,21 +219,21 @@ func TestACarriedFindingGetsOneMoreRedesignThenIsAsked(t *testing.T) {
 	const due = ": was carried here after a redesign: one more redesign fixes it (redesign: true), and it ends asked when the redesign fails"
 	const chain = "aaaaaaaaaaaa"
 	machine := newRepo(t)
-	machine.carryIn(chain, "fp-1", "fp-2", "fp-3")
+	machine.carryIn(chain, "f00000000001", "f00000000002", "f00000000003")
 	r := machine.clone()
 	r.beginIn("pr")
 	sha := r.commit("a.go", 1)
-	both := []any{finding("fp-1", "RED"), finding("fp-2", "RED")}
-	wantFailure(t, "plain fixes", r.recordIn("pr", both, []any{fixedBy("fp-1", sha), notFixed("fp-2", "asked")}),
-		refusedReport("fp-1"+due, "fp-2"+due))
-	mustHold(t, r.recordIn("pr", both, []any{redesigned(fixedBy("fp-1", sha)), redesigned(fixedBy("fp-2", sha))}))
+	both := []any{finding("f00000000001", "RED"), finding("f00000000002", "RED")}
+	wantFailure(t, "plain fixes", r.recordIn("pr", both, []any{fixedBy("f00000000001", sha), notFixed("f00000000002", "asked")}),
+		refusedReport("f00000000001"+due, "f00000000002"+due))
+	mustHold(t, r.recordIn("pr", both, []any{redesigned(fixedBy("f00000000001", sha)), redesigned(fixedBy("f00000000002", sha))}))
 
 	r.beginIn("pr")
-	late := []any{finding("fp-3", "RED"), finding("fp-4", "RED")}
-	wantFailure(t, "a second redesign", r.recordIn("pr", late, []any{redesigned(notFixed("fp-3", "unfixed")), notFixed("fp-4", "asked")}),
-		refusedReport("fp-3: was carried here, and its chain was redesigned again: no further fix is tried on it, and it ends asked"))
-	out := mustHold(t, r.recordIn("pr", late, []any{notFixed("fp-3", "asked"), notFixed("fp-4", "asked")}))
-	wantFields(t, "the phase", out, map[string]any{"asked": []any{"fp-3", "fp-4"}})
+	late := []any{finding("f00000000003", "RED"), finding("f00000000004", "RED")}
+	wantFailure(t, "a second redesign", r.recordIn("pr", late, []any{redesigned(notFixed("f00000000003", "unfixed")), notFixed("f00000000004", "asked")}),
+		refusedReport("f00000000003: was carried here, and its chain was redesigned again: no further fix is tried on it, and it ends asked"))
+	out := mustHold(t, r.recordIn("pr", late, []any{notFixed("f00000000003", "asked"), notFixed("f00000000004", "asked")}))
+	wantFields(t, "the phase", out, map[string]any{"asked": []any{"f00000000003", "f00000000004"}})
 }
 
 // A redesign that fails here is the last: nothing landed, and the chain still
@@ -241,10 +241,10 @@ func TestACarriedFindingGetsOneMoreRedesignThenIsAsked(t *testing.T) {
 func TestACarriedFindingWhoseSecondRedesignFailsIsAsked(t *testing.T) {
 	const chain = "aaaaaaaaaaaa"
 	r := newRepo(t)
-	r.carryIn(chain, "fp-1")
+	r.carryIn(chain, "f00000000001")
 	r.beginIn("pr")
-	out := mustHold(t, r.recordIn("pr", []any{finding("fp-1", "RED")}, []any{redesigned(notFixed("fp-1", "asked"))}))
-	wantFields(t, "the phase", out, map[string]any{"next": "asked", "standing": []any{"fp-1"}})
+	out := mustHold(t, r.recordIn("pr", []any{finding("f00000000001", "RED")}, []any{redesigned(notFixed("f00000000001", "asked"))}))
+	wantFields(t, "the phase", out, map[string]any{"next": "asked", "standing": []any{"f00000000001"}})
 	last := out["chains"].([]any)[0].(map[string]any)
 	wantFields(t, "the chain", last, map[string]any{"next_fix": "asked"})
 }
