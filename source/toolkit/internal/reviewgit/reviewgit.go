@@ -35,18 +35,26 @@ func failed(format string, args ...any) error {
 // Git runs git in the repository and returns its output, trimmed. A git that
 // fails is an *Error naming the call and git's own complaint.
 func (r Repo) Git(args ...string) (string, error) {
+	out, err := r.Run(nil, nil, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
+// Run is Git with env added to the process's environment and stdin as git's
+// input, its output returned byte for byte.
+func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
+	cmd.Env = append(cmd.Environ(), env...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
-			return "", failed("git %s: %v", strings.Join(args, " "), err)
+			return nil, failed("git %s: %v", strings.Join(args, " "), err)
 		}
-		return "", failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String())) // [lydite:exclude_from_mutation][callers read the output only when err is nil]
+		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return stdout.Bytes(), nil
 }
 
 // GitQuiet runs git and returns its output, trimmed, whether or not it
