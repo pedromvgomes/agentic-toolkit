@@ -1448,6 +1448,7 @@
   "phase": "pr",
   "questions": [
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "ebaab18c78cd",
       "id": "m7pqrn7ea3ei",
@@ -1456,9 +1457,11 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "thread": 5044359647
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "52bb25e78232",
       "id": "fjqla3wbdkzx",
@@ -1467,9 +1470,11 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "thread": 5044359662
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "0a41900d6096",
       "id": "puzj6dgpq5a2",
@@ -1478,9 +1483,11 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "thread": 5044359681
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "b137b2e8a73f",
       "id": "wvtdtua3u67c",
@@ -1489,7 +1496,8 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "thread": 5044359693
     }
   ],
   "steps": [
