@@ -927,6 +927,33 @@ the `git` instruction lists. No stack pre-approves `gh api`, which can write any
 an unattended cloud run needs a permission mode, chosen by whoever starts it, that allows those
 calls. `reviewDecision` has no REST form, so there it is reported as unknown, never as approved.
 
+## A caller's question and result tools
+
+A program that starts a session can have it ask, submit its plan and report through the program's
+own tools. The default stack's `caller-named-tools` instruction reads two variables:
+
+| Variable | Holds | Goes through the tool |
+|---|---|---|
+| `AGTK_ASK_TOOL` | a tool's full name | every question, plan and mockup |
+| `AGTK_FINISH_TOOL` | a tool's full name | the final report, once, with any issues an approved plan would write |
+
+Each variable works on its own, and an unset one leaves its half as each skill says. The rules the
+session follows are in
+[the instruction](../.agentic-toolkit/catalog/instructions/caller-named-tools.md).
+
+- **Set them in an environment only the caller's sessions use.** Every session that reads them
+  uses the tools they name, one a person started included.
+- **Pass a run id in the text that starts the session**, along with any other argument the tools
+  take. A session that is missing one says so and stops.
+- **The question tool takes a text with options, and returns the chosen option or free text.** The
+  text can be a whole plan. The answer can come later: the session ends its turn and waits for it.
+- **The caller writes the issues the result tool returns.** Planning and detailing write none of
+  them and sync no label. They still open the documents pull request and push to the `mockups`
+  branch.
+
+The stack allows the two `printenv` commands that read the variables, and not the tools themselves:
+the caller's session settings have to permit those.
+
 ## Choosing where to apply from
 
 By default every command reads `./.agentic-toolkit/manifest.yaml`, writes
