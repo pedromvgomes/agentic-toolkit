@@ -55,8 +55,10 @@ The collector serves `POST /v1/logs`, `POST /v1/sessions` and `GET /v1/identity`
 
 ## Logs, output and usage rows
 
-May be recorded, in logs, terminal output, reports and usage rows: user, account, organisation, session
-and request IDs, email addresses, repository and project names, host names, and file paths.
+May be recorded, in logs, terminal output, local files and usage rows: user, account, organisation,
+session and request IDs, email addresses, repository and project names, host names, and file paths.
+
+Never in anything posted to GitHub or printed in a CI log: an email address.
 
 Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of
 files. A review is the exception for content: it quotes the changed code it reports on.
