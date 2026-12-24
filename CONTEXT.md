@@ -631,7 +631,7 @@ an earlier one speaks for the whole change together with it, back to one that re
 **Finding** from an earlier one that the head's did not repeat is cleared by a **False positive**
 marking, or by an answer from somebody with write access on a thread that is then resolved —
 never by its absence, since the head's **Review** did not read that code. See ADR 0018. One its owner
-was asked about waits for their answer instead (ADR 0066). Nothing overrides any of it. A defect is
+was asked about waits for their answer instead (ADR 0068). Nothing overrides any of it. A defect is
 cleared by changing the code or by its owner's answer, and a wrong **Finding** by saying so on the PR,
 and those are the only ways: there is no flag that approves anyway, because one would make the whole of this
 a checklist rather than a control.

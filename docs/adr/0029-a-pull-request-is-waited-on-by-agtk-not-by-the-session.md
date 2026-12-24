@@ -81,7 +81,7 @@ the wait ends as question open, and it stays open until its answer is applied, w
 The questions come from the loop's state on the branch `agtk-state`, read through GitHub's contents
 API on every poll, and never from a thread's text or a label. A state file or branch GitHub answers
 404 for asked nothing; any other failure is a failed read. So the command needs no checkout of the pull
-request's repository. `docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md` says why
+request's repository. `docs/adr/0067-the-pull-request-loops-state-lives-on-a-shared-branch.md` says why
 the state is there.
 
 **No checks is a verdict.** A head with no check runs and no statuses on the first poll is

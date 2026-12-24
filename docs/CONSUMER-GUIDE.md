@@ -593,7 +593,7 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
 - The label is only a signal. Taking it off by hand changes nothing.
 
 The loop keeps its ledger on the branch `agtk-state` of `origin`, one file per
-pull request branch, so any clone can go on with it (ADR 0065). agtk creates that
+pull request branch, so any clone can go on with it (ADR 0067). agtk creates that
 branch and pushes to it with your own git credential, and every step of the loop
 needs GitHub to answer. Do not protect the branch or delete it, and allow it
 where your rules restrict new branches. Everybody who can read the repository can read it, dismissal
@@ -606,7 +606,7 @@ and did not answer keeps blocking, even with its thread resolved.
 
 What each reply does, and why a pull request opens even when the review before
 it did not end clean, is in
-[FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0066).
+[FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0068).
 
 ## Memory store
 

@@ -300,7 +300,7 @@ five passes by default and ten at most. Every pass is the same three roles, each
   `path:line` evidence, or escalate. A finding is worth fixing when something reaches it in the code
   as it ships and somebody loses by it; one that is not is dismissed, whatever its scenario would
   damage (ADR 0063). So is one that needs two or more unlikely conditions at once, unless it would
-  breach security or lose or corrupt data; those conditions are the reason given (ADR 0066). An escalation never waits for a person: a small local fix is
+  breach security or lose or corrupt data; those conditions are the reason given (ADR 0068). An escalation never waits for a person: a small local fix is
   applied, and anything else goes to a fresh run that tries to reproduce the failure — reproduced,
   it is fixed with the reproducing test kept; not reproduced, it is dismissed. A finding
   whose scenario would breach security, lose or corrupt data, or fail silently is never dismissed as
@@ -334,7 +334,7 @@ landed no commit), is **capped** (the last pass the cap allows, five by default,
 **no verdict** (the review could not look), is **rejected**, leaves a finding **carried** (its
 redesign did not close it) or ends **left for a person**. None of them stops the run: **the pull request
 always opens**, and its first review posts what the loop left open as findings like any other, with
-what was tried (ADR 0066). What still stops the run before it is a failing test suite, an unmet
+what was tried (ADR 0068). What still stops the run before it is a failing test suite, an unmet
 predecessor or a refused push. The report then says the review is not clean and carries the loop's own
 account, `agtk code-review loop report --phase local`.
 The report carries every pass's findings and cost, every dismissal with its evidence and its
@@ -348,7 +348,7 @@ reviewed it locally.
 
 That review is pass 1 of `review-pull-request`, the **PR phase**: the same contract, with a
 ledger of its own on the branch `agtk-state` of `origin`, so any clone can go on with the loop
-(ADR 0065). A step begins and is recorded only when HEAD is the branch's head on GitHub, one that
+(ADR 0067). A step begins and is recorded only when HEAD is the branch's head on GitHub, one that
 another machine got ahead of is refused, and one that cannot reach GitHub stops.
 `pr-review-resolver` plays the Fixer on every open thread — agtk's, bots' and
 people's — and replies on each: the commit that fixed it, a dismissal as `agtk: false positive:
