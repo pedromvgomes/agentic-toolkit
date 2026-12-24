@@ -530,8 +530,11 @@ A note has a repo note's front matter, `paths:` and `include:`, and no other
 key. Its `include:` is `instructions/<name>` or `rules/<name>`, naming a
 definition the same stack lists, so the rule a stack renders into `CLAUDE.md`
 and the rule a review holds a change to are one file. The default stack ships
-its git, comment and footer rules this way, as the notes `git`, `comments` and
-`footers`. No adapter writes a file for a review note.
+its git and comment rules this way, as the notes `git` and `comments`. It also
+ships `log-identifiers`, a note with no `include:`: an opaque internal ID in a
+log is not an exposure, while credentials and contact details are (ADR 0064). A
+repo that redacts IDs replaces it with a repo note of that name. No adapter
+writes a file for a review note.
 
 A review resolves the stacks the entry manifest names **at the origin base**,
 never the branch's own:

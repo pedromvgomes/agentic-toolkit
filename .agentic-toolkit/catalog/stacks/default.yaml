@@ -8,7 +8,8 @@ description: |
   pull requests comes from the no-attribution stack it extends. The instructions to write the
   least code that fully solves the task and to keep defensive code proportionate, and the
   Concise output style that keeps replies terse, come from the lean stack it extends, with the
-  review note that holds a change to the proportionate-defenses instruction.
+  review note that holds a change to the proportionate-defenses instruction. The log-identifiers
+  review note tells a review that an opaque internal ID in a log is not an exposure.
 
   A session-start hook sets git's identity and commit signing from the AGTK_GH_USER,
   AGTK_GH_EMAIL and AGTK_SIGNING_KEY_B64 variables. It does nothing unless one of them is set.
@@ -66,6 +67,7 @@ instructions:
 review-notes:
   - comments
   - git
+  - log-identifiers
 hooks:
   - cloud-init-claude-session-start
   - no-authoring-footers-claude-pre-tool-use

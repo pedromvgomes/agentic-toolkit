@@ -370,7 +370,8 @@ review, running `agtk fetch` in a temporary worktree of the origin base, so only
 base commits is read; a person running `agtk code-review` directly caches them with `agtk fetch` on
 a checkout of the base, since syncing the branch caches the branch's pins instead. Stack
 notes come first, in name order; a repo note of the same file stem replaces one, and a
-later-listed stack wins a collision. A review note under the repo's own definitions is refused;
+later-listed stack wins a collision. The default stack's `log-identifiers` note says an opaque
+internal ID in a log is not an exposure; a repo that redacts IDs replaces it that way. A review note under the repo's own definitions is refused;
 put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
 `docs/CONSUMER-GUIDE.md`, "Review notes".
 

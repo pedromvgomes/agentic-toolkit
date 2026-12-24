@@ -90,7 +90,7 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   workflow-agnostic skills, the plan-approval instruction and a session-start hook that runs
   `agtk cloud init` (one line and nothing else unless one of `AGTK_GH_USER`,
   `AGTK_GH_EMAIL` or `AGTK_SIGNING_KEY_B64` is set), extending `memory.yaml` and
-  `no-attribution.yaml` and `lean.yaml`, and listing the `git`, `comments` and `footers` review notes), `memory.yaml` (the store, its commands and the memory-first
+  `no-attribution.yaml` and `lean.yaml`, and listing the `git`, `comments` and `log-identifiers` review notes), `memory.yaml` (the store, its commands and the memory-first
   instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
   commit, PR and session-link attribution; Claude-only, adoptable on its own), `lean.yaml` (the
   write-less-code and proportionate-defenses instructions, the proportionate-defenses review note and Claude Code's Concise output style, adoptable on its own), `maintenance.yaml`
