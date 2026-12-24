@@ -584,16 +584,20 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
   `agtk: stop`.
 - `agtk code-review answers --pr N --apply`, run from a checkout of the pull
-  request's head branch, applies the answers to the review ledger and removes the label
-  once no question waits.
-  Without `--apply` it only reports. With no ledger on the machine it rebuilds
-  what the questions state, and an answer older than the newest commit pushed
-  is reported and not applied, as it may be carried out already: answer again
-  to have it applied.
-- `agtk pr wait` exits 9 when nothing else needs action and the pull request
-  carries `agtk:needs-human` with a question on it, whatever was replied.
-- You may remove the label yourself to say an answer is ready. That is not an
-  answer: reply first. `agtk pr wait` sees no open question once it is off.
+  request's head branch, applies the answers to the loop's ledger and removes the
+  label once no question waits. Without `--apply` it only reports. When the loop
+  has no ledger, it refuses.
+- `agtk pr wait`, run in a checkout of the repository, exits 9 when nothing else
+  needs action and a question waits. A question waits until its answer is
+  applied, whatever was replied.
+- The label is only a signal. Taking it off by hand changes nothing.
+
+The loop keeps its ledger on the branch `agtk-state` of `origin`, one file per
+pull request branch, so any clone can go on with it (ADR 0065). agtk creates that
+branch and pushes to it with your own git credential, and every step of the loop
+needs GitHub to answer. Do not protect the branch or delete it, and allow it
+where your rules restrict new branches. Everybody who can read the repository can read it, dismissal
+reasons included; `agtk code-review approve` never does.
 
 A finding answered `agtk: defer` or `agtk: cleared` stops blocking
 `agtk code-review approve` once its own thread and the question's are both

@@ -22,7 +22,7 @@ no model turn is spent.
 
 **The head's check runs and commit statuses decide.** One poll reads the pull request (its head
 and state), the check runs and the combined commit status of that head, the conversation's
-comments and the review threads. A check run that completed with anything but success, neutral
+comments, the review threads and the review loop's open questions. A check run that completed with anything but success, neutral
 or skipped, or a status that is failure, error or a state GitHub does not document, needs
 action. A check run not completed, or a status pending, keeps the wait going — except
 `lydite/referral`, the one status allowed to stay pending: it waits for a human to clear a
@@ -75,6 +75,14 @@ are counted beside the verdict and never hold the wait: only a person resolves a
 counting them would make every pull request with an answered conversation need action on every
 poll.
 
+**An open question of the review loop is a verdict of its own.** Only the pull request's owner can
+answer one, so it is never a waiting thread. Once nothing is still running and nothing needs action,
+the wait ends as question open, and it stays open until its answer is applied, whatever was replied.
+The questions come from the loop's state on the branch `agtk-state`, read with a `git fetch` on every
+poll, and never from a thread's text or a label. So the command runs in a checkout of the pull
+request's repository. `docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md` says why
+the state is there.
+
 **No checks is a verdict.** A head with no check runs and no statuses on the first poll is
 pending, because CI registers its checks a moment after a push. Still bare on the second poll, it
 has no CI that is going to report on it, and the wait ends rather than spending the cap on
@@ -93,22 +101,24 @@ enough to cover a quarter of an hour is reported, not waited out to the cap.
 
 | Code | Verdict |
 |---|---|
-| 0 | clean: every check run passed, every status succeeded but `lydite/referral`, no thread waiting |
-| 1 | a malformed pull request reference, or an argument the command rejects before it starts polling (a non-positive `--poll` or `--cap`, an empty `--lydite-app`) |
+| 0 | clean: every check run passed, every status succeeded but `lydite/referral`, no thread waiting, no question open |
+| 1 | a malformed pull request reference, or an argument the command rejects before it starts polling (a non-positive `--poll` or `--cap`, an empty `--lydite-app`), or a directory that is no checkout of the pull request's repository |
 | 2 | a usage error: a flag that does not parse or the wrong number of arguments (ADR 0036) |
 | 3 | cap reached with something still pending; each pending item and each failure seen is named |
 | 4 | head moved: run again for the new head |
 | 5 | closed: the pull request is closed or merged |
-| 6 | could not read: no token, or reads failed on three polls in a row |
+| 6 | could not read: no token, or reads failed on three polls in a row, the loop's state included |
 | 7 | no checks on the head by the second poll |
 | 8 | action needed: a check run or status failed, or a thread is waiting, and no check is still running (any poll with `--fail-fast`); each is named |
+| 9 | question open: nothing needs action, and the review loop waits for its owner's answer; each question is named |
 
 A failure with empty standard output means the command did not start. The session acts on the code without parsing prose: 0 goes on to the merge conditions, 8 is fixed
-and pushed and the wait run again, 4 is run again, and 3, 5 and 6 stop the run. The guard that
+and pushed and the wait run again, 4 is run again, 9 stops the run unless an answer can be applied, and 3, 5 and 6 stop it. The guard that
 bounds the fixing — the same check or lydite row failing again after a fix aimed at it stops the
 run — stays with the session, which is the only party that knows what each fix was aimed at.
 
-**It reads with a token, and only with a token.** The command reads with the first of `GH_TOKEN`
+**It reads GitHub's API with a token, and only with a token.** The loop's state is the one other read, a
+fetch with git's own credential. The command reads the API with the first of `GH_TOKEN`
 and `GITHUB_TOKEN` that holds a value, and never as the code-review App registration, even on a
 machine that holds one — the same choice, for the same reason, as
 `0028-a-backlog-item-is-trusted-by-who-wrote-it.md`. ADR 0019 reads as the App when it can

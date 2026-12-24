@@ -287,7 +287,8 @@ five passes by default and ten at most. Every pass is the same three roles, each
 - **The Fixer** triages every RED and AMBER finding against the code: fix, dismiss with cited
   `path:line` evidence, or escalate. A finding is worth fixing when something reaches it in the code
   as it ships and somebody loses by it; one that is not is dismissed, whatever its scenario would
-  damage (ADR 0063). An escalation never waits for a person: a small local fix is
+  damage (ADR 0063). So is one that needs two or more unlikely conditions at once, unless it would
+  breach security or lose or corrupt data; those conditions are the reason given (ADR 0064). An escalation never waits for a person: a small local fix is
   applied, and anything else goes to a fresh run that tries to reproduce the failure — reproduced,
   it is fixed with the reproducing test kept; not reproduced, it is dismissed. A finding
   whose scenario would breach security, lose or corrupt data, or fail silently is never dismissed as
@@ -306,9 +307,10 @@ five passes by default and ten at most. Every pass is the same three roles, each
   clean, and before it ends capped or stalled. Its verdict is final: an overturned dismissal is fixed, and the fix is read by the next
   pass.
 
-The run state lives in a **ledger** outside the worktree, one per phase, so it is never committed
-or shown to a reviewer, and it survives a session restart: a restarted run resumes where the
-ledger says, and a lost one restarts its phase at pass 1 and says so. A checker compares each
+The run state lives in a **ledger** outside the worktree, one per phase, so it is never part of the
+change or shown to a reviewer, and it survives a session restart: a restarted run resumes where the
+ledger says, and a lost one restarts its phase at pass 1 and says so. This phase's ledger is a file
+in the git directory, which no other clone sees. A checker compares each
 pass's triage with what git shows before the pass is recorded; a pass it refuses stays
 open, is corrected and is recorded again, with what it validly judged held as first given. After
 three such refusals, or when a commit a refused pass covered has left the history, the phase is
@@ -333,10 +335,13 @@ provider's reviewer, so the change is read by a model trained differently from t
 reviewed it locally.
 
 That review is pass 1 of `review-pull-request`, the **PR phase**: the same contract, with a
-ledger of its own. `pr-review-resolver` plays the Fixer on every open thread — agtk's, bots' and
+ledger of its own on the branch `agtk-state` of `origin`, so any clone can go on with the loop
+(ADR 0065). A step begins and is recorded only when HEAD is the branch's head on GitHub, one that
+another machine got ahead of is refused, and one that cannot reach GitHub stops.
+`pr-review-resolver` plays the Fixer on every open thread — agtk's, bots' and
 people's — and replies on each: the commit that fixed it, a dismissal as `agtk: false positive:
-<reason>` once the Dismissal check has agreed with it, or a direct answer. Then it pushes, and the
-next pass reviews only what that push changed. An unattended `implement-backlog-item` run passes
+<reason>` once the Dismissal check has agreed with it, or a direct answer. Fixes are pushed before
+their pass is recorded, and the next pass reviews only what that push changed. An unattended `implement-backlog-item` run passes
 `--checked-authors` down through `open-pr` and `review-pull-request`, and the loop then works
 only threads whose every comment is from a checked author: the review App, an account with write
 access, or the loop's own. A thread holding any other comment ends the loop as an **unchecked
@@ -375,11 +380,9 @@ Reply on the question's thread, from any account that can push, with one of the 
 
 Then run `review-pull-request` or `/implement-backlog-item` again. It starts with
 `agtk code-review answers --pr <N> --apply`, which reads the newest reply that counts, writes its effect
-to the review ledger and takes the label off once no question waits. Without `--apply` it only says what
-it would do. Removing the label yourself says an answer is ready and is not itself one: reply, then remove
-it, and the next run applies the reply. On a machine with no ledger, `agtk: defer`, `agtk: direct` and
-`agtk: more` count when they are newer than the last commit pushed; an older one is reported, and you answer
-again. With a person in the session, the loop asks
+to the loop's ledger and takes the label off once no question waits. Without `--apply` it only says what
+it would do. A reply from an account whose write access cannot be confirmed is listed and not applied. The
+label is only a signal: taking it off by hand changes nothing. With a person in the session, the loop asks
 there too and posts the choice as the reply.
 
 Only the newest question about a bug takes an answer, and it takes what the loop can still do when you
@@ -401,14 +404,15 @@ agent made, with its evidence, and every thread waiting for you.
 Then the coordinator makes the pull request mergeable. It hands the wait to
 `agtk pr wait <owner/repo#N> --json`, run in the background, and wakes once on its exit code
 (ADR 0029): the command polls every 5 minutes, reading the head's checks and statuses, lydite's
-results comment as detail (in a repository with a `.lydite/` directory) and the unresolved
-review threads, so a two-hour wait costs the session no model turns. On "action needed", which the command reaches once no check is still running, the
+results comment as detail (in a repository with a `.lydite/` directory), the unresolved
+review threads and the loop's open questions, which it fetches from `agtk-state` and so needs a
+checkout of the repository for. So a two-hour wait costs the session no model turns. On "action needed", which the command reaches once no check is still running, the
 coordinator fixes on the branch whatever it names — a failed check or ❌ lydite row through a
 fresh implementer, a waiting thread through `pr-review-resolver` under the same triage
 contract — pushes, and runs the wait
 again. Lydite green or a referral is done, red is fixed even where lydite is not a required
 check, and `lydite/referral` is the only check allowed to stay pending. Exit 9 means nothing is left to act on
-and the pull request carries `agtk:needs-human` with a question to you: the run applies the answers given by then,
+and a question waits for you: the run applies the answers given by then,
 and with none to apply it stops there and reports the question's link. It merges the source into the
 branch, never rebases it, when the repository requires a current branch. The one cap is 2 hours since the latest push: each run of
 the wait carries its own `--cap 2h`, so each push restarts it, and the same check failing again

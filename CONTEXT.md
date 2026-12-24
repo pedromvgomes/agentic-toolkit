@@ -567,8 +567,7 @@ _Avoid_: retry, rework, patch
 **Owner question**:
 A **Comment thread** the App opens on a pull request when the review loop cannot go on without its
 owner's decision, with `agtk:needs-human` on the pull request. Answered by a reply from an account
-with write access other than the App; removing the label says an answer is ready and is not itself
-one. It is not a **Finding** and its post is not a **Review**.
+with write access other than the App. The label is only a signal, and taking it off answers nothing. It is not a **Finding** and its post is not a **Review**.
 _Avoid_: escalation, prompt, approval request
 
 **Dismissal**:

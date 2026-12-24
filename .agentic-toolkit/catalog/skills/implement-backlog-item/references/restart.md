@@ -123,8 +123,9 @@ and it is run here before step 7.
 
 Each review loop keeps its run state in a ledger outside the worktree, one per phase: `local`
 for `review-implementation`, `pr` for the loop on the pull request ("The ledger" in
-`pr-review-resolver/references/triage.md`). It survives the session that wrote it, so a restart
-that reaches a loop reads it before running anything:
+`pr-review-resolver/references/triage.md`). It survives the session that wrote it, the `pr` one on every
+clone and the `local` one on this clone alone, so a restart that reaches a loop reads it before running
+anything:
 
 ```bash
 agtk code-review loop status --phase local   # or --phase pr
@@ -151,8 +152,8 @@ agtk code-review loop status --phase local   # or --phase pr
   counts against the cap, or `capped` when no pass is left, which is acted on as that outcome
   is.
 - **A lost ledger** — absent although the progress comment or the pull request shows the loop
-  under way, unreadable, or recording a head no longer in the branch's history — is set aside by
-  `begin`. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
+  under way, unreadable, or recording a head no longer in the branch's history — is replaced by
+  `begin`. A `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
   report, and unattended the closing or stop comment, says the ledger was lost and the phase
   restarted. A rebase at step 7 rewrites every head the `local` ledger recorded, so a restart
   whose source moved always restarts that phase. The `pr` ledger is not lost that way: once the
