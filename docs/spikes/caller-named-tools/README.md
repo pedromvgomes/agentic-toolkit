@@ -104,3 +104,12 @@ it.
 
 | Skill | Trial | Outcome | What was changed because of it |
 |---|---|---|---|
+| `/plan-initiative`, `settle-decisions`, `write-feature` | 1 | Passed. Eight questions, the plan and the mockup went through `ask`, one at a time. "Approve, but rename the first Feature" was taken as notes and the plan came back whole. One `finish` call held all three issues, and issues and labels were unchanged. | Nothing |
+| `/detail-feature` | 2 | Passed. One question and the plan went through `ask`; one `finish` call held the item in full; issues and labels were unchanged. | Nothing |
+| `detail-backlog-item` | 3 | Not run to its end: the session's permission rules refused `gh api`, so it could not read the item. It stopped and gave the reason in one `finish` call. | Nothing |
+| `detail-backlog-item`, variables unset | 4 | Not run to its end, for the same reason. Neither tool was called. | Nothing |
+| `implement-backlog-item`, `open-pr`, `review-implementation`, `review-pull-request` | 5 | Not run: waits for a queued item and for the permission rules. | |
+| `implement-backlog-item`, unqueued item | 6 | Not run: waits for the permission rules. | |
+| `panel-code-review` | 7 | Passed. The choice of findings went through `ask`, then one `finish` call. | Nothing |
+| `pr-review-resolver` | 8 | Not run: needs the pull request of trial 5. | |
+| `issue-diagrams` | none | Not exercised: no issue in trials 1 and 2 earned a diagram. | |
