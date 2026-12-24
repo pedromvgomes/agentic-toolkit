@@ -56,7 +56,10 @@ func TestAnOpenQuestionIsAVerdictOfItsOwn(t *testing.T) {
 		"another thread waits too":    {green, append([]githubapp.ReviewThread{other}, asked...), []prwait.Question{opened(1)}, prwait.ActionNeeded, 1, 1, 0},
 		"another account replied":     {green, []githubapp.ReviewThread{questionThread(1, "alice")}, []prwait.Question{opened(1)}, prwait.QuestionOpen, 1, 0, 0},
 		"resolved before its answer":  {green, []githubapp.ReviewThread{resolved}, []prwait.Question{opened(1)}, prwait.QuestionOpen, 1, 0, 0},
-		"on no thread yet":            {green, nil, []prwait.Question{opened(0)}, prwait.QuestionOpen, 1, 0, 0},
+		"on no thread":                {green, nil, []prwait.Question{opened(0)}, prwait.QuestionOpen, 1, 0, 0},
+		"open on an unnumbered one":   {green, []githubapp.ReviewThread{{Path: "c.go", Resolved: true}}, []prwait.Question{opened(0)}, prwait.QuestionOpen, 1, 0, 0},
+		"its comment deleted":         {green, []githubapp.ReviewThread{questionThread(2, "review-app")}, []prwait.Question{opened(1), opened(2)}, prwait.QuestionOpen, 2, 0, 0},
+		"closed, its comment deleted": {green, nil, []prwait.Question{closed}, prwait.Clean, 0, 0, 0},
 		"answered":                    {green, []githubapp.ReviewThread{questionThread(1, "alice")}, []prwait.Question{closed}, prwait.Clean, 0, 0, 1},
 		"answered and resolved":       {green, []githubapp.ReviewThread{resolved}, []prwait.Question{closed}, prwait.Clean, 0, 0, 0},
 		"never posted and closed":     {green, []githubapp.ReviewThread{{Path: "c.go", LastAuthor: "alice"}}, []prwait.Question{{}}, prwait.ActionNeeded, 0, 1, 0},
@@ -81,8 +84,8 @@ func TestAQuestionIsNamedByTheLineAPersonReads(t *testing.T) {
 	cut := githubapp.ReviewThread{ID: 3, Path: "c.go", Body: "<!-- never closed"}
 	res := waitForOwner(&fakeReader{states: []state{{pr: open(headA), runs: []githubapp.CheckRun{run("build", "completed", "success")},
 		threads: []githubapp.ReviewThread{questionThread(1, "review-app"), bare, cut}}}}, opened(1), opened(2), opened(3), opened(0))
-	want := []string{"a question of the review loop is on no thread yet: run `agtk code-review ask` again",
-		"**This bug needs your decision.**", "<!-- agtk -->", "<!-- never closed"}
+	want := []string{"**This bug needs your decision.**", "<!-- agtk -->", "<!-- never closed",
+		"a question of the review loop is on no thread: run `agtk code-review ask` again"}
 	var got []string
 	for _, q := range res.Questions {
 		got = append(got, q.Excerpt)

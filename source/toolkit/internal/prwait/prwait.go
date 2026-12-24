@@ -583,11 +583,11 @@ func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
 	for _, q := range p.questions {
 		if q.Thread != 0 {
 			asks[q.Thread] = q
-		} else if q.Open {
-			j.questions = append(j.questions, Thread{Excerpt: unposted})
 		}
 	}
+	read := map[int64]bool{}
 	for _, thread := range p.threads {
+		read[thread.ID] = true
 		named := Thread{Path: thread.Path, Outdated: thread.Outdated, Excerpt: excerpt(thread.Body)}
 		q, asked := asks[thread.ID]
 		switch {
@@ -601,11 +601,17 @@ func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
 			j.waiting = append(j.waiting, named)
 		}
 	}
+	for _, q := range p.questions {
+		if q.Open && (q.Thread == 0 || !read[q.Thread]) {
+			j.questions = append(j.questions, Thread{Excerpt: unposted})
+		}
+	}
 	return j
 }
 
-// unposted stands for a question that has no thread.
-const unposted = "a question of the review loop is on no thread yet: run `agtk code-review ask` again"
+// unposted stands for a question that has no thread: it was never posted, or its
+// comment was deleted.
+const unposted = "a question of the review loop is on no thread: run `agtk code-review ask` again"
 
 // settled reports that nothing is still running: every pending item is the
 // placeholder for a head with no checks, or lydite/referral, which waits for
