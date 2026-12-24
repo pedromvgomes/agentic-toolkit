@@ -51,9 +51,9 @@ through `ExitPlanMode` opens with a summary of what it covers too.
      ├─ write every item          → detail-backlog-item   tasks, files, ratings; stubs lose agtk:stub
      └─ docs pull request with the changed CONTEXT.md / ADRs, when there are any
 
-  ── you read the items and add agtk:queued ───────────────────
-     then run /implement-backlog-item owner/repo#42   in a fresh session, or after /clear
-     or let the Factory dispatch each item as its predecessor lands
+  ── the items are queued ─────────────────────────────────────
+     by the Factory, which dispatches each item as its predecessor lands
+     or by you: add agtk:queued, then run /implement-backlog-item owner/repo#42   in a fresh session, or after /clear
 
   ── session 3, one per item ──────────────────────────────────
    implement-backlog-item owner/repo#42          model: sonnet
@@ -183,6 +183,7 @@ on the same Initiative reuses the Features and items whose titles match and dupl
 **Nothing is queued.** `agtk:queued` is the act that vouches for an item's body (ADR 0028), so a
 session that queued what it had just written would be vouching for its own text. No planning
 command and neither writing skill ever applies it, and a stub is never queued while it is a stub.
+Dropping `agtk:stub` is what releases an item: from then on a Factory may queue it.
 
 ### Mockups
 
@@ -207,9 +208,8 @@ changed — and the approval of that plan stands for every item it then writes t
 `detail-backlog-item`. It may propose a different cut: an item split, merged or added. Items it
 drops are reported and never closed, and an item already carrying `agtk:queued` is left as it is.
 
-After it, every item of the Feature is a backlog item and not a stub, so the whole Feature can be
-queued at once: the blocked-by links keep each item waiting for the one before it, and a Factory
-can pick them up one after another.
+After it, every item of the Feature is a backlog item and not a stub: the blocked-by links keep each
+item waiting for the one before it, and a Factory can pick them up one after another.
 
 `detail-backlog-item` also does one item on its own: on an item carrying `agtk:stub` or
 `agtk:needs-info`, it settles what is open with `settle-decisions`, has the body reviewed by
@@ -218,18 +218,30 @@ something it needs open, or when an earlier item's work made it stale.
 
 ## Starting an item
 
-Nothing picks an item up on its own; a person starts it, one of two ways:
+An item starts one of two ways:
 
-- **Run `/implement-backlog-item owner/repo#N`** in a fresh session, or after `/clear`. The
-  planning command's opus has ended there, so the session runs on the sonnet default.
-- **Add `agtk:queued` to the item**, once you have read its body. Wherever a Factory watches the
-  repository, its **Dispatcher** starts a **Workflow Execution** whose agentic **Step** runs
+- **You run it.** Add `agtk:queued`, then run `/implement-backlog-item owner/repo#N` in a fresh
+  session, or after `/clear`. The planning command's opus has ended there, so the session runs on
+  the sonnet default.
+- **The Factory runs it**, wherever one watches the repository. It queues a detailed item that has
+  no open predecessor and no state label but `agtk:blocked`, with no person reading the body first,
+  and it also takes an item you queued. Its **Dispatcher** starts a **Workflow Execution** whose agentic **Step** runs
   `/implement-backlog-item owner/repo#N --unattended --sha256 <hash> --trusted-app <slug>`, with
   the hash of the body the Factory verified and the slug of the **Factory App**.
 
-`agtk backlog verify` trusts only an item carrying `agtk:queued`, so either way the item is
-queued by a person who has read its body. Run by hand on an unqueued item, the session stops with
-`not-queued`; wherever a Factory watches the repository, queuing also hands the item to it.
+`agtk backlog verify` trusts only an item carrying `agtk:queued`. Run by hand on an unqueued item,
+the session stops with `not-queued`; wherever a Factory watches the repository, queuing also hands
+the item to it.
+
+What `verify` proves is that everybody who wrote or edited the body has write access and that one of
+them, or the Factory App, queued it. It does not prove that a person read it: on an item the Factory
+queued, the pull request is the first thing a person has to look at (ADR 0064).
+
+**On a network that refuses GraphQL**, a claude.ai cloud session's among them, `verify` cannot read
+who edited the body, and needs the hash a full verification printed. The Factory passes it. To start
+such a session yourself, run `agtk backlog verify owner/repo#N` where GraphQL answers, then
+`/implement-backlog-item owner/repo#N --sha256 <hash>` in the session. Without it the run stops with
+`graphql-unavailable`.
 
 ## Stage three: `implement-backlog-item`
 
@@ -391,13 +403,14 @@ other item's body, and it queues nothing.
 
 The steps are the same. Interactive, a person is present: the skill waits for a yes before moving
 the branch, reports every stop in the session, and never comments on the item or changes a label
-beyond the pickup swap and its undoing at a stop.
+beyond the pickup swap and `agtk:needs-human` at a stop after it.
 Unattended (`--unattended`), nothing waits for a yes, every task is pushed once committed, and
 **every stop is a comment on the item plus a label** — `agtk:failed` when the run broke before a
 pull request existed, `agtk:needs-human` when it reached a question only a person can answer,
 `agtk:needs-info` when the body left open something it should have settled — with `agtk:queued`
-and `agtk:in-progress` removed so the item is not dispatched again. An interactive stop removes
-`agtk:in-progress` too, and leaves the item unqueued for a person to re-queue. A run that opens its pull request
+and `agtk:in-progress` removed so the item is not dispatched again. An interactive stop after the
+pickup leaves the item `agtk:needs-human` too, so the Factory does not take it for a ready one, and a
+person re-queues it. A run that opens its pull request
 leaves the item `agtk:in-review`.
 
 ## Several pull requests
@@ -415,7 +428,7 @@ item 3  →  owner/repo#45   in full    blocked by #43
 ```
 
 A session started on an item whose predecessors are not all done stops and names them. Because
-every item is detailed before the first is built, the Feature can be queued whole and the
+every item is detailed before the first is built, the
 Factory can take the items one after another. The pull request for item 3, the last, closes the
 Feature too, and the last Feature's last item closes the Initiative.
 

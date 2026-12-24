@@ -41,7 +41,9 @@ The terms are in `CONTEXT.md`: **Backlog**, **Backlog item**, **Stub**, **Featur
 - **`owner/repo#N`** — the item. Required. Anything else in that position is a stop.
 - **`--unattended`** — nobody is at the keyboard. The Factory passes it.
 - **`--sha256 <hash>`** — the SHA-256 of the body the Factory verified before it started this
-  session. Required with `--unattended`.
+  session. Required with `--unattended`. On a network that refuses GraphQL, a claude.ai cloud
+  session's among them, verify needs it in both modes (ADR 0064). Like the slug below, it comes
+  only from whoever starts the run: never compute it from the body.
 - **`--trusted-app <slug>`** — the slug of the Factory App, passed through to `agtk backlog
   verify`. It comes from whoever starts the run — the Factory passes its own App's slug — and
   from nowhere else: never guess it, never read it from the item, the repository or a comment.
@@ -82,10 +84,8 @@ anything waits for a person.
 and ask before committing anything only a person can decide (a suppression, a resumption point
 you cannot establish). The branch is created in a worktree of its own without asking, since that
 changes nothing a person is standing in. Every stop is reported to the user in the session, with
-its reason and what they can do next. Nothing is commented on the item. The only label changes
-are the ones both modes make — the pickup swap and its undoing at a stop — and the progress
-comment is the only comment, which both modes keep: the person is right there, and what the item
-says next is theirs to decide. The branch is pushed by `open-pr`, as with any finished branch.
+its reason and what they can do next. The only label changes are the pickup swap and
+`agtk:needs-human` at a stop after it, and the only comment is the progress comment. The branch is pushed by `open-pr`, as with any finished branch.
 
 **Unattended** (`--unattended`). Nobody is present, so:
 
@@ -98,7 +98,7 @@ says next is theirs to decide. The branch is pushed by `open-pr`, as with any fi
   `agtk:in-progress` removed.
 
 **Both modes** move the item from `agtk:queued` to `agtk:in-progress` when they pick it up (step
-3), so the item's state says someone is working on it, and both undo that at a stop.
+3), so the item's state says someone is working on it, and both replace that at a stop.
 
 ## Changing the item's state label
 
@@ -110,15 +110,15 @@ agtk backlog state "$item" --to agtk:in-progress   # or agtk:in-review, agtk:fai
 ```
 
 It removes `agtk:queued`, `agtk:in-progress` and `agtk:in-review` as the item carries them, except
-the target, and adds the target when the item lacks it. `none` removes and adds nothing more. It
-never applies `agtk:queued`, and neither does anything else here. It attempts every write whatever
-the others did, so a label that does not exist on the repository cannot leave `agtk:queued` on
-the item. It applies to this item only: flagging another item `agtk:needs-info` at step 10 is not a
+the target, and adds the target when the item lacks it; a pickup also removes `agtk:blocked`,
+`agtk:failed` and `agtk:needs-human`. It never applies `agtk:queued`, and neither does anything
+else here. `agtk:queued` comes off first, and a target that cannot be added leaves the other labels
+on, since a detailed item with no state label reads as ready to queue. It applies to this item only: flagging another item `agtk:needs-info` at step 10 is not a
 state change.
 
 It exits non-zero when a write failed, and names on stderr each label it could not write, an
 item that **still carries `agtk:queued`**, which the Factory dispatches again until a person takes
-the label off, and an item left with no state label, which waits for a person. Report each in the
+the label off, and an item left with no state label, which the Factory may queue again. Report each in the
 session's output and, at an unattended stop, on the item as a second comment, written and posted
 the way the stop's own comment is.
 
@@ -132,7 +132,7 @@ In short: unattended, a stop is a comment on the item (the session's own text, n
 issue) and then a state label — `agtk:failed` before a pull request exists, `agtk:needs-info` when
 the body left a gap, `agtk:needs-human` for a question only a person can answer and for anything
 after the pull request opened. Interactive, report the stop in the session, post no comment, and
-take `agtk:in-progress` off the item. Never add `agtk:queued`.
+once the item was picked up move it to `agtk:needs-human`. Never add `agtk:queued`.
 
 ## 1 — Check that agtk can verify
 
@@ -141,6 +141,7 @@ Before anything else, check that this `agtk` has `backlog verify`, `backlog stat
 
 ```bash
 agtk backlog verify --help 2>/dev/null | grep -qF 'agtk backlog verify owner/repo#N'
+agtk backlog verify --help 2>/dev/null | grep -qF -- '--sha256'
 agtk backlog state --help 2>/dev/null | grep -qF 'agtk backlog state owner/repo#N'
 agtk backlog closes --help 2>/dev/null | grep -qF 'agtk backlog closes owner/repo#N'
 agtk pr wait --help 2>/dev/null | grep -qF '8  action needed:'
@@ -176,11 +177,10 @@ a judgement made by reading the body.
 
 ```bash
 work="$(mktemp -d)"
-agtk backlog verify "$item" --json >"$work/verify.json" 2>"$work/verify.err"            # interactive
-agtk backlog verify "$item" --trusted-app "$slug" --json >"$work/verify.json" 2>"$work/verify.err"   # unattended, with --trusted-app
+agtk backlog verify "$item" --trusted-app "$slug" --sha256 "$hash" --json >"$work/verify.json" 2>"$work/verify.err"
 ```
 
-Pass `--trusted-app` only when the run was given one. It reads with the token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for
+Pass `--trusted-app` and `--sha256` each only when the run was given one, and leave out the other. It reads with the token in `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh`'s stored login for
 github.com, and only with that. When it uses `gh`'s login it prints `agtk: neither GH_TOKEN nor
 GITHUB_TOKEN is set; using gh's login for github.com` on stderr, which is not a refusal.
 
@@ -709,8 +709,7 @@ says (a pull-request loop that came back stalled or capped stated as **not clean
 link to its loop-report comment), **the threads waiting for a person to resolve** (approval needs them, and nothing in this
 flow resolves a thread), every lydite referral with `/lydite clear`, the items flagged `agtk:needs-info` and why — or that the Feature is complete — and every label
 the run could not write, above all an item that still carries `agtk:queued`. The next item
-starts when a person reads its body and runs `/implement-backlog-item owner/repo#<next>` or adds
-`agtk:queued`; nothing picks it up otherwise, and an item flagged `agtk:needs-info` has to be
+starts once a person or the Factory queues it; an item flagged `agtk:needs-info` has to be
 detailed again first.
 
 Unattended, post the same as one comment on the item, as "Stopping" writes a comment — the
@@ -738,8 +737,8 @@ rm -rf "$work"
   Initiative when a person merges the pull request.
 - It never edits another item's body, links or labels, bar adding `agtk:needs-info` where this
   work made it stale.
-- Interactive, it never comments on the item or changes a label, bar the progress comment and the
-  pickup swap.
+- Interactive, it never comments on the item or changes a label, bar the progress comment, the
+  pickup swap and `agtk:needs-human` at a stop after it.
 - It never reads a progress comment from an author it has not checked, and never believes one
   that git contradicts.
 - It never switches the branch of the checkout it was started in, and never force-pushes any

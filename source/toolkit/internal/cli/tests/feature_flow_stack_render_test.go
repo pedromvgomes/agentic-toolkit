@@ -1038,6 +1038,42 @@ func TestNoRenderedSkillOrCommandRunsAFullLabelSync(t *testing.T) {
 	}
 }
 
+// Where GraphQL is refused, only the hash the run was started with lets verify
+// answer (ADR 0064), and a hash the session computed would vouch for itself.
+func TestImplementBacklogItemPassesTheHashItWasStartedWithToVerify(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+	skill := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")), " ")
+	for _, want := range []string{
+		`agtk backlog verify "$item" --trusted-app "$slug" --sha256 "$hash" --json`,
+		"agtk backlog verify --help 2>/dev/null | grep -qF -- '--sha256'",
+		"never compute it from the body",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("implement-backlog-item lacks %q", want)
+		}
+	}
+	stopping := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")), " ")
+	if !strings.Contains(stopping, "Never compute that hash here") {
+		t.Error("the graphql-unavailable stop does not forbid computing the hash")
+	}
+}
+
+// The Factory queues detailed items with no person reading them first (ADR
+// 0064), so no command tells the user that only a person starts an item.
+func TestNoPlanningCommandSaysOnlyAPersonQueues(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+	for _, rel := range []string{".claude/commands/detail-feature.md", ".claude/commands/plan-initiative.md",
+		".claude/skills/detail-backlog-item/SKILL.md", ".claude/skills/write-feature/SKILL.md"} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		if strings.Contains(text, "only a person starts it") || strings.Contains(text, "until a person has queued it") {
+			t.Errorf("%s says only a person queues an item", rel)
+		}
+		if !strings.Contains(text, "Factory") {
+			t.Errorf("%s does not say a Factory may queue the item", rel)
+		}
+	}
+}
+
 // Queuing is the act that vouches for an item's body (ADR 0028). A skill that
 // queued what it had just written would vouch for its own text, and a queued
 // stub would hand the Factory an item with nothing to implement.
@@ -1593,7 +1629,8 @@ func TestImplementBacklogItemNeverReadsALaterItemsText(t *testing.T) {
 }
 
 // Picking an item up moves it from queued to in progress in both modes, and
-// both modes undo that at a stop, so the state never claims work nobody is doing.
+// an interactive stop moves it on to needs-human: the state never claims work
+// nobody is doing, and an unfinished item never reads as ready to queue.
 func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -1603,8 +1640,13 @@ func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 		t.Errorf("implement-backlog-item does not swap queued for in-progress on pickup:\n%s", pickup)
 	}
 	interactive := readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")
-	if !strings.Contains(interactive, `agtk backlog state "$item" --to none`) {
-		t.Error("an interactive stop leaves the item claiming work nobody is doing")
+	if !strings.Contains(interactive, `agtk backlog state "$item" --to agtk:needs-human`) ||
+		strings.Contains(interactive, "--to none") {
+		t.Error("an interactive stop leaves the item claiming work nobody is doing, or looking ready to queue")
+	}
+	save := readRendered(t, apply, ".claude/skills/detail-backlog-item/references/mid-work-save.md")
+	if !strings.Contains(save, "created with `agtk:needs-human`") {
+		t.Error("a mid-work save looks ready to queue")
 	}
 
 	// The first stop can label the item agtk:failed, so the labels it names

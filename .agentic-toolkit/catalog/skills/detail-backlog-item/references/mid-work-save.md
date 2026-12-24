@@ -48,5 +48,6 @@ step 5 does, from a file with `-F body=@`. The restart refuses a branch outside
 posts the comment. The branch's old name stays on the remote, deliberately: this skill never
 deletes a branch, and a person removes it once the item no longer needs it. A branch that cannot
 be renamed and pushed is left out of the comment, and **State** says the work is not resumable by a
-session. The item carries no state label: it is unqueued, and `agtk backlog list` shows it only by
-its kind label.
+session. The item is created with `agtk:needs-human` beside its kind label, so the Factory
+does not queue it: with no state label it would read as ready. A person queues it when the work is
+to be taken up.
