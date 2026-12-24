@@ -19,6 +19,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -1019,12 +1020,17 @@ func relaysReview(t *pullRequestTarget, result *reviewrun.Review, flags runFlags
 // instruction embedded in that diff has no legitimate way to reach the
 // caller's own token or the relay this machine would otherwise dispatch to;
 // removing them here is what makes that true regardless of the sandbox a
-// provider gives its own child. Everything that needs one of these has
-// already read it by the time a panel starts: a pull request's target is
-// resolved, its prior reviews and threads are read, and a relay route, if
-// there is one, already holds its own token rather than this process's
-// environment.
+// provider gives its own child. They are never put back, so that holds for a
+// reviewer whenever it is started.
+//
+// This process has read what it needs of them by the time a panel starts: a
+// pull request's target is resolved, its prior reviews and threads are read,
+// and a relay route, if there is one, holds its own token. What needs a token
+// after the panel is git, whose credential helper may read it from the
+// environment when the loop's state is saved: reviewgit keeps the tokens in
+// memory and hands them to each git call that talks to a remote.
 func scrubDispatchSecrets() {
+	reviewgit.KeepForRemotes("GH_TOKEN", "GITHUB_TOKEN")
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", relayVariable} {
 		_ = os.Unsetenv(name)
 	}

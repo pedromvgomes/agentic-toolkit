@@ -118,3 +118,31 @@ func TestFetchCommitBringsOnlyACommitTheRepositoryLacks(t *testing.T) {
 		t.Errorf("the refs moved from\n%s\nto\n%s", refs, got)
 	}
 }
+
+// A kept variable reaches only the git that talks to a remote, and only while
+// the process's environment does not hold it.
+func TestOnlyNetworkIsHandedAKeptVariable(t *testing.T) {
+	const name, unset = "AGTK_TEST_KEPT", "AGTK_TEST_NEVER_SET"
+	t.Setenv(name, "kept")
+	KeepForRemotes(name, unset)
+	r := Repo{Dir: t.TempDir()}
+	show := []string{"-c", "alias.show-kept=!echo \"${" + name + "-unset} ${" + unset + "-unset}\"", "show-kept"}
+	want := func(what, want string, run func(...string) (string, error)) {
+		t.Helper()
+		if got, err := run(show...); err != nil || got != want {
+			t.Errorf("%s: git saw %q, %v, want %q", what, got, err, want)
+		}
+	}
+
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	want("Network with the variable gone", "kept unset", r.Network)
+	want("Git with the variable gone", "unset unset", r.Git)
+	if _, set := os.LookupEnv(name); set {
+		t.Errorf("%s is back in the process's environment", name)
+	}
+
+	t.Setenv(name, "current")
+	want("Network with the variable set", "current unset", r.Network)
+}

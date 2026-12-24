@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Repo is the repository git runs in.
@@ -71,10 +72,34 @@ func (r Repo) Head() (string, error) {
 	return r.Git("rev-parse", "HEAD")
 }
 
+// keptForRemotes holds the value of each variable KeepForRemotes was given, by
+// its name.
+var keptForRemotes sync.Map
+
+// KeepForRemotes remembers, in memory, the value of each named environment
+// variable that is set, for Network to hand to git once the process's
+// environment no longer holds it. A credential can so be taken out of the
+// environment every child inherits and still reach the git calls that need it.
+func KeepForRemotes(names ...string) {
+	for _, name := range names {
+		if value, set := os.LookupEnv(name); set {
+			keptForRemotes.Store(name, value)
+		}
+	}
+}
+
 // Network is Git for a command that talks to a remote, which fails where git
-// would otherwise wait for a password.
+// would otherwise wait for a password. Git is given the variables KeepForRemotes
+// kept, except one the process's environment holds, whose value there wins.
 func (r Repo) Network(args ...string) (string, error) {
-	out, err := r.Run([]string{"GIT_TERMINAL_PROMPT=0"}, nil, args...)
+	env := []string{"GIT_TERMINAL_PROMPT=0"}
+	keptForRemotes.Range(func(name, value any) bool {
+		if _, set := os.LookupEnv(name.(string)); !set {
+			env = append(env, fmt.Sprintf("%s=%s", name, value))
+		}
+		return true
+	})
+	out, err := r.Run(env, nil, args...)
 	return strings.TrimSpace(string(out)), err
 }
 

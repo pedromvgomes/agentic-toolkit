@@ -252,6 +252,36 @@ func TestThePullRequestsFirstReviewCarriesWhatTheLocalPhaseLeftOpen(t *testing.T
 	wantPosted(t, "the second review", l.review(false, own), own)
 }
 
+// Every save of a pull request pass reaches the remote with the user's GH_TOKEN
+// in git's environment, where a credential helper reads it: the one that opens
+// the pass, the one that carries the local findings in and the one that records
+// the review, the last two after the panel has run.
+func TestEverySaveOfAPullRequestPassHasTheUsersToken(t *testing.T) {
+	t.Setenv("GH_TOKEN", "ghp_user")
+	l := newLocalPhase(t)
+	f := bug(4, "unfixed")
+	l.pass([]reviewrun.Finding{f}, decided(f, nil))
+	log := filepath.Join(l.files, "pushes")
+	hooks := t.TempDir()
+	hook := fmt.Sprintf("#!/bin/sh\necho \"token=$GH_TOKEN\" >>'%s'\n", log)
+	if err := os.WriteFile(filepath.Join(hooks, "pre-receive"), []byte(hook), 0o700); err != nil { // #nosec G306 -- git runs a hook only when it is executable
+		t.Fatal(err)
+	}
+	loopGit(t, loopGit(t, l.work, "config", "remote.origin.pushurl"), "config", "core.hooksPath", hooks)
+
+	seam := clientSeam{dir: registration(t), doer: postingDoer(l.base, l.headSHA, reviewsOf())}
+	if _, stderr, err := loopRunIn(t, l.work, loopRunArgs{pr: 7}, seam, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
+		t.Fatalf("the pass failed: %v\n%s", err, stderr)
+	}
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("token=ghp_user\n", 3); string(got) != want {
+		t.Errorf("the pushes ran with\n%swant\n%s", got, want)
+	}
+}
+
 // A machine holding no registration posts through the relay, and hands over the
 // same findings once.
 func TestARelayedFirstReviewCarriesTheLocalFindingsOnce(t *testing.T) {
