@@ -559,57 +559,262 @@
       "path": "source/toolkit/internal/reviewgit/reviewgit.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prwait.go:240",
+        "source/toolkit/internal/cli/prwait.go:282-290",
+        "source/toolkit/internal/githubapp/files.go:29-31",
+        "source/toolkit/internal/githubapp/issues.go:36-39"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 290,
+        "failure_scenario": "A user follows the message at prwait.go:240 and sets GH_TOKEN to a fine-grained token with Pull requests, Checks and Commit statuses read, but not Contents. They run `agtk pr wait o/r#7`, even on a repository that never ran a review loop. Every other read succeeds, and the contents read is refused with 403. ReadFile returns ErrForbidden, every poll fails, and after three polls the wait exits 6 (could not read) instead of giving a verdict. If GitHub answers that missing permission with 404 instead, loopQuestions returns no question, and a pull request with an open Owner question is reported clean with exit 0. I could not confirm which status GitHub returns for each token type.",
+        "fingerprint": "9be9428d9aaa",
+        "issue": "`agtk pr wait` now needs a token that can read repository contents, and nothing says so. The no-token message still asks only for a token that can read \"its pull requests and checks\". The comment here also reasons that a token which read the pull request will get a 404 only when the file is absent, but pull-request access and contents access are separate permissions on fine-grained and Actions tokens.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prwait.go",
+        "roots": [
+          5043487288
+        ],
+        "severity": "AMBER",
+        "start_line": 282,
+        "suggestion": "Name the contents read permission in the no-token message, the command help and ADR 0029, and add it to the error returned on ErrForbidden. To make a 404 trustworthy, confirm once per wait that the token can read contents, for example by reading the repository root, before treating a 404 as \"no loop asked\"."
+      },
+      "fingerprint": "9be9428d9aaa",
+      "fix_files": [
+        "source/toolkit/internal/cli/prwait.go",
+        "source/toolkit/internal/cli/tests/testdata/golden/contract/pr-wait-without-a-token.txt",
+        "docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md"
+      ],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "cddb0dad1f77381a8000469329d574760251831b",
+        "fingerprints": [
+          "2bbf627dc7c1"
+        ]
+      },
+      "line": 282,
+      "loses": "A user who gives the wait exactly the token its own message asks for gets exit 6 after three polls and never a verdict, on every pull request of a private repository, and nothing names the missing permission.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/cli/prwait.go",
+      "reachable_by": "source/toolkit/internal/cli/prwait.go:240",
+      "reason": "loopQuestions reads loops/<branch>/pr.json through the contents endpoint on every poll (prwait.go:282, githubapp/files.go:29), for every pull request that is not from a fork. The no-token message still asks only for a token that can read pull requests and checks (prwait.go:240), and neither the help nor ADR 0029 names contents. On a private repository, a token made to that description passes the other reads and is refused this one. classifyRead makes a 403 ErrForbidden, loopQuestions returns it, and three failed polls end the wait with exit 6. The comment at prwait.go:283-284 also reads pull-request access as proof of contents access, which are separate permissions. What GitHub answers for the missing permission is not settled by the tree. The 404 half (a false clean) is therefore unconfirmed, and no extra request per wait is proposed for it: naming the permission closes the route by which a user arrives with such a token.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "the golden pr-wait-without-a-token.txt",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:53-58",
+        "source/toolkit/internal/reviewgit/reviewgit.go:104-117",
+        "source/toolkit/internal/reviewgit/reviewgit.go:162-168",
+        "source/toolkit/internal/reviewloop/home.go:44-48"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 125,
+        "failure_scenario": "In a shallow clone (a cloud session or CI checkout) of a large repository or on a slow link, any pr-phase command calls homeOf (reviewloop/home.go:46). That calls CompleteHistory, which runs `git fetch --unshallow` through Network. The download takes more than 5 minutes while still transferring, so the context expires and git is SIGKILLed. The command refuses with `the remote did not answer in time`, although the remote was answering. Git holds shallow.lock during a deepening fetch and could not clean it up. The next pr-phase command then fails with `Unable to create '.git/shallow.lock': File exists` until someone deletes the file by hand. Even without the lock, each retry restarts the download and hits the same limit, so the pr phase can never start in that clone. I did not run git to confirm the leftover lock; it rests on git's fetch-pack behaviour.",
+        "fingerprint": "63b46e7ea928",
+        "issue": "The network limit is a total time budget, and git is ended with SIGKILL (the exec.CommandContext default). A fetch that is still making progress is killed after five minutes. SIGKILL also stops git from removing its lock files, so an interrupted `fetch --unshallow` can leave `.git/shallow.lock` behind and make every later unshallow fail.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5043487293
+        ],
+        "severity": "AMBER",
+        "start_line": 116,
+        "suggestion": "Set `cmd.Cancel` to send SIGTERM so git runs its lock-file cleanup, with WaitDelay as the hard-kill fallback. For fetches, bound silence rather than total time, for example with `-c http.lowSpeedLimit=... -c http.lowSpeedTime=...` and ssh ServerAlive options, or give the unshallow fetch a much larger limit."
+      },
+      "fingerprint": "63b46e7ea928",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/remote_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "94f79398f7e69bbdc793b5c052dd8374754e6a33",
+        "fingerprints": [
+          "d1a073a9dc81"
+        ]
+      },
+      "line": 116,
+      "loses": "Whoever runs the pr phase in a shallow clone of a repository whose history takes over five minutes to fetch cannot start it at all, and a leftover shallow.lock makes later attempts fail until it is deleted by hand.",
+      "needs": [
+        {
+          "condition": "completing the shallow clone's history takes longer than the five-minute limit, or the remote goes silent partway through it",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:106"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/home.go:46",
+      "reason": "Network bounds the whole command at five minutes (reviewgit.go:106, 111-116). run uses exec.CommandContext and sets no Cancel, so the deadline sends SIGKILL (reviewgit.go:53). homeOf calls CompleteHistory for every pr-phase command (home.go:46), and in a shallow clone that is `git fetch --unshallow` through the same limit (reviewgit.go:162, 168). A fetch still transferring at five minutes is killed and refused as 'did not answer in time', and each retry starts the download again, so the phase cannot start in that clone. A git that gets SIGKILL cannot remove its lock files. That a deepening fetch holds shallow.lock while it receives the pack is from knowledge of git; I could not run it. The kill signal is wrong either way. Reproduced: a killed `git fetch --unshallow` left .git/shallow.lock and the next fetch refused; one sent SIGTERM left nothing.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAGitEndedForItsTimeCleansUpAfterItself",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewloop/open.go:83-85",
+        "source/toolkit/internal/reviewloop/shape.go:76-88",
+        "source/toolkit/internal/cli/codereview_carry.go:113"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 87,
+        "failure_scenario": "A clone's local ledger was handed over by a build that wrote `{\"pull_request\": 7, \"at\": ...}`, which is what HandOver wrote before this diff. The user updates agtk and runs `agtk code-review run --pr 7`. checkShape fails with `handed_over has no 'fingerprints'`, readLocal reports the ledger lost, and carriedFindings only prints a warning, so findings left open since the hand-over are not added to the review. The next local `loop begin` renames the ledger to `.lost-<time>` and starts again at pass 1. I could not tell whether a released build ever wrote that shape. If none did, only checkouts used with development builds are affected.",
+        "fingerprint": "8b6c1e3bb68d",
+        "issue": "`handed_over.fingerprints` is required while the ledger version stays the same. A local ledger whose `handed_over` holds only `pull_request` and `at`, the shape this diff replaces, becomes unreadable as a whole. Every finding, decision and pass it holds is then treated as lost.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/shape.go",
+        "roots": [
+          5043487296
+        ],
+        "severity": "AMBER",
+        "start_line": 85,
+        "suggestion": "Accept a `handed_over` with no `fingerprints` key and validate the key only when it is present. An absent list then reads as nothing handed over, and the next review's thread suppression handles findings already posted."
+      },
+      "fingerprint": "8b6c1e3bb68d",
+      "fix_files": [],
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "d24fd658083e8fee6bf900811fcf241d0106d9fd",
+        "fingerprints": [
+          "386de1e24244"
+        ]
+      },
+      "line": 85,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched the whole tree for handed_over and HandOver. The one writer is open.go:83, called only from codereview_carry.go:113, and it always writes fingerprints. No release note under docs/releases names the key or agtk-state. I also searched every local ledger in this repository's agtk-review-ledger directory, and none holds a handed_over key. Per the launching session, the key exists only on this unmerged branch and the tool has one user, so no ledger of the older shape is there to be read.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewloop/shape.go",
+      "reachable_by": null,
+      "reason": "Nothing writes the shape the scenario needs. HandOver is the only code that sets handed_over (open.go:83-84), and it always writes fingerprints; a ledger nothing was handed over from has no such key, and checkShape accepts that (shape.go:76-81). The finding itself says it could not tell whether any released build wrote the older shape. Accepting a missing key would add a tolerance for a document no code in the tree produces.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "a13f67ac4c7773ed3b722ee0c721e39e869a1eda",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/triagecheck/record.go:41",
+        "source/toolkit/internal/triagecheck/record.go:749-768",
+        "source/toolkit/internal/triagecheck/record.go:1050-1053",
+        "source/toolkit/internal/reviewloop/shape.go:595-601",
+        "source/toolkit/internal/reviewloop/ledger.go:490-496",
+        "source/toolkit/internal/reviewloop/home.go:200-205"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 601,
+        "failure_scenario": "In the pr phase the findings document is built by hand from thread markers (.agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:923-935). The Fixer writes an extra thread's fingerprint wrongly, for example `v1 0123456789ab` copied with the marker version, upper-cased, or truncated. checkReviewed (triagecheck/record.go:754) only requires the reviewed fingerprints to be present and allows extra ones. `shaped` only checks that the value is a string. The finding ends `unfixed` or `asked`, or is a GREEN remark, which defaults to `left` (remarkOutcome). recordPass returns no error, and `ledger.Save()` pushes the state to agtk-state with exit 0. The next `loop status`, `ask`, `answers` or `begin` calls checkShape, gets `entry N 'fingerprint' is ..., not a fingerprint`, and reports the ledger lost. `readForBegin` gets a nil stored document, so it starts a new ledger at pass 1 without `carried_in` or `questions`. `agtk pr wait` exits 6 after three polls.",
+        "fingerprint": "c23a67e3d3c3",
+        "issue": "The new fingerprint check runs only when the ledger is read. `triage record` writes pr-phase entries whose fingerprint was only checked to be a string. A pass can therefore be recorded and saved successfully, and every later command then finds the ledger unreadable. The whole pr ledger is then treated as lost: passes, decisions, open questions, carried findings and the raised cap.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/shape.go",
+        "roots": [
+          5043487299
+        ],
+        "severity": "AMBER",
+        "start_line": 595,
+        "suggestion": "Apply the same check in triagecheck when a pr-phase pass is recorded, as a form error naming the malformed fingerprint. The step then stays open and nothing unreadable is saved. Alternatively, have Ledger.Save run checkShape and refuse to write a ledger it could not read back."
+      },
+      "fingerprint": "c23a67e3d3c3",
+      "fix_files": [
+        "source/toolkit/internal/triagecheck/record.go",
+        "source/toolkit/internal/reviewloop/shape.go",
+        "source/toolkit/internal/triagecheck/shared_test.go",
+        "source/toolkit/internal/triagecheck/redesign_test.go",
+        "source/toolkit/internal/triagecheck/reviewed_test.go"
+      ],
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+        "fingerprints": [
+          "dddfbaee5106"
+        ]
+      },
+      "line": 595,
+      "loses": "The owner loses the pull request's loop state: its passes, decisions, open questions, carried findings and raised cap read as lost, and the phase restarts at pass 1.",
+      "needs": [
+        {
+          "condition": "the Fixer miscopies the fingerprint of a thread the pass's review did not list as one to decide, such as a GREEN remark",
+          "line": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:931"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/toolkit/internal/reviewloop/shape.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:931",
+      "reason": "record accepts any string as a finding's fingerprint (record.go:41, 84), and checkReviewed lets the findings document carry more than the review reported (record.go:749-768). A GREEN remark is in no such list, since only findings that must be decided are, and it is recorded `left` by default (record.go:1050-1053). Save checks no shape (ledger.go:124, home.go:200-205). Every read then runs checkAskedFingerprint, which refuses a pr entry ending asked, unfixed or left whose fingerprint is not 12 hex digits (shape.go:595-601), and readStored answers that the whole ledger is unreadable (ledger.go:490-496). So one miscopied fingerprint is recorded with exit 0 and the next command finds the ledger lost. The value is hand-copied from a thread's marker by a model, as the contract instructs. Fixed at the save, for every field at once, rather than by a check of the fingerprint in record.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestALedgerThatCouldNotBeReadBackIsNotSaved",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
-    "opened_by": "run",
-    "pass": 2,
-    "review_base": "cb9ea0cba83838cabc90397bc6c646f349404363",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-24T07:28:20Z",
-      "available": true,
-      "cost_usd": 4.707606,
-      "fingerprints": [
-        "63b46e7ea928",
-        "8b6c1e3bb68d",
-        "9be9428d9aaa",
-        "c23a67e3d3c3"
-      ],
-      "head": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
-      "lands_on": {
-        "63b46e7ea928": {
-          "commit": "94f79398f7e69bbdc793b5c052dd8374754e6a33",
-          "fingerprints": [
-            "d1a073a9dc81"
-          ]
-        },
-        "8b6c1e3bb68d": {
-          "commit": "d24fd658083e8fee6bf900811fcf241d0106d9fd",
-          "fingerprints": [
-            "386de1e24244"
-          ]
-        },
-        "9be9428d9aaa": {
-          "commit": "cddb0dad1f77381a8000469329d574760251831b",
-          "fingerprints": [
-            "2bbf627dc7c1"
-          ]
-        },
-        "c23a67e3d3c3": {
-          "commit": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
-          "fingerprints": [
-            "dddfbaee5106"
-          ]
-        }
-      },
-      "scope": "delta since cb9ea0cba83838cabc90397bc6c646f349404363, the last head a review by this installation reached a verdict on"
-    },
-    "started": "2026-12-24T07:25:13Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
   "steps": [
@@ -669,6 +874,66 @@
         ],
         "head": "cb9ea0cba83838cabc90397bc6c646f349404363",
         "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "ebf49499af26f6385e25b161af4455bbb97f49c0",
+        "42ec6b1742b76b1652d3ebbf40733ab468593a30",
+        "a13f67ac4c7773ed3b722ee0c721e39e869a1eda"
+      ],
+      "fingerprints": [
+        "63b46e7ea928",
+        "8b6c1e3bb68d",
+        "9be9428d9aaa",
+        "c23a67e3d3c3"
+      ],
+      "head_after": "a13f67ac4c7773ed3b722ee0c721e39e869a1eda",
+      "head_before": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+      "pass": 2,
+      "recorded": "2026-12-24T08:22:04Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-24T07:28:20Z",
+        "available": true,
+        "cost_usd": 4.707606,
+        "fingerprints": [
+          "63b46e7ea928",
+          "8b6c1e3bb68d",
+          "9be9428d9aaa",
+          "c23a67e3d3c3"
+        ],
+        "head": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+        "lands_on": {
+          "63b46e7ea928": {
+            "commit": "94f79398f7e69bbdc793b5c052dd8374754e6a33",
+            "fingerprints": [
+              "d1a073a9dc81"
+            ]
+          },
+          "8b6c1e3bb68d": {
+            "commit": "d24fd658083e8fee6bf900811fcf241d0106d9fd",
+            "fingerprints": [
+              "386de1e24244"
+            ]
+          },
+          "9be9428d9aaa": {
+            "commit": "cddb0dad1f77381a8000469329d574760251831b",
+            "fingerprints": [
+              "2bbf627dc7c1"
+            ]
+          },
+          "c23a67e3d3c3": {
+            "commit": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+            "fingerprints": [
+              "dddfbaee5106"
+            ]
+          }
+        },
+        "scope": "delta since cb9ea0cba83838cabc90397bc6c646f349404363, the last head a review by this installation reached a verdict on"
       },
       "step": "pass",
       "unfixed": [],
