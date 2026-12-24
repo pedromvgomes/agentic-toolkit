@@ -1,4 +1,50 @@
 {
+  "answers": [
+    {
+      "applied": "2026-12-24T15:37:03Z",
+      "at": "2026-12-24T15:36:31Z",
+      "by": "pedromvgomes",
+      "finding": "ebaab18c78cd",
+      "how": "delete the time-limit code",
+      "option": "direct",
+      "passes": 4,
+      "question": "m7pqrn7ea3ei",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047830814"
+    },
+    {
+      "applied": "2026-12-24T15:37:03Z",
+      "at": "2026-12-24T15:36:34Z",
+      "by": "pedromvgomes",
+      "finding": "52bb25e78232",
+      "how": "delete the time-limit code",
+      "option": "direct",
+      "passes": 4,
+      "question": "fjqla3wbdkzx",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831232"
+    },
+    {
+      "applied": "2026-12-24T15:37:03Z",
+      "at": "2026-12-24T15:36:37Z",
+      "by": "pedromvgomes",
+      "finding": "0a41900d6096",
+      "how": "delete the time-limit code",
+      "option": "direct",
+      "passes": 4,
+      "question": "puzj6dgpq5a2",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831502"
+    },
+    {
+      "applied": "2026-12-24T15:37:03Z",
+      "at": "2026-12-24T15:36:39Z",
+      "by": "pedromvgomes",
+      "finding": "b137b2e8a73f",
+      "how": "delete the time-limit code",
+      "option": "direct",
+      "passes": 4,
+      "question": "wvtdtua3u67c",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831913"
+    }
+  ],
   "branch": "feat/review-loop-shared-state",
   "created": "2026-12-24T06:30:58Z",
   "entries": [
@@ -1442,14 +1488,14 @@
       "severity": "GREEN"
     }
   ],
-  "max": 5,
+  "max": 6,
   "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
   "questions": [
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "ebaab18c78cd",
       "id": "m7pqrn7ea3ei",
       "options": [
@@ -1462,7 +1508,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "52bb25e78232",
       "id": "fjqla3wbdkzx",
       "options": [
@@ -1475,7 +1521,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "0a41900d6096",
       "id": "puzj6dgpq5a2",
       "options": [
@@ -1488,7 +1534,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "b137b2e8a73f",
       "id": "wvtdtua3u67c",
       "options": [
@@ -1498,6 +1544,14 @@
       ],
       "pass": 4,
       "thread": 5044359693
+    }
+  ],
+  "raised": [
+    {
+      "answer": "m7pqrn7ea3ei",
+      "at": "2026-12-24T15:37:03Z",
+      "from": 5,
+      "to": 6
     }
   ],
   "steps": [
