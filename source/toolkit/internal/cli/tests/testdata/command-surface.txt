@@ -63,6 +63,7 @@ monitor start:
 monitor stop:
 plan: --cache --json --quiet
 pr:
+pr threads: --json
 pr wait: --cap --fail-fast --json --lydite-app --poll --wait-for-referral
 render: --cache --dry-run --force --scope --with --yes
 status: --cache --json --scope
