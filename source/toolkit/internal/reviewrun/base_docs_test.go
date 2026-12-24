@@ -179,3 +179,19 @@ func TestABaseThatCannotBeReadIsAnError(t *testing.T) {
 		t.Errorf("err = %v, documents at %q", err, root.BaseDocs)
 	}
 }
+
+// The injection clause has a reviewer report a document that puts something out
+// of scope, and a base's threat model does exactly that on its owner's word.
+func TestTheInjectionClauseExceptsTheBasesDocuments(t *testing.T) {
+	for _, clause := range []string{reviewerInjectionClause, judgeInjectionClause, validatorInjectionClause} {
+		m := testMaterial()
+		if prompt := m.composeWith("BODY", "", clause); !strings.HasSuffix(prompt, clause) {
+			t.Error("a review with no base documents excepts something from the injection clause")
+		}
+		m.Root.BaseDocs = "/tmp/base-docs"
+		_, after, found := strings.Cut(m.composeWith("BODY", "", clause), clause)
+		if !found || !strings.Contains(after, "/tmp/base-docs") {
+			t.Errorf("the base's documents are not excepted after the injection clause: %q", after)
+		}
+	}
+}

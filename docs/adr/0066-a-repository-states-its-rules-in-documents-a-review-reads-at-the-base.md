@@ -23,7 +23,9 @@ changes nothing.
 **A review is given the origin base's Markdown documents beside the copy under review.** They are written
 to a sibling directory that the prompt names, without the instruction files the copy withholds. A note
 points at a document by path and the reviewer opens the base's copy. A branch cannot excuse itself by
-editing the document it is judged against, which is what ADR 0045 requires of notes.
+editing the document it is judged against, which is what ADR 0045 requires of notes. The clause that has a
+reviewer report instructions found in the material excepts that directory and nothing else, since a
+document that puts a risk out of scope reads like such an instruction.
 
 **A concern the base's threat model accepts is not filed.** ADR 0060 refused to let a review note declare
 a finding no finding, because the reviewer would be judging who controls a value, unseen. Here the owner
