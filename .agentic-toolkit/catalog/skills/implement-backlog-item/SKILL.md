@@ -162,7 +162,7 @@ skill needs updating. A check that did not run is not a check that passed.
 Then check that the item belongs to this checkout's repository:
 
 ```bash
-gh repo view --json nameWithOwner --jq .nameWithOwner   # must print $repo
+gh api 'repos/{owner}/{repo}' --jq .full_name   # must print $repo
 ```
 
 The work lands on this checkout's branches. An item from another repository is a stop.
@@ -303,8 +303,9 @@ against git before it is believed:
 
 ```bash
 me="$(gh api user --jq .login 2>/dev/null)"   # empty for an installation token
-gh api --paginate "repos/$repo/issues/$number/comments" \
-  --jq '.[] | select(.body | startswith("<!-- agtk:backlog-progress -->")) | [.id, .user.login] | @tsv' \
+set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+pages "repos/$repo/issues/$number/comments?" \
+  | jq -r 'select(.body | startswith("<!-- agtk:backlog-progress -->")) | [.id, .user.login] | @tsv' \
   >"$work/progress-candidates.tsv"
 ```
 
@@ -553,7 +554,7 @@ agtk backlog state "$item" --to agtk:in-review
 
 `$pr` and `$pr_url` are the pull request every later step reviews, waits on and links. When
 `open-pr` reported no URL, find it with step 4's query, which keeps only a pull request from
-this repository (`isCrossRepository == false`) into `$source`; none, or more than one → **stop**
+this repository into `$source`; none, or more than one → **stop**
 (`agtk:needs-human`), as there.
 
 Then act on how the loop came back, as `references/review.md` says. Clean, stalled and capped
@@ -652,8 +653,9 @@ before a push.
 ### Mergeable, not just green
 
 Delivering a mergeable pull request means meeting whatever the repository requires of one
-beyond its checks. Read `gh pr view <N> --json mergeable,mergeStateStatus,reviewDecision` and
-the repository's contribution docs. A requirement that only a human can meet (an approval, a
+beyond its checks. Read `gh api "repos/$repo/pulls/$pr" --jq '{mergeable, mergeable_state}'`,
+again while the state is `unknown`, and the repository's contribution docs. REST names no review
+decision: report it as unknown, never as approved. A requirement that only a human can meet (an approval, a
 thread to resolve) is reported, never worked around, and is not a stop.
 
 A branch that is behind or conflicting with its source, where the repository requires it
@@ -690,7 +692,7 @@ text is not read here, in either mode. When the work contradicts something the l
 expected to rest on, add `agtk:needs-info` to it, by number:
 
 ```bash
-gh issue edit "$later" --repo "$repo" --add-label agtk:needs-info
+gh issue edit "$later" --repo "$repo" --add-label agtk:needs-info   # GraphQL refused: the git instruction's REST form
 ```
 
 Change nothing else about it: never its body, its links or its other labels, and never

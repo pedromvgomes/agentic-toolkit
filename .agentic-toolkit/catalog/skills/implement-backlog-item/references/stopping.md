@@ -41,6 +41,8 @@ gh issue comment "$number" --repo "$repo" --body-file "$note"
 rm -f "$note"
 ```
 
+Where GraphQL is refused, post the same file with the git instruction's REST form.
+
 The comment is the session's own text. It says which step stopped, why, in your words, and what
 a person does next; on a stop after the pull request opened, it links the pull request. It
 names `agtk`'s refusal by its kind and reason (`not-trusted`, `edited-after-queued`) and never

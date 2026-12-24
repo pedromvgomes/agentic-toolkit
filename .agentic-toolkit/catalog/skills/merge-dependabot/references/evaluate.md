@@ -32,7 +32,7 @@ A major bump's breaking changes are read before it is merged, whatever its check
 checks prove only what the tests exercise.
 
 - The release notes and changelog dependabot quotes in the body, and the upstream's own for every
-  version between the two: `gh api "repos/<upstream>/releases" --paginate`, or its `CHANGELOG`.
+  version between the two: `pages "repos/<upstream>/releases?"` (`references/triage.md`), or its `CHANGELOG`.
 - Each breaking change, matched against how this repository uses the package —
   `git grep -n '<package or module path>'` in the worktree — and its impact on that use stated in
   one line.

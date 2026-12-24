@@ -7,15 +7,15 @@ Variables mean what `SKILL.md` binds them to.
 
 ```bash
 gh api "repos/$repo/pulls/$n" --jq '{author: .user.login, sha: .head.sha, state, merged}'
-args=(--squash --match-head-commit "$sha")               # an allowed method; squash under gt
-[ "$delete_branch" = true ] && args+=(--delete-branch)
-gh pr merge "$n" --repo "$repo" "${args[@]}"
+gh api -X PUT "repos/$repo/pulls/$n/merge" -f merge_method=squash -f sha="$sha" --jq .merged   # an allowed method; squash under gt
+# only once that call succeeded, and only when $delete_branch is true:
+gh api -X DELETE "repos/$repo/git/refs/heads/$branch"
 ```
 
 - The method is one the rules allow: squash under gt, and otherwise the first of squash, merge,
   rebase that every source allows.
-- The branch is deleted when `delete_branch` is `true` and kept when it is `false`.
-- `--match-head-commit` makes GitHub refuse the merge if the head moved after the read: the code
+- `$branch` is the pull request's head branch. It is deleted, after the merge only, when `delete_branch` is `true` and kept when it is `false`.
+- `sha` makes GitHub refuse the merge if the head moved after the read: the code
   merged is the code evaluated.
 
 ## Confirming the clear

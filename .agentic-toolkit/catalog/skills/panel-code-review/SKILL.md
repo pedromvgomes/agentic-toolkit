@@ -83,7 +83,8 @@ again is worse than not asking at all.
 - A range `A..B` → `--base A --head B`.
 - "my branch", "my changes", "before push", "before I open a PR" → **the local target**.
 - Nothing that distinguishes them, and the current branch has an open PR
-  (`gh pr view --json number,isDraft,url`) → **ask, once.** These differ in whether anything
+  (`gh pr view --json number,isDraft,url`; where GraphQL is refused, `gh api
+  "repos/{owner}/{repo}/pulls?state=open&head={owner}:<branch>"`) → **ask, once.** These differ in whether anything
   becomes public, so name that in the question: reviewing the PR posts a review with inline
   comments to GitHub; reviewing locally posts nothing.
 - Nothing that distinguishes them, and no open PR → **the local target**, no question.

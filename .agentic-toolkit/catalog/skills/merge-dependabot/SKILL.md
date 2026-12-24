@@ -35,7 +35,7 @@ or "the request comment", it means what REFERENCE.md defines, and nothing here r
 ```
 
 - **`owner/repo`** — the repository. Optional: without it, the repository of the current
-  checkout, `gh repo view --json nameWithOwner --jq .nameWithOwner`. A value that is not
+  checkout, `gh api 'repos/{owner}/{repo}' --jq .full_name`. A value that is not
   `owner/repo` is a stop before anything is read.
 - **`--unattended`** — nobody is at the keyboard.
 - **`--dry-run`** — triage only.
@@ -150,11 +150,11 @@ gt's job stays as it is, and the run never does its work for it. A pull request 
 will merge)** when gt's job would merge it on its next run — every one of these holds:
 
 - the block's `enabled` is not `false`, and the repository is governed by gt;
-- `mergeable` is `MERGEABLE` and `mergeStateStatus` is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`;
+- `mergeable` is `true` and `mergeable_state` is `clean`, `has_hooks` or `unstable`;
 - the title parses, and its bump is no larger than `max_bump`;
 - it touches no GitHub Actions workflow file, or `github_app` is `true`.
 
-Read them, and an `UNKNOWN`, as `references/triage.md` § "The skip rule" says. Every other pull
+Read them, and an `unknown`, as `references/triage.md` § "The skip rule" says. Every other pull
 request is the run's. A title gt cannot parse lands here too, and is a human case.
 
 ## 5 — Evaluate each pull request
@@ -218,7 +218,7 @@ The run posts it itself, in exactly two situations:
 - the pull request has been approved, by REFERENCE.md's rule, on its current head.
 
 ```bash
-gh pr comment "$n" --repo "$repo" --body "/lydite clear"
+gh api "repos/$repo/issues/$n/comments" -f body="/lydite clear"
 ```
 
 The clear speaks for the head it was posted on, so it is posted after the last push and never

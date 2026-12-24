@@ -20,7 +20,16 @@ not ask the user about layout or tokens.
   it undoes the identity; report it to the user.
 - Reach GitHub with `gh` when `GH_TOKEN` or `GITHUB_TOKEN` is set, and with the session's GitHub MCP
   tools otherwise. The platform may refuse GraphQL whatever the token, which most `gh pr` and
-  `gh issue` commands need; use REST through `gh api` there.
+  `gh issue` commands need; use REST through `gh api` there:
+
+  ```bash
+  gh api repos/$repo/issues -f title="$title" -F body=@"$file" -f 'labels[]=<label>' --jq .html_url
+  gh api -X PATCH repos/$repo/issues/$n -F body=@"$file"          # edit an issue; -f title=… for its title
+  gh api repos/$repo/issues/$n/labels -f 'labels[]=<label>'       # add; remove: -X DELETE …/labels/<label>
+  gh api repos/$repo/issues/$n/comments -F body=@"$file"          # comment on an issue or pull request
+  gh api repos/$repo/pulls -f title="$title" -f head="$branch" -f base="$base" -F body=@"$file" --jq .html_url
+  gh api repos/$repo/pulls/$n/requested_reviewers -f 'reviewers[]=<login>'
+  ```
 
 ### 1b. Local repo
 

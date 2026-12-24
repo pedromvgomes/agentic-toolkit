@@ -21,7 +21,8 @@ The origin base is the merge base of the base ref and the head under review:
 | local, `--base` given | that ref | `--head`, or `HEAD` |
 | local, neither | the first of `origin/HEAD`, `origin/main`, `origin/master`, `main`, `master` that exists | `HEAD` |
 
-For a PR, read both from `gh pr view <N> --json baseRefName,headRefOid`.
+For a PR, read both from `gh pr view <N> --json baseRefName,headRefOid`, or where
+GraphQL is refused, from `gh api 'repos/{owner}/{repo}/pulls/<N>' --jq '{base: .base.ref, head: .head.sha}'`.
 
 ## Warm from a checkout of the base
 

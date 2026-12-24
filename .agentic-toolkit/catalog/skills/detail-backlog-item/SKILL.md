@@ -79,17 +79,24 @@ something. No Feature, no predecessors; `Source:` is the branch the work was cre
 The repository is the one the argument names, otherwise this checkout's:
 
 ```bash
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+repo="$(gh api 'repos/{owner}/{repo}' --jq .full_name)"
+```
+
+`pages` below reads a GitHub list page by page to its end. Shell functions do not survive between
+Bash calls, so define it in each one that uses it:
+
+```bash
+pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
 ```
 
 **Shape A** reads the issue it was given, its parent Feature and what the item sits among:
 
 ```bash
-gh issue view "$number" --repo "$repo" --json title,body,labels,state
+gh api "repos/$repo/issues/$number" --jq '{title, body, state, labels: [.labels[].name]}'
 feature="$(gh api "repos/$repo/issues/$number/parent" --jq .number)"
 gh api "repos/$repo/issues/$feature" --jq '{number, title, body}'
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title] | @tsv'
-gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[] | [.number, .state, .title] | @tsv'
+pages "repos/$repo/issues/$feature/sub_issues?" | jq -r '[.number, .state, .title] | @tsv'
+pages "repos/$repo/issues/$number/dependencies/blocked_by?" | jq -r '[.number, .state, .title] | @tsv'
 ```
 
 The goal is the stub's goal, or the needs-info item's goal, as it stands. What the item is missing
@@ -190,7 +197,8 @@ from a file. Never wrap it in a script: an interpreter that rewrites the body, a
 writes, a loop over issues. The `gh issue edit`, `create` and `comment` grants match a command that
 starts with that call, so a script around it matches none, and auto mode refuses it as an
 unreviewed write even after the plan was approved. Change a body by editing its file with the file
-tools, then write it; several issues are several calls.
+tools, then write it; several issues are several calls. Where GraphQL is refused, the git
+instruction's REST forms stand in for `gh issue`.
 
 ```bash
 body="$(mktemp)"
@@ -313,7 +321,7 @@ id() { gh api "repos/$repo/issues/$1" --jq .id; }
 link it only when it is not — a second link to the same parent is refused:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[].number' | grep -qxF "$number" \
+pages "repos/$repo/issues/$feature/sub_issues?" | jq .number | grep -qxF "$number" \
   || gh api --method POST "repos/$repo/issues/$feature/sub_issues" -F sub_issue_id="$(id "$number")"
 ```
 
@@ -322,7 +330,7 @@ existing ones first and add only the missing — a second link to the same issue
 this once per predecessor:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[].number' | grep -qxF "$predecessor" \
+pages "repos/$repo/issues/$number/dependencies/blocked_by?" | jq .number | grep -qxF "$predecessor" \
   || gh api --method POST "repos/$repo/issues/$number/dependencies/blocked_by" -F issue_id="$(id "$predecessor")"
 ```
 
@@ -343,8 +351,8 @@ list` reads it as: closed as completed. An open predecessor, or one closed as no
 the item blocked. Check each one:
 
 ```bash
-gh issue view "$predecessor" --repo "$repo" --json state,stateReason --jq '.state + " " + .stateReason'
-# done only when it prints: CLOSED COMPLETED
+gh api "repos/$repo/issues/$predecessor" --jq '.state + " " + (.state_reason // "")'
+# done only when it prints: closed completed
 ```
 
 A new item with every predecessor done, or with none, carries no state label, and a detailed one is

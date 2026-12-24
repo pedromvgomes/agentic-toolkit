@@ -877,6 +877,13 @@ variable and from the file. The mitigation is blast radius, not secrecy: use a s
 registered on GitHub only as a signing key, and rotate it. See
 [ADR 0027](adr/0027-cloud-init-signs-with-the-users-own-key-when-one-is-supplied.md) for the decision and the rejected alternatives.
 
+**GitHub from a cloud session.** Some networks refuse GitHub's GraphQL and answer REST, a claude.ai
+cloud session's among them. The skills read over REST for that reason. `gh issue` and `gh pr`
+commands that write need GraphQL, so there the skills write through `gh api` instead, in the forms
+the `git` instruction lists. No stack pre-approves `gh api`, which can write anything the token can:
+an unattended cloud run needs a permission mode, chosen by whoever starts it, that allows those
+calls. `reviewDecision` has no REST form, so there it is reported as unknown, never as approved.
+
 ## Choosing where to apply from
 
 By default every command reads `./.agentic-toolkit/manifest.yaml`, writes

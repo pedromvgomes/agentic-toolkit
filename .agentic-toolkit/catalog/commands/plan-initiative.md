@@ -74,7 +74,7 @@ The repository is the one the argument's issue belongs to, otherwise this checko
 # The argument is owner/repo#N, or an issue URL https://github.com/<owner>/<repo>/issues/N:
 repo="<owner>/<repo>"
 # The argument is a bare #N, or names no issue:
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+repo="$(gh api 'repos/{owner}/{repo}' --jq .full_name)"
 ```
 
 Run only the line that matches the argument. When the argument names its repository, `repo` comes
@@ -90,7 +90,7 @@ planning and before any label is written:
 
 ```bash
 initiative="<the named issue's number>"
-gh issue view "$initiative" --repo "$repo" --json labels,body
+gh api "repos/$repo/issues/$initiative" --jq '{body, labels: [.labels[].name]}'
 ```
 
 When the call fails, stop and report what it printed. If it carries any `agtk:*` label other than
@@ -314,7 +314,8 @@ from a file. Never wrap it in a script: an interpreter that rewrites the body, a
 writes, a loop over issues. The `gh issue edit`, `create` and `comment` grants match a command that
 starts with that call, so a script around it matches none, and auto mode refuses it as an
 unreviewed write even after the plan was approved. Change a body by editing its file with the file
-tools, then write it; several issues are several calls.
+tools, then write it; several issues are several calls. Where GraphQL is refused, the git
+instruction's REST forms stand in for `gh issue`.
 
 The `## Request` section holds the request the user confirmed in section 0, inside a fenced block
 whose fence is longer than any run of backticks in it, so text from the issue is never posted as
@@ -373,8 +374,9 @@ A second run of this command on the same Initiative must not duplicate its Featu
 Initiative's sub-issues first:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$initiative/sub_issues" \
-  --jq '.[] | [.number, .state, .title] | @tsv'
+set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+pages "repos/$repo/issues/$initiative/sub_issues?" \
+  | jq -r '[.number, .state, .title] | @tsv'
 ```
 
 A Feature whose title matches a sub-issue's title exactly already exists: reuse its number and

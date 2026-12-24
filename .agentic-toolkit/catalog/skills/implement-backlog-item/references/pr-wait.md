@@ -93,8 +93,9 @@ exit 6 at once. A cloud session may or may not hold one, so run the command firs
 on that exit. The session then polls for itself, under the same clock,
 guard and verdicts: every **5 minutes**, waiting between polls as a background command or with
 whatever the harness offers to wake the session later, never a long foreground sleep. Each poll
-reads, once and for the current head, the check runs and statuses (`gh pr checks <N>`, or the
-session's own GitHub tools), the latest `<!-- lydite:results -->` comment, and the unresolved
+reads, once and for the current head, the check runs and statuses (the session's own GitHub
+tools, or `repos/$repo/commits/<head>/check-runs` and `…/status` with `per_page=100&page=N`, from
+page 1 until a page is short), the latest `<!-- lydite:results -->` comment, and the unresolved
 review threads, one of which waits unless your account wrote its latest comment. Never a
 blocking `--watch` or `--fail-fast`: it holds the session on one state of the pipeline while
 the others change underneath it. A head with no checks right after a push is the next poll's
