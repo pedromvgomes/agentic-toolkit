@@ -21,7 +21,8 @@ marked `[skip ci]` and runs no local hook, since it carries no code.
 loop wrote first it is retried; when this loop's own file changed it is refused, and the command says
 another machine moved the loop on.
 
-**State that cannot be read is never taken for no state.** When GitHub does not answer, the step stops.
+**State that cannot be read is never taken for no state.** When git cannot read it from GitHub, the
+step stops with git's reason. A remote that goes silent holds the step, as it holds any git command.
 
 **A step needs HEAD to be the branch's head on GitHub.** Fixes are pushed before their pass is recorded,
 so the state never names a commit another clone cannot fetch.
