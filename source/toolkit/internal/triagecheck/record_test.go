@@ -233,8 +233,7 @@ func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 		"not_worth_fixing": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
 }
 
-// A security finding dismissed on a risk the threat model accepts rests on the
-// owner's word, which a change that edits the document does not carry.
+// A finding dismissed on a risk the threat model accepts rests on the owner's word, which a change that edits the document does not carry.
 func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testing.T) {
 	leak := func(category string) obj { return with(finding("fp-1", "RED"), obj{"category": category}) }
 	record := func(t *testing.T, category string, harm any, edited, withBase bool) result {

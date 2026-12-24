@@ -1216,8 +1216,7 @@ func checkHarm(fp string, e obj, errs *[]string) {
 	}
 }
 
-// threatModel is the document whose accepted risks may dismiss a security
-// finding.
+// threatModel is the document whose accepted risks may dismiss a finding.
 const threatModel = "docs/THREAT_MODEL.md"
 
 // isSecurity reports whether a finding's category is security or one under it.
