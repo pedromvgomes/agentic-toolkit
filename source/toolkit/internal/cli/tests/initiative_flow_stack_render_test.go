@@ -63,16 +63,17 @@ func TestPlanInitiativeWritesAnInitiativeAndItsFeaturesThroughWriteFeature(t *te
 	}
 }
 
-// A mockup is shown to the user before anything is pushed, lives on a branch
-// nobody force-pushes, and is embedded by a permalink pinned to a commit, so
-// the body a run is verified against holds the picture itself.
+// A mockup is shown to the user before anything is pushed when no question tool
+// is named, lives on a branch nobody force-pushes, and is embedded by a
+// permalink pinned to a commit, so the body a run is verified against holds the picture itself.
 func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	skill := readRendered(t, apply, ".claude/skills/write-feature/SKILL.md")
 	flat := strings.Join(strings.Fields(skill), " ")
 	for _, want := range []string{
-		"Show them to the user before anything reaches GitHub.",
+		"Without `AGTK_ASK_TOOL`, show them to the user before anything reaches GitHub.",
+		"`<feature number>-<slug>/`",
 		"unprotected orphan branch, `mockups`",
 		"blob/<sha>/<dir>/<file>?raw=true",
 		"Never force-push, never delete the branch and never rewrite its history",

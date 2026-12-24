@@ -3,9 +3,9 @@ name: write-feature
 description: |
   Write one Feature, the GitHub issue that says for people what one behaviour of the product is and, wherever it touches a screen,
   shows a mockup of every screen, and create the stubs of its backlog items. Makes the mockups in Penpot (or SVG), shows them to the
-  user before anything reaches GitHub, and embeds them pinned to a commit on the `mockups` branch. Owns the Feature's body format,
-  links and labels; written by /plan-initiative after approval; never queues anything. Trigger on "write a feature", "mock up this
-  feature", "put this feature on the backlog".
+  user before anything reaches GitHub (with `AGTK_ASK_TOOL` set, pushes them first and asks with their permalinks), and embeds them
+  pinned to a commit on the `mockups` branch. Owns the Feature's body format, links and labels; written by /plan-initiative after
+  approval; never queues anything. Trigger on "write a feature", "mock up this feature", "put this feature on the backlog".
 extensions:
   claude:
     argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"
@@ -63,18 +63,30 @@ source.
 Keep the images in a scratch directory named for the Feature, one file per screen with a
 lower-case hyphenated name.
 
-**Show them to the user before anything reaches GitHub.** Open each (the PNG or SVG path, and the
-Penpot link when there is one), say what each shows, and wait for a yes. A change request loops
-back here. Nothing is pushed and no issue is written until the user has seen the pictures.
+**Without `AGTK_ASK_TOOL`, show them to the user before anything reaches GitHub.** Open each (the
+PNG or SVG path, and the Penpot link when there is one), say what each shows, and wait for a yes. A
+change request loops back here. Nothing is pushed and no issue is written until the user has seen
+the pictures.
+
+**With `AGTK_ASK_TOOL` set, showing and publishing swap,** because the user cannot open files in the
+session. Push the images first (step 3), then ask through that tool, giving each screen's permalink,
+what it shows and the Penpot link when there is one. In a private repository, the question also says
+that the pictures open only for a signed-in viewer. A change request pushes a new commit and asks
+again. No issue is written until the pictures are approved. The Feature's body holds the permalinks
+of the approved commit; pictures that were not approved stay in the branch.
 
 ## 3 — Publish them
 
 The images live on an unprotected orphan branch, `mockups`, which this skill pushes to directly:
 no pull request, since a specification session has no business opening a change to the code's
 history to record a picture. The Feature's body embeds each by a permalink pinned to a commit, so
-the picture a person verified is the picture the body keeps showing. The directory is
-`<feature number>-<slug>/` so no two Features collide; the Feature has to exist first (step 4,
-created without screens) so that its number is known.
+the picture a person verified is the picture the body keeps showing. The directory keeps Features
+from colliding:
+
+- Without `AGTK_ASK_TOOL` it is `<feature number>-<slug>/`; the Feature has to exist first (step 4,
+  created without screens) so that its number is known.
+- With it, it is `<slug>-<8 random hex digits>/`, since a new Feature has no number yet. The digits
+  come from `openssl rand -hex 4`, run once: a change request reuses the directory.
 
 The commit subject carries the Feature's title, so it reaches git through a file and never the
 command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
@@ -102,6 +114,7 @@ git -C "$tmp" commit -F "$msg"
 rm -f "$msg"
 git -C "$tmp" push origin HEAD:refs/heads/mockups
 sha="$(git -C "$tmp" rev-parse HEAD)"
+echo "$sha"
 git worktree remove --force "$tmp"
 ```
 
@@ -153,13 +166,16 @@ unreviewed write even after the plan was approved. Change a body by editing its 
 tools, then write it; several issues are several calls. Where GraphQL is refused, the git
 instruction's REST forms stand in for `gh issue`.
 
+With `AGTK_ASK_TOOL` set, the body carries the approved permalinks from the start.
+
 The title is what the product does after this Feature, written to a file under its own fresh
 delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
 `MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the title is final:
 
 ```bash
 body="$(mktemp)"
-# write the body into "$body", following the template; screens carry no images yet on a first pass
+# write the body into "$body", following the template
+# without AGTK_ASK_TOOL, screens carry no images yet on a first pass
 title="$(mktemp)"
 cat > "$title" <<'MMD_<hex>'
 <what the product does after this Feature>
@@ -170,8 +186,8 @@ feature="${url##*/}"
 rm -f "$title"
 ```
 
-Once the mockups are published, put each permalink and the Penpot link into the body and write it
-back:
+Without `AGTK_ASK_TOOL`, once the mockups are published, put each permalink and the Penpot link into
+the body and write it back:
 
 ```bash
 gh issue edit "$feature" --repo "$repo" --body-file "$body"

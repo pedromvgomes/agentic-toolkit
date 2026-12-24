@@ -151,3 +151,33 @@ func TestOnlyStopsAnAnswerCanSettleAreAsked(t *testing.T) {
 		}
 	}
 }
+
+// A user behind a question tool cannot open files in the session, so the mockups
+// are pushed before the question that shows them, under a directory that needs no
+// Feature number, and the pushed commits stay reachable.
+func TestWithAQuestionToolMockupsArePushedBeforeTheyAreAskedAbout(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for path, wants := range map[string][]string{
+		".claude/skills/write-feature/SKILL.md": {
+			"With `AGTK_ASK_TOOL` set, showing and publishing swap",
+			"Push the images first (step 3), then ask through that tool, giving each screen's permalink, what it shows",
+			"`<slug>-<8 random hex digits>/`",
+			"The Feature's body holds the permalinks of the approved commit",
+			"pictures that were not approved stay in the branch",
+			"never rewrite its history",
+			"In a private repository, the question also says that the pictures open only for a signed-in viewer",
+		},
+		".claude/commands/plan-initiative.md": {
+			"Without `AGTK_ASK_TOOL`, it shows the mockups to the user before anything of them reaches GitHub",
+			"with it, it pushes the images to the `mockups` branch first and asks with their permalinks",
+		},
+	} {
+		flat := strings.Join(strings.Fields(readRendered(t, apply, path)), " ")
+		for _, want := range wants {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+	}
+}

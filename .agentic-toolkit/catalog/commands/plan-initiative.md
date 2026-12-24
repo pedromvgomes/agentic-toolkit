@@ -392,8 +392,10 @@ differently.
 Invoke `write-feature` for each Feature, in landing order, with the Initiative's number, the
 Feature's behaviour, acceptance criteria and screens, its items' goals in order, and — when the
 plan orders it after another Feature — the number of that Feature's last item, which the first
-item of this one waits on. The skill makes the mockups, shows them to the user before anything
-reaches GitHub, creates the Feature as a sub-issue of the Initiative and creates its stubs.
+item of this one waits on. The skill makes the mockups, has the user approve them, creates the
+Feature as a sub-issue of the Initiative and creates its stubs. Without `AGTK_ASK_TOOL`, it shows the
+mockups to the user before anything of them reaches GitHub; with it, it pushes the images to the
+`mockups` branch first and asks with their permalinks.
 
 ### Put the documents the interview changed in a pull request
 
