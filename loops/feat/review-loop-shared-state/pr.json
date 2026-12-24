@@ -1920,6 +1920,14 @@
     "opened_by": "run",
     "pass": 7,
     "review_base": "e30085895579518d943f57d80ac81466e93a82d3",
+    "reviewed": {
+      "already_reviewed": true,
+      "at": "2026-12-24T21:49:22Z",
+      "available": false,
+      "cost_usd": 0,
+      "head": "e30085895579518d943f57d80ac81466e93a82d3",
+      "scope": ""
+    },
     "started": "2026-12-24T21:49:01Z",
     "step": "pass"
   },
