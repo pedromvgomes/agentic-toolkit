@@ -50,12 +50,10 @@
 package reviewloop
 
 import (
-	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
@@ -117,11 +115,6 @@ func newLoop(o Options) *loop {
 }
 
 func (lp *loop) finish(err error) (int, error) { return ledgerdoc.Finish(lp.Stderr, err) }
-
-// newID names a ledger, so that a question can say which one asks it.
-func newID() string {
-	return strings.ToLower(rand.Text()[:12])
-}
 
 func now() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05Z")
@@ -275,12 +268,20 @@ func readForBegin(git reviewgit.Repo, b BeginOptions, h home, branch string) (*L
 			extra["max_clamped_from"] = b.Max
 		}
 	}
-	doc := obj{"version": Version, "id": newID(), "phase": b.Phase, "branch": branch, "max": max,
+	doc := obj{"version": Version, "phase": b.Phase, "branch": branch, "max": max,
 		"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
 	// What the local phase left open is of the change, not of the passes, and its
 	// threads are still on the pull request.
 	if carried := stored["carried_in"]; carried != nil {
 		doc["carried_in"] = carried
+	}
+	// The threads of what a lost ledger asked are on the pull request too, and no
+	// answer on one decides anything here.
+	if asked := questionsOf(stored); len(asked) > 0 {
+		for i := range asked {
+			asked[i].Closed = true
+		}
+		doc["questions"] = questionDocs(asked)
 	}
 	return &Ledger{home: h, git: git, doc: doc}, extra, nil
 }

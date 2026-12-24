@@ -167,7 +167,7 @@ type pullRequestReader interface {
 	ReadPullRequest(ctx context.Context, number int) (githubapp.PullRequest, error)
 	ReadReviewThreads(ctx context.Context, number int) ([]githubapp.ReviewThread, error)
 	ReadSubmittedReviews(ctx context.Context, number int) ([]githubapp.SubmittedReview, error)
-	ReadAnsweredThreads(ctx context.Context, number int) ([]githubapp.AnsweredThread, error)
+	ReadCommentThreads(ctx context.Context, number int) ([]githubapp.CommentThread, error)
 	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
 }
 
@@ -563,23 +563,40 @@ func routeToRelay(root string, asJSON bool, seam clientSeam, refusal error) (*re
 // request and in the run's log, which this process never sees, so only the
 // run's conclusion and address are reported.
 func (r *relayRoute) hand(ctx context.Context, env *Env, req relay.Request) error {
-	noun := relayNouns[req.Action]
-	target := relay.Target{Slug: r.repo, Token: r.token}
-	fmt.Fprintf(env.Stdout, "This machine holds no GitHub App registration: relaying the %s of %s#%d through %s.\n",
-		noun, r.slug, req.PR, r.repo)
-	dispatched, err := relay.Dispatch(ctx, r.doer, target, req)
+	dispatched, err := r.dispatch(ctx, env, req)
 	if err != nil {
-		return fmt.Errorf("relay the %s of %s#%d through %s, named by %s, with the token in %s: %w",
-			noun, r.slug, req.PR, r.repo, r.from, r.tokenFrom, err)
+		return err
+	}
+	return r.await(ctx, env, dispatched)
+}
+
+// failed is err as the relaying of req reports it.
+func (r *relayRoute) failed(req relay.Request, err error) error {
+	return fmt.Errorf("relay the %s of %s#%d through %s, named by %s, with the token in %s: %w",
+		relayNouns[req.Action], r.slug, req.PR, r.repo, r.from, r.tokenFrom, err)
+}
+
+// dispatch starts the relay's run for req.
+func (r *relayRoute) dispatch(ctx context.Context, env *Env, req relay.Request) (relay.Dispatched, error) {
+	fmt.Fprintf(env.Stdout, "This machine holds no GitHub App registration: relaying the %s of %s#%d through %s.\n",
+		relayNouns[req.Action], r.slug, req.PR, r.repo)
+	dispatched, err := relay.Dispatch(ctx, r.doer, relay.Target{Slug: r.repo, Token: r.token}, req)
+	if err != nil {
+		return relay.Dispatched{}, r.failed(req, err)
 	}
 	if dispatched.URL != "" {
 		fmt.Fprintf(env.Stdout, "Relay run: %s\n", dispatched.URL)
 	}
+	return dispatched, nil
+}
+
+// await waits for a dispatched run to end, and is nil once it has succeeded.
+func (r *relayRoute) await(ctx context.Context, env *Env, dispatched relay.Dispatched) error {
+	req, noun := dispatched.Request, relayNouns[dispatched.Request.Action]
 	fmt.Fprintf(env.Stdout, "Waiting up to %s for it to finish.\n", relay.DefaultTimeout)
-	result, err := relay.Await(ctx, r.doer, target, dispatched, 0)
+	result, err := relay.Await(ctx, r.doer, relay.Target{Slug: r.repo, Token: r.token}, dispatched, 0)
 	if err != nil {
-		return fmt.Errorf("relay the %s of %s#%d through %s, named by %s, with the token in %s: %w",
-			noun, r.slug, req.PR, r.repo, r.from, r.tokenFrom, err)
+		return r.failed(req, err)
 	}
 	if result.Conclusion != "success" {
 		return fmt.Errorf("the relay run for the %s of %s#%d did not succeed (%s): %s",
@@ -588,6 +605,17 @@ func (r *relayRoute) hand(ctx context.Context, env *Env, req relay.Request) erro
 	fmt.Fprintf(env.Stdout, "The relay run for the %s of %s#%d succeeded: %s\n", noun, r.slug, req.PR, result.URL)
 	fmt.Fprintln(env.Stdout, "What it posted is on the pull request, and its log says how it got there.")
 	return nil
+}
+
+// ended waits for a dispatched run to end, however it does. A run the relay does not
+// have can post nothing any more, so that is its end too.
+func (r *relayRoute) ended(ctx context.Context, dispatched relay.Dispatched) error {
+	_, err := relay.Await(ctx, r.doer, relay.Target{Slug: r.repo, Token: r.token}, dispatched, 0)
+	var refused *relay.Error
+	if err == nil || errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	return r.failed(dispatched.Request, err)
 }
 
 // relayOrRefuse answers a command that resolvePullRequest refused and that

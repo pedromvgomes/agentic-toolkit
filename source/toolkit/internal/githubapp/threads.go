@@ -13,6 +13,9 @@ import (
 // tell an outdated thread from a resolved one — and those two states oblige
 // opposite things.
 type ReviewThread struct {
+	// ID is the id of the comment that opened the thread, the same over GraphQL and
+	// REST. Set by ReadReviewThreads, and zero in an AnsweredThread.
+	ID int64
 	// Path is the file the thread hangs off, as it is named now.
 	Path string
 	// Resolved reports that somebody read this thread and closed it.
@@ -69,7 +72,7 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
           path
           isResolved
           isOutdated
-          comments(first:1){nodes{body viewerDidAuthor author{login __typename}}}
+          comments(first:1){nodes{fullDatabaseId body viewerDidAuthor author{login __typename}}}
           latest:comments(last:1){nodes{author{login}}}
         }
       }
@@ -121,6 +124,7 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 							IsOutdated bool   `json:"isOutdated"`
 							Comments   struct {
 								Nodes []struct {
+									ID              int64  `json:"fullDatabaseId,string"`
 									Body            string `json:"body"`
 									ViewerDidAuthor bool   `json:"viewerDidAuthor"`
 									// Author is null when the account has
@@ -159,7 +163,7 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 		for _, node := range threads.Nodes {
 			thread := ReviewThread{Path: node.Path, Resolved: node.IsResolved, Outdated: node.IsOutdated}
 			if len(node.Comments.Nodes) > 0 {
-				thread.Body = node.Comments.Nodes[0].Body
+				thread.ID, thread.Body = node.Comments.Nodes[0].ID, node.Comments.Nodes[0].Body
 				thread.ByViewer = node.Comments.Nodes[0].ViewerDidAuthor
 				if node.Comments.Nodes[0].Author != nil {
 					thread.RootAuthor = node.Comments.Nodes[0].Author.Login
@@ -213,7 +217,7 @@ func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo stri
 				return nil, fmt.Errorf("the thread on %s names comment %d, which is not among %s#%d's comments",
 					node.Path, node.CommentIDs[0], c.slug, number)
 			}
-			thread.Body = root.Body
+			thread.ID, thread.Body = root.ID, root.Body
 			thread.ByViewer = viewer != "" && root.User.Login == viewer
 			thread.RootAuthor, thread.RootBot = root.User.Login, root.User.Type == accountBot
 			lastID := node.CommentIDs[len(node.CommentIDs)-1]

@@ -38,8 +38,8 @@ func question(fingerprint, about string, pass int64, replies ...githubapp.Thread
 	if about == reviewpost.AskInjection {
 		options = []string{reviewpost.OptionCleared, reviewpost.OptionStop}
 	}
-	body := reviewpost.QuestionBody(reviewpost.Question{QuestionRef: reviewpost.QuestionRef{
-		ID: fingerprint + "." + string(rune('0'+pass)), About: about, Finding: fingerprint, Pass: pass, Options: options}})
+	body := reviewpost.QuestionBody(reviewpost.Question{About: about, QuestionRef: reviewpost.QuestionRef{
+		ID: fingerprint + "." + string(rune('0'+pass)), Finding: fingerprint, Pass: pass, Options: options}})
 	return githubapp.AnsweredThread{
 		ReviewThread: githubapp.ReviewThread{Path: "a.go", Resolved: true, Body: body, ByViewer: true},
 		Replies:      replies,
@@ -215,8 +215,8 @@ func TestACarriedFindingBlocksWhenItsThreadIsOnlyResolved(t *testing.T) {
 // GitHub lists. It read nothing, so it neither is a review of that head nor
 // replaces the one before it.
 func TestTheReviewThatPostsAQuestionIsNotAReview(t *testing.T) {
-	payload, _ := reviewpost.BuildQuestions([]reviewpost.Question{{QuestionRef: reviewpost.QuestionRef{
-		ID: "x.1", About: reviewpost.AskBug, Finding: red, Options: []string{reviewpost.OptionDefer}}}}, githubapp.PullRequest{HeadSHA: head}, nil)
+	payload, _ := reviewpost.BuildQuestions([]reviewpost.Question{{About: reviewpost.AskBug, QuestionRef: reviewpost.QuestionRef{
+		ID: "x.1", Finding: red, Options: []string{reviewpost.OptionDefer}}}}, githubapp.PullRequest{HeadSHA: head}, nil)
 	post := githubapp.SubmittedReview{CommitSHA: head, Body: payload.Body, ByViewer: true}
 	if ok, said := approves(t, []githubapp.SubmittedReview{post}); ok || !strings.Contains(said, "carries no review by this installation") {
 		t.Errorf("a post of questions counts as a review:\n%s", said)

@@ -3,7 +3,9 @@ package githubapp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -301,6 +303,59 @@ func (c *Client) readAnsweredThreadsViaProxy(ctx context.Context, owner, repo st
 			})
 		}
 		out = append(out, thread)
+	}
+	return out, nil
+}
+
+// CommentThread is one comment thread with every comment on it, however many there
+// are.
+//
+// It names accounts and says nothing of the viewer, of resolution or of staleness:
+// a caller that acts on it holds the login it expects.
+type CommentThread struct {
+	// ID is the id of the comment that opened the thread, which ReviewThread.ID is
+	// too. A later thread has a higher one.
+	ID int64
+	// Body is that comment's markdown source and Author the login that wrote it,
+	// empty when the account has been deleted. Bot reports that it is an App's.
+	Body, Author string
+	Bot          bool
+	// Replies are the comments under it, oldest first. ByViewer is never set.
+	Replies []ThreadReply
+}
+
+// ReadCommentThreads reads every comment thread on a pull request whole, the one
+// opened first coming first.
+//
+// It reads over REST, where a thread is the comments that name its first one, so
+// no thread's length is bounded and a network that blocks GraphQL reads the same.
+func (c *Client) ReadCommentThreads(ctx context.Context, number int) ([]CommentThread, error) {
+	if number < 1 {
+		return nil, fmt.Errorf("%d is not a pull request number", number)
+	}
+	owner, repo, err := c.ownerRepo()
+	if err != nil {
+		return nil, err
+	}
+	comments, err := c.readAllPRComments(ctx, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	var out []CommentThread
+	at := map[int64]int{}
+	for _, id := range slices.Sorted(maps.Keys(comments)) {
+		comment := comments[id]
+		bot := comment.User.Type == accountBot
+		if comment.ReplyTo == 0 {
+			at[id] = len(out)
+			out = append(out, CommentThread{ID: id, Body: comment.Body, Author: comment.User.Login, Bot: bot})
+			continue
+		}
+		// A reply whose first comment was deleted is on no thread anybody can name.
+		if n, ok := at[comment.ReplyTo]; ok {
+			out[n].Replies = append(out[n].Replies, ThreadReply{Body: comment.Body, AuthorAssociation: comment.AuthorAssociation,
+				Author: comment.User.Login, Bot: bot, URL: comment.URL, CreatedAt: comment.CreatedAt})
+		}
 	}
 	return out, nil
 }

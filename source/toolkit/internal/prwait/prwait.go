@@ -56,9 +56,9 @@
 //     failure calls for can answer the thread. lydite/referral waits for a
 //     person and never counts as running, and the placeholder of a head with
 //     no checks does not either.
-//   - Question open: the pull request carries Options.QuestionLabel, a thread
-//     asks an Owner question, and nothing needs action. It
-//     is decided once nothing is still running, as action needed is.
+//   - Question open: Options.Questions names a question of the review loop that
+//     waits for the owner, and nothing needs action. It is decided once nothing
+//     is still running, as action needed is.
 //   - No checks: the head has no check runs and no statuses on a second
 //     judged poll. One empty poll is pending, because CI registers its checks
 //     a moment after a push; a head still bare a poll interval later has no
@@ -93,14 +93,13 @@
 // opened, or anybody else spoke last on, is judged as above, so copying
 // lydite's text into a comment does not hide it.
 //
-// An unresolved thread that asks an Owner question of the review loop is never
-// waiting: the session cannot answer it. The label Options.QuestionLabel on the
-// pull request says whether it is open. Asking puts the label on, applying the
-// answers takes it off, as its owner may to say one is ready, and no account
-// without triage access changes it, so
-// nothing written on the thread is read to decide. With the label on, every such
-// thread is reported as an open question, whatever was replied on it. With the
-// label off each counts as answered, waiting for a person to resolve it.
+// A thread that asks an Owner question of the review loop is never waiting: the
+// session cannot answer it. The loop's own state (Options.Questions) says which
+// threads those are and which questions are open, and nothing written on the pull
+// request does: a thread that only carries a question's marker is judged as any
+// other, whoever opened it. An open question is reported whatever was replied on
+// its thread and whether or not that is resolved. The thread of one that is closed
+// counts as answered, waiting for a person to resolve it.
 //
 // Only a person resolves a thread, so an answered thread stays unresolved
 // until one does. It is reported as a count beside the verdict and never
@@ -125,7 +124,8 @@
 // # Read failures
 //
 // A poll whose reads fail is no verdict: the next poll tries again. Three
-// consecutive failed polls end the wait as could-not-read.
+// consecutive failed polls end the wait as could-not-read. The loop's state is
+// one of the reads: state that cannot be read never says there is no question.
 package prwait
 
 import (
@@ -251,13 +251,9 @@ type Options struct {
 	// read, and only a thread wholly by that account is left out of the
 	// thread judgement. DefaultLyditeApp when empty.
 	LyditeApp string
-	// Question tells a thread that asks an Owner question from any other. It is
-	// handed in because the marker it reads belongs to a package that also posts,
-	// which a wait may not import. No thread is a question when nil.
-	Question func(githubapp.ReviewThread) bool
-	// QuestionLabel is the label a pull request carries while its Owner questions
-	// are open.
-	QuestionLabel string
+	// Questions reads the Owner questions of the pull request's review loop, on
+	// every poll. The loop asked none when it is nil.
+	Questions func(githubapp.PullRequest) ([]Question, error)
 	// FailFast ends the wait on the first poll that finds a failure, a
 	// waiting thread or an open question, with checks still running. Left
 	// unset, each is judged only once nothing is pending: a check still
@@ -271,6 +267,14 @@ type Options struct {
 	// Progress, when set, is called once after every poll, including the
 	// one that ends the wait.
 	Progress func(PollReport)
+}
+
+// Question is an Owner question of the review loop.
+type Question struct {
+	// Thread is the ReviewThread.ID of its thread, and zero while it has none.
+	Thread int64
+	// Open reports that the loop waits for its answer.
+	Open bool
 }
 
 // PollReport is one poll's outcome, for a progress line.
@@ -312,8 +316,8 @@ type Item struct {
 type Thread struct {
 	Path     string `json:"path"`
 	Outdated bool   `json:"outdated"`
-	// Excerpt is the first line of the thread's opening comment, cut to
-	// excerptLimit runes.
+	// Excerpt is the first line of the thread's opening comment, past a marker it
+	// opens with, cut to excerptLimit runes.
 	Excerpt string `json:"excerpt"`
 }
 
@@ -378,7 +382,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 	failures, emptyPolls := 0, 0
 	for {
 		res.Polls++
-		poll, err := read(ctx, reader, opts.Number, res.HeadSHA, &res.Viewer)
+		poll, err := read(ctx, reader, opts, res.HeadSHA, &res.Viewer)
 		if err == nil {
 			res.State = poll.pr.State
 			switch {
@@ -466,6 +470,7 @@ type polled struct {
 	statuses  githubapp.CombinedStatus
 	comments  []githubapp.IssueComment
 	threads   []githubapp.ReviewThread
+	questions []Question
 }
 
 // read makes one poll's reads. The head's checks are read only once the pull
@@ -473,9 +478,10 @@ type polled struct {
 // request or a moved head is a verdict with no need of them. The viewer is
 // read while *viewer is empty, and a failure to read it fails the poll: a
 // thread cannot be judged answered or waiting without it.
-func read(ctx context.Context, reader Reader, number int, watched string, viewer *string) (polled, error) {
+func read(ctx context.Context, reader Reader, opts Options, watched string, viewer *string) (polled, error) {
 	var p polled
 	var err error
+	number := opts.Number
 	if p.pr, err = reader.ReadPullRequest(ctx, number); err != nil {
 		return polled{}, fmt.Errorf("read pull request %d: %w", number, err)
 	}
@@ -509,6 +515,11 @@ func read(ctx context.Context, reader Reader, number int, watched string, viewer
 	}
 	if p.threads, err = reader.ReadReviewThreads(ctx, number); err != nil {
 		return polled{}, fmt.Errorf("read the review threads on pull request %d: %w", number, err)
+	}
+	if opts.Questions != nil {
+		if p.questions, err = opts.Questions(p.pr); err != nil {
+			return polled{}, fmt.Errorf("read the questions of pull request %d's review loop: %w", number, err)
+		}
 	}
 	return p, nil
 }
@@ -568,19 +579,23 @@ func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
 		j.empty = true
 		j.pending = append(j.pending, Item{Kind: "none", Name: "no checks registered on the head", State: "pending"})
 	}
-	asking := p.pr.HasLabel(opts.QuestionLabel)
+	asks := map[int64]Question{}
+	for _, q := range p.questions {
+		if q.Thread != 0 {
+			asks[q.Thread] = q
+		} else if q.Open {
+			j.questions = append(j.questions, Thread{Excerpt: unposted})
+		}
+	}
 	for _, thread := range p.threads {
 		named := Thread{Path: thread.Path, Outdated: thread.Outdated, Excerpt: excerpt(thread.Body)}
+		q, asked := asks[thread.ID]
 		switch {
+		case q.Open:
+			j.questions = append(j.questions, named)
 		case thread.Resolved:
 		case lyditeThread(thread, lyditeApp):
-		case opts.Question != nil && opts.Question(thread):
-			if asking {
-				j.questions = append(j.questions, named)
-			} else {
-				j.answered++
-			}
-		case answeredBy(thread, viewer):
+		case asked || answeredBy(thread, viewer):
 			j.answered++
 		default:
 			j.waiting = append(j.waiting, named)
@@ -588,6 +603,9 @@ func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
 	}
 	return j
 }
+
+// unposted stands for a question that has no thread.
+const unposted = "a question of the review loop is on no thread yet: run `agtk code-review ask` again"
 
 // settled reports that nothing is still running: every pending item is the
 // placeholder for a head with no checks, or lydite/referral, which waits for
@@ -692,7 +710,14 @@ func isLydite(name string) bool {
 const excerptLimit = 120
 
 func excerpt(body string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	body = strings.TrimSpace(body)
+	// A comment agtk posts can open with a marker, which GitHub does not show.
+	if strings.HasPrefix(body, "<!--") {
+		if _, shown, closed := strings.Cut(body, "-->"); closed && strings.TrimSpace(shown) != "" {
+			body = strings.TrimSpace(shown)
+		}
+	}
+	line, _, _ := strings.Cut(body, "\n")
 	line = strings.TrimSpace(line)
 	if runes := []rune(line); len(runes) > excerptLimit {
 		return string(runes[:excerptLimit]) + "…"

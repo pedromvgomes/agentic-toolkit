@@ -2,8 +2,6 @@ package reviewloop
 
 import (
 	"fmt"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -131,28 +129,6 @@ func TestMoreDropsAStepOfAnotherHistory(t *testing.T) {
 	})
 }
 
-// A rebuilt ledger does not hold the dismissals its rejected check judged, so
-// the pass that made them is tried again.
-func TestMoreOnACheckWithNothingToJudgeTriesItsPassAgain(t *testing.T) {
-	r := newRepo(t)
-	r.mustBegin("pass")
-	before := r.head()
-	r.recordStep([]obj{finding(1, "fp-1", "RED", "dismiss", "dismissed")}, nil, nil)
-	r.mustBegin("check")
-	r.onPhase(func(l *Ledger) {
-		l.doc["entries"] = []any{}
-		if err := l.ApplyAnswer(Answer{Question: "q", Option: AnswerMore, Step: "check"}); err != nil {
-			t.Fatal(err)
-		}
-		if open := openStepOf(l.doc); open.Step != "pass" || open.Head != before || len(l.doc["steps"].([]any)) != 0 {
-			t.Errorf("the open step is %+v after %v", open, l.doc["steps"])
-		}
-		if got := l.Reviewed(); got != before {
-			t.Errorf("the last review read %s, want %s", got, before)
-		}
-	})
-}
-
 // onPhase runs do on the stored local ledger under its lock.
 func (r *repo) onPhase(do func(*Ledger)) {
 	r.t.Helper()
@@ -164,127 +140,12 @@ func (r *repo) onPhase(do func(*Ledger)) {
 	do(l)
 }
 
-func TestRebuildGivesBackTheLedgerThereIs(t *testing.T) {
-	r := newRepo(t)
-	r.share()
-	if res := r.begin(BeginOptions{Phase: "pr", Step: "pass"}); res.code != 0 {
-		t.Fatal(res.stderr)
-	}
-	l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Passes: 3, Reviewed: r.head()}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Release()
-	if passes(l.doc) != 0 || l.doc["rebuilt"] != nil {
-		t.Errorf("the stored ledger was replaced by %v", l.doc)
-	}
-	if got := (&Ledger{doc: obj{"steps": []any{}}}).Reviewed(); got != "" {
-		t.Errorf("a ledger with no step read %q", got)
-	}
-}
-
-func TestRebuildKeepsAChainRedesignedBeforeThePullRequest(t *testing.T) {
-	r := newRepo(t)
-	r.share()
-	l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Pass: 1, Passes: 1, Reviewed: r.head(), Redesigned: "abcabcabcabc", Ledger: "abc"}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Release()
-	if e := l.Entries(); len(e) != 1 || e[0]["redesigned_chain"] != "abcabcabcabc" || l.ID() != "abc" {
-		t.Errorf("the rebuilt ledger holds %v, with id %s", e, l.ID())
-	}
-}
-
-// A rebuilt ledger holds what the questions state, each fix once, and nothing it
-// would have to make up.
-func TestRebuildPutsBackWhatTheQuestionsState(t *testing.T) {
-	r := newRepo(t)
-	one, two := r.commit("a.go", 1), r.commit("a.go", 2)
-	r.share()
-	chain := func(self string) []AskedFix {
-		return []AskedFix{{"fp-1", one}, {"fp-2", two}, {"fp-gone", "0123456789ab"}, {"fp-none", ""}, {self, two}}
-	}
-	asked := []Asked{
-		{ID: "fp-3.3", Finding: "fp-3", Path: "a.go", Pass: 3, Passes: 3, Reviewed: two, Redesign: true, Chain: chain("fp-3"), Ledger: "abc"},
-		{ID: "fp-4.3", Finding: "fp-4", Path: "a.go", Pass: 3, Passes: 3, Reviewed: two, Chain: chain("fp-4"), Ledger: "abc"},
-		{ID: "fp-0.1", Finding: "fp-0", Path: "a.go", Injection: true, Pass: 1, Passes: 1, Reviewed: one, Ledger: "abc"},
-	}
-	fix := func(fp, commit string, on any) obj {
-		e := obj{"pass": int64(2), "fingerprint": fp, "decision": "fix", "outcome": "fixed", "commit": commit, "dismissal_check": nil}
-		if on != nil {
-			e["lands_on"] = on
-		}
-		return e
-	}
-	open := func(fp string, pass int64) obj {
-		return obj{"pass": pass, "fingerprint": fp, "path": "a.go", "decision": "fix", "outcome": "asked", "commit": nil, "dismissal_check": nil}
-	}
-	onOne, onTwo := Landing{Commit: one, Fingerprints: []string{"fp-1"}}.Doc(), Landing{Commit: two, Fingerprints: []string{"fp-2"}}.Doc()
-	three, injected, four := open("fp-3", 3), open("fp-0", 1), open("fp-4", 3)
-	three["lands_on"], three["redesign"], four["lands_on"] = onTwo, true, onTwo
-	injected["decision"], injected["escalation"], injected["outcome"] = "escalate", "person", "left"
-	want := []obj{fix("fp-1", one, nil), fix("fp-2", two, onOne), three, four, injected}
-
-	l, err := Rebuild(r.dir, asked, "base")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Release()
-	if got := l.Entries(); !reflect.DeepEqual(got, want) {
-		t.Errorf("the entries are\n%v, want\n%v", got, want)
-	}
-	steps := ledgerdoc.AsList(l.doc["steps"])
-	if len(steps) != 3 || l.ID() != "abc" || l.doc["origin_base"] != "base" {
-		t.Fatalf("the ledger is %v", l.doc)
-	}
-	for n, raw := range steps {
-		var commits []string
-		if n == 1 {
-			commits = []string{one, two}
-		}
-		if s := raw.(obj); ledgerdoc.AsInt(s["pass"]) != int64(n+1) || !slices.Equal(ledgerdoc.AsStrings(s["commits"]), commits) {
-			t.Errorf("step %d is %v, want pass %d with %v", n, s, n+1, commits)
-		}
-	}
-	status, err := l.Summary(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, answered := status["answered"]; answered || status["rebuilt"] == nil {
-		t.Errorf("the status does not say the ledger was put back, or names an answer: %v", status)
-	}
-}
-
-// Fixes are commits of a pass before the last, so with fewer than two passes
-// there is none to hold them.
-func TestRebuildHoldsNoFixWithoutAPassBeforeTheLast(t *testing.T) {
-	for passes, fixes := range map[int64]int{1: 0, 2: 1} {
-		r := newRepo(t)
-		one := r.commit("a.go", 1)
-		r.share()
-		l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Pass: passes, Passes: passes, Reviewed: one, Chain: []AskedFix{{"fp-1", one}}}}, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := len(l.Entries()) - 1; got != fixes {
-			t.Errorf("after %d passes the ledger holds %d fixes, want %d", passes, got, fixes)
-		}
-		if _, ok := l.doc["origin_base"]; ok {
-			t.Errorf("an origin base nobody gave is %v", l.doc["origin_base"])
-		}
-		l.Release()
-	}
-}
-
 func TestAStatusWithoutAnswersNamesNone(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
 	got := r.status()
-	for _, key := range []string{"answered", "rebuilt"} {
-		if v, ok := got[key]; ok {
-			t.Errorf("a phase nobody answered has %s %v", key, v)
-		}
+	if v, ok := got["answered"]; ok {
+		t.Errorf("a phase nobody answered has %v answered", v)
 	}
 	r.onPhase(func(l *Ledger) {
 		if a, ok := l.OwnerAnswer("fp-1"); ok {
@@ -300,18 +161,19 @@ func TestAStatusWithoutAnswersNamesNone(t *testing.T) {
 	}
 }
 
-func TestAChainIsRedesignedWhenOneOfItsFixesWas(t *testing.T) {
-	redesign := []obj{{"outcome": "fixed"}, {"outcome": "fixed", "redesign": true}}
-	for name, c := range map[string]struct {
-		entry obj
-		chain []obj
-		want  bool
-	}{
-		"asked": {obj{"outcome": "asked"}, nil, true}, "in a redesigned chain": {obj{"outcome": "unfixed"}, redesign, true},
-		"in no redesigned chain": {obj{"outcome": "unfixed"}, redesign[:1], false},
-	} {
-		if got := Redesigned(c.entry, c.chain); got != c.want {
-			t.Errorf("%s: %v, want %v", name, got, c.want)
+// A deferral edits nothing and takes the pass that records it; a direction takes the
+// one that edits and the one that reviews that.
+func TestAnAnswerGivesThePassesItTakes(t *testing.T) {
+	for _, c := range []struct {
+		answers []string
+		max     int64
+	}{{[]string{AnswerDefer}, 2}, {[]string{AnswerDirect}, 3}, {[]string{AnswerDefer, AnswerDirect}, 3}, {[]string{AnswerDirect, AnswerDefer}, 3}, {[]string{AnswerStop}, 1}} {
+		r := newRepo(t)
+		r.begin(BeginOptions{Step: "pass", Max: 1, MaxGiven: true})
+		r.recordStep([]obj{finding(1, "fp-1", "RED", "fix", "unfixed")}, []string{"fp-1"}, nil)
+		for _, option := range c.answers {
+			r.answer(Answer{Option: option, Finding: "fp-1"})
 		}
+		wantFields(t, strings.Join(c.answers, " and "), r.status(), map[string]any{"max": float64(c.max)})
 	}
 }

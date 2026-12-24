@@ -56,7 +56,10 @@ func (c *Client) readThreadNodesViaProxy(ctx context.Context, owner, repo string
 // REST API reports it — read to fill in what the substitute thread route
 // does not carry: a comment's body and who wrote it.
 type prComment struct {
-	ID                int64  `json:"id"`
+	ID int64 `json:"id"`
+	// ReplyTo is the comment that opened the thread this one replies on, and zero
+	// for that comment itself.
+	ReplyTo           int64  `json:"in_reply_to_id"`
 	Body              string `json:"body"`
 	AuthorAssociation string `json:"author_association"`
 	User              struct {
@@ -76,9 +79,8 @@ const commentsPerPage = 100
 // readAllPRComments reads every review comment on a pull request, once,
 // indexed by id — over REST rather than GraphQL, since a comment's body and
 // author have always had a plain REST answer, and paginated, since GraphQL's
-// own connection is. This is what both proxy readers below fill a thread's
-// root and replies from, instead of the one sequential REST GET per comment
-// id an earlier version of this fallback made.
+// own connection is. Both proxy readers fill a thread's root and replies from
+// it, and ReadCommentThreads builds whole threads of it.
 func (c *Client) readAllPRComments(ctx context.Context, owner, repo string, number int) (map[int64]prComment, error) {
 	index := make(map[int64]prComment)
 	for page := 1; ; page++ {

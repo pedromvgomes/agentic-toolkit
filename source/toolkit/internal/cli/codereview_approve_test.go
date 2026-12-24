@@ -174,13 +174,13 @@ func TestApprovingAReviewedHeadPostsOneApprovalBoundToIt(t *testing.T) {
 	}
 }
 
-// The gate reads who answered from GitHub, on a machine that holds no ledger.
+// The gate reads who answered from GitHub, whatever the loop's state says.
 func TestApprovalOverABugItsOwnerDeferred(t *testing.T) {
 	const fp = "aaaaaaaaaaaa"
 	marker := reviewrun.ReviewMarker{Complete: true, Findings: []reviewrun.MarkedFinding{answerable(fp, review.SeverityRed)}}
 	asked := func(who string) string {
 		return `{"path":"a.go","isResolved":true,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":false},"nodes":[` +
-			`{"body":` + quoted(reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: fp + ".3", About: reviewpost.AskBug, Finding: fp, Pass: 3,
+			`{"body":` + quoted(reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: fp + ".3", Finding: fp, Pass: 3,
 			Options: []string{"defer", "direct", "stop"}})) + `,"viewerDidAuthor":true},` +
 			`{"body":"agtk: defer","viewerDidAuthor":false,"authorAssociation":"MEMBER","author":{"login":"` + who + `","__typename":"User"}}]}}`
 	}

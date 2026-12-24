@@ -37,7 +37,11 @@ func (l *localPhase) otherMachine() string {
 	l.t.Helper()
 	work := l.t.TempDir()
 	loopGit(l.t, work, "init", "--quiet", "-b", "feature/x")
-	loopGit(l.t, work, "remote", "add", "origin", loopGit(l.t, l.work, "remote", "get-url", "--push", "origin"))
+	remote, address := loopGit(l.t, l.work, "remote", "get-url", "--push", "origin"), loopGit(l.t, l.work, "config", "remote.origin.url")
+	for _, set := range [][2]string{{"user.email", "test@example.invalid"}, {"user.name", "Test"}, {"commit.gpgsign", "false"},
+		{"remote.origin.url", address}, {"remote.origin.pushurl", remote}, {"url." + remote + ".insteadOf", address}} {
+		loopGit(l.t, work, "config", set[0], set[1])
+	}
 	loopGit(l.t, work, "fetch", "--quiet", "origin", "feature/x")
 	loopGit(l.t, work, "reset", "--quiet", "--hard", "FETCH_HEAD")
 	return work

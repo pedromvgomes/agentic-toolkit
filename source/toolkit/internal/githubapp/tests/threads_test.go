@@ -69,7 +69,7 @@ func threadNodeAuthors(path string, resolved, outdated, byViewer bool, body, roo
 	}
 	return `{"path":"` + path + `","isResolved":` + boolText(resolved) +
 		`,"isOutdated":` + boolText(outdated) +
-		`,"comments":{"nodes":[{"body":` + string(encoded) + `,"viewerDidAuthor":` + boolText(byViewer) + root + `}]}` +
+		`,"comments":{"nodes":[{"fullDatabaseId":"4932852754","body":` + string(encoded) + `,"viewerDidAuthor":` + boolText(byViewer) + root + `}]}` +
 		`,"latest":{"nodes":` + latest + `}}`
 }
 
@@ -90,9 +90,9 @@ func TestAThreadCarriesItsResolutionAndItsStaleness(t *testing.T) {
 	net.done()
 
 	want := []githubapp.ReviewThread{
-		{Path: "a.go", Body: "open by the app", ByViewer: true, LastAuthor: "agtk-code-review[bot]"},
-		{Path: "b.go", Resolved: true, Body: "resolved by a person", LastAuthor: "someone"},
-		{Path: "c.go", Outdated: true, Body: "outdated", ByViewer: true, LastAuthor: "agtk-code-review[bot]"},
+		{ID: 4932852754, Path: "a.go", Body: "open by the app", ByViewer: true, LastAuthor: "agtk-code-review[bot]"},
+		{ID: 4932852754, Path: "b.go", Resolved: true, Body: "resolved by a person", LastAuthor: "someone"},
+		{ID: 4932852754, Path: "c.go", Outdated: true, Body: "outdated", ByViewer: true, LastAuthor: "agtk-code-review[bot]"},
 	}
 	if len(threads) != len(want) {
 		t.Fatalf("read %d threads, want %d: %+v", len(threads), len(want), threads)
@@ -150,6 +150,9 @@ func TestAThreadCarriesItsRootCommentsAuthor(t *testing.T) {
 	if len(threads) != 2 {
 		t.Fatalf("read %d threads, want 2: %+v", len(threads), threads)
 	}
+	if threads[0].ID != 4932852754 {
+		t.Errorf("the thread's id read back as %d", threads[0].ID)
+	}
 	if threads[0].RootAuthor != "lydite[bot]" || threads[0].LastAuthor != "alice" {
 		t.Errorf("the root and latest authors were not read apart: %+v", threads[0])
 	}
@@ -160,7 +163,7 @@ func TestAThreadCarriesItsRootCommentsAuthor(t *testing.T) {
 		t.Errorf("a deleted root author read as a login: %q", threads[1].RootAuthor)
 	}
 	sent := net.bodies[len(net.bodies)-1]
-	if !regexp.MustCompile(`comments\(first:1\)\{nodes\{body viewerDidAuthor author\{login __typename\}\}\}`).MatchString(sent) {
+	if !regexp.MustCompile(`comments\(first:1\)\{nodes\{fullDatabaseId body viewerDidAuthor author\{login __typename\}\}\}`).MatchString(sent) {
 		t.Errorf("the query does not ask for the root comment's author: %s", sent)
 	}
 }

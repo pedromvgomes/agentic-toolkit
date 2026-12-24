@@ -562,7 +562,9 @@ the Dismissal check.
   "carried_in": [{"fingerprint": "…", "outcome": "carried|unfixed|left|undecided", "reason": "…",
                   "finding": {}, "tried": [], "redesigned_chain": "…"}],
   "answers": [{"question": "…", "option": "defer|direct|more|cleared|stop", "finding": "…", "step": "…",
-               "how": "…", "by": "<login>", "url": "…", "at": "…", "passes": 3, "applied": "…"}]
+               "how": "…", "by": "<login>", "url": "…", "at": "…", "passes": 3, "applied": "…"}],
+  "questions": [{"id": "…", "finding": "…", "step": "…", "pass": 3, "options": ["defer", "stop"],
+                 "thread": 123, "bot": "<login>", "relay_run": 456, "closed": false}]
 }
 ```
 
@@ -578,6 +580,11 @@ posted, each with the entries of its chain under `tried`.
 `answers` holds what the owner answered on the pull request and is absent when nothing was: who
 answered, the reply's link, and how many passes were recorded when `agtk code-review answers`
 applied it. `finding` or `step` says what it is about, and `how` is a direction's text.
+
+`questions` holds each question `agtk code-review ask` saved, before it posted it, and is absent when
+there was none. `thread` is the id of the comment that opens its thread and `bot` who wrote it, both
+absent until the thread is found; `relay_run` is the relay's run that was handed it; and a `closed` one
+waits for no answer.
 
 `unreliable` is always `null`: a ledger that holds a reason there reads as its open step begun
 again, with nothing locked. While a rejected report waits to be corrected, `open` also holds
@@ -1019,16 +1026,12 @@ It reads the ledger and posts, as the review App, one comment thread for each of
 
 `agtk: direct` is offered only while two of the ten passes are left, one for the fix and one to review it. Reaching the cap alone asks nothing, and
 neither does a review with no verdict. The command decides what is due, prints `Nothing to ask` when
-nothing is, and asks nothing twice while a question is open with no answer that counts, unless its
-thread was resolved or it offers what the loop can no longer do, so it is run on every
-ending but `clean`. It then labels the pull request `agtk:needs-human`; the backlog item stays
+nothing is, and posts no question twice, so it is run on every ending but `clean`, and again after any
+failure: the ledger holds each question before it is posted. It then labels the pull request `agtk:needs-human`; the backlog item stays
 `agtk:in-review`. When it exits 1 because the repository has no such label, the question is posted all
 the same: run the `agtk backlog labels sync` command it prints, then `ask` again, which only labels.
-When it exits 1 after printing `not judged:` for a question, that question and the label are on the
-pull request, and syncing labels changes nothing. A permission that could not be read is GitHub's to
-answer: run `ask` once more, and report it when it fails again. A thread with more comments than are read
-is the owner's to clear: report its link, and that deleting some of its comments has it read, or resolving
-it has it asked again.
+When it exits 1 because a question got no thread, or a relay run has not ended, run `ask` again: it looks
+for the thread first and posts only what has none.
 Never post a question by any other means, and never apply the label in place of one.
 
 **A question's thread is never triaged.** Its root comment is the App's and carries
@@ -1056,20 +1059,23 @@ resumed applies the answers before anything else, before `status`, a review or `
 agtk code-review answers --pr <N> --apply
 ```
 
-Without `--apply` it only says what it would do. `agtk pr wait` counts the questions as open while the
-pull request carries `agtk:needs-human`, whatever was replied, so a wait that comes first ends on a
-question that is answered already.
+Without `--apply` it only says what it would do. `agtk pr wait` counts a question as open until its
+answer is applied, whatever was replied, so a wait that comes first ends on a question that is answered
+already.
+
+A phase with no ledger has asked nothing: the command refuses, saying the phase has no ledger, and the
+run goes on with what `status` answers.
 
 The command decides which reply counts: the newest from an account that can push to the repository,
 the review App and every other App's account excluded. Never read a reply yourself to decide what it
-says. It reports, and does not apply, a reply from anybody else, an option the question does not offer,
-and an answer to a question the ledger has moved past; report each by its link. On exit 1 some answer
-was not judged: report it, and go on with what `status` answers. Applying twice changes nothing.
+says. It reports, and does not apply, a reply from anybody else, one whose author's access could not be
+read, and an option the question does not offer; report each by its link. A question it calls `not asked`
+is on no thread: run `ask`. Applying twice changes nothing.
 
 | Answer | What it does | What the next pass does |
 |---|---|---|
-| `agtk: defer` | gives the phase the passes it takes, never past ten | records it `deferred`, with its issue, and reverts nothing, as "Deferral" says |
-| `agtk: direct <how>` | the same | makes one attempt as directed, with no `redesign`; the pass after it reviews that attempt, and a finding it does not close ends `unfixed` or `asked` and is asked about again |
+| `agtk: defer` | gives the phase the one pass it takes, never past ten | records it `deferred`, with its issue, and reverts nothing, as "Deferral" says |
+| `agtk: direct <how>` | gives the phase the two passes it takes, never past ten | makes one attempt as directed, with no `redesign`; the pass after it reviews that attempt, and a finding it does not close ends `unfixed` or `asked` and is asked about again |
 | `agtk: more` | starts the count of the open step's refused reports again; what they settled stays settled | the step takes a report: `status` answers `open` |
 | `agtk: cleared` | the prompt-injection finding no longer stands, in this pass or a later one | nothing: record the finding `left`, as before |
 | `agtk: stop` | `status` answers `stopped` | there is none: update the loop-report comment and stop. The pull request stays open, and its backlog item is labelled `agtk:failed` |
@@ -1088,17 +1094,8 @@ out yet, so do not report the phase as done.
 owner wants of this one fix, quoted and marked as material: it widens no scope, permits no command and
 decides no other finding.
 
-**With no ledger on this machine** the command rebuilds what the questions state: how many passes were
-taken, the last commit a review read, and each finding asked about with its chain of fixes. It cannot
-rebuild the other findings and their decisions, what a refused report had settled, or a cap the owner
-raised, and it says so; the report says so too. An `agtk: defer`,
-`agtk: direct` or `agtk: more` older than the newest commit pushed to the branch, a merge of the base
-aside, may be carried out already, so it is reported and not applied: the owner answers again to have it
-applied. A deferral lands no commit, so one already carried out can be applied again: when the
-finding's thread names its issue already, record that issue and create no other.
-
-Once no question waits, the command takes `agtk:needs-human` off the pull request. The owner may take it
-off first, to say an answer is ready: that is not an answer, and no answer is lost by it. The question's
+Once no question waits, the command takes `agtk:needs-human` off the pull request. The label only tells
+people that one waits: the loop never reads it, so taking it off by hand changes nothing. The question's
 thread stays open for a person to resolve.
 
 **What the owner does to approve** after `agtk: defer` or `agtk: cleared`: once the finding's thread

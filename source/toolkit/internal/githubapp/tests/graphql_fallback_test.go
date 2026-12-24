@@ -103,8 +103,8 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 	net.done()
 
 	want := []githubapp.ReviewThread{
-		{Path: "a.go", Body: "open by the app", ByViewer: true, RootAuthor: "agtk-code-review[bot]", RootBot: true, LastAuthor: "author"},
-		{Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "someone"},
+		{ID: 1, Path: "a.go", Body: "open by the app", ByViewer: true, RootAuthor: "agtk-code-review[bot]", RootBot: true, LastAuthor: "author"},
+		{ID: 2, Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "someone"},
 		{Path: "c.go", Outdated: true},
 	}
 	if len(threads) != len(want) {

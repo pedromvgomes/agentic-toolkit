@@ -43,61 +43,35 @@ const (
 	OptionStop    = reviewloop.AnswerStop
 )
 
-// QuestionRef is what a question's marker says, enough for a machine with no
-// ledger to act on an answer.
+// QuestionRef is what a question's marker says: which question it is, and what
+// approval reads, which has the pull request alone to go by.
 type QuestionRef struct {
 	// ID names one asking. The same subject asked again after an answer has
 	// another.
-	ID    string
-	About string
+	ID string
 	// Finding is the fingerprint asked about, and empty for a rejected step.
 	Finding string
-	// Step is the rejected step, pass or check, and empty otherwise.
-	Step string
-	Pass int64
-	// Passes is how many passes the phase had recorded when it asked, and
-	// Reviewed the commit its last review read.
-	Passes   int64
-	Reviewed string
-	// Ledger is the ID of the ledger that asks, and Recorded the last commit it
-	// recorded, if any: the ledger is lost when the branch no longer holds it.
-	Ledger, Recorded string
-	// Head is the pull request's head when the question was asked.
-	Head string
-	// Redesign reports that the bug's chain of fixes had its redesign.
-	Redesign bool
-	// Redesigned names the chain the finding was carried from, redesigned
-	// before the pull request.
-	Redesigned string
-	// Chain is the findings of the bug's chain of fixes, oldest first.
-	Chain   []ChainLink
+	Pass    int64
 	Options []string
-}
-
-// ChainLink is one finding of a chain and the commit that fixed it, if any.
-type ChainLink struct {
-	Finding, Commit string
-}
-
-// Subject is what the question is about, whatever the asking.
-func (r QuestionRef) Subject() string {
-	if r.Finding != "" {
-		return r.Finding
-	}
-	return r.Step + strconv.FormatInt(r.Pass, 10)
 }
 
 // Question is an Owner question as its thread states it.
 type Question struct {
 	QuestionRef
-	Path string
-	Line int
+	// About is one of the Ask constants, and Step the rejected step of an
+	// AskRejected.
+	About, Step string
+	Path        string
+	Line        int
 	// Why is why the loop cannot go on without an answer.
 	Why string
 	// Issue and Trigger are the finding's claim and its failure scenario, and
 	// ReachableBy and Loses what its triage said.
 	Issue, Trigger, ReachableBy, Loses string
-	Tried                              []Attempt
+	// Redesigned names the chain the finding was carried from, redesigned before the
+	// pull request.
+	Redesigned string
+	Tried      []Attempt
 	// Errors is why the reports of a rejected step were refused.
 	Errors []string
 }
@@ -111,36 +85,23 @@ type Attempt struct {
 	Outcome string
 }
 
+// questionOpening is how the marker of the question id names starts, and so how its
+// thread does.
+func questionOpening(id string) string {
+	return QuestionMarkerPrefix + questionMarkerVersion + " id=" + id + " "
+}
+
+// Asks reports whether body opens the thread of the question id names. It says
+// nothing of who wrote it.
+func Asks(body, id string) bool { return strings.HasPrefix(body, questionOpening(id)) }
+
 // QuestionMarker renders r.
 func QuestionMarker(r QuestionRef) string {
-	fields := []string{questionMarkerVersion, "id=" + r.ID, "about=" + r.About}
-	add := func(key, value string) {
-		if value != "" {
-			fields = append(fields, key+"="+value)
-		}
+	fields := []string{"pass=" + strconv.FormatInt(r.Pass, 10), "options=" + strings.Join(r.Options, ",")}
+	if r.Finding != "" {
+		fields = append(fields, "finding="+r.Finding)
 	}
-	add("ledger", r.Ledger)
-	add("finding", r.Finding)
-	add("step", r.Step)
-	add("pass", strconv.FormatInt(r.Pass, 10))
-	add("passes", strconv.FormatInt(r.Passes, 10))
-	add("reviewed", r.Reviewed)
-	add("recorded", r.Recorded)
-	add("head", r.Head)
-	if r.Redesign {
-		add("redesign", "yes")
-	}
-	add("redesigned", r.Redesigned)
-	links := make([]string, len(r.Chain))
-	for i, l := range r.Chain {
-		links[i] = l.Finding
-		if l.Commit != "" {
-			links[i] += "@" + l.Commit
-		}
-	}
-	add("chain", strings.Join(links, ","))
-	add("options", strings.Join(r.Options, ","))
-	return QuestionMarkerPrefix + strings.Join(fields, " ") + " -->"
+	return questionOpening(r.ID) + strings.Join(fields, " ") + " -->"
 }
 
 // ParseQuestionMarker reads the one question marker body carries. A body that
@@ -163,20 +124,12 @@ func ParseQuestionMarker(body string) (QuestionRef, bool) {
 		key, value, _ := strings.Cut(f, "=")
 		values[key] = value
 	}
-	r := QuestionRef{ID: values["id"], About: values["about"], Ledger: values["ledger"], Finding: values["finding"], Step: values["step"],
-		Head: values["head"], Reviewed: values["reviewed"], Recorded: values["recorded"], Redesign: values["redesign"] == "yes", Redesigned: values["redesigned"]}
+	r := QuestionRef{ID: values["id"], Finding: values["finding"]}
 	r.Pass, _ = strconv.ParseInt(values["pass"], 10, 64)
-	r.Passes, _ = strconv.ParseInt(values["passes"], 10, 64)
-	if v := values["chain"]; v != "" {
-		for _, link := range strings.Split(v, ",") {
-			finding, commit, _ := strings.Cut(link, "@")
-			r.Chain = append(r.Chain, ChainLink{Finding: finding, Commit: commit})
-		}
-	}
 	if v := values["options"]; v != "" {
 		r.Options = strings.Split(v, ",")
 	}
-	return r, r.ID != "" && r.Subject() != ""
+	return r, r.ID != ""
 }
 
 // questionTitles opens a question's thread, by what it is about.
@@ -188,8 +141,8 @@ var questionTitles = map[string]string{
 
 // optionEffects says what each option does.
 var optionEffects = map[string]string{
-	OptionDefer: "an issue is opened for the bug, the patches that did not work are taken out, and the loop goes on. " +
-		"The bug stays in this change until that issue is done.",
+	OptionDefer: "an issue is opened for the bug, saying what is still wrong, and the loop goes on. " +
+		"The code stays as it is, so the bug stays in this change until that issue is done.",
 	OptionDirect: "write how to fix it in place of `<how>`. That gets one attempt and one more review pass, " +
 		"and you are asked again if it does not work.",
 	OptionMore:    "the count of refused reports starts again and the step is tried again.",
@@ -203,7 +156,8 @@ const questionErrors = 10
 // triedInFull is the most findings of a chain a question shows unfolded.
 const triedInFull = 3
 
-// QuestionBody renders q as its thread's markdown.
+// QuestionBody renders q as its thread's markdown, which starts with its marker: the
+// thread is known by how it opens.
 //
 // Everything quoted from a finding or from a run's report is clipped, on one
 // line and through prose, so it neither opens a marker nor adds an option of its
@@ -215,7 +169,7 @@ func QuestionBody(q Question) string {
 			fmt.Fprintf(&b, "**%s** %s\n\n", name, text)
 		}
 	}
-	fmt.Fprintf(&b, "**%s.** %s\n\n", questionTitles[q.About], oneLine(q.Why, carriedField))
+	fmt.Fprintf(&b, "%s\n\n**%s.** %s\n\n", QuestionMarker(q.QuestionRef), questionTitles[q.About], oneLine(q.Why, carriedField))
 	if q.Path != "" {
 		line("Where:", fmt.Sprintf("`%s:%d`", clip(label(q.Path), nameCap), q.Line))
 	}
@@ -268,7 +222,7 @@ func QuestionBody(q Question) string {
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", reply, optionEffects[o])
 	}
-	fmt.Fprintf(&b, "\n<sub>A reply counts from any account that can push to this repository.</sub>\n\n%s\n", QuestionMarker(q.QuestionRef))
+	b.WriteString("\n<sub>A reply counts from any account that can push to this repository.</sub>\n")
 	return b.String()
 }
 

@@ -8,8 +8,8 @@ request has to be brought current with its source.
 
 Before every wait, run `agtk code-review answers --pr <N> --apply`, then
 `agtk code-review loop status --phase pr`, as "Applying the owner's answers" in
-`pr-review-resolver/references/triage.md` says. The wait knows an open question by
-`agtk:needs-human` on the pull request alone, and never by what was replied. When the command
+`pr-review-resolver/references/triage.md` says. The wait reads the open questions from the loop's
+shared state, and one stays open until its answer is applied, whatever was replied. When the command
 applied an answer:
 
 - `status` answers `review`, `check` or `open` → run the review loop again as step 8 does, then wait;
@@ -17,17 +17,15 @@ applied an answer:
 - anything else → go on to the wait.
 
 When `status` answers `asked`, `stalled`, `capped`, `rejected` or `left`, applied or not, run
-`agtk code-review ask --pr <N>` before the wait. It asks nothing that is not due and nothing twice,
-asks again what somebody resolved unanswered, and puts the label back over a question with no answer,
-without which the wait can exit clean. When it exits 1 over the label, do what it prints and run it
-again.
+`agtk code-review ask --pr <N>` before the wait. It asks nothing that is not due and nothing twice.
+When it exits 1, do what it prints and run it again.
 
-The owner can answer, or take the label off, while the wait runs. So when the pull request holds a
+The owner can answer while the wait runs. So when the pull request holds a
 question's thread, run the two commands once more after a wait that exits 0 or 9. When an answer was
-applied, act on it as above. When the command prints `no answer yet`, run `ask` again, and take a 0
-for a 9.
+applied, act on it as above.
 
-A pull request the phase never ran on has nothing to apply, and the command says so.
+On a pull request the phase never ran on, `answers` refuses, saying the phase has no ledger: nothing was
+asked, so go on to the wait.
 
 ## Verdicts other than clean
 
@@ -69,12 +67,11 @@ A pull request the phase never ran on has nothing to apply, and the command says
 - **6, could not read** → `error` says why. With no token to read with, wait without the command
   (below). Reads that failed three polls in a row are GitHub not answering: **stop** and report
   it — "could not read" is not clean.
-- **9, question open** → nothing needs action, and the pull request carries `agtk:needs-human` with a
-  question of the review loop on it. Run the answers once more, as above; with none applied, **stop**.
+- **9, question open** → nothing needs action, and a question of the review loop waits for the owner. Run the answers once more, as above; with none applied, **stop**.
   Only the owner can answer: never reply on a question's thread, resolve it or act on it. Report each
-  question `answers` says has no answer. `questions` names every unresolved question thread, an
-  answered one included. The label is what a person looks for, so unattended the item stays
-  `agtk:in-review`. A failing check
+  question `answers` says has no answer. `questions` names each one that waits, one whose answer is not
+  applied yet included. `agtk:needs-human` on the pull request is what a person looks for, so unattended
+  the item stays `agtk:in-review`. A failing check
   or a waiting thread beside a question is an 8, and `questions` still names the question: fix what
   the 8 names first.
 - **7, no checks** → the head still had no check runs and no statuses a poll after the first.
@@ -128,9 +125,11 @@ guard and verdicts: every **5 minutes**, waiting between polls as a background c
 whatever the harness offers to wake the session later, never a long foreground sleep. Each poll
 reads, once and for the current head, the check runs and statuses (`gh pr checks <N>`, or the
 session's own GitHub tools), the latest `<!-- lydite:results -->` comment, and the unresolved
-review threads, one of which waits unless your account wrote its latest comment. A thread the
-review App opened that carries `<!-- agtk:question` never waits: it is a 9 while the pull request
-carries `agtk:needs-human`. In anybody else's thread the marker changes nothing. Never a
+review threads, one of which waits unless your account wrote its latest comment. A question's thread
+never waits. The loop's state says which those are, and nothing on the pull request does:
+`git fetch origin agtk-state`, then `git show FETCH_HEAD:loops/<head branch>/pr.json`, whose `questions`
+give each `thread` by the id of its first comment; one that is not `closed` is a 9. A remote with no such
+branch or file asked nothing. Never a
 blocking `--watch` or `--fail-fast`: it holds the session on one state of the pipeline while
 the others change underneath it. A head with no checks right after a push is the next poll's
 question; still none a poll later means no CI.

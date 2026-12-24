@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,20 +31,22 @@ const (
 		"reached no verdict.\n" +
 		"\n" +
 		"The post is not a review: it approves nothing and counts for nothing, and its\n" +
-		"open threads hold approval. A question already open with no\n" +
-		"answer that counts is not asked again, unless its thread was resolved or it\n" +
-		"offers what the loop can no longer do. The pull request is then labelled agtk:needs-human, with the\n" +
-		"token in GH_TOKEN, GITHUB_TOKEN or gh's login.\n" +
+		"open threads hold approval. The pull request is then labelled\n" +
+		"agtk:needs-human, with the token in GH_TOKEN, GITHUB_TOKEN or gh's login. The\n" +
+		"label tells people; the loop never reads it.\n" +
+		"\n" +
+		"Each question is saved to the ledger under an id of its own before it is\n" +
+		"posted, and its thread once that is found. So the command can be run again\n" +
+		"after any failure: it posts only what is on no thread, and first waits for a\n" +
+		"relay run that was already handed the question.\n" +
 		"\n" +
 		"It posts as the App, or through the relay AGTK_CODE_REVIEW_RELAY names on a\n" +
 		"machine holding no registration. Run it from a checkout of the pull request's\n" +
 		"head branch, which the ledger is kept for.\n" +
 		"\n" +
 		"Exit status: 0 every question is on the pull request or there is none, 1 a\n" +
-		"question or the label could not be written, there is no ledger to read, or\n" +
-		"whether a question is answered could not be told, 2 a usage error. In that last\n" +
-		"case the question is on the pull request and the label is on: each such\n" +
-		"question is printed as not judged, with the reason."
+		"question or the label could not be written, or there is no ledger to read, 2 a\n" +
+		"usage error."
 	codeReviewAskPRUsage = "pull request whose owner to ask"
 )
 
@@ -60,8 +63,8 @@ func newCodeReviewAskSpec(seam clientSeam) *spec.Command {
 	}
 }
 
-// codeReviewAsk posts every question the pr phase's ledger leaves to the owner
-// and that is not open on the pull request already, then labels it.
+// codeReviewAsk puts every question the pr phase's ledger leaves to the owner on
+// a thread of the pull request, then labels it.
 func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) error {
 	if number < 1 {
 		return fmt.Errorf("%d is not a pull request number", number)
@@ -70,11 +73,15 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if err != nil {
 		return fmt.Errorf("locate the repository: %w", err)
 	}
-	asking, err := readAsking(root)
+	ledger, asking, err := loadAsking(root)
 	if err != nil {
 		return err
 	}
+	defer ledger.Release()
 	if len(asking.questions) == 0 {
+		if err := ledger.Save(); err != nil {
+			return err
+		}
 		fmt.Fprintf(env.Stdout, "Nothing to ask: the pr phase of %s leaves no decision to its owner.\n", asking.branch)
 		return nil
 	}
@@ -91,141 +98,182 @@ func codeReviewAsk(ctx context.Context, env *Env, number int, seam clientSeam) e
 	if t.pr.HeadRef != asking.branch {
 		return fmt.Errorf("%s#%d is on %s, not %s: check out its head branch, which the ledger is kept for", t.slug, number, t.pr.HeadRef, asking.branch)
 	}
-	// Unread threads could hold these questions already, so nothing is asked
-	// without them.
-	threads, err := t.reader.ReadAnsweredThreads(ctx, number)
-	if err != nil {
-		return fmt.Errorf("read what is already asked on %s#%d: %w", t.slug, number, err)
+	a := &asker{env: env, t: t, route: route, ledger: ledger, questions: asking.questions}
+	if err := a.ask(ctx); err != nil {
+		return err
 	}
-	due, waiting, unjudged := asking.due(readQuestions(ctx, threads, loginOfApp(threads, asking.known), t.reader, asking.offers()))
-	if len(due) > 0 {
-		for i := range due {
-			due[i].Head = t.pr.HeadSHA
-		}
-		if err := postQuestions(ctx, env, t, route, due); err != nil {
-			return err
-		}
-	}
-	for _, q := range due {
-		fmt.Fprintf(env.Stdout, "asked: %s (%s)\n", q.ID, q.About)
-	}
-	for _, id := range waiting {
-		fmt.Fprintf(env.Stdout, "already asked, no answer yet: %s\n", id)
-	}
-	for _, q := range unjudged {
-		fmt.Fprintf(env.Stdout, "not judged: %s: %v\n", q.ref.ID, q.unjudged())
-	}
-	if len(due)+len(waiting)+len(unjudged) == 0 {
-		fmt.Fprintln(env.Stdout, "Nothing to ask: every question has an answer the loop has not acted on yet.")
-		return nil
-	}
-	err = labelNeedsHuman(ctx, env, t, seam)
-	if len(unjudged) > 0 {
-		return errors.Join(err, fmt.Errorf("whether %s is answered is not known: %w", unjudged[0].ref.ID, unjudged[0].unjudged()))
-	}
-	return err
+	return labelNeedsHuman(ctx, env, t, seam)
 }
 
-// asking is what the pr phase's ledger leaves to the owner.
-type asking struct {
-	branch    string
+// asker puts the questions of one ledger on their pull request.
+type asker struct {
+	env       *Env
+	t         *pullRequestTarget
+	route     *relayRoute
+	ledger    *reviewloop.Ledger
 	questions []reviewpost.Question
-	// known is every fingerprint the ledger holds and the ID of every question
-	// it asks or holds the answer to, which only the App's threads name.
-	known map[string]bool
-	// answered is the ID of every question whose answer the ledger holds.
-	answered map[string]bool
-	// ledger is the ledger's ID. A question that carries another was asked under
-	// a ledger lost since, whose answers this one does not know.
-	ledger string
 }
 
-// offers is the options of each question asked, by dueKey.
-func (a asking) offers() map[string][]string {
-	out := map[string][]string{}
-	for _, q := range a.questions {
-		out[dueKey(q.QuestionRef)] = q.Options
-	}
-	return out
-}
-
-// open is the posted question each question of the ledger waits on, by dueKey: the
-// newest one this ledger asked about the same thing whose answer it does not hold.
-// A finding a later pass leaves open again is the same question, so its thread is
-// where the owner answers, and a step rejected again after an answer is another
-// one.
+// ask gives every question a thread, posting only those that have none.
 //
-// `ask` and `answers` both go by it, and by what readQuestions says its thread
-// answers, so no reply is one's answer and the other's silence.
-func (a asking) open(posted []postedQuestion) map[string]postedQuestion {
-	asks, out := a.offers(), map[string]postedQuestion{}
-	for _, q := range posted {
-		key := dueKey(q.ref)
-		if _, ok := asks[key]; !ok || q.ref.Ledger != a.ledger || a.answered[q.ref.ID] {
+// Each is in the ledger before it is posted, so a run that died anywhere is
+// finished by the next one: the question's thread carries an id that is saved.
+func (a *asker) ask(ctx context.Context) error {
+	if err := a.save(); err != nil {
+		return err
+	}
+	due, err := a.unposted(ctx)
+	if err == nil && len(due) > 0 && a.route != nil {
+		due, err = a.afterRelay(ctx, due)
+	}
+	if err != nil {
+		return err
+	}
+	posts := map[string]bool{}
+	for _, q := range due {
+		posts[q.ID] = true
+	}
+	if len(due) > 0 {
+		// What was posted is on the pull request, however posting it ended.
+		postErr := a.post(ctx, due)
+		left, err := a.unposted(ctx)
+		if err != nil {
+			return errors.Join(postErr, err)
+		}
+		if len(left) > 0 {
+			return errors.Join(postErr, fmt.Errorf("%d question(s) got no thread, so run `agtk code-review ask --pr %d` again", len(left), a.t.pr.Number))
+		}
+	}
+	for _, q := range a.questions {
+		verb := map[bool]string{true: "asked", false: "already asked"}[posts[q.ID]]
+		fmt.Fprintf(a.env.Stdout, "%s: %s\n", verb, questionName(q.ID, savedQuestion(q).Subject()))
+	}
+	return nil
+}
+
+// questionName is a question where it is printed.
+func questionName(id, subject string) string { return id + " (" + subject + ")" }
+
+// savedQuestion is q as the ledger holds it before it is posted.
+func savedQuestion(q reviewpost.Question) reviewloop.Question {
+	return reviewloop.Question{Finding: q.Finding, Step: q.Step, Pass: q.Pass, Options: q.Options}
+}
+
+// save gives every question the id the ledger holds it under, and saves those it
+// did not hold.
+func (a *asker) save() error {
+	for i, q := range a.questions {
+		asked := savedQuestion(q)
+		saved, ok := a.ledger.OpenQuestion(asked.Subject())
+		if !ok {
+			saved = a.ledger.Ask(asked)
+		}
+		a.questions[i].ID = saved.ID
+	}
+	return a.ledger.Save()
+}
+
+// unposted is the questions with no thread on the pull request. The thread of each
+// other one is saved.
+//
+// A question's id is on the state branch before its thread is posted, where anybody
+// can read it, so only an App's thread is taken for it, and the first one if there
+// are more.
+func (a *asker) unposted(ctx context.Context) ([]reviewpost.Question, error) {
+	threads, err := a.t.reader.ReadCommentThreads(ctx, a.t.pr.Number)
+	if err != nil {
+		return nil, fmt.Errorf("read what is already asked on %s#%d: %w", a.t.slug, a.t.pr.Number, err)
+	}
+	var due []reviewpost.Question
+	for _, q := range a.questions {
+		n := slices.IndexFunc(threads, func(t githubapp.CommentThread) bool { return t.Bot && reviewpost.Asks(t.Body, q.ID) })
+		if n < 0 {
+			due = append(due, q)
 			continue
 		}
-		if newest, ok := out[key]; !ok || reviewpost.AskedAfter(q.ref, q.thread, newest.ref, newest.thread) {
-			out[key] = q
+		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+		saved.Thread, saved.Bot = threads[n].ID, threads[n].Author
+		a.ledger.SetQuestion(saved)
+	}
+	return due, a.ledger.Save()
+}
+
+// afterRelay is what is left of due once every relay run that was handed one of
+// them has ended. A run that has not may still post it, so nothing is posted beside
+// one, and one whose end cannot be read fails the command.
+func (a *asker) afterRelay(ctx context.Context, due []reviewpost.Question) ([]reviewpost.Question, error) {
+	runs := map[int64]bool{}
+	for _, q := range due {
+		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+		if saved.Run != 0 {
+			runs[saved.Run] = true
 		}
 	}
-	return out
-}
-
-// due splits the questions into those to post, the IDs of those already open with
-// no answer, and those whose thread cannot be judged. One with an answer is none of
-// them: it has yet to be acted on, and asking again would leave two threads to
-// answer. One whose thread was resolved with no answer read on it, or offers what
-// the loop can no longer do, is asked again.
-func (a asking) due(posted []postedQuestion) (due []reviewpost.Question, waiting []string, unjudged []postedQuestion) {
-	open := a.open(posted)
-	for _, q := range a.questions {
-		on, ok := open[dueKey(q.QuestionRef)]
-		switch {
-		case ok && on.thread.Truncated && !on.thread.Resolved, ok && !on.thread.Truncated && on.unreadable() != nil:
-			unjudged = append(unjudged, on)
-		case ok && !on.thread.Truncated && on.answer != nil:
-		case ok && !on.thread.Resolved && slices.Equal(on.offered, q.Options):
-			waiting = append(waiting, on.ref.ID)
-		default:
-			due = append(due, q)
+	if len(runs) == 0 {
+		return due, nil
+	}
+	req, err := a.request(due)
+	if err != nil {
+		return nil, err
+	}
+	for run := range runs {
+		fmt.Fprintf(a.env.Stdout, "Relay run %d was handed a question that is on no thread yet: waiting for it to end.\n", run)
+		if err := a.route.ended(ctx, relay.Dispatched{Request: req, RunID: run}); err != nil {
+			return nil, err
 		}
 	}
-	return due, waiting, unjudged
+	return a.unposted(ctx)
 }
 
-// unjudged is why q's thread does not tell whether it is answered.
-func (q postedQuestion) unjudged() error {
-	if q.thread.Truncated {
-		return fmt.Errorf("its thread holds more than the %d comments that are read: delete some of them, or resolve it to be asked again", githubapp.CommentsPerThread)
+// request is what the relay is handed to post due.
+func (a *asker) request(due []reviewpost.Question) (relay.Request, error) {
+	payload, files := reviewpost.BuildQuestions(due, a.t.pr, a.t.added)
+	raw, err := json.Marshal(relayedReview{Review: payload, FileComments: files})
+	if err != nil {
+		return relay.Request{}, fmt.Errorf("encode the questions on %s#%d for the relay: %w", a.t.slug, a.t.pr.Number, err)
 	}
-	return fmt.Errorf("whether who replied can push could not be read: %w", q.unreadable())
+	return relay.Request{Repo: a.t.slug.String(), PR: a.t.pr.Number, Action: relay.ActionRun, Payload: string(raw)}, nil
 }
 
-// postQuestions posts due by the path a run posts its review by: as the App
-// here, or through the relay.
-func postQuestions(ctx context.Context, env *Env, t *pullRequestTarget, route *relayRoute, due []reviewpost.Question) error {
+// post posts due by the path a run posts its review by: as the App here, or
+// through the relay.
+func (a *asker) post(ctx context.Context, due []reviewpost.Question) error {
+	if a.route != nil {
+		return a.relay(ctx, due)
+	}
+	t := a.t
 	payload, files := reviewpost.BuildQuestions(due, t.pr, t.added)
-	if t.client == nil {
-		raw, err := json.Marshal(relayedReview{Review: payload, FileComments: files})
-		if err != nil {
-			return fmt.Errorf("encode the questions on %s#%d for the relay: %w", t.slug, t.pr.Number, err)
-		}
-		return route.hand(ctx, env, relay.Request{Repo: t.slug.String(), PR: t.pr.Number, Action: relay.ActionRun, Payload: string(raw)})
-	}
 	posted, err := t.client.CreateReview(ctx, t.pr.Number, payload)
 	if err != nil {
 		return fmt.Errorf("post the questions to %s#%d: %w", t.slug, t.pr.Number, err)
 	}
-	fmt.Fprintf(env.Stdout, "Posted %d question(s) to %s#%d: %s\n", len(due), t.slug, t.pr.Number, posted.HTMLURL)
-	var refused []string
+	fmt.Fprintf(a.env.Stdout, "Posted %d question(s) to %s#%d: %s\n", len(due), t.slug, t.pr.Number, posted.HTMLURL)
+	var refused []error
 	for _, f := range postFileComments(ctx, t.client, t.pr.Number, files) {
-		refused = append(refused, f.Path+": "+f.Reason)
+		refused = append(refused, fmt.Errorf("%s: %s", f.Path, f.Reason))
 	}
-	if len(refused) > 0 {
-		return fmt.Errorf("%d question(s) got no thread, so run `agtk code-review ask --pr %d` again: %s",
-			len(refused), t.pr.Number, strings.Join(refused, "; "))
+	return errors.Join(refused...)
+}
+
+// relay has the relay post due, and saves the run that does before waiting for it.
+func (a *asker) relay(ctx context.Context, due []reviewpost.Question) error {
+	req, err := a.request(due)
+	if err != nil {
+		return err
 	}
-	return nil
+	dispatched, err := a.route.dispatch(ctx, a.env, req)
+	if err != nil {
+		return err
+	}
+	for _, q := range due {
+		saved, _ := a.ledger.OpenQuestion(savedQuestion(q).Subject())
+		saved.Run = dispatched.RunID
+		a.ledger.SetQuestion(saved)
+	}
+	if err := a.ledger.Save(); err != nil {
+		return err
+	}
+	return a.route.await(ctx, a.env, dispatched)
 }
 
 // labelNeedsHuman puts agtk:needs-human on the pull request, with a token: the
@@ -265,20 +313,35 @@ func labelNeedsHuman(ctx context.Context, env *Env, t *pullRequestTarget, seam c
 	return nil
 }
 
-// readAsking reads the pr phase's ledger of the branch checked out in root.
-func readAsking(root string) (asking, error) {
+// asking is what the pr phase's ledger leaves to the owner.
+type asking struct {
+	branch    string
+	questions []reviewpost.Question
+}
+
+// waits reports whether the loop still waits for an answer to q.
+func (a asking) waits(q reviewloop.Question) bool {
+	return slices.ContainsFunc(a.questions, func(o reviewpost.Question) bool { return savedQuestion(o).Subject() == q.Subject() })
+}
+
+// loadAsking reads the pr phase's ledger of the branch checked out in root and what
+// it leaves to the owner, and closes the questions it waits for no more. The caller
+// saves and releases it.
+func loadAsking(root string) (*reviewloop.Ledger, asking, error) {
 	ledger, lost, err := reviewloop.Load(root, "pr")
 	if err != nil {
-		return asking{}, err
+		return nil, asking{}, err
 	}
 	if ledger == nil {
-		if lost == "" {
-			lost = "absent"
-		}
-		return asking{}, fmt.Errorf("no ledger of the pr phase to read a question from (%s)", lost)
+		return nil, asking{}, fmt.Errorf("the pr phase has no ledger, which holds the questions (%s)", cmp.Or(lost, "absent"))
 	}
-	defer ledger.Release()
-	return askingOf(ledger)
+	asks, err := askingOf(ledger)
+	if err != nil {
+		ledger.Release()
+		return nil, asking{}, err
+	}
+	ledger.CloseQuestions(asks.waits)
+	return ledger, asks, nil
 }
 
 // askingOf is what ledger leaves to the owner. A question the owner answered is
@@ -288,17 +351,7 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	if err != nil {
 		return asking{}, err
 	}
-	a := asking{branch: ledgerdoc.AsString(status["branch"]), known: map[string]bool{}, answered: map[string]bool{}, ledger: ledger.ID()}
-	for _, answer := range ledger.Answers() {
-		a.answered[answer.Question], a.known[answer.Question] = true, true
-	}
-	entries := ledger.Entries()
-	for _, e := range entries {
-		a.known[ledgerdoc.AsString(e["fingerprint"])] = true
-	}
-	for fp := range ledger.Locks() {
-		a.known[fp] = true
-	}
+	a := asking{branch: ledgerdoc.AsString(status["branch"])}
 	if status["next"] == "stopped" {
 		return a, nil
 	}
@@ -309,6 +362,7 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 		}
 		a.questions = append(a.questions, stepQuestion(open, status))
 	}
+	entries := ledger.Entries()
 	// The findings that stand, each with the entry that last left it standing.
 	standing := map[string]int{}
 	for _, fp := range ledgerdoc.AsStrings(status["asked"]) {
@@ -331,29 +385,19 @@ func askingOf(ledger *reviewloop.Ledger) (asking, error) {
 	for _, n := range slices.Sorted(maps.Values(standing)) {
 		a.questions = append(a.questions, findingQuestion(entries[n], entries, status))
 	}
-	for i := range a.questions {
-		a.questions[i].Passes, a.questions[i].Reviewed = ledgerdoc.AsInt(status["passes"]), ledger.Reviewed()
-		a.questions[i].Ledger, a.questions[i].Recorded = a.ledger, ledger.Recorded()
-		a.known[a.questions[i].ID] = true
-	}
 	return a, nil
 }
 
 // stepQuestion asks what happens to the open step, whose reports were rejected.
 func stepQuestion(open reviewloop.OpenStep, status map[string]any) reviewpost.Question {
-	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{About: reviewpost.AskRejected, Step: open.Step, Pass: open.Pass,
-		Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
+	q := reviewpost.Question{QuestionRef: reviewpost.QuestionRef{Pass: open.Pass, Options: []string{reviewpost.OptionMore, reviewpost.OptionStop}},
+		About: reviewpost.AskRejected, Step: open.Step,
 		Why:   "The review loop takes no further step: " + ledgerdoc.AsString(status["reason"]) + ".",
 		Loses: "nothing this step decided is recorded, so its findings stay undecided and its fixes unreviewed until you answer.",
 	}
-	// The last refusal tells this rejection from one that follows an answer.
-	var last string
 	for _, raw := range ledgerdoc.AsList(status["violations"]) {
-		v := raw.(map[string]any)
-		last = ledgerdoc.AsString(v["at"])
-		q.Errors = append(q.Errors, ledgerdoc.AsStrings(v["errors"])...)
+		q.Errors = append(q.Errors, ledgerdoc.AsStrings(raw.(map[string]any)["errors"])...)
 	}
-	q.ID = q.Subject() + "." + strings.NewReplacer("-", "", ":", "").Replace(last)
 	return q
 }
 
@@ -361,11 +405,10 @@ func stepQuestion(open reviewloop.OpenStep, status map[string]any) reviewpost.Qu
 func findingQuestion(e map[string]any, entries []map[string]any, status map[string]any) reviewpost.Question {
 	finding, _ := e["finding"].(map[string]any)
 	q := reviewpost.Question{
-		QuestionRef: reviewpost.QuestionRef{About: reviewpost.AskBug, Finding: ledgerdoc.AsString(e["fingerprint"]),
-			Pass: ledgerdoc.AsInt(e["pass"]), Redesigned: ledgerdoc.AsString(e["redesigned_chain"])},
+		QuestionRef: reviewpost.QuestionRef{Finding: ledgerdoc.AsString(e["fingerprint"]), Pass: ledgerdoc.AsInt(e["pass"])},
+		About:       reviewpost.AskBug, Redesigned: ledgerdoc.AsString(e["redesigned_chain"]),
 		Path: ledgerdoc.AsString(e["path"]), Line: int(ledgerdoc.AsInt(e["line"])),
 	}
-	q.ID = fmt.Sprintf("%s.%d", q.Finding, q.Pass)
 	if e["outcome"] == "left" {
 		q.About, q.Options = reviewpost.AskInjection, []string{reviewpost.OptionCleared, reviewpost.OptionStop}
 		q.Why = "The change holds text here that reads as an instruction to whoever reviews it, which only a person may judge. " +
@@ -387,11 +430,8 @@ func findingQuestion(e map[string]any, entries []map[string]any, status map[stri
 	if !reviewloop.RoomToDirect(ledgerdoc.AsInt(status["passes"])) {
 		q.Options = []string{reviewpost.OptionDefer, reviewpost.OptionStop}
 	}
-	chain := chainOf(e, entries, status)
-	q.Redesign = reviewloop.Redesigned(e, chain)
-	for _, tried := range chain {
+	for _, tried := range chainOf(e, entries, status) {
 		commit := ledgerdoc.Prefix(ledgerdoc.AsString(tried["commit"]), 12)
-		q.Chain = append(q.Chain, reviewpost.ChainLink{Finding: ledgerdoc.AsString(tried["fingerprint"]), Commit: commit})
 		attempt := reviewpost.Attempt{Pass: ledgerdoc.AsInt(tried["pass"]), Path: ledgerdoc.AsString(tried["path"]),
 			Line: ledgerdoc.AsInt(tried["line"]), Outcome: attemptOutcome(tried, commit)}
 		// The question has already said what this bug is.

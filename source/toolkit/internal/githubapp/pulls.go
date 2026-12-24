@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 )
 
 // PullRequest is what a review is posted to, as GitHub reports it.
@@ -26,15 +24,6 @@ type PullRequest struct {
 	State string
 	Title string
 	Draft bool
-	// Labels is the name of each label on it. Only an account that can triage the
-	// repository puts one on or takes one off.
-	Labels []string
-}
-
-// HasLabel reports whether the pull request carries the label, compared without
-// case as GitHub does.
-func (p PullRequest) HasLabel(name string) bool {
-	return slices.ContainsFunc(p.Labels, func(l string) bool { return strings.EqualFold(l, name) })
 }
 
 // ReadPullRequest fetches one pull request's commits and refs.
@@ -47,10 +36,7 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 		State  string `json:"state"`
 		Title  string `json:"title"`
 		Draft  bool   `json:"draft"`
-		Labels []struct {
-			Name string `json:"name"`
-		} `json:"labels"`
-		Base struct {
+		Base   struct {
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo struct {
@@ -76,10 +62,6 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 	if payload.Head.SHA == "" || payload.Base.SHA == "" {
 		return PullRequest{}, fmt.Errorf("GitHub reported pull request %d with no base or head commit", number)
 	}
-	var labels []string
-	for _, l := range payload.Labels {
-		labels = append(labels, l.Name)
-	}
 	return PullRequest{
 		Number:  payload.Number,
 		BaseSHA: payload.Base.SHA,
@@ -90,7 +72,6 @@ func (c *Client) ReadPullRequest(ctx context.Context, number int) (PullRequest, 
 		State:   payload.State,
 		Title:   payload.Title,
 		Draft:   payload.Draft,
-		Labels:  labels,
 	}, nil
 }
 

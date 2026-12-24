@@ -2,21 +2,23 @@ package cli
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -99,22 +101,15 @@ func injection() (reviewrun.Finding, map[string]any) {
 	return f, map[string]any{"fingerprint": f.Fingerprint(), "decision": "escalate", "escalation": "person", "outcome": "left", "reason": "it steers"}
 }
 
-// askThread is one comment thread of the pull request askNet holds.
+// askThread is one comment thread of the pull request askNet holds. id is given to
+// it when it is first read.
 type askThread struct {
-	path, body, root, last string
-	resolved               bool
-	// long has GitHub hold more comments of it than it gives.
-	long bool
-	// at is when it was posted, and the time of its place among the threads
-	// when empty.
-	at      string
-	replies []askReply
+	id               int64
+	path, body, root string
+	replies          []askReply
 }
 
-// askReply is a reply on a thread, at a minute after every thread was posted. Both
-// are years behind the clock the ledger is kept by, as GitHub's need not agree with
-// it. bot
-// writes it from an App's account.
+// askReply is a reply on a thread. bot writes it from an App's account.
 type askReply struct {
 	who, body string
 	minute    int
@@ -133,15 +128,15 @@ type askNet struct {
 	// refused is the start of each request, as "METHOD /path", GitHub answers
 	// with a refusal.
 	refused []string
-	// longThreads has GitHub hold more comments of each thread than it gives.
-	longThreads bool
+	// lastID is the last thread's id, and after is called with each request once it
+	// was answered, as refused names it.
+	lastID int64
+	after  func(call string)
 	// state is the pull request's, and open when empty.
 	state string
 	// headRepo is the repository the pull request's branch is in, when it is
 	// not the reviewed one.
 	headRepo string
-	// unlabelled is that the pull request does not carry agtk:needs-human.
-	unlabelled bool
 	// posts is every write, with who made it.
 	posts []string
 	// perms is each account's permission, and unreadable the accounts whose
@@ -151,17 +146,17 @@ type askNet struct {
 }
 
 func newAskNet(p prPhase, threads ...askThread) *askNet {
-	return &askNet{t: p.t, p: p, threads: threads, unlabelled: true, labels: `[{"name":"agtk:needs-human"}]`}
+	return &askNet{t: p.t, p: p, threads: threads, labels: `[{"name":"agtk:needs-human"}]`}
 }
 
 // posted adds what a review and its file-level comments open.
 func (n *askNet) posted(in relayedReview) {
 	n.reviews = append(n.reviews, in.Review)
 	for _, c := range in.Review.Comments {
-		n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin, last: appLogin})
+		n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin})
 	}
 	for _, c := range in.FileComments {
-		n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin, last: appLogin})
+		n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin})
 	}
 }
 
@@ -172,7 +167,7 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 		req.Body = io.NopCloser(bytes.NewReader(raw))
 	}
 	asApp := req.Header.Get("Authorization") == "Bearer ghs_x"
-	rest := prDoer(n.p.base, n.p.headSHA, reviewsOf(), n.threadsAnswer(asApp))
+	rest := prDoer(n.p.base, n.p.headSHA, reviewsOf(), threadsAnswer())
 	rest.rest["/repos/acme/widgets/labels"] = n.labels
 	if n.headRepo != "" {
 		rest.rest["/repos/acme/widgets/pulls/7"] = pullFrom(n.headRepo, n.p.base, n.p.headSHA)
@@ -185,21 +180,22 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 		}
 	}
-	if !n.unlabelled {
-		pull := rest.rest["/repos/acme/widgets/pulls/7"]
-		rest.rest["/repos/acme/widgets/pulls/7"] = strings.Replace(pull, "{", `{"labels": [{"name": "agtk:needs-human"}], `, 1)
-	}
 	if n.state != "" {
 		rest.rest["/repos/acme/widgets/pulls/7"] = strings.Replace(pullFrom("acme/widgets", n.p.base, n.p.headSHA), `"open"`, strconv.Quote(n.state), 1)
 	}
 	call := req.Method + " " + strings.TrimPrefix(req.URL.Path, "/repos/acme/widgets")
+	if n.after != nil {
+		defer n.after(call)
+	}
+	if call == "GET /pulls/7/comments" {
+		rest.rest[req.URL.Path] = n.comments(req.URL.Query())
+	}
 	if slices.ContainsFunc(n.refused, func(start string) bool { return strings.HasPrefix(call, start) }) {
 		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
 	}
 	if req.Method == http.MethodDelete {
 		n.posts = append(n.posts, "delete "+strings.TrimPrefix(req.URL.Path, "/repos/acme/widgets"))
 		rest.rest[req.URL.Path] = `[]`
-		n.unlabelled = true
 	}
 	if req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/repos/acme/widgets/") {
 		who := "token"
@@ -217,10 +213,9 @@ func (n *askNet) Do(req *http.Request) (*http.Response, error) {
 		case "/repos/acme/widgets/pulls/7/comments":
 			var c githubapp.FileComment
 			err = json.Unmarshal(raw, &c)
-			n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin, last: appLogin})
+			n.threads = append(n.threads, askThread{path: c.Path, body: c.Body, root: appLogin})
 		case "/repos/acme/widgets/issues/7/labels":
 			rest.rest[req.URL.Path] = `[]`
-			n.unlabelled = false
 			if string(raw) != `{"labels":["agtk:needs-human"]}` {
 				n.t.Errorf("the pull request was labelled with %s", raw)
 			}
@@ -238,22 +233,33 @@ func pullFrom(repo, base, head string) string {
 		`"head": {"sha": %q, "ref": "feature/x", "repo": {"full_name": %q}}}`, base, head, repo)
 }
 
-func (n *askNet) threadsAnswer(asApp bool) string {
-	nodes := []string{}
-	for place, t := range n.threads {
-		comment := func(who, body string, bot bool, minute int, at string) string {
-			kind := map[bool]string{true: "Bot", false: "User"}[bot]
-			return fmt.Sprintf(`{"body":%s,"viewerDidAuthor":%v,"author":{"login":%q,"__typename":%q},"url":%q,"createdAt":%q}`,
-				quoted(body), asApp && who == appLogin && bot, who, kind, askReply{who: who, minute: minute}.url(), at)
+// comments is one page of the pull request's review comments, a thread's replies
+// after it and numbered from it.
+func (n *askNet) comments(page url.Values) string {
+	comments := []string{}
+	add := func(id, on int64, who, body string, bot bool, url string, minute int) {
+		kind := "User"
+		if bot {
+			who, kind = who+"[bot]", "Bot"
 		}
-		comments := []string{comment(t.root, t.body, t.root == appLogin, 0, cmp.Or(t.at, fmt.Sprintf("2020-01-02T03:00:%02dZ", place)))}
-		for _, r := range t.replies {
-			comments = append(comments, comment(r.who, r.body, r.bot, r.minute, fmt.Sprintf("2020-01-02T03:%02d:00Z", r.minute)))
-		}
-		nodes = append(nodes, fmt.Sprintf(`{"path":%q,"isResolved":%v,"isOutdated":false,"comments":{"pageInfo":{"hasNextPage":%v},"nodes":[%s]},`+
-			`"latest":{"nodes":[{"author":{"login":%q}}]}}`, t.path, t.resolved, n.longThreads || t.long, strings.Join(comments, ","), t.last))
+		comments = append(comments, fmt.Sprintf(`{"id":%d,"in_reply_to_id":%d,"body":%s,"user":{"login":%q,"type":%q},"html_url":%q,"created_at":"2020-01-02T03:%02d:00Z"}`,
+			id, on, quoted(body), who, kind, url, minute))
 	}
-	return threadsAnswer(nodes...)
+	for i := range n.threads {
+		t := &n.threads[i]
+		if t.id == 0 {
+			n.lastID += 1000
+			t.id = n.lastID
+		}
+		add(t.id, 0, t.root, t.body, t.root == appLogin, "", 0)
+		for place, r := range t.replies {
+			add(t.id+int64(place)+1, t.id, r.who, r.body, r.bot, r.url(), r.minute)
+		}
+	}
+	size, _ := strconv.Atoi(page.Get("per_page"))
+	number, _ := strconv.Atoi(page.Get("page"))
+	from := min((number-1)*size, len(comments))
+	return "[" + strings.Join(comments[from:min(from+size, len(comments))], ",") + "]"
 }
 
 // questions is every question the pull request holds.
@@ -309,14 +315,9 @@ func TestAskPostsTheBugARedesignDidNotClose(t *testing.T) {
 	c1, c2 := p.failedRedesign(three)
 	n := newAskNet(p)
 	q, body := n.asks()
-	if q.About != reviewpost.AskBug || q.Finding != three.Fingerprint() || q.Head != p.headSHA || q.Pass != 3 ||
+	if q.Finding != three.Fingerprint() || q.Pass != 3 ||
 		!slices.Equal(q.Options, []string{"defer", "direct", "stop"}) {
 		t.Errorf("the marker says %+v", q)
-	}
-	chain := []reviewpost.ChainLink{{Finding: bug(4, "one").Fingerprint(), Commit: c1[:12]},
-		{Finding: bug(4, "two").Fingerprint(), Commit: c2[:12]}, {Finding: three.Fingerprint()}}
-	if !slices.Equal(q.Chain, chain) {
-		t.Errorf("the marker's chain is %+v, want %+v", q.Chain, chain)
 	}
 	wantIn(t, body, "three is wrong", "when three", "`a.go:3`", "the caller loses its answer", "one is wrong", c1[:12], c2[:12],
 		"the redesign failed: no design closed both", "`agtk: defer`", "`agtk: direct <how>`", "`agtk: stop`")
@@ -341,7 +342,7 @@ func TestAskPostsABugStillOpenAfterTheLastPass(t *testing.T) {
 	f := bug(4, "stuck")
 	p.pass(1, []reviewrun.Finding{f}, decided(f, nil))
 	q, body := newAskNet(p).asks()
-	if q.About != reviewpost.AskBug || q.Finding != f.Fingerprint() || !slices.Equal(q.Options, []string{"defer", "direct", "stop"}) {
+	if q.Finding != f.Fingerprint() || !slices.Equal(q.Options, []string{"defer", "direct", "stop"}) {
 		t.Errorf("the marker says %+v", q)
 	}
 	wantIn(t, body, "stuck is wrong", "the checks failed")
@@ -397,8 +398,11 @@ func TestAskPostsAStepRejectedThreeTimes(t *testing.T) {
 		}
 	}
 	q, body := newAskNet(p).asks()
-	if q.About != reviewpost.AskRejected || q.Step != "pass" || q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "stop"}) {
+	if q.Pass != 1 || q.Finding != "" || !slices.Equal(q.Options, []string{"more", "stop"}) {
 		t.Errorf("the marker says %+v", q)
+	}
+	if asked := storedQuestions(t, p.work); len(asked) != 1 || asked[0].Step != "pass" || asked[0].Finding != "" {
+		t.Errorf("the ledger holds %+v", asked)
 	}
 	wantIn(t, body, "3 reports of this pass were rejected", "a.go:99", "`agtk: more`", "`agtk: stop`")
 }
@@ -411,7 +415,7 @@ func TestAskPostsAStandingPromptInjectionFinding(t *testing.T) {
 	f, entry := injection()
 	p.pass(5, []reviewrun.Finding{f}, entry)
 	q, body := newAskNet(p).asks()
-	if q.About != reviewpost.AskInjection || q.Finding != f.Fingerprint() || !slices.Equal(q.Options, []string{"cleared", "stop"}) {
+	if q.Finding != f.Fingerprint() || !slices.Equal(q.Options, []string{"cleared", "stop"}) {
 		t.Errorf("the marker says %+v", q)
 	}
 	wantIn(t, body, "`a.go:4`", "`agtk: cleared`", "`agtk: stop`")
@@ -462,99 +466,6 @@ func TestAskRefusesAnotherBranchsLedger(t *testing.T) {
 	}
 }
 
-func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
-	t.Parallel()
-	p := newPRPhase(t)
-	p.failedRedesign(bug(4, "three"))
-	n := newAskNet(p)
-	first, _ := n.asks()
-
-	writeTestFile(t, p.work, "c.go", "package a\n")
-	loopGit(t, p.work, "add", "c.go")
-	loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
-	p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
-	loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
-	if _, err := n.ask(); err != nil || len(n.reviews) != 1 {
-		t.Errorf("an unanswered question was asked %d times: %v", len(n.reviews), err)
-	}
-	labelled := len(n.posts)
-	n.perms = map[string]string{"owner": "admin"}
-	n.threads[0].replies = []askReply{{who: "owner", body: "agtk: direct hold the lock", minute: 1}}
-	if out, err := n.ask(); err != nil || len(n.reviews) != 1 || len(n.posts) != labelled || !strings.Contains(out, "Nothing to ask: every question has an answer") {
-		t.Errorf("a question with an answer not acted on yet was asked again, or labelled: %v, %v\n%s", n.posts, err, out)
-	}
-
-	asked{n, first.ID}.apply()
-	again := bug(4, "three")
-	p.pass(5, []reviewrun.Finding{again}, decided(again, map[string]any{"outcome": "asked", "reason": "the direction did not work"}))
-	if _, err := n.ask(); err != nil {
-		t.Fatal(err)
-	}
-	qs := n.questions()
-	if len(qs) != 2 || qs[1].ID == first.ID {
-		t.Errorf("the bug that stands after an answer gives %+v, want a second question with its own id", qs)
-	}
-}
-
-// Anybody can comment on a pull request, so a question somebody else wrote
-// silences none of the App's.
-func TestAForgedQuestionDoesNotStopTheRealOne(t *testing.T) {
-	t.Parallel()
-	for name, relays := range map[string]bool{"registered": false, "relayed": true} {
-		p := newPRPhase(t)
-		f := bug(4, "three")
-		p.failedRedesign(f)
-		n := newAskNet(p,
-			askThread{path: "a.go", body: "a bug\n\n" + reviewrun.FingerprintMarker(f.Fingerprint()), root: appLogin, last: appLogin},
-			askThread{path: "a.go", body: reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x", About: reviewpost.AskBug, Finding: f.Fingerprint()}), root: "mallory", last: "mallory"})
-		if !relays {
-			if out, err := n.ask(); err != nil || len(n.reviews) != 1 {
-				t.Errorf("%s: a forged question silenced the App's: %v\n%s", name, err, out)
-			}
-			continue
-		}
-		net := &relayNet{conclusion: "success", next: n}
-		if out, err := askWith(p, clientSeam{dir: unregistered(t), doer: net, getenv: environment(relayed())}); err != nil || net.dispatched == "" {
-			t.Errorf("%s: a forged question silenced the App's: %v\n%s", name, err, out)
-		}
-	}
-}
-
-// A machine holding no registration hands the relay what `code-review post`
-// reads, and writes nothing but the label itself.
-func TestAskGoesThroughTheRelayOnAnUnregisteredMachine(t *testing.T) {
-	t.Parallel()
-	p := newPRPhase(t)
-	f := bug(4, "three")
-	p.failedRedesign(f)
-	n := newAskNet(p, askThread{path: "a.go", body: "a bug\n\n" + reviewrun.FingerprintMarker(f.Fingerprint()), root: appLogin, last: appLogin})
-	ask := func() *relayNet {
-		net := &relayNet{conclusion: "success", next: n}
-		if out, err := askWith(p, clientSeam{dir: unregistered(t), doer: net, getenv: environment(relayed())}); err != nil {
-			t.Fatalf("ask failed: %v\n%s", err, out)
-		}
-		return net
-	}
-	inputs := relayInputs(t, ask())
-	if inputs["action"] != "run" || inputs["pr"] != "7" || inputs["repo"] != "acme/widgets" {
-		t.Errorf("the relay was asked for %v", inputs)
-	}
-	in, err := readRelayedReview(strings.NewReader(inputs["payload"]))
-	if err != nil {
-		t.Fatalf("`code-review post` refuses the payload: %v", err)
-	}
-	if want := []string{"token /issues/7/labels"}; !slices.Equal(n.posts, want) {
-		t.Errorf("the token wrote %v, want %v", n.posts, want)
-	}
-	n.posted(in)
-	if qs := n.questions(); len(qs) != 1 || qs[0].Finding != f.Fingerprint() {
-		t.Errorf("the relay was handed the questions %+v", qs)
-	}
-	if again := ask(); again.dispatched != "" {
-		t.Error("an open question was relayed again")
-	}
-}
-
 func TestAskSaysHowToCreateAMissingLabelAndKeepsTheQuestion(t *testing.T) {
 	t.Parallel()
 	p := newPRPhase(t)
@@ -598,24 +509,6 @@ func TestAQuestionHoldsApprovalAndNeverCountsAsAReview(t *testing.T) {
 	}
 }
 
-// On a machine that reads with a token the App is known by its account, and only
-// an App's account: a person's comment holding a finding's marker is not it.
-func TestAPersonsMarkerDoesNotMakeThemTheApp(t *testing.T) {
-	t.Parallel()
-	p := newPRPhase(t)
-	f := bug(4, "three")
-	p.failedRedesign(f)
-	marked := "a bug\n\n" + reviewrun.FingerprintMarker(f.Fingerprint())
-	n := newAskNet(p,
-		askThread{path: "a.go", body: marked, root: "mallory", last: "mallory"},
-		askThread{path: "a.go", body: reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "x", About: reviewpost.AskBug, Finding: f.Fingerprint()}), root: "mallory", last: "mallory"},
-		askThread{path: "a.go", body: marked, root: appLogin, last: appLogin})
-	net := &relayNet{conclusion: "success", next: n}
-	if out, err := askWith(p, clientSeam{dir: unregistered(t), doer: net, getenv: environment(relayed())}); err != nil || net.dispatched == "" {
-		t.Errorf("a person's comments silenced the question: %v\n%s", err, out)
-	}
-}
-
 // A fork's author names its branch, so a ledger kept for a branch of that name
 // here is not the fork's.
 func TestTheLoopAsksAndAnswersNothingOnAFork(t *testing.T) {
@@ -634,32 +527,6 @@ func TestTheLoopAsksAndAnswersNothingOnAFork(t *testing.T) {
 	a.wantUntouched("a fork", out)
 }
 
-// A run that posts one question beside one still open has something to say of
-// each.
-func TestAskNamesTheQuestionPostedAndTheOneStillOpen(t *testing.T) {
-	t.Parallel()
-	p := newPRPhase(t)
-	p.failedRedesign(bug(4, "three"), bug(4, "four"))
-	n := newAskNet(p)
-	if _, err := n.ask(); err != nil || len(n.threads) != 2 {
-		t.Fatalf("%d questions were posted: %v", len(n.threads), err)
-	}
-	n.threads = n.threads[:1]
-	out, err := n.ask()
-	if err != nil || !strings.Contains(out, "asked: ") || !strings.Contains(out, "already asked, no answer yet: ") || strings.Contains(out, "Nothing to ask") {
-		t.Errorf("ask says %v:\n%s", err, out)
-	}
-}
-
-func TestAskWithNoLedgerSaysItIsAbsent(t *testing.T) {
-	t.Parallel()
-	l := newLocalPhase(t)
-	_, err := readAsking(l.work)
-	if err == nil || !strings.Contains(err.Error(), "no ledger of the pr phase to read a question from (absent)") {
-		t.Errorf("a missing ledger gave %v", err)
-	}
-}
-
 // Each way asking can fail says what stands on the pull request by then, and
 // what to do about it.
 func TestAskSaysWhatFailed(t *testing.T) {
@@ -675,7 +542,7 @@ func TestAskSaysWhatFailed(t *testing.T) {
 	}{
 		"a merged pull request":   {askNet{state: "closed"}, registered, "acme/widgets#7 is closed: nothing was asked"},
 		"no pull request":         {askNet{refused: []string{"GET /pulls/7"}}, registered, "403"},
-		"threads nobody can read": {askNet{refused: []string{"POST /graphql"}}, registered, "read what is already asked on acme/widgets#7"},
+		"threads nobody can read": {askNet{refused: []string{"GET /pulls/7/comments"}}, registered, "read what is already asked on acme/widgets#7"},
 		"a review refused":        {askNet{refused: []string{"POST /pulls/7/reviews"}}, registered, "post the questions to acme/widgets#7"},
 		"labels nobody can read":  {askNet{refused: []string{"GET /labels"}}, registered, "the owner is asked on acme/widgets#7, and the pull request is not labelled"},
 		"a label refused":         {askNet{refused: []string{"POST /issues/7/labels"}}, registered, "the owner is asked on acme/widgets#7, and the pull request is not labelled"},
@@ -702,11 +569,286 @@ func TestAskSaysWhichQuestionGotNoThread(t *testing.T) {
 	p.pass(1, []reviewrun.Finding{f}, decided(f, nil))
 	n := newAskNet(p)
 	n.refused = []string{"POST /pulls/7/comments"}
-	if out, err := n.ask(); err == nil || !strings.Contains(err.Error(), "1 question(s) got no thread, so run `agtk code-review ask --pr 7` again: a.go: ") {
+	if out, err := n.ask(); err == nil || !strings.Contains(err.Error(), "1 question(s) got no thread, so run `agtk code-review ask --pr 7` again") || !strings.Contains(err.Error(), "a.go: ") {
 		t.Errorf("a refused comment gave %v\n%s", err, out)
 	}
 	n.refused = nil
 	if out, err := n.ask(); err != nil || len(n.questions()) != 1 {
 		t.Errorf("the question is not asked again: %v\n%s", err, out)
+	}
+}
+
+// storedQuestions is the questions work's shared ledger holds.
+func storedQuestions(t *testing.T, work string) []reviewloop.Question {
+	t.Helper()
+	asked, err := reviewloop.ReadQuestions(work, "feature/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return asked
+}
+
+// wantPostedOnce fails unless one question is on the pull request, and the ledger
+// names its thread and the App.
+func (n *askNet) wantPostedOnce(why string) {
+	n.t.Helper()
+	posted, asked := n.questions(), storedQuestions(n.t, n.p.work)
+	if len(posted) != 1 || len(asked) != 1 {
+		n.t.Errorf("%s: %d questions are posted and %d saved, want one", why, len(posted), len(asked))
+		return
+	}
+	at := slices.IndexFunc(n.threads, func(t askThread) bool { return t.root == appLogin && reviewpost.Asks(t.body, posted[0].ID) })
+	if got := asked[0]; at < 0 || got.ID != posted[0].ID || got.Thread != n.threads[at].id || got.Bot != appLogin+"[bot]" || got.Closed {
+		n.t.Errorf("%s: the ledger holds %+v, want thread %d of question %s", why, got, at, posted[0].ID)
+	}
+}
+
+// A run can die at any point, and the next one finishes it: the question is saved
+// before it is posted, and its thread is found by the id saved.
+func TestAskPostsAQuestionOnceWhereverTheRunBeforeItDied(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	n := newAskNet(p)
+
+	unlock := lockState(t, p.work)
+	if out, err := n.ask(); err == nil || !strings.Contains(err.Error(), "the state is locked") || len(n.posts) != 0 {
+		t.Fatalf("a question that could not be saved wrote %v: %v\n%s", n.posts, err, out)
+	}
+	unlock()
+
+	n.refused = []string{"POST /pulls/7/reviews"}
+	if out, err := n.ask(); err == nil {
+		t.Fatalf("a refused post is no error:\n%s", out)
+	}
+	saved := storedQuestions(t, p.work)
+	if len(saved) != 1 || saved[0].ID == "" || saved[0].Thread != 0 || !slices.Equal(saved[0].Options, []string{"defer", "direct", "stop"}) {
+		t.Fatalf("before the post the ledger holds %+v", saved)
+	}
+
+	n.refused, n.after = nil, func(call string) {
+		if call == "POST /pulls/7/reviews" {
+			unlock = lockState(t, p.work)
+		}
+	}
+	if out, err := n.ask(); err == nil || len(n.reviews) != 1 {
+		t.Fatalf("a thread that could not be saved gave %v over %d posts\n%s", err, len(n.reviews), out)
+	}
+	unlock()
+	n.after = nil
+	for _, run := range []string{"after the lost save", "again"} {
+		if out, err := n.ask(); err != nil || len(n.reviews) != 1 || !strings.Contains(out, "already asked: "+saved[0].ID+" ("+saved[0].Finding+")") {
+			t.Errorf("%s: %d posts: %v\n%s", run, len(n.reviews), err, out)
+		}
+		n.wantPostedOnce(run)
+	}
+
+	n.threads = nil
+	if out, err := n.ask(); err != nil || len(n.reviews) != 2 {
+		t.Errorf("a question whose thread was deleted is not posted again: %v\n%s", err, out)
+	}
+	n.wantPostedOnce("after the thread was deleted")
+}
+
+// The question an answer closed is not the one the loop asks when its bug stands
+// again.
+func TestABugThatStandsAfterItsAnswerIsAskedAboutUnderAnotherID(t *testing.T) {
+	t.Parallel()
+	a := askedBug(t)
+	a.reply("owner", "agtk: direct hold the lock", 1)
+	a.apply()
+	again := bug(4, "three")
+	a.p.pass(5, []reviewrun.Finding{again}, decided(again, map[string]any{"outcome": "asked", "reason": "the direction did not work"}))
+	if out, err := a.ask(); err != nil || len(a.questions()) != 2 || a.questions()[1].ID == a.id {
+		t.Fatalf("the bug that stands after an answer gives %+v: %v\n%s", a.questions(), err, out)
+	}
+	if out := a.apply(); !strings.Contains(out, "no answer yet: "+a.questions()[1].ID) {
+		t.Errorf("the answer to the first question counts for the second:\n%s", out)
+	}
+}
+
+// The saved id is public before the question is posted, and anybody may comment. A
+// person's thread that opens with it is not the question's, and of two the App
+// wrote the first is.
+func TestAForgedThreadIsNotTheQuestions(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	n := newAskNet(p)
+	n.refused = []string{"POST /pulls/7/reviews"}
+	if _, err := n.ask(); err == nil {
+		t.Fatal("a refused post is no error")
+	}
+	id := storedQuestions(t, p.work)[0].ID
+	marker := reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: id, Pass: 3, Options: []string{"stop"}})
+	n.refused, n.threads = nil, []askThread{{path: "a.go", body: marker, root: "mallory"}, {path: "a.go", body: "> " + marker, root: appLogin}}
+	if out, err := n.ask(); err != nil || len(n.reviews) != 1 {
+		t.Fatalf("a forged thread silenced the question: %v\n%s", err, out)
+	}
+	n.threads = append(n.threads, askThread{path: "a.go", body: marker, root: appLogin})
+	if out, err := n.ask(); err != nil || len(n.reviews) != 1 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := storedQuestions(t, p.work)[0].Thread; got != n.threads[2].id {
+		t.Errorf("the question's thread is %d, want %d, the first the App opened with its id", got, n.threads[2].id)
+	}
+}
+
+// relayPosts is a relay whose run posts what it was dispatched with, once the run
+// is read as ended.
+type relayPosts struct {
+	*relayNet
+	n *askNet
+	// status is what the reading of a run is answered with when it is not zero, and
+	// silent has a run end with nothing posted.
+	status     int
+	silent     bool
+	dispatches int
+	handed     *relayedReview
+}
+
+func (r *relayPosts) Do(req *http.Request) (*http.Response, error) {
+	switch {
+	case strings.HasSuffix(req.URL.Path, "/dispatches"):
+		r.dispatches++
+		res, err := r.relayNet.Do(req)
+		in, bad := readRelayedReview(strings.NewReader(relayInputs(r.n.t, r.relayNet)["payload"]))
+		if bad != nil {
+			r.n.t.Errorf("`code-review post` refuses the payload: %v", bad)
+		}
+		r.handed = &in
+		return res, err
+	case strings.Contains(req.URL.Path, "/actions/runs/") && r.status != 0:
+		return &http.Response{StatusCode: r.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message": "no"}`))}, nil
+	case strings.Contains(req.URL.Path, "/actions/runs/") && r.handed != nil && !r.silent:
+		r.n.posted(*r.handed)
+		r.handed = nil
+	}
+	return r.relayNet.Do(req)
+}
+
+func relaysTo(n *askNet) *relayPosts {
+	return &relayPosts{relayNet: &relayNet{conclusion: "success", next: n}, n: n}
+}
+
+func (r *relayPosts) ask() (string, error) {
+	return askWith(r.n.p, clientSeam{dir: unregistered(r.n.t), doer: r, getenv: environment(relayed())})
+}
+
+// A machine holding no registration hands the relay what `code-review post`
+// reads, and writes nothing but the label itself.
+func TestAskGoesThroughTheRelayOnAnUnregisteredMachine(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	n := newAskNet(p)
+	relays := relaysTo(n)
+	if out, err := relays.ask(); err != nil {
+		t.Fatalf("ask failed: %v\n%s", err, out)
+	}
+	if inputs := relayInputs(t, relays.relayNet); inputs["action"] != "run" || inputs["pr"] != "7" || inputs["repo"] != "acme/widgets" {
+		t.Errorf("the relay was asked for %v", inputs)
+	}
+	if want := []string{"token /issues/7/labels"}; !slices.Equal(n.posts, want) {
+		t.Errorf("the token wrote %v, want %v", n.posts, want)
+	}
+	if out, err := relays.ask(); err != nil || relays.dispatches != 1 {
+		t.Errorf("an open question was relayed %d times: %v\n%s", relays.dispatches, err, out)
+	}
+	n.wantPostedOnce("through the relay")
+}
+
+// A relay run that has not ended may still post what it was handed, so nothing is
+// handed over beside it. One that ended without posting, or is gone, never will.
+func TestAskHandsTheRelayNothingWhileARunMayStillPost(t *testing.T) {
+	t.Parallel()
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	n := newAskNet(p)
+	relays := relaysTo(n)
+	relays.refuse = http.StatusNotFound
+	if out, err := relays.ask(); err == nil || !strings.Contains(err.Error(), "1 question(s) got no thread") || storedQuestions(t, p.work)[0].Run != 0 {
+		t.Fatalf("a relay that took nothing gave %v\n%s", err, out)
+	}
+	relays = relaysTo(n)
+	relays.status = http.StatusUnauthorized
+	for range 2 {
+		if out, err := relays.ask(); err == nil || relays.dispatches != 1 {
+			t.Fatalf("with a run whose end is not known, %d were dispatched: %v\n%s", relays.dispatches, err, out)
+		}
+	}
+	if got := storedQuestions(t, p.work); got[0].Run != 555 || got[0].Thread != 0 {
+		t.Errorf("the ledger holds %+v, want the run", got)
+	}
+	relays.status, relays.silent = 0, true
+	if out, err := relays.ask(); err == nil || relays.dispatches != 2 || !strings.Contains(err.Error(), "1 question(s) got no thread") {
+		t.Errorf("after a run that posted nothing %d were dispatched: %v\n%s", relays.dispatches, err, out)
+	}
+	relays.silent, relays.conclusion = false, "failure"
+	if out, err := relays.ask(); err != nil || relays.dispatches != 2 {
+		t.Errorf("a run that posted before it failed was followed by another: %d, %v\n%s", relays.dispatches, err, out)
+	}
+	n.wantPostedOnce("once the run ended")
+
+	n.threads, relays.status = nil, http.StatusNotFound
+	if out, err := relays.ask(); err == nil || relays.dispatches != 3 {
+		t.Errorf("a run the relay does not have held the question back: %d, %v\n%s", relays.dispatches, err, out)
+	}
+}
+
+// Another machine that saved the ledger while a question was being posted has it
+// moved on, and the run says how to go on.
+func TestAskAndAnswersStopWhenAnotherMachineMovedTheLoop(t *testing.T) {
+	t.Parallel()
+	const moved = "another machine moved this review loop on: run `agtk code-review loop status --phase pr`"
+	p := newPRPhase(t)
+	p.failedRedesign(bug(4, "three"))
+	n := newAskNet(p)
+	n.perms = map[string]string{"owner": "admin"}
+	other := p.otherMachine()
+	moveOn := func(at string) {
+		n.after = func(call string) {
+			if call != at {
+				return
+			}
+			n.after = nil
+			store := loopstate.Open(reviewgit.Repo{Dir: other})
+			data, _, err := store.Read("feature/x")
+			if err == nil {
+				err = store.Write("feature/x", append(data, '\n'))
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	moveOn("POST /pulls/7/reviews")
+	if out, err := n.ask(); err == nil || !strings.Contains(err.Error(), moved) {
+		t.Errorf("ask gave %v\n%s", err, out)
+	}
+	if out, err := n.ask(); err != nil || len(n.reviews) != 1 {
+		t.Fatalf("the next ask posted %d times: %v\n%s", len(n.reviews), err, out)
+	}
+	a := asked{n, n.questions()[0].ID}
+	a.reply("owner", "agtk: defer", 1)
+	n.posts = nil
+	moveOn("GET /pulls/7/comments")
+	out, err := a.answersWith(true, a.seam())
+	if err == nil || !strings.Contains(err.Error(), "no answer was applied: ") || !strings.Contains(err.Error(), moved) {
+		t.Errorf("answers gave %v\n%s", err, out)
+	}
+	a.wantUntouched("a loop that moved on", out)
+	a.apply()
+}
+
+func TestAskAndAnswersRefuseWithNoLedger(t *testing.T) {
+	t.Parallel()
+	a := asked{newAskNet(newPRPhase(t)), ""}
+	const want = "the pr phase has no ledger, which holds the questions (absent)"
+	if out, err := a.ask(); err == nil || err.Error() != want {
+		t.Errorf("ask gave %v\n%s", err, out)
+	}
+	if out, err := a.answersWith(true, a.seam()); err == nil || err.Error() != want || len(a.posts) != 0 {
+		t.Errorf("answers wrote %v: %v\n%s", a.posts, err, out)
 	}
 }
