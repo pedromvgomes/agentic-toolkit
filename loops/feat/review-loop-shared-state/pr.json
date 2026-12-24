@@ -1952,6 +1952,7 @@
       "thread": 5044359693
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "df5589ae6687",
       "id": "dddcsjrtz2fd",
@@ -1960,9 +1961,11 @@
         "direct",
         "stop"
       ],
-      "pass": 6
+      "pass": 6,
+      "thread": 5047925413
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "f177579ef784",
       "id": "2yu7kgw4fxrv",
@@ -1971,7 +1974,8 @@
         "direct",
         "stop"
       ],
-      "pass": 6
+      "pass": 6,
+      "thread": 5047925426
     }
   ],
   "raised": [
