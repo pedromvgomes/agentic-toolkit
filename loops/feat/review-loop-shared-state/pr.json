@@ -1,0 +1,18 @@
+{
+  "branch": "feat/review-loop-shared-state",
+  "created": "2026-12-24T06:30:58Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "cb9ea0cba83838cabc90397bc6c646f349404363",
+    "opened_by": "run",
+    "pass": 1,
+    "review_base": null,
+    "started": "2026-12-24T06:31:00Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
