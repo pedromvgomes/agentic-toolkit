@@ -126,3 +126,13 @@ func TestThreadCommentsOfAPullRequestGitHubDoesNotReportAreAnError(t *testing.T)
 		}
 	}
 }
+
+// Without the comments' own list nobody's authorship is known.
+func TestThreadCommentsWhoseAuthorsCannotBeReadAreAnError(t *testing.T) {
+	c, net := readClient(t, threadStates("", ""), get(prCommentsPath, 502, `{"message":"Bad Gateway"}`))
+	got, err := c.ReadThreadComments(context.Background(), 7)
+	net.done()
+	if err == nil || !strings.Contains(err.Error(), "502") || got != nil {
+		t.Errorf("read %+v, err = %v", got, err)
+	}
+}

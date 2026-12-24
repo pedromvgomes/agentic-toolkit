@@ -53,3 +53,50 @@ func TestPRThreadsThatCannotBeReadExitsNonZeroWithNothingOnStdout(t *testing.T) 
 		t.Errorf("exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
 	}
 }
+
+func TestPRThreadsTextNamesEachThreadsStateAndLine(t *testing.T) {
+	withToken(t)
+	useGitHub(t, func(r *http.Request) (int, string) {
+		switch r.URL.Path {
+		case "/graphql":
+			return 403, `{"message":"GitHub GraphQL is not available from Claude Code sessions"}`
+		case "/repos/o/r/pulls/7/ccr/review_threads":
+			return 200, `[{"path":"a.go","comment_ids":[11]},{"resolved":true,"outdated":true,"path":"b.go","comment_ids":[12]}]`
+		}
+		return 200, `[{"id":11,"line":3,"html_url":"https://x/11","user":{"login":"alice"}},{"id":12,"html_url":"https://x/12","user":null}]`
+	})
+	code, stdout, stderr := runBacklog(t, "pr", "threads", "o/r#7")
+	want := `"a.go" line 3: unresolved
+  11 by "alice" "https://x/11"
+"b.go" line 0: resolved, outdated
+  12 by "" "https://x/12"
+`
+	if code != 0 || stdout != want {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, stderr, stdout, want)
+	}
+}
+
+func TestPRThreadsRefusesAReferenceThatNamesNoPullRequest(t *testing.T) {
+	withToken(t)
+	fake := useGitHub(t, threadsBehindProxy)
+	if code, stdout, stderr := runBacklog(t, "pr", "threads", "o/r"); code == 0 || stdout != "" || !strings.Contains(stderr, "o/r") {
+		t.Errorf("exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("a reference naming no pull request still reached GitHub: %v", fake.requests)
+	}
+}
+
+func TestPRThreadsWithoutATokenNamesEverySource(t *testing.T) {
+	isolatedConfig(t)
+	useGitHub(t, threadsBehindProxy)
+	code, _, stderr := runBacklog(t, "pr", "threads", "o/r#7")
+	if code == 0 {
+		t.Fatal("pr threads ran without a token")
+	}
+	for _, want := range []string{"GH_TOKEN", "GITHUB_TOKEN", "gh auth login"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the refusal does not name %q:\n%s", want, stderr)
+		}
+	}
+}
