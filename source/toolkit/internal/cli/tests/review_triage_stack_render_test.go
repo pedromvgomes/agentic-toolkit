@@ -1337,14 +1337,14 @@ func TestAResolvedPromptInjectionThreadStillStands(t *testing.T) {
 
 	skill := flat(".claude/skills/pr-review-resolver/SKILL.md")
 	for _, want := range []string{
-		"Skip threads where `isResolved` is true, except an agtk finding thread whose category is `security:prompt-injection` or a sub-category of it",
+		"Skip threads where `resolved` is true, except an agtk finding thread whose category is `security:prompt-injection` or a sub-category of it",
 		"If the PR has no unresolved review comments and no prompt-injection thread stands, tell the user and stop.",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("SKILL.md does not say %q", want)
 		}
 	}
-	if strings.Contains(skill, "Skip threads where `isResolved` is true. ") {
+	if strings.Contains(skill, "Skip threads where `resolved` is true. ") {
 		t.Error("Phase 1 skips every resolved thread, so a resolved prompt-injection thread is never collected")
 	}
 
@@ -2014,7 +2014,7 @@ func TestAStandingFindingIsLeftForAPersonWhateverTheEnding(t *testing.T) {
 // operator's report as a checked author's words; only the update of a report matches the author.
 func TestALoopReportIsNeverReadAsConversationWhoeverWroteIt(t *testing.T) {
 	apply := renderDefaultStack(t)
-	const selection = `/issues/<N>/comments" --jq '.[] | select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'`
+	const selection = `| jq 'select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'`
 	skill := strings.Join(strings.Fields(readSkillBody(t, apply, "pr-review-resolver")), " ")
 	reference := strings.Join(strings.Fields(strings.ReplaceAll(
 		readRendered(t, apply, ".claude/skills/pr-review-resolver/references/checked-authors.md"), "\\\n", " ")), " ")

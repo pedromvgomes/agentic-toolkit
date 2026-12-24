@@ -631,7 +631,7 @@ an earlier one speaks for the whole change together with it, back to one that re
 **Finding** from an earlier one that the head's did not repeat is cleared by a **False positive**
 marking, or by an answer from somebody with write access on a thread that is then resolved —
 never by its absence, since the head's **Review** did not read that code. See ADR 0018. One its owner
-was asked about waits for their answer instead (ADR 0064). Nothing overrides any of it. A defect is
+was asked about waits for their answer instead (ADR 0066). Nothing overrides any of it. A defect is
 cleared by changing the code or by its owner's answer, and a wrong **Finding** by saying so on the PR,
 and those are the only ways: there is no flag that approves anyway, because one would make the whole of this
 a checklist rather than a control.
@@ -904,8 +904,7 @@ _Avoid_: phase, stage, milestone, chunk
 **Wave**:
 The **Backlog item**s of one **Feature** that may be implemented in parallel: each item's
 **Predecessor**s are done or sit in an earlier wave, and no two items of the wave declare the same
-file. `agtk backlog plan` prints a Feature's waves in the order they run; a wave is done when its
-pull requests have merged.
+file. A wave is done when its pull requests have merged.
 _Avoid_: stage, phase, tier, batch
 
 **Task**:
@@ -969,12 +968,6 @@ behaviour is, how it is told to be done, and a **Mockup** of every screen it tou
 never in a state — and it closes when its last item closes.
 _Avoid_: epic, request issue, parent issue
 
-**Queued Feature**:
-A **Feature** that carries `agtk:feature-queued`, applied by a person with write access, which
-vouches for the bodies of its items as they stood at that moment. Not a state: a Feature still
-has none. No code path of agtk applies the label, as none applies `agtk:queued`.
-_Avoid_: approved feature, released feature
-
 **Initiative**:
 The issue a request is planned under, with the `agtk:initiative` kind label. Its **Feature**s are
 its sub-issues, and a request that plans one Feature still has one. Its body holds the request,
@@ -998,7 +991,7 @@ _Avoid_: legacy label, stale label, old label
 
 **Factory**:
 The loop that starts **Workflow Execution**s from their triggers without a person starting them:
-unblocking **Backlog item**s whose **Predecessor**s are done, sweeping stalled items back to the
+queuing detailed **Backlog item**s whose **Predecessor**s are done, sweeping stalled items back to the
 queue, and dispatching. A Workflow Execution does what its **Workflow Definition**'s **Step**s do
 and nothing more; the one that implements a Backlog item takes it from queued to an open pull
 request and stops there because its own Steps do.

@@ -19,7 +19,7 @@ const (
 	// commentsPerPage and reviewsPerPage constants in package githubapp,
 	// which this package (a black box against it) cannot reference directly.
 	// A page exactly this size is what forces a second page to be fetched.
-	commentsPerPageForTest = 100
+	commentsPerPageForTest = 25
 	reviewsPerPageForTest  = 10
 )
 

@@ -8,7 +8,7 @@ anchors:
   - path: source/toolkit/internal/review/manifest.go
     blob: 2f0b77375bc8
   - path: source/toolkit/internal/review/default.yaml
-    blob: 6ff853d6887b
+    blob: af2837211093
 confidence: verified
 ---
 
@@ -20,7 +20,7 @@ copying the default to design around it.
 
 This repo declares no `.agentic-toolkit/code-review/manifest.yaml` (that directory holds only
 `notes/`), so every review here uses the embedded default. Its `escalate:` rules
-(`default.yaml:75-84`) fire on `auth`, `crypto`, `concurrency`, `sensitive-data` and `ci-cd` only;
+(`default.yaml:78-89`) fire on `auth`, `crypto`, `concurrency`, `sensitive-data` and `ci-cd` only;
 `default.yaml` contains no `fix-revert`, `bugfix-lines`, `migrations`, `iac` or `referencing_files`.
 Those are signals a custom manifest can name, and they are the ones that can be undecided:
 `fix-revert` and `bugfix-lines` read git history under a 200-hunk budget that a wide change

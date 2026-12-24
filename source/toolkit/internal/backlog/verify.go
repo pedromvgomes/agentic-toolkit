@@ -18,6 +18,9 @@ type Reader interface {
 	ReadIssue(ctx context.Context, number int) (githubapp.Issue, error)
 	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
 	ReadIssueTrust(ctx context.Context, number int) (githubapp.IssueTrust, error)
+	// ReadLabelEvents reads the issue's label events, oldest first, without
+	// GraphQL.
+	ReadLabelEvents(ctx context.Context, number int) ([]githubapp.LabelEvent, error)
 	ReadLabelledIssues(ctx context.Context, label string) ([]githubapp.Issue, error)
 	ReadPredecessors(ctx context.Context, number int) ([]githubapp.Issue, error)
 	// ReadParentOfVisibleIssue reads the parent of an issue the reader has
@@ -83,6 +86,9 @@ const (
 	ReasonEditorLacksWrite    Reason = "editor-lacks-write"
 	ReasonRevisionDeleted     Reason = "revision-deleted"
 	ReasonEditedAfterQueued   Reason = "edited-after-queued"
+	// ReasonBodyHashMismatch is a body other than the one the caller says was
+	// verified.
+	ReasonBodyHashMismatch Reason = "body-hash-mismatch"
 )
 
 // Kind reports whether the reason is a failed read or a failed condition.
@@ -92,7 +98,8 @@ func (r Reason) Kind() Kind {
 	switch r {
 	case ReasonPullRequest, ReasonClosed, ReasonStub, ReasonNeedsInfo, ReasonNotABacklogItem, ReasonNotQueued, ReasonNoQueuedEvent,
 		ReasonLabelActorUntrusted, ReasonAuthorDeleted, ReasonAuthorLacksWrite,
-		ReasonEditorDeleted, ReasonEditorLacksWrite, ReasonRevisionDeleted, ReasonEditedAfterQueued:
+		ReasonEditorDeleted, ReasonEditorLacksWrite, ReasonRevisionDeleted, ReasonEditedAfterQueued,
+		ReasonBodyHashMismatch:
 		return Untrusted
 	}
 	return Undetermined
@@ -129,7 +136,14 @@ func refuse(reason Reason, err error, format string, args ...any) *Refusal {
 // A deleted account or a deleted revision refuses, since it names nobody
 // whose access can be checked. Any read that fails refuses as Undetermined.
 // repo names the repository in messages; reader is already bound to it.
-func Verify(ctx context.Context, reader Reader, repo string, number int, trustedApp string) (Verified, *Refusal) {
+//
+// verifiedSHA256, when set, is the hash of the body a full verification
+// printed to whoever started this run, and a body with another hash is
+// refused. Where the network refuses GraphQL it also stands in for the edit
+// history, which only that verification could read: see verifyByHash. Verify
+// cannot tell where the hash came from, so a caller takes it from whoever
+// started the run and never computes it (ADR 0064).
+func Verify(ctx context.Context, reader Reader, repo string, number int, trustedApp, verifiedSHA256 string) (Verified, *Refusal) {
 	item := fmt.Sprintf("%s#%d", repo, number)
 
 	issue, err := reader.ReadIssue(ctx, number)
@@ -153,8 +167,12 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 
 	trust, err := reader.ReadIssueTrust(ctx, number)
 	if errors.Is(err, githubapp.ErrGraphQLUnavailable) {
+		if verifiedSHA256 != "" {
+			return verifyByHash(ctx, reader, item, issue, trustedApp, verifiedSHA256)
+		}
 		return Verified{}, refuse(ReasonGraphQLUnavailable, err,
-			"could not read the edit history of %s: GraphQL is not reachable from this network: %v", item, err)
+			"could not read the edit history of %s: GraphQL is not reachable from this network. "+
+				"Run `agtk backlog verify %s` where it is, and pass the hash it prints as --sha256: %v", item, item, err)
 	}
 	if err != nil {
 		return Verified{}, refuse(ReasonHistoryUnreadable, err, "could not read the edit history of %s: %v", item, err)
@@ -163,16 +181,15 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 	// The record is judged on what it says before any permission is read, so
 	// an item the record already refuses is reported as untrusted rather than
 	// as unreadable when a lookup fails.
-	queued, found := latestQueuedEvent(trust.LabelEvents)
-	if !found {
-		return Verified{}, refuse(ReasonNoQueuedEvent, nil,
-			"%s carries %s, but its timeline holds no %s labeled event that is still in force", item, LabelQueued, LabelQueued)
+	queued, refusal := queuingInForce(item, trust.LabelEvents)
+	if refusal != nil {
+		return Verified{}, refusal
 	}
 	if queued.CreatedAt.IsZero() {
 		return Verified{}, refuse(ReasonHistoryUnreadable, nil, "GitHub reported the %s event on %s with no time", LabelQueued, item)
 	}
 	if trust.Author == nil {
-		return Verified{}, refuse(ReasonAuthorDeleted, nil, "the author of %s is a deleted account, whose access cannot be checked", item)
+		return Verified{}, refuseDeletedAuthor(item)
 	}
 	for i, edit := range trust.Edits {
 		switch {
@@ -193,26 +210,8 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 	}
 
 	access := newAccess(reader)
-	if !appliedByTrustedApp(queued.Actor, trustedApp) {
-		ok, err := access.write(ctx, queued.Actor)
-		if err != nil {
-			return Verified{}, refuse(ReasonPermissionUnreadable, err,
-				"could not read the permission of %q, who queued %s: %v", actorLogin(queued.Actor), item, err)
-		}
-		if !ok {
-			return Verified{}, refuse(ReasonLabelActorUntrusted, nil,
-				"%s was queued by %s, which is neither the trusted app nor an account with write access",
-				item, describeActor(queued.Actor))
-		}
-	}
-	ok, err := access.write(ctx, trust.Author)
-	if err != nil {
-		return Verified{}, refuse(ReasonPermissionUnreadable, err,
-			"could not read the permission of %q, the author of %s: %v", trust.Author.Login, item, err)
-	}
-	if !ok {
-		return Verified{}, refuse(ReasonAuthorLacksWrite, nil,
-			"the author of %s, %s, does not have write access", item, describeActor(trust.Author))
+	if refusal := access.queuerAndAuthor(ctx, item, queued.Actor, trust.Author, trustedApp); refusal != nil {
+		return Verified{}, refusal
 	}
 	for i, edit := range trust.Edits {
 		ok, err := access.write(ctx, edit.Editor)
@@ -226,8 +225,65 @@ func Verify(ctx context.Context, reader Reader, repo string, number int, trusted
 		}
 	}
 
-	sum := sha256.Sum256([]byte(trust.Body))
-	return Verified{Body: trust.Body, SHA256: hex.EncodeToString(sum[:])}, nil
+	return handOver(item, trust.Body, verifiedSHA256)
+}
+
+// verifyByHash decides on an item where the network refuses GraphQL, from
+// what REST exposes and the hash of the body a full verification accepted.
+//
+// Who edited the body, and when, is exposed only over GraphQL. The hash
+// answers for both: the body is the text that verification accepted, or it is
+// refused. Everything REST does expose is judged as it is now: the queuing in
+// force, who made it, and the author's access. issue is the read the item's
+// labels were judged on, so the body handed over is from that same answer.
+func verifyByHash(ctx context.Context, reader Reader, item string, issue githubapp.Issue, trustedApp, verifiedSHA256 string) (Verified, *Refusal) {
+	events, err := reader.ReadLabelEvents(ctx, issue.Number)
+	if err != nil {
+		return Verified{}, refuse(ReasonHistoryUnreadable, err, "could not read the label events of %s: %v", item, err)
+	}
+	queued, refusal := queuingInForce(item, events)
+	if refusal != nil {
+		return Verified{}, refusal
+	}
+	if issue.Author == "" {
+		return Verified{}, refuseDeletedAuthor(item)
+	}
+	verified, refusal := handOver(item, issue.Body, verifiedSHA256)
+	if refusal != nil {
+		return Verified{}, refusal
+	}
+	author := &githubapp.Actor{Login: issue.Author, Type: issue.AuthorType}
+	if refusal := newAccess(reader).queuerAndAuthor(ctx, item, queued.Actor, author, trustedApp); refusal != nil {
+		return Verified{}, refusal
+	}
+	return verified, nil
+}
+
+// handOver returns body with its hash, and refuses it when verifiedSHA256 is
+// set and names another body.
+func handOver(item, body, verifiedSHA256 string) (Verified, *Refusal) {
+	sum := sha256.Sum256([]byte(body))
+	hash := hex.EncodeToString(sum[:])
+	if verifiedSHA256 != "" && hash != verifiedSHA256 {
+		return Verified{}, refuse(ReasonBodyHashMismatch, nil,
+			"the body of %s hashes to %s, not to the %s this run was given: it is not the body that was verified", item, hash, verifiedSHA256)
+	}
+	return Verified{Body: body, SHA256: hash}, nil
+}
+
+func refuseDeletedAuthor(item string) *Refusal {
+	return refuse(ReasonAuthorDeleted, nil, "the author of %s is a deleted account, whose access cannot be checked", item)
+}
+
+// queuingInForce returns the event that queued the item, and refuses when
+// there is none or a later event removed the label.
+func queuingInForce(item string, events []githubapp.LabelEvent) (githubapp.LabelEvent, *Refusal) {
+	queued, found := latestQueuedEvent(events)
+	if !found {
+		return githubapp.LabelEvent{}, refuse(ReasonNoQueuedEvent, nil,
+			"%s carries %s, but its timeline holds no %s labeled event that is still in force", item, LabelQueued, LabelQueued)
+	}
+	return queued, nil
 }
 
 // latestQueuedEvent returns the latest agtk:queued labeled event, and false
@@ -284,6 +340,33 @@ func (a *access) write(ctx context.Context, actor *githubapp.Actor) (bool, error
 	ok := perm.CanWrite()
 	a.seen[key] = ok
 	return ok, nil
+}
+
+// queuerAndAuthor refuses unless the item was queued by the trusted App or an
+// account with write access, and written by an account with write access.
+func (a *access) queuerAndAuthor(ctx context.Context, item string, queuer, author *githubapp.Actor, trustedApp string) *Refusal {
+	if !appliedByTrustedApp(queuer, trustedApp) {
+		ok, err := a.write(ctx, queuer)
+		if err != nil {
+			return refuse(ReasonPermissionUnreadable, err,
+				"could not read the permission of %q, who queued %s: %v", actorLogin(queuer), item, err)
+		}
+		if !ok {
+			return refuse(ReasonLabelActorUntrusted, nil,
+				"%s was queued by %s, which is neither the trusted app nor an account with write access",
+				item, describeActor(queuer))
+		}
+	}
+	ok, err := a.write(ctx, author)
+	if err != nil {
+		return refuse(ReasonPermissionUnreadable, err,
+			"could not read the permission of %q, the author of %s: %v", author.Login, item, err)
+	}
+	if !ok {
+		return refuse(ReasonAuthorLacksWrite, nil,
+			"the author of %s, %s, does not have write access", item, describeActor(author))
+	}
+	return nil
 }
 
 func actorLogin(actor *githubapp.Actor) string {

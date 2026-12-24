@@ -298,7 +298,7 @@ func (c *Client) readAnsweredThreadsViaProxy(ctx context.Context, owner, repo st
 				Author:            comment.User.Login,
 				Bot:               comment.User.Type == accountBot,
 				ByViewer:          viewer != "" && comment.User.Login == viewer,
-				URL:               comment.URL,
+				URL:               comment.HTMLURL,
 				CreatedAt:         comment.CreatedAt,
 			})
 		}
@@ -354,7 +354,7 @@ func (c *Client) ReadCommentThreads(ctx context.Context, number int) ([]CommentT
 		// A reply whose first comment was deleted is on no thread anybody can name.
 		if n, ok := at[comment.ReplyTo]; ok {
 			out[n].Replies = append(out[n].Replies, ThreadReply{Body: comment.Body, AuthorAssociation: comment.AuthorAssociation,
-				Author: comment.User.Login, Bot: bot, URL: comment.URL, CreatedAt: comment.CreatedAt})
+				Author: comment.User.Login, Bot: bot, URL: comment.HTMLURL, CreatedAt: comment.CreatedAt})
 		}
 	}
 	return out, nil

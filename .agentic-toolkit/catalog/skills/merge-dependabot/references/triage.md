@@ -8,16 +8,18 @@ what `SKILL.md` binds them to.
 Open, non-draft pull requests authored by `dependabot[bot]`, from this repository, over REST:
 
 ```bash
-gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
-  --jq '.[] | select(.user.login == "dependabot[bot]" and .draft == false
+set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+pages "repos/$repo/pulls?state=open&" \
+  | jq -r 'select(.user.login == "dependabot[bot]" and .draft == false
                      and .head.repo.full_name == .base.repo.full_name)
             | [.number, .head.sha, .head.ref, .base.ref, .title] | @tsv' >"$work/prs.tsv"
 ```
 
-For each pull request, read what it touches:
+`pages` reads a list to its end; it is defined again, `pipefail` included, in each Bash call that
+uses it, here and in the files below. A read that fails is never an empty list. For each pull request, read what it touches:
 
 ```bash
-gh api --paginate "repos/$repo/pulls/$n/files" --jq '.[].filename' >"$work/$n.files"
+pages "repos/$repo/pulls/$n/files?" | jq -r .filename >"$work/$n.files"
 grep -q '^\.github/workflows/' "$work/$n.files" && touches_workflows=1
 ```
 
@@ -46,7 +48,8 @@ gh api "repos/$repo" --jq '{allow_squash_merge, allow_merge_commit, allow_rebase
 A 404 from the protection read means the branch has none. A refusal means this credential cannot
 see it; then each pull request's `reviewDecision`
 (`gh pr view "$n" --repo "$repo" --json reviewDecision`) reading `REVIEW_REQUIRED` is the sign
-that a review is required, and is read as such.
+that a review is required, and is read as such. Only GraphQL answers that field: where it is
+refused, the decision is unknown and is read as a review being required, never as approved.
 
 **The `dependabot_auto_merge:` block of `.gt-repo.yaml`** on the base branch:
 
@@ -87,11 +90,11 @@ yields no pair is treated as an unparseable title.
 ## The skip rule
 
 ```bash
-gh pr view "$n" --repo "$repo" --json mergeable,mergeStateStatus
+gh api "repos/$repo/pulls/$n" --jq '{mergeable, mergeable_state}'
 ```
 
-GitHub computes mergeability lazily, so an `UNKNOWN` on the first read is re-read a few times, a
-few seconds apart, before it is believed. A pull request still `UNKNOWN` after that is skipped
+GitHub computes mergeability lazily, so an `unknown` state on the first read is re-read a few times, a
+few seconds apart, before it is believed. A pull request still `unknown` after that is skipped
 (gt will merge): gt's job treats it the same way and the next run reads it settled.
 
 Every other pull request is the run's. gt leaves one open for one of four reasons, and they are

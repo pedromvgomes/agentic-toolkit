@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-"agtk:stub" 57606a "Holds a goal and nothing to implement yet; never queued while it is a stub"
+"agtk:stub" 57606a "A goal and nothing to implement yet; removing it lets the Factory queue the item"
 "agtk:blocked" fbca04 "Waiting on a predecessor that is not done"
 "agtk:queued" 0e8a16 "Ready for the factory to dispatch"
 "agtk:in-progress" 1d76db "A session is working on it"

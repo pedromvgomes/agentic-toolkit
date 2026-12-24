@@ -606,7 +606,7 @@ and did not answer keeps blocking, even with its thread resolved.
 
 What each reply does, and why a pull request opens even when the review before
 it did not end clean, is in
-[FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0064).
+[FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0066).
 
 ## Memory store
 
@@ -913,6 +913,13 @@ environment; this is harmless when the script has already re-rendered. Without a
 variable and from the file. The mitigation is blast radius, not secrecy: use a signing-only key,
 registered on GitHub only as a signing key, and rotate it. See
 [ADR 0027](adr/0027-cloud-init-signs-with-the-users-own-key-when-one-is-supplied.md) for the decision and the rejected alternatives.
+
+**GitHub from a cloud session.** Some networks refuse GitHub's GraphQL and answer REST, a claude.ai
+cloud session's among them. The skills read over REST for that reason. `gh issue` and `gh pr`
+commands that write need GraphQL, so there the skills write through `gh api` instead, in the forms
+the `git` instruction lists. No stack pre-approves `gh api`, which can write anything the token can:
+an unattended cloud run needs a permission mode, chosen by whoever starts it, that allows those
+calls. `reviewDecision` has no REST form, so there it is reported as unknown, never as approved.
 
 ## Choosing where to apply from
 

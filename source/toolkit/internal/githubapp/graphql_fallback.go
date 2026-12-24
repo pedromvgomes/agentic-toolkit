@@ -54,7 +54,7 @@ func (c *Client) readThreadNodesViaProxy(ctx context.Context, owner, repo string
 
 // prComment is one review comment as GitHub's ordinary, always-available
 // REST API reports it — read to fill in what the substitute thread route
-// does not carry: a comment's body and who wrote it.
+// does not carry: a comment's body, who wrote it, and its link and line.
 type prComment struct {
 	ID int64 `json:"id"`
 	// ReplyTo is the comment that opened the thread this one replies on, and zero
@@ -62,19 +62,20 @@ type prComment struct {
 	ReplyTo           int64  `json:"in_reply_to_id"`
 	Body              string `json:"body"`
 	AuthorAssociation string `json:"author_association"`
+	HTMLURL           string `json:"html_url"`
+	Line              int    `json:"line"`
 	User              struct {
 		Login string `json:"login"`
 		Type  string `json:"type"`
 	} `json:"user"`
-	URL       string `json:"html_url"`
 	CreatedAt string `json:"created_at"`
 }
 
 // commentsPerPage bounds one page of the paginated comment read that backs
-// both proxy readers. A hundred is GitHub's own page maximum, so a pull
-// request whose comments fit in one page — the overwhelming case — costs one
-// request rather than one per comment.
-const commentsPerPage = 100
+// the proxy readers, for the reason issuesPerPage bounds an issue page: every
+// comment arrives whole, and a hundred of a reviewer's long ones overrun
+// maxBody.
+const commentsPerPage = 25
 
 // readAllPRComments reads every review comment on a pull request, once,
 // indexed by id — over REST rather than GraphQL, since a comment's body and

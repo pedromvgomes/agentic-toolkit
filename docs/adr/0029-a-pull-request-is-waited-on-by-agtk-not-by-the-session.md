@@ -154,9 +154,9 @@ that lacks it.
 
 ## Consequences
 
-- **A cloud session falls back to polling for itself.** A claude.ai cloud session holds no
-  `GH_TOKEN` or `GITHUB_TOKEN`; its GitHub access goes through other tools. The command exits 6
-  at once, and step 7 polls every 5 minutes itself under the same clock, guard and verdicts,
+- **A cloud session without a token falls back to polling for itself.** A claude.ai cloud session
+  may hold a `GH_TOKEN` or `GITHUB_TOKEN`, and the command runs there as anywhere else. One that
+  holds neither reaches GitHub through other tools: the command exits 6 at once, and step 7 polls every 5 minutes itself under the same clock, guard and verdicts,
   paying the turns this decision saves everywhere else.
 - **Answered but unresolved threads wait clean.** A pull request whose every thread was answered
   by the token's account comes back clean with those threads counted. Resolving them, which

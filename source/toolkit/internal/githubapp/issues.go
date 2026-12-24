@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // ErrNotFound is what a 404 on an issue read is reported as.
@@ -53,6 +54,11 @@ type Issue struct {
 	// Author is the login of the account that opened the issue, and empty
 	// when that account has been deleted.
 	Author string
+	// AuthorType is GitHub's name for the kind of account Author is, "User"
+	// or "Bot" among them, and empty when Author is.
+	AuthorType string
+	// Body is the issue body's markdown source, exactly as GitHub stores it.
+	Body string
 	// Labels are the names of the labels the issue carries.
 	Labels []string
 	// PullRequest reports that the number is a pull request. REST serves pull
@@ -67,8 +73,10 @@ type issuePayload struct {
 	Title       string `json:"title"`
 	State       string `json:"state"`
 	StateReason string `json:"state_reason"`
+	Body        string `json:"body"`
 	User        *struct {
 		Login string `json:"login"`
+		Type  string `json:"type"`
 	} `json:"user"`
 	Labels []struct {
 		Name string `json:"name"`
@@ -82,10 +90,12 @@ func (p issuePayload) issue() Issue {
 		Title:       p.Title,
 		State:       p.State,
 		StateReason: p.StateReason,
+		Body:        p.Body,
 		PullRequest: p.PullRequest != nil,
 	}
 	if p.User != nil {
 		out.Author = p.User.Login
+		out.AuthorType = p.User.Type
 	}
 	for _, label := range p.Labels {
 		out.Labels = append(out.Labels, label.Name)
@@ -115,6 +125,72 @@ func (c *Client) ReadIssue(ctx context.Context, number int) (Issue, error) {
 		return Issue{}, fmt.Errorf("GitHub reported issue %d on %s with no number", number, c.slug)
 	}
 	return payload.issue(), nil
+}
+
+// labelEventsPerPage is REST's own page maximum. An event is an account, a
+// label and a time, with no text anybody writes at length.
+const labelEventsPerPage = 100
+
+// ReadLabelEvents reads every labeled and unlabeled event on an issue over
+// REST, oldest first.
+//
+// The whole list or an error. A list that is short, repeats an event or runs
+// backwards in time would name the wrong event as the latest, so each is
+// refused. A bot's Login carries the "[bot]" suffix here, which the same
+// account's GraphQL login does not.
+func (c *Client) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
+	if number < 1 {
+		return nil, fmt.Errorf("%d is not an issue number", number)
+	}
+	what := fmt.Sprintf("the events on %s#%d", c.slug, number)
+	out := []LabelEvent{}
+	seen := map[int64]bool{}
+	var latest time.Time
+	for page := 1; ; page++ {
+		if page > maxPages {
+			return nil, fmt.Errorf("%s did not end after %d pages of %d", what, maxPages, labelEventsPerPage)
+		}
+		var batch []struct {
+			ID        int64     `json:"id"`
+			Event     string    `json:"event"`
+			CreatedAt time.Time `json:"created_at"`
+			Actor     *struct {
+				Login string `json:"login"`
+				Type  string `json:"type"`
+			} `json:"actor"`
+			Label *struct {
+				Name string `json:"name"`
+			} `json:"label"`
+		}
+		path := fmt.Sprintf("/repos/%s/issues/%d/events?per_page=%d&page=%d", c.slug, number, labelEventsPerPage, page)
+		if err := c.call(ctx, http.MethodGet, path, nil, &batch); err != nil {
+			return nil, classifyRead(err)
+		}
+		for _, node := range batch {
+			if node.ID == 0 || seen[node.ID] {
+				return nil, fmt.Errorf("%s returned event %d twice or with no id", what, node.ID)
+			}
+			seen[node.ID] = true
+			if node.Event != "labeled" && node.Event != "unlabeled" {
+				continue
+			}
+			if node.Label == nil || node.Label.Name == "" {
+				return nil, fmt.Errorf("%s hold a label event naming no label", what)
+			}
+			if node.CreatedAt.IsZero() || node.CreatedAt.Before(latest) {
+				return nil, fmt.Errorf("%s are not in the order they happened", what)
+			}
+			latest = node.CreatedAt
+			event := LabelEvent{Label: node.Label.Name, Added: node.Event == "labeled", CreatedAt: node.CreatedAt}
+			if node.Actor != nil {
+				event.Actor = &Actor{Login: node.Actor.Login, Type: node.Actor.Type}
+			}
+			out = append(out, event)
+		}
+		if len(batch) < labelEventsPerPage {
+			return out, nil
+		}
+	}
 }
 
 // Permission is one account's access to a repository.
@@ -281,6 +357,11 @@ func (c *Client) readParent(ctx context.Context, number int, visible bool) (Issu
 // ReadIssue fetches one issue.
 func (r *ReadClient) ReadIssue(ctx context.Context, number int) (Issue, error) {
 	return r.c.ReadIssue(ctx, number)
+}
+
+// ReadLabelEvents reads every labeled and unlabeled event on an issue.
+func (r *ReadClient) ReadLabelEvents(ctx context.Context, number int) ([]LabelEvent, error) {
+	return r.c.ReadLabelEvents(ctx, number)
 }
 
 // ReadPermission fetches login's collaborator permission on the repository.

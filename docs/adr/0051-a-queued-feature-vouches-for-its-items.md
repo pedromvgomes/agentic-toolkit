@@ -1,5 +1,7 @@
 # A queued Feature vouches for its items
 
+Superseded by `docs/adr/0064-the-factory-queues-and-a-hash-stands-in-for-the-edit-history.md`.
+
 Amends `docs/adr/0028-a-backlog-item-is-trusted-by-who-wrote-it.md` for where the vouching act sits.
 
 An unattended session acts only on an item a person with write access queued and nobody edited

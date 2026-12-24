@@ -1,6 +1,9 @@
 # A backlog item is trusted by who wrote it
 
 Supersedes `docs/adr/0014-a-handoff-is-trusted-structurally-not-by-prose.md`.
+Amended by `docs/adr/0064-the-factory-queues-and-a-hash-stands-in-for-the-edit-history.md`: the
+Factory App queues items no person read, and where GraphQL is refused a hash the caller passes
+stands in for the edit history.
 
 A **Backlog item** is a GitHub issue, a sub-issue of a **Feature**, and its body carries the work:
 the goal, the **Task**s and the verification command. The **Factory** — a separate repository,
@@ -114,14 +117,16 @@ applier never read. Conditions 2 and 4 exist to close exactly that gap.
 and its labeled events, but not the body's edit history. A fallback would have to guess who
 edited the body — assume nobody, or assume only the author — and either guess turns condition 2
 and condition 4 into assumptions. Rejected: without the edit history the answer is "could not
-determine".
+determine". ADR 0064 accepts a REST read beside the hash of a body a full verification accepted,
+where nothing is guessed.
 
 ## Consequences
 
-- **A claude.ai cloud session cannot verify.** It holds no `GH_TOKEN` or `GITHUB_TOKEN`, and its
-  proxy refuses GitHub's GraphQL endpoint, which is the only place the edit history is exposed.
-  `verify` there answers "could not determine" — never "not trusted", since nothing about the item
-  was learned. Verification runs where a token and GraphQL are both reachable, which is the
+- **A claude.ai cloud session cannot verify without a hash** (ADR 0064). Whether or not it holds a `GH_TOKEN` or
+  `GITHUB_TOKEN`, its proxy refuses GitHub's GraphQL endpoint, which is the only place the edit
+  history is exposed.
+  Given no hash, `verify` there answers "could not determine" — never "not trusted", since nothing
+  about the item was learned. Full verification runs where a token and GraphQL are both reachable, which is the
   factory's own runner.
 - **Write access is a present fact.** Removing someone's access refuses every item they authored
   or edited, including ones already queued; granting it can make an item trusted that was refused

@@ -49,6 +49,7 @@ func TestTheDefaultStackLetsTheReviewLoopsRun(t *testing.T) {
 	for _, want := range []string{
 		"Bash(agtk code-review run*)",
 		"Bash(agtk pr wait*)",
+		"Bash(agtk pr threads *)",
 		"Bash(agtk backlog verify *)",
 		"Bash(agtk backlog list*)",
 		"Bash(agtk code-review triage *)",

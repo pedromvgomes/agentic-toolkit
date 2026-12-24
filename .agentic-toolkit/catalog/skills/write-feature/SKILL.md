@@ -42,7 +42,7 @@ When the argument names an existing Feature (`owner/repo#N`), this run edits it;
 creates one. A Feature that touches no screen skips steps 2 and 3.
 
 ```bash
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+repo="$(gh api 'repos/{owner}/{repo}' --jq .full_name)"
 ```
 
 ## 2 — Make the mockups
@@ -149,7 +149,8 @@ from a file. Never wrap it in a script: an interpreter that rewrites the body, a
 writes, a loop over issues. The `gh issue edit`, `create` and `comment` grants match a command that
 starts with that call, so a script around it matches none, and auto mode refuses it as an
 unreviewed write even after the plan was approved. Change a body by editing its file with the file
-tools, then write it; several issues are several calls.
+tools, then write it; several issues are several calls. Where GraphQL is refused, the git
+instruction's REST forms stand in for `gh issue`.
 
 The title is what the product does after this Feature, written to a file under its own fresh
 delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
@@ -182,7 +183,7 @@ call of its own once the title is final and matching no line of it, and the bloc
 one Bash call, because shell variables do not survive between calls:
 
 ```bash
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+repo="$(gh api 'repos/{owner}/{repo}' --jq .full_name)"
 feature=<the Feature's number>
 title="$(mktemp)"
 cat > "$title" <<'MMD_<hex>'
@@ -202,11 +203,18 @@ Links take the numeric issue **id**, not the number:
 id() { gh api "repos/$repo/issues/$1" --jq .id; }
 ```
 
+`pages` below reads a GitHub list page by page to its end. Shell functions do not survive between
+Bash calls, so define it in each one that uses it:
+
+```bash
+pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+```
+
 **The Initiative.** The Feature is a sub-issue of it. Check first; a second link to the same parent
 is refused:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$initiative/sub_issues" --jq '.[].number' | grep -qxF "$feature" \
+pages "repos/$repo/issues/$initiative/sub_issues?" | jq .number | grep -qxF "$feature" \
   || gh api --method POST "repos/$repo/issues/$initiative/sub_issues" -F sub_issue_id="$(id "$feature")"
 ```
 
@@ -221,7 +229,7 @@ A second run on the same Feature must not duplicate its stubs. Read its sub-issu
 an item whose title matches a goal exactly:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title] | @tsv'
+pages "repos/$repo/issues/$feature/sub_issues?" | jq -r '[.number, .state, .title] | @tsv'
 ```
 
 An item already carrying `agtk:queued`, `agtk:in-progress` or `agtk:in-review` is somebody's work
@@ -235,5 +243,5 @@ Output the Feature's URL and its `owner/repo#N`, then its stubs the same way, in
 and the mockups' permalinks.
 
 You never apply `agtk:queued`. The stubs cannot be queued: each holds a goal and nothing to
-implement. Say that `/detail-feature owner/repo#<feature>` detail every item of the Feature, and
-that a person queues the items once they have read their bodies.
+implement. Say that `/detail-feature owner/repo#<feature>` details every item of the Feature, and
+that a person or the Factory queues the items after that.

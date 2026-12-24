@@ -7,7 +7,7 @@ backlog labels: --json --retired
 backlog labels sync: --full --repo
 backlog list: --json --repo
 backlog state: --json --to
-backlog verify: --json --trusted-app
+backlog verify: --json --sha256 --trusted-app
 bump:
 bump check: --cache --json
 cloud:
@@ -65,6 +65,7 @@ monitor start:
 monitor stop:
 plan: --cache --json --quiet
 pr:
+pr threads: --json
 pr wait: --cap --fail-fast --json --lydite-app --poll --wait-for-referral
 render: --cache --dry-run --force --scope --with --yes
 status: --cache --json --scope

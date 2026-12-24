@@ -54,7 +54,7 @@ type Label struct {
 
 // labels is the canonical set, in the order it is printed.
 var labels = []Label{
-	{Name: LabelStub, Color: "57606a", Description: "Holds a goal and nothing to implement yet; never queued while it is a stub"},
+	{Name: LabelStub, Color: "57606a", Description: "A goal and nothing to implement yet; removing it lets the Factory queue the item"},
 	{Name: LabelBlocked, Color: "fbca04", Description: "Waiting on a predecessor that is not done"},
 	{Name: LabelQueued, Color: "0e8a16", Description: "Ready for the factory to dispatch"},
 	{Name: LabelInProgress, Color: "1d76db", Description: "A session is working on it"},

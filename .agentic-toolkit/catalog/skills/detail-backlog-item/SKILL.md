@@ -79,17 +79,24 @@ something. No Feature, no predecessors; `Source:` is the branch the work was cre
 The repository is the one the argument names, otherwise this checkout's:
 
 ```bash
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+repo="$(gh api 'repos/{owner}/{repo}' --jq .full_name)"
+```
+
+`pages` below reads a GitHub list page by page to its end. Shell functions do not survive between
+Bash calls, so define it in each one that uses it:
+
+```bash
+pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
 ```
 
 **Shape A** reads the issue it was given, its parent Feature and what the item sits among:
 
 ```bash
-gh issue view "$number" --repo "$repo" --json title,body,labels,state
+gh api "repos/$repo/issues/$number" --jq '{title, body, state, labels: [.labels[].name]}'
 feature="$(gh api "repos/$repo/issues/$number/parent" --jq .number)"
 gh api "repos/$repo/issues/$feature" --jq '{number, title, body}'
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title] | @tsv'
-gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[] | [.number, .state, .title] | @tsv'
+pages "repos/$repo/issues/$feature/sub_issues?" | jq -r '[.number, .state, .title] | @tsv'
+pages "repos/$repo/issues/$number/dependencies/blocked_by?" | jq -r '[.number, .state, .title] | @tsv'
 ```
 
 The goal is the stub's goal, or the needs-info item's goal, as it stands. What the item is missing
@@ -190,7 +197,8 @@ from a file. Never wrap it in a script: an interpreter that rewrites the body, a
 writes, a loop over issues. The `gh issue edit`, `create` and `comment` grants match a command that
 starts with that call, so a script around it matches none, and auto mode refuses it as an
 unreviewed write even after the plan was approved. Change a body by editing its file with the file
-tools, then write it; several issues are several calls.
+tools, then write it; several issues are several calls. Where GraphQL is refused, the git
+instruction's REST forms stand in for `gh issue`.
 
 ```bash
 body="$(mktemp)"
@@ -295,8 +303,7 @@ is what settles them (step 7).
 
 Editing the body of an item that carries `agtk:queued` makes `agtk backlog verify` refuse it,
 because an edit later than the queuing means nobody trusted queued the body as it now stands
-(ADR-0028). Do not re-apply the label to clear that. Tell the user the item has to be re-queued by
-a person who has read the new body.
+(ADR-0028). Do not re-apply the label to clear that. Tell the user the item has to be re-queued.
 
 ```bash
 rm -f "$body"
@@ -314,7 +321,7 @@ id() { gh api "repos/$repo/issues/$1" --jq .id; }
 link it only when it is not — a second link to the same parent is refused:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[].number' | grep -qxF "$number" \
+pages "repos/$repo/issues/$feature/sub_issues?" | jq .number | grep -qxF "$number" \
   || gh api --method POST "repos/$repo/issues/$feature/sub_issues" -F sub_issue_id="$(id "$number")"
 ```
 
@@ -323,7 +330,7 @@ existing ones first and add only the missing — a second link to the same issue
 this once per predecessor:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[].number' | grep -qxF "$predecessor" \
+pages "repos/$repo/issues/$number/dependencies/blocked_by?" | jq .number | grep -qxF "$predecessor" \
   || gh api --method POST "repos/$repo/issues/$number/dependencies/blocked_by" -F issue_id="$(id "$predecessor")"
 ```
 
@@ -344,20 +351,21 @@ list` reads it as: closed as completed. An open predecessor, or one closed as no
 the item blocked. Check each one:
 
 ```bash
-gh issue view "$predecessor" --repo "$repo" --json state,stateReason --jq '.state + " " + .stateReason'
-# done only when it prints: CLOSED COMPLETED
+gh api "repos/$repo/issues/$predecessor" --jq '.state + " " + (.state_reason // "")'
+# done only when it prints: closed completed
 ```
 
-A new item with every predecessor done, or with none, carries no state label: it is left
-unqueued.
+A new item with every predecessor done, or with none, carries no state label, and a detailed one is
+then ready: a Factory that watches the repository may queue it. A mid-work save is the exception
+and is created with `agtk:needs-human`.
 
 **This skill never applies `agtk:queued`**, to a new item, to an edited one, or to a detailed stub,
 and never says it did. Queuing is the act that vouches for the body (ADR-0028): a person with write
-access applies it after reading the item, or the Factory does through the Factory App. A skill that
+access applies it, or the Factory does through the Factory App (ADR-0064). A skill that
 queued what it had just written would be vouching for its own text.
 
-It never applies `agtk:in-progress`, `agtk:in-review`, `agtk:failed` or `agtk:needs-human` either.
-Those belong to the session running the item and to the Factory. It applies `agtk:needs-info` to
+It never applies `agtk:in-progress`, `agtk:in-review` or `agtk:failed` either, nor
+`agtk:needs-human` to anything but a mid-work save. Those belong to the session running the item and to the Factory. It applies `agtk:needs-info` to
 no item: that flag is the implementing session's, and this skill only removes it.
 
 ## 7 — Shape-specific finish
@@ -369,7 +377,8 @@ Once the body is written:
 1. Replace the body with the full one: `gh issue edit "$number" --repo "$repo" --body-file
    "$body"`.
 2. Drop the flag the item carried — `agtk:stub` or `agtk:needs-info`, whichever it had — and only
-   once the body no longer leaves anything open:
+   once the body no longer leaves anything open. This releases the item: a Factory may queue and
+   run it with nobody reading it again:
 
    ```bash
    gh issue edit "$number" --repo "$repo" --remove-label agtk:stub     # a stub
@@ -378,7 +387,7 @@ Once the body is written:
 
    If something the item needs is still unknown, leave the flag on and say what is still open.
 3. Keep the predecessor links and the Feature link exactly as they are.
-4. Leave `agtk:blocked` in place. The Factory unblocks an item once its predecessors are done.
+4. Leave `agtk:blocked` in place. The Factory replaces it once the item's predecessors are done.
 
 ### B. Creating a stub
 
@@ -388,20 +397,20 @@ Done in step 4's second block, and linked in step 5. Nothing more.
 
 The save posts the item's **progress comment** — the one comment this skill writes — after renaming
 and pushing the branch. Read `references/mid-work-save.md`, "The progress comment", for the rename,
-the comment's shape and how to post it. This skill never deletes a branch, and the item carries no
-state label: it is unqueued.
+the comment's shape and how to post it. This skill never deletes a branch, and the item is created
+with `agtk:needs-human`.
 
 ## 8 — Say what happens next
 
 Output the item's URL and its `owner/repo#N`.
 
-You cannot start the next session yourself, and you never apply `agtk:queued`. Tell the user the
-item starts once a person with write access has read its body and added `agtk:queued`; queuing is
-what vouches for the body. After that:
+You cannot start the next session yourself, and you never apply `agtk:queued`. Tell the user how
+the item starts:
 
-- they run `/implement-backlog-item owner/repo#N` in a session themselves, or
-- where a Factory watches the repository, it dispatches the item.
+- where a Factory watches the repository, it may queue the item once its predecessors are done, and
+  dispatches it, or
+- a person with write access adds `agtk:queued` and runs `/implement-backlog-item owner/repo#N`.
 
-Never say the item is picked up automatically: nothing runs it until a person has queued it and
-then runs it or leaves it to a Factory. A stub, or an item still flagged `agtk:needs-info`, has no
+Do not say which of the two applies unless you know that a Factory watches the repository. A mid-work
+save waits for a person either way. A stub, or an item still flagged `agtk:needs-info`, has no
 way in until it is detailed.

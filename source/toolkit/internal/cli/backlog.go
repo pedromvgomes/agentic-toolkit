@@ -59,10 +59,11 @@ func requiredFlag[T spec.FlagValue](inv *spec.Invocation, f *spec.FlagOf[T], val
 // owner and a repository name. Both end up in a request path, so anything
 // else is refused rather than escaped.
 var (
-	backlogOwnerRE = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
-	backlogRepoRE  = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	backlogNumRE   = regexp.MustCompile(`^[1-9][0-9]*$`)
-	backlogAppRE   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+	backlogOwnerRE  = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+	backlogRepoRE   = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	backlogNumRE    = regexp.MustCompile(`^[1-9][0-9]*$`)
+	backlogAppRE    = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+	backlogSHA256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // parseBacklogRepo reads "owner/repo", and refuses anything with a missing
@@ -250,6 +251,15 @@ const (
 		"access, and no body edit is at or after that label. Only the body is the\n" +
 		"work; no comment is read.\n" +
 		"\n" +
+		"--sha256 is the hash a full verification printed to whoever started this\n" +
+		"run, and a body with another hash is refused. Where the network refuses\n" +
+		"GraphQL, the only place a body's edit history is exposed, the hash stands\n" +
+		"in for that history: the queuing, who made it and the author's access are\n" +
+		"still read, and the body must be the one that was verified. Without\n" +
+		"--sha256 such a network could not determine. Take the hash only from\n" +
+		"whoever started the run; one computed from the body proves nothing\n" +
+		"(ADR 0064).\n" +
+		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com (`gh auth token`), and never as an App registration, even\n" +
 		"on a machine that holds one.\n" +
@@ -265,25 +275,32 @@ const (
 		"{\"repo\",\"number\",\"kind\",\"reason\",\"message\"}, where kind is\n" +
 		"\"not-trusted\" or \"could-not-determine\"."
 	backlogVerifyTrustedAppUsage = "the slug of the App whose agtk:queued label is trusted; without it, only accounts with write access are"
+	backlogVerifySHA256Usage     = "the SHA-256 a full verification of this body printed, as 64 lower-case hex digits; any other body is refused"
 	backlogVerifyJSONUsage       = "emit the answer, trusted or refused, as JSON on stdout"
 )
 
 func newBacklogVerifySpec(seam clientSeam) *spec.Command {
 	trustedApp := spec.StringFlag("trusted-app", backlogVerifyTrustedAppUsage)
+	sha256Hex := spec.StringFlag("sha256", backlogVerifySHA256Usage)
 	jsonOut := spec.BoolFlag("json", backlogVerifyJSONUsage)
 	return &spec.Command{
 		Name:        "verify",
 		Summary:     backlogVerifySummary,
 		Description: synopsis("agtk backlog verify owner/repo#N", backlogVerifyLong),
 		Args:        spec.ExactArgs(1),
-		Flags:       []spec.Flag{trustedApp, jsonOut},
+		Flags:       []spec.Flag{trustedApp, sha256Hex, jsonOut},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
-			return runBacklogVerify(ctx, invocationEnv(inv), seam, inv.Args[0], trustedApp.Get(inv), jsonOut.Get(inv))
+			// An empty value is an unset variable in the caller's shell, and
+			// must not read as a run that was given no hash.
+			if sha256Hex.IsSet(inv) && !backlogSHA256RE.MatchString(sha256Hex.Get(inv)) {
+				return fmt.Errorf("--sha256 %q is not a SHA-256: want 64 lower-case hex digits", sha256Hex.Get(inv))
+			}
+			return runBacklogVerify(ctx, invocationEnv(inv), seam, inv.Args[0], trustedApp.Get(inv), sha256Hex.Get(inv), jsonOut.Get(inv))
 		},
 	}
 }
 
-func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trustedApp string, jsonOut bool) error {
+func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trustedApp, verifiedSHA256 string, jsonOut bool) error {
 	repo, number, err := parseBacklogItem(ref)
 	if err != nil {
 		return err
@@ -295,7 +312,7 @@ func runBacklogVerify(ctx context.Context, env *Env, seam clientSeam, ref, trust
 	if err != nil {
 		return err
 	}
-	verified, refusal := backlog.Verify(ctx, reader, repo, number, trustedApp)
+	verified, refusal := backlog.Verify(ctx, reader, repo, number, trustedApp, verifiedSHA256)
 	if refusal != nil {
 		return refuseBacklogItem(env, repo, number, refusal, jsonOut)
 	}

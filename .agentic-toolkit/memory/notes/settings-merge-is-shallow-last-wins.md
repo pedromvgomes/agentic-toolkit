@@ -1,12 +1,14 @@
 ---
 name: settings-merge-is-shallow-last-wins
 kind: gotcha
-description: Setting definitions merge shallow last-wins per top-level key by stack order then name, silently; only `permissions` is unioned (allow/deny/ask), so narrowing must be spelled deny.
+description: Setting definitions merge shallow last-wins per top-level key, silently, and overwrite a consumer's hand-written settings.json value; only `permissions` is unioned, so narrowing must be spelled deny.
 anchors:
   - path: source/toolkit/internal/adapters/claude/settings.go
     blob: c5a0bf32cef5
   - path: source/toolkit/internal/resolver/resolver.go
-    blob: 74ae65027f11
+    blob: d9e6b778a2cb
+  - path: source/toolkit/internal/cli/tests/lean_stack_render_test.go
+    blob: b97627251507
 confidence: verified
 ---
 
@@ -26,15 +28,20 @@ of `renderSettings` (`:61-64`) rather than dropping grants.
 Consequence: because `allow` only grows, a definition cannot take `permissions` back from a
 stack it is layered with. The only way to restrict something another stack allowed is to add
 it to `deny`, which Claude Code resolves ahead of `allow` (doc comment at `:481-497`). Also,
-`addMemoryGrants` (`:299`) appends the store-path `Read`/`Edit` grants only when some
-definition already contributed `permissions.allow`; `memory-permissions.yaml` guarantees that
-for a consumer extending only `stacks/memory.yaml`.
+`addMemoryGrants` (`:299`) appends the store-path `Read`/`Edit` grants only at project scope, for a
+consumer that uses the store, and only when some definition already contributed `permissions.allow`.
 
 `hooks` is claimed by the hook renderer first, and a setting contribution to an already-claimed
-key is dropped (`:91-96`, `if managed[key] { continue }`), the one first-wins case. Previously
-managed keys are deleted before the merge (`:79-84`), so a key that stops being rendered does
-not linger.
+key is dropped (`:91-96`), the one first-wins case.
 
-It is silent for every key: the (category, name) override path emits a `DiagOverride`
-(`source/toolkit/internal/resolver/resolver.go:263`), but nothing in settings collection
-notices two definitions touching the same key.
+**A definition's key is managed in the consumer's file.** `renderSettings` deletes the keys the
+previous render recorded in `_meta.agtk.managed` (`:79-84`), then writes the current ones. So a
+value a consumer typed for that key (`outputStyle`, say) is overwritten with no warning, and once
+the definition is dropped the key is removed and their original value does not come back. Keys
+outside both lists are kept. A consumer keeps their own value in `.claude/settings.local.json`,
+which a render leaves alone, or in a settings definition of their own. All pinned in
+`source/toolkit/internal/cli/tests/lean_stack_render_test.go:69-138`.
+
+The merge between definitions is silent too: the (category, name) override path emits a
+`DiagOverride` (`source/toolkit/internal/resolver/resolver.go:558-568`), but nothing in settings
+collection notices two definitions touching the same key.

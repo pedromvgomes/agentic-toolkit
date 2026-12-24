@@ -121,7 +121,7 @@ git status --porcelain -- '*CONTEXT.md' '*CONTEXT-MAP.md' '*docs/adr/*'
   and the pull request.
 
 ```bash
-default="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+default="$(gh api 'repos/{owner}/{repo}' --jq .default_branch)"
 title="$(mktemp)"
 cat > "$title" <<'<delimiter>'
 docs(<scope>): <what the decisions settle>
@@ -129,10 +129,11 @@ docs(<scope>): <what the decisions settle>
 git add -- <each changed document>
 git commit -F "$title"
 git push -u origin HEAD
-gh pr list --head "$(git rev-parse --abbrev-ref HEAD)" --state open --json url --jq '.[].url'
+gh api "repos/{owner}/{repo}/pulls?state=open&head={owner}:$(git rev-parse --abbrev-ref HEAD)" --jq '.[].html_url'
 gh pr create --base "$default" --title "$(cat "$title")" --body-file "$body"
 rm -f "$title"
 ```
 
-Give the user its URL. Never merge it. When the plan is abandoned instead of approved, open
+Where GraphQL is refused, open it with the git instruction's REST form of `gh pr create`. Give the
+user its URL. Never merge it. When the plan is abandoned instead of approved, open
 nothing: say which documents changed, and leave them to the user.

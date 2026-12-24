@@ -94,8 +94,9 @@ and how they are ordered:
 
 ```bash
 repo="<owner/repo>"; feature=<N>
-gh issue view "$feature" --repo "$repo" --json title,body,labels,state
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title, ([.labels[].name] | join(","))] | @tsv'
+gh api "repos/$repo/issues/$feature" --jq '{title, body, state, labels: [.labels[].name]}'
+set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+pages "repos/$repo/issues/$feature/sub_issues?" | jq -r '[.number, .state, .title, ([.labels[].name] | join(","))] | @tsv'
 ```
 
 The Feature must carry `agtk:feature`; anything else → **stop** and say what it is. Its body is
@@ -226,8 +227,9 @@ A second run of this command on the same Feature must not duplicate its items. R
 sub-issues first:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" \
-  --jq '.[] | [.number, .state, .title] | @tsv'
+# with `pages` defined as above
+pages "repos/$repo/issues/$feature/sub_issues?" \
+  | jq -r '[.number, .state, .title] | @tsv'
 ```
 
 An item whose title matches a sub-issue's already exists: pass that number rather than creating
@@ -246,13 +248,13 @@ List every item by `owner/repo#N`, in landing order, with which were detailed an
 alone and why, and the documents pull request when there is one. Name every item whose diagrams
 are render unconfirmed.
 
-Then tell the user how the work starts — and that only a person starts it. Each item starts once a
-person with write access has read its body and added `agtk:queued`; queuing is what vouches for
-the body. They can queue them all, since the blocked-by links keep each item waiting for the one
-before it. After that:
+Then tell the user how the work starts:
 
-- they run `/implement-backlog-item owner/repo#N` in a session themselves, or
-- where a Factory watches the repository, it dispatches each item as its predecessor lands.
+- where a Factory watches the repository, it may queue each item once its predecessors are done, and
+  dispatches it: approving this plan was the last time a person had to read the items, or
+- a person with write access adds `agtk:queued` to an item and runs
+  `/implement-backlog-item owner/repo#N`. The blocked-by links keep each item waiting for the one
+  before it.
 
 Run `/implement-backlog-item` in a fresh session, or after `/clear`. Your `model: opus` applies
 while this command runs and no longer, so that session is on the settings default — which is what
@@ -260,8 +262,8 @@ the implementing half is meant to run on.
 
 **Never apply `agtk:queued` yourself**, to the first item or any other. Queuing is the act that
 vouches for an item's body, and a session that queued the items it had just written would be
-vouching for its own text. Never say an item will be picked up on its own: nothing runs it until
-a person has queued it and then runs it or leaves it to a Factory.
+vouching for its own text. Say an item will be picked up on its own only when you know a Factory
+watches the repository.
 
 Do not start implementing. Not the first task, not the easy one. The implementing session exists
 because doing that here is what this flow is arranged to prevent.

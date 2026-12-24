@@ -1043,6 +1043,42 @@ func TestNoRenderedSkillOrCommandRunsAFullLabelSync(t *testing.T) {
 	}
 }
 
+// Where GraphQL is refused, only the hash the run was started with lets verify
+// answer (ADR 0064), and a hash the session computed would vouch for itself.
+func TestImplementBacklogItemPassesTheHashItWasStartedWithToVerify(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+	skill := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")), " ")
+	for _, want := range []string{
+		`agtk backlog verify "$item" --trusted-app "$slug" --sha256 "$hash" --json`,
+		"agtk backlog verify --help 2>/dev/null | grep -qF -- '--sha256'",
+		"never compute it from the body",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("implement-backlog-item lacks %q", want)
+		}
+	}
+	stopping := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")), " ")
+	if !strings.Contains(stopping, "Never compute that hash here") {
+		t.Error("the graphql-unavailable stop does not forbid computing the hash")
+	}
+}
+
+// The Factory queues detailed items with no person reading them first (ADR
+// 0064), so no command tells the user that only a person starts an item.
+func TestNoPlanningCommandSaysOnlyAPersonQueues(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+	for _, rel := range []string{".claude/commands/detail-feature.md", ".claude/commands/plan-initiative.md",
+		".claude/skills/detail-backlog-item/SKILL.md", ".claude/skills/write-feature/SKILL.md"} {
+		text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
+		if strings.Contains(text, "only a person starts it") || strings.Contains(text, "until a person has queued it") {
+			t.Errorf("%s says only a person queues an item", rel)
+		}
+		if !strings.Contains(text, "Factory") {
+			t.Errorf("%s does not say a Factory may queue the item", rel)
+		}
+	}
+}
+
 // Queuing is the act that vouches for an item's body (ADR 0028). A skill that
 // queued what it had just written would vouch for its own text, and a queued
 // stub would hand the Factory an item with nothing to implement.
@@ -1213,9 +1249,9 @@ func TestPRReviewResolverUnderCheckedAuthorsStopsOnUncheckedThreadsAndLeavesOthe
 		}
 	}
 	for _, listing := range []string{
-		`"repos/$repo/pulls/<N>/comments"`,
-		`"repos/$repo/pulls/<N>/reviews"`,
-		`"repos/$repo/issues/<N>/comments"`,
+		`agtk pr threads "$repo#<N>" --json`,
+		`"repos/$repo/pulls/<N>/reviews?"`,
+		`"repos/$repo/issues/<N>/comments?"`,
 	} {
 		if !strings.Contains(section, listing) {
 			t.Errorf("pr-review-resolver reads no authors from %s, so the items it lists act unchecked", listing)
@@ -1254,8 +1290,8 @@ func TestPRReviewResolverUnderCheckedAuthorsStopsOnUncheckedThreadsAndLeavesOthe
 	}
 
 	for _, listing := range []string{
-		"gh api --paginate \"repos/$repo/pulls/<N>/reviews\" \\\n  --jq '.[] | select((.body // \"\") != \"\") | {id, login: .user.login, url: .html_url}'",
-		"gh api --paginate \"repos/$repo/issues/<N>/comments\" \\\n  --jq '.[] | {id, login: .user.login, url: .html_url}'",
+		"pages \"repos/$repo/pulls/<N>/reviews?\" \\\n  | jq -c 'select((.body // \"\") != \"\") | {id, login: .user.login, url: .html_url}'",
+		"pages \"repos/$repo/issues/<N>/comments?\" \\\n  | jq -c '{id, login: .user.login, url: .html_url}'",
 	} {
 		if !strings.Contains(section, listing) {
 			t.Errorf("pr-review-resolver's author listing reads text before the author is checked; want %q", listing)
@@ -1277,16 +1313,16 @@ func TestPRReviewResolverUnderCheckedAuthorsStopsOnUncheckedThreadsAndLeavesOthe
 		t.Error("pr-review-resolver settles authors only before acting, so unchecked text is already in its context")
 	}
 	at := strings.Index(section, "**No text is read before every author is settled.**")
-	end := strings.Index(section, "Then read the authors, and no text:")
+	end := strings.Index(section, "**A loop's report is never input.**")
 	if at < 0 || end < at {
-		t.Fatal("pr-review-resolver gives no thread query that reads structure without text under --checked-authors")
+		t.Fatal("pr-review-resolver gives no thread listing that reads structure without text under --checked-authors")
 	}
-	textFree := section[at:end]
-	if !strings.Contains(textFree, "comments(first: 50) { nodes { databaseId url } }") {
-		t.Errorf("pr-review-resolver's text-free thread query does not read each comment's databaseId and link:\n%s", textFree)
+	if textFree := section[at:end]; !strings.Contains(textFree, `agtk pr threads "$repo#<N>" --json`) ||
+		strings.Contains(textFree, "/pulls/<N>/comments") || strings.Contains(textFree, "graphql") {
+		t.Errorf("pr-review-resolver lists threads under --checked-authors through something other than the command that prints no text:\n%s", textFree)
 	}
-	if query := textFree[strings.Index(textFree, "```bash"):]; strings.Contains(query, "body") || strings.Contains(query, "author") {
-		t.Errorf("pr-review-resolver's text-free thread query loads comment text or a GraphQL author:\n%s", query)
+	if !strings.Contains(flat, "An empty one is an account nobody can check, and is not checked.") {
+		t.Error("pr-review-resolver may take a thread comment with no author as checked")
 	}
 	if !strings.Contains(section, `gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body}'`) {
 		t.Error("pr-review-resolver does not read a thread comment's text by its id once its author is checked")
@@ -1305,11 +1341,11 @@ func TestPRReviewResolverUnderCheckedAuthorsStopsOnUncheckedThreadsAndLeavesOthe
 		!strings.Contains(phase1, "Leave out every summary and conversation comment whose author is not checked") {
 		t.Error("pr-review-resolver's Phase 1 does not stop on an unchecked thread and leave out other unchecked text")
 	}
-	if !strings.Contains(phase1, "Under `--checked-authors`, run the text-free query \"Checked authors\" gives instead") {
+	if !strings.Contains(phase1, "Under `--checked-authors`, never run this one") {
 		t.Error("pr-review-resolver's Phase 1 loads every thread comment's body under --checked-authors, whoever wrote it")
 	}
-	if !strings.Contains(phase1, "instead of the query above, which loads every comment's `body`, whoever wrote it") {
-		t.Error("pr-review-resolver's Phase 1 does not say which of its two queries loads every comment's body")
+	if !strings.Contains(phase1, "it loads every comment's `body`, whoever wrote it") {
+		t.Error("pr-review-resolver's Phase 1 does not say which of its two reads loads every comment's body")
 	}
 	if !strings.Contains(phase1, "before reading any item's text, a thread comment's included") ||
 		!strings.Contains(phase1, "no thread's text has been read") {
@@ -1472,10 +1508,10 @@ func TestImplementBacklogItemTakesOnlyItsOwnRepositorysPullRequest(t *testing.T)
 
 	item := readRendered(t, apply, ".claude/skills/implement-backlog-item/SKILL.md")
 	flat := strings.Join(strings.Fields(item), " ")
-	if !strings.Contains(item, "--json number,url,isCrossRepository,headRepositoryOwner,baseRefName") {
+	if !strings.Contains(item, `pulls?state=open&per_page=100&head=${repo%%/*}:$branch`) {
 		t.Error("implement-backlog-item lists pull requests by branch without reading whether each is cross-repository")
 	}
-	if !strings.Contains(item, `select(.isCrossRepository == false and .baseRefName == $base)`) {
+	if !strings.Contains(item, `select(.head.repo.full_name == $repo and .base.ref == $base)`) {
 		t.Error("implement-backlog-item keeps a pull request from a fork, or into another base, as the item's")
 	}
 	if !strings.Contains(flat, "More than one → **stop** (`agtk:needs-human`, linking each)") {
@@ -1492,18 +1528,15 @@ func TestImplementBacklogItemTakesOnlyItsOwnRepositorysPullRequest(t *testing.T)
 
 // Under --checked-authors no comment text is read before every author is
 // settled. A loop that listed its threads with the resolver's own Phase 1
-// query would read every comment's body, and its author by GraphQL, first.
+// listing would read every comment's body first.
 func TestThePullRequestLoopListsThreadsTextFreeUnderCheckedAuthors(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	loop := readRendered(t, apply, ".claude/skills/review-pull-request/SKILL.md")
 	flat := strings.Join(strings.Fields(loop), " ")
 	for _, want := range []string{
-		"Under `--checked-authors`, that query is the text-free one in `pr-review-resolver`'s \"Checked authors\", never Phase 1's own",
-		"no comment's `body` or author",
-		`gh api --paginate "repos/$repo/pulls/<N>/comments" --jq '.[] | {id, login: .user.login}'`,
-		"the `login` of the review comment whose `id` equals its `databaseId`",
-		"latest comment's `login` equals this loop's own, `gh api user --jq .login`",
+		"`agtk pr threads \"$repo#<N>\" --json`, which prints each comment's `id`, `author` and link and never its text",
+		"latest comment's `author` equals this loop's own, `gh api user --jq .login`; otherwise, an empty `author` included, it is **waiting**",
 		"No comment's text is read in this step.",
 	} {
 		if !strings.Contains(flat, want) {
@@ -1518,7 +1551,7 @@ func TestDetailBacklogItemLinksOnlyTheMissingPredecessors(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	skill := readRendered(t, apply, ".claude/skills/detail-backlog-item/SKILL.md")
-	want := `gh api --paginate "repos/$repo/issues/$number/dependencies/blocked_by" --jq '.[].number' | grep -qxF "$predecessor" \` +
+	want := `pages "repos/$repo/issues/$number/dependencies/blocked_by?" | jq .number | grep -qxF "$predecessor" \` +
 		"\n" + `  || gh api --method POST "repos/$repo/issues/$number/dependencies/blocked_by" -F issue_id="$(id "$predecessor")"`
 	if !strings.Contains(skill, want) {
 		t.Errorf("detail-backlog-item posts a blocked-by link without checking it is missing:\n%s", skill)
@@ -1598,7 +1631,8 @@ func TestImplementBacklogItemNeverReadsALaterItemsText(t *testing.T) {
 }
 
 // Picking an item up moves it from queued to in progress in both modes, and
-// both modes undo that at a stop, so the state never claims work nobody is doing.
+// an interactive stop moves it on to needs-human: the state never claims work
+// nobody is doing, and an unfinished item never reads as ready to queue.
 func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -1608,8 +1642,13 @@ func TestImplementBacklogItemMarksTheItemInProgressOnPickup(t *testing.T) {
 		t.Errorf("implement-backlog-item does not swap queued for in-progress on pickup:\n%s", pickup)
 	}
 	interactive := readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")
-	if !strings.Contains(interactive, `agtk backlog state "$item" --to none`) {
-		t.Error("an interactive stop leaves the item claiming work nobody is doing")
+	if !strings.Contains(interactive, `agtk backlog state "$item" --to agtk:needs-human`) ||
+		strings.Contains(interactive, "--to none") {
+		t.Error("an interactive stop leaves the item claiming work nobody is doing, or looking ready to queue")
+	}
+	save := readRendered(t, apply, ".claude/skills/detail-backlog-item/references/mid-work-save.md")
+	if !strings.Contains(save, "created with `agtk:needs-human`") {
+		t.Error("a mid-work save looks ready to queue")
 	}
 
 	// The first stop can label the item agtk:failed, so the labels it names
@@ -1661,10 +1700,10 @@ func TestOpenPRCountsOnlyItsOwnRepositorysOpenPullRequest(t *testing.T) {
 
 	pr := readRendered(t, apply, ".claude/skills/open-pr/SKILL.md")
 	zero := pr[strings.Index(pr, "## 0 — Refuse the obvious mistakes"):strings.Index(pr, "## 1 — Documentation")]
-	if !strings.Contains(zero, "gh pr list --head <branch> --state open --json number,url,isCrossRepository") {
+	if !strings.Contains(zero, `gh api "repos/{owner}/{repo}/pulls?state=open&head={owner}:<branch>"`) {
 		t.Error("open-pr looks for an open pull request without reading whether it is cross-repository")
 	}
-	if !strings.Contains(zero, "select(.isCrossRepository == false)") {
+	if !strings.Contains(zero, "select(.head.repo.full_name == .base.repo.full_name)") {
 		t.Error("open-pr counts a fork's pull request with the same head name as this branch's")
 	}
 }
