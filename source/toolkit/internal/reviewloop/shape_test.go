@@ -3,14 +3,19 @@ package reviewloop
 import (
 	"strings"
 	"testing"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 )
+
+// someCommit is a commit id of a ledger no git reads.
+var someCommit = strings.Repeat("ab", 20)
 
 // validLedger is a ledger holding an open step, a recorded step and an entry,
 // every key of the type the commands read.
 func validLedger() obj {
-	return obj{"version": 1, "phase": "local", "branch": "feat", "max": 5, "unreliable": nil, "origin_base": "abc",
-		"open": obj{"step": "pass", "pass": 2, "head": "abc", "review_base": nil, "untracked": []any{"x"}},
-		"steps": []any{obj{"step": "pass", "pass": 1, "head_before": "a", "head_after": "b",
+	return obj{"version": 1, "phase": "local", "branch": "feat", "max": 5, "unreliable": nil, "origin_base": someCommit,
+		"open": obj{"step": "pass", "pass": 2, "head": someCommit, "review_base": nil, "untracked": []any{"x"}},
+		"steps": []any{obj{"step": "pass", "pass": 1, "head_before": someCommit, "head_after": someCommit,
 			"commits": []any{}, "unfixed": []any{}}},
 		"entries": []any{obj{"fingerprint": "fp", "outcome": "fixed", "dismissal_check": nil, "path": "a.go"}}}
 }
@@ -44,7 +49,7 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 			l["open"].(obj)["violations"] = []any{obj{"at": "t", "errors": []any{}}}
 		}},
 		{"violation 0 'errors' is str", func(l obj) {
-			l["open"].(obj)["violations"] = []any{obj{"at": "t", "head": "abc", "errors": "x"}}
+			l["open"].(obj)["violations"] = []any{obj{"at": "t", "head": someCommit, "errors": "x"}}
 		}},
 		{"the open step 'locks' is list", func(l obj) { l["open"].(obj)["locks"] = []any{} }},
 		{"the lock of 'fp' is a str, not an object", func(l obj) { l["open"].(obj)["locks"] = obj{"fp": "RED"} }},
@@ -65,13 +70,21 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		{"step 0 has no 'step'", func(l obj) { delete(l["steps"].([]any)[0].(obj), "step") }},
 		{"step 0 is a 'fix'", func(l obj) { l["steps"].([]any)[0].(obj)["step"] = "fix" }},
 		{"step 0 'head_after' is NoneType", func(l obj) { l["steps"].([]any)[0].(obj)["head_after"] = nil }},
+		{"step 0 landed commit 1 'commit' is 'abc', not a full commit id", func(l obj) {
+			l["steps"].([]any)[0].(obj)["commits"] = []any{someCommit, "abc"}
+		}},
+		{"carried finding 0 'tried' is dict", func(l obj) { l["carried_in"] = []any{obj{"fingerprint": "fp", "tried": obj{}}} }},
+		{"carried finding 0 attempt 0 is a str, not an object", func(l obj) {
+			l["carried_in"] = []any{obj{"fingerprint": "fp", "tried": []any{"x"}}}
+		}},
+		{"entry 0 'acceptance' is str", func(l obj) { l["entries"].([]any)[0].(obj)["acceptance"] = "x" }},
 		{"step 0 has no 'unfixed'", func(l obj) { delete(l["steps"].([]any)[0].(obj), "unfixed") }},
 		{"step 0 'other_commits' is str", func(l obj) { l["steps"].([]any)[0].(obj)["other_commits"] = "abc" }},
 		{"step 0 other commit 0 is a str, not an object", func(l obj) {
 			l["steps"].([]any)[0].(obj)["other_commits"] = []any{"abc"}
 		}},
 		{"step 0 other commit 0 has no 'reason'", func(l obj) {
-			l["steps"].([]any)[0].(obj)["other_commits"] = []any{obj{"commit": "abc"}}
+			l["steps"].([]any)[0].(obj)["other_commits"] = []any{obj{"commit": someCommit}}
 		}},
 		{"the ledger 'entries' is dict", func(l obj) { l["entries"] = obj{} }},
 		{"entry 0 is a int, not an object", func(l obj) { l["entries"] = []any{1} }},
@@ -85,13 +98,13 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 		{"acceptance 0 is a str, not an object", func(l obj) { l["acceptances"] = []any{"fp"} }},
 		{"acceptance 0 has no 'head'", func(l obj) { l["acceptances"] = []any{obj{"fingerprint": "fp", "time": "t"}} }},
 		{"acceptance 0 'fingerprint' is int", func(l obj) {
-			l["acceptances"] = []any{obj{"fingerprint": 1, "head": "abc", "time": "t"}}
+			l["acceptances"] = []any{obj{"fingerprint": 1, "head": someCommit, "time": "t"}}
 		}},
 		{"acceptance 0 'step' is int", func(l obj) {
-			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t", "step": 1, "pass": 1}}
+			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": someCommit, "time": "t", "step": 1, "pass": 1}}
 		}},
 		{"acceptance 0 'pass' is str", func(l obj) {
-			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t", "step": "pass", "pass": "1"}}
+			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": someCommit, "time": "t", "step": "pass", "pass": "1"}}
 		}},
 		{"the ledger 'refused_acceptances' is dict", func(l obj) { l["refused_acceptances"] = obj{} }},
 		{"refused acceptance 0 is a str, not an object", func(l obj) { l["refused_acceptances"] = []any{"fp"} }},
@@ -99,10 +112,10 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "time": "t", "pass": 1}}
 		}},
 		{"refused acceptance 0 has no 'pass'", func(l obj) {
-			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t"}}
+			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": someCommit, "time": "t"}}
 		}},
 		{"refused acceptance 0 'pass' is str", func(l obj) {
-			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "t", "pass": "1"}}
+			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": someCommit, "time": "t", "pass": "1"}}
 		}},
 	} {
 		l := validLedger()
@@ -113,6 +126,82 @@ func TestALedgerOfTheWrongShapeIsNamedUnreadable(t *testing.T) {
 	}
 	if err := checkShape([]any{}); err == nil || !strings.Contains(err.Error(), "the ledger is a list, not an object") {
 		t.Errorf("checkShape of a list = %v", err)
+	}
+}
+
+// Git reads a commit that starts with a dash as an option, and an abbreviated
+// one names whichever commit it comes to match, so a ledger holds full object
+// ids alone, wherever it holds a commit.
+func TestEveryCommitALedgerHoldsIsAFullObjectID(t *testing.T) {
+	type held struct {
+		where string
+		put   func(l obj, commit any)
+		null  bool
+	}
+	open := func(l obj) obj { return l["open"].(obj) }
+	step := func(l obj) obj { return l["steps"].([]any)[0].(obj) }
+	entry := func(l obj) obj { return l["entries"].([]any)[0].(obj) }
+	lands := func(commit any) obj { return obj{"commit": commit, "fingerprints": []any{}} }
+	reviewed := func(head any, landing obj) obj {
+		return obj{"head": head, "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": "",
+			"lands_on": obj{"fp": landing}}
+	}
+	tried := func(attempt obj) []any { return []any{obj{"fingerprint": "fp", "tried": []any{attempt}}} }
+	for _, c := range []held{
+		{"the ledger 'origin_base'", func(l obj, v any) { l["origin_base"] = v }, true},
+		{"the open step 'head'", func(l obj, v any) { open(l)["head"] = v }, false},
+		{"the open step 'review_base'", func(l obj, v any) { open(l)["review_base"] = v }, true},
+		{"violation 0 'head'", func(l obj, v any) {
+			open(l)["violations"] = []any{obj{"at": "t", "head": v, "errors": []any{}}}
+		}, false},
+		{"the open step review 'head'", func(l obj, v any) { open(l)["reviewed"] = reviewed(v, lands(someCommit)) }, false},
+		{"the open step review 'fp' 'commit'", func(l obj, v any) { open(l)["reviewed"] = reviewed(someCommit, lands(v)) }, false},
+		{"step 0 'head_before'", func(l obj, v any) { step(l)["head_before"] = v }, false},
+		{"step 0 'head_after'", func(l obj, v any) { step(l)["head_after"] = v }, false},
+		{"step 0 other commit 0 'commit'", func(l obj, v any) {
+			step(l)["other_commits"] = []any{obj{"commit": v, "reason": "r"}}
+		}, false},
+		{"step 0 review 'head'", func(l obj, v any) { step(l)["reviewed"] = reviewed(v, lands(someCommit)) }, false},
+		{"entry 0 'commit'", func(l obj, v any) { entry(l)["commit"] = v }, true},
+		{"entry 0 'lands_on' 'commit'", func(l obj, v any) { entry(l)["lands_on"] = lands(v) }, false},
+		{"entry 0 acceptance 'head'", func(l obj, v any) { entry(l)["acceptance"] = obj{"head": v, "time": "t"} }, false},
+		{"acceptance 0 'head'", func(l obj, v any) {
+			l["acceptances"] = []any{obj{"fingerprint": "fp", "head": v, "time": "t"}}
+		}, false},
+		{"refused acceptance 0 'head'", func(l obj, v any) {
+			l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": v, "time": "t", "pass": 1}}
+		}, false},
+		{"carried finding 0 attempt 0 'commit'", func(l obj, v any) { l["carried_in"] = tried(obj{"commit": v}) }, true},
+		{"carried finding 0 attempt 0 'lands_on' 'commit'", func(l obj, v any) {
+			l["carried_in"] = tried(obj{"lands_on": lands(v)})
+		}, false},
+	} {
+		check := func(commit any) string {
+			l := validLedger()
+			c.put(l, commit)
+			if err := checkShape(l); err != nil {
+				return err.Error()
+			}
+			return ""
+		}
+		for _, full := range []string{someCommit, strings.Repeat("0f", 32)} {
+			if got := check(full); got != "" {
+				t.Errorf("%s of %s was refused: %s", c.where, full, got)
+			}
+		}
+		for _, bad := range []string{"", "--output=x", "HEAD", someCommit[:12], strings.ToUpper(someCommit),
+			someCommit + "ab", someCommit + "\n", "-" + someCommit} {
+			if got, want := check(bad), c.where+" is "+ledgerdoc.Repr(bad)+", not a full commit id"; got != want {
+				t.Errorf("checkShape = %q, want %q", got, want)
+			}
+		}
+		want := c.where + " is NoneType"
+		if c.null {
+			want = ""
+		}
+		if got := check(nil); got != want {
+			t.Errorf("%s of null: checkShape = %q, want %q", c.where, got, want)
+		}
 	}
 }
 
@@ -127,8 +216,8 @@ func TestALedgerWithoutAcceptancesStillLoads(t *testing.T) {
 	if err := checkShape(l); err != nil {
 		t.Errorf("a ledger without acceptances was refused: %v", err)
 	}
-	l["acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "2026-01-01T00:00:00Z"},
-		obj{"fingerprint": "fp", "head": "abc", "time": "2026-01-01T00:00:00Z", "step": "pass", "pass": 1}}
+	l["acceptances"] = []any{obj{"fingerprint": "fp", "head": someCommit, "time": "2026-01-01T00:00:00Z"},
+		obj{"fingerprint": "fp", "head": someCommit, "time": "2026-01-01T00:00:00Z", "step": "pass", "pass": 1}}
 	if err := checkShape(l); err != nil {
 		t.Errorf("a ledger with acceptances was refused: %v", err)
 	}
@@ -162,7 +251,7 @@ func TestALedgerWithoutRefusedAcceptancesStillLoads(t *testing.T) {
 	if err := checkShape(l); err != nil {
 		t.Errorf("a ledger without refused_acceptances was refused: %v", err)
 	}
-	l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": "abc", "time": "2026-01-01T00:00:00Z", "pass": 1}}
+	l["refused_acceptances"] = []any{obj{"fingerprint": "fp", "head": someCommit, "time": "2026-01-01T00:00:00Z", "pass": 1}}
 	if err := checkShape(l); err != nil {
 		t.Errorf("a ledger with a refused acceptance was refused: %v", err)
 	}
@@ -190,7 +279,7 @@ func TestARaiseFromTheCeilingIsRefusedForWhatItReaches(t *testing.T) {
 func TestAReviewsFingerprintsMustBeAListOfStrings(t *testing.T) {
 	withReviewed := func(fingerprints any) obj {
 		l := validLedger()
-		reviewed := obj{"head": "x", "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+		reviewed := obj{"head": someCommit, "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
 		if fingerprints != nil {
 			reviewed["fingerprints"] = fingerprints
 		}

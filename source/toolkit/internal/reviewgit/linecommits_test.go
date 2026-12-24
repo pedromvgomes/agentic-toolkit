@@ -67,6 +67,32 @@ func TestLineCommitsNamesWhoWroteEachLine(t *testing.T) {
 	}
 }
 
+// Git empties the file `--output` names as it reads its options, so a commit
+// that reads as one names no commit and reaches no git that would.
+func TestACommitThatReadsAsAnOptionTouchesNoFile(t *testing.T) {
+	dir, kept := t.TempDir(), filepath.Join(t.TempDir(), "kept")
+	if out, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	head := commitFile(t, dir, "one\n")
+	if err := os.WriteFile(kept, []byte("kept\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, option := Repo{Dir: dir}, "--output="+kept
+	if got := r.LineCommits(option, "a.go", 1, 1); len(got) != 0 {
+		t.Errorf("LineCommits = %v, want none", got)
+	}
+	if r.IsAncestor(option, head) || r.IsAncestor(head, option) {
+		t.Error("an option is in a commit's history")
+	}
+	if got, err := r.CommitsBetween(option, head); err == nil {
+		t.Errorf("CommitsBetween = %v, want an error", got)
+	}
+	if body, err := os.ReadFile(kept); err != nil || string(body) != "kept\n" {
+		t.Errorf("the file holds %q (%v), want its contents kept", body, err)
+	}
+}
+
 // A blame.ignoreRevsFile fails every blame in a repository without the file it
 // names, and moves lines off the commits it lists where there is one, whether it
 // is the user's setting or the repository's own.

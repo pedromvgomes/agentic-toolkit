@@ -579,7 +579,7 @@ func TestOpenReviewRefusesAPassHoldingARejectedReport(t *testing.T) {
 	for name, change := range map[string]func(open map[string]any){
 		"a pass with no review": func(map[string]any) {},
 		"a pass holding its review": func(open map[string]any) {
-			open["reviewed"] = obj{"head": "x", "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+			open["reviewed"] = obj{"head": someCommit, "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
 		},
 		"a pass that `begin` opened": func(open map[string]any) { delete(open, openedByKey) },
 	} {

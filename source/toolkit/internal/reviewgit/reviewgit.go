@@ -142,14 +142,14 @@ func (r Repo) Worktree() ([]string, []string, error) {
 
 // IsAncestor reports whether commit a is in the history of commit b.
 func (r Repo) IsAncestor(a, b string) bool {
-	cmd := exec.Command("git", "merge-base", "--is-ancestor", a, b) // #nosec G204 -- a and b are commits read from git or the ledger, passed as arguments to a fixed subcommand
+	cmd := exec.Command("git", "merge-base", "--is-ancestor", "--end-of-options", a, b) // #nosec G204 -- a and b follow --end-of-options, so neither is read as an option
 	cmd.Dir = r.Dir
 	return cmd.Run() == nil
 }
 
 // CommitsBetween is the commits after before up to after, oldest first.
 func (r Repo) CommitsBetween(before, after string) ([]string, error) {
-	out, err := r.Git("rev-list", "--reverse", before+".."+after)
+	out, err := r.Git("rev-list", "--reverse", "--end-of-options", before+".."+after)
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +205,10 @@ func (r Repo) FileAt(commit, path string) ([]byte, bool) {
 
 // LineCommits is the commits that last wrote lines start to end of path as it
 // stands at commit, a line moved within the file staying with the commit that
-// wrote it. It is empty when commit has no such file or line: the lines are a
-// reviewer's claim, and one git cannot place was written by no commit.
+// wrote it. It is empty when commit names no commit, or one with no such file or
+// line: the lines are a reviewer's claim, and one git cannot place was written by
+// no commit. Blame is given the sha commit resolves to, since it would read an
+// option in commit's place, and `--output` empties the file it names.
 //
 // No commit is ignored, whatever blame.ignoreRevsFile lists. Git reads that file
 // before it can be told not to, and fails every blame where there is no such
@@ -214,8 +216,12 @@ func (r Repo) FileAt(commit, path string) ([]byte, bool) {
 // would otherwise read as nobody's.
 func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool {
 	commits := map[string]bool{}
+	sha := r.ResolveCommit(commit)
+	if sha == "" {
+		return commits
+	}
 	blame := func(env ...string) (string, error) {
-		cmd := exec.Command("git", "blame", "--ignore-revs-file=", "--porcelain", "-M", fmt.Sprintf("-L%d,%d", start, end), commit, "--", path) // #nosec G204 -- the commit is a sha and the path follows --, so neither is read as an option
+		cmd := exec.Command("git", "blame", "--ignore-revs-file=", "--porcelain", "-M", fmt.Sprintf("-L%d,%d", start, end), sha, "--", path) // #nosec G204 -- the commit is a resolved sha and the path follows --, so neither is read as an option
 		cmd.Dir, cmd.Env = r.Dir, append(os.Environ(), env...)
 		out, err := cmd.Output()
 		return string(out), err

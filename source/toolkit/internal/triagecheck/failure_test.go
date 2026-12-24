@@ -202,19 +202,36 @@ func TestAnIssueGhCannotRunForIsRefused(t *testing.T) {
 }
 
 // A pass that landed fixes is read up to HEAD, so status is refused while git
-// cannot resolve HEAD, even for a last step with no head_after to check the
-// branch's history against.
+// cannot resolve HEAD.
 func TestAPhaseWithFixesIsNotReadAtAnUnresolvableHead(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
 	fix := r.commit("a.go", 1)
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", fix)})
-	r.editLedger(func(ledger map[string]any) {
-		steps := ledger["steps"].([]any)
-		steps[len(steps)-1].(map[string]any)["head_after"] = ""
-	})
 	r.unbornHead()
 	wantGitRefusal(t, "status at an unborn HEAD", r.run(func(o Options) (int, error) { return reviewloop.Status(o, "local") }))
+}
+
+// A pass's findings are placed at the head its open step holds, and git empties
+// the file `--output` names, so a ledger whose head reads as that option is
+// refused and the file keeps its contents.
+func TestALedgerWhoseHeadReadsAsAnOptionIsRefused(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{fixedBy("fp-1", r.commit("a.go", 1))})
+	r.mustBegin("pass")
+	kept := filepath.Join(t.TempDir(), "kept")
+	if err := os.WriteFile(kept, []byte("kept\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.editLedger(func(ledger map[string]any) { ledger["open"].(map[string]any)["head"] = "--output=" + kept })
+	res := r.recordPass([]any{finding("fp-2", "RED")}, []any{dismissal("fp-2")})
+	if want := "unreadable: the open step 'head' is '--output=" + kept + "', not a full commit id"; res.code != 1 || !strings.Contains(res.stderr, want) {
+		t.Errorf("record exited %d, want 1 and %q:\n%s", res.code, want, res.stderr)
+	}
+	if body, err := os.ReadFile(kept); err != nil || string(body) != "kept\n" {
+		t.Errorf("the file holds %q (%v), want its contents kept", body, err)
+	}
 }
 
 // A capped phase lists the commits since its last pass began, so a last pass
@@ -232,7 +249,7 @@ func TestACappedPhaseWhoseLastPassStartIsUnknownIsRefused(t *testing.T) {
 		steps[len(steps)-1].(map[string]any)["head_before"] = unknown
 	})
 	res := r.run(func(o Options) (int, error) { return reviewloop.Status(o, "local") })
-	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-list --reverse "+unknown+".."+fix+": ") || res.stdout != "" {
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "refused: git rev-list --reverse --end-of-options "+unknown+".."+fix+": ") || res.stdout != "" {
 		t.Errorf("status of a capped phase whose last pass began at an unknown commit exited %d:\n%s%s", res.code, res.stdout, res.stderr)
 	}
 }

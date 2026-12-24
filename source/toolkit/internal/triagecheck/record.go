@@ -683,10 +683,12 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	entriesOut = append(entriesOut, c.remarkEntries(open.Pass, remarks)...)
 	// The first pass reviews the whole change, so its origin base is the
 	// phase's; a later pass's is whatever it was handed, and records nothing.
-	// A review document without one records nothing either.
+	// A review document without one, or whose one names no commit, records
+	// nothing either. The ledger holds only full commit ids, so a shorter name
+	// is recorded as the commit it names.
 	originBase := ""
 	if base, ok := review.(obj)["origin_base"].(string); ok && open.Pass == 1 {
-		originBase = strings.TrimSpace(base)
+		originBase = c.git.ResolveCommit(strings.TrimSpace(base))
 	}
 	step.Fingerprints, step.Unfixed, step.Warnings = sortedOrder(want.order), unfixed, c.warnings
 	ledger.AppendPass(step, entriesOut, originBase)
