@@ -132,13 +132,18 @@ func TestAPathCannotWriteASectionIntoThePrompt(t *testing.T) {
 func TestUntrustedTextCannotWriteASectionIntoAFindingOrAThread(t *testing.T) {
 	for name, text := range forgedPaths {
 		t.Run(name, func(t *testing.T) {
-			finding := renderCandidateFinding(Finding{
-				Path: text, Category: text, Confidence: text, Issue: text, FailureScenario: text,
-				Suggestion: text, Evidence: text, Verdict: &Verdict{Verdict: VerdictUpheld, Reason: text},
-			}, true)
+			for _, verdict := range []string{VerdictUpheld, VerdictUnverified} {
+				finding := renderCandidateFinding(Finding{
+					Path: text, Category: text, Confidence: text, Issue: text, FailureScenario: text,
+					Suggestion: text, Evidence: text, Verdict: &Verdict{Verdict: verdict, Reason: text},
+				}, true)
+				if got := sectionsOutsideFences(finding); got != 0 {
+					t.Errorf("%s: %d forged sections outside a fence:\n%s", verdict, got, finding)
+				}
+			}
 			threads := renderOpenThreads([]Thread{{Path: text, Body: text}})
-			if got := sectionsOutsideFences(finding) + sectionsOutsideFences(threads); got != 0 {
-				t.Errorf("%d forged sections outside a fence:\n%s\n%s", got, finding, threads)
+			if got := sectionsOutsideFences(threads); got != 0 {
+				t.Errorf("%d forged sections outside a fence:\n%s", got, threads)
 			}
 		})
 	}
