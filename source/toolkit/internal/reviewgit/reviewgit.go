@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -48,19 +49,23 @@ func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
 	return r.run(context.Background(), env, stdin, args...)
 }
 
-// run is Run, with git killed and refused once ctx ends.
+// run is Run, with git ended and refused once ctx ends.
 func (r Repo) run(ctx context.Context, env []string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
 	cmd.Env = append(cmd.Environ(), env...)
-	// A child git leaves behind, such as ssh or a credential helper, can hold its
-	// output open. ErrWaitDelay says so of a git that succeeded.
-	cmd.WaitDelay = time.Second
+	// A git that is asked to end removes its lock files; one that is killed leaves
+	// them, and the next git refuses to run beside them.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	// It is killed when it does not end by then. A child git leaves behind, such as
+	// ssh or a credential helper, can hold its output open that long too:
+	// ErrWaitDelay says so of a git that succeeded.
+	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if ctx.Err() != nil {
-			return nil, failed("git %s: the remote did not answer in time", strings.Join(args, " "))
+			return nil, failed("git %s: the remote took longer than allowed", strings.Join(args, " "))
 		}
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
@@ -101,13 +106,18 @@ func KeepForRemotes(names ...string) {
 	}
 }
 
-// networkLimit is how long one git command may talk to a remote: enough for a
-// fetch of a whole history, and an end to a connection that went silent.
-const networkLimit = 5 * time.Minute
+// networkLimit and historyLimit are how long one git command may talk to a remote,
+// so that a connection that went silent ends. The second is for a fetch of a whole
+// history. Both count a transfer that is still under way: a slower one is ended.
+const (
+	networkLimit = 5 * time.Minute
+	historyLimit = time.Hour
+)
 
 // Network is Git for a command that talks to a remote, which fails where git
-// would otherwise wait for a password, and after networkLimit. Git is given the variables KeepForRemotes
-// kept, except one the process's environment holds, whose value there wins.
+// would otherwise wait for a password, and after networkLimit. Git is given the
+// variables KeepForRemotes kept, except one the process's environment holds, whose
+// value there wins.
 func (r Repo) Network(args ...string) (string, error) {
 	return r.network(networkLimit, args...)
 }
@@ -140,7 +150,7 @@ func (r Repo) FetchCommit(remote, sha string) error {
 	if r.ResolveCommit(sha) != "" {
 		return nil
 	}
-	return r.fetch(remote, sha)
+	return r.fetch(networkLimit, remote, sha)
 }
 
 // CompleteHistory brings from remote the history a shallow clone leaves out. A
@@ -159,13 +169,13 @@ func (r Repo) CompleteHistory(remote string) error {
 	if err != nil {
 		return failed("read where this shallow clone's history stops: %v", err)
 	}
-	return r.fetch(append([]string{"--unshallow", remote}, strings.Fields(string(cut))...)...)
+	return r.fetch(historyLimit, append([]string{"--unshallow", remote}, strings.Fields(string(cut))...)...)
 }
 
 // fetch brings commits named by their id and moves no ref of the user's: the
 // empty refmap keeps the remote-tracking refs as they are.
-func (r Repo) fetch(args ...string) error {
-	_, err := r.Network(append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
+func (r Repo) fetch(limit time.Duration, args ...string) error {
+	_, err := r.network(limit, append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
 	return err
 }
 

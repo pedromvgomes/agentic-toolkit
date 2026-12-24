@@ -2,6 +2,7 @@ package reviewgit
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -157,7 +158,7 @@ func TestNetworkEndsWhenTheRemoteGoesSilent(t *testing.T) {
 	began := time.Now()
 	_, err := r.network(200*time.Millisecond, "-c", "alias.silent=!sleep 60", "silent")
 	var refused *Error
-	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "did not answer in time") {
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "took longer than allowed") {
 		t.Errorf("err = %v, want a refusal that names the silence", err)
 	}
 	if took := time.Since(began); took > 30*time.Second {
@@ -170,5 +171,35 @@ func TestAGitThatLeavesAChildBehindStillSucceeds(t *testing.T) {
 	r := Repo{Dir: t.TempDir()}
 	if out, err := r.Git("-c", "alias.leave=!sleep 20 & echo done", "leave"); err != nil || out != "done" {
 		t.Errorf("git answered %q, %v, want its output", out, err)
+	}
+}
+
+// A git ended for its time removes its lock files, as it does on any request to
+// end. One left behind stops every later fetch.
+func TestAGitEndedForItsTimeCleansUpAfterItself(t *testing.T) {
+	t.Parallel()
+	r := Repo{Dir: t.TempDir()}
+	held := filepath.Join(r.Dir, "held.lock")
+	hold := fmt.Sprintf("alias.hold=!trap 'rm -f \"%[1]s\"; exit 1' TERM; : >\"%[1]s\"; sleep 60 >/dev/null 2>&1 & wait", held)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := r.network(3*time.Second, "-c", hold, "hold")
+		ended <- err
+	}()
+	taken := false
+	for !taken {
+		select {
+		case err := <-ended:
+			t.Fatalf("git ended before it held the lock: %v", err)
+		case <-time.After(10 * time.Millisecond):
+			_, err := os.Stat(held)
+			taken = err == nil
+		}
+	}
+	if err := <-ended; err == nil {
+		t.Error("a git past its time succeeded")
+	}
+	if _, err := os.Stat(held); !os.IsNotExist(err) {
+		t.Errorf("the lock is still there: %v", err)
 	}
 }
