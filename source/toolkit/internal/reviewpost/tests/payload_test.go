@@ -1034,10 +1034,13 @@ func TestACarriedFindingsChainIsListedUnderIt(t *testing.T) {
 	}{
 		"no chain": {reviewrun.Carried{Outcome: "carried"}, intro + attribution + "<!-- agtk:carried v1 outcome=carried -->\n"},
 		"a redesigned chain": {reviewrun.Carried{Outcome: "carried", Redesigned: "feedfacefeed",
-			Tried: []reviewrun.Tried{{Pass: 1, Path: "a.go", Line: 4, Issue: "off by one", Outcome: "fixed", Commit: "aaaaaaaaaaaa"}}},
+			Tried: []reviewrun.Tried{{Pass: 1, Path: "a.go", Line: 4, Issue: "off by one", Outcome: "fixed", Commit: "aaaaaaaaaaaa"},
+				{Pass: 2, Path: "a.go", Line: 5, Issue: "still off", Outcome: "fixed", Commit: "bbbbbbbbbbbb", WasRedesigned: true},
+				{Pass: 3, Path: "a.go", Line: 6, Issue: "off again", Outcome: "carried", WasRedesigned: true}}},
 			intro + "\nIts chain of fixes, `feedfacefeed`, was redesigned once. It gets one more redesign here, together with every other " +
 				"finding carried from that chain, and then its owner is asked.\n\nThe rest of the chain:\n\n" +
-				"- pass 1, `a.go:4`, fixed in `aaaaaaaaaaaa`: off by one\n" + attribution + "<!-- agtk:carried v1 outcome=carried redesigned=feedfacefeed -->\n"},
+				"- pass 1, `a.go:4`, fixed in `aaaaaaaaaaaa`: off by one\n" +
+				"- pass 2, `a.go:5`, fixed by a redesign in `bbbbbbbbbbbb`: still off\n- pass 3, `a.go:6`, redesign failed: off again\n" + attribution + "<!-- agtk:carried v1 outcome=carried redesigned=feedfacefeed -->\n"},
 	} {
 		f := finding("a.go", at(4), at(4), "correctness")
 		f.Carried = &c.carried
