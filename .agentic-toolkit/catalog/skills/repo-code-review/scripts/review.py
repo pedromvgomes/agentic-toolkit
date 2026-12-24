@@ -593,7 +593,7 @@ def cmd_file(uid, n):
             labels.append(f"risk:{score(v):02}")
         # A tracker of its own may serve the reviews of several repositories.
         if repo != p["repo"]:
-            labels.append("repo:" + p["repo"].split("/")[1])
+            labels.append(f"repo:{p['repo']}"[:50])  # the longest label GitHub takes
         payload = {"title": v["title"], "body": issue_body(uid, n, v, repo), "labels": list(dict.fromkeys(labels))}
         # Issue types exist in organizations only, each choosing its own.
         if repo in p.get("issue_types", []):

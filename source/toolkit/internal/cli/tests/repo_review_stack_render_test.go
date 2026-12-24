@@ -316,7 +316,7 @@ func TestARepoReviewRatesASecurityFindingByLikelihoodAndConsequence(t *testing.T
 	for _, l := range issues[2].Labels {
 		labels = append(labels, l.Name)
 	}
-	if got := strings.Join(labels, " "); got != "code-review severity:critical security area:cli risk:20 repo:app" {
+	if got := strings.Join(labels, " "); got != "code-review severity:critical security area:cli risk:20 repo:acme/app" {
 		t.Errorf("labels = %q", got)
 	}
 	for _, want := range []string{"**20 of 25, critical**", "| 4 of 5 | no login |", `reads a\|b`, "**Who can exploit it:** anyone"} {
