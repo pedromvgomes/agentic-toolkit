@@ -45,8 +45,9 @@
 //     flush.json is read without it and the log is appended to under the log
 //     lock, taken while the state lock is held. Every state file is replaced
 //     by an atomic rename, so a process killed at any point leaves each one
-//     whole. A process that cannot take a lock within a bounded wait gets
-//     ErrBusy rather than hanging.
+//     whole. Callers in one process take the state lock in the order they
+//     asked for it. A caller that cannot take a lock within a bounded wait
+//     gets ErrBusy rather than hanging.
 //   - A flusher takes the delivery lock with TryDeliver before reading the
 //     pending batches and holds it until the flush's outcome is stamped. One
 //     that cannot take it does not post: another flusher is delivering. The
