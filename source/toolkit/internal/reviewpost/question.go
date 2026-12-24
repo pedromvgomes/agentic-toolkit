@@ -88,8 +88,12 @@ type Attempt struct {
 // questionOpening is how the marker of the question id names starts, and so how its
 // thread does.
 func questionOpening(id string) string {
-	return QuestionMarkerPrefix + questionMarkerVersion + " id=" + id + " "
+	return QuestionMarkerPrefix + questionMarkerVersion + " id=" + markerValue(id) + " "
 }
+
+// markerValue is s as one value of the marker: through label, so that it opens no
+// marker of its own, and without the spaces that would add a field.
+func markerValue(s string) string { return strings.ReplaceAll(label(s), " ", "_") }
 
 // Asks reports whether body opens the thread of the question id names. It says
 // nothing of who wrote it.
@@ -97,9 +101,9 @@ func Asks(body, id string) bool { return strings.HasPrefix(body, questionOpening
 
 // QuestionMarker renders r.
 func QuestionMarker(r QuestionRef) string {
-	fields := []string{"pass=" + strconv.FormatInt(r.Pass, 10), "options=" + strings.Join(r.Options, ",")}
+	fields := []string{"pass=" + strconv.FormatInt(r.Pass, 10), "options=" + markerValue(strings.Join(r.Options, ","))}
 	if r.Finding != "" {
-		fields = append(fields, "finding="+r.Finding)
+		fields = append(fields, "finding="+markerValue(r.Finding))
 	}
 	return questionOpening(r.ID) + strings.Join(fields, " ") + " -->"
 }

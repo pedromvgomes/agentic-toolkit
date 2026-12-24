@@ -11,6 +11,15 @@ import (
 // commitID is a commit's full object id as git prints it, SHA-1 or SHA-256.
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
+// questionID is a question's id as Ask draws it, in lower-case base32.
+var questionID = regexp.MustCompile(`^[a-z2-7]{12}$`)
+
+// fingerprint is a finding's fingerprint as a review writes it.
+var fingerprint = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// answerOptions is every option a question may offer.
+var answerOptions = []string{AnswerDefer, AnswerDirect, AnswerMore, AnswerCleared, AnswerStop}
+
 // requireCommits fails unless each of keys in container is a commit's full
 // object id. An optional one may also be absent or null, which is how a ledger
 // stores that there is no commit. A ledger is text others can write, and its
@@ -101,6 +110,9 @@ func checkShape(doc any) error {
 	}
 	for n, raw := range entries.([]any) {
 		if err := checkEntryShape(n, raw); err != nil {
+			return err
+		}
+		if err := checkAskedFingerprint(ledger, n, raw.(obj)); err != nil {
 			return err
 		}
 	}
@@ -221,6 +233,28 @@ func checkQuestionShape(n int, raw any) error {
 	} {
 		if _, err := ledgerdoc.Require(question, f.key, []string{f.kind}, where, f.optional); err != nil {
 			return err
+		}
+	}
+	return checkQuestionMarkerFields(question, where)
+}
+
+// checkQuestionMarkerFields fails unless what question's marker is written from is
+// as agtk writes it. A ledger is text others can write, and the App posts the
+// marker: text that closes it could open another one in the App's name. A question
+// about a step has no finding.
+func checkQuestionMarkerFields(question obj, where string) error {
+	if id := question["id"].(string); !questionID.MatchString(id) {
+		return fmt.Errorf("%s 'id' is %s, not a question's id", where, ledgerdoc.Repr(id))
+	}
+	if fp, about := question["finding"].(string); about && !fingerprint.MatchString(fp) {
+		return fmt.Errorf("%s 'finding' is %s, not a fingerprint", where, ledgerdoc.Repr(fp))
+	}
+	if err := ledgerdoc.RequireStrings(question, "options", where); err != nil {
+		return err
+	}
+	for _, option := range ledgerdoc.AsStrings(question["options"]) {
+		if !slices.Contains(answerOptions, option) {
+			return fmt.Errorf("%s offers %s, which is no option", where, ledgerdoc.Repr(option))
 		}
 	}
 	return nil
@@ -553,6 +587,17 @@ func checkEntryShape(n int, raw any) error {
 		}
 	}
 	return checkEntryCommits(entry, where)
+}
+
+// checkAskedFingerprint fails unless entry n, when the pr phase can ask its owner
+// about it, has a fingerprint as a review writes it: the question's marker carries
+// it. The other entries' fingerprints reach no marker.
+func checkAskedFingerprint(ledger obj, n int, entry obj) error {
+	outcome, fp := entry["outcome"].(string), entry["fingerprint"].(string)
+	if ledger["phase"] != "pr" || !slices.Contains([]string{"asked", "unfixed", "left"}, outcome) || fingerprint.MatchString(fp) {
+		return nil
+	}
+	return fmt.Errorf("entry %d 'fingerprint' is %s, not a fingerprint", n, ledgerdoc.Repr(fp))
 }
 
 // checkEntryCommits fails unless every commit entry names is one: the fix of

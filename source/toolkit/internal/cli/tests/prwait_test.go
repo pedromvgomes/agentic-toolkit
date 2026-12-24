@@ -250,13 +250,13 @@ func loopAsking(questions string) string {
 // an account of the kind given and last written on by last.
 func asksOwner(id int, path, root, kind, last string) string {
 	return `{"path":"` + path + `","isResolved":false,"isOutdated":false,"comments":{"nodes":[{"fullDatabaseId":"` + strconv.Itoa(id) + `","body":` +
-		`"<!-- agtk:question v1 id=0123456789ab pass=3 options=defer,stop finding=0123456789ab -->\n\n**This bug needs your decision.**",` +
+		`"<!-- agtk:question v1 id=abcdefgh2347 pass=3 options=defer,stop finding=0123456789ab -->\n\n**This bug needs your decision.**",` +
 		`"viewerDidAuthor":false,"author":{"login":"` + root + `","__typename":"` + kind + `"}}]},"latest":{"nodes":[{"author":{"login":"` + last + `"}}]}}`
 }
 
 // loopQuestion is a question as the loop's state holds it, on thread id.
 func loopQuestion(id int, closed bool) string {
-	return fmt.Sprintf(`{"id":"0123456789ab","pass":3,"options":["defer","stop"],"finding":"0123456789ab","thread":%d,"bot":"review-app[bot]","closed":%v}`, id, closed)
+	return fmt.Sprintf(`{"id":"abcdefgh2347","pass":3,"options":["defer","stop"],"finding":"0123456789ab","thread":%d,"bot":"review-app[bot]","closed":%v}`, id, closed)
 }
 
 // The loop's state says whether a question is open, so the wait reads no reply, no
