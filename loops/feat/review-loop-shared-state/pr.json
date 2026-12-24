@@ -1,18 +1,584 @@
 {
   "branch": "feat/review-loop-shared-state",
   "created": "2026-12-24T06:30:58Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "58440644ffb867ccc106a71a5493111273d81632",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/codereview_pr.go:964",
+        "source/toolkit/internal/cli/codereview_pr.go:1056-1057",
+        "source/toolkit/internal/reviewgit/reviewgit.go:47",
+        "source/toolkit/internal/loopstate/loopstate.go:186",
+        "source/toolkit/internal/cli/codereview_loop_run.go:127"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 975,
+        "failure_scenario": "The operator exports GH_TOKEN for the right account, as review-pull-request/SKILL.md tells them to, and git's github.com helper is `!gh auth git-credential`. The local phase left a finding open. They run `agtk code-review loop run --pr N`. OpenReview pushes the ledger successfully because GH_TOKEN is still set. reviewPullRequest then calls scrubDispatchSecrets() and runs the panel. deliverReview calls t.carryIn(), which reaches loopstate.Write and `git push`. gh finds no GH_TOKEN and either fails or answers with a different stored account that cannot push. carryIn returns an error and the review is not posted. Every rerun repeats the same sequence and spends a panel each time. With no carried findings, the review is posted and recordLoopPass then fails to save it.",
+        "fingerprint": "1bfbad7913a2",
+        "issue": "The review run removes GH_TOKEN and GITHUB_TOKEN from the process environment before the panel starts. This change adds git pushes to `agtk-state` after that point: `carryIn` before the post, and `RecordReview` in `loop run --pr` after it. Those git children inherit the scrubbed environment. Where git authenticates through a helper that reads GH_TOKEN (`gh auth git-credential`), the push has no credential or uses gh's other active account. A review that carries local findings is then never posted, and each retry pays for another panel. The comment on scrubDispatchSecrets, that everything needing these variables has already read them by then, no longer describes the code.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_pr.go",
+        "roots": [
+          5043067334
+        ],
+        "severity": "RED",
+        "start_line": 975,
+        "suggestion": "Capture GH_TOKEN and GITHUB_TOKEN before the scrub and pass them only to the git network calls made after the panel, for example through Repo.Run's env parameter on the loopstate store. Alternatively, scrub only the environment handed to the reviewer child. Add a test whose credential helper requires GH_TOKEN."
+      },
+      "fingerprint": "1bfbad7913a2",
+      "fix_files": [
+        "source/toolkit/internal/cli/codereview_pr.go",
+        "source/toolkit/internal/cli/codereview_pr_test.go",
+        "source/toolkit/internal/cli/codereview_carry_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "line": 975,
+      "loses": "The operator who exports GH_TOKEN for the right account, as the skill instructs, pays for a panel whose review is never posted or never recorded in its pass, and pays again on each rerun.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/codereview_pr.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/review-pull-request/SKILL.md:58",
+      "reason": "reviewPullRequest unsets GH_TOKEN and GITHUB_TOKEN (codereview_pr.go:964, 1027-1031) before the panel. deliverReview then runs t.carryIn (1056-1057), and loop run calls RecordReview after that. Both save the pr ledger through loopstate.offer's `git push`, and reviewgit.Run builds the child's environment from the scrubbed process environment (reviewgit.go:47). A credential helper that reads GH_TOKEN therefore gets none, or answers as gh's active account. carryIn's error withholds a review already paid for, and a rerun repeats the sequence. The scrub stays for good; reviewgit keeps the tokens in memory and hands them only to git calls that talk to a remote, so the guard against writing the process environment is unchanged.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestEverySaveOfAPullRequestPassHasTheUsersToken",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:argument-injection",
+      "commit": "d543842b4d990cfab4b8eb35071a30bdae06395f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:218",
+        "source/toolkit/internal/reviewloop/shape.go:286",
+        "source/toolkit/internal/triagecheck/record.go:655",
+        "source/toolkit/internal/triagecheck/record.go:707",
+        "docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md:49"
+      ],
+      "finding": {
+        "category": "security:argument-injection",
+        "end_line": 218,
+        "failure_scenario": "An account that can push commits `loops/<branch>/pr.json` to `agtk-state`. The document has the correct shape: an open `pass` step with `\"head\": \"--output=/Users/victim/.ssh/authorized_keys\"` and no `violations` or `reviewed`. It also has one entry with `outcome: fixed` and a commit, and a last step whose `head_after` is a real ancestor. The victim's loop runs `agtk code-review triage record --phase pr --findings ... --report ...`, which skill-permissions.yaml pre-approves. `Load` accepts the ledger, because only the last step's `head_after` is checked for ancestry. `Current()` passes and `Rejected()` returns nil because there are no violations. `recordPass` calls `landings` (triagecheck/record.go:655, 707) before `checkCommits` tests the start commit. For any finding with a path and a start line, `LandsOn(..., open.Head)` runs `git blame ... -L3,3 --output=/Users/victim/.ssh/authorized_keys -- a.go`. Git truncates that file. The later 'does not descend from the step's start' refusal comes too late.",
+        "fingerprint": "3b0147bc5f24",
+        "issue": "LineCommits passes `commit` to `git blame` as a bare argument ahead of `--`, trusting that it is a sha. For the pr phase it is the `open.head` string of a ledger read from the shared `agtk-state` branch. Nothing validates that string: `checkOpenShape` (reviewloop/shape.go:286) only requires a string. A value such as `--output=/path` is therefore parsed by git as an option. Git's diff machinery opens the `--output` file for writing while parsing options, which truncates it. Anyone who can push to the repository can so destroy any file writable by whoever next records a pass, on that person's own machine. Push access does not grant that. At the origin base the ledger was a file in the victim's own git directory, so this trust boundary is new. I could not run git here, so blame's handling of `--output` is from knowledge of git's option parser. The same unvalidated strings reach `git rev-list` through CommitsBetween (`head_before`, state.go:480) and `git merge-base` through IsAncestor.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5043067345
+        ],
+        "severity": "RED",
+        "start_line": 218,
+        "suggestion": "Validate every commit field of a ledger as a full hex object id in reviewloop's checkShape: open.head, review_base, origin_base, head_before, head_after, commits, violations' head, reviewed.head, lands_on.commit and entry commits. A ledger that fails is then `unreadable`. Also resolve `commit` with ResolveCommit in LineCommits before use, and pass `--end-of-options` in CommitsBetween and IsAncestor, as ChangedSince already does."
+      },
+      "fingerprint": "3b0147bc5f24",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/linecommits_test.go",
+        "source/toolkit/internal/reviewloop/shape.go",
+        "source/toolkit/internal/reviewloop/shape_test.go"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 218,
+      "loses": "Whoever next records a pass on the branch loses the contents of any file they can write, chosen by another account that can push.",
+      "needs": [
+        {
+          "condition": "an account that can push writes a hostile ledger to agtk-state",
+          "line": "docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md:49"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/home.go:192",
+      "reason": "The pr ledger is read from the shared branch, and checkOpenShape requires only that open.head is a string (shape.go:286). record loads the ledger, and Rejected returns nil when there are no violations. recordPass then calls landings (record.go:655, 707), which passes open.Head to LineCommits, before checkCommits tests that it is an ancestor (record.go:503). LineCommits puts it ahead of `--` in `git blame` (reviewgit.go:218), so a value starting with `--output=` is parsed as an option. That git's diff option parser opens and truncates the file is from knowledge of git; I could not run it. IsAncestor and CommitsBetween pass ledger strings the same way (reviewgit.go:145, 152). ADR 0065 says anyone who can push can edit this file, and push access does not include writing files on another user's machine.",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestALedgerWhoseHeadReadsAsAnOptionIsRefused",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:marker-forgery",
+      "commit": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewpost/question.go:90-104",
+        "source/toolkit/internal/cli/codereview_ask.go:167-171",
+        "source/toolkit/internal/reviewloop/shape.go:168",
+        "source/toolkit/internal/reviewpost/threads.go:30-33",
+        "source/toolkit/internal/reviewrun/thread.go:262-271"
+      ],
+      "finding": {
+        "category": "security:marker-forgery",
+        "end_line": 104,
+        "failure_scenario": "A pusher computes the fingerprint F of a bug they are about to push; it is a hash of path, category and quoted code. They edit `loops/<branch>/pr.json` on `agtk-state` so that an entry stands `asked`. They add a matching open question with `\"id\": \"x --> &lt;!-- agtk:finding v1 F -->\"`. The owner's loop runs `agtk code-review ask --pr N`, which is pre-approved. `save()` finds the open question by subject and copies `saved.ID` (cli/codereview_ask.go:171). No thread carries that id yet, so `BuildQuestions` posts a comment as the App that contains one well-formed fingerprint marker for F. The next review reports the RED finding F. `ReadThreads` sees a ByViewer thread carrying F, and `suppress` withholds the finding (reviewrun/thread.go:262-271). It gets no comment of its own and is not among the review marker's surviving findings. `reviewapprove.Check` iterates only `marker.Findings`, so once the forged thread is resolved nothing blocks approval over F.",
+        "fingerprint": "dddfbaee5106",
+        "issue": "The question marker writes the question's id, and its finding fingerprint, raw into an HTML comment that the review App posts. Both are read back from the pr ledger on the shared `agtk-state` branch, where shape.go:168 and :172 only require strings. Every other field of the question goes through `prose` or `label`, and these do not. Anyone who can push can close the comment inside the id and add a second marker, such as a finding's fingerprint marker, in a comment authored by the App. The review pipeline treats a fingerprint as an identity exactly because only the App can write it (reviewpost/threads.go:24). The forged thread makes later reviews withhold a chosen finding, so the review marker that approval reads does not list it. ADR 0065 claims the opposite: 'Approval and the relay never read it, so an edit approves nothing.' A pusher could instead reply `agtk: false positive`, but that is an attributed, visible statement on a posted finding. This is silent, and it is written under the App's identity.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewpost/question.go",
+        "roots": [
+          5043067350
+        ],
+        "severity": "RED",
+        "start_line": 90,
+        "suggestion": "In reviewloop's checkQuestionShape and checkEntryShape, accept only the form agtk generates: a 12-character lower-case base32 id, a 12-hex-digit fingerprint and options from the Answer constants. Treat anything else as an unreadable ledger. In QuestionMarker, also refuse or neutralise any field holding whitespace, `<` or `>`, so no caller can break out of the comment."
+      },
+      "fingerprint": "dddfbaee5106",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/shape.go",
+        "source/toolkit/internal/reviewloop/shape_test.go",
+        "source/toolkit/internal/reviewpost/question.go",
+        "source/toolkit/internal/reviewpost/tests/question_test.go"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 90,
+      "loses": "The repository's owner loses a review finding: an account that can push makes the App vouch for a forged thread, and a chosen defect is withheld from the review and from what approval requires an answer to.",
+      "needs": [
+        {
+          "condition": "an account that can push writes a hostile question into the ledger on agtk-state",
+          "line": "docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md:49"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewpost/question.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/home.go:192",
+      "reason": "asker.save takes the id of an open question straight from the shared ledger (codereview_ask.go:167-171), and checkQuestionShape requires only a string (shape.go:168). questionOpening and QuestionMarker write the id and the finding raw into an HTML comment (question.go:90-104), while the other quoted fields go through oneLine or label. An id containing `-->` followed by a finding marker yields a body with exactly one well-formed fingerprint marker, which ParseFingerprintMarker accepts (marker.go:42-65). ReadThreads trusts it because the App wrote the comment (threads.go:30-33), and suppress then withholds the matching finding (thread.go:262-271).",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestAQuestionMarkerCarriesNoOtherMarker",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/relay/relay.go:172",
+        "source/toolkit/internal/relay/await.go:118-144",
+        "source/toolkit/internal/cli/codereview_ask.go:276",
+        "source/toolkit/internal/cli/codereview_ask.go:138-145"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 275,
+        "failure_scenario": "On an unregistered machine, `agtk code-review ask --pr 7` dispatches the relay and GitHub accepts without returning workflow_run_id. saved.Run is stored as 0. The process is killed, or await fails, before the relay run posts. The operator reruns `ask`, as instructed. unposted finds no thread, afterRelay skips the question because `saved.Run != 0` is false, and a second run is dispatched. Both runs post, so two threads carry the same question id. The ledger tracks only the first. An owner who answers the second thread is told `no answer yet`, and both open threads hold approval.",
+        "fingerprint": "efbf9113f8f6",
+        "issue": "The guard against posting a question twice through the relay relies only on a non-zero RunID. relay.Dispatch documents that GitHub may accept a dispatch without naming the run, which leaves RunID at 0. In that case nothing is saved, and a rerun dispatches the same question again while the first run may still post it. The command's help says it first waits for a relay run already handed the question.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/codereview_ask.go",
+        "roots": [
+          5043067358
+        ],
+        "severity": "AMBER",
+        "start_line": 267,
+        "suggestion": "Also save the dispatch time (Dispatched.Since). When a question has a dispatch time but no run id, have afterRelay call Await with that Since, which finds the run by its title."
+      },
+      "fingerprint": "efbf9113f8f6",
+      "fix_files": [],
+      "harm": "none",
+      "issue": null,
+      "line": 267,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "GitHub accepts the dispatch without naming the run, though it was asked to return the run's details",
+          "line": "source/toolkit/internal/relay/relay.go:172"
+        },
+        {
+          "condition": "the process is killed, or its wait fails, before the relay's run has posted",
+          "line": "source/toolkit/internal/cli/codereview_ask.go:276"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/codereview_ask.go",
+      "reachable_by": null,
+      "reason": "The scenario follows from the code but needs two independent unlikely events. GitHub must accept the dispatch without naming the run, although Dispatch asks it to with return_run_details. The command must also stop waiting before the relay's run posts: otherwise relay awaits the run in the same call, finding it by title and Since, and ask reads the threads again afterwards. The result is a duplicate question thread that people can see and resolve, so nothing is leaked, lost or silent.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "cddb0dad1f77381a8000469329d574760251831b",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prwait.go:257-260",
+        "source/toolkit/internal/cli/prwait.go:281-297",
+        "source/toolkit/internal/gitremote/gitremote.go:45",
+        "source/toolkit/internal/usageidentity/identity.go:37-40",
+        ".agentic-toolkit/catalog/skills/merge-dependabot/SKILL.md:37"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 260,
+        "failure_scenario": "In a cloud session with GH_TOKEN set, origin is `http://local_proxy@127.0.0.1:PORT/git/owner/repo`. slugRE (gitremote/gitremote.go:45) allows exactly two path segments, so RemoteSlug errors, checkoutOf returns `run this in a checkout of ...`, and `agtk pr wait owner/repo#N` exits 1 with empty stdout although the directory is a checkout of that repository. The same exit occurs for `/merge-dependabot owner/repo`, which takes an explicit repository and runs `agtk pr wait \"$repo#$n\"`, when it is started from another repository. At the origin base both invocations polled normally.",
+        "fingerprint": "2bbf627dc7c1",
+        "issue": "`agtk pr wait` now refuses to start unless origin's configured URL parses strictly as the named owner/repo. The command previously needed only a token and a reference. RemoteSlug refuses Claude Code's cloud proxy remote, so a cloud session with a token exits 1 before polling. So does any run started outside a checkout, even when the pull request has no review loop. ADR 0065 chose a branch for the state specifically so that the cloud proxy could be used.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prwait.go",
+        "roots": [
+          5043067362
+        ],
+        "severity": "AMBER",
+        "start_line": 257,
+        "suggestion": "Accept the cloud proxy remote form when matching the checkout to the repository. When the command is not in a checkout, read loops/<branch>/pr.json from agtk-state through the GitHub API with the token already held, instead of refusing."
+      },
+      "fingerprint": "2bbf627dc7c1",
+      "fix_files": [
+        "source/toolkit/internal/cli/prwait.go",
+        "source/toolkit/internal/cli/tests/prwait_test.go",
+        "source/toolkit/internal/githubapp/client.go",
+        "source/toolkit/internal/reviewloop/question.go",
+        "source/toolkit/internal/reviewloop/question_test.go",
+        ".agentic-toolkit/catalog/skills/merge-dependabot/references/evaluate.md",
+        ".agentic-toolkit/catalog/skills/using-agentic-toolkit/REFERENCE.md",
+        "docs/CONSUMER-GUIDE.md"
+      ],
+      "harm": "none",
+      "issue": null,
+      "line": 257,
+      "loses": "A cloud session holding a token, or a run started from another directory, cannot wait on the pull request at all: the command exits 1 before its first poll.",
+      "needs": [
+        {
+          "condition": "the cloud session holds a GitHub token, which ADR 0029 says a claude.ai session does not",
+          "line": "docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md:155"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/prwait.go",
+      "reachable_by": "docs/spikes/ingest-credential-probe/README.md:28",
+      "reason": "runPRWait returns checkoutOf's error before polling (cli/prwait.go:257-260). checkoutOf requires RemoteSlug to parse origin, and slugRE allows exactly two path segments (gitremote.go:45), so the cloud proxy form is refused although the directory is a checkout of the repository; usageidentity/identity.go:37-40 documents that refusal. The spike measured GH_TOKEN and GITHUB_TOKEN set and resolving to the owner in a cloud session, so the no-token path does not cover every such session. The same refusal meets a run started outside a checkout, which the documented owner/repo argument of merge-dependabot allows, even though the command names the repository and holds a token. One path instead of two: the state is always read through the contents API, so no checkout is looked at.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestPRWaitExitsQuestionOpenWhileTheLoopWaitsForItsOwner",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "94f79398f7e69bbdc793b5c052dd8374754e6a33",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:45",
+        "source/toolkit/internal/reviewgit/reviewgit.go:76-79",
+        "source/toolkit/internal/prwait/prwait.go:447-448",
+        "source/toolkit/internal/loopstate/loopstate.go:268"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 79,
+        "failure_scenario": "An unattended session runs `agtk pr wait o/r#7 --cap 2h` in the background. On one poll, loopQuestions (cli/prwait.go:306) calls ReadQuestions, then loopstate remoteTip, then `git fetch`. The connection is accepted and then goes silent, or the ssh remote waits on a host-key or passphrase prompt on the terminal. cmd.Run() never returns, Wait never reaches its elapsed >= opts.Cap check, and the command never exits with 3 or 6. The session is waiting for that exit and never wakes. `ask`, `answers`, `begin` and `record` can hang the same way.",
+        "fingerprint": "d1a073a9dc81",
+        "issue": "The new git network calls (fetch, push, ls-remote) have no deadline and take no context. `Run` uses exec.Command, and GIT_TERMINAL_PROMPT=0 stops only git's own HTTP prompt, not a stalled connection or an ssh prompt. `agtk pr wait` makes these calls on every poll through ReadQuestions, so one stalled fetch blocks the command past its --cap. The cap is checked only between polls.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5043067368
+        ],
+        "severity": "AMBER",
+        "start_line": 76,
+        "suggestion": "Run network git commands with exec.CommandContext under a timeout, as gitremote already does with gitTimeout, and pass the caller's context through. Set `GIT_SSH_COMMAND=ssh -oBatchMode=yes` when the user has configured no ssh command, so ssh fails instead of prompting."
+      },
+      "fingerprint": "d1a073a9dc81",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/remote_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 76,
+      "loses": "The unattended session waiting on the command's exit never wakes and nobody is told: --cap does not end the wait.",
+      "needs": [
+        {
+          "condition": "a git connection to the remote stalls without closing, or ssh stops at a prompt",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:77"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/cli/prwait.go:306",
+      "reason": "Network calls Run, which uses exec.Command with no context or deadline (reviewgit.go:45, 76-79). `pr wait` reads the questions on every poll (prwait.go:519-522) through loopstate.remoteTip's fetch. The cap is compared only after a poll returns (prwait.go:447-448), so a fetch that never returns holds the command past its cap with no verdict. GIT_TERMINAL_PROMPT=0 covers git's own HTTP prompt, not a silent connection or an ssh prompt. No BatchMode: a person may answer an ssh prompt, and the deadline ends one nobody answers.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestNetworkEndsWhenTheRemoteGoesSilent",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "d24fd658083e8fee6bf900811fcf241d0106d9fd",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewloop/open.go:47-49",
+        "source/toolkit/internal/reviewloop/open.go:72",
+        "source/toolkit/internal/reviewloop/state.go:289-297",
+        "source/toolkit/internal/cli/codereview_carry.go:23-24"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 49,
+        "failure_scenario": "The local phase leaves finding A open. The first `agtk code-review run --pr 7` posts it and HandOver writes handed_over={pull_request:7}. The author pushes more commits and runs /review-implementation again on the same branch. The local ledger resumes, a new pass is recorded, and finding B ends `unfixed` or `carried`. review-implementation tells the user the ledger keeps what is open and the pull request's review will post it. The next `run --pr 7` calls OpenFindings, which matches the pull request number and returns nil with lost empty. B is neither posted nor named on stderr, and it does not block approval unless the panel happens to find it again.",
+        "fingerprint": "386de1e24244",
+        "issue": "`handed_over` records only the pull request number and is never cleared or scoped to the passes that were handed over. Once one review has posted carried findings, everything a later local pass leaves open on that branch is suppressed for that pull request, with no message. carriedFindings promises that what cannot be added is said on stderr, never dropped quietly.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewloop/open.go",
+        "roots": [
+          5043067372
+        ],
+        "severity": "AMBER",
+        "start_line": 47,
+        "suggestion": "Record the handed-over fingerprints, or the number of passes at the hand-over, and return only findings left open after it. At minimum, print the open findings that are being withheld."
+      },
+      "fingerprint": "386de1e24244",
+      "fix_files": [
+        "source/toolkit/internal/reviewloop/open.go",
+        "source/toolkit/internal/reviewloop/shape.go",
+        "source/toolkit/internal/reviewloop/open_test.go",
+        "source/toolkit/internal/cli/codereview_carry.go",
+        "source/toolkit/internal/cli/codereview_pr.go",
+        "source/toolkit/internal/cli/codereview_carry_test.go",
+        ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 47,
+      "loses": "The author and reviewers lose a known open defect: it is never posted, blocks no approval, and nobody is told it was withheld.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewloop/open.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/review-implementation/SKILL.md:93",
+      "reason": "HandOver stores only the pull request's number and time (open.go:72), and OpenFindings returns nothing and no reason whenever that number matches (open.go:47-49). Nothing in the package clears the key. A local phase that ended carried or left reopens once HEAD moves (state.go:289-297), so a later pass can record another open finding in the same ledger. The next review of that pull request then neither posts it nor names it on stderr, contrary to carriedFindings' contract (codereview_carry.go:23-24). review-implementation provides for running the local loop while a pull request is open, and says the pull request's review posts what is left.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestALaterReviewCarriesOnlyWhatWasLeftOpenSince",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "bd0c7c0c7dcb46704da53b4585043a22e02d9ef4",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewpost/answer.go:69-96",
+        "source/toolkit/internal/reviewapprove/owneranswer.go:75",
+        "source/toolkit/internal/backlog/verify.go:257-287"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 96,
+        "failure_scenario": "On a public repository, an account without write access posts several hundred replies starting `agtk: stop` on a question's thread. Every `agtk code-review answers --pr N` calls ReadAnswer (cli/codereview_answers.go), walks back from the newest reply and issues one ReadPermission request per reply for the same login before it reaches the owner's answer. The skills run this command before every wait and again after it. Each run becomes slow and uses up the operator's API rate limit. Once requests are rate limited, the owner's own permission cannot be read either, so their answer is refused and not applied.",
+        "fingerprint": "3da77daa09d7",
+        "issue": "ReadAnswer makes one collaborator-permission request for every `agtk:` reply it passes over, one after another, with no memo per login. The number of replies is set by anyone who can comment, and ReadCommentThreads deliberately puts no bound on thread length. The backlog package already caches permissions per account (`access.write`).",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewpost/answer.go",
+        "roots": [
+          5043067375
+        ],
+        "severity": "AMBER",
+        "start_line": 88,
+        "suggestion": "Memoise permission results by login for the duration of the command, reusing the approach of backlog's `access` type."
+      },
+      "fingerprint": "3da77daa09d7",
+      "fix_files": [
+        "source/toolkit/internal/reviewpost/answer.go",
+        "source/toolkit/internal/reviewpost/tests/answer_test.go",
+        "source/toolkit/internal/cli/codereview_answers.go",
+        "source/toolkit/internal/reviewapprove/owneranswer.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "line": 88,
+      "loses": "The operator loses API quota and time on every answers and approve run, and once rate limited the owner's own answer is refused because their access cannot be read.",
+      "needs": [
+        {
+          "condition": "an account without push access floods a question's thread with `agtk:` replies",
+          "line": "source/toolkit/internal/reviewpost/answer.go:69"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewpost/answer.go",
+      "reachable_by": "source/toolkit/internal/cli/codereview_answers.go:134",
+      "reason": "ReadAnswer walks back from the newest reply and calls ReadPermission for each `agtk:` reply from a user, passing over those who cannot push (answer.go:69-96). It keeps no result per login, so one account's replies cost one request each on every run. On a public repository anyone can write those replies, so an untrusted party sets the count. codereview_answers.go:134 passes the raw reader, and approval's owneranswer.go:75 calls the same function.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnswersReadsEachAccountsAccessOnce",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "f5e486c7455d31aace69cf342d3f34d8cdd6ad09",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/prwait/prwait.go:582-603",
+        "source/toolkit/internal/prwait/prwait.go:440-444",
+        "source/toolkit/internal/cli/codereview_ask_test.go:648"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "`agtk code-review ask` posts a question and saves its thread id in the ledger with closed=false. Somebody with write access deletes that comment on GitHub; codereview_ask_test.go treats a deleted thread as a real case and expects a repost. Checks are green and no other thread waits. `agtk pr wait` (cli/prwait.go:264 supplies the questions) puts the question in `asks`, finds no matching thread, leaves j.questions empty and returns Clean. Callers read exit 0 as mergeable instead of exit 9.",
+        "fingerprint": "f170a76cb8d7",
+        "issue": "An open question whose recorded thread no longer exists on the pull request is dropped silently. A question with a non-zero Thread goes only into the `asks` map, and it is reported only if a thread with that id is read back. The wait then ends `clean` with exit 0 while the loop still waits for its owner. This contradicts the documented rule that a question stays open until its answer is applied.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/prwait/prwait.go",
+        "roots": [
+          5043067702
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "After the loop over threads, append every open question whose Thread matched none of them to j.questions, using the `unposted` excerpt. Add a test case for a question whose thread was deleted."
+      },
+      "fingerprint": "f170a76cb8d7",
+      "fix_files": [
+        "source/toolkit/internal/prwait/prwait.go",
+        "source/toolkit/internal/prwait/tests/question_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "The owner loses a pending decision: a caller reads exit 0 as mergeable while an open question of the review loop is unanswered, and nothing says so.",
+      "needs": [
+        {
+          "condition": "somebody deletes the question's comment on GitHub while the question is open",
+          "line": "source/toolkit/internal/cli/codereview_ask_test.go:648"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/prwait/prwait.go",
+      "reachable_by": "source/toolkit/internal/cli/prwait.go:309",
+      "reason": "judge puts a question with a non-zero Thread only in asks (prwait.go:582-589) and reports it only when a thread with that id is among those read (590-595). When that comment was deleted, an open question reaches neither j.questions nor j.waiting, so with green checks the wait returns Clean and exit 0 while the ledger still waits for its owner. The ask command already treats a deleted thread as a real case and posts the question again.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnOpenQuestionIsAVerdictOfItsOwn",
+      "tracked": null
+    },
+    {
+      "category": "security:ref-confusion",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "1eed4e5b2df2",
+      "fix_files": [],
+      "line": 84,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "cb9ea0cba83838cabc90397bc6c646f349404363",
-    "opened_by": "run",
-    "pass": 1,
-    "review_base": null,
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-24T06:34:30Z",
-      "available": true,
-      "cost_usd": 8.591257599999999,
+  "open": null,
+  "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
+  "phase": "pr",
+  "steps": [
+    {
+      "commits": [
+        "bff333894f9e97586be20c84e1a77897debb3014",
+        "d935a94cbf072a1efb51c338a046c6b894f71a2e",
+        "f5e486c7455d31aace69cf342d3f34d8cdd6ad09",
+        "d543842b4d990cfab4b8eb35071a30bdae06395f",
+        "bd0c7c0c7dcb46704da53b4585043a22e02d9ef4",
+        "cddb0dad1f77381a8000469329d574760251831b",
+        "58440644ffb867ccc106a71a5493111273d81632",
+        "94f79398f7e69bbdc793b5c052dd8374754e6a33",
+        "d24fd658083e8fee6bf900811fcf241d0106d9fd",
+        "7eae5ce8914a62e410aef4e4d142c48bf1d3426f"
+      ],
       "fingerprints": [
         "1bfbad7913a2",
         "2bbf627dc7c1",
@@ -24,14 +590,44 @@
         "efbf9113f8f6",
         "f170a76cb8d7"
       ],
-      "head": "cb9ea0cba83838cabc90397bc6c646f349404363",
-      "scope": "full change (no earlier review by this installation reached a verdict)"
-    },
-    "started": "2026-12-24T06:31:00Z",
-    "step": "pass"
-  },
-  "phase": "pr",
-  "steps": [],
+      "head_after": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
+      "head_before": "cb9ea0cba83838cabc90397bc6c646f349404363",
+      "other_commits": [
+        {
+          "commit": "d935a94cbf072a1efb51c338a046c6b894f71a2e",
+          "reason": "the evaluation's recorded results"
+        },
+        {
+          "commit": "bff333894f9e97586be20c84e1a77897debb3014",
+          "reason": "the CI failure: newer git writes the remote-tracking ref whatever the push names"
+        }
+      ],
+      "pass": 1,
+      "recorded": "2026-12-24T07:24:19Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-24T06:34:30Z",
+        "available": true,
+        "cost_usd": 8.591257599999999,
+        "fingerprints": [
+          "1bfbad7913a2",
+          "2bbf627dc7c1",
+          "386de1e24244",
+          "3b0147bc5f24",
+          "3da77daa09d7",
+          "d1a073a9dc81",
+          "dddfbaee5106",
+          "efbf9113f8f6",
+          "f170a76cb8d7"
+        ],
+        "head": "cb9ea0cba83838cabc90397bc6c646f349404363",
+        "scope": "full change (no earlier review by this installation reached a verdict)"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
