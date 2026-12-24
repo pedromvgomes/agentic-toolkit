@@ -56,9 +56,11 @@ Ask with AskUserQuestion, each with your recommendation, and assume none of them
 
 - **Scope**: which areas, and which lenses. For feature gaps, measured against the repository's own promises, comparable projects,
   or both.
-- **Where it is published**: the control issue, the findings and the checkpoint branch, unverified findings included. On a public
-  repository a security finding filed as an issue is a public disclosure. Offer a private repository as `tracker`, which takes all
-  three, or leaving `security` out.
+- **Where it is published**. `tracker` takes the control issue, the checkpoint branch with every unverified finding, and the confirmed
+  security findings. `publish` takes the other confirmed findings. When the reviewed repository is public, recommend a private
+  repository as `tracker` and the reviewed one as `publish`: a security finding filed in public is a disclosure. One private tracker
+  serves the reviews of many repositories. The helper refuses a public tracker unless the plan sets `public_disclosure`, which only
+  the user can decide. When the repository is private, both default to it.
 - **The checkpoint branch's name**, by default `code-review/<short commit>`. Say that the review pushes to it on its own. A session
   allowed to push to certain branches only needs the user's word for this one.
 - **Models** for reviewing, verifying and filing. Recommend `opus` for the first two and `sonnet` for filing. A role
@@ -74,7 +76,7 @@ Write the plan to a file outside the checkout:
 
 ```json
 {
-  "repo": "owner/name", "tracker": "owner/name", "commit": "<sha>", "branch": "code-review/<short sha>",
+  "repo": "owner/name", "tracker": "owner/private", "publish": "owner/name", "commit": "<sha>", "branch": "code-review/<short sha>",
   "title": "Code review: <name> at <short sha>",
   "models": {"review": "...", "verify": "...", "file": "sonnet"},
   "labels": [{"name": "project:cli", "when": "the code is under source/cli"}],
@@ -83,7 +85,8 @@ Write the plan to a file outside the checkout:
 }
 ```
 
-`tracker` defaults to `repo`. `decisions` is what step 3 settled, one line each. A unit names `lenses`, a `focus` written to the
+`tracker` defaults to `repo` and `publish` to `tracker`. `issue_types` lists the repositories among them whose issues can take the types
+Bug, Feature and Task; leave it out when unsure. `decisions` is what step 3 settled, one line each. A unit names `lenses`, a `focus` written to the
 reviewer, or both. Units of one `group` stand together.
 
 ```bash
@@ -93,6 +96,10 @@ python3 "$skill/scripts/review.py" -C "$work" init <plan.json> --checkout "$repo
 It prints the control issue. Give the user its link, and say how many lines of review notes it stored. Then launch the Workflow tool
 with `scriptPath` set to `$skill/scripts/review.workflow.js` and `args` to `{"work": "<$work>", "helper": "<$skill>/scripts/review.py"}`,
 both absolute and passed as an object. The user's yes in step 3 is the opt-in the tool asks for.
+
+A security finding is rated by its verifier on two scales of 1 to 5, how likely an attack is and what it would cost. The helper
+multiplies them into the score, derives the severity from it (20 critical, 10 high, 5 medium), puts the assessment in the issue, labels
+it `severity:<level>` and `risk:<score>`, and lists the security findings on the control issue in the order to fix them.
 
 ## 5. Resume
 
@@ -109,7 +116,7 @@ When the push is rejected, another session is running the same review. Say so an
 ## 6. When the Workflow ends
 
 - `complete: true`: read the summary comment on the control issue and give the user its totals and the findings of critical and high
-  severity.
+  severity, security ones by risk score.
 - Otherwise `left` names the units not done. Run `status`, say what is saved, and why it stopped: the failures in the Workflow's result
   say whether it was the usage limit. After a usage limit do not start it again; give the user the resume line,
   `/repo-code-review <owner/repo#N>`.

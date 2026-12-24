@@ -21,6 +21,10 @@ const RULES = `The repository under review is checked out at ${CODE}, at the com
 Run \`${CR} notes\` first. It prints the repository's own review notes, each with the paths it applies to. They are written for the review of a change; here they judge the code as it stands, so a rule about commits or pull requests has nothing to apply to. Hold the code in scope to every note that applies to its paths, and let them decide what counts as a problem and how severe it is: where a note and your own judgement differ, the note wins. Read the repository's decision records (ADRs) wherever they touch your scope.`
 
 const SEVERITY = `critical = an exploitable security hole or data loss in normal use; high = wrong behaviour or a security weakness a user is likely to hit; medium = wrong behaviour in an uncommon case, misleading documentation, or a notable missing capability; low = minor`
+const RISK = `{"attacker": who can exploit it and what access they need first, "likelihood": 1-5, "likelihood_reason": "...", "consequence": 1-5, "consequence_reason": "..."}
+  likelihood, that a real attacker manages it against the code as it ships: 5 = anyone remote, no access, default setup; 4 = remote with an ordinary account or a common setup; 3 = needs an uncommon setup, a race or a user's mistake; 2 = needs access that already gives most of what the attack yields, or several conditions at once; 1 = theoretical, no path found in the shipped code
+  consequence, if it succeeds: 5 = code execution, credentials or everyone's data; 4 = another user's or tenant's data, or privilege gained; 3 = limited disclosure or tampering, or a service taken down; 2 = degraded service or information of little use alone; 1 = nuisance
+  Judge the two apart: a severe consequence does not make an attack likely. A library is as exposed as its documented use makes it. Trace the path from the attacker's input to the code before giving a likelihood of 3 or more`
 const CATEGORY = `bug, security, performance, docs, testing, ci-cd, conventions (a rule of the repository is broken) or feature-gap`
 
 const SAVED = {
@@ -56,8 +60,9 @@ Write ${DRAFT}/verdicts/${id}/${n}.json, then run \`${CR} save ${DRAFT}/verdicts
 - "title": a plain sentence stating the problem, under 90 characters, no prefix
 - "summary", "evidence" (short quotes and the triggering input or sequence; for a feature gap, what exists today and which project offers the rest), "impact", "direction": GitHub Markdown without headings
 - "locations": repository-relative path:line or path:from-to
-- "severity": ${SEVERITY}
-- "category": ${CATEGORY}
+- "category": ${CATEGORY}. Use security whenever somebody could exploit the problem to gain something, whatever the reviewer called it: other findings may be published while it is unfixed
+- for a security finding, "risk": ${RISK}. Leave "severity" out; it follows from likelihood × consequence
+- for any other finding, "severity": ${SEVERITY}
 - "issue_type": "Bug" for a defect, "Feature" for a missing capability, "Task" for documentation, test and CI upkeep
 - "labels": the names from \`${CR} labels\` whose "when" fits, or an empty list
 Describe the code as it is. Do not mention the review, a reviewer or a tool, and write a name that starts with @ inside backticks.

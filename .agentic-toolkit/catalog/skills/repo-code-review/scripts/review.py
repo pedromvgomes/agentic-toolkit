@@ -5,7 +5,9 @@
 
 <workdir> holds two worktrees of the reviewed checkout: code/, detached at the
 commit under review, and state/, detached on the checkpoint branch. That branch
-shares no history with the code and holds the whole state of the review:
+shares no history with the code and holds the whole state of the review. It is
+pushed to the plan's "tracker" repository, where the control issue and the
+security findings are filed too; the other findings go to its "publish" one.
 
   plan.json                  what is reviewed and how
   notes.md                   the repository's review notes at the commit
@@ -45,6 +47,8 @@ import time
 import urllib.parse
 
 SEVERITIES = ["critical", "high", "medium", "low"]
+# The lowest risk score, likelihood times consequence, of each severity.
+RISK_BANDS = [(20, "critical"), (10, "high"), (5, "medium"), (1, "low")]
 CATEGORIES = ["bug", "security", "performance", "docs", "testing", "ci-cd", "conventions", "feature-gap"]
 TYPES = ["Bug", "Feature", "Task"]
 VERDICTS = ["confirmed", "refuted", "uncertain"]
@@ -181,6 +185,23 @@ def units():
     return plan()["units"] + (extras() or [])
 
 
+def issue_ref(filed):
+    """How a comment on the control issue names a filed issue."""
+    return ("" if filed["repo"] == plan()["tracker"] else filed["repo"]) + f"#{filed['created']}"
+
+
+def filed_issues():
+    """The verdict and the record of every issue filed, the riskiest first."""
+    rows = [(numbered("verdicts", u["id"])[n], f)
+            for u in units() for n, f in numbered("filed", u["id"]).items() if "created" in f]
+    return sorted(rows, key=lambda x: (SEVERITIES.index(x[0]["severity"]), -score(x[0]), x[1]["created"]))
+
+
+def score(verdict):
+    risk = verdict.get("risk")
+    return risk["likelihood"] * risk["consequence"] if risk else 0
+
+
 def unit(uid):
     for u in units():
         if u["id"] == uid:
@@ -225,6 +246,18 @@ def check_locations(value, where):
         path = LOCATION.fullmatch(loc)["path"]
         if not os.path.exists(os.path.join(CODE, path)):
             die(f"{where}: {path} does not exist at the reviewed commit; paths are relative to the repository root")
+
+
+def check_risk(value, where):
+    """Rates a security finding: its severity is the band its score falls in, never a judgement of its own."""
+    risk = value.get("risk")
+    if not isinstance(risk, dict):
+        die(f'{where}: a security finding needs "risk"')
+    for k in ("likelihood", "consequence"):
+        if type(risk.get(k)) is not int or not 1 <= risk[k] <= 5:
+            die(f'{where}: risk "{k}" must be a whole number from 1 to 5')
+    need(risk, ["attacker", "likelihood_reason", "consequence_reason"], where + " risk")
+    value["severity"] = next(name for low, name in RISK_BANDS if score(value) >= low)
 
 
 def check_units(value, where, taken):
@@ -273,12 +306,17 @@ def cmd_init(path, checkout):
     p = load(path)
     need(p, ["repo", "commit", "branch", "title"], "plan")
     p.setdefault("tracker", p["repo"])
-    for k in ("repo", "tracker"):
+    p.setdefault("publish", p["tracker"])
+    for k in ("repo", "tracker", "publish"):
         if not REPO.fullmatch(p[k]):
             die(f'plan: "{k}" must be owner/name')
     check_units(p.get("units"), "plan", set())
     for label in p.setdefault("labels", []):
         need(label, ["name", "when"], "plan label")
+    # The branch holds unverified security findings, and the tracker the verified ones.
+    if not gh("GET", f"repos/{p['tracker']}")["private"] and not p.get("public_disclosure"):
+        die(f"{p['tracker']} is public, so security findings would be too; name a private \"tracker\", "
+            'or set "public_disclosure" to true if the user accepts that')
     if os.path.exists(WORK):
         die(f"{WORK} exists; use `open` to resume, or another directory")
     check_identity(checkout)
@@ -294,8 +332,6 @@ def cmd_init(path, checkout):
     tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
     root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
     git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
-    p["has_issue_types"] = bool(subprocess.run(
-        ["gh", "api", f"orgs/{p['tracker'].split('/')[0]}/issue-types"], capture_output=True).returncode == 0)
     dump(os.path.join(STATE, "plan.json"), p)
     with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
         f.write(notes)
@@ -360,6 +396,12 @@ def control_body():
            "and is never merged; this description is written from it, so an edit here is overwritten."]
     if p.get("decisions"):
         out += ["", "## Decisions", ""] + [f"- {d}" for d in p["decisions"]]
+    security = [(v, f) for v, f in filed_issues() if v["category"] == "security"]
+    if security:
+        out += ["", "## Security findings, the riskiest first", "",
+                "The score is likelihood × consequence, out of 25. Fix them in this order.", "",
+                "| Risk | Severity | Issue |", "|---|---|---|"]
+        out += [f"| {score(v)} | {v['severity']} | {issue_ref(f)} {cell(v['title'])} |" for v, f in security]
     out += ["", "## Progress"]
     group = None
     for u in units():
@@ -438,8 +480,12 @@ def cmd_save(path):
         one_of(value, "verdict", VERDICTS, rel)
         if value["verdict"] == "confirmed":
             need(value, ["title", "summary", "evidence", "impact", "direction"], rel)
-            one_of(value, "severity", SEVERITIES, rel)
             one_of(value, "category", CATEGORIES, rel)
+            if value["category"] == "security":
+                check_risk(value, rel)
+            else:
+                value.pop("risk", None)
+            one_of(value, "severity", SEVERITIES, rel)
             one_of(value, "issue_type", TYPES, rel)
             check_locations(value, rel)
             allowed = [x["name"] for x in plan()["labels"]]
@@ -470,7 +516,7 @@ def cmd_drafts(uid):
 
 def cmd_issues():
     p = plan()
-    for repo in dict.fromkeys([p["tracker"], p["repo"]]):
+    for repo in dict.fromkeys([p["tracker"], p["publish"], p["repo"]]):
         for i in gh_list(f"repos/{repo}/issues?state=open&per_page=100"):
             if "pull_request" in i or (repo == p["tracker"] and i["number"] == p["control"]):
                 continue
@@ -479,10 +525,25 @@ def cmd_issues():
 
 
 def issue_marker(uid, n):
-    return f"<!-- repo-code-review {plan()['control']} {uid} {n} -->"
+    return f"<!-- repo-code-review {plan()['branch']} {uid} {n} -->"
 
 
-def issue_body(uid, n, v):
+def risk_section(v):
+    risk = v.get("risk")
+    if not risk:
+        return []
+    return ["## Risk", "", f"**{score(v)} of 25, {v['severity']}**: likelihood {risk['likelihood']} × consequence "
+            f"{risk['consequence']}.", "", "| | Rating | Why |", "|---|---|---|",
+            f"| Likelihood of an attack | {risk['likelihood']} of 5 | {cell(risk['likelihood_reason'])} |",
+            f"| Consequence | {risk['consequence']} of 5 | {cell(risk['consequence_reason'])} |", "",
+            f"**Who can exploit it:** {risk['attacker']}", ""]
+
+
+def cell(text):
+    return " ".join(text.split()).replace("|", "\\|")
+
+
+def issue_body(uid, n, v, repo):
     p = plan()
     where = []
     for loc in v["locations"]:
@@ -492,10 +553,11 @@ def issue_body(uid, n, v):
         url = f"https://github.com/{p['repo']}/blob/{p['commit']}/{urllib.parse.quote(m['path'])}{line}"
         where.append(f"- [`{loc}`]({url})")
     # The marker opens the body, so one quoted inside the text is never read as it.
-    return "\n".join([issue_marker(uid, n), "## Summary", "", v["summary"], "", "## Where", "", *where, "",
+    # An issue filed elsewhere does not name the tracker, which may be private.
+    footer = ["", "---", f"Part of the code review in #{p['control']}."] if repo == p["tracker"] else []
+    return "\n".join([issue_marker(uid, n), "## Summary", "", v["summary"], "", *risk_section(v), "## Where", "", *where, "",
                       "## Evidence", "", v["evidence"], "", "## Impact", "", v["impact"], "",
-                      "## Suggested direction", "", v["direction"], "", "---",
-                      f"Part of the code review in #{p['control']}."])[:BODY_LIMIT]
+                      "## Suggested direction", "", v["direction"], *footer])[:BODY_LIMIT]
 
 
 def record(uid, n, value):
@@ -511,19 +573,26 @@ def pending(uid, n):
 def cmd_file(uid, n):
     n = int(n)
     v, p = pending(uid, n), plan()
+    repo = p["tracker"] if v["category"] == "security" else p["publish"]
     # A run cut off between creating the issue and recording it finds the issue here.
-    for i in gh_list(f"repos/{p['tracker']}/issues?state=all&labels=code-review&per_page=100"):
+    for i in gh_list(f"repos/{repo}/issues?state=all&labels=code-review&per_page=100"):
         if (i["body"] or "").startswith(issue_marker(uid, n)):
             number = i["number"]
             break
     else:
         labels = ["code-review", "severity:" + v["severity"], v["category"], *v.get("labels", [])]
-        payload = {"title": v["title"], "body": issue_body(uid, n, v), "labels": list(dict.fromkeys(labels))}
-        if p["has_issue_types"]:
+        if v.get("risk"):
+            labels.append(f"risk:{score(v):02}")
+        # A tracker of its own may serve the reviews of several repositories.
+        if repo != p["repo"]:
+            labels.append("repo:" + p["repo"].split("/")[1])
+        payload = {"title": v["title"], "body": issue_body(uid, n, v, repo), "labels": list(dict.fromkeys(labels))}
+        # Issue types exist in organizations only, each choosing its own.
+        if repo in p.get("issue_types", []):
             payload["type"] = v["issue_type"]
-        number = gh("POST", f"repos/{p['tracker']}/issues", payload)["number"]
-    record(uid, n, {"created": number})
-    print(f"filed #{number}")
+        number = gh("POST", f"repos/{repo}/issues", payload)["number"]
+    record(uid, n, {"created": number, "repo": repo})
+    print(f"filed {repo}#{number}")
 
 
 def cmd_skip(uid, n, ref, *reason):
@@ -550,7 +619,7 @@ def cmd_done(uid):
         elif f is None:
             die(f"finding {n} of {uid} is confirmed and not filed")
         elif "created" in f:
-            created.append(f"- #{f['created']} {v['title']}")
+            created.append(f"- {issue_ref(f)} {v['title']}")
         else:
             skipped.append(f"- {v['title']} — {f['existing']}: {f['skipped']}")
     if not is_done(uid):
@@ -571,17 +640,16 @@ def cmd_finish():
     left = [u["id"] for u in units() if not is_done(u["id"])]
     if left or extras() is None:
         die("not finished: " + (", ".join(left) or "the completeness pass has not run"))
-    rows = [(numbered("verdicts", u["id"])[n], f["created"])
-            for u in units() for n, f in numbered("filed", u["id"]).items() if "created" in f]
+    rows = filed_issues()
     if not is_done("review"):
         out = ["## Review complete", "", f"{len(rows)} issues filed.", "", "| Severity | Issues |", "|---|---|"]
         out += [f"| {s} | {sum(v['severity'] == s for v, _ in rows)} |" for s in SEVERITIES]
         out += ["", "| Category | Issues |", "|---|---|"]
         out += [f"| {c} | {sum(v['category'] == c for v, _ in rows)} |" for c in CATEGORIES]
         for s in SEVERITIES:
-            mine = sorted((num, v["title"]) for v, num in rows if v["severity"] == s)
+            mine = [f"- {issue_ref(f)} {v['title']}" for v, f in rows if v["severity"] == s]
             if mine:
-                out += ["", f"### {s}", "", *(f"- #{num} {title}" for num, title in mine)]
+                out += ["", f"### {s}", "", *mine]
         p = plan()
         gh("POST", f"repos/{p['tracker']}/issues/{p['control']}/comments", {"body": "\n".join(out)[:BODY_LIMIT]})
         dump(os.path.join(STATE, "done", "review.json"), {"issues": len(rows)})

@@ -16,13 +16,16 @@ import json, os, re, sys
 db = os.environ["FAKE_GH"]
 args = sys.argv[2:]
 method = args[args.index("-X") + 1] if "-X" in args else "GET"
-path = next(a for a in args if a.startswith(("repos/", "orgs/")))
-issues = json.load(open(db)) if os.path.exists(db) else []
-if path.startswith("orgs/"):
-    sys.exit(1)
+path = next(a for a in args if a.startswith("repos/"))
+if path.count("/") == 2:
+    print(json.dumps({"private": path != "repos/acme/app"}))
+    sys.exit()
+repo = "/".join(path.split("/")[1:3])
+every = json.load(open(db)) if os.path.exists(db) else {}
+issues = every.setdefault(repo, [])
 body = json.load(sys.stdin) if "--input" in args else {}
 def save():
-    json.dump(issues, open(db, "w"))
+    json.dump(every, open(db, "w"))
 m = re.search(r"issues/(\d+)", path)
 if path.endswith("/comments"):
     issues[int(m[1]) - 1]["comments"].append(body["body"]); save(); print("{}")
@@ -84,17 +87,17 @@ func (r repoReview) save(name, body, want string) {
 	r.refuses(want, "save", path)
 }
 
-func (r repoReview) issues() []fakeIssue {
+func (r repoReview) issues(repo string) []fakeIssue {
 	r.t.Helper()
 	raw, err := os.ReadFile(r.db)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	var out []fakeIssue
+	var out map[string][]fakeIssue
 	if err := json.Unmarshal(raw, &out); err != nil {
 		r.t.Fatal(err)
 	}
-	return out
+	return out[repo]
 }
 
 func writeTestFile(t *testing.T, path, body string) {
@@ -139,8 +142,9 @@ func startRepoReview(t *testing.T) repoReview {
 	t.Setenv("PATH", filepath.Dir(gh)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_GH", r.db)
 
-	origin := filepath.Join(tmp, "acme", "app.git")
+	origin, tracker := filepath.Join(tmp, "acme", "app.git"), filepath.Join(tmp, "acme", "private.git")
 	gitOut(t, tmp, "init", "-q", "--bare", origin)
+	gitOut(t, tmp, "init", "-q", "--bare", tracker)
 	gitOut(t, tmp, "init", "-q", r.checkout)
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@example.com"}, {"commit.gpgsign", "false"}} {
 		gitOut(t, r.checkout, "config", kv[0], kv[1])
@@ -152,10 +156,13 @@ func startRepoReview(t *testing.T) repoReview {
 	gitOut(t, r.checkout, "push", "-q", "origin", "HEAD:refs/heads/main")
 
 	plan := filepath.Join(tmp, "plan.json")
-	writeTestFile(t, plan, `{"repo": "acme/app", "commit": "HEAD", "branch": "code-review/x", "title": "Code review",
+	const planText = `{"repo": "acme/app", "tracker": "acme/private", "publish": "acme/app", "commit": "HEAD", "branch": "code-review/x", "title": "Code review",
 		"labels": [{"name": "area:cli", "when": "always"}],
-		"units": [{"id": "app-bugs", "group": "Bugs", "paths": "main.go", "lenses": ["bugs"]}]}`)
-	r.must("started acme/app#1", "init", plan, "--checkout", r.checkout)
+		"units": [{"id": "app-bugs", "group": "Bugs", "paths": "main.go", "lenses": ["bugs"]}]}`
+	writeTestFile(t, plan, strings.Replace(planText, "acme/private", "acme/app", 1))
+	r.refuses("acme/app is public", "init", plan, "--checkout", r.checkout)
+	writeTestFile(t, plan, planText)
+	r.must("started acme/private#1", "init", plan, "--checkout", r.checkout)
 	return r
 }
 
@@ -198,17 +205,20 @@ func TestARepoReviewUnitIsRecordedOnlyWhenEveryStepIsSaved(t *testing.T) {
 	r.save("verdicts/app-bugs/1.json", confirmed, "")
 	r.save("verdicts/app-bugs/2.json", `{"verdict": "refuted", "reason": "guarded"}`, "")
 	r.refuses("confirmed and not filed", "done", "app-bugs")
-	r.must("filed #2", "file", "app-bugs", "1")
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
 	r.must("done app-bugs", "done", "app-bugs")
 	r.refuses("completeness pass has not run", "finish")
 	r.save("extras.json", `{"units": []}`, "")
 	r.must("finished: 1 issues", "finish")
 
-	issues := r.issues()
-	if len(issues) != 2 {
-		t.Fatalf("%d issues, want the control issue and one finding", len(issues))
+	private, public := r.issues("acme/private"), r.issues("acme/app")
+	if len(private) != 1 || len(public) != 1 {
+		t.Fatalf("%d private and %d public issues, want the control issue and one finding", len(private), len(public))
 	}
-	control, filed := issues[0], issues[1]
+	control, filed := private[0], public[0]
+	if strings.Contains(filed.Body, "code review in") {
+		t.Errorf("a public issue names the private control issue:\n%s", filed.Body)
+	}
 	if !strings.Contains(control.Body, "- [x] `app-bugs`") || !strings.Contains(control.Body, "**Status:** complete") {
 		t.Errorf("the control issue does not show the unit done:\n%s", control.Body)
 	}
@@ -235,18 +245,18 @@ func TestARepoReviewResumesFromItsControlIssueAlone(t *testing.T) {
 	r.save("findings/app-bugs.json", twoFindings, "")
 	r.save("verdicts/app-bugs/1.json", confirmed, "")
 	r.save("verdicts/app-bugs/2.json", `{"verdict": "refuted", "reason": "guarded"}`, "")
-	r.must("filed #2", "file", "app-bugs", "1")
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
 	r.must("done app-bugs", "done", "app-bugs")
 
-	origin := gitOut(t, r.checkout, "remote", "get-url", "origin")
+	origin := filepath.Join(filepath.Dir(gitOut(t, r.checkout, "remote", "get-url", "origin")), "private.git")
 	gitOut(t, origin, "config", "uploadpack.allowAnySHA1InWant", "true")
-	gitOut(t, r.checkout, "push", "-q", "origin", ":refs/heads/code-review/x")
+	gitOut(t, r.checkout, "push", "-q", origin, ":refs/heads/code-review/x")
 	if err := os.RemoveAll(r.work); err != nil {
 		t.Fatal(err)
 	}
 	r.refuses("holds no review", "status")
-	r.must(`"done": true`, "open", "acme/app#1", "--checkout", r.checkout)
-	if gitOut(t, r.checkout, "ls-remote", "origin", "refs/heads/code-review/x") == "" {
+	r.must(`"done": true`, "open", "acme/private#1", "--checkout", r.checkout)
+	if gitOut(t, r.checkout, "ls-remote", origin, "refs/heads/code-review/x") == "" {
 		t.Error("the deleted checkpoint branch was not restored")
 	}
 }
@@ -257,13 +267,13 @@ func TestARepoReviewDoesNotFileAFindingTwice(t *testing.T) {
 	r := startRepoReview(t)
 	r.save("findings/app-bugs.json", twoFindings, "")
 	r.save("verdicts/app-bugs/1.json", confirmed, "")
-	r.must("filed #2", "file", "app-bugs", "1")
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
 	if err := os.Remove(filepath.Join(r.work, "state/filed/app-bugs/1.json")); err != nil {
 		t.Fatal(err)
 	}
-	r.must("filed #2", "file", "app-bugs", "1")
-	if n := len(r.issues()); n != 2 {
-		t.Errorf("%d issues, want 2", n)
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
+	if n := len(r.issues("acme/app")); n != 1 {
+		t.Errorf("%d issues, want 1", n)
 	}
 }
 
@@ -277,5 +287,45 @@ func TestARepoReviewKeepsTheRemoteURLOutOfItsState(t *testing.T) {
 	}
 	if strings.Contains(string(raw), strings.TrimSuffix(origin, ".git")) {
 		t.Errorf("the pushed plan holds the remote's URL:\n%s", raw)
+	}
+}
+
+// A security finding goes to the private tracker with its assessment, and its
+// severity follows from the score, whatever the verifier called it.
+func TestARepoReviewRatesASecurityFindingByLikelihoodAndConsequence(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", twoFindings, "")
+	security := strings.Replace(confirmed, `"category": "bug"`, `"category": "security"`, 1)
+	r.save("verdicts/app-bugs/1.json", security, `needs "risk"`)
+	risk := func(likelihood, consequence string) string {
+		return strings.Replace(security, `"severity": "high"`, `"severity": "low", "risk": {"attacker": "anyone", "likelihood": `+
+			likelihood+`, "likelihood_reason": "no login", "consequence": `+consequence+`, "consequence_reason": "reads a|b"}`, 1)
+	}
+	r.save("verdicts/app-bugs/1.json", risk("6", "5"), "from 1 to 5")
+	r.save("verdicts/app-bugs/1.json", risk("2", "3"), "")
+	r.save("verdicts/app-bugs/2.json", risk("4", "5"), "")
+	r.must("filed acme/private#2", "file", "app-bugs", "1")
+	r.must("filed acme/private#3", "file", "app-bugs", "2")
+	r.must("done app-bugs", "done", "app-bugs")
+
+	if n := len(r.issues("acme/app")); n != 0 {
+		t.Errorf("%d issues reached the public repository, want none", n)
+	}
+	issues := r.issues("acme/private")
+	var labels []string
+	for _, l := range issues[2].Labels {
+		labels = append(labels, l.Name)
+	}
+	if got := strings.Join(labels, " "); got != "code-review severity:critical security area:cli risk:20 repo:app" {
+		t.Errorf("labels = %q", got)
+	}
+	for _, want := range []string{"**20 of 25, critical**", "| 4 of 5 | no login |", `reads a\|b`, "**Who can exploit it:** anyone"} {
+		if !strings.Contains(issues[2].Body, want) {
+			t.Errorf("the issue does not hold %q:\n%s", want, issues[2].Body)
+		}
+	}
+	first, second := strings.Index(issues[0].Body, "| 20 | critical | #3"), strings.Index(issues[0].Body, "| 6 | medium | #2")
+	if first < 0 || second < first {
+		t.Errorf("the control issue does not list the riskiest first:\n%s", issues[0].Body)
 	}
 }
