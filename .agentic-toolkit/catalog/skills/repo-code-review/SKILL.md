@@ -1,0 +1,114 @@
+---
+name: repo-code-review
+description: |
+  Review a whole repository, not a change: split it into units, review each through chosen lenses (bugs, security, performance,
+  tests, documentation drift, CI, the repo's own rules, feature gaps), have every finding checked by a second reviewer, and file
+  the confirmed ones as GitHub issues under one control issue. Runs as a Claude Code Workflow whose state lives on a git branch,
+  so any session can resume a run that stopped. Trigger on "review the whole repo", "audit this codebase", "full code review",
+  "find feature gaps", "resume the code review", "resume owner/repo#N". For a branch or a pull request use panel-code-review.
+extensions:
+  claude:
+    argument_hint: "[owner/repo#N to resume]"
+---
+
+# Repository code review
+
+Three files do the work. This skill scouts, settles the decisions with the user, and starts them:
+
+- `scripts/review.workflow.js` — the Workflow: review, verify and file one unit at a time.
+- `scripts/review.py` — the state of the review. It validates every result, commits it to the checkpoint branch, pushes it, and
+  writes every issue itself. Its header lists the commands.
+- `scripts/lenses.json` — what each lens looks for.
+
+Below, `$skill` is the absolute path of the directory this file is in, `$repo` that of the checkout, and `$work` a directory
+outside every checkout, one per review: `${XDG_CACHE_HOME:-$HOME/.cache}/repo-code-review/<owner>-<name>-<branch, slashes as dashes>`.
+
+Never edit the state by hand, and never report a unit as done from what an agent said: `review.py status` is the answer.
+
+## 1. Check what it needs
+
+- The **Workflow** tool. Without it, on Codex for instance, say this skill needs Claude Code and stop.
+- `python3`, and `gh api user` answering. The helper reaches GitHub only through `gh api`.
+- A checkout of the repository with an `origin` on github.com, whose code the user trusts enough to build: reviewers run its tests.
+
+With an argument of the form `owner/repo#N`, or a request to resume, go to step 5.
+
+## 2. Scout
+
+Find out, without reviewing anything yet:
+
+- the size of the code per top-level area, and its natural seams (packages, services, apps);
+- what else is worth a unit: CI and release files, scripts, documentation, decision records;
+- the open issues, the labels in use, and whether the repository is public (`gh api repos/<owner>/<name>`);
+- the review notes, with `agtk code-review notes`, when the repository uses agentic-toolkit. The helper stores them with the
+  state and every reviewer reads them, so they need no copying. An error here also stops step 4: report it now.
+
+Then draft the units. A unit is an area and one or more lenses that one reviewer can read completely: about 3,000 to 6,000 lines
+of code, fewer for `security`. Give `bugs` a unit of its own per area; `security` and `performance` share one well. Add
+`conventions` units when there are review notes. Order the units by value: a run that stops early has then done what matters most.
+
+## 3. Settle the decisions
+
+Ask with AskUserQuestion, each with your recommendation, and assume none of them:
+
+- **Scope**: which areas, and which lenses. For feature gaps, measured against the repository's own promises, comparable projects,
+  or both.
+- **Where it is published**: the control issue, the findings and the checkpoint branch, unverified findings included. On a public
+  repository a security finding filed as an issue is a public disclosure. Offer a private repository as `tracker`, which takes all
+  three, or leaving `security` out.
+- **The checkpoint branch's name**, by default `code-review/<short commit>`. Say that the review pushes to it on its own. A session
+  allowed to push to certain branches only needs the user's word for this one.
+- **Models** for reviewing, verifying and filing. Recommend the most capable model for the first two and `sonnet` for filing. A role
+  left out uses the session's model.
+- **Labels** of the repository that a finding should carry, and when each applies.
+
+Then show the units and the size of the run (one reviewer per unit, one verifier per finding, typically 5 to 10 findings a unit, one
+filer per unit) and get a yes. That yes covers the issues, the comments and the pushes the run makes.
+
+## 4. Start
+
+Write the plan to a file outside the checkout:
+
+```json
+{
+  "repo": "owner/name", "tracker": "owner/name", "commit": "<sha>", "branch": "code-review/<short sha>",
+  "title": "Code review: <name> at <short sha>",
+  "models": {"review": "...", "verify": "...", "file": "sonnet"},
+  "labels": [{"name": "project:cli", "when": "the code is under source/cli"}],
+  "decisions": ["Feature gaps are measured against ..."],
+  "units": [{"id": "cli-bugs", "group": "Bugs", "paths": "source/cli, without its tests", "lenses": ["bugs"], "focus": "optional"}]
+}
+```
+
+`tracker` defaults to `repo`. `decisions` is what step 3 settled, one line each. A unit names `lenses`, a `focus` written to the
+reviewer, or both. Units of one `group` stand together.
+
+```bash
+python3 "$skill/scripts/review.py" -C "$work" init <plan.json> --checkout "$repo"
+```
+
+It prints the control issue. Give the user its link, and say how many lines of review notes it stored. Then launch the Workflow tool
+with `scriptPath` set to `$skill/scripts/review.workflow.js` and `args` to `{"work": "<$work>", "helper": "<$skill>/scripts/review.py"}`,
+both absolute and passed as an object. The user's yes in step 3 is the opt-in the tool asks for.
+
+## 5. Resume
+
+```bash
+python3 "$skill/scripts/review.py" -C "$work" open <owner/repo#N> --checkout "$repo"
+```
+
+It fetches the state named by the control issue, restores the checkpoint branch if somebody deleted it, and prints the status. The
+review stays on the commit it started on; when the default branch has moved far, say so, since a finding may already be fixed.
+Report how much is left, then launch the Workflow as in step 4. Finished reviews, verdicts and issues are not repeated.
+
+When the push is rejected, another session is running the same review. Say so and stop.
+
+## 6. When the Workflow ends
+
+- `complete: true`: read the summary comment on the control issue and give the user its totals and the findings of critical and high
+  severity.
+- Otherwise `left` names the units not done. Run `status`, say what is saved, and why it stopped: the failures in the Workflow's result
+  say whether it was the usage limit. After a usage limit do not start it again; give the user the resume line,
+  `/repo-code-review <owner/repo#N>`.
+
+The state worktrees stay until the user is finished with the review: `git worktree remove` on `$work/code` and `$work/state`.

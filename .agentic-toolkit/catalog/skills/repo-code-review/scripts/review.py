@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""State of a repository code review, kept on a git branch, and its issues.
+
+    review.py -C <workdir> <command> ...
+
+<workdir> holds two worktrees of the reviewed checkout: code/, detached at the
+commit under review, and state/, detached on the checkpoint branch. That branch
+shares no history with the code and holds the whole state of the review:
+
+  plan.json                  what is reviewed and how
+  notes.md                   the repository's review notes at the commit
+  findings/<unit>.json       what a unit's reviewer reported, unverified
+  verdicts/<unit>/<n>.json   the verdict on finding n (1-based)
+  filed/<unit>/<n>.json      the issue filed for finding n, or why none was
+  done/<unit>.json           the unit is verified, filed and recorded
+  extras.json                the units the completeness pass added
+
+Every command that writes state commits and pushes it before it returns. An
+agent writes its result under <workdir>/draft/, at the path above, and `save`
+moves it into the state once it is valid: whatever state/ holds is finished.
+
+  init <plan.json> --checkout <dir>       start a review: branch, control issue
+  open <owner/repo#N> --checkout <dir>    get a started review from its control issue
+  status                                  print the state as JSON
+  notes                                   print the review notes
+  unit <unit>                             print a unit's scope and lenses
+  finding <unit> <n>                      print one finding
+  labels                                  print the labels a verdict may name
+  save <path>                             take a findings, verdict or extras draft into the state
+  drafts <unit>                           print the confirmed findings not yet filed
+  issues                                  print the open issues, for spotting duplicates
+  file <unit> <n>                         create the issue for a finding
+  skip <unit> <n> <owner/repo#N> <reason...>   record that an open issue covers a finding
+  done <unit>                             record a unit; refuses while a step is missing
+  finish                                  post the summary; refuses while a unit is missing
+"""
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+
+SEVERITIES = ["critical", "high", "medium", "low"]
+CATEGORIES = ["bug", "security", "performance", "docs", "testing", "ci-cd", "conventions", "feature-gap"]
+TYPES = ["Bug", "Feature", "Task"]
+VERDICTS = ["confirmed", "refuted", "uncertain"]
+ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+REF = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)")
+LOCATION = re.compile(r"(?P<path>.+?)(?::(?P<from>[0-9]+)(?:-(?P<to>[0-9]+))?)?")
+CONTROL_MARKER = re.compile(r"<!-- repo-code-review branch=(\S+) state=([0-9a-f]{40}) -->")
+# Published text describes the change, never the tool that wrote it.
+FOOTER = re.compile(r"co-authored-by:|claude-session:|claude\.ai/code/session|generated (with|by) \[?claude", re.I)
+# GitHub refuses a body over 65536 characters.
+BODY_LIMIT = 65000
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORK = CODE = STATE = DRAFT = ""
+
+
+def die(msg):
+    sys.exit("review.py: " + msg)
+
+
+def use(workdir):
+    global WORK, CODE, STATE, DRAFT
+    WORK = os.path.abspath(workdir)
+    CODE, STATE, DRAFT = (os.path.join(WORK, d) for d in ("code", "state", "draft"))
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def dump(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # Written beside state/ and renamed in, so a commit running next to this one never takes half a file.
+    tmp = os.path.join(WORK, f"tmp-{os.getpid()}")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(value, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def run(args, cwd=None, stdin=None):
+    r = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"`{' '.join(args[:4])} …` failed: {(r.stderr or r.stdout).strip()}")
+    return r.stdout
+
+
+def git(cwd, *args):
+    # The checkpoint branch holds JSON only, so the repository's commit and
+    # push hooks have nothing to check there and may not find what they need.
+    return run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd).strip()
+
+
+def gh(method, path, payload=None):
+    args = ["gh", "api", "-X", method, path]
+    if payload is None:
+        out = run(args)
+    else:
+        out = run(args + ["--input", "-"], stdin=json.dumps(payload))
+    return json.loads(out)
+
+
+def gh_list(path):
+    """Every item of a paginated list."""
+    return [x for page in json.loads(run(["gh", "api", "--paginate", "--slurp", path])) for x in page]
+
+
+def plan():
+    return load(os.path.join(STATE, "plan.json"))
+
+
+def remote_url(checkout, repo):
+    """The URL that reaches repo the way the checkout's origin reaches its own.
+
+    Kept in the work directory, never in the state: an origin URL may carry a token."""
+    origin = git(checkout, "remote", "get-url", "origin")
+    url, n = re.subn(r"[^/:]+/[^/]+?(\.git)?/?$", lambda _: repo, origin)
+    if not n:
+        die(f"cannot derive a URL for {repo} from origin {origin.split('@')[-1]}")
+    return url
+
+
+def write_remote(url):
+    with open(os.path.join(WORK, "remote"), "w", encoding="utf-8") as f:
+        f.write(url)
+
+
+def remote():
+    with open(os.path.join(WORK, "remote"), encoding="utf-8") as f:
+        return f.read()
+
+
+def push():
+    """Pushes state/ to the checkpoint branch, riding out a network failure."""
+    p = plan()
+    err = ""
+    for attempt in range(4):
+        r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", remote(),
+                            f"HEAD:refs/heads/{p['branch']}"], cwd=STATE, capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        err = r.stderr.strip()
+        if "rejected" in err:
+            die(f"the push to {p['branch']} was rejected; another session is ahead of this one. Stop that one, or remove {WORK} and `open` the review again. {err}")
+        time.sleep(2 * 2 ** attempt)
+    die("push failed, the checkpoint is committed locally only: " + err)
+
+
+def checkpoint(what):
+    """Commits state/ and pushes. Serialised: verifiers run side by side."""
+    with open(os.path.join(WORK, "lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        git(STATE, "add", "-A")
+        if git(STATE, "status", "--porcelain"):
+            git(STATE, "commit", "-q", "-m", f"chore(code-review): checkpoint {what}")
+        push()
+
+
+def check_identity(checkout):
+    if "noreply@anthropic.com" in git(checkout, "var", "GIT_COMMITTER_IDENT"):
+        die("git's identity is not the user's; run `agtk cloud init` first")
+
+
+# --- reading the state ---------------------------------------------------
+
+def extras():
+    path = os.path.join(STATE, "extras.json")
+    return load(path)["units"] if os.path.exists(path) else None
+
+
+def units():
+    return plan()["units"] + (extras() or [])
+
+
+def unit(uid):
+    for u in units():
+        if u["id"] == uid:
+            return u
+    die(f"no unit {uid} in the plan")
+
+
+def findings(uid):
+    path = os.path.join(STATE, "findings", uid + ".json")
+    return load(path)["findings"] if os.path.exists(path) else None
+
+
+def numbered(kind, uid):
+    """The records of one kind for a unit, by finding number."""
+    d = os.path.join(STATE, kind, uid)
+    names = os.listdir(d) if os.path.isdir(d) else []
+    return {int(n[:-5]): load(os.path.join(d, n)) for n in names if n.endswith(".json")}
+
+
+def is_done(name):
+    return os.path.exists(os.path.join(STATE, "done", name + ".json"))
+
+
+# --- validation ----------------------------------------------------------
+
+def need(value, keys, where):
+    for k in keys:
+        if not isinstance(value.get(k), str) or not value[k].strip():
+            die(f'{where}: missing or empty "{k}"')
+
+
+def one_of(value, key, allowed, where):
+    if value.get(key) not in allowed:
+        die(f'{where}: "{key}" must be one of {allowed}')
+
+
+def check_locations(value, where):
+    locations = value.get("locations")
+    if not isinstance(locations, list) or not locations:
+        die(f'{where}: "locations" must be a non-empty list of path:line')
+    for loc in locations:
+        path = LOCATION.fullmatch(loc)["path"]
+        if not os.path.exists(os.path.join(CODE, path)):
+            die(f"{where}: {path} does not exist at the reviewed commit; paths are relative to the repository root")
+
+
+def check_units(value, where, taken):
+    lenses = load(os.path.join(HERE, "lenses.json"))
+    if not isinstance(value, list):
+        die(f'{where}: "units" must be a list')
+    for u in value:
+        need(u, ["id", "group", "paths"], where)
+        if not ID.fullmatch(u["id"]) or u["id"] == "review":
+            die(f'{where}: unit id "{u["id"]}" is not lower-case kebab-case')
+        if u["id"] in taken:
+            die(f'{where}: unit id "{u["id"]}" is used twice')
+        taken.add(u["id"])
+        if not u.get("lenses") and not u.get("focus"):
+            die(f'{where}: unit {u["id"]} has neither "lenses" nor "focus"')
+        for lens in u.get("lenses", []):
+            if lens not in lenses:
+                die(f"{where}: unknown lens {lens}; use {sorted(lenses)} or a \"focus\"")
+
+
+# --- starting and resuming -----------------------------------------------
+
+def read_notes():
+    """The review notes at the reviewed commit, stack notes included."""
+    if not os.path.isdir(os.path.join(CODE, ".agentic-toolkit")):
+        return ""
+    if not shutil.which("agtk"):
+        die("the repository uses agentic-toolkit and agtk is not installed, so its review notes cannot be read")
+    # A note a remote stack carries is read from the source cache alone.
+    if os.path.exists(os.path.join(CODE, ".agentic-toolkit", "lock.yaml")):
+        run(["agtk", "fetch"], cwd=CODE)
+    r = subprocess.run(["agtk", "code-review", "notes"], cwd=CODE, capture_output=True, text=True)
+    if r.returncode != 0:
+        die("agtk could not print the review notes; `agtk update` if the command is unknown to it: " + r.stderr.strip())
+    sys.stderr.write(r.stderr)
+    return r.stdout
+
+
+def add_code(checkout, commit):
+    if subprocess.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=checkout, capture_output=True).returncode:
+        git(checkout, "fetch", "-q", "--depth=1", "origin", commit)
+    git(checkout, "worktree", "add", "-q", "--detach", CODE, commit)
+
+
+def cmd_init(path, checkout):
+    p = load(path)
+    need(p, ["repo", "commit", "branch", "title"], "plan")
+    p.setdefault("tracker", p["repo"])
+    for k in ("repo", "tracker"):
+        if not REPO.fullmatch(p[k]):
+            die(f'plan: "{k}" must be owner/name')
+    check_units(p.get("units"), "plan", set())
+    for label in p.setdefault("labels", []):
+        need(label, ["name", "when"], "plan label")
+    if os.path.exists(WORK):
+        die(f"{WORK} exists; use `open` to resume, or another directory")
+    check_identity(checkout)
+    p["commit"] = git(checkout, "rev-parse", "--verify", p["commit"] + "^{commit}")
+    url = remote_url(checkout, p["tracker"])
+    if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
+        die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
+    os.makedirs(WORK)
+    write_remote(url)
+    add_code(checkout, p["commit"])
+    notes = read_notes()
+
+    tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
+    root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
+    git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
+    p["has_issue_types"] = bool(subprocess.run(
+        ["gh", "api", f"orgs/{p['tracker'].split('/')[0]}/issue-types"], capture_output=True).returncode == 0)
+    dump(os.path.join(STATE, "plan.json"), p)
+    with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
+        f.write(notes)
+    # The branch goes first: a control issue names a branch that exists.
+    checkpoint("plan")
+    issue = gh("POST", f"repos/{p['tracker']}/issues",
+               {"title": p["title"], "body": control_body(), "labels": ["code-review"]})
+    p["control"] = issue["number"]
+    dump(os.path.join(STATE, "plan.json"), p)
+    checkpoint("control issue")
+    sync_control()
+    print(f"started {p['tracker']}#{p['control']}")
+    print(f"review notes: {len(notes.splitlines())} lines")
+
+
+def cmd_open(ref, checkout):
+    m = REF.fullmatch(ref) or die("name the control issue as owner/repo#N")
+    tracker, number = m[1], int(m[2])
+    marker = CONTROL_MARKER.match(gh("GET", f"repos/{tracker}/issues/{number}")["body"] or "")
+    if not marker:
+        die(f"{ref} is not the control issue of a repository code review")
+    check_identity(checkout)
+    branch, sha = marker[1], marker[2]
+    url = remote_url(checkout, tracker)
+    os.makedirs(WORK, exist_ok=True)
+    write_remote(url)
+    if not os.path.exists(STATE):
+        # A deleted branch is recovered from the commit the issue records:
+        # GitHub keeps serving a commit no branch reaches.
+        gone = not git(checkout, "ls-remote", url, "refs/heads/" + branch)
+        git(checkout, "worktree", "prune")
+        git(checkout, "fetch", "-q", url, sha if gone else "refs/heads/" + branch)
+        git(checkout, "worktree", "add", "-q", "--detach", STATE, "FETCH_HEAD")
+        if gone:
+            print(f"the branch {branch} was gone; restored it from {sha[:12]}")
+    p = plan()
+    if (p["tracker"], p.get("control", number)) != (tracker, number):
+        die(f"{branch} holds the state of another review")
+    p["control"] = number
+    dump(os.path.join(STATE, "plan.json"), p)
+    checkpoint("plan")
+    if not os.path.exists(CODE):
+        add_code(checkout, p["commit"])
+    sync_control()
+    cmd_status()
+
+
+# --- the control issue ---------------------------------------------------
+
+def control_body():
+    p = plan()
+    sha = git(STATE, "rev-parse", "HEAD")
+    all_done = is_done("review")
+    out = [f"<!-- repo-code-review branch={p['branch']} state={sha} -->",
+           f"Control issue for a code review of `{p['repo']}` at commit `{p['commit'][:12]}`. "
+           "Each verified finding is its own issue, labelled `code-review`.",
+           "", f"**Status:** {'complete' if all_done else 'in progress'}", "", "## How it runs", "",
+           "The review is split into units, run one after another. A reviewer reads the unit's scope and reports "
+           "findings, a second reviewer tries to refute each one, and only the confirmed ones are filed. A completeness "
+           "pass then looks for what the units missed and may add more.", "",
+           f"Every step is saved to the branch `{p['branch']}` as it finishes. That branch is the state of the review "
+           "and is never merged; this description is written from it, so an edit here is overwritten."]
+    if p.get("decisions"):
+        out += ["", "## Decisions", ""] + [f"- {d}" for d in p["decisions"]]
+    out += ["", "## Progress"]
+    group = None
+    for u in units():
+        if u["group"] != group:
+            group = u["group"]
+            out += ["", f"**{group}**", ""]
+        fs = findings(u["id"])
+        state = ""
+        if fs is not None and not is_done(u["id"]):
+            state = f" — reviewed, {len(numbered('verdicts', u['id']))} of {len(fs)} findings verified"
+        out.append(f"- [{'x' if is_done(u['id']) else ' '}] `{u['id']}` {u['paths']}{state}")
+    out += ["", f"- [{'x' if all_done else ' '}] completeness pass and summary", "", "## Resuming", "",
+            "Any session on a checkout of the repository can continue from here, whatever happened to the one that "
+            "started it:", "", f"> /repo-code-review {p['tracker']}#{p.get('control', 'N')}"]
+    return "\n".join(out)[:BODY_LIMIT]
+
+
+def sync_control():
+    p = plan()
+    gh("PATCH", f"repos/{p['tracker']}/issues/{p['control']}", {"body": control_body()})
+
+
+# --- one unit ------------------------------------------------------------
+
+def cmd_status():
+    print(json.dumps({
+        "total": len(units()),
+        "models": plan().get("models", {}),
+        "units": [{"id": u["id"], "n": -1 if findings(u["id"]) is None else len(findings(u["id"])),
+                   "verified": sorted(numbered("verdicts", u["id"])), "done": is_done(u["id"])} for u in units()],
+        "completeness_ran": extras() is not None,
+        "finished": is_done("review"),
+    }))
+
+
+def cmd_unit(uid):
+    u = unit(uid)
+    lenses = load(os.path.join(HERE, "lenses.json"))
+    print(f"Unit: {uid}\nScope: {u['paths']}\n")
+    for lens in u.get("lenses", []):
+        print(f"Lens {lens}: {lenses[lens]}\n")
+    if u.get("focus"):
+        print(f"Focus: {u['focus']}\n")
+
+
+def cmd_finding(uid, n):
+    fs = findings(uid) or []
+    if not 1 <= int(n) <= len(fs):
+        die(f"no finding {n} in unit {uid}")
+    print(json.dumps(fs[int(n) - 1], indent=1, ensure_ascii=False))
+
+
+def cmd_save(path):
+    path = os.path.abspath(path)
+    rel = os.path.relpath(path, DRAFT)
+    try:
+        value = load(path)
+    except (OSError, ValueError) as e:
+        die(f"{rel}: not readable JSON: {e}")
+    parts = rel.split(os.sep)
+    if parts[0] == "findings" and len(parts) == 2:
+        unit(parts[1][:-5])
+        if not isinstance(value.get("findings"), list):
+            die(f'{rel}: "findings" must be a list')
+        for i, f in enumerate(value["findings"], 1):
+            where = f"{rel} finding {i}"
+            need(f, ["title", "description", "evidence"], where)
+            one_of(f, "category", CATEGORIES, where)
+            one_of(f, "severity", SEVERITIES, where)
+            check_locations(f, where)
+    elif parts[0] == "verdicts" and len(parts) == 3:
+        n = int(parts[2][:-5])
+        if not 1 <= n <= len(findings(parts[1]) or []):
+            die(f"{rel}: no such finding")
+        need(value, ["reason"], rel)
+        one_of(value, "verdict", VERDICTS, rel)
+        if value["verdict"] == "confirmed":
+            need(value, ["title", "summary", "evidence", "impact", "direction"], rel)
+            one_of(value, "severity", SEVERITIES, rel)
+            one_of(value, "category", CATEGORIES, rel)
+            one_of(value, "issue_type", TYPES, rel)
+            check_locations(value, rel)
+            allowed = [x["name"] for x in plan()["labels"]]
+            for label in value.get("labels", []):
+                if label not in allowed:
+                    die(f"{rel}: label {label} is not one of {allowed}")
+        if FOOTER.search(json.dumps(value)):
+            die(f"{rel}: published text credits no tool and links no session")
+    elif rel == "extras.json":
+        check_units(value.get("units"), rel, {u["id"] for u in plan()["units"]})
+    else:
+        die(f"{path} is not a findings, verdict or extras draft under {DRAFT}")
+    dump(os.path.join(STATE, rel), value)
+    checkpoint(rel)
+    print("saved " + rel)
+
+
+def to_file(uid):
+    filed = numbered("filed", uid)
+    return {n: v for n, v in sorted(numbered("verdicts", uid).items())
+            if v["verdict"] == "confirmed" and n not in filed}
+
+
+def cmd_drafts(uid):
+    print(json.dumps([{"n": n, "title": v["title"], "locations": v["locations"], "summary": v["summary"]}
+                      for n, v in to_file(uid).items()], indent=1, ensure_ascii=False))
+
+
+def cmd_issues():
+    p = plan()
+    for repo in dict.fromkeys([p["tracker"], p["repo"]]):
+        for i in gh_list(f"repos/{repo}/issues?state=open&per_page=100"):
+            if "pull_request" in i or (repo == p["tracker"] and i["number"] == p["control"]):
+                continue
+            labels = [x["name"] for x in i["labels"]]
+            print(f"{repo}#{i['number']} [{', '.join(labels)}] {i['title']}")
+
+
+def issue_marker(uid, n):
+    return f"<!-- repo-code-review {plan()['control']} {uid} {n} -->"
+
+
+def issue_body(uid, n, v):
+    p = plan()
+    where = []
+    for loc in v["locations"]:
+        m = LOCATION.fullmatch(loc)
+        line = f"#L{m['from']}" if m["from"] else ""
+        line += f"-L{m['to']}" if m["to"] else ""
+        url = f"https://github.com/{p['repo']}/blob/{p['commit']}/{urllib.parse.quote(m['path'])}{line}"
+        where.append(f"- [`{loc}`]({url})")
+    # The marker opens the body, so one quoted inside the text is never read as it.
+    return "\n".join([issue_marker(uid, n), "## Summary", "", v["summary"], "", "## Where", "", *where, "",
+                      "## Evidence", "", v["evidence"], "", "## Impact", "", v["impact"], "",
+                      "## Suggested direction", "", v["direction"], "", "---",
+                      f"Part of the code review in #{p['control']}."])[:BODY_LIMIT]
+
+
+def record(uid, n, value):
+    dump(os.path.join(STATE, "filed", uid, f"{n}.json"), value)
+    checkpoint(f"{uid} finding {n}")
+
+
+def pending(uid, n):
+    v = to_file(uid).get(n)
+    return v or die(f"finding {n} of {uid} is not a confirmed finding waiting to be filed")
+
+
+def cmd_file(uid, n):
+    n = int(n)
+    v, p = pending(uid, n), plan()
+    # A run cut off between creating the issue and recording it finds the issue here.
+    for i in gh_list(f"repos/{p['tracker']}/issues?state=all&labels=code-review&per_page=100"):
+        if (i["body"] or "").startswith(issue_marker(uid, n)):
+            number = i["number"]
+            break
+    else:
+        labels = ["code-review", "severity:" + v["severity"], v["category"], *v.get("labels", [])]
+        payload = {"title": v["title"], "body": issue_body(uid, n, v), "labels": list(dict.fromkeys(labels))}
+        if p["has_issue_types"]:
+            payload["type"] = v["issue_type"]
+        number = gh("POST", f"repos/{p['tracker']}/issues", payload)["number"]
+    record(uid, n, {"created": number})
+    print(f"filed #{number}")
+
+
+def cmd_skip(uid, n, ref, *reason):
+    n = int(n)
+    pending(uid, n)
+    if not REF.fullmatch(ref) or not reason:
+        die("usage: skip <unit> <n> <owner/repo#N> <reason...>")
+    record(uid, n, {"skipped": " ".join(reason), "existing": ref})
+    print("skipped")
+
+
+def cmd_done(uid):
+    unit(uid)
+    fs, verdicts, filed = findings(uid), numbered("verdicts", uid), numbered("filed", uid)
+    if fs is None:
+        die(f"unit {uid} is not reviewed")
+    created, skipped, rejected = [], [], []
+    for n in range(1, len(fs) + 1):
+        v, f = verdicts.get(n), filed.get(n)
+        if v is None:
+            die(f"finding {n} of {uid} has no verdict")
+        if v["verdict"] != "confirmed":
+            rejected.append(f"- {fs[n - 1]['title']} — **{v['verdict']}**: {v['reason']}")
+        elif f is None:
+            die(f"finding {n} of {uid} is confirmed and not filed")
+        elif "created" in f:
+            created.append(f"- #{f['created']} {v['title']}")
+        else:
+            skipped.append(f"- {v['title']} — {f['existing']}: {f['skipped']}")
+    if not is_done(uid):
+        body = [f"### Unit `{uid}`", "", f"{len(fs)} reported, {len(created)} filed, {len(skipped)} already tracked, "
+                f"{len(rejected)} not confirmed."]
+        for name, lines in (("Filed", created), ("Already tracked", skipped), ("Not confirmed", rejected)):
+            if lines:
+                body += ["", f"**{name}**", *lines]
+        p = plan()
+        gh("POST", f"repos/{p['tracker']}/issues/{p['control']}/comments", {"body": "\n".join(body)[:BODY_LIMIT]})
+        dump(os.path.join(STATE, "done", uid + ".json"), {"unit": uid})
+        checkpoint(uid + " done")
+    sync_control()
+    print("done " + uid)
+
+
+def cmd_finish():
+    left = [u["id"] for u in units() if not is_done(u["id"])]
+    if left or extras() is None:
+        die("not finished: " + (", ".join(left) or "the completeness pass has not run"))
+    rows = [(numbered("verdicts", u["id"])[n], f["created"])
+            for u in units() for n, f in numbered("filed", u["id"]).items() if "created" in f]
+    if not is_done("review"):
+        out = ["## Review complete", "", f"{len(rows)} issues filed.", "", "| Severity | Issues |", "|---|---|"]
+        out += [f"| {s} | {sum(v['severity'] == s for v, _ in rows)} |" for s in SEVERITIES]
+        out += ["", "| Category | Issues |", "|---|---|"]
+        out += [f"| {c} | {sum(v['category'] == c for v, _ in rows)} |" for c in CATEGORIES]
+        for s in SEVERITIES:
+            mine = sorted((num, v["title"]) for v, num in rows if v["severity"] == s)
+            if mine:
+                out += ["", f"### {s}", "", *(f"- #{num} {title}" for num, title in mine)]
+        p = plan()
+        gh("POST", f"repos/{p['tracker']}/issues/{p['control']}/comments", {"body": "\n".join(out)[:BODY_LIMIT]})
+        dump(os.path.join(STATE, "done", "review.json"), {"issues": len(rows)})
+        checkpoint("review done")
+    sync_control()
+    print(f"finished: {len(rows)} issues")
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) < 3 or args[0] != "-C":
+        die(__doc__)
+    use(args[1])
+    cmd, rest = args[2], args[3:]
+    if cmd in ("init", "open"):
+        if len(rest) != 3 or rest[1] != "--checkout":
+            die(f"usage: {cmd} <{'plan.json' if cmd == 'init' else 'owner/repo#N'}> --checkout <dir>")
+        return (cmd_init if cmd == "init" else cmd_open)(rest[0], os.path.abspath(rest[2]))
+    if not os.path.isdir(STATE):
+        die(f"{WORK} holds no review; run `init` or `open` first")
+    if cmd == "notes":
+        with open(os.path.join(STATE, "notes.md"), encoding="utf-8") as f:
+            return print(f.read() or "This repository has no review notes.")
+    if cmd == "labels":
+        return print(json.dumps(plan()["labels"], indent=1, ensure_ascii=False))
+    commands = {"status": (cmd_status, 0), "unit": (cmd_unit, 1), "finding": (cmd_finding, 2), "save": (cmd_save, 1),
+                "drafts": (cmd_drafts, 1), "issues": (cmd_issues, 0), "file": (cmd_file, 2), "done": (cmd_done, 1),
+                "finish": (cmd_finish, 0)}
+    if cmd == "skip" and len(rest) >= 4:
+        return cmd_skip(*rest)
+    if cmd not in commands or len(rest) != commands[cmd][1]:
+        die(__doc__)
+    commands[cmd][0](*rest)
+
+
+if __name__ == "__main__":
+    main()
