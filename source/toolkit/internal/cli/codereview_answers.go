@@ -118,7 +118,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 	}
 	threads, err := read.reader.ReadCommentThreads(ctx, read.pr.Number)
 	if err != nil {
-		return false, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
+		return waiting, fmt.Errorf("read the answers on %s#%d: %w", read.slug, read.pr.Number, err)
 	}
 	verb := map[bool]string{true: "applied", false: "would apply"}[apply]
 	perms := reviewpost.ReadPermissionsOnce(read.reader)
@@ -144,7 +144,7 @@ func applyAnswers(ctx context.Context, env *Env, ledger *reviewloop.Ledger, aski
 		reply := answer.Reply
 		if err := ledger.ApplyAnswer(reviewloop.Answer{Question: saved.ID, Option: answer.Option, Finding: q.Finding, Step: q.Step,
 			How: answer.How, By: reply.Author, URL: reply.URL, At: reply.CreatedAt}); err != nil {
-			return false, err
+			return waiting, err
 		}
 		how := ""
 		if answer.How != "" {

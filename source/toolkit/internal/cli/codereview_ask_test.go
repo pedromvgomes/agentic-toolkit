@@ -760,6 +760,10 @@ func TestAskGoesThroughTheRelayOnAnUnregisteredMachine(t *testing.T) {
 		t.Errorf("an open question was relayed %d times: %v\n%s", relays.dispatches, err, out)
 	}
 	n.wantPostedOnce("through the relay")
+	n.refused = []string{"GET /pulls/7/comments"}
+	if out, err := relays.ask(); err == nil || !strings.Contains(err.Error(), "read what is already asked on acme/widgets#7") {
+		t.Errorf("threads nobody can read gave %v\n%s", err, out)
+	}
 }
 
 // A relay run that has not ended may still post what it was handed, so nothing is
@@ -785,7 +789,8 @@ func TestAskHandsTheRelayNothingWhileARunMayStillPost(t *testing.T) {
 		t.Errorf("the ledger holds %+v, want the run", got)
 	}
 	relays.status, relays.silent = 0, true
-	if out, err := relays.ask(); err == nil || relays.dispatches != 2 || !strings.Contains(err.Error(), "1 question(s) got no thread") {
+	if out, err := relays.ask(); err == nil || relays.dispatches != 2 || !strings.Contains(err.Error(), "1 question(s) got no thread") ||
+		!strings.Contains(out, "Relay run 555 was handed a question that is on no thread yet: waiting for it to end.") {
 		t.Errorf("after a run that posted nothing %d were dispatched: %v\n%s", relays.dispatches, err, out)
 	}
 	relays.silent, relays.conclusion = false, "failure"

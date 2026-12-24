@@ -123,7 +123,7 @@ func (a *asker) ask(ctx context.Context) error {
 		return err
 	}
 	due, err := a.unposted(ctx)
-	if err == nil && len(due) > 0 && a.route != nil {
+	if err == nil && a.route != nil {
 		due, err = a.afterRelay(ctx, due)
 	}
 	if err != nil {
