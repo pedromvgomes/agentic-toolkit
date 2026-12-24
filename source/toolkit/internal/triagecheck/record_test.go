@@ -237,8 +237,7 @@ func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 // owner's word, which a change that edits the document does not carry.
 func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testing.T) {
 	leak := func(category string) obj { return with(finding("fp-1", "RED"), obj{"category": category}) }
-	accepted := with(dismissal("fp-1"), obj{"harm": "security", "evidence": []any{"docs/THREAT_MODEL.md:1"}})
-	record := func(t *testing.T, category string, edited, withBase bool) result {
+	record := func(t *testing.T, category, harm string, edited, withBase bool) result {
 		t.Helper()
 		r := newRepo(t)
 		r.commitFile("docs/THREAT_MODEL.md", "accepted: one\n")
@@ -251,19 +250,22 @@ func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testi
 		if withBase {
 			review["origin_base"] = base
 		}
-		return r.recordReview(review, []any{accepted})
+		return r.recordReview(review, []any{
+			with(dismissal("fp-1"), obj{"harm": harm, "evidence": []any{"docs/THREAT_MODEL.md:1"}})})
 	}
-	for _, category := range []string{"security", " Security:Secrets "} {
-		res := record(t, category, true, true)
+	for _, f := range []struct{ category, harm string }{
+		{"security", "none"}, {" Security:Secrets ", "security"}, {"correctness", "security"},
+	} {
+		res := record(t, f.category, f.harm, true, true)
 		wantFailure(t, "a threat model the change edits", res,
 			violating("fp-1: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"))
 	}
-	res := record(t, "security", false, false)
+	res := record(t, "security", "security", false, false)
 	wantFailure(t, "no origin base", res,
 		violating("fp-1: dismissed as an accepted risk with no origin_base to compare its evidence against; the phase recorded none"))
-	mustHold(t, record(t, "security", false, true))
+	mustHold(t, record(t, "security", "security", false, true))
 	// A finding about the document itself is dismissed on what the document says.
-	mustHold(t, record(t, "correctness", true, true))
+	mustHold(t, record(t, "correctness", "none", true, true))
 }
 
 // A no-gain dismissal rests on who can write an input, which only code

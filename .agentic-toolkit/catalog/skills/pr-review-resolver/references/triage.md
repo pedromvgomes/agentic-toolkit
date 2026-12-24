@@ -582,7 +582,7 @@ next pass reviews those commits like any fix.
   the origin base and HEAD, and none is recorded with no origin base to compare against: the
   ledger's recorded `origin_base`, or on pass 1 the review file's. An origin base git cannot resolve refuses the
   record.
-- No security finding is dismissed on evidence in `docs/THREAT_MODEL.md` when that file changed between
+- No finding that is security by its category or its `harm` is dismissed on evidence in `docs/THREAT_MODEL.md` when that file changed between
   the origin base and HEAD, or when there is no origin base to compare against: a change cannot accept
   its own risk.
 - After the step, no tracked file is modified and no untracked file exists that was not there
