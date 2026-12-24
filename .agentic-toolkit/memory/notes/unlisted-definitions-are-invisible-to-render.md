@@ -1,61 +1,57 @@
 ---
 name: unlisted-definitions-are-invisible-to-render
 kind: invariant
-description: No resolution path enumerates definitions/, so a definition on disk that no stack lists is never opened and never reported.
+description: No render path enumerates a catalog, so a catalog definition no stack lists is never opened or reported; only the repo's own local root (.agentic-toolkit/definitions) is scanned.
 anchors:
   - path: source/toolkit/internal/resolver/*.go
     matches:
+      - path: source/toolkit/internal/resolver/entryscan.go
+        blob: 620242969e22
+      - path: source/toolkit/internal/resolver/notes.go
+        blob: f0ac2030f07e
       - path: source/toolkit/internal/resolver/provider.go
-        blob: 008c721626cb
+        blob: c9e7b0058579
       - path: source/toolkit/internal/resolver/requires.go
-        blob: de9ff0d03dc9
+        blob: 4697fbe8480b
       - path: source/toolkit/internal/resolver/resolver.go
-        blob: 022646e73709
+        blob: d9e6b778a2cb
+      - path: source/toolkit/internal/resolver/samefs_internal_test.go
+        blob: 9c020c5874fe
       - path: source/toolkit/internal/resolver/sources.go
-        blob: 91aa5dda5f2e
+        blob: b0e7108b3096
+      - path: source/toolkit/internal/resolver/sources_internal_test.go
+        blob: 092191205a03
       - path: source/toolkit/internal/resolver/types.go
-        blob: f324cf4d5af4
+        blob: 4c7777061eff
   - path: source/toolkit/internal/definitions/walk.go
-    blob: a7f4470eb69f
+    blob: db89875871f5
+  - path: source/toolkit/internal/bump/scan.go
+    blob: 0a15b1ad2e2d
 confidence: verified
 ---
 
-Every definition that reaches a render is reached by a path someone *named*. Two ways in,
-both addressing a file directly:
+A definition reaches a render in one of three ways:
 
-1. A stack manifest entry. `loadStack` iterates `st.EntriesFor(cat)` for each category
-   (`source/toolkit/internal/resolver/resolver.go:202-203`) and populates `s.overlay` only from what that
-   loop yields (`resolver.go:213-226`). Each entry becomes a computed `(bundleDir, fileName)`
-   — `resolveBare` via `bareLayout` (`resolver.go:313-319`), `resolvePath` via `pathLayout`
-   (`resolver.go:323-331`), `resolveURL` via the in-repo path after `.git/`
-   (`resolver.go:338-341`) — and is handed to `parseFromFS` (`resolver.go:380`), which does
-   `fs.Sub` + `ParseBundle`/`ParseFile` on that one location.
-2. A `requires:` on an already-resolved definition. `pullOne` iterates
-   `w.Definition.GetCommon().Requires` (`source/toolkit/internal/resolver/requires.go:99`) and resolves each
-   through the same `resolveBare` (`requires.go:116-119`) — a name, not a scan.
+1. A stack entry. `loadStack` iterates `st.EntriesFor(cat)` for each category
+   (`source/toolkit/internal/resolver/resolver.go:422`) and each entry addresses one file, through
+   `resolveBare`, `resolvePath` or `resolveURL` (`:779`, `:792`, `:809`).
+2. A `requires:` on an already-resolved definition: `pullOne` in
+   `source/toolkit/internal/resolver/requires.go` resolves each through the same `resolveBare` — a
+   name, not a scan.
+3. The entry manifest's own convention root, which *is* a directory scan: `scanEntryRoot`
+   (`source/toolkit/internal/resolver/entryscan.go:61`) takes every definition under `root:`, default
+   `.agentic-toolkit/definitions`. See [[entry-manifest-scan-conventions]].
 
-There is no third way. The closure is seeded by manifest entries and grown only by
-requirements of things already in it, so it can never contain a file nobody referenced.
+None of them enumerates a **catalog** (`.agentic-toolkit/catalog`). So
+`.agentic-toolkit/catalog/skills/foo/SKILL.md` can exist, parse cleanly, and be listed by nothing:
+`agtk render` will not open it and will not mention it. Adding a file to the catalog is not adding a
+definition; listing it in a stack is. A file under the local root needs no listing.
 
-The consequence: `definitions/skills/foo/SKILL.md` can exist, parse cleanly, and be listed by
-nothing. `agtk render` will not open it and will not mention it. There is no "found an
-unreferenced definition" diagnostic, because there is no enumeration to produce one — the
-resolver's diagnostics are all about entries it *did* try to resolve (`DiagOverride` at
-`resolver.go:216`, `DiagUnresolvedRequirement` at `requires.go:105`). Adding a definition file
-is not adding a definition; listing it in a stack is.
+Two functions do enumerate a catalog, and neither is on the render path. `WalkCatalog`
+(`source/toolkit/internal/definitions/walk.go:32`) is called only from
+`source/toolkit/internal/definitions/tests/`, where `catalog_refs_test.go` checks the real catalog's
+references. `ResolveCatalog` (`resolver.go:43`) has one non-test caller, the definition count of the
+bump scan (`source/toolkit/internal/bump/scan.go:362`).
 
-Do not read `source/toolkit/internal/definitions/walk.go` as evidence against this — and do not read it as
-dead code either. `WalkCatalog` (`walk.go:31`) and `isEntryPoint` really do enumerate
-`definitions/`, and they have callers:
-`source/toolkit/internal/definitions/tests/catalog_refs_test.go:19,47,130` and
-`source/toolkit/internal/definitions/tests/catalog_test.go:23`. `catalog_refs_test.go` walks the *real*
-`definitions/` tree and asserts every `requires:` in the catalog resolves to a definition the
-catalog holds. That is a CI guard rail over the whole tree — it is just not on the render
-path. Both walking call sites are under `source/toolkit/internal/definitions/tests/`; no non-test file calls
-`WalkCatalog`.
-
-`source/toolkit/internal/resolver/*.go` is a glob because the claim quantifies — *no* resolution path
-enumerates the catalog. What falsifies it is a discovery pass that does not exist yet, most
-likely a new file in that package, which per-file anchors could never notice (docs/adr/0005).
-`walk.go` is anchored by name because wiring `WalkCatalog` into production is the other way
-this stops being true.
+The resolver anchor is a glob because the claim quantifies: what falsifies it is a discovery pass that
+does not exist yet, most likely a new file in that package (docs/adr/0005).

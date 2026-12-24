@@ -118,8 +118,9 @@ determine".
 
 ## Consequences
 
-- **A claude.ai cloud session cannot verify.** It holds no `GH_TOKEN` or `GITHUB_TOKEN`, and its
-  proxy refuses GitHub's GraphQL endpoint, which is the only place the edit history is exposed.
+- **A claude.ai cloud session cannot verify.** Whether or not it holds a `GH_TOKEN` or
+  `GITHUB_TOKEN`, its proxy refuses GitHub's GraphQL endpoint, which is the only place the edit
+  history is exposed.
   `verify` there answers "could not determine" — never "not trusted", since nothing about the item
   was learned. Verification runs where a token and GraphQL are both reachable, which is the
   factory's own runner.

@@ -6,8 +6,9 @@ label it takes, and the stop each step names.
 ## Verify refusals
 
 - **`could-not-determine`** — a read failed and nothing about the item was learned. A claude.ai
-  cloud session lands here every time: it holds no token, and its proxy refuses GitHub's GraphQL
-  endpoint, the only place the body's edit history is exposed. Stop with that reason. Do not
+  cloud session lands here every time. One that holds a token gets `graphql-unavailable`: its proxy
+  refuses GitHub's GraphQL endpoint, the only place the body's edit history is exposed, so setting
+  or changing a token does not help. Stop with that reason. Do not
   work around it — not by reading the body through `gh`, the GitHub tools or a web fetch, not
   by judging the edit history yourself. Verification runs where a token and GraphQL are both
   reachable.

@@ -4,13 +4,13 @@ kind: invariant
 description: A scoped stamping grant lists each note name with no trailing wildcard, because kebab-case note names nest.
 anchors:
   - path: source/toolkit/internal/curator/curator.go
-    blob: cb07c4d5ea3f
+    blob: 36f18e76803b
   - path: source/toolkit/internal/memory/lint.go
     blob: 69162c090427
 confidence: verified
 ---
 
-`anchorGrants` (`source/toolkit/internal/curator/curator.go:395`) emits one grant per note as
+`anchorGrants` (`source/toolkit/internal/curator/curator.go:402`) emits one grant per note as
 `Bash(<agtk> memory anchor <name>)` with **no trailing wildcard**, so a scoped run stamps one
 note per call. An unscoped run gets the open `anchor*` form, since its scope is the store.
 
@@ -30,7 +30,7 @@ to prevent, reintroduced through the grant meant to enforce it.
 (`source/toolkit/internal/curator/tests/run_test.go:396-409`) asserts the scoped run holds the exact grant
 and not the open `anchor*` one, and `TestAScopedStampingGrantDoesNotReachPrefixedNames`
 (`:411-421`) asserts no stamping grant in a scoped run ends in `*`. The reasoning is also
-written down beside the code, at `source/toolkit/internal/curator/curator.go:382-394`.
+written down beside the code, at `source/toolkit/internal/curator/curator.go:389-401`.
 
 Related: [[curator-write-grant-is-spelled-edit-with-no-mode]], on what the rest of that grant
 does and does not bound.

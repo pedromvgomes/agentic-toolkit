@@ -8,7 +8,7 @@ anchors:
   - path: source/toolkit/internal/cloudinit/git_test.go
     blob: f6bf347a92e0
   - path: .lydite/components.yml
-    blob: e08780405fc9
+    blob: dfb59d8c9a3c
 confidence: suspect
 ---
 

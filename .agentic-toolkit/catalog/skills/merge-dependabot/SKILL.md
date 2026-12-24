@@ -80,14 +80,14 @@ report lists it as **merged by someone else**, and the run goes on with the rest
 ## Identity and credential
 
 The run acts as whatever GitHub credential the session holds — `gh` with `GH_TOKEN` or
-`GITHUB_TOKEN` locally, the session's own GitHub tools in a cloud session. It assumes no account
+`GITHUB_TOKEN`, or the session's own GitHub tools in a cloud session without either. It assumes no account
 of its own and takes none from the repository.
 
 ```bash
 me="$(gh api user --jq .login)"   # the account every comment, push and merge is made as
 ```
 
-In a cloud session, `$me` is the login the session's GitHub tools report for their own account.
+Where `gh` has no credential, `$me` is the login the session's GitHub tools report for their own account.
 `$me` is what makes a request comment the skill's own, so a run that cannot read it posts no
 request comment and counts none: every pull request that needs one is **blocked (credential)**.
 The git instruction's identity rules apply before the first commit, a cloud session's
@@ -174,8 +174,8 @@ beside it and never run it in the foreground. It reads with the session's token 
 nothing.
 
 On every exit, read its meaning in `references/evaluate.md` § "What each exit means". Only exit 0
-and exit 7 (no checks) count as green; the run never answers or resolves a review thread. A cloud
-session has no token: poll as that file's § "Reading the checks without a token" says.
+and exit 7 (no checks) count as green; the run never answers or resolves a review thread. A session
+with no token polls as that file's § "Reading the checks without a token" says.
 
 ### Readings
 

@@ -9,8 +9,8 @@ session (1a), anything else a local one (1b). Sections 2 and 3 apply to both.
 
 ### 1a. Cloud session
 
-A cloud checkout is an ordinary clone with no `gt` bare repo, no `.envrc` and no `gh` credential, so
-do not ask the user about layout or tokens.
+A cloud checkout is an ordinary clone with no `gt` bare repo and no `.envrc`, so do
+not ask the user about layout or tokens.
 
 - Run `agtk cloud init` before the first commit or tag: it sets git's `user.name` and `user.email`
   from `AGTK_GH_USER` and `AGTK_GH_EMAIL` and, when `AGTK_SIGNING_KEY_B64` is set, enables SSH
@@ -18,7 +18,9 @@ do not ask the user about layout or tokens.
   committer is still `Claude <noreply@anthropic.com>`, stop and tell the user.
 - A stop hook may report commits "Unverified" and suggest `--reset-author`. Do not follow it, since
   it undoes the identity; report it to the user.
-- GitHub access goes through the GitHub MCP tools, not `gh` or `GH_TOKEN`.
+- Reach GitHub with `gh` when `GH_TOKEN` or `GITHUB_TOKEN` is set, and with the session's GitHub MCP
+  tools otherwise. The platform may refuse GraphQL whatever the token, which most `gh pr` and
+  `gh issue` commands need; use REST through `gh api` there.
 
 ### 1b. Local repo
 
