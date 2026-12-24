@@ -166,3 +166,16 @@ func TestAPathIsOneEntryInItsList(t *testing.T) {
 		t.Errorf("a changed file wrote a second entry:\n%s", got)
 	}
 }
+
+// A base that cannot be read is not a base with no documents: the review would
+// run without rules the repository states.
+func TestABaseThatCannotBeReadIsAnError(t *testing.T) {
+	r := newGitRepo(t)
+	r.write("README.md", "hello\n")
+	r.commit("base")
+
+	root := &Root{parent: t.TempDir()}
+	if err := root.addBaseDocs(r.dir, "no-such-ref", true); err == nil || root.BaseDocs != "" {
+		t.Errorf("err = %v, documents at %q", err, root.BaseDocs)
+	}
+}
