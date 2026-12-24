@@ -82,6 +82,11 @@ checker refuses any other decision for it.
 A dismissal with no `path:line` that exists at HEAD and supports the reason is not a dismissal;
 the checker refuses it.
 
+When the change edits `docs/THREAT_MODEL.md`, or the phase has no origin base, no dismissal cites that
+file, whatever it rests on, since the change may have written the line. Cite evidence outside it that
+settles the scenario, or escalate. The one exception is a finding outside the security categories whose
+`harm` is `none`, such as one about the document's wording.
+
 A line of code cited as evidence has to stop the scenario on every path it can take. None of these
 does, and a dismissal resting on one is an escalation:
 
