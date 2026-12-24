@@ -88,8 +88,9 @@ the check.
 
 ## Without a token
 
-A session where `agtk` gets no token from `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login — a
-cloud session, whose GitHub access goes through other tools — gets exit 6 at once. It polls for itself instead, under the same clock,
+A session where `agtk` gets no token from `GH_TOKEN`, `GITHUB_TOKEN` or `gh`'s stored login gets
+exit 6 at once. A cloud session may or may not hold one, so run the command first and come here only
+on that exit. The session then polls for itself, under the same clock,
 guard and verdicts: every **5 minutes**, waiting between polls as a background command or with
 whatever the harness offers to wake the session later, never a long foreground sleep. Each poll
 reads, once and for the current head, the check runs and statuses (`gh pr checks <N>`, or the

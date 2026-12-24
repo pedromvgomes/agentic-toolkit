@@ -20,7 +20,7 @@ What each exit of `agtk pr wait` means here:
 
 ## Reading the checks without a token
 
-**Without a token** — a cloud session — the run polls for itself under the same verdicts and the
+**Without a token** — a cloud session may hold none — the run polls for itself under the same verdicts and the
 same 2-hour cap: every 5 minutes, waiting as a background command or with whatever the harness
 offers to wake the session later, never a long foreground sleep. Each poll reads, for the current
 head, the check runs and commit statuses through the session's GitHub tools, and counts
