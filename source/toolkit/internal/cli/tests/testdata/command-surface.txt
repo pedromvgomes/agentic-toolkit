@@ -7,7 +7,7 @@ backlog labels: --json --retired
 backlog labels sync: --full --repo
 backlog list: --json --repo
 backlog state: --json --to
-backlog verify: --json --trusted-app
+backlog verify: --json --sha256 --trusted-app
 bump:
 bump check: --cache --json
 cloud:

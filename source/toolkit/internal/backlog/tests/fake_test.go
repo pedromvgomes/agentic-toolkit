@@ -24,6 +24,11 @@ type fakeReader struct {
 	trust    githubapp.IssueTrust
 	trustErr error
 
+	// labelEvents is what REST answers, apart from trust.LabelEvents, which
+	// is what GraphQL does.
+	labelEvents    []githubapp.LabelEvent
+	labelEventsErr error
+
 	perms   map[string]githubapp.Permission
 	permErr map[string]error
 
@@ -36,6 +41,7 @@ type fakeReader struct {
 
 	permReads     []string
 	trustReads    int
+	eventReads    int
 	labelledReads []string
 	issueReads    []int
 	parentReads   []int
@@ -70,6 +76,11 @@ func (f *fakeReader) ReadIssueTrust(_ context.Context, number int) (githubapp.Is
 	out := f.trust
 	out.Number = number
 	return out, nil
+}
+
+func (f *fakeReader) ReadLabelEvents(context.Context, int) ([]githubapp.LabelEvent, error) {
+	f.eventReads++
+	return f.labelEvents, f.labelEventsErr
 }
 
 func (f *fakeReader) ReadLabelledIssues(_ context.Context, label string) ([]githubapp.Issue, error) {
