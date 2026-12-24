@@ -1486,25 +1486,268 @@
       "path": "source/toolkit/internal/reviewgit/reviewgit.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:error-suppression",
+      "commit": "e30085895579518d943f57d80ac81466e93a82d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:56",
+        "source/toolkit/internal/reviewgit/reviewgit.go:61-63",
+        "source/toolkit/internal/reviewgit/reviewgit.go:340"
+      ],
+      "finding": {
+        "category": "security:error-suppression",
+        "end_line": 63,
+        "failure_scenario": "The checkout's origin is an ssh URL and the server's host key does not match known_hosts, through interception or DNS hijack. A user runs `agtk code-review ask --pr N`. codereview_ask.go:331 loads the pr ledger, and sharedHome.remoteHead (reviewloop/home.go:151) or loopstate.remoteTip (loopstate/loopstate.go:258) calls Repo.Network. ssh writes `Host key verification failed.\\r\\n` and git writes `fatal: Could not read from remote repository.\\n`. `.*\\r` matches the whole ssh line up to its \\r, so the user sees only git's generic `fatal: Could not read from remote repository`. The host key warning is gone, and nothing separates an attack from an outage or a missing key.",
+        "fingerprint": "ebaab18c78cd",
+        "issue": "The progress filter deletes everything before any carriage return, including one that is part of a CRLF line ending. OpenSSH ends its own stderr messages with \\r\\n, so its diagnostics are erased from the error for every ssh remote. That includes the security-relevant ones: the changed host key warning, `Host key verification failed.` and `Permission denied (publickey).` A possible man-in-the-middle is then reported as an ordinary connection failure. This overlaps the correctness axis, because the cause of the failure is lost. The one unconfirmed step is the \\r\\n ending, which comes from knowledge of OpenSSH's logger and was not observed by running it here.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5044294661
+        ],
+        "severity": "AMBER",
+        "start_line": 61,
+        "suggestion": "Remove only text that a carriage return really overwrites, never a CR that belongs to a line ending. For example, normalise `\\r\\n` to `\\n` first, as SplitLines in this file already does, and then apply the filter. Add a test with stderr `Host key verification failed.\\r\\nfatal: lost\\n`."
+      },
+      "fingerprint": "ebaab18c78cd",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/run_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+        "fingerprints": [
+          "077e292de508"
+        ]
+      },
+      "line": 61,
+      "loses": "The owner, whose origin is an ssh URL, loses ssh's own reason for a failed loop command. A changed host key reads the same as an outage or a missing key until they run git by hand.",
+      "needs": [
+        {
+          "condition": "ssh itself fails while a loop command talks to the remote (key refused, host key changed, host unreachable or silent)",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:51"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/home.go:151",
+      "reason": "`.*\\r` is applied to the whole of stderr when a git call fails (reviewgit.go:56, 63). On a line ending in \\r\\n it matches everything up to the \\r, so the line's text is deleted and an empty line is left. OpenSSH ends its log lines that way: I searched this machine's /usr/bin/ssh and found its format string `%.*s` followed by \\r\\n. So 'Host key verification failed.' and the changed-host-key warning are removed, and only git's generic line, which ends in \\n, survives. ssh still refuses the connection, so no access is bypassed and nothing leaks: the harm is a lost explanation, not a security breach. Same defect as 52bb25e78232. The owner directed to delete the time-limit code: https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047830814.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAFailedRunKeepsWhatSSHSays",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e30085895579518d943f57d80ac81466e93a82d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:24",
+        "source/toolkit/internal/reviewgit/reviewgit.go:56",
+        "source/toolkit/internal/reviewgit/reviewgit.go:63",
+        "source/toolkit/internal/reviewgit/run_test.go:37-43"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 63,
+        "failure_scenario": "origin is git@github.com:o/r.git and the key is missing, the host key changed, the host does not resolve, or the server went silent. `agtk code-review loop status --phase pr` reaches Repo.Network (reviewgit.go:145 RemoteHead, loopstate.go:258/262). ssh writes `git@github.com: Permission denied (publickey).\\r\\n` (or `Host key verification failed.\\r\\n`, or `Timeout, server github.com not responding.\\r\\n`), then git writes `fatal: Could not read from remote repository.\\n`. ReplaceAllString removes the whole ssh line, leaving a blank line and git's generic text. The new ssh silence limit therefore never reports that it was a timeout. The CRLF ending comes from knowledge of OpenSSH's log.c; it was not run here. TestAFailedRunLeavesOutOverwrittenProgress only covers a \\r followed by more text on the same line.",
+        "fingerprint": "52bb25e78232",
+        "issue": "The regexp `.*\\r` also matches the carriage return of a CRLF line ending, so any stderr line ending in \\r\\n is deleted whole, not only progress that was overwritten. OpenSSH ends its own log lines with \\r\\n, so the ssh line that names the cause is removed from every failed git call over ssh. Error's contract is to carry git's own complaint, and the user loses the only line that says what to fix.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5044294669
+        ],
+        "severity": "AMBER",
+        "start_line": 63,
+        "suggestion": "Normalise CRLF first (strings.ReplaceAll(stderr, \"\\r\\n\", \"\\n\")), then drop text before a remaining \\r. Add a test whose stderr is `cause\\r\\nfatal: lost\\n` and expects both lines."
+      },
+      "fingerprint": "52bb25e78232",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/run_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+        "fingerprints": [
+          "077e292de508"
+        ]
+      },
+      "line": 63,
+      "loses": "The owner, whose origin is an ssh URL, loses the only line that says what to fix when a loop command cannot reach GitHub, including the one saying that it timed out.",
+      "needs": [
+        {
+          "condition": "ssh itself fails while a loop command talks to the remote (key refused, host unreachable, server silent)",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:51"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/home.go:151",
+      "reason": "Follows from the code: Run filters a failed git's stderr through `.*\\r` (reviewgit.go:56, 63), which deletes any line ending in \\r\\n whole. OpenSSH's messages end that way (its format string in this machine's /usr/bin/ssh ends in \\r\\n), so 'Permission denied (publickey).' and 'Timeout, server ... not responding.' vanish and git's generic text is left. Error's own contract is to carry git's complaint (reviewgit.go:24), and the message of the ssh silence limit is among those lost. TestAFailedRunLeavesOutOverwrittenProgress covers only a \\r with more text after it on the line. Same defect as ebaab18c78cd. The owner directed to delete the time-limit code: https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831232.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAFailedRunKeepsWhatSSHSays",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:denial-of-service",
+      "commit": "e30085895579518d943f57d80ac81466e93a82d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:46-51",
+        "source/toolkit/internal/reviewgit/reviewgit.go:109",
+        "source/toolkit/internal/reviewgit/reviewgit.go:111-125",
+        "source/toolkit/internal/cli/prwait.go:283"
+      ],
+      "finding": {
+        "category": "security:denial-of-service",
+        "end_line": 109,
+        "failure_scenario": "origin is `git@host:r.git`, and either the host is not in known_hosts or the key has a passphrase and no agent holds it. An unattended agent session with a controlling terminal runs `agtk code-review ask --pr N` (codereview_ask.go:331), which reaches Repo.Network through reviewloop/home.go:151 or loopstate/loopstate.go:258. ssh opens /dev/tty, prints its prompt and blocks. ConnectTimeout does not end a local prompt and no keepalive runs yet, and cmd.Run has no context, so the command never returns. A server that finishes key exchange and then stays silent during user authentication holds it the same way.",
+        "fingerprint": "0a41900d6096",
+        "issue": "The change removes the overall deadline on network git commands and relies on ssh's own timeouts, but those do not cover ssh waiting on a person or on authentication. GIT_TERMINAL_PROMPT=0 governs only git's own prompts. ssh still asks on /dev/tty or through SSH_ASKPASS for an unknown host key, a key passphrase or a password, because the command sets no BatchMode. ServerAliveInterval acts only once the session is established. Network's doc comment says it fails where git would otherwise wait for a password, and over ssh it does not. The removed 5-minute and 1-hour contexts were what ended this case. This overlaps the correctness axis.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5044294676
+        ],
+        "severity": "AMBER",
+        "start_line": 106,
+        "suggestion": "Add `-o BatchMode=yes` to sshCommand so that ssh fails instead of prompting, which is what GIT_TERMINAL_PROMPT=0 does for HTTP. Update TestNetworkGivesEachTransportTheLimit to match."
+      },
+      "fingerprint": "0a41900d6096",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/remote_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+        "fingerprints": [
+          "077e292de508"
+        ]
+      },
+      "line": 106,
+      "loses": "The owner loses an unattended review loop: the command waits without end on a prompt nobody sees, and nothing reports it.",
+      "needs": [
+        {
+          "condition": "ssh has something to ask: a key passphrase no agent holds, a password, or a host missing from known_hosts",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:109"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:50",
+      "reason": "Network's comment says it fails where git would otherwise wait for a password (reviewgit.go:111-112), but over ssh it does not. GIT_TERMINAL_PROMPT=0 governs git's own prompts, sshCommand sets no BatchMode (reviewgit.go:109), and Run has no context or deadline (reviewgit.go:46, 51). From knowledge of OpenSSH: ssh asks on the controlling terminal or through SSH_ASKPASS, ConnectTimeout does not cover a local prompt, and ServerAliveInterval runs only in an established session. So a prompt nobody answers holds the command for good. Where ssh has neither a terminal nor an askpass program it fails by itself, and a person at the terminal can answer. `agtk pr wait` is not affected: it reads the loop's state through the API (prwait.go:283). Same defect as b137b2e8a73f. The owner directed to delete the time-limit code: https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831502. ssh may still ask, as with any git command, and Network says so.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestOnlyNetworkIsHandedAKeptVariable",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e30085895579518d943f57d80ac81466e93a82d3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:46-51",
+        "source/toolkit/internal/reviewgit/reviewgit.go:106-112",
+        "source/toolkit/internal/reviewgit/reviewgit.go:122-125"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 109,
+        "failure_scenario": "A user or an agent runs `agtk code-review loop status --phase pr` in a session with a controlling terminal, where origin is an ssh URL. The key has a passphrase not held by an agent, the host is not in known_hosts, or the user normally relies on an authenticated ControlMaster connection. homeOf/remoteTip call Repo.Network (loopstate.go:258, reviewgit.go:145), and ssh opens /dev/tty and prompts. ConnectTimeout covers connecting and ServerAlive runs only in an established session, so neither ends a wait for input. With nobody answering, git, and the agtk command waiting in cmd.Run, never finish. The 5-minute context deadline this change deletes ended that wait.",
+        "fingerprint": "b137b2e8a73f",
+        "issue": "The change removes the wall-clock limit on network git calls and relies on ssh's own timeouts, but those do not cover ssh waiting for a person. GIT_TERMINAL_PROMPT=0 governs git's prompts, not ssh's, and the ssh command does not set BatchMode=yes. ssh can therefore wait without limit for a key passphrase, password or host-key confirmation on /dev/tty or through SSH_ASKPASS. Network's comment promises it `fails where git would otherwise wait for a password`. ControlPath=none makes the prompt more likely, since a user's already authenticated shared connection is no longer used.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5044294683
+        ],
+        "severity": "AMBER",
+        "start_line": 109,
+        "suggestion": "Add `-o BatchMode=yes` to sshCommand so ssh fails instead of prompting, which is what Network documents."
+      },
+      "fingerprint": "b137b2e8a73f",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/remote_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+        "fingerprints": [
+          "077e292de508"
+        ]
+      },
+      "line": 109,
+      "loses": "The owner loses an unattended review loop: the command waits without end on a prompt nobody sees, and nothing reports it.",
+      "needs": [
+        {
+          "condition": "ssh has something to ask: a key passphrase no agent holds, a password, or a host missing from known_hosts",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:109"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/unattended.md:50",
+      "reason": "The same defect as 0a41900d6096, and it follows from the code. sshCommand sets no BatchMode (reviewgit.go:109), GIT_TERMINAL_PROMPT=0 does not reach ssh's own prompts, and Run waits with no deadline (reviewgit.go:46, 51), so a passphrase, password or host-key prompt nobody answers never ends, against what Network's comment promises (reviewgit.go:111-112). ControlPath=none adds one more way to meet a prompt: a user whose shared connection is already authenticated has to authenticate again. The owner directed to delete the time-limit code: https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831913. ssh may still ask, as with any git command, and Network says so.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestOnlyNetworkIsHandedAKeptVariable",
+      "tracked": null
     }
   ],
   "max": 6,
-  "open": {
-    "head": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
-    "opened_by": "run",
-    "pass": 5,
-    "review_base": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
-    "reviewed": {
-      "already_reviewed": true,
-      "at": "2026-12-24T15:41:52Z",
-      "available": false,
-      "cost_usd": 0,
-      "head": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
-      "scope": ""
-    },
-    "started": "2026-12-24T15:41:31Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
   "questions": [
@@ -1838,6 +2081,32 @@
       "pass": 4,
       "recorded": "2026-12-24T09:06:02Z",
       "step": "check",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "e30085895579518d943f57d80ac81466e93a82d3"
+      ],
+      "fingerprints": [
+        "0a41900d6096",
+        "52bb25e78232",
+        "b137b2e8a73f",
+        "ebaab18c78cd"
+      ],
+      "head_after": "e30085895579518d943f57d80ac81466e93a82d3",
+      "head_before": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+      "pass": 5,
+      "recorded": "2026-12-24T15:42:27Z",
+      "reviewed": {
+        "already_reviewed": true,
+        "at": "2026-12-24T15:41:52Z",
+        "available": false,
+        "cost_usd": 0,
+        "head": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+        "scope": ""
+      },
+      "step": "pass",
       "unfixed": [],
       "warnings": []
     }
