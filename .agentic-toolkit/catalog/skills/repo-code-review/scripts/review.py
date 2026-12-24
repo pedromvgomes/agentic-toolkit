@@ -282,13 +282,15 @@ def check_units(value, where, taken):
 
 def read_notes():
     """The review notes at the reviewed commit, stack notes included."""
-    if not os.path.isdir(os.path.join(CODE, ".agentic-toolkit")):
+    if not os.path.exists(os.path.join(CODE, ".agentic-toolkit", "manifest.yaml")):
         return ""
     if not shutil.which("agtk"):
         die("the repository uses agentic-toolkit and agtk is not installed, so its review notes cannot be read")
-    # A note a remote stack carries is read from the source cache alone.
-    if os.path.exists(os.path.join(CODE, ".agentic-toolkit", "lock.yaml")):
-        run(["agtk", "fetch"], cwd=CODE)
+    # A note a remote stack carries is read through the lockfile, from the source
+    # cache alone. A repository may leave its lockfile out of git.
+    if not os.path.exists(os.path.join(CODE, ".agentic-toolkit", "lock.yaml")):
+        run(["agtk", "lock"], cwd=CODE)
+    run(["agtk", "fetch"], cwd=CODE)
     r = subprocess.run(["agtk", "code-review", "notes"], cwd=CODE, capture_output=True, text=True)
     if r.returncode != 0:
         die("agtk could not print the review notes; `agtk update` if the command is unknown to it: " + r.stderr.strip())
@@ -326,8 +328,14 @@ def cmd_init(path, checkout):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
     os.makedirs(WORK)
     write_remote(url)
-    add_code(checkout, p["commit"])
-    notes = read_notes()
+    try:
+        add_code(checkout, p["commit"])
+        notes = read_notes()
+    except SystemExit:
+        # Nothing is started yet, so a second init must find nothing in its way.
+        shutil.rmtree(WORK)
+        git(checkout, "worktree", "prune")
+        raise
 
     tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
     root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
