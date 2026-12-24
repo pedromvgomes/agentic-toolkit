@@ -11,7 +11,8 @@ A pull request is a human case when one or more rows below apply to it. Every ro
 contributes its reason token to the marker's `reasons=`; the comment says each one in the words
 listed under section 4.
 
-Two file sets feed the table:
+Two file sets feed the table. `pages` is the function `references/triage.md` defines under
+"Discovering":
 
 - **The run's own changes.** The commits on the branch whose SHA the run recorded in
   `$work/$n.pushed` when it pushed them. The author a commit claims is never the test: whoever
@@ -19,9 +20,9 @@ Two file sets feed the table:
 
   ```bash
   touch "$work/$n.pushed"   # a pull request the run never pushed to has an empty record
-  gh api --paginate "repos/$repo/pulls/$n/commits" \
-    | jq -rs --rawfile pushed "$work/$n.pushed" '($pushed | split("\n")) as $mine
-                             | add | .[] | select(.sha as $s | $mine | index($s))
+  pages "repos/$repo/pulls/$n/commits?" \
+    | jq -r --rawfile pushed "$work/$n.pushed" '($pushed | split("\n")) as $mine
+                             | select(.sha as $s | $mine | index($s))
                              | "\(.sha) \(.parents | length)"' >"$work/$n.own"
   while read -r c parents; do
     if [ "$parents" -eq 1 ]; then git diff-tree --no-commit-id --name-only -r "$c"
@@ -43,7 +44,8 @@ Two file sets feed the table:
     | jq -r '[.[][] | select(.actor.login == "dependabot[bot]")] | first | .after'
   ```
 
-  Commits are attributed to dependabot by who pushed them, never by the author or the signature
+  The activity log pages by cursor and takes no page number, hence `--paginate` here alone. Commits
+  are attributed to dependabot by who pushed them, never by the author or the signature
   on the commit: both are chosen by whoever writes it, and GitHub signs and marks verified a
   commit created through its API under any author name. The log lists the newest push first, and
   the pages are slurped together so the newest dependabot push is chosen across all of them, not
@@ -57,7 +59,7 @@ Two file sets feed the table:
 | The run changed workflow or action code | Any path in `$n.own.files` under `.github/workflows/` or `.github/actions/`, or named `action.yml` / `action.yaml` anywhere. Also any line dependabot changed in such a file that is not a `uses: <owner>/<repo>[/<path>]@<ref>` line differing from its counterpart only in `<ref>` and its trailing version comment, read from `git diff "$mb" "<dependabot's last commit>" -- <file>`. A `uses:` ref bump alone, which is what a GitHub Actions bump is, is not this case. | `workflow-code` |
 | A major bump's breaking changes have impact here | The major-bump reading names at least one breaking change with an impact on a use in this repository. A reading that could not be completed — no release notes or changelog reachable for a version in the range, or a usage search that could not run — counts as impact: an unread breaking change is never assumed harmless. | `breaking-change` |
 | New transitive dependencies | The transitive diff names at least one package, read at `$sha`, so a package the run's own lockfile regeneration added counts as much as one dependabot's did. | `new-transitive-deps` |
-| The policy requires a review | Any source of the policy read sets `required_approving_review_count` above 0, `require_code_owner_review` to `true` or `require_last_push_approval` to `true`, or classic protection's `required_pull_request_reviews` is present with a nonzero count or either of those flags; or, when protection cannot be read, `reviewDecision` is `REVIEW_REQUIRED`. | `review-required` |
+| The policy requires a review | Any source of the policy read sets `required_approving_review_count` above 0, `require_code_owner_review` to `true` or `require_last_push_approval` to `true`, or classic protection's `required_pull_request_reviews` is present with a nonzero count or either of those flags; or, when protection cannot be read, `reviewDecision` is `REVIEW_REQUIRED` or cannot be read either. | `review-required` |
 | Someone else pushed to the branch | Any commit in the pull request's commit list that is none of: one of the run's own (its SHA is in `$work/$n.pushed`), reachable from dependabot's last commit as defined above, or a merge of the base in, whose changes are the base's. A commit of an earlier run is foreign too, which sends the pull request to a person rather than trusting the author a commit claims. A commit pushed after dependabot's last push by anyone else is foreign whatever its author, signature or verified flag says. Whatever such a commit changed is unread by the run, so nothing about it is exempt. | `foreign-commit` |
 | The title is unparseable or ambiguous | The title does not match the version pattern; matches it more than once; or is a grouped pull request whose body yields no `Updates … from … to …` pair, or carries an `Updates` line that does not match the pattern. | `unparseable-title` |
 
@@ -85,8 +87,8 @@ A pull request is **approved** when one review satisfies every condition below. 
 over REST, where a bot's login carries its `[bot]` suffix:
 
 ```bash
-gh api --paginate "repos/$repo/pulls/$n/reviews" \
-  | jq -s 'add | .[] | {id, state, commit_id, submitted_at, login: .user.login, type: .user.type}'
+pages "repos/$repo/pulls/$n/reviews?" \
+  | jq '{id, state, commit_id, submitted_at, login: .user.login, type: .user.type}'
 ```
 
 1. **Its state is `APPROVED`, and it is its reviewer's standing verdict.** A reviewer's standing

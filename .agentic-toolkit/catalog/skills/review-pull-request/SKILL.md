@@ -166,21 +166,15 @@ Each pass first reads `agtk code-review loop status --phase pr` and routes on it
 
    Read three things off it: whether it reached a verdict (`available`, or the unchanged-head
    reply, which means an earlier pass's verdict stands), the scope it read, and its cost.
-2. List the unresolved threads and mark each one **answered** or **waiting**, using the GraphQL
-   query `pr-review-resolver` uses in its Phase 1. Record the waiting threads' ids and the head
-   commit.
+2. List the unresolved threads and mark each one **answered** or **waiting**, using
+   `agtk pr threads "$repo#<N>" --json`, which prints each comment's `id`, `author` and link and
+   never its text. Record the waiting threads' root comment ids and the head commit.
 
-   Under `--checked-authors`, that query is the text-free one in `pr-review-resolver`'s "Checked
-   authors", never Phase 1's own: it reads each comment's `databaseId` and link, and no comment's
-   `body` or author. Read the logins by REST, as that section does —
-   `gh api --paginate "repos/$repo/pulls/<N>/comments" --jq '.[] | {id, login: .user.login}'` —
-   and take each thread comment's author as the `login` of the review comment whose `id` equals
-   its `databaseId`. A thread is **answered** when its latest comment's `login` equals this
-   loop's own, `gh api user --jq .login`; otherwise, a latest comment with no matching `id`
-   included, it is **waiting**. No comment's text is read in this step.
+   A thread is **answered** when its latest comment's `author` equals this loop's own, `gh api
+   user --jq .login`; otherwise, an empty `author` included, it is **waiting**. No comment's text
+   is read in this step.
 
-   In either mode, read the logins by REST with that same command, and set apart every thread
-   whose comments all have the `login` `lydite[bot]`: it is a lydite mutant thread, neither
+   Set apart every thread whose comments all have the `author` `lydite[bot]`: it is a lydite mutant thread, neither
    answered nor waiting, as "Lydite mutant threads" says. Record which of them no earlier pass
    handed to the resolver.
 3. Under `--checked-authors`, read the authors of every waiting thread, as

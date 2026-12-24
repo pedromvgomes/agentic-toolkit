@@ -43,13 +43,12 @@ Stop, and say which applies, if any of these hold:
   second is not a thing to recover from.
 
   ```bash
-  gh pr list --head <branch> --state open --json number,url,isCrossRepository \
-    --jq '.[] | select(.isCrossRepository == false) | .url'
+  gh api "repos/{owner}/{repo}/pulls?state=open&head={owner}:<branch>" \
+    --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | .html_url'
   ```
 
-  Only a pull request with `isCrossRepository == false` counts. `--head` matches a branch name
-  alone, and a fork can open a pull request whose head carries the same name; counting it would
-  refuse to open this branch's own.
+  Only a pull request whose head is in this repository counts. A fork can open one whose head
+  carries the same branch name; counting it would refuse to open this branch's own.
 
 Follow the repo's git rules for everything below: establish the layout, read the GitHub user
 from the root `.envrc` before any `gh` call, and never merge.
@@ -186,6 +185,9 @@ MMD_<hex>
 gh pr create --base <base> --title "$(cat "$title")" --body-file <body>
 rm -f "$title"
 ```
+
+Where GraphQL is refused, the git instruction's REST form of `gh pr create` takes the same title,
+base and body file.
 
 The body says what the change does and why, and links whatever it closes. When the caller names
 a backlog item, the body carries `Closes #<item>`; on a Feature's last slice it also carries

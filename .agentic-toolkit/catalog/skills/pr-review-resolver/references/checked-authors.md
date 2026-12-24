@@ -39,12 +39,14 @@ An author is **checked** when it is one of:
   posted on this pull request. An App's account is its slug with `[bot]` appended:
 
   ```bash
-  gh api --paginate "repos/$repo/pulls/<N>/reviews" \
-    --jq '.[] | select(.user.type == "Bot" and (.body | contains("<!-- agtk:review"))) | .user.login' \
+  set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+  pages "repos/$repo/pulls/<N>/reviews?" \
+    | jq -r 'select(.user.type == "Bot" and (.body | contains("<!-- agtk:review"))) | .user.login' \
     | sort -u
   ```
 
-  Exactly one login is the review App's. None, or more than one, and no `[bot]` login counts.
+  Every `pages` below is this function, defined again in each Bash call that uses it. Exactly one
+  login is the review App's. None, or more than one, and no `[bot]` login counts.
 - **an account with write access to the repository**:
 
   ```bash
@@ -65,34 +67,16 @@ App's login above carries, so a GraphQL `author.login` never matches that login,
 comparison would have to guess at the suffix.
 
 **No text is read before every author is settled.** Under `--checked-authors`, Phase 1 reads the
-threads with this query in place of its own. It carries each unresolved thread's structure and
-each comment's `databaseId` and link, and no comment's `body` or author:
+threads with `agtk pr threads`, which prints each thread's state and each comment's `id`, author and
+link, and never a comment's text. It reads the authors by REST. The other two lists name their
+authors without their text:
 
 ```bash
-gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<PR> -f query='
-  query($owner: String!, $repo: String!, $number: Int!) {
-    repository(owner: $owner, name: $repo) {
-      pullRequest(number: $number) {
-        reviewThreads(first: 100) {
-          nodes {
-            id isResolved isOutdated path line
-            comments(first: 50) { nodes { databaseId url } }
-          }
-        }
-      }
-    }
-  }'
-```
-
-Then read the authors, and no text:
-
-```bash
-gh api --paginate "repos/$repo/pulls/<N>/comments" \
-  --jq '.[] | {id, login: .user.login, url: .html_url}'
-gh api --paginate "repos/$repo/pulls/<N>/reviews" \
-  --jq '.[] | select((.body // "") != "") | {id, login: .user.login, url: .html_url}'
-gh api --paginate "repos/$repo/issues/<N>/comments" \
-  --jq '.[] | {id, login: .user.login, url: .html_url}'
+agtk pr threads "$repo#<N>" --json
+pages "repos/$repo/pulls/<N>/reviews?" \
+  | jq -c 'select((.body // "") != "") | {id, login: .user.login, url: .html_url}'
+pages "repos/$repo/issues/<N>/comments?" \
+  | jq -c '{id, login: .user.login, url: .html_url}'
 ```
 
 **A loop's report is never input.** A conversation comment whose body starts with
@@ -103,16 +87,15 @@ selection, which prints ids and no body, and drop each from the third listing be
 read:
 
 ```bash
-gh api --paginate "repos/$repo/issues/<N>/comments" \
-  --jq '.[] | select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'
+pages "repos/$repo/issues/<N>/comments?" \
+  | jq 'select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'
 ```
 
-- A **thread comment**'s author is the `login` of the review comment whose `id` equals its
-  GraphQL `databaseId`. A thread comment with no such review comment has an author nobody read,
-  and is not checked. A thread whose comments are all by `lydite[bot]` is left alone and its
+- A **thread comment**'s author is the `author` `agtk pr threads` prints for it. An empty one is
+  an account nobody can check, and is not checked. A thread whose comments are all by `lydite[bot]` is left alone and its
   text is never read. While any other unresolved thread holds a comment that is not checked, the
   run stops with **unchecked thread** here, before the text of any thread is read. Only when every
-  comment of every other unresolved thread is checked, read each one's text by its `databaseId`:
+  comment of every other unresolved thread is checked, read each one's text by its `id`:
 
   ```bash
   gh api "repos/$repo/pulls/comments/<id>" --jq '{login: .user.login, body}'
@@ -131,8 +114,8 @@ An item's author does not change, so the text read by its `id` is the checked au
 `login` there differs from the listing's is not read, and on a thread comment that is an unchecked
 thread. An item missing from the listings is not read either.
 
-The Phase 5.4 re-read uses the text-free query too, and tells its own replies apart by the first
-listing's `login` for each `databaseId`.
+The Phase 5.4 re-read uses `agtk pr threads` too, and tells its own replies apart by each comment's
+`author`.
 
 Without `--checked-authors`, nothing here applies, and every unresolved thread is handled as
 "Unattended mode" says.

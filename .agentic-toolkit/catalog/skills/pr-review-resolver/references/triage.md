@@ -816,10 +816,11 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   ```bash
   agtk code-review loop report --phase pr > <ledger dir>/pr-loop-report.md
   gh api user --jq .login        # this account's <login>
-  gh api --paginate repos/{owner}/{repo}/issues/<N>/comments \
-    --jq '.[] | select(.user.login == "<login>" and (.body | startswith("<!-- agtk:loop-report pr -->"))) | .id'
+  set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+  pages 'repos/{owner}/{repo}/issues/<N>/comments?' \
+    | jq 'select(.user.login == "<login>" and (.body | startswith("<!-- agtk:loop-report pr -->"))) | .id'
   # none printed: create it
-  gh pr comment <N> --body-file <ledger dir>/pr-loop-report.md
+  gh api repos/{owner}/{repo}/issues/<N>/comments -F body=@<ledger dir>/pr-loop-report.md
   # an id printed: update that comment
   gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<ledger dir>/pr-loop-report.md
   ```

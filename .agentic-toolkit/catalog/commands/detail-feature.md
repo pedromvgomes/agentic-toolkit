@@ -94,8 +94,9 @@ and how they are ordered:
 
 ```bash
 repo="<owner/repo>"; feature=<N>
-gh issue view "$feature" --repo "$repo" --json title,body,labels,state
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" --jq '.[] | [.number, .state, .title, ([.labels[].name] | join(","))] | @tsv'
+gh api "repos/$repo/issues/$feature" --jq '{title, body, state, labels: [.labels[].name]}'
+set -o pipefail; pages() { local p b; for p in $(seq 40); do b="$(gh api "${1}per_page=100&page=$p")" || return 1; jq -c '.[]' <<<"$b"; [ "$(jq length <<<"$b")" -eq 100 ] || return 0; done; return 1; }
+pages "repos/$repo/issues/$feature/sub_issues?" | jq -r '[.number, .state, .title, ([.labels[].name] | join(","))] | @tsv'
 ```
 
 The Feature must carry `agtk:feature`; anything else → **stop** and say what it is. Its body is
@@ -226,8 +227,9 @@ A second run of this command on the same Feature must not duplicate its items. R
 sub-issues first:
 
 ```bash
-gh api --paginate "repos/$repo/issues/$feature/sub_issues" \
-  --jq '.[] | [.number, .state, .title] | @tsv'
+# with `pages` defined as above
+pages "repos/$repo/issues/$feature/sub_issues?" \
+  | jq -r '[.number, .state, .title] | @tsv'
 ```
 
 An item whose title matches a sub-issue's already exists: pass that number rather than creating

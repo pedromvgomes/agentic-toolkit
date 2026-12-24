@@ -61,15 +61,14 @@ If every task is `done` or `dropped` and `body_changed` is unset, check for a pu
 from this repository:
 
 ```bash
-gh pr list --repo "$repo" --head "$branch" --state open \
-  --json number,url,isCrossRepository,headRepositoryOwner,baseRefName \
-  | jq -r --arg base "$source" \
-      '.[] | select(.isCrossRepository == false and .baseRefName == $base) | "\(.number) \(.url)"'
+gh api "repos/$repo/pulls?state=open&per_page=100&head=${repo%%/*}:$branch" \
+  | jq -r --arg base "$source" --arg repo "$repo" \
+      '.[] | select(.head.repo.full_name == $repo and .base.ref == $base) | "\(.number) \(.html_url)"'
 ```
 
-`--head` matches a branch name alone, and the name is public — it is in the progress comment — so
-a fork can open a pull request whose head carries the same name. Only a pull request with
-`isCrossRepository == false` and `baseRefName` equal to `$source` is this item's; every other one
+The branch name is public — it is in the progress comment — so a fork can open a pull request
+whose head carries the same name. Only a pull request whose head is in `$repo` and whose base is
+`$source` is this item's; every other one
 the list returns is ignored, never reviewed, waited on, labelled or linked.
 
 Exactly one matches → it is `$pr`, its URL `$pr_url`, and the run skips to step 8's review loop
