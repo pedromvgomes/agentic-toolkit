@@ -12,23 +12,20 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 )
 
-// answerPrefix opens a reply that answers a question.
-const answerPrefix = "agtk:"
+// answerPrefix opens, before a colon, a reply that answers a question.
+const answerPrefix = "agtk"
 
 // ParseAnswer reads body as an answer, "agtk: <option>" and whatever follows
 // the option, and is false when it does not start as one. The option is
 // whatever word was written, offered or not.
 func ParseAnswer(body string) (option, how string, ok bool) {
-	body = strings.TrimSpace(body)
-	if len(body) < len(answerPrefix) || !strings.EqualFold(body[:len(answerPrefix)], answerPrefix) {
+	prefix, rest, _ := strings.Cut(strings.TrimSpace(body), ":")
+	words := strings.Fields(rest)
+	if !strings.EqualFold(prefix, answerPrefix) || len(words) == 0 {
 		return "", "", false
 	}
-	rest := strings.TrimSpace(body[len(answerPrefix):])
-	word := rest
-	if n := strings.IndexFunc(rest, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' }); n >= 0 {
-		word, how = rest[:n], strings.TrimSpace(rest[n:])
-	}
-	option = strings.ToLower(strings.TrimRight(word, ".,:;!"))
+	how = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), words[0]))
+	option = strings.ToLower(strings.TrimRight(words[0], ".,:;!"))
 	return option, how, option != ""
 }
 

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,5 +160,39 @@ func TestADeferralIsOfferedAsLeavingTheCodeAsItIs(t *testing.T) {
 	body := reviewpost.QuestionBody(bugQuestion())
 	if !strings.Contains(body, "saying what is still wrong") || !strings.Contains(body, "The code stays as it is") || strings.Contains(body, "taken out") {
 		t.Errorf("a deferral is offered as:\n%s", body)
+	}
+}
+
+// Each part of a question is a paragraph of its own, and one with nothing to say is
+// left out.
+func TestEachPartOfAQuestionIsItsOwnParagraph(t *testing.T) {
+	const reply = "\n<sub>A reply counts from any account that can push to this repository.</sub>\n"
+	bug := bugQuestion()
+	bug.Redesigned = ""
+	bug.Tried = append(bug.Tried, reviewpost.Attempt{Pass: 2, Path: "a.go", Line: 5, Outcome: "unfixed"})
+	body := reviewpost.QuestionBody(bug)
+	if want := "\n\n**What was tried:**\n\n- pass 1, `a.go:4`, fixed in aaaaaaaaaaaa: off by one\n- pass 2, `a.go:5`, unfixed\n\n**To decide, reply"; !strings.Contains(body, want) {
+		t.Errorf("the question lacks %q:\n%s", want, body)
+	}
+	if strings.Contains(body, "Why the reports were refused") || !strings.HasSuffix(body, reply) {
+		t.Errorf("a bug's question is:\n%s", body)
+	}
+
+	errs := slices.Repeat([]string{"no such file"}, 11)
+	for n, more := range map[int]string{10: "", 11: "- and 1 more\n"} {
+		body := reviewpost.QuestionBody(reviewpost.Question{QuestionRef: reviewpost.QuestionRef{ID: "x", Pass: 2, Options: []string{reviewpost.OptionMore}},
+			About: reviewpost.AskRejected, Why: "Three reports were refused.", Errors: errs[:n]})
+		want := "\n\n**The review loop needs your decision.** Three reports were refused.\n\n**Why the reports were refused:**\n\n" +
+			strings.Repeat("- no such file\n", 10) + more + "\n**To decide, reply"
+		if !strings.Contains(body, want) || !strings.HasSuffix(body, reply) {
+			t.Errorf("a question with %d refusals lacks %q:\n%s", n, want, body)
+		}
+	}
+}
+
+func TestAQuestionOnAChangeThatAddsNoFileKeepsItsOwn(t *testing.T) {
+	_, files := reviewpost.BuildQuestions([]reviewpost.Question{bugQuestion()}, githubapp.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{})
+	if len(files) != 1 || files[0].Path != "a.go" {
+		t.Errorf("the question is laid out as %+v", files)
 	}
 }

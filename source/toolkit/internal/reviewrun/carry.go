@@ -48,7 +48,7 @@ func (r *Review) Carry(findings []Finding) {
 		}
 		f := &r.Findings[i]
 		f.Carried, f.Origin = c.Carried, mergeOrigin(f.Origin, c.Origin)
-		if c.Severity.Rank() < f.Severity.Rank() {
+		if c.Severity.AtOrAbove(f.Severity) {
 			f.Severity = c.Severity
 		}
 	}

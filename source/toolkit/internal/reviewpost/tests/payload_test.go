@@ -1007,3 +1007,20 @@ func TestTheSummaryCountsOnlyPreexistingFindings(t *testing.T) {
 		t.Errorf("a review with no pre-existing finding mentions origin:\n%s", payload.Body)
 	}
 }
+
+// A carried finding says so on its thread, and in the review's body when it has none.
+func TestACarriedFindingShowsItsHistoryWhereverItIsPosted(t *testing.T) {
+	inline, unplaced := finding("a.go", at(4), at(4), "correctness"), finding("", nil, nil, "correctness")
+	inline.Carried = &reviewrun.Carried{Outcome: "unfixed", Reason: "the suite failed"}
+	unplaced.Carried = inline.Carried
+	payload, _ := reviewpost.Build(reviewWith(inline, unplaced), githubapp.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{"a.go": {4: true}})
+	if len(payload.Comments) != 1 {
+		t.Fatalf("the findings were laid out as %+v", payload)
+	}
+	const want = "\n**Carried from the review before this pull request:** its fix landed no commit. the suite failed\n"
+	for where, body := range map[string]string{"the thread": payload.Comments[0].Body, "the body": payload.Body} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s does not say %q:\n%s", where, want, body)
+		}
+	}
+}

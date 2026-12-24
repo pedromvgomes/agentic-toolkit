@@ -45,9 +45,9 @@ func HandedOn(phase string) string {
 }
 
 // handedOn is every finding that stands carried or asked, sorted. Only a later
-// fix of it, the owner's acceptance or a deferral its owner chose settles one:
-// a real finding is not closed because its fix failed. One whose question is
-// answered stands no longer: the next pass carries the answer out.
+// fix of it, the owner's acceptance or their answer settles one: a real finding
+// is not closed because its fix failed. An answer settles what the passes before
+// it left open, and the next pass carries it out.
 func handedOn(ledger obj) []string {
 	standing := map[string]bool{}
 	answers := bugAnswers(ledger)
@@ -57,15 +57,11 @@ func handedOn(ledger obj) []string {
 			continue
 		}
 		fp := ledgerdoc.AsString(e["fingerprint"])
-		switch answer := answers[fp]; e["outcome"] {
+		switch e["outcome"] {
 		case "carried", "asked":
-			standing[fp] = !answer.answers(ledgerdoc.AsInt(e["pass"]))
+			standing[fp] = !answers[fp].answers(ledgerdoc.AsInt(e["pass"]))
 		case "fixed", "accepted":
 			delete(standing, fp)
-		case "deferred":
-			if answer.Option == AnswerDefer {
-				delete(standing, fp)
-			}
 		}
 	}
 	maps.DeleteFunc(standing, func(_ string, stands bool) bool { return !stands })

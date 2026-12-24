@@ -101,3 +101,13 @@ func TestAFixersDeferralGoesToTheDismissalCheck(t *testing.T) {
 		t.Error("a deferral nobody answered for is recorded as the owner's")
 	}
 }
+
+// The pass after an answer is the one that carries it out, so its findings
+// document names the finding though the review did not raise it again.
+func TestAPassThatLeavesOutAnAnsweredFindingIsRefused(t *testing.T) {
+	r, _ := openRed(t)
+	r.answered(reviewloop.AnswerDefer)
+	r.mustBegin("pass")
+	wantFailure(t, "a pass without the answered finding", r.recordPass([]any{}, []any{}),
+		refusedReport("fp-1: the owner answered defer, and the findings document leaves it out; this pass carries the answer out"))
+}

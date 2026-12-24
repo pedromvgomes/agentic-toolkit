@@ -153,6 +153,9 @@ func TestACarriedFindingKeepsThePhaseFromClean(t *testing.T) {
 	r.recordStep([]obj{finding(1, "fp-1", "RED", "fix", "carried")}, nil, nil)
 	wantFields(t, "a phase with a carried finding", r.status(),
 		map[string]any{"next": "carried", "standing": []any{"fp-1"}, "carried": []any{"fp-1"}})
+	if got := r.mustReport(); !strings.Contains(got, "Carried: no further fix is tried in this phase; the findings stand.") {
+		t.Errorf("the report does not say how the phase ended:\n%s", got)
+	}
 	_, res := r.openReview(nil)
 	wantFailure(t, "a review of a carried phase", res,
 		"refused: the phase is carried: nothing is left to review but findings a redesign did not close\n")
@@ -210,5 +213,32 @@ func TestReportNamesRedesignsAndWhatTheyDidNotClose(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report has no %q:\n%s", want, got)
 		}
+	}
+}
+
+// What joins two findings in one chain is a fix they share, by making it or by
+// landing on it, or the redesign they were carried from. Nothing else does.
+func TestAChainHoldsOnlyWhatSharesAFixOrARedesign(t *testing.T) {
+	from := func(fp, chain string) obj {
+		f := finding(1, fp, "RED", "fix", "unfixed")
+		f["redesigned_chain"] = chain
+		return f
+	}
+	ledger := obj{"entries": []any{
+		fixed(1, "one", "c1"), fixed(1, "same-commit", "c1"), fixed(1, "alone", "c2"),
+		from("carried", "r1"), from("carried-too", "r1"), from("carried-alone", "r2"),
+		finding(1, "in-none", "RED", "fix", "unfixed"), fixed(2, "on-one", "c3", landing("c1", "one")),
+	}}
+	var got []string
+	for _, chain := range chains(ledger) {
+		var fps []string
+		for _, e := range chain {
+			fps = append(fps, e["fingerprint"].(string))
+		}
+		got = append(got, strings.Join(fps, " "))
+	}
+	want := []string{"alone", "carried carried-too", "carried-alone", "one same-commit on-one"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the chains are %q, want %q", got, want)
 	}
 }

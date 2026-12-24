@@ -80,6 +80,9 @@ func TestAnUnreadableLedgerIsSetAside(t *testing.T) {
 			if len(lost) != 1 {
 				t.Errorf("the unreadable ledger was not set aside: %v", lost)
 			}
+			if asked, held := r.ledger()["questions"]; held {
+				t.Errorf("a loop that asked nothing starts over holding the questions %v", asked)
+			}
 		})
 	}
 	r := newRepo(t)

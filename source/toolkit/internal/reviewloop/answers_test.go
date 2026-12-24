@@ -56,7 +56,9 @@ func TestAnAnswerDoesNotCoverALaterPass(t *testing.T) {
 	r.mustBegin("pass")
 	r.recordStep([]obj{finding(1, "fp-1", "RED", "fix", "unfixed")}, []string{"fp-1"}, nil)
 	r.answer(Answer{Option: AnswerDirect, Finding: "fp-1", How: "so"})
-	wantFields(t, "answered", r.status(), map[string]any{"next": "review"})
+	wantFields(t, "answered", r.status(), map[string]any{"next": "review", "answered": []any{map[string]any{
+		"question": "q.direct", "option": "direct", "finding": "fp-1", "how": "so", "by": "owner", "url": "https://x/1",
+		"at": "2026-01-02T03:04:05Z", "passes": 1.0}}})
 	r.mustBegin("pass")
 	r.recordStep([]obj{finding(2, "fp-1", "RED", "fix", "unfixed")}, []string{"fp-1"}, nil)
 	wantFields(t, "left open again", r.status(), map[string]any{"next": "stalled", "standing": []any{"fp-1"}})
@@ -69,7 +71,7 @@ func TestTheReportShowsTheOwnersAnswers(t *testing.T) {
 	r.answer(Answer{Option: AnswerDirect, Finding: "fp-1", How: "x\n## Forged <!-- c -->"})
 	r.answer(Answer{Option: AnswerStop, Finding: "fp-1"})
 	got := r.mustReport()
-	for _, want := range []string{"### Answered by the owner", "by owner: https://x/1", "the owner ended the loop"} {
+	for _, want := range []string{"### Answered by the owner", "direct, by owner: https://x/1. x ## Forged", "stop, by owner: https://x/1\n", "the owner ended the loop"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report does not say %q:\n%s", want, got)
 		}
@@ -147,8 +149,10 @@ func TestAStatusWithoutAnswersNamesNone(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
 	got := r.status()
-	if v, ok := got["answered"]; ok {
-		t.Errorf("a phase nobody answered has %v answered", v)
+	for _, key := range []string{"answered", "carried", "chains"} {
+		if v, ok := got[key]; ok {
+			t.Errorf("a phase nobody answered and that found nothing has %v %s", v, key)
+		}
 	}
 	r.onPhase(func(l *Ledger) {
 		if a, ok := l.OwnerAnswer("fp-1"); ok {

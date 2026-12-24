@@ -162,3 +162,22 @@ func TestAQuestionListsTheFirstErrorsAndCountsTheRest(t *testing.T) {
 		t.Errorf("%d errors are shown and the rest not counted:\n%s", shown, body)
 	}
 }
+
+func TestAQuestionIsNotAskedAfterItself(t *testing.T) {
+	first, second := reviewpost.QuestionRef{Pass: 1}, reviewpost.QuestionRef{Pass: 2}
+	early, late := githubapp.AnsweredThread{CreatedAt: "2026-01-01T00:00:00Z"}, githubapp.AnsweredThread{CreatedAt: "2026-01-02T00:00:00Z"}
+	for name, c := range map[string]struct {
+		a, b     reviewpost.QuestionRef
+		on, than githubapp.AnsweredThread
+		want     bool
+	}{
+		"itself":                        {first, first, early, early, false},
+		"a later pass at the same time": {second, first, early, early, true},
+		"a later thread":                {first, second, late, early, true},
+		"an earlier thread":             {second, first, early, late, false},
+	} {
+		if got := reviewpost.AskedAfter(c.a, c.on, c.b, c.than); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
