@@ -12,8 +12,8 @@ import (
 )
 
 // carriedFindings is what the local review phase of the pull request's branch
-// left open, for the first review of the pull request to post beside its own
-// findings. It is empty once a review of this pull request posted them.
+// left open and no review of the pull request has posted, for the next one to
+// post beside its own findings.
 //
 // The ledger is the record of that rather than the pull request: a run that
 // reads with a token never learns which reviews are the App's, and has to know
@@ -26,7 +26,7 @@ import (
 // A fork's pull request is given nothing: its author names its branch, and could
 // name one whose private findings are on this machine.
 //
-// kept is the same findings as the ledger holds them, for carryIn.
+// kept is the same findings as the ledger holds them, for carryIn and handOver.
 func carriedFindings(env *Env, root string, t *pullRequestTarget) (out []reviewrun.Finding, kept []reviewloop.OpenFinding, err error) {
 	if t.pr.Fork {
 		return nil, nil, nil
@@ -102,12 +102,16 @@ func carryIn(root string, t *pullRequestTarget, kept []reviewloop.OpenFinding) e
 	return nil
 }
 
-// handOver records that the review just posted holds every carried finding. A
+// handOver records that the review just posted holds the findings of kept. A
 // ledger that cannot be written fails nothing: the review is on the pull
 // request, and the next one withholds a finding whose thread it can see.
-func handOver(env *Env, root string, t *pullRequestTarget) {
-	if err := reviewloop.HandOver(root, t.pr.HeadRef, t.pr.HeadSHA, t.pr.Number); err != nil {
-		fmt.Fprintf(env.Stderr, "agtk: the local ledger does not record that its open findings were posted, so the next review may add them again: %v\n", err)
+func handOver(env *Env, root string, t *pullRequestTarget, kept []reviewloop.OpenFinding) {
+	fingerprints := make([]string, len(kept))
+	for i, o := range kept {
+		fingerprints[i] = o.Fingerprint
+	}
+	if err := reviewloop.HandOver(root, t.pr.HeadRef, t.pr.HeadSHA, t.pr.Number, fingerprints); err != nil {
+		fmt.Fprintf(env.Stderr, "agtk: the local ledger does not record that the carried findings were posted, so the next review may add them again: %v\n", err)
 	}
 }
 

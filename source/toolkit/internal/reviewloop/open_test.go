@@ -52,15 +52,44 @@ func TestOnlyWhatTheLocalPhaseLeftUnsettledIsOpen(t *testing.T) {
 	}
 
 	r.git("checkout", "--quiet", "-b", "elsewhere")
-	if err := HandOver(r.dir, "feat", r.head(), 7); err != nil {
-		t.Fatal(err)
-	}
+	r.handOver(7, "carried", "unchecked", "unfixed")
 	if got := r.openAt(7); got != nil {
 		t.Errorf("findings handed over to the pull request are still open for it: %v", got)
 	}
 	if got := r.openAt(8); !slices.Equal(got, want) {
 		t.Errorf("another pull request of the branch is left %v, want %v", got, want)
 	}
+}
+
+func (r *repo) handOver(pr int, fingerprints ...string) {
+	r.t.Helper()
+	if err := HandOver(r.dir, "feat", r.head(), pr, fingerprints); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// A hand-over settles the findings it names and no other, and adds to the ones
+// before it. One to another pull request starts anew.
+func TestAHandOverCoversOnlyTheFindingsItNames(t *testing.T) {
+	r := newRepo(t)
+	r.mustBegin("pass")
+	r.recordStep([]obj{finding(1, "a", "RED", "fix", "unfixed")}, nil, nil)
+	want := func(what string, pr int, open ...string) {
+		t.Helper()
+		if got := r.openAt(pr); !slices.Equal(got, open) {
+			t.Errorf("%s, %v is open for pull request %d, want %v", what, got, pr, open)
+		}
+	}
+
+	r.handOver(7, "a")
+	want("with a handed over", 7)
+	r.editEntries(finding(2, "b", "RED", "fix", "unfixed"))
+	want("with b opened since", 7, "b unfixed")
+	r.handOver(7, "b")
+	want("with both handed over", 7)
+	r.handOver(8, "b")
+	want("with b handed to another", 8, "a unfixed")
+	want("with b handed to another", 7, "a unfixed", "b unfixed")
 }
 
 // editEntries appends entries to the stored ledger.

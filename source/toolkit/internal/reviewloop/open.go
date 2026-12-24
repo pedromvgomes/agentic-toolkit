@@ -35,24 +35,35 @@ type OpenFinding struct {
 	Chain []obj
 }
 
-// OpenFindings is every finding the local phase of branch leaves open, for the
-// first review of pull request pr, whose head is head. It is empty once they
-// were handed over to pr, and when the branch has no local ledger. lost says
-// why a ledger that exists cannot be read for head.
+// OpenFindings is every finding the local phase of branch leaves open and that
+// was not handed over to pull request pr, whose head is head. It is empty when
+// the branch has no local ledger. lost says why a ledger that exists cannot be
+// read for head.
 func OpenFindings(dir, branch, head string, pr int) (findings []OpenFinding, lost string, err error) {
 	l, lost, err := readLocal(dir, branch, head)
 	if l == nil || err != nil {
 		return nil, lost, err
 	}
-	if handed, ok := l.doc["handed_over"].(obj); ok && ledgerdoc.AsInt(handed["pull_request"]) == int64(pr) {
-		return nil, "", nil
-	}
-	return l.openFindings(), "", nil
+	handed := l.handedOver(pr)
+	return slices.DeleteFunc(l.openFindings(), func(f OpenFinding) bool {
+		return slices.Contains(handed, f.Fingerprint)
+	}), "", nil
 }
 
-// HandOver records that the open findings of branch's local phase are on pull
-// request pr, whose head is head, so no later review of it adds them again.
-func HandOver(dir, branch, head string, pr int) error {
+// handedOver is the fingerprints of the findings handed over to pull request pr.
+func (l *Ledger) handedOver(pr int) []string {
+	handed, _ := l.doc["handed_over"].(obj)
+	if ledgerdoc.AsInt(handed["pull_request"]) != int64(pr) {
+		return nil
+	}
+	return ledgerdoc.AsStrings(handed["fingerprints"])
+}
+
+// HandOver records that the findings of branch's local phase that fingerprints
+// names are on pull request pr, whose head is head, so no later review of it
+// adds them again. It adds to what was handed over to pr before, and replaces
+// what was handed over to another pull request.
+func HandOver(dir, branch, head string, pr int, fingerprints []string) error {
 	path, err := branchLedgerPath(reviewgit.Repo{Dir: dir}, branch, "local")
 	if err != nil {
 		return err
@@ -69,7 +80,8 @@ func HandOver(dir, branch, head string, pr int) error {
 	if l == nil {
 		return ledgerdoc.Refuse("the local ledger of %s is gone: %s", branch, lost)
 	}
-	l.doc["handed_over"] = obj{"pull_request": int64(pr), "at": now()}
+	l.doc["handed_over"] = obj{"pull_request": int64(pr), "at": now(),
+		"fingerprints": ledgerdoc.StrsToAny(append(l.handedOver(pr), fingerprints...))}
 	return save(path, l.doc)
 }
 

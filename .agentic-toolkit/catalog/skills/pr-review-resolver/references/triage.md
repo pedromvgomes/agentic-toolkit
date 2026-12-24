@@ -865,7 +865,8 @@ review found too is posted once. Each comment states what the local phase did, a
 `<!-- agtk:carried v1 outcome=… -->` marker gives how the finding ended there: `carried`, `unfixed`,
 `left` or `undecided`. The same findings, with every earlier attempt at each, are written to the `pr` ledger's `carried_in`
 just before the review is posted; when that fails nothing is posted, and running the review again does
-both. The local ledger then holds `handed_over`, and no later review adds them again.
+both. The local ledger then names them in `handed_over`, so no later review of that pull request adds
+them again, and the next one adds what the `local` phase has left open since.
 
 ## The Dismissal check
 

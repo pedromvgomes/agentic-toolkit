@@ -282,6 +282,25 @@ func TestEverySaveOfAPullRequestPassHasTheUsersToken(t *testing.T) {
 	}
 }
 
+// A review posts what the local phase left open since the one before it, and
+// nothing that one posted.
+func TestALaterReviewCarriesOnlyWhatWasLeftOpenSince(t *testing.T) {
+	t.Parallel()
+	l := newLocalPhase(t)
+	a, b, landed := bug(4, "first"), bug(4, "second"), bug(4, "landed")
+	// A dismissal no check reached is open, and beside a landed fix it lets
+	// another pass begin, which a finding left unfixed does not.
+	l.begin("pass")
+	fixed := decided(landed, map[string]any{"outcome": "fixed", "commit": l.commit(1)})
+	if code := l.report([]reviewrun.Finding{a, landed}, decided(a, dismissed), fixed); code != 0 {
+		t.Fatalf("the pass was not recorded: %d", code)
+	}
+	wantPosted(t, "the first review", l.review(false), a)
+	l.pass([]reviewrun.Finding{b}, decided(b, nil))
+	wantPosted(t, "the second review", l.review(false), b)
+	wantPosted(t, "the third review", l.review(false))
+}
+
 // A machine holding no registration posts through the relay, and hands over the
 // same findings once.
 func TestARelayedFirstReviewCarriesTheLocalFindingsOnce(t *testing.T) {
@@ -585,7 +604,7 @@ func TestAHandOverThatFailsIsReported(t *testing.T) {
 	for ref, warns := range map[string]bool{"feature/x": false, "feature/gone": true} {
 		var errOut bytes.Buffer
 		target.pr.HeadRef = ref
-		handOver(&Env{Stderr: &errOut}, l.work, target)
+		handOver(&Env{Stderr: &errOut}, l.work, target, nil)
 		if strings.Contains(errOut.String(), "the next review may add them again") != warns {
 			t.Errorf("handing %s over said %q", ref, errOut.String())
 		}
@@ -624,7 +643,7 @@ func TestARewrittenOpenPassLosesNoRecordedFinding(t *testing.T) {
 	if got, said := l.carries(false); len(got) != 1 || got[0].Fingerprint() != f.Fingerprint() || !strings.Contains(said, "999999999999") {
 		t.Errorf("the recorded finding is not carried, or the open pass's not named: %v, and said %q", got, said)
 	}
-	handOver(&Env{Stderr: &bytes.Buffer{}}, l.work, &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}})
+	handOver(&Env{Stderr: &bytes.Buffer{}}, l.work, &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}, nil)
 	if storedLedger(t, l.work, "local")["open"] == nil {
 		t.Error("handing the findings over closed the open pass")
 	}

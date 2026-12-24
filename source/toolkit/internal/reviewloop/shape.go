@@ -64,13 +64,16 @@ func checkShape(doc any) error {
 	if err := checkRaisedShape(ledger); err != nil {
 		return err
 	}
-	// A ledger whose open findings are on no pull request has no handed_over.
+	// A ledger none of whose findings was handed to a pull request has no handed_over.
 	handed, err := ledgerdoc.Require(ledger, "handed_over", []string{ledgerdoc.KindDict}, "the ledger", true)
 	if err != nil {
 		return err
 	}
 	if handed != nil {
 		if _, err := ledgerdoc.Require(handed.(obj), "pull_request", []string{ledgerdoc.KindInt}, "handed_over", false); err != nil {
+			return err
+		}
+		if err := ledgerdoc.RequireStrings(handed.(obj), "fingerprints", "handed_over"); err != nil {
 			return err
 		}
 	}

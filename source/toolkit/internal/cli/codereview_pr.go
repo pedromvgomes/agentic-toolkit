@@ -972,7 +972,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	if result.Available && len(carried) > 0 {
 		result.Carry(carried)
 		t.carryIn = func() error { return carryIn(root, t, kept) }
-		t.handOver = func() { handOver(env, root, t) }
+		t.handOver = func() { handOver(env, root, t, kept) }
 	}
 	res.absorb(result)
 	res.Relayed = relaysReview(t, result, flags)
