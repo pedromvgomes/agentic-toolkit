@@ -43,6 +43,26 @@
       "passes": 4,
       "question": "wvtdtua3u67c",
       "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5047831913"
+    },
+    {
+      "applied": "2026-12-24T21:48:18Z",
+      "at": "2026-12-24T21:48:05Z",
+      "by": "pedromvgomes",
+      "finding": "df5589ae6687",
+      "option": "defer",
+      "passes": 6,
+      "question": "dddcsjrtz2fd",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5050436589"
+    },
+    {
+      "applied": "2026-12-24T21:48:18Z",
+      "at": "2026-12-24T21:48:06Z",
+      "by": "pedromvgomes",
+      "finding": "f177579ef784",
+      "option": "defer",
+      "passes": 6,
+      "question": "2yu7kgw4fxrv",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/491#discussion_r5050436687"
     }
   ],
   "branch": "feat/review-loop-shared-state",
@@ -1894,7 +1914,7 @@
       "tracked": null
     }
   ],
-  "max": 6,
+  "max": 7,
   "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
@@ -1953,7 +1973,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "df5589ae6687",
       "id": "dddcsjrtz2fd",
       "options": [
@@ -1966,7 +1986,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "f177579ef784",
       "id": "2yu7kgw4fxrv",
       "options": [
@@ -1984,6 +2004,12 @@
       "at": "2026-12-24T15:37:03Z",
       "from": 5,
       "to": 6
+    },
+    {
+      "answer": "dddcsjrtz2fd",
+      "at": "2026-12-24T21:48:18Z",
+      "from": 6,
+      "to": 7
     }
   ],
   "steps": [
