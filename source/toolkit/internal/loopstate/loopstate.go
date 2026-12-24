@@ -2,8 +2,9 @@
 // git branch of the shared remote, so every clone of the repository reads the
 // same state. What the state holds is the caller's: this package carries bytes.
 //
-// Git runs through reviewgit and writes objects only: the user's worktree,
-// index, HEAD, FETCH_HEAD and refs stay as they are.
+// Git runs through reviewgit. The user's worktree, index, HEAD, FETCH_HEAD and
+// branches stay as they are; git may keep a remote-tracking ref of Branch, as it
+// does for any branch it pushes.
 package loopstate
 
 import (
@@ -174,21 +175,10 @@ func (s *Store) push(commit string) (bool, error) {
 }
 
 // offer pushes commit to the state branch if that is still at tip.
-//
-// The push goes to the remote's URL, because a push to a remote by name also
-// updates the user's remote-tracking ref. The error names the remote instead:
-// a URL can hold a credential.
 func (s *Store) offer(commit string) error {
-	url, err := s.repo.Git("remote", "get-url", "--push", s.remote)
-	if err != nil {
-		return err
-	}
-	_, err = s.repo.Network("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no",
-		"--force-with-lease="+stateRef+":"+s.tip, url, commit+":"+stateRef)
-	if err != nil {
-		return errors.New(strings.ReplaceAll(err.Error(), url, s.remote))
-	}
-	return nil
+	_, err := s.repo.Network("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no",
+		"--force-with-lease="+stateRef+":"+s.tip, s.remote, commit+":"+stateRef)
+	return err
 }
 
 // commit is a new commit on tip that sets the branch's state to blob. One that

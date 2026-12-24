@@ -399,19 +399,6 @@ func TestABranchThatIsListedButNotFetchedIsAnError(t *testing.T) {
 	wantRefusal(t, err, "could not be read", "git fetch")
 }
 
-func TestARefusedPushNamesTheRemoteAndNotItsURL(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	s := open(clone(t, remote))
-	wantAbsent(t, s, "feat")
-	hook(t, remote, "pre-receive", "exit 1")
-	err := s.Write("feat", []byte("1"))
-	command, _, _ := strings.Cut(fmt.Sprint(err), "\n")
-	if !strings.Contains(command, " origin ") || strings.Contains(command, remote) {
-		t.Errorf("err = %v, want the push to name origin and no URL", err)
-	}
-}
-
 // failing puts a git on PATH that fails every call of one subcommand while the
 // file it returns exists, and is the real git otherwise.
 func failing(t *testing.T, subcommand string) (armed string) {
@@ -452,7 +439,7 @@ func TestAGitFailureInAReadIsNeverAbsentState(t *testing.T) {
 func TestAGitFailureInAWriteSavesNothing(t *testing.T) {
 	dir := clone(t, newRemote(t))
 	save(t, dir, "feat", "1")
-	for _, subcommand := range []string{"hash-object", "read-tree", "update-index", "write-tree", "commit-tree", "get-url"} {
+	for _, subcommand := range []string{"hash-object", "read-tree", "update-index", "write-tree", "commit-tree"} {
 		t.Run(subcommand, func(t *testing.T) {
 			s := open(dir)
 			wantRead(t, s, "feat", "1")
@@ -494,12 +481,13 @@ func TestAWriteWithNowhereToBuildItsIndexIsRefused(t *testing.T) {
 	wantRefusal(t, s.Write("feat", []byte("1")), "not saved", "no such file or directory")
 }
 
-// snapshot is everything in the clone that is the user's: each ref, and each
-// file git keeps the index, HEAD and the last fetch in, and the worktree.
+// snapshot is everything in the clone that is the user's: each branch and tag, each
+// file git keeps the index, HEAD and the last fetch in, and the worktree. It holds
+// agtk's own refs too, of which none is left behind.
 func snapshot(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
-	b.WriteString(git(t, dir, "for-each-ref"))
+	b.WriteString(git(t, dir, "for-each-ref", "refs/heads", "refs/tags", "refs/agtk"))
 	for _, name := range []string{".git/index", ".git/HEAD", ".git/FETCH_HEAD", ".git/config", "staged.txt", "sub/a.txt", "untracked.txt"} {
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

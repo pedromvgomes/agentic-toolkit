@@ -114,7 +114,7 @@ func TestACloneBehindTheBranchReadsAndRaisesTheLoop(t *testing.T) {
 	r := newRepo(t)
 	remote := r.share()
 	behind := r.clone(remote)
-	refs := behind.git("for-each-ref")
+	refs := behind.git("for-each-ref", "refs/heads", "refs/remotes/origin/feat")
 	if res := r.onPR(1); res.code != 0 {
 		t.Fatal(res.stderr)
 	}
@@ -129,7 +129,7 @@ func TestACloneBehindTheBranchReadsAndRaisesTheLoop(t *testing.T) {
 		t.Fatalf("raise from a clone behind exited %d:\n%s", res.code, res.stderr)
 	}
 	wantFields(t, "the raised phase", r.prStatus(), map[string]any{"max": float64(3), "next": "review"})
-	if got := behind.git("for-each-ref"); got != refs {
+	if got := behind.git("for-each-ref", "refs/heads", "refs/remotes/origin/feat"); got != refs {
 		t.Errorf("the clone's refs moved from\n%s\nto\n%s", refs, got)
 	}
 }
