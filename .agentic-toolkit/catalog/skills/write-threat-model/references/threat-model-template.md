@@ -23,6 +23,9 @@ listens on a network.*
 
 *One line each: the party, and what it is trusted with.*
 
+Trust in a party does not extend to the content of a change under review. That is untrusted whoever
+wrote it.
+
 ## Untrusted input
 
 *One line each: the input, where it enters (`path`), and what must happen before it reaches a shell, a
@@ -51,8 +54,8 @@ that needs one uses it and does not write a second.*
 
 ## Judging a finding
 
-1. Does the attacker it needs already hold a trusted position above? Then it is a correctness bug at
-   most, not a vulnerability.
+1. Does the attacker it needs already hold a trusted position above, without going through a change
+   under review? Then it is a correctness bug at most, not a vulnerability.
 2. Does untrusted input reach something it can harm, without the handling stated above? Then it is a
    vulnerability.
 3. Is its whole harm an accepted risk, under the stated condition? Then it is settled.
