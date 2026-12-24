@@ -87,19 +87,18 @@ func (s *Store) Read(branch string) ([]byte, bool, error) {
 	return data, found, nil
 }
 
-func (s *Store) read(branch string) ([]byte, bool, error) {
+func (s *Store) read(branch string) (data []byte, found bool, err error) {
 	tip, err := s.remoteTip()
 	if err != nil {
-		return nil, false, err
+		return
 	}
 	blob, err := s.blobAt(tip, Path(branch))
 	if err != nil {
-		return nil, false, err
+		return
 	}
-	var data []byte
 	if blob != "" {
 		if data, err = s.repo.Run(nil, nil, "cat-file", "blob", blob); err != nil {
-			return nil, false, err
+			return
 		}
 	}
 	s.branch, s.tip, s.blob = branch, tip, blob
@@ -148,30 +147,37 @@ func (s *Store) write(branch string, data []byte) error {
 // remote has it. False with no error is another loop's write having come first,
 // with tip moved on to it. Git's exit code alone says a push succeeded, and a
 // push that failed may still have landed, so what the remote holds decides.
-func (s *Store) push(commit string) (bool, error) {
+func (s *Store) push(commit string) (saved bool, err error) {
 	pushErr := s.offer(commit)
 	if pushErr == nil {
 		return true, nil
 	}
 	tip, err := s.remoteTip()
 	if err != nil {
-		return false, errors.Join(pushErr, err)
+		return saved, errors.Join(pushErr, err)
 	}
 	if s.repo.IsAncestor(commit, tip) {
 		return true, nil
 	}
+	return false, s.moveOn(tip, pushErr)
+}
+
+// moveOn takes tip as the state branch's, after pushErr, so the write can be
+// made again on it. It is an error when the branch has not moved, when what it
+// holds cannot be read, and when this branch's state on it is another's write.
+func (s *Store) moveOn(tip string, pushErr error) error {
 	if tip == s.tip {
-		return false, pushErr
+		return pushErr
 	}
 	blob, err := s.blobAt(tip, Path(s.branch))
 	if err != nil {
-		return false, err
+		return err
 	}
 	if blob != s.blob {
-		return false, ErrMoved
+		return ErrMoved
 	}
 	s.tip = tip
-	return false, nil
+	return nil
 }
 
 // offer pushes commit to the state branch if that is still at tip.
@@ -183,10 +189,10 @@ func (s *Store) offer(commit string) error {
 
 // commit is a new commit on tip that sets the branch's state to blob. One that
 // creates the state also removes the state of branches the remote has dropped.
-func (s *Store) commit(blob string) (string, error) {
+func (s *Store) commit(blob string) (commit string, err error) {
 	dir, err := os.MkdirTemp("", "agtk-loopstate-")
 	if err != nil {
-		return "", err
+		return
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	index := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
@@ -195,15 +201,15 @@ func (s *Store) commit(blob string) (string, error) {
 	if s.tip != "" {
 		base, parent = s.tip, []string{"-p", s.tip}
 	}
-	if _, err := s.repo.Run(index, nil, "read-tree", base); err != nil {
-		return "", err
+	if _, err = s.repo.Run(index, nil, "read-tree", base); err != nil {
+		return
 	}
-	if _, err := s.repo.Run(index, s.changes(blob), "update-index", "-z", "--index-info"); err != nil {
-		return "", err
+	if _, err = s.repo.Run(index, s.changes(blob), "update-index", "-z", "--index-info"); err != nil {
+		return
 	}
 	tree, err := s.repo.Run(index, nil, "write-tree")
 	if err != nil {
-		return "", err
+		return
 	}
 	message := "chore(loop): save the review loop of " + s.branch + " [skip ci]"
 	return s.repo.Git(append([]string{"commit-tree", strings.TrimSpace(string(tree)), "-m", message}, parent...)...)
@@ -251,7 +257,7 @@ func (s *Store) stale() []string {
 //
 // The fetch goes to a ref of its own, because worktrees share refs and two may
 // fetch at once. It names no depth: that would make the repository shallow.
-func (s *Store) remoteTip() (string, error) {
+func (s *Store) remoteTip() (tip string, err error) {
 	ref := "refs/agtk/loopstate-" + rand.Text()
 	defer s.repo.GitQuiet("update-ref", "-d", ref)
 	// The empty refmap keeps git from updating the user's remote-tracking ref.
@@ -260,13 +266,10 @@ func (s *Store) remoteTip() (string, error) {
 		return s.repo.Git("rev-parse", "--verify", ref)
 	}
 	listed, err := s.repo.Network("ls-remote", s.remote, stateRef)
-	if err != nil {
-		return "", err
+	if err == nil && listed != "" {
+		err = fetchErr
 	}
-	if listed != "" {
-		return "", fetchErr
-	}
-	return "", nil
+	return
 }
 
 // blobAt is the object holding path at commit, and empty when commit has no

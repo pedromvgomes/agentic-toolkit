@@ -73,3 +73,13 @@ func TestCommentThreadsNobodyCanReadAreAnError(t *testing.T) {
 	}
 	net.done()
 }
+
+// 1 is the lowest pull request number there is.
+func TestPullRequestOneHasCommentThreads(t *testing.T) {
+	c, net := readClient(t, exchange{method: http.MethodGet, path: "/repos/acme/widgets/pulls/1/comments", status: 200,
+		body: prComments(threadComment(1, 0, "alice", "q"))})
+	if threads, err := c.ReadCommentThreads(context.Background(), 1); err != nil || len(threads) != 1 {
+		t.Errorf("read %+v, %v", threads, err)
+	}
+	net.done()
+}
