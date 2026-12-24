@@ -43,9 +43,12 @@ Find out, without reviewing anything yet:
 - the review notes, with `agtk code-review notes`, when the repository uses agentic-toolkit. The helper stores them with the
   state and every reviewer reads them, so they need no copying. An error here also stops step 4: report it now.
 
-Then draft the units. A unit is an area and one or more lenses that one reviewer can read completely: about 3,000 to 6,000 lines
-of code, fewer for `security`. Give `bugs` a unit of its own per area; `security` and `performance` share one well. Add
-`conventions` units when there are review notes. Order the units by value: a run that stops early has then done what matters most.
+Then draft the units. A unit is an area one reviewer can read completely: about 3,000 to 6,000 lines of code. Give each area **one
+reviewer** with the lenses `bugs`, `security` and `performance`, and `tests` and `conventions` too when the user wants them. Splitting
+one area among reviewers with a lens each costs more and finds little more. Add a second unit with `security` alone only for an area
+where a mistake is exploitable: authentication, cryptography, secrets, untrusted input, concurrency, or CI and release. `docs`, `ci`
+and the `gaps` lenses read something other than one area's code, so they are units of their own. Order the units by value: a run that
+stops early has then done what matters most.
 
 ## 3. Settle the decisions
 
@@ -58,7 +61,7 @@ Ask with AskUserQuestion, each with your recommendation, and assume none of them
   three, or leaving `security` out.
 - **The checkpoint branch's name**, by default `code-review/<short commit>`. Say that the review pushes to it on its own. A session
   allowed to push to certain branches only needs the user's word for this one.
-- **Models** for reviewing, verifying and filing. Recommend the most capable model for the first two and `sonnet` for filing. A role
+- **Models** for reviewing, verifying and filing. Recommend `opus` for the first two and `sonnet` for filing. A role
   left out uses the session's model.
 - **Labels** of the repository that a finding should carry, and when each applies.
 
@@ -76,7 +79,7 @@ Write the plan to a file outside the checkout:
   "models": {"review": "...", "verify": "...", "file": "sonnet"},
   "labels": [{"name": "project:cli", "when": "the code is under source/cli"}],
   "decisions": ["Feature gaps are measured against ..."],
-  "units": [{"id": "cli-bugs", "group": "Bugs", "paths": "source/cli, without its tests", "lenses": ["bugs"], "focus": "optional"}]
+  "units": [{"id": "cli", "group": "Code", "paths": "source/cli", "lenses": ["bugs", "security", "performance"], "focus": "optional"}]
 }
 ```
 
