@@ -1494,6 +1494,14 @@
     "opened_by": "run",
     "pass": 5,
     "review_base": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+    "reviewed": {
+      "already_reviewed": true,
+      "at": "2026-12-24T15:41:52Z",
+      "available": false,
+      "cost_usd": 0,
+      "head": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+      "scope": ""
+    },
     "started": "2026-12-24T15:41:31Z",
     "step": "pass"
   },
