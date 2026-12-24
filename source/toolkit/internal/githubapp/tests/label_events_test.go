@@ -119,3 +119,15 @@ func TestAnIssueCarriesItsBodyAndTheKindOfItsAuthor(t *testing.T) {
 		t.Errorf("read %+v", issue)
 	}
 }
+
+// Issue numbers start at 1, so 1 is read and 0 never reaches GitHub.
+func TestLabelEventsAreReadFromTheFirstIssueOn(t *testing.T) {
+	c, net := readClient(t, get("/repos/acme/widgets/issues/1/events", 200, `[]`))
+	if events, err := c.ReadLabelEvents(context.Background(), 1); err != nil || len(events) != 0 {
+		t.Errorf("issue 1: %+v, err = %v", events, err)
+	}
+	net.done()
+	if _, err := c.ReadLabelEvents(context.Background(), 0); err == nil || !strings.Contains(err.Error(), "not an issue number") {
+		t.Errorf("issue 0: err = %v", err)
+	}
+}
