@@ -35,6 +35,12 @@ func TestTheDefaultStackRendersEveryThingItLists(t *testing.T) {
 		{".claude/skills/wrap-session/SKILL.md", "wrap-session-reviewer"},
 		{".claude/skills/issue-diagrams/SKILL.md", "render unconfirmed"},
 		{".claude/settings.json", "agtk memory candidates"},
+		{"CLAUDE.md", "## The repository's own documents"},
+		{".claude/skills/write-threat-model/SKILL.md", "name: write-threat-model"},
+		{".claude/skills/write-threat-model/references/threat-model-template.md", "## Accepted risks"},
+		{".claude/skills/write-threat-model/references/security-policy-template.md", "## Reporting a vulnerability"},
+		{".claude/skills/write-architecture/SKILL.md", "name: write-architecture"},
+		{".claude/skills/write-design/SKILL.md", "name: write-design"},
 	} {
 		body, err := os.ReadFile(filepath.Join(apply, tc.path))
 		if err != nil {
