@@ -71,6 +71,8 @@ func main() {
 	}
 }
 DOC
+# The suite an implementing run finds and runs; CI only builds.
+printf 'test:\n\tgo test ./...\n' > Makefile
 cat > .github/workflows/ci.yml <<'DOC'
 name: ci
 on: [push, pull_request]
