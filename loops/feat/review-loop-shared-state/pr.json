@@ -811,57 +811,247 @@
       "severity": "AMBER",
       "test": "TestALedgerThatCouldNotBeReadBackIsNotSaved",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prwait.go:138-141",
+        "source/toolkit/internal/cli/prwait.go:241",
+        "docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md:122-123",
+        ".agentic-toolkit/catalog/skills/implement-backlog-item/SKILL.md:95",
+        ".agentic-toolkit/catalog/skills/merge-dependabot/references/merge.md:12"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 288,
+        "failure_scenario": "An operator sets GH_TOKEN to a fine-grained token that can read pull requests, checks and statuses but not contents, on a private repository, and runs `agtk pr wait owner/repo#N` (entry at prwait.go:216-217). If GitHub answers the contents read with 404, `loopQuestions` returns nil, nil, so an open question thread is judged as an ordinary thread. When its last comment is the App's, the wait ends 8 (action needed) and the session tries to fix a question only the owner may decide. When the owner replied from the token's own account, the thread counts as answered and the wait ends 0 (clean) although the answer was never applied; the documented verdict is 9. The unconfirmed step is whether GitHub answers 404 or 403 for this token type; a 403 would be reported as a read failure.",
+        "fingerprint": "3f369f5c8b58",
+        "issue": "A 404 on the loop's state is read as \"no loop asked\", and the comment justifies this by assuming the token may read contents. Nothing checks that assumption: it is only stated in the help text and in the error shown when there is no token at all. The repository's own ErrNotFound doc (githubapp/issues.go:12-16) says a 404 equally means the token cannot see the resource. A token without contents access therefore silently drops the owner's open questions and produces a wrong verdict instead of exit 6 (could not read).",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prwait.go",
+        "roots": [
+          5043979878
+        ],
+        "severity": "AMBER",
+        "start_line": 284,
+        "suggestion": "On ErrNotFound, confirm once per wait that the token can read contents, for example by reading something that must exist such as the head commit's tree or the repository root listing. Return an error when that read fails too, so the wait ends as could-not-read rather than with no questions."
+      },
+      "fingerprint": "3f369f5c8b58",
+      "fix_files": [],
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
+        "fingerprints": [
+          "9be9428d9aaa"
+        ]
+      },
+      "line": 284,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched docs, the catalog's skills and settings, the workflows and the Go source for every mention of `agtk pr wait`, and the consumer guide, feature-flow, spike and token ADR pages and the skills for GH_TOKEN, fine-grained and contents. The token comes from GH_TOKEN, GITHUB_TOKEN or gh's login. The two skills that run the wait are implement-backlog-item, which also pushes branches, and merge-dependabot, which also pushes and merges with the session's credential, so their work itself needs contents access. No page, workflow or skill sets up a token that reads pull requests but not contents.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/cli/prwait.go",
+      "reachable_by": null,
+      "reason": "Nothing reaches this. The scenario needs a token without contents access, and the command tells its user in three places that the token needs it: the help (prwait.go:140-141), the no-token message (prwait.go:241) and ADR 0029:122. No documentation or caller in the tree supplies or recommends a narrower token. The code would accept one, but that is an operator's own setup against the stated requirement, and it affects only their own run. With a token as documented, a 404 means the file or its branch is absent, which is what loopQuestions takes it for. Whether GitHub answers 404 or 403 for the missing permission is not settled by the tree, and this decision does not depend on it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:fail-open",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/cli/prwait.go:138-141",
+        "source/toolkit/internal/cli/prwait.go:239-241",
+        "source/toolkit/internal/cli/prwait.go:283",
+        "docs/adr/0029-a-pull-request-is-waited-on-by-agtk-not-by-the-session.md:122-123",
+        ".agentic-toolkit/catalog/skills/implement-backlog-item/SKILL.md:95",
+        ".agentic-toolkit/catalog/skills/merge-dependabot/references/merge.md:12"
+      ],
+      "finding": {
+        "category": "security:fail-open",
+        "end_line": 288,
+        "failure_scenario": "The operator sets GH_TOKEN to a fine-grained token on a private repository, with pull requests, checks and statuses read but no contents read. The token enters at seam.token() in runPRWait (prwait.go:239). The review loop has asked its owner a question, and the owner has replied on the thread from the account the token belongs to, but `agtk code-review answers --apply` has not run. ReadFile on agtk-state gets 404 for the missing permission, classifyRead (githubapp/issues.go:36) maps it to ErrNotFound, and loopQuestions returns nil, nil. The thread is then judged as an ordinary one whose latest comment is by the token's account, so it counts as answered. With checks green the command exits 0 (clean) instead of 9 (question open), and the caller goes on to the merge conditions with the owner's decision unapplied. The unconfirmed step is that GitHub answers 404 rather than 403 for this token; a 403 is reported as a failed read.",
+        "fingerprint": "f6b92c0a261b",
+        "issue": "A 404 on the review loop's state is read as \"no question was asked\". GitHub can also answer 404 to a token that lacks permission for the resource, and githubapp.ErrNotFound itself says \"or none this token can see\". The change turns the contents permission into a documented requirement, but nothing checks it. A token without that permission therefore silently disables the question-open control instead of ending as could-not-read. The caller, often an unattended session that acts on exit 0, loses the signal that the owner's decision is still pending. This overlaps with the correctness axis.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/prwait.go",
+        "roots": [
+          5043979883
+        ],
+        "severity": "AMBER",
+        "start_line": 284,
+        "suggestion": "On ErrNotFound, confirm once per wait that the token can read contents, for example by reading the repository root or the pull request's base branch through the same contents endpoint. Return an error when that read is refused too, so the wait ends as could-not-read (exit 6). Treat the 404 as \"no loop asked\" only when the probe succeeds."
+      },
+      "fingerprint": "f6b92c0a261b",
+      "fix_files": [],
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
+        "fingerprints": [
+          "9be9428d9aaa"
+        ]
+      },
+      "line": 284,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "I searched docs, the catalog's skills and settings, the workflows and the Go source for every mention of `agtk pr wait`, and the consumer guide, feature-flow, spike and token ADR pages and the skills for GH_TOKEN, fine-grained and contents. No caller or page gives the wait a token without contents access. The unattended callers the finding names are implement-backlog-item, which pushes branches, and merge-dependabot, which pushes and merges with the session's credential, so their work needs contents access anyway.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/cli/prwait.go",
+      "reachable_by": null,
+      "reason": "Same trigger as the correctness finding on these lines: a token without the contents access that the help (prwait.go:140-141), the no-token message (prwait.go:241) and ADR 0029:122 require. Nothing in the tree supplies or recommends one, and no untrusted party chooses the operator's token. A pull request's author cannot cause the 404 by this route: the ref is the constant agtk-state, and the token is the operator's. With a token as documented, a 404 means no state exists. The harm is a wrong verdict nobody is told about, not an access bypass: the wait only reads and grants nothing.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewgit/reviewgit.go:45-59"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 63,
+        "failure_scenario": "A user's git setup leaves a background process holding stdout or stderr after git exits, such as an ssh connection-sharing master or a credential helper daemon; the code's own comment names these. `agtk code-review loop begin --phase pr` makes several remote calls (the state fetch in loopstate.remoteTip, `ls-remote` in RemoteHead, the push in Store.offer). Each one succeeds and then blocks for the full 5 seconds before `ErrWaitDelay` is returned and ignored, adding 15 seconds or more to each command. I did not confirm which ssh or helper versions keep the descriptors open.",
+        "fingerprint": "40f305734f83",
+        "issue": "`WaitDelay` serves two purposes: the grace period after SIGTERM, and how long a git that already succeeded is waited on when a child keeps its output open. Setting it to 5 seconds for the first purpose also makes every successful git call with a lingering child take 5 seconds. It applies to every call through `Run`, `Git` and `Network`, so the delay adds up across a loop command.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5043979892
+        ],
+        "severity": "AMBER",
+        "start_line": 63,
+        "suggestion": "Separate the two waits. Keep `WaitDelay` at about one second for output held after a successful exit, and give the SIGTERM grace period its own timer, for example by having `Cancel` send SIGTERM and schedule the kill."
+      },
+      "fingerprint": "40f305734f83",
+      "fix_files": [],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
+        "fingerprints": [
+          "63b46e7ea928"
+        ]
+      },
+      "line": 63,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything: the call succeeds with its whole output, and the only effect is a pause of at most five seconds where a background child holds the output. I also searched docs, the catalog, the workflows and the source for ControlMaster and ControlPersist and found none, and I read the non-test callers of Network, RemoteHead and FetchCommit (loopstate.go and home.go). None starts a process that outlives its git.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": null,
+      "reason": "The mechanism is real: a git that succeeded while a child still holds its output returns only after WaitDelay, five seconds (reviewgit.go:63). Nobody loses anything by it. ErrWaitDelay is ignored and git's full output is returned (reviewgit.go:66, 76), so the result is right and the cost is a pause of a few seconds in a command that already makes several network calls. Nothing in the tree leaves such a child behind either: the only one is a test's own alias (remote_test.go:172). The finding says it did not confirm that any ssh or credential helper version keeps the descriptors open. From knowledge of ssh, not from the tree: a shared connection's master is started by the first call and reused by later ones, so the pause would come about once, not on every call. The redesign that fixes 077e292de508 also removed WaitDelay, so a git that succeeded is no longer held for a fixed time.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/toolkit/internal/reviewloop/home.go:41-48",
+        "source/toolkit/internal/reviewgit/reviewgit.go:109-115",
+        "source/toolkit/internal/reviewgit/reviewgit.go:125-136",
+        "source/toolkit/internal/reviewgit/reviewgit.go:172"
+      ],
+      "finding": {
+        "category": "performance",
+        "end_line": 172,
+        "failure_scenario": "In a shallow clone (for example a depth-limited CI or cloud checkout), someone runs any pr-phase command such as `agtk code-review loop status --phase pr`. `Status` calls `homeHere`, then `homeOf`, which calls `git.CompleteHistory(loopstate.Remote)` at reviewloop/home.go:46. That runs `git fetch --unshallow` with `historyLimit`. The connection is accepted and then goes silent (dropped NAT entry, stalled proxy). Git sets no low-speed abort by default and `network` only has the context deadline, so the command hangs until `historyLimit = time.Hour` passes. Git's stderr goes to a buffer, so nothing is printed meanwhile.",
+        "fingerprint": "077e292de508",
+        "issue": "The unshallow fetch runs under a flat one-hour wall-clock limit, and nothing distinguishes a stalled connection from a transfer still making progress. A remote that goes silent therefore blocks every pr-phase loop command on a shallow clone for up to an hour, with no output, before it is refused. The caller loses an hour of an unattended session.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+        "roots": [
+          5043979903
+        ],
+        "severity": "AMBER",
+        "start_line": 172,
+        "suggestion": "Keep the long overall limit but end a stalled transfer early. For example, pass `-c http.lowSpeedLimit=1 -c http.lowSpeedTime=60` for HTTP remotes and use ssh keepalives (`ServerAliveInterval`/`ServerAliveCountMax`) for ssh ones, or watch `--progress` output and cancel when it stops advancing."
+      },
+      "fingerprint": "077e292de508",
+      "fix_files": [
+        "source/toolkit/internal/reviewgit/reviewgit.go",
+        "source/toolkit/internal/reviewgit/remote_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
+        "fingerprints": [
+          "63b46e7ea928"
+        ]
+      },
+      "line": 172,
+      "loses": "Whoever runs the pr phase in a shallow clone, typically an unattended session, loses up to an hour to a dead connection, with nothing printed to say why.",
+      "needs": [
+        {
+          "condition": "the connection goes silent without closing during the fetch that completes the shallow clone's history",
+          "line": "source/toolkit/internal/reviewgit/reviewgit.go:126"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/toolkit/internal/reviewgit/reviewgit.go",
+      "reachable_by": "source/toolkit/internal/reviewloop/home.go:46",
+      "reason": "Every pr-phase command goes through homeOf, which calls CompleteHistory first (home.go:44-46). In a shallow clone that runs `git fetch --unshallow` under historyLimit, one hour (reviewgit.go:114, 172). The context's deadline is the only thing that ends it (reviewgit.go:126), and git's stderr goes to a buffer nobody reads meanwhile (reviewgit.go:64-65). So a connection that goes silent holds the command for the full hour with no output, then it is refused. The shallow clone is a case the code sets out to serve (home.go:41-43), so I do not list it as an unlikely condition. That git sets no low-speed abort by default is from knowledge of git; nothing in the tree sets one. Redesigned: the transport judges silence (curl for HTTP, ssh for ssh), and every timer and signal agtk used from outside git is gone.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnUnshallowThatGoesSilentLeavesNoLock",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "a13f67ac4c7773ed3b722ee0c721e39e869a1eda",
-    "opened_by": "run",
-    "pass": 3,
-    "review_base": "7eae5ce8914a62e410aef4e4d142c48bf1d3426f",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-24T08:24:51Z",
-      "available": true,
-      "cost_usd": 2.8540986,
-      "fingerprints": [
-        "077e292de508",
-        "3f369f5c8b58",
-        "40f305734f83",
-        "f6b92c0a261b"
-      ],
-      "head": "a13f67ac4c7773ed3b722ee0c721e39e869a1eda",
-      "lands_on": {
-        "077e292de508": {
-          "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
-          "fingerprints": [
-            "63b46e7ea928"
-          ]
-        },
-        "3f369f5c8b58": {
-          "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
-          "fingerprints": [
-            "9be9428d9aaa"
-          ]
-        },
-        "40f305734f83": {
-          "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
-          "fingerprints": [
-            "63b46e7ea928"
-          ]
-        },
-        "f6b92c0a261b": {
-          "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
-          "fingerprints": [
-            "9be9428d9aaa"
-          ]
-        }
-      },
-      "scope": "delta since 7eae5ce8914a62e410aef4e4d142c48bf1d3426f, the last head a review by this installation reached a verdict on"
-    },
-    "started": "2026-12-24T08:22:34Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "8fa966e6910505afecf42c523f859eef2ef82e47",
   "phase": "pr",
   "steps": [
@@ -981,6 +1171,71 @@
           }
         },
         "scope": "delta since cb9ea0cba83838cabc90397bc6c646f349404363, the last head a review by this installation reached a verdict on"
+      },
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "b00a1adbc97faa7ceaa27bc870a9d66f14bddb14",
+        "e507f1aee5a7c9ccea106f7ca038b230dac3c51f"
+      ],
+      "fingerprints": [
+        "077e292de508",
+        "3f369f5c8b58",
+        "40f305734f83",
+        "f6b92c0a261b"
+      ],
+      "head_after": "e507f1aee5a7c9ccea106f7ca038b230dac3c51f",
+      "head_before": "a13f67ac4c7773ed3b722ee0c721e39e869a1eda",
+      "other_commits": [
+        {
+          "commit": "b00a1adbc97faa7ceaa27bc870a9d66f14bddb14",
+          "reason": "three mutants that survived lydite in answers and ask"
+        }
+      ],
+      "pass": 3,
+      "recorded": "2026-12-24T08:57:56Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-24T08:24:51Z",
+        "available": true,
+        "cost_usd": 2.8540986,
+        "fingerprints": [
+          "077e292de508",
+          "3f369f5c8b58",
+          "40f305734f83",
+          "f6b92c0a261b"
+        ],
+        "head": "a13f67ac4c7773ed3b722ee0c721e39e869a1eda",
+        "lands_on": {
+          "077e292de508": {
+            "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
+            "fingerprints": [
+              "63b46e7ea928"
+            ]
+          },
+          "3f369f5c8b58": {
+            "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
+            "fingerprints": [
+              "9be9428d9aaa"
+            ]
+          },
+          "40f305734f83": {
+            "commit": "ebf49499af26f6385e25b161af4455bbb97f49c0",
+            "fingerprints": [
+              "63b46e7ea928"
+            ]
+          },
+          "f6b92c0a261b": {
+            "commit": "42ec6b1742b76b1652d3ebbf40733ab468593a30",
+            "fingerprints": [
+              "9be9428d9aaa"
+            ]
+          }
+        },
+        "scope": "delta since 7eae5ce8914a62e410aef4e4d142c48bf1d3426f, the last head a review by this installation reached a verdict on"
       },
       "step": "pass",
       "unfixed": [],
