@@ -62,8 +62,9 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   (`TestNoReviewPathCanReachTheApproval`)
 - **Invariant:** `render`, `plan`, `fetch` and `status` use only the commits the lockfile pins. The one
   exception is a stack named by `--with`. (ADR 0038, `live_resolution_surface_test.go`)
-- **Invariant:** a review takes its rules from the base, never from the branch under review.
-  (ADRs 0007, 0045 and 0066)
+- **Invariant:** a review that posts takes its manifest, prompts, notes and documents from the base,
+  never from the branch under review. A local review takes only its notes and documents from there: it
+  reads the checkout's manifest, and prompt files at the `--base` it is given. (ADRs 0007, 0045 and 0066)
 - **Invariant:** only the curator writes a memory note. Everything else stages candidates. (ADR 0003)
 - **Invariant:** rendered output is never a source. A change is made in the definition and rendered.
 
