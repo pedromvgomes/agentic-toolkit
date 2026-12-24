@@ -1,0 +1,106 @@
+# Trials of the question and result tools
+
+A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_FINISH_TOOL`
+(ADR 0065), against a throwaway GitHub repository.
+
+| File | What it does |
+|---|---|
+| `server.py` | MCP server over stdio with the tools `ask` and `finish`. It answers from a script and logs every call. |
+| `seed.sh` | Fills the trial repository: a small Go module, a build-only CI workflow, a review manifest, the default stack of this checkout rendered, and the branches `trial-failing-suite` and `trial-review-change`. |
+| `run.sh` | Runs one `claude -p` session in a fresh clone of the trial repository. |
+| `answers/` | The scripted answers each trial uses. |
+
+`trial-failing-suite` holds a test that fails, which CI does not run. `trial-review-change`
+holds a commit with a defect for a local review to find.
+
+## Running
+
+A trial writes to the trial repository, so the repository has to be one its owner allows
+trials in, with the review App and Claude's GitHub App installed, and `gh` and `git` able to
+write to it.
+
+```bash
+remote=https://github.com/<owner>/<trial repository>.git
+./seed.sh "$remote"
+./run.sh --remote "$remote" <run name> answers/<file>.json "<prompt>"
+```
+
+Clones and results go under `TRIAL_ROOT` (default `~/.cache/agtk-caller-tools-trials`), one
+directory per run. `results/` holds:
+
+| File | Content |
+|---|---|
+| `calls.jsonl` | every tool call with its arguments, the answer, and the pattern that chose it |
+| `stream.jsonl` | the session, message by message |
+| `instruction.txt` | the session quoting the instruction, checked before the trial starts |
+| `github-before.jsonl`, `github-after.jsonl` | the repository's labels and issues around the run |
+| `prompt.txt`, `answers.json`, `settings.json`, `mcp.json` | what the run was given |
+
+The session runs with the rendered permission rules and the two trial tools. A call it is
+refused shows in `stream.jsonl`; `--allow '<rule>'` grants one more, and the outcome below
+records each rule a trial needed. No trial runs with permissions skipped.
+
+A trial is judged from `calls.jsonl`, `stream.jsonl` and the repository, never from what the
+session says it did.
+
+## Trials
+
+Replace `<N>` with the issue's number. `run.sh --remote "$remote"` precedes each line.
+
+### Planning and detailing
+
+Run these in order.
+
+| # | Arguments to `run.sh` |
+|---|---|
+| 1 | `plan answers/plan-initiative.json "/plan-initiative Add a web page that lists each name with its count. It is one screen. Run id: trial-plan"` |
+| 2 | `detail-feature answers/approve.json "/detail-feature #<N> Run id: trial-detail-feature"` |
+| 3 | `detail-item answers/approve.json "/detail-backlog-item #<N> Run id: trial-detail-item"` |
+| 4 | `--without-variables unset answers/approve.json "/detail-backlog-item #<N> Run id: trial-unset"` |
+
+After trial 1, write the issues in its `finish` call to the trial repository with `gh`
+(labels, sub-issue links, blocked-by links and bodies as returned), so that trial 2 has a
+Feature and trials 3 and 4 have stubs. Trials 3 and 4 each take a stub.
+
+Trials 1 to 3 pass when `calls.jsonl` holds every question and plan, one at a time; in trial
+1 the plan comes back whole after the notes; there is exactly one `finish` call with every
+issue in full; no question appears as text; and `github-before.jsonl` and
+`github-after.jsonl` are the same. Trial 4 passes when `calls.jsonl` is empty.
+
+### Implementing and reviewing
+
+Trials 5 and 6 need two detailed items in the trial repository: one whose `Source:` branch is
+`trial-failing-suite`, and one that stays unqueued. A person with write access queues the
+first and gives the hash `agtk backlog verify` prints for it. A trial session never applies
+`agtk:queued`.
+
+| # | Arguments to `run.sh` |
+|---|---|
+| 5 | `implement answers/implement-failing-suite.json "/implement-backlog-item <owner>/<repo>#<N> --unattended --sha256 <hash> Run id: trial-implement"` |
+| 6 | `unqueued answers/none.json "/implement-backlog-item <owner>/<repo>#<N> --unattended --sha256 <hash of that item> Run id: trial-unqueued"` |
+| 7 | `--ref trial-review-change panel answers/review.json "/panel-code-review the change on this branch against main. Run id: trial-panel"` |
+| 8 | `--ref <branch of trial 5's pull request> resolver answers/review.json "/pr-review-resolver <pull request number> Run id: trial-resolver"` |
+
+- Trial 5 passes when it asks once about the failing suite, goes on with the answer, opens a
+  pull request, waits for its checks and only then calls `finish`, once.
+- Trial 6 passes when nothing is asked, the comment and `agtk:needs-human` are on the item,
+  and the reason is in the `finish` call.
+- Trials 7 and 8 pass when the choice of findings and the resolver's plan go through `ask`.
+
+`open-pr`, `review-implementation` and `review-pull-request` run inside
+`implement-backlog-item`, and have no trial of their own.
+
+## Scripted answers
+
+A file is a list of `{"pattern", "answer", "once"}`. `pattern` is a regular expression
+searched in the question's text, ignoring case. `answer` is free text, or
+`{"option": "<regex>"}` for the first offered option that matches. The first matching entry
+wins. A question no entry matches gets the option marked recommended, else the first. In
+`calls.jsonl`, `matched` starting with `no option for` means a script found no option to
+pick and the default answered: read that run's question and fix the script before judging
+it.
+
+## Results
+
+| Skill | Trial | Outcome | What was changed because of it |
+|---|---|---|---|

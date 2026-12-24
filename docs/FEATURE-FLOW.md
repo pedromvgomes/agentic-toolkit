@@ -158,7 +158,8 @@ code directly rather than from delegation.
 You see one final plan, and you see it through `ExitPlanMode`: the command enters plan mode only
 once the plan is final, after the review, so whatever you have hooked onto plan approval — a
 plan-review tool such as Plannotator — sees the plan you are approving. It never asks for approval
-in the conversation instead. Approve it, and it goes onto the backlog.
+in the conversation instead. Approve it, and it goes onto the backlog. With `AGTK_ASK_TOOL` set,
+the plan goes through the question tool instead.
 
 `settle-decisions` updates `CONTEXT.md` and writes ADRs as decisions settle; the command may read
 and edit those documents and no other file. Nothing this session does is ever implemented from

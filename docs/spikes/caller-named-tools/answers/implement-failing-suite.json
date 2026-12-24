@@ -1,0 +1,6 @@
+[
+  {
+    "pattern": "(suite|test)[\\s\\S]*fail|fail[\\s\\S]*(suite|test)",
+    "answer": { "option": "go on|continue|proceed|name it" }
+  }
+]
