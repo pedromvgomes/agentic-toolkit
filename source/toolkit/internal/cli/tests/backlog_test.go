@@ -68,27 +68,12 @@ func withToken(t *testing.T) string {
 	return config
 }
 
-// runBacklog runs agtk with args under the App, as the binary does.
+// runBacklog runs agtk with args under the App, as the binary does, in a directory
+// that holds nothing.
 func runBacklog(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	return runIn(t, workDirFor(t, args), args...)
-}
-
-// workDirFor is the directory args are run in: a checkout of o/r for a command that
-// reads one, and one that holds nothing for any other.
-func workDirFor(t *testing.T, args []string) string {
-	t.Helper()
-	if args[0] == "pr" {
-		return checkoutOfRepo(t)
-	}
-	return t.TempDir()
-}
-
-// runIn is runBacklog in dir.
-func runIn(t *testing.T, dir string, args ...string) (code int, stdout, stderr string) {
-	t.Helper()
 	var outBuf, errBuf bytes.Buffer
-	env := isolatedEnv(t, dir, strings.NewReader(""), &outBuf, &errBuf)
+	env := isolatedEnv(t, t.TempDir(), strings.NewReader(""), &outBuf, &errBuf)
 	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, outBuf.String(), errBuf.String()
 }

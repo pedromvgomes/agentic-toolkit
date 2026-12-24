@@ -78,8 +78,9 @@ poll.
 **An open question of the review loop is a verdict of its own.** Only the pull request's owner can
 answer one, so it is never a waiting thread. Once nothing is still running and nothing needs action,
 the wait ends as question open, and it stays open until its answer is applied, whatever was replied.
-The questions come from the loop's state on the branch `agtk-state`, read with a `git fetch` on every
-poll, and never from a thread's text or a label. So the command runs in a checkout of the pull
+The questions come from the loop's state on the branch `agtk-state`, read through GitHub's contents
+API on every poll, and never from a thread's text or a label. A state file or branch GitHub answers
+404 for asked nothing; any other failure is a failed read. So the command needs no checkout of the pull
 request's repository. `docs/adr/0065-the-pull-request-loops-state-lives-on-a-shared-branch.md` says why
 the state is there.
 
@@ -102,7 +103,7 @@ enough to cover a quarter of an hour is reported, not waited out to the cap.
 | Code | Verdict |
 |---|---|
 | 0 | clean: every check run passed, every status succeeded but `lydite/referral`, no thread waiting, no question open |
-| 1 | a malformed pull request reference, or an argument the command rejects before it starts polling (a non-positive `--poll` or `--cap`, an empty `--lydite-app`), or a directory that is no checkout of the pull request's repository |
+| 1 | a malformed pull request reference, or an argument the command rejects before it starts polling (a non-positive `--poll` or `--cap`, an empty `--lydite-app`) |
 | 2 | a usage error: a flag that does not parse or the wrong number of arguments (ADR 0036) |
 | 3 | cap reached with something still pending; each pending item and each failure seen is named |
 | 4 | head moved: run again for the new head |
@@ -117,8 +118,8 @@ and pushed and the wait run again, 4 is run again, 9 stops the run unless an ans
 bounds the fixing — the same check or lydite row failing again after a fix aimed at it stops the
 run — stays with the session, which is the only party that knows what each fix was aimed at.
 
-**It reads GitHub's API with a token, and only with a token.** The loop's state is the one other read, a
-fetch with git's own credential. The command reads the API with the first of `GH_TOKEN`
+**It reads GitHub's API with a token, and only with a token.** The loop's state is read the
+same way, and never with git. The command reads the API with the first of `GH_TOKEN`
 and `GITHUB_TOKEN` that holds a value, and never as the code-review App registration, even on a
 machine that holds one — the same choice, for the same reason, as
 `0028-a-backlog-item-is-trusted-by-who-wrote-it.md`. ADR 0019 reads as the App when it can

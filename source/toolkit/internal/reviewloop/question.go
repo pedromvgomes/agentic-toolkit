@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
-	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 )
 
 // Question is a question the phase asks its owner, as the ledger holds it under
@@ -122,14 +120,9 @@ func (l *Ledger) CloseQuestions(waits func(Question) bool) {
 	l.doc["questions"] = questionDocs(questions)
 }
 
-// ReadQuestions is every question the pr phase of branch asked, read from the
-// shared state alone: neither the branch nor its history is needed. A branch with
-// no state has none, and state that cannot be read is an error.
-func ReadQuestions(dir, branch string) ([]Question, error) {
-	data, found, err := loopstate.Open(reviewgit.Repo{Dir: dir}).Read(branch)
-	if err != nil || !found {
-		return nil, err
-	}
+// ParseQuestions is every question the pr phase of branch asked, as data, the state
+// loopstate keeps for it, holds them. State that is no ledger is an error.
+func ParseQuestions(data []byte, branch string) ([]Question, error) {
 	doc, err := ledgerdoc.ParseJSON(data)
 	if err == nil {
 		err = checkShape(doc)

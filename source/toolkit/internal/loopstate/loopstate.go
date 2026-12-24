@@ -75,7 +75,7 @@ func Open(repo reviewgit.Repo) *Store {
 
 // Name is where branch's state is kept, as git show takes it once Branch is
 // fetched.
-func Name(branch string) string { return Branch + ":" + statePath(branch) }
+func Name(branch string) string { return Branch + ":" + Path(branch) }
 
 // Read is branch's state on the remote, and false when it has none. State that
 // could not be read is an error, never false.
@@ -92,7 +92,7 @@ func (s *Store) read(branch string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	blob, err := s.blobAt(tip, statePath(branch))
+	blob, err := s.blobAt(tip, Path(branch))
 	if err != nil {
 		return nil, false, err
 	}
@@ -163,7 +163,7 @@ func (s *Store) push(commit string) (bool, error) {
 	if tip == s.tip {
 		return false, pushErr
 	}
-	blob, err := s.blobAt(tip, statePath(s.branch))
+	blob, err := s.blobAt(tip, Path(s.branch))
 	if err != nil {
 		return false, err
 	}
@@ -218,7 +218,7 @@ func (s *Store) changes(blob string) []byte {
 			fmt.Fprintf(&b, "0 %s\t%s\x00", strings.Repeat("0", len(blob)), path)
 		}
 	}
-	fmt.Fprintf(&b, "100644 %s\t%s\x00", blob, statePath(s.branch))
+	fmt.Fprintf(&b, "100644 %s\t%s\x00", blob, Path(s.branch))
 	return b.Bytes()
 }
 
@@ -232,10 +232,10 @@ func (s *Store) stale() []string {
 	if filesErr != nil || headsErr != nil {
 		return nil
 	}
-	live := map[string]bool{statePath(s.branch): true}
+	live := map[string]bool{Path(s.branch): true}
 	for line := range strings.SplitSeq(heads, "\n") {
 		_, ref, _ := strings.Cut(line, "\t")
-		live[statePath(strings.TrimPrefix(ref, "refs/heads/"))] = true
+		live[Path(strings.TrimPrefix(ref, "refs/heads/"))] = true
 	}
 	var stale []string
 	for path := range strings.SplitSeq(string(files), "\x00") {
@@ -287,8 +287,8 @@ const (
 	stateFile = "/pr.json"
 )
 
-// statePath is the file that holds branch's state.
-func statePath(branch string) string { return stateDir + branch + stateFile }
+// Path is the file of Branch that holds branch's state.
+func Path(branch string) string { return stateDir + branch + stateFile }
 
 func isState(path string) bool {
 	return strings.HasPrefix(path, stateDir) && strings.HasSuffix(path, stateFile)

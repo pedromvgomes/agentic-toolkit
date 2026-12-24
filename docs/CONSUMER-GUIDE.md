@@ -587,9 +587,9 @@ owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
   request's head branch, applies the answers to the loop's ledger and removes the
   label once no question waits. Without `--apply` it only reports. When the loop
   has no ledger, it refuses.
-- `agtk pr wait`, run in a checkout of the repository, exits 9 when nothing else
-  needs action and a question waits. A question waits until its answer is
-  applied, whatever was replied.
+- `agtk pr wait` exits 9 when nothing else needs action and a question waits. A
+  question waits until its answer is applied, whatever was replied. It reads the
+  questions through GitHub's API, so it needs no checkout of the repository.
 - The label is only a signal. Taking it off by hand changes nothing.
 
 The loop keeps its ledger on the branch `agtk-state` of `origin`, one file per

@@ -581,7 +581,11 @@ func TestAskSaysWhichQuestionGotNoThread(t *testing.T) {
 // storedQuestions is the questions work's shared ledger holds.
 func storedQuestions(t *testing.T, work string) []reviewloop.Question {
 	t.Helper()
-	asked, err := reviewloop.ReadQuestions(work, "feature/x")
+	data, _, err := loopstate.Open(reviewgit.Repo{Dir: work}).Read("feature/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, err := reviewloop.ParseQuestions(data, "feature/x")
 	if err != nil {
 		t.Fatal(err)
 	}

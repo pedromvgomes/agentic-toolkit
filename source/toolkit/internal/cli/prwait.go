@@ -12,9 +12,8 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
-	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/prwait"
-	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
@@ -132,8 +131,9 @@ const (
 		"open question until `agtk code-review answers --apply` applies the answer,\n" +
 		"whatever was replied on it, and counts as answered after. Which threads those\n" +
 		"are is read from the loop's state on the repository's agtk-state branch,\n" +
-		"never from what a thread or a label says, so the command runs in a checkout\n" +
-		"of the repository. A pull request with no such state has no question.\n" +
+		"never from what a thread or a label says. A pull request with no such state\n" +
+		"has no question. Everything is read through GitHub's API, so the command runs\n" +
+		"in any directory.\n" +
 		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com (`gh auth token`), and never as an App registration, even\n" +
@@ -164,9 +164,8 @@ const (
 		"     waiting, and no check is still running (or --fail-fast); each is named\n" +
 		"  9  question open: nothing needs action, and the review loop waits for its\n" +
 		"     owner's answer; each question is named\n" +
-		"  1  the command did not start: a malformed pull request reference, an\n" +
-		"     argument rejected before polling (--poll, --cap, --lydite-app), or a\n" +
-		"     directory that is no checkout of the pull request's repository\n" +
+		"  1  the command did not start: a malformed pull request reference, or an\n" +
+		"     argument rejected before polling (--poll, --cap, --lydite-app)\n" +
 		"  2  the command did not start: a flag or argument-count error\n" +
 		"\n" +
 		"A poll whose reads fail is retried at the next poll. lydite's results\n" +
@@ -254,14 +253,10 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	if err != nil {
 		return &exitCodeError{code: prwait.ExitCouldNotRead, err: err}
 	}
-	root, err := checkoutOf(env.WorkDir, repo)
-	if err != nil {
-		return err
-	}
 	res := prwait.Wait(ctx, reader, prwait.Options{
 		Number: number, Poll: opts.poll, Cap: opts.capAfter, LyditeApp: opts.lyditeApp,
 		FailFast: opts.failFast, WaitForReferral: opts.waitReferral,
-		Questions: func(pr githubapp.PullRequest) ([]prwait.Question, error) { return loopQuestions(root, pr) },
+		Questions: func(pr githubapp.PullRequest) ([]prwait.Question, error) { return loopQuestions(ctx, reader, pr) },
 		Progress:  func(r prwait.PollReport) { printPollReport(env.Stderr, r) },
 	})
 	if opts.jsonOut {
@@ -277,33 +272,23 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	return nil
 }
 
-// checkoutOf is the root of the checkout of repo that dir is in.
-func checkoutOf(dir, repo string) (string, error) {
-	refused := func(why any) error {
-		return fmt.Errorf("run this in a checkout of %s, whose review loop's questions are read from its remote: %v", repo, why)
-	}
-	root, err := review.RepoRoot(dir)
-	if err != nil {
-		return "", refused(err)
-	}
-	slug, err := gitremote.RemoteSlug(root, gitremote.DefaultRemote)
-	if err != nil {
-		return "", refused(err)
-	}
-	if !strings.EqualFold(slug.String(), repo) {
-		return "", refused("this one is of " + slug.String())
-	}
-	return root, nil
-}
-
-// loopQuestions is the questions pr's review loop asked, as its state holds them.
-// The loop never runs on a fork, whose branch can be named as one of this
-// repository's that has a loop.
-func loopQuestions(root string, pr githubapp.PullRequest) ([]prwait.Question, error) {
+// loopQuestions is the questions pr's review loop asked, as its state on the branch
+// loopstate.Branch holds them. The loop never runs on a fork, whose branch can be
+// named as one of this repository's that has a loop.
+func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githubapp.PullRequest) ([]prwait.Question, error) {
 	if pr.Fork {
 		return nil, nil
 	}
-	asked, err := reviewloop.ReadQuestions(root, pr.HeadRef)
+	data, err := reader.ReadFile(ctx, loopstate.Branch, loopstate.Path(pr.HeadRef))
+	// GitHub answers 404 for a repository the token cannot see too, but this token
+	// has just read pr from it, so the file or its branch is absent: no loop asked.
+	if errors.Is(err, githubapp.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the review loop's state of %s could not be read: %w", pr.HeadRef, err)
+	}
+	asked, err := reviewloop.ParseQuestions(data, pr.HeadRef)
 	var out []prwait.Question
 	for _, q := range asked {
 		out = append(out, prwait.Question{Thread: q.Thread, Open: !q.Closed})

@@ -187,7 +187,7 @@ func TestEveryContractCommandPrintsWhatItsGoldenRecords(t *testing.T) {
 func runApp(t *testing.T, stdin io.Reader, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	env := &spec.Env{Stdin: stdin, Stdout: &out, Stderr: &errOut, WorkDir: workDirFor(t, args), LookupEnv: ownDirsOnly(t)}
+	env := &spec.Env{Stdin: stdin, Stdout: &out, Stderr: &errOut, WorkDir: t.TempDir(), LookupEnv: ownDirsOnly(t)}
 	code = cli.ExecuteApp(cli.Options{Env: env}, args)
 	return code, out.String(), errOut.String()
 }

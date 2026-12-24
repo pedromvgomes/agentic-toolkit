@@ -60,6 +60,16 @@ func (r *repo) recordPR(commits ...string) {
 }
 
 // putState replaces the state every clone reads.
+// state is feat's state on the shared branch.
+func (r *repo) state() []byte {
+	r.t.Helper()
+	data, found, err := loopstate.Open(reviewgit.Repo{Dir: r.dir}).Read("feat")
+	if err != nil || !found {
+		r.t.Fatalf("feat's state: %v, %v", found, err)
+	}
+	return data
+}
+
 func (r *repo) putState(body string) {
 	r.t.Helper()
 	s := loopstate.Open(reviewgit.Repo{Dir: r.dir})

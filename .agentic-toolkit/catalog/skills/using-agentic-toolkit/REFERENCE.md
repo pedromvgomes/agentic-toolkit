@@ -377,7 +377,7 @@ put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
 ## 3g. Answer the review loop's questions
 
 A pull request labelled `agtk:needs-human` waits for its owner: `agtk code-review ask --pr N` posted an
-**Owner question** thread per decision. `agtk pr wait`, run in a checkout of the repository, exits 9 when
+**Owner question** thread per decision. `agtk pr wait` exits 9 when
 nothing else needs action and a question waits, which it does until its answer is applied. The pull request opens whatever the review before it ended as, so
 such a thread can concern a finding carried from there.
 

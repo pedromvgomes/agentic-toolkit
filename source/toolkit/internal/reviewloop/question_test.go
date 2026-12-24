@@ -115,16 +115,12 @@ func TestALedgerWhoseQuestionIsMalformedIsUnreadable(t *testing.T) {
 	}
 }
 
-// Any checkout reads what a branch's loop asked, behind it or on another one. No
-// state is no question, and state nobody can read is never that.
-func TestTheQuestionsOfABranchAreReadFromTheSharedStateAlone(t *testing.T) {
+// A loop that asked nothing has no question, and state nobody can read is never that.
+func TestTheQuestionsOfABranchAreReadFromItsStateAlone(t *testing.T) {
 	r := newRepo(t)
 	r.share()
-	if asked, err := ReadQuestions(r.dir, "feat"); asked != nil || err != nil {
-		t.Errorf("a branch with no state asks %+v: %v", asked, err)
-	}
 	r.mustBeginPR()
-	if asked, err := ReadQuestions(r.dir, "feat"); asked != nil || err != nil {
+	if asked, err := ParseQuestions(r.state(), "feat"); asked != nil || err != nil {
 		t.Errorf("a loop that asked nothing asks %+v: %v", asked, err)
 	}
 	l, _, err := Load(r.dir, "pr")
@@ -135,20 +131,14 @@ func TestTheQuestionsOfABranchAreReadFromTheSharedStateAlone(t *testing.T) {
 	if err := l.Save(); err != nil {
 		t.Fatal(err)
 	}
-	r.git("checkout", "--quiet", "-b", "elsewhere")
-	if asked, err := ReadQuestions(r.dir, "feat"); err != nil || !reflect.DeepEqual(asked, []Question{q}) {
+	if asked, err := ParseQuestions(r.state(), "feat"); err != nil || !reflect.DeepEqual(asked, []Question{q}) {
 		t.Errorf("read %+v, %v; want %+v", asked, err, q)
 	}
-	for name, body := range map[string]string{"not JSON": "{", "no ledger": `{"questions": []}`,
+	for name, body := range map[string]string{"empty": "", "not JSON": "{", "no ledger": `{"questions": []}`,
 		"a question that is none": `{"version":1,"phase":"pr","branch":"feat","max":5,"created":"t","unreliable":null,"open":null,"steps":[],"entries":[],"questions":["x"]}`} {
-		r.putState(body)
-		if _, err := ReadQuestions(r.dir, "feat"); err == nil || !strings.Contains(err.Error(), "the review loop's state of feat is unreadable") {
+		if _, err := ParseQuestions([]byte(body), "feat"); err == nil || !strings.Contains(err.Error(), "the review loop's state of feat is unreadable") {
 			t.Errorf("state that is %s gave %v", name, err)
 		}
-	}
-	r.unreachable()
-	if _, err := ReadQuestions(r.dir, "feat"); err == nil {
-		t.Error("a remote nobody can reach is no error")
 	}
 }
 
@@ -174,7 +164,7 @@ func TestALoopThatStartsOverKeepsItsQuestionsClosed(t *testing.T) {
 	r.push()
 	wantFields(t, "after the rewrite", r.mustBeginPR(), map[string]any{"ledger_state": "lost"})
 	q.Closed = true
-	if asked, err := ReadQuestions(r.dir, "feat"); err != nil || !reflect.DeepEqual(asked, []Question{q}) {
+	if asked, err := ParseQuestions(r.state(), "feat"); err != nil || !reflect.DeepEqual(asked, []Question{q}) {
 		t.Errorf("the new loop holds %+v, %v; want %+v", asked, err, q)
 	}
 }
