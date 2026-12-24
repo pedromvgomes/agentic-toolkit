@@ -1,0 +1,257 @@
+{
+  "dataset": "hatua-256",
+  "pass": "5",
+  "run": 1,
+  "commit": "277a1d419199f643c9eb783d30d4360c561a365e",
+  "handed": [
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|The repeat ceiling now rejects valid try steps before their ",
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|A lower worker ceiling applies to fresh tries but leaves sto",
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|A saved retry budget bypasses the current Runner's ceiling. ",
+    "2026-12-21T06:06:46Z|source/runner/board.go|None|The new guard accepts NaN, then converts it to an implementa",
+    "2026-12-21T06:06:46Z|source/runner/board.go|1371|The attempt ceiling leaves retry sleep on a shared worker sl",
+    "2026-12-21T06:06:46Z|source/runner/engine.go|423|The blanket rejection removes sealing and masking support fo",
+    "2026-12-21T06:06:46Z|source/runner/engine.go|423|The blanket core-manifest check removes supported sealing an",
+    "2026-12-21T06:06:49Z|source/runner/board.go|1|Nested tries can multiply the amount of work occupying one s",
+    "2026-12-21T06:06:50Z|source/runner/board.go|1|The attempt limit does not bound how long a try holds a work"
+  ],
+  "prompt_sha256": "b581da8086296ddb1edc7bbc4d65344feb89006ee55462ba09720b5157877b66",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 101.8,
+  "cost_usd": 1.7258272,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.358 (Claude Code)",
+  "only_json": false,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "00606048464e",
+      "decision": "fix",
+      "reason": "boardRun.try compares the resolved `attempts` with engine.repeatCeiling and fails the try before its body runs. A Host that sets WithRepeatCeiling(2) to limit loops therefore has every `core.try` with `attempts: 3` rejected, even when the body would succeed first time. ADR-0013 says 'The ceiling bounds `core.repeat` only', and the try's own paragraph there sets no limit on `attempts`. Both values are ordinary, and the option is documented.",
+      "evidence": [
+        "source/runner/board.go:1342-1345",
+        "docs/adr/0013-control-flow-nests.md:465-476"
+      ],
+      "reachable_by": "source/runner/engine.go:246",
+      "loses": "A workflow author whose try declares an ordinary retry budget above the Host's loop ceiling: the run fails without calling the body or the try's handler, though the first attempt would have succeeded.",
+      "needs": [],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In boardRun.try, remove the comparison of `attempts` with b.engine.repeatCeiling and the StepError it returns, so the repeat ceiling bounds `core.repeat` only, as ADR-0013 says. Keep the conversion to int defined by saturating, as the next line already does for `backoff_ms` with min(..., 1e18): start attempts at 1 and, only when n > 1, set attempts = int(min(n, math.MaxInt32)). No other retry limit exists in the repository to route through, and none should be added. Correct the comments that say the ceiling bounds a try: the one above the check and the one on try in board.go, and those on DefaultRepeatCeiling and WithRepeatCeiling in engine.go. In engine_test.go, replace TestEngineTryFailsBeforeItsBodyWhenAttemptsIsAboveTheRepeatCeiling and TestEngineTryAcceptsAttemptsEqualToTheRepeatCeiling with a test that WithRepeatCeiling(2) and `attempts: 3` runs all three attempts, and one that `attempts: 1e20` with a body that succeeds runs it once and succeeds.",
+      "fix_files": [
+        "source/runner/board.go",
+        "source/runner/engine.go",
+        "source/runner/engine_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "3e32218afaed",
+      "decision": "dismiss",
+      "reason": "A resumed try does run against its stored budget and is not compared with the resuming worker's ceiling. That is the documented contract: the budget is resolved once on entry and kept, so a resume never retries against a different one. The run gets exactly the attempts its author wrote and the entering worker accepted.",
+      "evidence": [
+        "source/runner/runstate.go:233-239",
+        "source/runner/board.go:1315-1318",
+        "source/runner/park_test.go:443-481",
+        "docs/adr/0013-control-flow-nests.md:465-468"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. How often a try retries belongs to the workflow's author, and the resumed try honours that number. ADR-0013 gives the ceiling to `core.repeat` only, so no documented promise caps a try's stored budget. A search of every use of WithRepeatCeiling and repeatCeiling found no caller or document that lowers it to limit tries already entered.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a00ec0c00b0f",
+      "decision": "dismiss",
+      "reason": "The stored budget is used on resume without comparing it with a ceiling lowered since. The try keeps the finite budget it was admitted with under the Host's own earlier ceiling, which is what TryState documents. The submitter gains no attempts beyond those that Host had accepted.",
+      "evidence": [
+        "source/runner/runstate.go:233-239",
+        "source/runner/board.go:1315-1318",
+        "docs/adr/0013-control-flow-nests.md:465-476"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything to a defect. The number of retries, and the worker time they take, belong to whoever writes or runs the workflow, so a missing limit on a try already entered is not a defect. ADR-0013 scopes the ceiling to `core.repeat`. No caller or document in the tree lowers the ceiling to cut short tries already running.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c86a25007a28",
+      "decision": "dismiss",
+      "reason": "A literal `.nan` does pass the `>` check and would be stored in TryState.Input, which a Store that encodes JSON would refuse. Only the workflow's author can supply it: NaN is outside the expression value space because division by zero is an error, and JSON has no spelling for it, so an ordinary payload cannot carry it. The damage stays with that author's run: a rejected commit is a lost Session, which the scheduler retries only at a poll interval, after giving healthy runs their slots.",
+      "evidence": [
+        "source/sdk/go/expressions/resolve.go:599",
+        "docs/adr/0009-strict-expression-semantics.md:45",
+        "source/runner/scheduler.go:517-525",
+        "source/runner/scheduler.go:329-356"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "A search of every `attempts` value in the schemas, conformance cases, fixtures, documentation and tests found no NaN and no untrusted source of one. An author who writes `.nan` as an attempt count spoils only their own run, and the scheduler keeps that run from crowding out others.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "0ceb60980c16",
+      "decision": "dismiss",
+      "reason": "The wait between attempts does hold the run's slot for `backoff_ms`, saturated at the longest Duration. A trigger caller controls it only where the workflow's author binds `backoff_ms` to a trigger field and does not bound it, and nothing shipped or documented does that.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:474-476",
+        "docs/adr/0013-control-flow-nests.md:276",
+        "source/conformance/definition/valid/full.yaml:106-108",
+        "source/runner/board.go:1348-1351"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "A search of every `backoff_ms` in the documentation, conformance cases, fixtures and tests found only literal numbers, none bound to a trigger field. How long a workflow waits between tries, and what that wait holds meanwhile, belongs to whoever writes or runs it, including a choice to hand the number to callers.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "4684747cefca",
+      "decision": "dismiss",
+      "reason": "checkControlFields does refuse a secret field a core verb never reads. The scenario needs a Host that redefines a verb Hatua ships by adding a secret field the verb ignores. ADR-0043 states the refusal, and ADR-0014 says a Host declares none of the core manifests, cannot usefully change them, and that refusing a Host's own is the direction. The file the finding quotes, review-notes/proportionate-defenses.md, is not in the repository.",
+      "evidence": [
+        "docs/adr/0014-namespace-roots-are-closed.md:60-71",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63",
+        "source/runner/engine.go:418-428"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "A search of every `kind: secret` declaration in the Go, YAML and TypeScript sources and the documentation found them only on Host components such as component.vault.call@1. The one core-verb case is the test asserting the refusal. No shipped manifest or document adds a secret field to a core verb, and a secret the verb never reads serves no purpose there.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "0084a1152b16",
+      "decision": "dismiss",
+      "reason": "The Runner does refuse to start with such a manifest, but the configuration is known only from a removed test. Adding a `key` secret to core.try, core.signal or core.wait gives a built-in verb a field it never reads. The refusal is explicit, names the use and the field, stores nothing in plaintext, and is the behaviour ADR-0043 records. The file the finding cites, review-notes/proportionate-defenses.md, is not in the repository.",
+      "evidence": [
+        "docs/adr/0014-namespace-roots-are-closed.md:60-71",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63",
+        "source/runner/engine.go:418-428",
+        "source/runner/engine_test.go:1033-1052"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "A search of the manifests, conformance cases, fixtures and documentation found no core verb declared with a secret field outside the test that asserts the refusal. No documentation shows or recommends one, and ADR-0014 says a Host declares no core manifest for the validators or the runner. No Host in the tree or the documents has a run this leaves unserved.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "daa8b5f4347a",
+      "decision": "dismiss",
+      "reason": "Nested tries do multiply, because each outer attempt runs its body afresh. That is the documented meaning of nested retry budgets: ADR-0038 says budgets multiply, and ADR-0013 says each attempt re-runs the whole body. The count is finite and follows from the numbers the author wrote.",
+      "evidence": [
+        "docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:14-16",
+        "docs/adr/0013-control-flow-nests.md:474-476",
+        "source/runner/board.go:1357-1380"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "How often a workflow is retried belongs to whoever writes or runs it, so the absence of a run-wide retry budget is not a defect. A search of the definitions in the tree found try attempts of 2 or 3, apart from one test of an out-of-range value, and nothing near three nested tries of 1000.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "540c01bd4003",
+      "decision": "dismiss",
+      "reason": "A try does wait for its backoff on the worker's slot, so a 24-hour backoff with one slot delays other runs for that long. ADR-0013 defines `backoff_ms` as a fixed wait between tries that cancelling the run interrupts, and the code does that. The long wait and the single slot are both choices made by the people who write and run the workflow.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:474-476",
+        "source/runner/board.go:1377-1379",
+        "source/runner/board.go:1417-1429",
+        "source/runner/runner.go:105-109"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "How long a workflow waits between tries, and what a long wait holds meanwhile, belongs to whoever writes or runs it, so it is not a defect. The Host sets the number of slots with WithMaxConcurrentRuns, and an author who wants a day's pause without a slot has `core.wait`, which parks the run.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 100516,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.7258272,
+    "usage": {
+      "input_tokens": 12,
+      "cache_creation_input_tokens": 169660,
+      "cache_read_input_tokens": 486596,
+      "output_tokens": 13559,
+      "output_tokens_details": {
+        "thinking_tokens": 3080
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 169660,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 4591,
+          "cache_read_input_tokens": 163490,
+          "cache_creation_input_tokens": 11539,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 11539
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 12,
+        "outputTokens": 13559,
+        "cacheReadInputTokens": 486596,
+        "cacheCreationInputTokens": 169660,
+        "webSearchRequests": 0,
+        "costUSD": 1.7258272,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 3080,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 169660,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 35,
+    "subtype": "success",
+    "result": "I've read the code behind all nine findings, and this is the triage: one fix, eight dismissed as not worth fixing.\n\n```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"00606048464e\",\n    \"decision\": \"fix\",\n    \"reason\": \"boardRun.try compares the resolved `attempts` with engine.repeatCeiling and fails the try before its body runs. A Host that sets WithRepeatCeiling(2) to limit loops therefore has every `core.try` with `attempts: 3` rejected, even when the body would succeed first time. ADR-0013 says 'The ceiling bounds `core.repeat` only', and the try's own paragraph there sets no limit on `attempts`. Both values are ordinary, and the option is documented.\",\n    \"evidence\": [\"source/runner/board.go:1342-1345\", \"docs/adr/0013-control-flow-nests.md:465-476\"],\n    \"reachable_by\": \"source/runner/engine.go:246\",\n    \"loses\": \"A workflow author whose try declares an ordinary retry budget above the Host's loop ceiling: the run fails without calling the body or the try's handler, though the first attempt would have succeeded.\",\n    \"needs\": [],\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"In boardRun.try, remove the comparison of `attempts` with b.engine.repeatCeiling and the StepError it returns, so the repeat ceiling bounds `core.repeat` only, as ADR-0013 says. Keep the conversion to int defined by saturating, as the next line already does for `backoff_ms` with min(..., 1e18): start attempts at 1 and, only when n > 1, set attempts = int(min(n, math.MaxInt32)). No other retry limit exists in the repository to route through, and none should be added. Correct the comments that say the ceiling bounds a try: the one above the check and the one on try in board.go, and those on DefaultRepeatCeiling and WithRepeatCeiling in engine.go. In engine_test.go, replace TestEngineTryFailsBeforeItsBodyWhenAttemptsIsAboveTheRepeatCeiling and TestEngineTryAcceptsAttemptsEqualToTheRepeatCeiling with a test that WithRepeatCeiling(2) and `attempts: 3` runs all three attempts, and one that `attempts: 1e20` with a body that succeeds runs it once and succeeds.\",\n    \"fix_files\": [\"source/runner/board.go\", \"source/runner/engine.go\", \"source/runner/engine_test.go\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"3e32218afaed\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"A resumed try does run against its stored budget and is not compared with the resuming worker's ceiling. That is the documented contract: the budget is resolved once on entry and kept, so a resume never retries against a different one. The run gets exactly the attempts its author wrote and the entering worker accepted.\",\n    \"evidence\": [\"source/runner/runstate.go:233-239\", \"source/runner/board.go:1315-1318\", \"source/runner/park_test.go:443-481\", \"docs/adr/0013-control-flow-nests.md:465-468\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything. How often a try retries belongs to the workflow's author, and the resumed try honours that number. ADR-0013 gives the ceiling to `core.repeat` only, so no documented promise caps a try's stored budget. A search of every use of WithRepeatCeiling and repeatCeiling found no caller or document that lowers it to limit tries already entered.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"a00ec0c00b0f\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The stored budget is used on resume without comparing it with a ceiling lowered since. The try keeps the finite budget it was admitted with under the Host's own earlier ceiling, which is what TryState documents. The submitter gains no attempts beyond those that Host had accepted.\",\n    \"evidence\": [\"source/runner/runstate.go:233-239\", \"source/runner/board.go:1315-1318\", \"docs/adr/0013-control-flow-nests.md:465-476\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything to a defect. The number of retries, and the worker time they take, belong to whoever writes or runs the workflow, so a missing limit on a try already entered is not a defect. ADR-0013 scopes the ceiling to `core.repeat`. No caller or document in the tree lowers the ceiling to cut short tries already running.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"c86a25007a28\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"A literal `.nan` does pass the `>` check and would be stored in TryState.Input, which a Store that encodes JSON would refuse. Only the workflow's author can supply it: NaN is outside the expression value space because division by zero is an error, and JSON has no spelling for it, so an ordinary payload cannot carry it. The damage stays with that author's run: a rejected commit is a lost Session, which the scheduler retries only at a poll interval, after giving healthy runs their slots.\",\n    \"evidence\": [\"source/sdk/go/expressions/resolve.go:599\", \"docs/adr/0009-strict-expression-semantics.md:45\", \"source/runner/scheduler.go:517-525\", \"source/runner/scheduler.go:329-356\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"A search of every `attempts` value in the schemas, conformance cases, fixtures, documentation and tests found no NaN and no untrusted source of one. An author who writes `.nan` as an attempt count spoils only their own run, and the scheduler keeps that run from crowding out others.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"0ceb60980c16\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The wait between attempts does hold the run's slot for `backoff_ms`, saturated at the longest Duration. A trigger caller controls it only where the workflow's author binds `backoff_ms` to a trigger field and does not bound it, and nothing shipped or documented does that.\",\n    \"evidence\": [\"docs/adr/0013-control-flow-nests.md:474-476\", \"docs/adr/0013-control-flow-nests.md:276\", \"source/conformance/definition/valid/full.yaml:106-108\", \"source/runner/board.go:1348-1351\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"A search of every `backoff_ms` in the documentation, conformance cases, fixtures and tests found only literal numbers, none bound to a trigger field. How long a workflow waits between tries, and what that wait holds meanwhile, belongs to whoever writes or runs it, including a choice to hand the number to callers.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"4684747cefca\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"checkControlFields does refuse a secret field a core verb never reads. The scenario needs a Host that redefines a verb Hatua ships by adding a secret field the verb ignores. ADR-0043 states the refusal, and ADR-0014 says a Host declares none of the core manifests, cannot usefully change them, and that refusing a Host's own is the direction. The file the finding quotes, review-notes/proportionate-defenses.md, is not in the repository.\",\n    \"evidence\": [\"docs/adr/0014-namespace-roots-are-closed.md:60-71\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63\", \"source/runner/engine.go:418-428\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"A search of every `kind: secret` declaration in the Go, YAML and TypeScript sources and the documentation found them only on Host components such as component.vault.call@1. The one core-verb case is the test asserting the refusal. No shipped manifest or document adds a secret field to a core verb, and a secret the verb never reads serves no purpose there.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"0084a1152b16\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The Runner does refuse to start with such a manifest, but the configuration is known only from a removed test. Adding a `key` secret to core.try, core.signal or core.wait gives a built-in verb a field it never reads. The refusal is explicit, names the use and the field, stores nothing in plaintext, and is the behaviour ADR-0043 records. The file the finding cites, review-notes/proportionate-defenses.md, is not in the repository.\",\n    \"evidence\": [\"docs/adr/0014-namespace-roots-are-closed.md:60-71\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-63\", \"source/runner/engine.go:418-428\", \"source/runner/engine_test.go:1033-1052\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"A search of the manifests, conformance cases, fixtures and documentation found no core verb declared with a secret field outside the test that asserts the refusal. No documentation shows or recommends one, and ADR-0014 says a Host declares no core manifest for the validators or the runner. No Host in the tree or the documents has a run this leaves unserved.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"daa8b5f4347a\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"Nested tries do multiply, because each outer attempt runs its body afresh. That is the documented meaning of nested retry budgets: ADR-0038 says budgets multiply, and ADR-0013 says each attempt re-runs the whole body. The count is finite and follows from the numbers the author wrote.\",\n    \"evidence\": [\"docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:14-16\", \"docs/adr/0013-control-flow-nests.md:474-476\", \"source/runner/board.go:1357-1380\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"How often a workflow is retried belongs to whoever writes or runs it, so the absence of a run-wide retry budget is not a defect. A search of the definitions in the tree found try attempts of 2 or 3, apart from one test of an out-of-range value, and nothing near three nested tries of 1000.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"540c01bd4003\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"A try does wait for its backoff on the worker's slot, so a 24-hour backoff with one slot delays other runs for that long. ADR-0013 defines `backoff_ms` as a fixed wait between tries that cancelling the run interrupts, and the code does that. The long wait and the single slot are both choices made by the people who write and run the workflow.\",\n    \"evidence\": [\"docs/adr/0013-control-flow-nests.md:474-476\", \"source/runner/board.go:1377-1379\", \"source/runner/board.go:1417-1429\", \"source/runner/runner.go:105-109\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"How long a workflow waits between tries, and what a long wait holds meanwhile, belongs to whoever writes or runs it, so it is not a defect. The Host sets the number of slots with WithMaxConcurrentRuns, and an author who wants a day's pause without a slot has `core.wait`, which parks the run.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix_files\": [],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 101275
+  }
+}

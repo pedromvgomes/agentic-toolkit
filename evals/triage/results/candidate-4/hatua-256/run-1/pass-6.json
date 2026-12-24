@@ -1,0 +1,192 @@
+{
+  "dataset": "hatua-256",
+  "pass": "6",
+  "run": 1,
+  "commit": "3e79877947695f5f616d41878f7801ff608d0a97",
+  "handed": [
+    "2026-12-22T01:37:50Z|source/runner/board.go|None|The change removes the operator's ability to set a lower try",
+    "2026-12-22T01:37:50Z|source/runner/board.go|1333|Upgrading the runner can send an in-flight try to its fallba",
+    "2026-12-22T01:37:50Z|source/runner/engine_test.go|2235|The new invalid-number cases pass even if `core.try` skips i",
+    "2026-12-22T01:37:51Z|source/runner/board.go|1|The retry cap bounds attempt count but leaves a worker and i",
+    "2026-12-22T01:37:52Z|source/runner/board.go|1|A boolean or other nonnumeric literal in a retry field silen",
+    "2026-12-22T01:37:53Z|source/runner/board.go|1|A caught Host error can expose a credential to workflow fall"
+  ],
+  "prompt_sha256": "aa728c9bbc8f5937117e0c2b377668fd3e510ca4747c4b86d73638ad5ea22ca7",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 83.6,
+  "cost_usd": 1.5377412000000001,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.358 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "d0a0c2ca19cc",
+      "decision": "dismiss",
+      "reason": "A try's attempts count is a retry budget written by the workflow author, and the contract leaves how often work is retried to whoever writes or runs it, so the absence of a lower operator limit is not a defect. The code does what the repository's decision record states: attempts is at most 1000 whatever the repeat ceiling is, and that ceiling bounds core.repeat only. WithRepeatCeiling is documented as limiting core.repeat passes, so it promises no try budget. The try stays finite at 1000 attempts.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:475-477",
+        "docs/adr/0013-control-flow-nests.md:468",
+        "source/runner/engine.go:245-246",
+        "source/runner/board.go:1353-1354"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every use of WithRepeatCeiling and every attempts value outside tests: no shipped caller sets a ceiling, no document offers it as a limit on try attempts, and no shipped definition asks for a large budget. The retry count belongs to the workflow's author, and it is capped at 1000.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a8818f023755",
+      "decision": "dismiss",
+      "reason": "The clamp does cut a stored budget above 1000, but only a run admitted with more than 1000 attempts holds one. That needs an operator who raised the repeat ceiling above its default of 1000 and an author who asked for over 1000 tries of one region. Nothing in the tree or its documentation does or recommends either. The clamp on restored budgets is deliberate and covered by a test.",
+      "evidence": [
+        "source/runner/board.go:1331",
+        "source/runner/engine.go:30",
+        "source/runner/board.go:1271-1274",
+        "source/runner/engine_store_test.go:2034-2067"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every WithRepeatCeiling call, every NewRunner call and every attempts value: outside tests nothing sets a ceiling, the default is 1000, and no shipped or documented definition uses attempts above 1000. No source for a stored budget above 1000 was found.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "18809fb3aa2f",
+      "decision": "dismiss",
+      "reason": "The test's name promises that a NaN attempts or backoff_ms fails the try before its body, and it exercises the two explicit NaN guards that do so. It would fail if either guard were removed, because the helper runs without a persister. It does not claim to cover the recordable check, which the shipped code calls before the body. The finding asks for an additional case (a try with an infinite backoff on a Store), not for a repair of a test that passes with its promised behaviour broken.",
+      "evidence": [
+        "source/runner/engine_test.go:2225-2242",
+        "source/runner/board.go:1346-1348",
+        "source/runner/board.go:1353-1359",
+        "source/runner/resume_test.go:2750-2777"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The production code already refuses an unrecordable try input before the body, so nobody meets the scenario as shipped; it needs the call to be deleted first. The same check is tested for a component step. A case no test covers is not a defect under the contract.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "7ba0f4f59b82",
+      "decision": "dismiss",
+      "reason": "The worker is held during the backoff, as the finding says, but how long a workflow waits between tries, and what that wait holds meanwhile, belongs to whoever writes or runs it under the contract. The repository documents backoff_ms as a fixed wait between tries that cancelling the run interrupts, and the code does exactly that. Long waits that should release the worker have their own verb, core.wait, which parks the run.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:474-475",
+        "source/runner/board.go:1391-1393",
+        "source/runner/board.go:1431-1443",
+        "source/runner/board.go:1614-1616"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The scenario needs an author to choose a day-long backoff on a runner with one slot. No shipped or documented definition does so: the documented example waits 500 ms. The length of a retry wait and the slot it occupies are the author's and operator's choice, not a defect.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "55abc7468499",
+      "decision": "dismiss",
+      "reason": "numberField does read a boolean literal as 0, so the default applies. But attempts and backoff_ms are declared as number fields, and a boolean there is a wrong-type value no ordinary user writes. The only person affected is the author who wrote it, whose own body runs once with no wait. An expression of the wrong type is already refused, because string values are typed by their Slot.",
+      "evidence": [
+        "source/runner/board.go:1420-1424",
+        "source/schemas/core-manifests.yaml:68-77",
+        "source/sdk/go/slots.go:72-78"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched the attempts and backoff_ms values in the schemas, docs, conformance cases and packages: each is a number or an expression, and none is a boolean or other wrong-type literal. No untrusted party was found that supplies the literal, and the author's odd value changes only their own workflow's retries.",
+      "no_gain": false,
+      "harm": "silent",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "ded193bc017e",
+      "decision": "dismiss",
+      "reason": "The runner does pass a Handler's error text to error.message and to the stored try state, but the leak needs a Host Handler that puts a credential in the error it returns, and none is shipped or documented. Passing the text through is the recorded contract: the decision records say a Handler's error reaches core.try and the record unchanged, that one quoting a secret is stored in plaintext, and that a Host needing this closed encrypts in its Store. The conformance cases rely on a fallback reading the Handler's message, so replacing it with a fixed text would remove a documented feature. The review-notes/proportionate-defenses.md file the finding quotes does not exist in the tree, so it was not relied on.",
+      "evidence": [
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:57-66",
+        "docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:120-121",
+        "docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:22-24",
+        "source/runner/board.go:1463-1468",
+        "source/conformance/runner/try-runs-its-handler-once-attempts-run-out.yaml:38"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every Handler registration: outside tests there are only the registration helpers in source/runner/node.go and source/runner/autoregister/autoregister.go, and no shipped Handler. No document shows a Handler returning credential material in an error; the only mention names it as a limit the Host must handle.",
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 82738,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.5377412000000001,
+    "usage": {
+      "input_tokens": 16,
+      "cache_creation_input_tokens": 148413,
+      "cache_read_input_tokens": 668866,
+      "output_tokens": 10830,
+      "output_tokens_details": {
+        "thinking_tokens": 1885
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 148413,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 2516,
+          "cache_read_input_tokens": 148836,
+          "cache_creation_input_tokens": 4946,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 4946
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 16,
+        "outputTokens": 10830,
+        "cacheReadInputTokens": 668866,
+        "cacheCreationInputTokens": 148413,
+        "webSearchRequests": 0,
+        "costUSD": 1.5377412000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1885,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 148413,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 45,
+    "subtype": "success",
+    "result": "{\"decisions\": [\n{\"fingerprint\": \"d0a0c2ca19cc\", \"decision\": \"dismiss\", \"reason\": \"A try's attempts count is a retry budget written by the workflow author, and the contract leaves how often work is retried to whoever writes or runs it, so the absence of a lower operator limit is not a defect. The code does what the repository's decision record states: attempts is at most 1000 whatever the repeat ceiling is, and that ceiling bounds core.repeat only. WithRepeatCeiling is documented as limiting core.repeat passes, so it promises no try budget. The try stays finite at 1000 attempts.\", \"evidence\": [\"docs/adr/0013-control-flow-nests.md:475-477\", \"docs/adr/0013-control-flow-nests.md:468\", \"source/runner/engine.go:245-246\", \"source/runner/board.go:1353-1354\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every use of WithRepeatCeiling and every attempts value outside tests: no shipped caller sets a ceiling, no document offers it as a limit on try attempts, and no shipped definition asks for a large budget. The retry count belongs to the workflow's author, and it is capped at 1000.\", \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"a8818f023755\", \"decision\": \"dismiss\", \"reason\": \"The clamp does cut a stored budget above 1000, but only a run admitted with more than 1000 attempts holds one. That needs an operator who raised the repeat ceiling above its default of 1000 and an author who asked for over 1000 tries of one region. Nothing in the tree or its documentation does or recommends either. The clamp on restored budgets is deliberate and covered by a test.\", \"evidence\": [\"source/runner/board.go:1331\", \"source/runner/engine.go:30\", \"source/runner/board.go:1271-1274\", \"source/runner/engine_store_test.go:2034-2067\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every WithRepeatCeiling call, every NewRunner call and every attempts value: outside tests nothing sets a ceiling, the default is 1000, and no shipped or documented definition uses attempts above 1000. No source for a stored budget above 1000 was found.\", \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"18809fb3aa2f\", \"decision\": \"dismiss\", \"reason\": \"The test's name promises that a NaN attempts or backoff_ms fails the try before its body, and it exercises the two explicit NaN guards that do so. It would fail if either guard were removed, because the helper runs without a persister. It does not claim to cover the recordable check, which the shipped code calls before the body. The finding asks for an additional case (a try with an infinite backoff on a Store), not for a repair of a test that passes with its promised behaviour broken.\", \"evidence\": [\"source/runner/engine_test.go:2225-2242\", \"source/runner/board.go:1346-1348\", \"source/runner/board.go:1353-1359\", \"source/runner/resume_test.go:2750-2777\"], \"not_worth_fixing\": true, \"not_worth_because\": \"The production code already refuses an unrecordable try input before the body, so nobody meets the scenario as shipped; it needs the call to be deleted first. The same check is tested for a component step. A case no test covers is not a defect under the contract.\", \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"7ba0f4f59b82\", \"decision\": \"dismiss\", \"reason\": \"The worker is held during the backoff, as the finding says, but how long a workflow waits between tries, and what that wait holds meanwhile, belongs to whoever writes or runs it under the contract. The repository documents backoff_ms as a fixed wait between tries that cancelling the run interrupts, and the code does exactly that. Long waits that should release the worker have their own verb, core.wait, which parks the run.\", \"evidence\": [\"docs/adr/0013-control-flow-nests.md:474-475\", \"source/runner/board.go:1391-1393\", \"source/runner/board.go:1431-1443\", \"source/runner/board.go:1614-1616\"], \"not_worth_fixing\": true, \"not_worth_because\": \"The scenario needs an author to choose a day-long backoff on a runner with one slot. No shipped or documented definition does so: the documented example waits 500 ms. The length of a retry wait and the slot it occupies are the author's and operator's choice, not a defect.\", \"no_gain\": false, \"harm\": \"none\", \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"55abc7468499\", \"decision\": \"dismiss\", \"reason\": \"numberField does read a boolean literal as 0, so the default applies. But attempts and backoff_ms are declared as number fields, and a boolean there is a wrong-type value no ordinary user writes. The only person affected is the author who wrote it, whose own body runs once with no wait. An expression of the wrong type is already refused, because string values are typed by their Slot.\", \"evidence\": [\"source/runner/board.go:1420-1424\", \"source/schemas/core-manifests.yaml:68-77\", \"source/sdk/go/slots.go:72-78\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched the attempts and backoff_ms values in the schemas, docs, conformance cases and packages: each is a number or an expression, and none is a boolean or other wrong-type literal. No untrusted party was found that supplies the literal, and the author's odd value changes only their own workflow's retries.\", \"no_gain\": false, \"harm\": \"silent\", \"local_fix\": false, \"intricate\": false},\n{\"fingerprint\": \"ded193bc017e\", \"decision\": \"dismiss\", \"reason\": \"The runner does pass a Handler's error text to error.message and to the stored try state, but the leak needs a Host Handler that puts a credential in the error it returns, and none is shipped or documented. Passing the text through is the recorded contract: the decision records say a Handler's error reaches core.try and the record unchanged, that one quoting a secret is stored in plaintext, and that a Host needing this closed encrypts in its Store. The conformance cases rely on a fallback reading the Handler's message, so replacing it with a fixed text would remove a documented feature. The review-notes/proportionate-defenses.md file the finding quotes does not exist in the tree, so it was not relied on.\", \"evidence\": [\"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:57-66\", \"docs/adr/0035-the-runner-persists-a-run-state-and-journal-through-a-host-store.md:120-121\", \"docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:22-24\", \"source/runner/board.go:1463-1468\", \"source/conformance/runner/try-runs-its-handler-once-attempts-run-out.yaml:38\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every Handler registration: outside tests there are only the registration helpers in source/runner/node.go and source/runner/autoregister/autoregister.go, and no shipped Handler. No document shows a Handler returning credential material in an error; the only mention names it as a limit the Host must handle.\", \"no_gain\": false, \"harm\": \"security\", \"local_fix\": false, \"intricate\": false}\n]}",
+    "duration_ms": 83086
+  }
+}
