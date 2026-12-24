@@ -990,6 +990,17 @@ that Workflow Execution alone, never with the Factory App's. Distinct from the r
 registration**, and never the **Relay**.
 _Avoid_: bot, factory token
 
+**Question tool**:
+The tool a session's caller names for everything the session would ask a person: a question, a
+plan to approve, a **Mockup** to look at. Its answer is the maintainer's decision for the skill that
+asked, and never stands in for queuing a **Backlog item** or for a permission.
+_Avoid_: ask tool, prompt, approval tool
+
+**Result tool**:
+The tool a session's caller names for what the session ends with: its report, the reason for a stop,
+and any finished issues, which the caller then writes. Called once, by the skill the caller started.
+_Avoid_: finish tool, output, callback
+
 ### Merge
 
 **Merge gate**:
