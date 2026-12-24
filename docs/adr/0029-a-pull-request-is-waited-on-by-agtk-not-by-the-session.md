@@ -119,7 +119,8 @@ bounds the fixing — the same check or lydite row failing again after a fix aim
 run — stays with the session, which is the only party that knows what each fix was aimed at.
 
 **It reads GitHub's API with a token, and only with a token.** The loop's state is read the
-same way, and never with git. The command reads the API with the first of `GH_TOKEN`
+same way, and never with git, so the token needs read access to the repository's contents as well as to its
+pull requests, checks and commit statuses. The command reads the API with the first of `GH_TOKEN`
 and `GITHUB_TOKEN` that holds a value, and never as the code-review App registration, even on a
 machine that holds one — the same choice, for the same reason, as
 `0028-a-backlog-item-is-trusted-by-who-wrote-it.md`. ADR 0019 reads as the App when it can

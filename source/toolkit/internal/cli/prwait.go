@@ -137,7 +137,8 @@ const (
 		"\n" +
 		"It reads with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com (`gh auth token`), and never as an App registration, even\n" +
-		"on a machine that holds one.\n" +
+		"on a machine that holds one. The token needs read access to contents, where\n" +
+		"the loop's state is, beside pull requests, checks and commit statuses.\n" +
 		"\n" +
 		"A failure or a waiting thread is judged only once no check is still\n" +
 		"running: a running check can supersede the failure, and the fix a failure\n" +
@@ -237,7 +238,7 @@ func runPRWait(ctx context.Context, env *Env, seam clientSeam, ref string, opts 
 	}
 	token, _, lookupErr := seam.token()
 	if token == "" {
-		err := fmt.Errorf("no GitHub token to read %s#%d with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its pull requests and checks, or run `gh auth login`%s",
+		err := fmt.Errorf("no GitHub token to read %s#%d with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its contents, pull requests, checks and commit statuses, or run `gh auth login`%s",
 			repo, number, ghLookupNote(lookupErr))
 		if opts.jsonOut {
 			if jerr := writeJSON(env, prWaitJSON{
@@ -280,8 +281,8 @@ func loopQuestions(ctx context.Context, reader *githubapp.ReadClient, pr githuba
 		return nil, nil
 	}
 	data, err := reader.ReadFile(ctx, loopstate.Branch, loopstate.Path(pr.HeadRef))
-	// GitHub answers 404 for a repository the token cannot see too, but this token
-	// has just read pr from it, so the file or its branch is absent: no loop asked.
+	// The file or its branch is absent: no loop asked. The token is one that may read
+	// the repository's contents, as the command requires.
 	if errors.Is(err, githubapp.ErrNotFound) {
 		return nil, nil
 	}
