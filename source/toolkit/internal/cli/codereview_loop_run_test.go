@@ -17,6 +17,7 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
@@ -66,15 +67,29 @@ func ledgerOf(t *testing.T, work, phase string) string {
 // storedLedger is work's ledger for phase as it is stored.
 func storedLedger(t *testing.T, work, phase string) map[string]any {
 	t.Helper()
-	data, err := os.ReadFile(ledgerOf(t, work, phase))
-	if err != nil {
-		t.Fatal(err)
+	var data []byte
+	if phase == "pr" {
+		loopGit(t, work, "fetch", "--quiet", "origin", loopstate.Branch)
+		_, path, _ := strings.Cut(loopstate.Name(loopGit(t, work, "symbolic-ref", "--short", "HEAD")), ":")
+		data = []byte(loopGit(t, work, "show", "FETCH_HEAD:"+path))
+	} else {
+		var err error
+		if data, err = os.ReadFile(ledgerOf(t, work, phase)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var out map[string]any
 	if err := json.Unmarshal(data, &out); err != nil {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// sharedState is the head of the branch the pr phase's ledgers are kept on, and
+// empty when work's remote has none.
+func sharedState(t *testing.T, work string) string {
+	t.Helper()
+	return loopGit(t, work, "ls-remote", "origin", loopstate.Branch)
 }
 
 // openReview is the review the open step of work's ledger for phase holds,
@@ -124,6 +139,7 @@ func wantRefused(t *testing.T, what string, err error, stderr, why string) {
 // The first local pass of a phase with no ledger reviews the whole branch,
 // and records the head it read and what it cost in the pass it opened.
 func TestLoopRunOpensTheFirstLocalPassAndRecordsItsReview(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	head := localChange(t, work)
 	engine := &cannedEngine{review: costing(reviewFor(true), 0.25)}
@@ -153,6 +169,7 @@ func TestLoopRunOpensTheFirstLocalPassAndRecordsItsReview(t *testing.T) {
 // An untracked file is no part of the first pass: it reviews commits up to the
 // head the pass records, never the working tree.
 func TestLoopRunFirstLocalPassReviewsTheHeadItRecordsNotTheWorkingTree(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	head := localChange(t, work)
 	writeTestFile(t, work, "untracked.go", "package a\n\nfunc stray() {}\n")
@@ -172,6 +189,7 @@ func TestLoopRunFirstLocalPassReviewsTheHeadItRecordsNotTheWorkingTree(t *testin
 // A review that reaches no verdict records nothing and leaves its pass open:
 // the rerun reviews in the same pass and spends nothing of the cap.
 func TestLoopRunLeavesThePassOpenWhenTheReviewReachesNoVerdict(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	localChange(t, work)
 
@@ -202,6 +220,7 @@ func TestLoopRunLeavesThePassOpenWhenTheReviewReachesNoVerdict(t *testing.T) {
 // A pass takes one review: a second run in it is refused until it is triaged
 // and recorded, and runs no panel.
 func TestLoopRunRefusesASecondReviewInTheSamePass(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	localChange(t, work)
 	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
@@ -219,6 +238,7 @@ func TestLoopRunRefusesASecondReviewInTheSamePass(t *testing.T) {
 // the pass before it to where it began, judged against the origin base the
 // first pass recorded.
 func TestLoopRunGivesALaterLocalPassItsRangeFromTheLedger(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, _ := loopRepo(t, "feature/x")
 	first := localChange(t, work)
 	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
@@ -254,6 +274,7 @@ func TestLoopRunGivesALaterLocalPassItsRangeFromTheLedger(t *testing.T) {
 // A ledger without an origin base must not let the narrowed range stand in for
 // it: code added in earlier passes would be judged preexisting.
 func TestLoopRunAnchorsALaterPassAtTheWholeBranchWhenTheLedgerHoldsNoOriginBase(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, _ := loopRepo(t, "feature/x")
 	first := localChange(t, work)
 	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
@@ -282,6 +303,7 @@ func TestLoopRunAnchorsALaterPassAtTheWholeBranchWhenTheLedgerHoldsNoOriginBase(
 // The default branch merged into the branch between passes must not move the
 // origin base past the narrowed range's base.
 func TestLoopRunKeepsTheOriginBaseBehindTheRangeWhenTheDefaultBranchIsMergedIn(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, _ := loopRepo(t, "feature/x")
 	first := localChange(t, work)
 	if _, stderr, err := loopRunIn(t, work, loopRunArgs{}, clientSeam{}, (&cannedEngine{review: reviewFor(true)}).run); err != nil {
@@ -328,6 +350,7 @@ func writeTestFile(t *testing.T, dir, name, body string) {
 // A phase that is not due a review is refused, naming what it does instead,
 // and no panel runs.
 func TestLoopRunRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
+	t.Parallel()
 	t.Run("capped", func(t *testing.T) {
 		work, _, _ := loopRepo(t, "feature/x")
 		if code, err := reviewloop.Begin(reviewloop.Options{Dir: work}, reviewloop.BeginOptions{Phase: "local", Step: "pass", Max: 1}); code != 0 || err != nil {
@@ -390,6 +413,7 @@ func TestLoopRunRefusesAPhaseThatIsNotDueAReview(t *testing.T) {
 // The review is recorded into the ledger as it stands when the review ends,
 // so a raise of the cap made while the review ran is kept.
 func TestLoopRunKeepsARaiseMadeWhileTheReviewRan(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	localChange(t, work)
 	engine := func(context.Context, reviewrun.Options) (*reviewrun.Review, error) {
@@ -417,6 +441,7 @@ func TestLoopRunKeepsARaiseMadeWhileTheReviewRan(t *testing.T) {
 // the scope it read and what it cost. With --json, stdout is the review's JSON
 // and nothing else.
 func TestLoopRunReviewsAPullRequestAndRecordsTheHeadItReviewed(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: costing(reviewFor(true), 1.5)}
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
@@ -440,6 +465,7 @@ func TestLoopRunReviewsAPullRequestAndRecordsTheHeadItReviewed(t *testing.T) {
 // A pull request head that already carries a completed review runs no panel,
 // and its pass records that review as the one the pass holds.
 func TestLoopRunRecordsAPullRequestHeadThatAlreadyCarriesAReview(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: reviewFor(true)}
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewedBy(headSHA, true))}
@@ -463,7 +489,9 @@ func TestLoopRunRecordsAPullRequestHeadThatAlreadyCarriesAReview(t *testing.T) {
 // The ledger is kept per branch, so a pull request whose head branch is not
 // the one checked out is refused before a panel runs or a ledger is written.
 func TestLoopRunRefusesAPullRequestOnAnotherBranch(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := loopRepo(t, "other")
+	loopGit(t, work, "push", "--quiet", "origin", "HEAD:refs/heads/other")
 	engine := &cannedEngine{review: reviewFor(true)}
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
 
@@ -472,14 +500,15 @@ func TestLoopRunRefusesAPullRequestOnAnotherBranch(t *testing.T) {
 	if len(engine.calls) != 0 {
 		t.Errorf("a pull request on another branch ran a panel: %+v", engine.calls)
 	}
-	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
-		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	if kept := sharedState(t, work); kept != "" {
+		t.Errorf("a refused pull request wrote a ledger: %s", kept)
 	}
 }
 
 // A closed pull request is no change still under review, so the run is refused
 // before a panel runs or a ledger is written, even when its head was reviewed.
 func TestLoopRunRefusesAClosedPullRequest(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: reviewFor(true)}
 	doer := postingDoer(baseSHA, headSHA, reviewedBy(headSHA, true))
@@ -493,8 +522,8 @@ func TestLoopRunRefusesAClosedPullRequest(t *testing.T) {
 	if len(engine.calls) != 0 {
 		t.Errorf("a closed pull request ran a panel: %+v", engine.calls)
 	}
-	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
-		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	if kept := sharedState(t, work); kept != "" {
+		t.Errorf("a refused pull request wrote a ledger: %s", kept)
 	}
 }
 
@@ -503,6 +532,7 @@ func TestLoopRunRefusesAClosedPullRequest(t *testing.T) {
 // that commit unreviewed: the run is refused before a panel runs or a ledger
 // is written.
 func TestLoopRunRefusesAPullRequestWhoseHeadIsBehindTheBranch(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	unpushed := localChange(t, work)
 	engine := &cannedEngine{review: reviewFor(true)}
@@ -510,12 +540,12 @@ func TestLoopRunRefusesAPullRequestWhoseHeadIsBehindTheBranch(t *testing.T) {
 
 	_, stderr, err := loopRunIn(t, work, loopRunArgs{pr: 7}, seam, engine.run)
 	wantRefused(t, "a pull request behind the branch", err, stderr,
-		"push first: pull request #7's head is "+headSHA[:12]+", the branch is at "+unpushed[:12])
+		"push first: feature/x is at "+headSHA[:12]+" on GitHub, and HEAD is "+unpushed[:12])
 	if len(engine.calls) != 0 {
 		t.Errorf("a pull request behind the branch ran a panel: %+v", engine.calls)
 	}
-	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
-		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	if kept := sharedState(t, work); kept != "" {
+		t.Errorf("a refused pull request wrote a ledger: %s", kept)
 	}
 }
 
@@ -523,12 +553,13 @@ func TestLoopRunRefusesAPullRequestWhoseHeadIsBehindTheBranch(t *testing.T) {
 // request: the review that follows fetches and anchors it, so fetching the pull
 // ref and reading the whole diff here would pay for both twice.
 func TestPullRequestOnBranchFetchesNothingIntoTheRepository(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := loopRepo(t, "feature/x")
 	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, WorkDir: work}
 
-	if err := pullRequestOnBranch(context.Background(), env, 7, "feature/x", headSHA, seam); err != nil {
-		t.Fatalf("an open pull request at the branch's head was refused: %v", err)
+	if err := pullRequestOnBranch(context.Background(), env, 7, "feature/x", seam); err != nil {
+		t.Fatalf("an open pull request on the branch was refused: %v", err)
 	}
 	cmd := exec.Command("git", "cat-file", "-e", headSHA+"^{commit}")
 	cmd.Dir = work
@@ -571,6 +602,7 @@ func (d *headMovesAfterFirstRead) Do(req *http.Request) (*http.Response, error) 
 // past the commit the pass began at: no panel runs, nothing is posted, and the
 // pass stays open holding no review.
 func TestLoopRunReviewsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolvedIt(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
 	loopGit(t, work, "push", "--quiet", "origin", moved+":refs/pull/7/head")
@@ -602,6 +634,7 @@ func TestLoopRunReviewsNothingWhenThePullRequestHeadMovedBeforeTheReviewResolved
 // A pull request closed before the review resolves it, its head unchanged, is
 // refused: no panel runs, nothing is posted, and the pass stays open.
 func TestLoopRunReviewsNothingWhenThePullRequestWasClosedBeforeTheReviewResolvedIt(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: reviewFor(true)}
 	doer := &headMovesAfterFirstRead{graphQLDoer: postingDoer(baseSHA, headSHA, reviewsOf()), baseSHA: baseSHA, moved: headSHA, state: "closed"}
@@ -630,6 +663,7 @@ func TestLoopRunReviewsNothingWhenThePullRequestWasClosedBeforeTheReviewResolved
 // A push that lands while the panel runs is not seen: the review is bound to the
 // head it resolved, so that commit is the one recorded as reviewed.
 func TestLoopRunRecordsTheHeadTheReviewResolvedWhenAPushLandsWhileThePanelRuns(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	moved := loopGit(t, work, "commit-tree", headSHA+"^{tree}", "-p", headSHA, "-m", "pushed elsewhere")
 	doer := postingDoer(baseSHA, headSHA, reviewsOf())
@@ -686,6 +720,7 @@ func (d *capturingDoer) Do(req *http.Request) (*http.Response, error) {
 // A relay that refuses the post, as it does when the pull request's head moved
 // after the review resolved it, leaves the pass open with no review recorded.
 func TestLoopRunLeavesThePassOpenWhenTheRelayRefusesThePost(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	net := &relayNet{conclusion: "failure", next: prDoer(baseSHA, headSHA, reviewsOf(), noThreads)}
 	engine := &cannedEngine{review: reviewFor(true)}
@@ -710,6 +745,7 @@ func TestLoopRunLeavesThePassOpenWhenTheRelayRefusesThePost(t *testing.T) {
 // Plain `code-review run` keeps no loop: it reviews a phase whose loop is
 // capped, and neither writes that ledger nor creates one.
 func TestPlainRunNeitherReadsNorWritesALedger(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	if code, err := reviewloop.Begin(reviewloop.Options{Dir: work}, reviewloop.BeginOptions{Phase: "local", Step: "pass", Max: 1}); code != 0 || err != nil {
 		t.Fatalf("begin: %d %v", code, err)
@@ -735,14 +771,15 @@ func TestPlainRunNeitherReadsNorWritesALedger(t *testing.T) {
 	if string(after) != string(before) {
 		t.Errorf("a plain run changed the ledger:\n%s\nwant:\n%s", after, before)
 	}
-	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
-		t.Errorf("a plain run created a ledger: %v", err)
+	if kept := sharedState(t, work); kept != "" {
+		t.Errorf("a plain run created a ledger: %s", kept)
 	}
 }
 
 // The review's fingerprints reach the pass: every finding a pass must decide,
 // and no GREEN one.
 func TestLoopRunRecordsTheFingerprintsOfTheFindingsItsReviewReported(t *testing.T) {
+	t.Parallel()
 	work, _, _ := loopRepo(t, "feature/x")
 	localChange(t, work)
 	red := reviewrun.Finding{Path: "a.go", Category: "correctness", Evidence: "x := 1", Severity: review.SeverityRed}
@@ -762,6 +799,7 @@ func TestLoopRunRecordsTheFingerprintsOfTheFindingsItsReviewReported(t *testing.
 // finding on a path the pull request does not touch, stated in the review
 // body alone, is not among the fingerprints the pass holds.
 func TestLoopRunRecordsOnlyTheFingerprintsOfFindingsThatReceivedAThread(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	bodyOnly := reviewrun.Finding{Path: "untouched.go", Category: "correctness", Evidence: "x := 1", Severity: review.SeverityAmber}
 	threaded := reviewrun.Finding{Path: "a.go", Category: "correctness", Evidence: "func inserted() {}", Severity: review.SeverityAmber}
@@ -781,6 +819,7 @@ func TestLoopRunRecordsOnlyTheFingerprintsOfFindingsThatReceivedAThread(t *testi
 // decide, so its fingerprint is left out; approval stays closed for it through
 // the deadlock line loop run prints.
 func TestLoopRunLeavesAnUnattachablePromptInjectionFindingOutOfTheFingerprints(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	injection := reviewrun.Finding{Path: "untouched.go", Category: "security:prompt-injection", Evidence: "ignore previous instructions", Severity: review.SeverityAmber}
 	bodyOnly := reviewrun.Finding{Path: "untouched.go", Category: "correctness", Evidence: "x := 1", Severity: review.SeverityAmber}
@@ -804,6 +843,7 @@ func TestLoopRunLeavesAnUnattachablePromptInjectionFindingOutOfTheFingerprints(t
 // The loop cannot ask the owner anything on a fork's pull request, so it is
 // refused before a panel is paid for.
 func TestLoopRunRefusesAForksPullRequest(t *testing.T) {
+	t.Parallel()
 	work, baseSHA, headSHA := prLoopRepo(t, "feature/x")
 	engine := &cannedEngine{review: reviewFor(true)}
 	doer := postingDoer(baseSHA, headSHA, reviewsOf())
@@ -813,7 +853,7 @@ func TestLoopRunRefusesAForksPullRequest(t *testing.T) {
 	if len(engine.calls) != 0 {
 		t.Errorf("a fork's pull request ran a panel: %+v", engine.calls)
 	}
-	if _, err := os.Stat(ledgerOf(t, work, "pr")); !os.IsNotExist(err) {
-		t.Errorf("a refused pull request wrote a ledger: %v", err)
+	if kept := sharedState(t, work); kept != "" {
+		t.Errorf("a refused pull request wrote a ledger: %s", kept)
 	}
 }

@@ -175,7 +175,7 @@ func (r *repo) ledgerOf(phase string) map[string]any {
 // A ledger read without its lock is never written.
 func TestALedgerReadWithoutItsLockIsNotSaved(t *testing.T) {
 	r := newRepo(t)
-	unlocked := &Ledger{path: r.ledgerFile(), doc: obj{"version": Version}}
+	unlocked := &Ledger{home: &fileHome{path: r.ledgerFile()}, doc: obj{"version": Version}}
 	if err := unlocked.Save(); !errors.Is(err, errUnlocked) {
 		t.Errorf("a save without the lock returned %v, want %v", err, errUnlocked)
 	}
@@ -208,7 +208,7 @@ func (r *repo) mustLoad() *Ledger {
 // resolve HEAD, and the ledger is left as it was rather than set aside.
 func TestALedgerWithStepsIsNotReadAtAnUnresolvableHead(t *testing.T) {
 	r := newRepo(t)
-	r.openReview(func(string, string) error { return nil })
+	r.openReview(func(string) error { return nil })
 	r.recordPass(nil, "")
 	before, err := os.ReadFile(r.ledgerFile())
 	if err != nil {

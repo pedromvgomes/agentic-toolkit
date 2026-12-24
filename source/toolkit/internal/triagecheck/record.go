@@ -40,8 +40,7 @@ type field struct {
 var (
 	findingFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"severity", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"category", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"path", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"redesigned_chain", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"start_line", []string{ledgerdoc.KindInt, ledgerdoc.KindNone}}, {"origin", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	decisionFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"decision", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"escalation", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"evidence", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
@@ -581,19 +580,22 @@ func (c *checker) warnIfElsewhere(f fix, sha string) error {
 }
 
 // checkStray fails the step when the worktree holds a tracked change, or an
-// untracked file that was not there when the step began.
+// untracked file that was not there when the step began. The step of a ledger every
+// clone reads does not say which were there, so its untracked files are warned of.
 func (c *checker) checkStray(open reviewloop.OpenStep, errs *[]string) error {
 	changed, untracked, err := c.git.Worktree()
 	if err != nil {
 		return err
 	}
-	before := map[string]bool{}
-	for _, p := range open.Untracked {
-		before[p] = true
-	}
 	stray := append([]string{}, changed...)
+	if c.ledger.Shared() {
+		if len(untracked) > 0 {
+			c.strays = []string{"no commit holds these untracked files: " + strings.Join(untracked, ", ")}
+		}
+		untracked = nil
+	}
 	for _, p := range untracked {
-		if !before[p] {
+		if !slices.Contains(open.Untracked, p) {
 			stray = append(stray, "?? "+p)
 		}
 	}
@@ -1135,7 +1137,7 @@ func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing,
 				"with two or more, only harm security or data is fixed: dismiss it with not_worth_fixing and the same needs",
 				fp, len(reviewloop.NeedsOf(e)), ledgerdoc.Repr(e["harm"])))
 		} else if e["decision"] != "defer" && !answered {
-			c.checkFixDue(fp, e, landing, ledgerdoc.AsString(f["redesigned_chain"]), errs)
+			c.checkFixDue(fp, e, landing, c.ledger.CarriedFrom(fp), errs)
 		}
 	}
 	c.checkNotWorthFixing(fp, e, errs)
@@ -1522,7 +1524,7 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[
 			"dismissal_check":   nil,
 			"finding":           f,
 		}
-		if from := ledgerdoc.AsString(f["redesigned_chain"]); from != "" {
+		if from := c.ledger.CarriedFrom(fp); from != "" {
 			entry["redesigned_chain"] = from
 		}
 		if landing, ok := lands[fp]; ok {

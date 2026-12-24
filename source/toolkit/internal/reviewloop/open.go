@@ -70,7 +70,7 @@ func HandOver(dir, branch, head string, pr int) error {
 		return ledgerdoc.Refuse("the local ledger of %s is gone: %s", branch, lost)
 	}
 	l.doc["handed_over"] = obj{"pull_request": int64(pr), "at": now()}
-	return save(l.path, l.doc)
+	return save(path, l.doc)
 }
 
 // readLocal reads the local ledger of branch as of head, whatever is checked
@@ -81,17 +81,17 @@ func readLocal(dir, branch, head string) (*Ledger, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	doc, lost, err := loadAt(git, path, func() (string, error) { return head, nil })
-	if doc == nil || err != nil {
+	l, lost, err := load(git, &fileHome{git: git, path: path, at: head})
+	if l == nil {
 		return nil, lost, err
 	}
 	// A ledger with no recorded step is held to the history by its open one. With
 	// one, the branch is the ledger's, and what the open step's review reported
 	// stands though the commit it began at was reworded since.
-	if open := openStepOf(doc); len(ledgerdoc.AsList(doc["steps"])) == 0 && open.Head != "" && !git.IsAncestor(open.Head, head) {
+	if open := openStepOf(l.doc); len(ledgerdoc.AsList(l.doc["steps"])) == 0 && open.Head != "" && !git.IsAncestor(open.Head, head) {
 		return nil, "its open step began at " + ledgerdoc.Prefix(open.Head, 12) + ", which is not in this branch's history", nil
 	}
-	return &Ledger{path: path, git: git, doc: doc}, "", nil
+	return l, "", nil
 }
 
 // openFindings is every finding that stands, in the order each was first left
@@ -178,4 +178,57 @@ func (l *Ledger) openFinding(outcome string, e obj, more ...obj) OpenFinding {
 		}
 	}
 	return f
+}
+
+// CarryIn writes findings, which the local phase of branch left open, into the
+// ledger of its pr phase with every earlier attempt at each, and creates that
+// ledger when there is none. The pull request's comments state the same to a
+// person; a clone that holds no local ledger reads it here.
+//
+// Writing the same findings again changes nothing.
+func CarryIn(dir, branch string, findings []OpenFinding) error {
+	git := reviewgit.Repo{Dir: dir}
+	h, err := homeOf(git, branch, "pr")
+	if err != nil {
+		return err
+	}
+	ledger, _, err := readForBegin(git, BeginOptions{Phase: "pr", Max: DefaultMax}, h, branch)
+	if err != nil {
+		return err
+	}
+	written := map[string]bool{}
+	var added []any
+	for _, f := range findings {
+		written[f.Fingerprint] = true
+		added = append(added, f.doc())
+	}
+	held := slices.DeleteFunc(ledgerdoc.AsList(ledger.doc["carried_in"]), func(raw any) bool {
+		return written[ledgerdoc.AsString(raw.(obj)["fingerprint"])]
+	})
+	ledger.doc["carried_in"] = append(held, added...)
+	return ledger.Save()
+}
+
+// doc is f as the pr phase's ledger stores it, under carried_in.
+func (f OpenFinding) doc() obj {
+	tried := make([]any, len(f.Chain))
+	for i, e := range f.Chain {
+		tried[i] = e
+	}
+	out := obj{"fingerprint": f.Fingerprint, "outcome": f.Outcome, "reason": f.Reason, "finding": f.Finding, "tried": tried}
+	if f.Redesigned != "" {
+		out["redesigned_chain"] = f.Redesigned
+	}
+	return out
+}
+
+// CarriedFrom names the chain a finding was carried here from after a redesign of
+// it, and is empty for any other finding.
+func (l *Ledger) CarriedFrom(fingerprint string) string {
+	for _, raw := range ledgerdoc.AsList(l.doc["carried_in"]) {
+		if f := raw.(obj); f["fingerprint"] == fingerprint {
+			return ledgerdoc.AsString(f["redesigned_chain"])
+		}
+	}
+	return ""
 }

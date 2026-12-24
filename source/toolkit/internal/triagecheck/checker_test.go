@@ -45,6 +45,10 @@ func newRepo(t *testing.T) *repo {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "t")
+		t.Setenv("GIT_"+who+"_EMAIL", "t@t")
+	}
 	// git reports a repository's real path, so the expected ledger paths must be
 	// built from the real path too: on macOS a temp directory sits behind the
 	// /var -> /private/var symlink.
@@ -53,7 +57,7 @@ func newRepo(t *testing.T) *repo {
 		t.Fatal(err)
 	}
 	r := &repo{t: t, dir: dir, files: t.TempDir(), bin: t.TempDir()}
-	for name, target := range map[string]string{"git": git, "sh": sh} {
+	for name, target := range map[string]string{"git": git, "git-upload-pack": git, "git-receive-pack": git, "sh": sh} {
 		if err := os.Symlink(target, filepath.Join(r.bin, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -62,6 +66,26 @@ func newRepo(t *testing.T) *repo {
 	r.git("init", "--quiet", "-b", "feat")
 	r.commit("a.go", 0)
 	return r
+}
+
+// push publishes HEAD as the branch's head on origin, a bare remote made on first
+// use.
+func (r *repo) push() {
+	r.t.Helper()
+	if !strings.Contains(r.git("remote"), "origin") {
+		remote := filepath.Join(r.t.TempDir(), "remote.git")
+		r.git("init", "--quiet", "--bare", "-b", "feat", remote)
+		r.git("remote", "add", "origin", "file://"+remote)
+	}
+	r.git("push", "--quiet", "--force", "origin", "HEAD:refs/heads/feat")
+}
+
+// clone is another machine's checkout of the branch on origin.
+func (r *repo) clone() *repo {
+	r.t.Helper()
+	dir := filepath.Join(r.t.TempDir(), "clone")
+	r.git("clone", "--quiet", r.git("remote", "get-url", "origin"), dir)
+	return &repo{t: r.t, dir: dir, files: r.t.TempDir(), bin: r.bin}
 }
 
 func (r *repo) git(args ...string) string {

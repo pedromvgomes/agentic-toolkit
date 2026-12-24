@@ -48,8 +48,10 @@ type pullRequestTarget struct {
 	// scope is how much of the change this review reads. The zero value is
 	// the whole of it.
 	scope reviewScope
-	// handOver runs once the whole of the review is on the pull request, and is
-	// nil when it holds no finding carried from the local review.
+	// carryIn runs just before the review is posted, and handOver once the whole
+	// of it is on the pull request. Both are nil when it holds no finding carried
+	// from the local review.
+	carryIn  func() error
 	handOver func()
 }
 
@@ -927,7 +929,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 
 	// Read before a panel is paid for, so a ledger that cannot be read refuses
 	// the run rather than the review it computed.
-	carried, err := carriedFindings(env, root, t)
+	carried, kept, err := carriedFindings(env, root, t)
 	if err != nil {
 		return res, err
 	}
@@ -940,6 +942,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	// carries them.
 	if result.Available && len(carried) > 0 {
 		result.Carry(carried)
+		t.carryIn = func() error { return carryIn(root, t, kept) }
 		t.handOver = func() { handOver(env, root, t) }
 	}
 	res.absorb(result)
@@ -1021,6 +1024,14 @@ func deliverReview(ctx context.Context, env *Env, t *pullRequestTarget, result *
 			return err
 		}
 		return unavailableError(result)
+	}
+	if t.carryIn != nil {
+		if err := t.carryIn(); err != nil {
+			if reportErr := reportReview(env, t, result, payload, place, nil, nil, flags.json); reportErr != nil {
+				return reportErr
+			}
+			return err
+		}
 	}
 	if relaysReview(t, result, flags) {
 		return relayReview(ctx, env, t, result, payload, place, route)

@@ -71,6 +71,56 @@ func (r Repo) Head() (string, error) {
 	return r.Git("rev-parse", "HEAD")
 }
 
+// Network is Git for a command that talks to a remote, which fails where git
+// would otherwise wait for a password.
+func (r Repo) Network(args ...string) (string, error) {
+	out, err := r.Run([]string{"GIT_TERMINAL_PROMPT=0"}, nil, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
+// RemoteHead is the commit branch is at on remote, and "" when remote answers
+// that it has no such branch.
+func (r Repo) RemoteHead(remote, branch string) (string, error) {
+	out, err := r.Network("ls-remote", remote, "refs/heads/"+branch)
+	sha, _, _ := strings.Cut(out, "\t")
+	return sha, err
+}
+
+// FetchCommit brings commit sha and its history from remote, unless the
+// repository has it.
+func (r Repo) FetchCommit(remote, sha string) error {
+	if r.ResolveCommit(sha) != "" {
+		return nil
+	}
+	return r.fetch(remote, sha)
+}
+
+// CompleteHistory brings from remote the history a shallow clone leaves out. A
+// clone that holds its whole history asks remote for nothing.
+func (r Repo) CompleteHistory(remote string) error {
+	shallow, err := r.Git("rev-parse", "--is-shallow-repository")
+	if err != nil || shallow != "true" {
+		return err
+	}
+	path, err := r.Git("rev-parse", "--path-format=absolute", "--git-path", "shallow")
+	if err != nil {
+		return err
+	}
+	// The file lists the commits whose parents were left out.
+	cut, err := os.ReadFile(path) // #nosec G304 -- git's own list of the commits its history stops at
+	if err != nil {
+		return failed("read where this shallow clone's history stops: %v", err)
+	}
+	return r.fetch(append([]string{"--unshallow", remote}, strings.Fields(string(cut))...)...)
+}
+
+// fetch brings commits named by their id and moves no ref of the user's: the
+// empty refmap keeps the remote-tracking refs as they are.
+func (r Repo) fetch(args ...string) error {
+	_, err := r.Network(append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
+	return err
+}
+
 // Worktree returns the tracked changes, as status lines, and the untracked
 // files, sorted.
 func (r Repo) Worktree() ([]string, []string, error) {

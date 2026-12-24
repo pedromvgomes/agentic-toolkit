@@ -4,14 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+	"github.com/pedromvgomes/agentic-toolkit/internal/loopstate"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
@@ -101,13 +101,10 @@ func (a asked) phase() (map[string]any, []reviewloop.Answer) {
 	return status, ledger.Answers()
 }
 
-func (a asked) ledgerPath() string {
+// forget takes the phase's ledger from every machine.
+func (a asked) forget() {
 	a.t.Helper()
-	found, err := filepath.Glob(filepath.Join(loopGit(a.t, a.p.work, "rev-parse", "--path-format=absolute", "--git-common-dir"), "agtk-review-ledger", "*", "*", "pr.json"))
-	if err != nil || len(found) != 1 {
-		a.t.Fatalf("the pr ledger is not at one place: %v %v", found, err)
-	}
-	return found[0]
+	loopGit(a.t, a.p.work, "push", "--quiet", "origin", "--delete", loopstate.Branch)
 }
 
 func (a asked) wantUntouched(why, out string) {
@@ -118,6 +115,7 @@ func (a asked) wantUntouched(why, out string) {
 }
 
 func TestADeferralIsCarriedOutByTheNextPass(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer\nnot worth it now", 1)
 	out := a.apply()
@@ -144,6 +142,7 @@ func TestADeferralIsCarriedOutByTheNextPass(t *testing.T) {
 }
 
 func TestADirectionGivesOneAttemptAndTheReviewOfIt(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
 		f := bug(4, "stuck")
 		p.pass(1, []reviewrun.Finding{f}, decided(f, nil))
@@ -169,6 +168,7 @@ func TestADirectionGivesOneAttemptAndTheReviewOfIt(t *testing.T) {
 
 // A directed fix is the owner's, so it is no redesign and needs none.
 func TestADirectedFixInARedesignedChainIsAPlainFix(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: direct drop the cache", 1)
 	a.apply()
@@ -188,6 +188,7 @@ func rejectedStep(p prPhase) reviewrun.Finding {
 }
 
 func TestMoreHasTheRejectedStepReportAgain(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, rejectedStep)
 	a.reply("owner", "agtk: more", 1)
 	a.apply()
@@ -207,6 +208,7 @@ func askedInjection(p prPhase) reviewrun.Finding {
 }
 
 func TestAClearedInjectionFindingLeavesThePhaseClean(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, askedInjection)
 	a.reply("owner", "AGTK: Cleared.", 1)
 	a.apply()
@@ -225,6 +227,7 @@ func TestAClearedInjectionFindingLeavesThePhaseClean(t *testing.T) {
 }
 
 func TestAStopEndsTheLoop(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: stop", 1)
 	out := a.apply()
@@ -241,6 +244,7 @@ func TestAStopEndsTheLoop(t *testing.T) {
 }
 
 func TestWithoutApplyNothingIsWritten(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: direct say \x1b[31m<!-- hidden --> this", 1)
 	out, err := a.answersWith(false, a.seam())
@@ -254,6 +258,7 @@ func TestWithoutApplyNothingIsWritten(t *testing.T) {
 }
 
 func TestRepliesThatDecideNothing(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ who, body, says string }{
 		"the App":              {appLogin, "agtk: defer", "may not answer"},
 		"a reader":             {"reader", "agtk: defer", "cannot push"},
@@ -277,6 +282,7 @@ func TestRepliesThatDecideNothing(t *testing.T) {
 
 // Another App with write access is no owner.
 func TestAnotherAppsReplyDecidesNothing(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.perms["helper"] = "write"
 	q := &a.threads[len(a.threads)-1]
@@ -285,6 +291,7 @@ func TestAnotherAppsReplyDecidesNothing(t *testing.T) {
 }
 
 func TestAPermissionThatCannotBeReadIsNotPermission(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	a.reply("agent", "agtk: stop", 2)
@@ -299,13 +306,12 @@ func TestAPermissionThatCannotBeReadIsNotPermission(t *testing.T) {
 // A resolved question whose reply could not be judged may hold the owner's answer:
 // with no ledger to say otherwise, the label stays and the command fails.
 func TestWithNoLedgerAReplyThatCannotBeJudgedKeepsTheLabel(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: stop", 1)
 	a.threads[len(a.threads)-1].resolved = true
 	a.unreadable, a.unlabelled = map[string]bool{"owner": true}, false
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	for _, apply := range []bool{false, true} {
 		out, err := a.answersWith(apply, a.tokenSeam())
 		if err == nil || !strings.Contains(err.Error(), "was not judged") || len(a.posts) != 0 {
@@ -315,6 +321,7 @@ func TestWithNoLedgerAReplyThatCannotBeJudgedKeepsTheLabel(t *testing.T) {
 }
 
 func TestTheNewestAnswerThatCountsWins(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: stop", 1)
 	a.reply("agent", "agtk: defer", 2)
@@ -329,6 +336,7 @@ func TestTheNewestAnswerThatCountsWins(t *testing.T) {
 // The option a writer names last replaces what was said before it, so an older
 // answer is not acted on because the newer one is no option.
 func TestAnAnswerTheQuestionDoesNotOfferHidesTheOlderOne(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: stop", 1)
 	a.reply("owner", "agtk: more", 2)
@@ -338,6 +346,7 @@ func TestAnAnswerTheQuestionDoesNotOfferHidesTheOlderOne(t *testing.T) {
 // A user may hold the App's slug as a login, and a question is the App's by its
 // account and not by its text.
 func TestAQuestionSomebodyElseWroteAsksNothing(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	real := a.threads[len(a.threads)-1]
 	real.root = "mallory"
@@ -353,6 +362,7 @@ func TestAQuestionSomebodyElseWroteAsksNothing(t *testing.T) {
 }
 
 func TestATokenAloneAppliesAnAnswer(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	out, err := a.answersWith(true, a.tokenSeam())
@@ -362,26 +372,24 @@ func TestATokenAloneAppliesAnAnswer(t *testing.T) {
 }
 
 func TestApplyingAnAnswerTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	a.apply()
-	before, err := os.ReadFile(a.ledgerPath())
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := storedLedger(t, a.p.work, "pr")
 	a.reply("owner", "agtk: stop", 2)
 	a.posts = nil
 	out := a.apply()
 	if !slices.Equal(a.posts, []string{unlabelled}) || strings.Contains(out, "Nothing to apply") {
 		t.Errorf("a second run does not take a label left behind off: %v\n%s", a.posts, out)
 	}
-	after, _ := os.ReadFile(a.ledgerPath())
-	if !bytes.Equal(before, after) || !strings.Contains(out, "already applied") || !strings.Contains(out, "a later reply changes nothing") {
+	if !reflect.DeepEqual(before, storedLedger(t, a.p.work, "pr")) || !strings.Contains(out, "already applied") || !strings.Contains(out, "a later reply changes nothing") {
 		t.Errorf("a second run changed the ledger or did not say so:\n%s", out)
 	}
 }
 
 func TestAnAnswerToAQuestionTheLoopMovedPastIsReported(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.threads[len(a.threads)-1].body = reviewpost.QuestionMarker(reviewpost.QuestionRef{ID: "gone.1", About: reviewpost.AskBug, Finding: "gone", Options: []string{"defer", "stop"}})
 	a.reply("owner", "agtk: stop", 1)
@@ -395,6 +403,7 @@ func TestAnAnswerToAQuestionTheLoopMovedPastIsReported(t *testing.T) {
 // The label says a person is waited for, so it stays while one question is
 // unanswered, and the phase waits with it.
 func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
 		p.failedRedesign(bug(4, "three"), bug(4, "four"))
 		return bug(4, "three")
@@ -418,6 +427,7 @@ func TestTheLabelStaysWhileAQuestionWaits(t *testing.T) {
 // A question the loop leaves no decision on waits for nobody, so its label comes
 // off, and one somebody put on a pull request with no question is theirs.
 func TestTheLabelComesOffWhenTheLoopMovedPastEveryQuestion(t *testing.T) {
+	t.Parallel()
 	for posted, want := range map[bool][]string{true: {unlabelled}, false: nil} {
 		p := newPRPhase(t)
 		p.pass(5, nil)
@@ -434,6 +444,7 @@ func TestTheLabelComesOffWhenTheLoopMovedPastEveryQuestion(t *testing.T) {
 }
 
 func TestAnswersRefusesAnotherBranch(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	loopGit(t, a.p.work, "checkout", "--quiet", "-b", "other")
 	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "feature/x") {
@@ -443,6 +454,7 @@ func TestAnswersRefusesAnotherBranch(t *testing.T) {
 
 // A second clone has the pull request and no ledger.
 func TestAnswersRebuildsTheLedgerFromThePullRequest(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		drive  func(prPhase) reviewrun.Finding
 		answer string
@@ -457,15 +469,12 @@ func TestAnswersRebuildsTheLedgerFromThePullRequest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := askedAfter(t, c.drive)
 			before, _ := a.phase()
-			path := a.ledgerPath()
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+			a.forget()
 			a.reply("owner", c.answer, 5)
 			if out, err := a.answersWith(false, a.tokenSeam()); err != nil || !strings.Contains(out, "Not rebuilt") {
 				t.Errorf("a dry run says: %v\n%s", err, out)
 			}
-			if _, err := os.Stat(path); err == nil {
+			if sharedState(t, a.p.work) != "" {
 				t.Error("a dry run wrote a ledger")
 			}
 			out, err := a.answersWith(true, a.tokenSeam())
@@ -492,15 +501,14 @@ func TestAnswersRebuildsTheLedgerFromThePullRequest(t *testing.T) {
 // The unanswered question keeps the id it was asked under, so asking again on
 // the rebuilt ledger posts nothing.
 func TestARebuiltLedgerAsksTheSameQuestions(t *testing.T) {
+	t.Parallel()
 	for name, drive := range map[string]func(prPhase) reviewrun.Finding{
 		"a bug":     func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") },
 		"a step":    rejectedStep,
 		"injection": askedInjection,
 	} {
 		a := askedAfter(t, drive)
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		if out := a.apply(); !strings.Contains(out, "no answer yet: "+a.id) {
 			t.Errorf("%s: the question is not waited on:\n%s", name, out)
 		}
@@ -513,6 +521,7 @@ func TestARebuiltLedgerAsksTheSameQuestions(t *testing.T) {
 // An owner answers and takes the label off to say so, and a machine that has no
 // ledger starts because of it.
 func TestWithNoLedgerAnAnswerCountsWithTheLabelTakenOffByHand(t *testing.T) {
+	t.Parallel()
 	for option, drive := range map[string]func(prPhase) reviewrun.Finding{
 		"defer":  func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") },
 		"direct": func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") },
@@ -521,9 +530,7 @@ func TestWithNoLedgerAnAnswerCountsWithTheLabelTakenOffByHand(t *testing.T) {
 		a := askedAfter(t, drive)
 		a.reply("owner", "agtk: "+option+" so", 1)
 		a.unlabelled = true
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		out := a.apply()
 		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != option {
 			t.Errorf("%s with the label off: applied %+v\n%s", option, answers, out)
@@ -551,7 +558,7 @@ func TestWithNoLedgerAnAnswerOlderThanACommitIsReported(t *testing.T) {
 		loopGit(t, a.p.work, "checkout", "--quiet", "feature/x")
 		loopGit(t, a.p.work, "merge", "--quiet", "--no-edit", a.p.base)
 		a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
-		loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 	}
 	for name, c := range map[string]struct {
 		push    func(asked)
@@ -566,9 +573,7 @@ func TestWithNoLedgerAnAnswerOlderThanACommitIsReported(t *testing.T) {
 	} {
 		a := askedBugAt(t, "2020-01-02T03:00:00Z")
 		a.reply("owner", "agtk: defer", 10)
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		c.push(a)
 		out := a.apply()
 		if !c.applied {
@@ -596,9 +601,7 @@ func TestWithNoLedgerOnlyTheAnswerNotCarriedOutIsApplied(t *testing.T) {
 	landsAt(t, "2020-01-02T03:05:00Z")
 	a.p.commit(3)
 	a.reply("owner", "agtk: defer", 10)
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	out := a.apply()
 	carried, due := a.questions()[0].ID, a.questions()[1].ID
 	if _, answers := a.phase(); len(answers) != 1 || answers[0].Question != due || !strings.Contains(out, "not applied: "+carried+" defer: a commit landed") {
@@ -608,11 +611,10 @@ func TestWithNoLedgerOnlyTheAnswerNotCarriedOutIsApplied(t *testing.T) {
 
 // A clone that lacks the commits cannot tell, and says what to fetch.
 func TestWithNoLedgerACommitThatCannotBeReadIsReported(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	a.p.headSHA = strings.Repeat("9", 40)
 	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "whether the answer to "+a.id+" was carried out is not known: check out the pull request's head") {
 		t.Errorf("answers says %v\n%s", err, out)
@@ -621,6 +623,7 @@ func TestWithNoLedgerACommitThatCannotBeReadIsReported(t *testing.T) {
 
 // One question nobody can judge holds back no other answer.
 func TestAThreadNotReadWholeHoldsBackNoOtherAnswer(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
 		p.failedRedesign(bug(4, "three"), bug(4, "four"))
 		return bug(4, "three")
@@ -636,6 +639,7 @@ func TestAThreadNotReadWholeHoldsBackNoOtherAnswer(t *testing.T) {
 // Comments on a finding's own thread, however many and whoever wrote them, say
 // nothing about an answer.
 func TestWithNoLedgerAFindingsThreadTakesNoAnswerBack(t *testing.T) {
+	t.Parallel()
 	for _, drive := range []func(prPhase) reviewrun.Finding{
 		func(p prPhase) reviewrun.Finding { p.failedRedesign(bug(4, "three")); return bug(4, "three") }, rejectedStep,
 	} {
@@ -651,9 +655,7 @@ func TestWithNoLedgerAFindingsThreadTakesNoAnswerBack(t *testing.T) {
 				a.threads[0].replies = append(a.threads[0].replies, askReply{who: who, body: "noted", minute: 2 + n, bot: who == appLogin})
 			}
 			a.threads[0].long = true
-			if err := os.Remove(a.ledgerPath()); err != nil {
-				t.Fatal(err)
-			}
+			a.forget()
 			out := a.apply()
 			if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != option {
 				t.Errorf("after comments by %s on the finding's thread %s is not applied: %+v\n%s", who, option, answers, out)
@@ -663,6 +665,7 @@ func TestWithNoLedgerAFindingsThreadTakesNoAnswerBack(t *testing.T) {
 }
 
 func TestAnswersWithNoQuestionAndNoLedgerSaysSo(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	a := asked{newAskNet(p), ""}
 	a.unlabelled = false
@@ -674,6 +677,7 @@ func TestAnswersWithNoQuestionAndNoLedgerSaysSo(t *testing.T) {
 // `ask` leaves an unanswered question standing when a later pass leaves its
 // finding open again, so the answer on that thread is the answer to the finding.
 func TestAnAnswerCountsAfterALaterPassLeftTheFindingAgain(t *testing.T) {
+	t.Parallel()
 	for _, repliedFirst := range []bool{false, true} {
 		a := askedAfter(t, askedInjection)
 		if repliedFirst {
@@ -697,6 +701,7 @@ func TestAnAnswerCountsAfterALaterPassLeftTheFindingAgain(t *testing.T) {
 
 // The answers stand when the label cannot be taken off, and the command says so.
 func TestALabelThatCannotBeRemovedIsAnError(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	a.refused = []string{"DELETE /issues/7/labels"}
@@ -710,6 +715,7 @@ func TestALabelThatCannotBeRemovedIsAnError(t *testing.T) {
 }
 
 func TestTheLoopTakesOnlyAPullRequestNumber(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	for number, refused := range map[int]bool{0: true, -1: true, 1: false} {
 		env := &Env{Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, WorkDir: p.work}
@@ -725,6 +731,7 @@ func TestTheLoopTakesOnlyAPullRequestNumber(t *testing.T) {
 }
 
 func TestAQuestionAskedLaterSupersedesAnEarlierOne(t *testing.T) {
+	t.Parallel()
 	const early, late = "2026-01-02T03:00:00Z", "2026-01-02T04:00:00Z"
 	bugAt := func(at, finding string, passes int64) postedQuestion {
 		return postedQuestion{ref: reviewpost.QuestionRef{ID: finding + ".1", Finding: finding, Pass: passes, Passes: passes}, thread: githubapp.AnsweredThread{CreatedAt: at}}
@@ -766,6 +773,7 @@ func stale(ref reviewpost.QuestionRef, reply string) askThread {
 // An answer given under a ledger since lost was carried out then or never will
 // be: it is not applied to the ledger begun after it, and the owner is asked.
 func TestAnAnswerGivenUnderALostLedgerIsNotAppliedAgain(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f := bug(4, "three")
 	p.failedRedesign(f)
@@ -792,6 +800,7 @@ func TestAnAnswerGivenUnderALostLedgerIsNotAppliedAgain(t *testing.T) {
 // A ledger begun anew counts its passes from 1, so an older question holds more
 // of them than the one the owner is asked now.
 func TestAStepsAnswerCountsBesideAnOlderQuestionOfMorePasses(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, rejectedStep)
 	a.threads = append([]askThread{stale(reviewpost.QuestionRef{ID: "aaaaaaaaaaaa.3", About: reviewpost.AskBug, Finding: "aaaaaaaaaaaa",
 		Pass: 3, Passes: 3, Options: []string{"defer", "stop"}}, "thanks")}, a.threads...)
@@ -823,6 +832,7 @@ func tenPasses(t *testing.T) asked {
 // was posted: a direction taken with no pass left to carry it out would leave the
 // bug and end the loop clean.
 func TestAnAnswerIsHeldToWhatTheLoopCanStillDo(t *testing.T) {
+	t.Parallel()
 	for reply, applied := range map[string]bool{"agtk: direct hold the lock": false, "agtk: defer": true, "": false} {
 		a := tenPasses(t)
 		if reply != "" {
@@ -847,6 +857,7 @@ func TestAnAnswerIsHeldToWhatTheLoopCanStillDo(t *testing.T) {
 // An answer the loop can still act on is left for `answers`, though the question
 // it is on offers more than the loop can do now.
 func TestAReplyTheLoopCanActOnIsNotAskedAgain(t *testing.T) {
+	t.Parallel()
 	a := tenPasses(t)
 	a.reply("owner", "agtk: direct hold the lock", 1)
 	a.reply("owner", "agtk: stop", 2)
@@ -858,6 +869,7 @@ func TestAReplyTheLoopCanActOnIsNotAskedAgain(t *testing.T) {
 // A step can be rejected before any finding is recorded, so the App is known by
 // the question it posted too, where a token reads the threads.
 func TestTheAppIsKnownByItsQuestionWhenNoFindingNamesIt(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, rejectedStep)
 	a.threads = a.threads[len(a.threads)-1:]
 	a.reply("owner", "agtk: more", 1)
@@ -872,6 +884,7 @@ func TestTheAppIsKnownByItsQuestionWhenNoFindingNamesIt(t *testing.T) {
 }
 
 func TestAnswersSaysWhatFailed(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	for name, c := range map[string]struct {
@@ -902,6 +915,7 @@ func TestAnswersSaysWhatFailed(t *testing.T) {
 // Past the comments that are read a newer answer may follow, so the ones read
 // decide nothing and the question waits.
 func TestAThreadNotReadWholeAnswersNothing(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	for n := range githubapp.CommentsPerThread {
 		a.reply("owner", "agtk: defer", n+1)
@@ -920,6 +934,7 @@ func TestAThreadNotReadWholeAnswersNothing(t *testing.T) {
 // With no ledger to name a finding, two Apps that post findings leave nothing to
 // tell the review App by.
 func TestWithNoLedgerTwoAppsLeaveNoneToTrust(t *testing.T) {
+	t.Parallel()
 	post := func(who string) githubapp.AnsweredThread {
 		return githubapp.AnsweredThread{ReviewThread: githubapp.ReviewThread{RootBot: true, RootAuthor: who, Body: reviewrun.FingerprintMarker("111111111111")}}
 	}
@@ -936,10 +951,9 @@ func TestWithNoLedgerTwoAppsLeaveNoneToTrust(t *testing.T) {
 }
 
 func TestWithNoLedgerOnlyTheQuestionAskedLastIsLive(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	a.reply("owner", "agtk: stop", 1)
 	again := a.threads[len(a.threads)-1]
 	again.replies, again.last = nil, appLogin
@@ -961,10 +975,9 @@ func TestWithNoLedgerOnlyTheQuestionAskedLastIsLive(t *testing.T) {
 // A clone that has not fetched the commit the questions were asked after has no
 // phase to put back.
 func TestALedgerIsNotRebuiltOnAnotherHistory(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	a.reply("owner", "agtk: stop", 1)
 	loopGit(t, a.p.work, "reset", "--quiet", "--hard", a.p.base)
 	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "the ledger is not rebuilt: ") || !strings.Contains(err.Error(), "check out the pull request's head") {
@@ -982,9 +995,7 @@ func TestAnAnswerIsHeldToWhatTheLoopCanStillDoWithNoLedger(t *testing.T) {
 	later.ID, later.Finding, later.Pass, later.Passes, later.Options, later.Chain = "222222222222.10", "222222222222", 10, 10, []string{"defer", "stop"}, nil
 	a.reply("owner", "agtk: direct hold the lock", 1)
 	a.threads = append(a.threads, askThread{path: "a.go", body: reviewpost.QuestionMarker(later), root: appLogin, last: appLogin})
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	out := a.apply()
 	if _, answers := a.phase(); len(answers) != 0 || !strings.Contains(out, "the question offers defer, stop, not") {
 		t.Errorf("a direction with no pass left was applied: %+v\n%s", answers, out)
@@ -994,6 +1005,7 @@ func TestAnAnswerIsHeldToWhatTheLoopCanStillDoWithNoLedger(t *testing.T) {
 // An owner resolves the threads they are done with, and an answer on one is still
 // to be applied.
 func TestAnAnswerOnAResolvedQuestionIsNotAskedForAgain(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	a.threads[len(a.threads)-1].resolved = true
@@ -1009,6 +1021,7 @@ func TestAnAnswerOnAResolvedQuestionIsNotAskedForAgain(t *testing.T) {
 // Anybody can reply on a public pull request. Whoever cannot push neither answers
 // for the owner nor takes their answer back.
 func TestAReplyFromWhoeverCannotPushChangesNoQuestion(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		owner, reader string
 		questions     int
@@ -1036,6 +1049,7 @@ func TestAReplyFromWhoeverCannotPushChangesNoQuestion(t *testing.T) {
 // Without a ledger the questions of one lost to a rewritten history neither end
 // the loop begun after it nor stand in its way.
 func TestWithNoLedgerOnlyTheNewestLedgersQuestionsAreLive(t *testing.T) {
+	t.Parallel()
 	for passes, oldLast := range map[int64]bool{1: false, 9: false, 2: true} {
 		a := askedBug(t)
 		a.reply("owner", "agtk: defer", 2)
@@ -1047,9 +1061,7 @@ func TestWithNoLedgerOnlyTheNewestLedgersQuestionsAreLive(t *testing.T) {
 		} else {
 			a.threads = append([]askThread{old}, a.threads...)
 		}
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		out := a.apply()
 		if _, answers := a.phase(); len(answers) != 1 || answers[0].Option != "defer" || !strings.Contains(out, "not applied: 111111111111.9 stop: it was asked before") {
 			t.Errorf("an old question of %d passes: applied %+v\n%s", passes, answers, out)
@@ -1060,17 +1072,16 @@ func TestWithNoLedgerOnlyTheNewestLedgersQuestionsAreLive(t *testing.T) {
 // The branch was rewritten and no loop has asked since, so there is nothing to
 // apply, no question waits, and the loop may start over.
 func TestWithNoLedgerNoQuestionOfARewrittenHistoryIsLive(t *testing.T) {
+	t.Parallel()
 	for _, answered := range []bool{true, false} {
 		a := askedBug(t)
 		if answered {
 			a.reply("owner", "agtk: stop", 1)
 		}
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		loopGit(t, a.p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
 		a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
-		loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 		n := *a.askNet
 		n.p, n.posts, n.unlabelled = a.p, nil, false
 		q := asked{&n, a.id}
@@ -1090,6 +1101,7 @@ func TestWithNoLedgerNoQuestionOfARewrittenHistoryIsLive(t *testing.T) {
 // The commit a rejected pass began at may be reworded before the owner is asked.
 // What was recorded before it still holds, and so does their answer.
 func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ option, next string }{{"more", "review"}, {"stop", "stopped"}, {"more, dropped", "review"}} {
 		option, dropped := strings.CutSuffix(c.option, ", dropped")
 		p := newPRPhase(t)
@@ -1097,6 +1109,7 @@ func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing
 		writeTestFile(t, p.work, "c.go", "package a\n")
 		loopGit(t, p.work, "add", "c.go")
 		loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
+		loopGit(t, p.work, "push", "--quiet", "origin", "HEAD:refs/heads/feature/x")
 		rejectedStep(p)
 		if dropped {
 			loopGit(t, p.work, "reset", "--quiet", "--hard", "HEAD~1")
@@ -1104,15 +1117,13 @@ func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing
 			loopGit(t, p.work, "commit", "--quiet", "--amend", "-m", "fix: reworded")
 		}
 		p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
-		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 		n := newAskNet(p)
 		n.perms = map[string]string{"owner": "admin"}
 		q, _ := n.asks()
 		a := asked{n, q.ID}
 		a.reply("owner", "agtk: "+option, 1)
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		out := a.apply()
 		status, answers := a.phase()
 		if len(answers) != 1 || answers[0].Option != option || status["next"] != c.next {
@@ -1128,22 +1139,22 @@ func TestWithNoLedgerARejectedPassWhoseStartWasRewordedTakesItsAnswer(t *testing
 // A checkout behind the pull request holds what was recorded and not where the
 // rejected pass began, which is not a rewritten history.
 func TestALedgerIsNotRebuiltBehindThePullRequest(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
 		p.fix(5, 3, bug(4, "three"))
 		writeTestFile(t, p.work, "c.go", "package a\n")
 		loopGit(t, p.work, "add", "c.go")
 		loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
+		loopGit(t, p.work, "push", "--quiet", "origin", "HEAD:refs/heads/feature/x")
 		return rejectedStep(p)
 	})
 	a.p.headSHA = loopGit(t, a.p.work, "rev-parse", "HEAD")
-	loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	loopGit(t, a.p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 	n := *a.askNet
 	n.p = a.p
 	a = asked{&n, a.id}
 	a.reply("owner", "agtk: stop", 1)
-	if err := os.Remove(a.ledgerPath()); err != nil {
-		t.Fatal(err)
-	}
+	a.forget()
 	loopGit(t, a.p.work, "reset", "--quiet", "--hard", "HEAD~1")
 	if out, err := a.answersWith(true, a.seam()); err == nil || !strings.Contains(err.Error(), "check out the pull request's head") {
 		t.Errorf("a ledger was rebuilt behind the pull request: %v\n%s", err, out)
@@ -1153,6 +1164,7 @@ func TestALedgerIsNotRebuiltBehindThePullRequest(t *testing.T) {
 // A question GitHub does not let be judged is neither answered nor asked again:
 // the owner is still waited on, and the run says it could not tell.
 func TestAskSaysWhichQuestionItCouldNotJudge(t *testing.T) {
+	t.Parallel()
 	for reason, spoil := range map[string]func(asked){
 		"whether who replied can push could not be read": func(a asked) { a.unreadable = map[string]bool{"owner": true} },
 		"comments that are read":                         func(a asked) { a.longThreads = true },
@@ -1175,6 +1187,7 @@ func TestAskSaysWhichQuestionItCouldNotJudge(t *testing.T) {
 
 // One question with no answer and one that cannot be judged both still wait.
 func TestAskKeepsTheLabelForAWaitingQuestionBesideOneItCouldNotJudge(t *testing.T) {
+	t.Parallel()
 	a := askedAfter(t, func(p prPhase) reviewrun.Finding {
 		p.failedRedesign(bug(4, "three"), bug(4, "four"))
 		return bug(4, "three")
@@ -1192,6 +1205,7 @@ func TestAskKeepsTheLabelForAWaitingQuestionBesideOneItCouldNotJudge(t *testing.
 
 // A branch that holds only merges has no commit of its own to carry an answer out.
 func TestNoCommitLandedOnABranchWithNoneOfItsOwn(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	landed, err := landedSince(reviewgit.Repo{Dir: p.work}, githubapp.PullRequest{HeadSHA: p.base, BaseSHA: p.base}, "2020-01-02T03:00:00Z")
 	if landed || err != nil {
@@ -1200,6 +1214,7 @@ func TestNoCommitLandedOnABranchWithNoneOfItsOwn(t *testing.T) {
 }
 
 func TestAResolvedThreadTooLongToReadIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	a.longThreads = true
@@ -1212,12 +1227,13 @@ func TestAResolvedThreadTooLongToReadIsAskedAgain(t *testing.T) {
 // The first pass may be rejected and the commit it began at reworded, which loses
 // no pass: the owner's answer counts where there is no ledger too.
 func TestWithNoLedgerARejectedFirstPassWhoseStartWasRewordedTakesItsAnswer(t *testing.T) {
+	t.Parallel()
 	for option, next := range map[string]string{"more": "review", "stop": "stopped"} {
 		p := newPRPhase(t)
 		rejectedStep(p)
 		loopGit(t, p.work, "commit", "--quiet", "--amend", "-m", "feat: reworded")
 		p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
-		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+		loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 		n := newAskNet(p)
 		n.perms = map[string]string{"owner": "admin"}
 		q, body := n.asks()
@@ -1226,9 +1242,7 @@ func TestWithNoLedgerARejectedFirstPassWhoseStartWasRewordedTakesItsAnswer(t *te
 		}
 		a := asked{n, q.ID}
 		a.reply("owner", "agtk: "+option, 1)
-		if err := os.Remove(a.ledgerPath()); err != nil {
-			t.Fatal(err)
-		}
+		a.forget()
 		out := a.apply()
 		if status, answers := a.phase(); len(answers) != 1 || answers[0].Option != option || status["next"] != next {
 			t.Errorf("after %s the phase answers %v with %+v\n%s", option, status["next"], answers, out)

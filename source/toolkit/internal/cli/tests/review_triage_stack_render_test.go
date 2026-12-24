@@ -13,9 +13,6 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/cli"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
-	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
 // The triager and the Dismissal check weigh findings; neither may act on
@@ -1732,7 +1729,7 @@ func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
 	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review loop raise`",
+		"passing `--max` only when `status` printed `ledger_state` `absent`, `lost` or `unbegun`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review loop raise`",
 		"On `lost` a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run `loop raise`.",
 	} {
 		if !strings.Contains(text, want) {
@@ -2099,19 +2096,33 @@ func TestThreadsSharingAFingerprintAreOneEntryJudgedOnEveryScenario(t *testing.T
 	}
 }
 
-// The marker a carried finding's comment holds is the one the contract tells the
-// Fixer to read, so a clone with no local ledger learns the chain from it.
-func TestTheContractReadsTheCarriedMarkerAsItIsPosted(t *testing.T) {
+// The contract reads a carried finding's chain where the pr phase's ledger holds
+// it, so a clone with no local ledger learns it too, and never from a comment.
+func TestTheContractReadsACarriedFindingsChainFromTheLedger(t *testing.T) {
 	contract := strings.Join(strings.Fields(readRendered(t, renderDefaultStack(t),
 		".claude/skills/pr-review-resolver/references/triage.md")), " ")
-	marker := reviewpost.CarriedMarker(reviewrun.Carried{Outcome: reviewloop.OpenCarried, Redesigned: "<chain>"})
 	for _, want := range []string{
-		"`" + marker + "`",
-		"the entry takes `redesigned_chain`, that `<chain>` as written",
+		"`status` lists it under `carried_in`, in whichever clone it runs, with the `redesigned_chain` it comes from and every earlier attempt under `tried`",
+		"its thread states the same for people and is not read for it",
 		"No outcome of the `local` phase prevents the pull request.",
 	} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("triage.md does not say %q", want)
+		}
+	}
+}
+
+// The pr phase's ledger names commits, and another clone can go on from it only when
+// it can fetch them, so the fixes are pushed before a step is recorded.
+func TestThePullRequestPhasePushesBeforeItRecords(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, want := range map[string]string{
+		"pr-review-resolver/references/triage.md":     "On the `pr` phase the fix commits are pushed before `record`",
+		"pr-review-resolver/references/unattended.md": "write the report, **push the fix commits**, and `agtk code-review triage record --phase pr",
+		"review-pull-request/SKILL.md":                "pushing each step's fixes before recording it",
+	} {
+		if text := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/"+rel)), " "); !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
 		}
 	}
 }

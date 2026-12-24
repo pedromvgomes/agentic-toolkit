@@ -28,8 +28,9 @@ const (
 		"pass's review base to the commit it began at, judging origin against the\n" +
 		"origin base the first pass recorded. --pr reviews the open pull request\n" +
 		"and posts to it, and is refused unless its head branch is the one\n" +
-		"checked out, which the ledger is kept for, and its head is HEAD: a local\n" +
-		"commit not yet pushed is pushed before the pass reviews. The pass records\n" +
+		"checked out, which the ledger is kept for, and HEAD is that branch's head\n" +
+		"on GitHub: a commit only this clone holds is pushed before the pass\n" +
+		"reviews, and one it lacks is pulled. The pass records\n" +
 		"the commit the review resolved and read. A head that has moved by the\n" +
 		"time the review resolves it is refused before a panel runs: nothing is\n" +
 		"posted or recorded and the pass stays open. A push made after that is\n" +
@@ -103,8 +104,7 @@ var errNoVerdict = errors.New("the review reached no verdict")
 // is held from before the pass is opened until the review is recorded, so a
 // second run on the same branch and phase is refused before it spends a panel.
 // The ledger itself is not held across the review: OpenReview and RecordReview
-// each hold its lock only from their read to their save, and RecordReview reads
-// it again, so a write made to it while the review ran is kept.
+// each read and save it, so a write made to it while the review ran is kept.
 func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engine reviewEngine) error {
 	phase := loopRunPhase(a)
 	o := loopOptions(env)
@@ -142,11 +142,11 @@ func loopRunPhase(a loopRunArgs) string {
 }
 
 // openLoopPass opens or continues the phase's pass. On the pr phase the pull
-// request is checked against the pass's branch and head first.
+// request is checked against the pass's branch first.
 func openLoopPass(ctx context.Context, env *Env, o reviewloop.Options, a loopRunArgs, phase string, seam clientSeam) (reviewloop.Pass, error) {
-	var ready func(branch, head string) error
+	var ready func(branch string) error
 	if phase == "pr" {
-		ready = func(branch, head string) error { return pullRequestOnBranch(ctx, env, a.pr, branch, head, seam) }
+		ready = func(branch string) error { return pullRequestOnBranch(ctx, env, a.pr, branch, seam) }
 	}
 	p, code, err := reviewloop.OpenReview(o, phase, ready)
 	if err != nil {
@@ -257,15 +257,14 @@ func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 	return target, flags
 }
 
-// pullRequestOnBranch refuses a pull request that is not open, whose head
-// branch is not branch, or whose head commit is not head, the commit the pass begins or continues
-// at. The ledger is kept per branch, so a review of another branch's pull
-// request recorded here would be accounted against commits it never read; and
-// with local commits not yet pushed, the review would read the pull request's
-// older head and the pass could reach clean with those commits unreviewed.
+// pullRequestOnBranch refuses a pull request that is not open or whose head
+// branch is not branch. The ledger is kept per branch, so a review of another
+// branch's pull request recorded here would be accounted against commits it never
+// read. That HEAD is the branch's head on GitHub is the ledger's to check, and that
+// the review reads that head the review's own (atExpectedHead).
 // It reads only what GitHub says of the pull request: the review that follows
 // fetches and anchors it.
-func pullRequestOnBranch(ctx context.Context, env *Env, number int, branch, head string, seam clientSeam) error {
+func pullRequestOnBranch(ctx context.Context, env *Env, number int, branch string, seam clientSeam) error {
 	root, err := review.RepoRoot(env.WorkDir)
 	if err != nil {
 		return fmt.Errorf("locate the repository: %w", err)
@@ -284,10 +283,6 @@ func pullRequestOnBranch(ctx context.Context, env *Env, number int, branch, head
 	if pr.HeadRef != branch {
 		return ledgerdoc.Refuse("pull request #%d is on %s, not %s: check out its head branch, which the ledger is kept for",
 			number, pr.HeadRef, branch)
-	}
-	if pr.HeadSHA != head {
-		return ledgerdoc.Refuse("push first: pull request #%d's head is %s, the branch is at %s",
-			number, ledgerdoc.Prefix(pr.HeadSHA, 12), ledgerdoc.Prefix(head, 12))
 	}
 	return nil
 }

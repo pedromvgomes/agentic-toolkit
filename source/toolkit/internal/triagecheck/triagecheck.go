@@ -60,7 +60,7 @@
 // ends unfixed or asked, whatever chain it is in. A
 // finding that is not worth fixing is dismissed whatever it lands on. A finding
 // carried to the pull request after a redesign names the chain that was
-// redesigned (redesigned_chain, read off its thread): the findings of that
+// redesigned, which the ledger holds (carried_in): the findings of that
 // chain get one more redesign there, together, and then end asked.
 //
 // The first pass's review document names the origin base every finding's
@@ -91,8 +91,8 @@
 // history, the phase is rejected and no report is recorded into the step.
 // Form errors lock nothing and are not counted.
 //
-// Record and Accept write the ledger through reviewloop, holding its lock from
-// the read to the last save.
+// Record and Accept write the ledger through reviewloop, holding the local one's
+// lock from the read to the last save.
 //
 // Git and GitHub are read through the git and gh executables on PATH, run in
 // the repository the ledger belongs to.
@@ -108,6 +108,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
@@ -174,8 +175,11 @@ type checker struct {
 	// errors are all of this kind is refused and not recorded, so the report
 	// can be corrected and recorded again.
 	formErrors map[string]bool
-	// warnings are what a recorded step noticed without refusing it.
+	// warnings are what a recorded step noticed without refusing it, and strays
+	// the one of them its ledger does not hold: the untracked files of this
+	// worktree, which no other clone has.
 	warnings []string
+	strays   []string
 	// repo and repoErr are the one lookup of the checkout's own repository a
 	// run makes.
 	repo, repoErr string
@@ -324,7 +328,9 @@ type RecordOptions struct {
 // for a corrected report. A phase that is rejected, by this report or before
 // it, records nothing (exit 1, `triage rejected:`). An acceptance a report
 // claims that the owner never recorded is noted under refused_acceptances
-// either way. The ledger's lock is held from the read to the last save.
+// either way. A step of the pr phase is recorded only while HEAD is the branch's
+// head on GitHub: a commit another clone cannot fetch would read there as one the
+// branch lost. The local ledger's lock is held from the read to the last save.
 func Record(o Options, r RecordOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.record(r))
@@ -342,6 +348,9 @@ func (c *checker) record(r RecordOptions) error {
 		return ledgerdoc.Refuse("no ledger to record into (%s)", lost)
 	}
 	defer ledger.Release()
+	if err := ledger.Current(); err != nil {
+		return err
+	}
 	c.ledger, c.handedOn = ledger, reviewloop.HandedOn(r.Phase)
 	open, ok := ledger.Open()
 	if !ok {
@@ -393,12 +402,13 @@ func (c *checker) record(r RecordOptions) error {
 	if err := ledger.Save(); err != nil {
 		return err
 	}
-	for _, w := range c.warnings {
+	warnings := slices.Concat(c.warnings, c.strays)
+	for _, w := range warnings {
 		fmt.Fprintln(c.Stderr, "warning: "+w)
 	}
 	var extra obj
-	if len(c.warnings) > 0 {
-		extra = obj{"warnings": ledgerdoc.StrsToAny(c.warnings)}
+	if len(warnings) > 0 {
+		extra = obj{"warnings": ledgerdoc.StrsToAny(warnings)}
 	}
 	out, err := ledger.Summary(extra)
 	if err != nil {

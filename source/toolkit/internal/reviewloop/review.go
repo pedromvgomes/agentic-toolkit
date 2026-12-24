@@ -64,24 +64,23 @@ type FindingLines struct {
 // one, which happens only when the phase is review. A phase with no ledger is
 // review, and its ledger is created with the default cap.
 //
-// The ledger's lock is held from the read to the save, and released before
+// The local ledger's lock is held from the read to the save, and released before
 // OpenReview returns: the review that follows runs without it.
 //
 // ready, when it is not nil, runs once the phase is known to take a review and
-// before the ledger is written, under the ledger's lock; an error from it
-// refuses the pass with the ledger as it was. It is handed the branch the ledger is kept for and the
-// commit the pass begins or continues at, which is HEAD.
+// before the ledger is written; an error from it refuses the pass with the
+// ledger as it was. It is handed the branch the ledger is kept for.
 //
 // A refusal names what the phase does instead, writes `refused:` and its reason
 // to stderr and returns 1; any other error is returned.
-func OpenReview(o Options, phase string, ready func(branch, head string) error) (Pass, int, error) {
+func OpenReview(o Options, phase string, ready func(branch string) error) (Pass, int, error) {
 	lp := newLoop(o)
 	p, err := lp.openReview(phase, ready)
 	code, err := lp.finish(err)
 	return p, code, err
 }
 
-func (lp *loop) openReview(phase string, ready func(branch, head string) error) (Pass, error) {
+func (lp *loop) openReview(phase string, ready func(branch string) error) (Pass, error) {
 	ledger, _, err := lp.beginLedger(BeginOptions{Phase: phase, Step: "pass", Max: DefaultMax})
 	if err != nil {
 		return Pass{}, err
@@ -111,13 +110,13 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 			return Pass{}, err
 		}
 		if ready != nil {
-			if err := ready(branch, head); err != nil {
+			if err := ready(branch); err != nil {
 				return Pass{}, err
 			}
 		}
 		if moved {
 			open["head"] = head
-			open["untracked"] = ledgerdoc.StrsToAny(untracked)
+			ledger.holdUntracked(open, untracked)
 			if err := ledger.Save(); err != nil {
 				return Pass{}, err
 			}
@@ -125,7 +124,7 @@ func (lp *loop) openReview(phase string, ready func(branch, head string) error) 
 		return ledger.openPass(false), nil
 	case "review":
 		if ready != nil {
-			if err := ready(branch, head); err != nil {
+			if err := ready(branch); err != nil {
 				return Pass{}, err
 			}
 		}
@@ -157,7 +156,7 @@ const (
 // fix, so it begins again at HEAD with its number and review base, and its
 // review reads those commits. The untracked files it records are those present
 // when it restarts, so one added since the pass began is not a stray when the
-// pass is recorded.
+// pass is recorded; the pr phase records none.
 // A pass without the opened_by mark was opened by `begin`, and the skill may
 // have reviewed it without `loop run` and committed fixes on top: HEAD past its
 // start is refused, since restarting at HEAD would leave those fixes out of the
@@ -248,11 +247,11 @@ func (l *Ledger) openPass(opened bool) Pass {
 }
 
 // RecordReview records r in p, the pass the review ran in. The ledger is read
-// again here, under its lock, rather than kept from OpenReview, so a change
-// written to it while the review ran, such as a raise of its cap, is kept:
-// only the review is added, and a write that waits on the lock meanwhile reads
-// the ledger with the review in it. A pass that is no longer open, or already holds a review, is refused
-// and nothing is recorded.
+// again here rather than kept from OpenReview, so a change written to it while the
+// review ran, such as a raise of its cap, is kept: only the review is added.
+// HEAD may have moved meanwhile, and what was reviewed is recorded all the same.
+// A pass that is no longer open, or already holds a review, is refused and
+// nothing is recorded.
 func RecordReview(o Options, phase string, p Pass, r Reviewed) (int, error) {
 	lp := newLoop(o)
 	return lp.finish(lp.recordReview(phase, p, r))

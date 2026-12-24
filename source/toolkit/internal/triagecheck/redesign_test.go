@@ -1,8 +1,6 @@
 package triagecheck
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,13 +20,23 @@ func notFixed(fp, outcome string) obj {
 
 func (r *repo) beginIn(phase string) {
 	r.t.Helper()
+	r.publish(phase)
 	if res := r.begin(reviewloop.BeginOptions{Phase: phase}); res.code != 0 {
 		r.t.Fatalf("begin exited %d:\n%s", res.code, res.stderr)
 	}
 }
 
+// publish pushes what the pr phase reads on GitHub.
+func (r *repo) publish(phase string) {
+	r.t.Helper()
+	if phase == "pr" {
+		r.push()
+	}
+}
+
 func (r *repo) recordIn(phase string, findings, entries []any) result {
 	r.t.Helper()
+	r.publish(phase)
 	return r.record(RecordOptions{Phase: phase, Findings: r.doc("review.json", obj{"findings": findings}),
 		Report: r.doc("report.json", obj{"entries": entries})})
 }
@@ -190,31 +198,38 @@ func TestAnOverturnedDismissalOnACorrectionIsRedesigned(t *testing.T) {
 	wantFields(t, "the phase", out, map[string]any{"next": "carried", "standing": []any{"fp-3"}})
 }
 
-// carriedIn is a finding as a pull request's thread holds it: carried there from
-// the review of the branch, whose chain was redesigned once.
-func carriedIn(fp, chain string) obj {
-	return with(finding(fp, "RED"), obj{"redesigned_chain": chain})
+// carryIn hands the pr phase findings fps, which the review of the branch left
+// open with their chain redesigned once.
+func (r *repo) carryIn(chain string, fps ...string) {
+	r.t.Helper()
+	r.push()
+	var open []reviewloop.OpenFinding
+	for _, fp := range fps {
+		open = append(open, reviewloop.OpenFinding{Fingerprint: fp, Outcome: reviewloop.OpenCarried, Redesigned: chain})
+	}
+	if err := reviewloop.CarryIn(r.dir, "feat", open); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 // A carried finding gets one more redesign on the pull request and then its
-// owner is asked. The findings document alone says it was redesigned, since a
-// clone holds no ledger of the review that did it.
+// owner is asked. The pr phase's ledger alone says it was redesigned, since a clone
+// holds no ledger of the review that did it.
 func TestACarriedFindingGetsOneMoreRedesignThenIsAsked(t *testing.T) {
 	const due = ": was carried here after a redesign: one more redesign fixes it (redesign: true), and it ends asked when the redesign fails"
 	const chain = "aaaaaaaaaaaa"
-	r := newRepo(t)
-	if r.ledgerExists("local") {
-		t.Fatal("the clone holds a local ledger")
-	}
+	machine := newRepo(t)
+	machine.carryIn(chain, "fp-1", "fp-2", "fp-3")
+	r := machine.clone()
 	r.beginIn("pr")
 	sha := r.commit("a.go", 1)
-	both := []any{carriedIn("fp-1", chain), carriedIn("fp-2", chain)}
+	both := []any{finding("fp-1", "RED"), finding("fp-2", "RED")}
 	wantFailure(t, "plain fixes", r.recordIn("pr", both, []any{fixedBy("fp-1", sha), notFixed("fp-2", "asked")}),
 		refusedReport("fp-1"+due, "fp-2"+due))
 	mustHold(t, r.recordIn("pr", both, []any{redesigned(fixedBy("fp-1", sha)), redesigned(fixedBy("fp-2", sha))}))
 
 	r.beginIn("pr")
-	late := []any{carriedIn("fp-3", chain), finding("fp-4", "RED")}
+	late := []any{finding("fp-3", "RED"), finding("fp-4", "RED")}
 	wantFailure(t, "a second redesign", r.recordIn("pr", late, []any{redesigned(notFixed("fp-3", "unfixed")), notFixed("fp-4", "asked")}),
 		refusedReport("fp-3: was carried here, and its chain was redesigned again: no further fix is tried on it, and it ends asked"))
 	out := mustHold(t, r.recordIn("pr", late, []any{notFixed("fp-3", "asked"), notFixed("fp-4", "asked")}))
@@ -226,8 +241,9 @@ func TestACarriedFindingGetsOneMoreRedesignThenIsAsked(t *testing.T) {
 func TestACarriedFindingWhoseSecondRedesignFailsIsAsked(t *testing.T) {
 	const chain = "aaaaaaaaaaaa"
 	r := newRepo(t)
+	r.carryIn(chain, "fp-1")
 	r.beginIn("pr")
-	out := mustHold(t, r.recordIn("pr", []any{carriedIn("fp-1", chain)}, []any{redesigned(notFixed("fp-1", "asked"))}))
+	out := mustHold(t, r.recordIn("pr", []any{finding("fp-1", "RED")}, []any{redesigned(notFixed("fp-1", "asked"))}))
 	wantFields(t, "the phase", out, map[string]any{"next": "asked", "standing": []any{"fp-1"}})
 	last := out["chains"].([]any)[0].(map[string]any)
 	wantFields(t, "the chain", last, map[string]any{"next_fix": "asked"})
@@ -236,12 +252,14 @@ func TestACarriedFindingWhoseSecondRedesignFailsIsAsked(t *testing.T) {
 // A dismissal of a carried finding the check overturns takes the same redesign.
 func TestAnOverturnedDismissalOfACarriedFindingIsRedesigned(t *testing.T) {
 	r := newRepo(t)
+	r.carryIn("aaaaaaaaaaaa", "fp-1")
 	r.beginIn("pr")
-	mustHold(t, r.recordIn("pr", []any{carriedIn("fp-1", "aaaaaaaaaaaa")}, []any{dismissal("fp-1")}))
+	mustHold(t, r.recordIn("pr", []any{finding("fp-1", "RED")}, []any{dismissal("fp-1")}))
 	if res := r.begin(reviewloop.BeginOptions{Phase: "pr", Step: "check"}); res.code != 0 {
 		t.Fatal(res.stderr)
 	}
 	sha := r.commit("a.go", 1)
+	r.push()
 	check := func(e obj) result {
 		return r.record(RecordOptions{Phase: "pr", Verdicts: r.doc("verdicts.json", obj{"verdicts": []any{overturned("fp-1")}}),
 			Report: r.doc("report.json", obj{"entries": []any{e}})})
@@ -251,9 +269,4 @@ func TestAnOverturnedDismissalOfACarriedFindingIsRedesigned(t *testing.T) {
 		t.Errorf("a plain fix was not refused: %d\n%s", res.code, res.stderr)
 	}
 	mustHold(t, check(redesigned(fix)))
-}
-
-func (r *repo) ledgerExists(phase string) bool {
-	_, err := os.Stat(filepath.Join(filepath.Dir(r.ledgerFile()), phase+".json"))
-	return err == nil
 }

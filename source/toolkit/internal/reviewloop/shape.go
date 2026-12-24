@@ -96,6 +96,9 @@ func checkShape(doc any) error {
 			return err
 		}
 	}
+	if err := checkCarriedShape(ledger); err != nil {
+		return err
+	}
 	// A ledger in which no pass claimed an acceptance the owner had not
 	// recorded has no refused_acceptances, and reads as one with none.
 	refused, err := ledgerdoc.Require(ledger, "refused_acceptances", []string{ledgerdoc.KindList}, "the ledger", true)
@@ -104,6 +107,30 @@ func checkShape(doc any) error {
 	}
 	for n, raw := range ledgerdoc.AsList(refused) {
 		if err := checkRefusedAcceptanceShape(n, raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkCarriedShape fails unless each finding the ledger says was carried from the
+// local phase is named, and its chain when it gives one. A ledger none was carried
+// into has no carried_in.
+func checkCarriedShape(ledger obj) error {
+	carried, err := ledgerdoc.Require(ledger, "carried_in", []string{ledgerdoc.KindList}, "the ledger", true)
+	if err != nil {
+		return err
+	}
+	for n, raw := range ledgerdoc.AsList(carried) {
+		where := fmt.Sprintf("carried finding %d", n)
+		finding, ok := raw.(obj)
+		if !ok {
+			return fmt.Errorf("%s is a %s, not an object", where, ledgerdoc.KindOf(raw))
+		}
+		if _, err := ledgerdoc.Require(finding, "fingerprint", []string{ledgerdoc.KindStr}, where, false); err != nil {
+			return err
+		}
+		if _, err := ledgerdoc.Require(finding, "redesigned_chain", []string{ledgerdoc.KindStr}, where, true); err != nil {
 			return err
 		}
 	}

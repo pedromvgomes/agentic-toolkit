@@ -72,6 +72,10 @@ func Open(repo reviewgit.Repo) *Store {
 	return &Store{repo: repo, remote: Remote}
 }
 
+// Name is where branch's state is kept, as git show takes it once Branch is
+// fetched.
+func Name(branch string) string { return Branch + ":" + statePath(branch) }
+
 // Read is branch's state on the remote, and false when it has none. State that
 // could not be read is an error, never false.
 func (s *Store) Read(branch string) ([]byte, bool, error) {
@@ -179,7 +183,7 @@ func (s *Store) offer(commit string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.network("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no",
+	_, err = s.repo.Network("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no",
 		"--force-with-lease="+stateRef+":"+s.tip, url, commit+":"+stateRef)
 	if err != nil {
 		return errors.New(strings.ReplaceAll(err.Error(), url, s.remote))
@@ -234,7 +238,7 @@ func (s *Store) changes(blob string) []byte {
 // that started since is not taken for a stale one.
 func (s *Store) stale() []string {
 	files, filesErr := s.repo.Run(nil, nil, "ls-tree", "-r", "-z", "--name-only", "--full-tree", s.tip)
-	heads, headsErr := s.network("ls-remote", "--heads", s.remote)
+	heads, headsErr := s.repo.Network("ls-remote", "--heads", s.remote)
 	if filesErr != nil || headsErr != nil {
 		return nil
 	}
@@ -261,11 +265,11 @@ func (s *Store) remoteTip() (string, error) {
 	ref := "refs/agtk/loopstate-" + rand.Text()
 	defer s.repo.GitQuiet("update-ref", "-d", ref)
 	// The empty refmap keeps git from updating the user's remote-tracking ref.
-	_, fetchErr := s.network("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", s.remote, "+"+stateRef+":"+ref)
+	_, fetchErr := s.repo.Network("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", s.remote, "+"+stateRef+":"+ref)
 	if fetchErr == nil {
 		return s.repo.Git("rev-parse", "--verify", ref)
 	}
-	listed, err := s.network("ls-remote", s.remote, stateRef)
+	listed, err := s.repo.Network("ls-remote", s.remote, stateRef)
 	if err != nil {
 		return "", err
 	}
@@ -286,13 +290,6 @@ func (s *Store) blobAt(commit, path string) (string, error) {
 		return "", err
 	}
 	return strings.Fields(out)[2], nil // <mode> <type> <object>	<path>
-}
-
-// network runs a git command that talks to the remote, which fails where git
-// would otherwise wait for a password.
-func (s *Store) network(args ...string) (string, error) {
-	out, err := s.repo.Run([]string{"GIT_TERMINAL_PROMPT=0"}, nil, args...)
-	return string(out), err
 }
 
 const (

@@ -94,7 +94,7 @@ func (l *localPhase) commit(n int) string {
 	writeTestFile(l.t, l.work, "a.go", fmt.Sprintf("package a\n\nfunc one() {}\nfunc inserted() { _ = %d }\nfunc two() {}\n", n))
 	loopGit(l.t, l.work, "commit", "--quiet", "-am", "fix: again")
 	l.headSHA = loopGit(l.t, l.work, "rev-parse", "HEAD")
-	loopGit(l.t, l.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	loopGit(l.t, l.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 	return l.headSHA
 }
 
@@ -217,6 +217,7 @@ func wantPosted(t *testing.T, what string, p posted, want ...reviewrun.Finding) 
 // Dismissal check agreed to dismiss. A finding the panel reports too is one
 // comment, and no later review adds any of them again.
 func TestThePullRequestsFirstReviewCarriesWhatTheLocalPhaseLeftOpen(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	unfixed, shared, wrong := bug(4, "unfixed"), bug(4, "shared"), bug(4, "wrong")
 	injected := bug(4, "injected")
@@ -254,6 +255,7 @@ func TestThePullRequestsFirstReviewCarriesWhatTheLocalPhaseLeftOpen(t *testing.T
 // A machine holding no registration posts through the relay, and hands over the
 // same findings once.
 func TestARelayedFirstReviewCarriesTheLocalFindingsOnce(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -278,6 +280,7 @@ func TestARelayedFirstReviewCarriesTheLocalFindingsOnce(t *testing.T) {
 // that posts nothing, reaches no verdict or loses a comment leaves it for the
 // next.
 func TestLocalFindingsStayUntilAReviewPostsThem(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(5, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -296,6 +299,7 @@ func TestLocalFindingsStayUntilAReviewPostsThem(t *testing.T) {
 // Nobody decided the findings of a step the checker rejected, whatever its
 // reports claimed, so all of them are carried.
 func TestTheFindingsOfARejectedLocalStepAreCarried(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	a, b := bug(4, "first"), bug(4, "second")
 	remark := bug(4, "remark")
@@ -320,6 +324,7 @@ var redesignedMarker = regexp.MustCompile(`<!-- agtk:carried v1 outcome=carried 
 // Findings whose shared chain was redesigned say so in a form another machine
 // reads, name the same chain, and list what was tried.
 func TestCarriedFindingsNameTheChainThatWasRedesigned(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	one, two := bug(4, "one"), bug(4, "two")
 	one.Issue = "one <!-- agtk:finding v1 abcdefabcdef --> is wrong"
@@ -358,6 +363,7 @@ func (l *localPhase) fix(n int, f reviewrun.Finding) string {
 // A later commit moves a carried finding's code, and its comment goes where the
 // code it quotes is.
 func TestACarriedFindingIsPostedWhereItsCodeIs(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(2, "moved")
 	f.Evidence = "func   inserted() {}"
@@ -372,6 +378,7 @@ func TestACarriedFindingIsPostedWhereItsCodeIs(t *testing.T) {
 // A carried bug on a line the pull request does not change has a thread of its
 // own, and blocks approval until somebody answers it.
 func TestACarriedBugOutsideTheDiffBlocksApproval(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(5, "outside")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -390,12 +397,13 @@ func TestACarriedBugOutsideTheDiffBlocksApproval(t *testing.T) {
 // A ledger that cannot vouch for the branch adds nothing, and the run says so
 // rather than passing the pull request off as clean.
 func TestALostLocalLedgerIsReported(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
 	loopGit(t, l.work, "commit", "--quiet", "--amend", "-m", "head, reworded")
 	l.headSHA = loopGit(t, l.work, "rev-parse", "HEAD")
-	loopGit(t, l.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	loopGit(t, l.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 	var errOut bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &errOut, WorkDir: l.work}
 	if _, err := reviewChange(context.Background(), env, reviewTarget{pr: 7}, runFlags{noPost: true},
@@ -410,6 +418,7 @@ func TestALostLocalLedgerIsReported(t *testing.T) {
 // A finding whose own words the ledger does not hold cannot be posted under its
 // fingerprint, so it is named instead.
 func TestAFindingTheLedgerHoldsNoWordsOfIsNamed(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -424,7 +433,7 @@ func TestAFindingTheLedgerHoldsNoWordsOfIsNamed(t *testing.T) {
 	}
 	var errOut bytes.Buffer
 	target := &pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA}}
-	got, err := carriedFindings(&Env{Stderr: &errOut}, l.work, target)
+	got, _, err := carriedFindings(&Env{Stderr: &errOut}, l.work, target)
 	if err != nil || len(got) != 0 || !strings.Contains(errOut.String(), f.Fingerprint()) {
 		t.Errorf("a finding with no words gave %v, %v and said %q", got, err, errOut.String())
 	}
@@ -434,7 +443,7 @@ func TestAFindingTheLedgerHoldsNoWordsOfIsNamed(t *testing.T) {
 func (l *localPhase) carries(fork bool) ([]reviewrun.Finding, string) {
 	l.t.Helper()
 	var errOut bytes.Buffer
-	got, err := carriedFindings(&Env{Stderr: &errOut}, l.work,
+	got, _, err := carriedFindings(&Env{Stderr: &errOut}, l.work,
 		&pullRequestTarget{pr: githubapp.PullRequest{Number: 7, HeadRef: "feature/x", HeadSHA: l.headSHA, Fork: fork}})
 	if err != nil {
 		l.t.Fatal(err)
@@ -445,6 +454,7 @@ func (l *localPhase) carries(fork bool) ([]reviewrun.Finding, string) {
 // A fork's author names its branch, and what the local review of a branch of
 // that name found here is not theirs to read.
 func TestAForksPullRequestIsGivenNoLocalFinding(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -459,6 +469,7 @@ func TestAForksPullRequestIsGivenNoLocalFinding(t *testing.T) {
 // A ledger whose first pass was never recorded is held to the history by where
 // that pass began, so a branch made anew under the same name carries none of it.
 func TestAnUnrecordedPassOfAnotherHistoryIsLost(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "first")
 	l.begin("pass")
@@ -479,6 +490,7 @@ func TestAnUnrecordedPassOfAnotherHistoryIsLost(t *testing.T) {
 // A pass whose review was recorded and whose findings no report ever named holds
 // only their fingerprints, and each is named rather than dropped.
 func TestTheFindingsOfAnUnreportedPassAreNamed(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "never triaged")
 	l.begin("pass")
@@ -500,6 +512,7 @@ func TestTheFindingsOfAnUnreportedPassAreNamed(t *testing.T) {
 // A carried finding keeps what its validator answered, and one nobody validated
 // is given no verdict.
 func TestACarriedFindingKeepsItsVerdict(t *testing.T) {
+	t.Parallel()
 	for _, verdict := range []*reviewrun.Verdict{nil, {Verdict: "confirmed", Severity: reviewrun.SeverityRed, Reason: "it runs"}} {
 		f := bug(4, "unfixed")
 		f.Severity, f.Verdict = reviewrun.SeverityRed, verdict
@@ -521,6 +534,7 @@ func TestACarriedFindingKeepsItsVerdict(t *testing.T) {
 // Only a review that carried findings hands the local phase over, so what a
 // later local pass leaves open is still carried.
 func TestAReviewThatCarriedNothingHandsNothingOver(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	l.pass(nil, []map[string]any{}...)
 	wantPosted(t, "the review of a clean branch", l.review(false))
@@ -533,6 +547,7 @@ func TestAReviewThatCarriedNothingHandsNothingOver(t *testing.T) {
 }
 
 func TestAHandOverThatFailsIsReported(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "unfixed")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -550,6 +565,7 @@ func TestAHandOverThatFailsIsReported(t *testing.T) {
 // The findings of recorded passes stand though the pass opened after them began
 // at a commit since rewritten, and so does what that pass's review reported.
 func TestARewrittenOpenPassLosesNoRecordedFinding(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	for n, name := range []string{"one", "two"} {
 		l.begin("pass")

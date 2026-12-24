@@ -25,19 +25,20 @@ import (
 //
 // A fork's pull request is given nothing: its author names its branch, and could
 // name one whose private findings are on this machine.
-func carriedFindings(env *Env, root string, t *pullRequestTarget) ([]reviewrun.Finding, error) {
+//
+// kept is the same findings as the ledger holds them, for carryIn.
+func carriedFindings(env *Env, root string, t *pullRequestTarget) (out []reviewrun.Finding, kept []reviewloop.OpenFinding, err error) {
 	if t.pr.Fork {
-		return nil, nil
+		return nil, nil, nil
 	}
 	open, lost, err := reviewloop.OpenFindings(root, t.pr.HeadRef, t.pr.HeadSHA, t.pr.Number)
 	if err != nil {
-		return nil, fmt.Errorf("read what the local review of %s left open: %w", t.pr.HeadRef, err)
+		return nil, nil, fmt.Errorf("read what the local review of %s left open: %w", t.pr.HeadRef, err)
 	}
 	if lost != "" {
 		fmt.Fprintf(env.Stderr, "agtk: the local review's ledger of %s is lost (%s): any finding it left open is not added to this review\n", t.pr.HeadRef, lost)
 	}
 	git := reviewgit.Repo{Dir: root}
-	var out []reviewrun.Finding
 	for _, o := range open {
 		f, err := findingOf(o)
 		if err != nil {
@@ -47,9 +48,9 @@ func carriedFindings(env *Env, root string, t *pullRequestTarget) ([]reviewrun.F
 		if body, ok := git.FileAt(t.pr.HeadSHA, f.Path); ok {
 			f = f.At(string(body))
 		}
-		out = append(out, f)
+		out, kept = append(out, f), append(kept, o)
 	}
-	return out, nil
+	return out, kept, nil
 }
 
 // findingOf is o as a review states it. The ledger holds what `run --json`
@@ -88,6 +89,17 @@ func findingOf(o reviewloop.OpenFinding) (reviewrun.Finding, error) {
 		})
 	}
 	return f, nil
+}
+
+// carryIn writes the carried findings and every earlier attempt at each into the
+// pr phase's ledger. It runs before the review is posted, since nothing takes a
+// posted review back: a ledger that cannot be written leaves the findings unposted
+// and the local phase holding them, and a rerun does both.
+func carryIn(root string, t *pullRequestTarget, kept []reviewloop.OpenFinding) error {
+	if err := reviewloop.CarryIn(root, t.pr.HeadRef, kept); err != nil {
+		return fmt.Errorf("the review was not posted to %s#%d: %w", t.slug, t.pr.Number, err)
+	}
+	return nil
 }
 
 // handOver records that the review just posted holds every carried finding. A

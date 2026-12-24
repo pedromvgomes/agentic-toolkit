@@ -166,6 +166,7 @@ func (r *repo) onPhase(do func(*Ledger)) {
 
 func TestRebuildGivesBackTheLedgerThereIs(t *testing.T) {
 	r := newRepo(t)
+	r.share()
 	if res := r.begin(BeginOptions{Phase: "pr", Step: "pass"}); res.code != 0 {
 		t.Fatal(res.stderr)
 	}
@@ -184,6 +185,7 @@ func TestRebuildGivesBackTheLedgerThereIs(t *testing.T) {
 
 func TestRebuildKeepsAChainRedesignedBeforeThePullRequest(t *testing.T) {
 	r := newRepo(t)
+	r.share()
 	l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Pass: 1, Passes: 1, Reviewed: r.head(), Redesigned: "abcabcabcabc", Ledger: "abc"}}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -199,6 +201,7 @@ func TestRebuildKeepsAChainRedesignedBeforeThePullRequest(t *testing.T) {
 func TestRebuildPutsBackWhatTheQuestionsState(t *testing.T) {
 	r := newRepo(t)
 	one, two := r.commit("a.go", 1), r.commit("a.go", 2)
+	r.share()
 	chain := func(self string) []AskedFix {
 		return []AskedFix{{"fp-1", one}, {"fp-2", two}, {"fp-gone", "0123456789ab"}, {"fp-none", ""}, {self, two}}
 	}
@@ -259,6 +262,7 @@ func TestRebuildHoldsNoFixWithoutAPassBeforeTheLast(t *testing.T) {
 	for passes, fixes := range map[int64]int{1: 0, 2: 1} {
 		r := newRepo(t)
 		one := r.commit("a.go", 1)
+		r.share()
 		l, err := Rebuild(r.dir, []Asked{{ID: "fp.1", Finding: "fp", Pass: passes, Passes: passes, Reviewed: one, Chain: []AskedFix{{"fp-1", one}}}}, "")
 		if err != nil {
 			t.Fatal(err)

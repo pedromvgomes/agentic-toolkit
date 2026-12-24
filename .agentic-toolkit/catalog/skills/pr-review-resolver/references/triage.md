@@ -258,11 +258,13 @@ exists before recording. `covers_open_step` is true only for a record made while
 was open, the one record `record` takes; with no step open it is false. It lists the refused
 claims under `refused_acceptances`; an `accepted` finding that also has a refused claim carries
 `accepted_after_refused_claim: true`. The record is trust-based: it raises the bar
-and leaves an audit trail, and it is not an unforgeable boundary. The ledger is at
-`<git-common-dir>/agtk-review-ledger/<branch>/<phase>.json`. In an ordinary clone, which every
+and leaves an audit trail, and it is not an unforgeable boundary. The `local` ledger is at
+`<git-common-dir>/agtk-review-ledger/<branch>/local.json`. In an ordinary clone, which every
 cloud session is, that is under `<repo>/.git`, inside the session's working directory, and the
 Fixer writes deferral bodies into the same directory. A session whose file edits are auto-approved
 can write an acceptance record with no prompt, and the checker cannot tell it from the command's.
+The `pr` ledger is on the branch `agtk-state` of the remote, where any session that can push can
+write one.
 
 An accepted finding at or above the approval floor keeps blocking `agtk code-review approve`:
 its reply carries no `agtk: false positive` line. A phase whose findings are fixed, dismissed
@@ -454,12 +456,12 @@ outcome with no run. Neither outcome is `unfixed`, so neither stalls the phase, 
 the finding: it stands, and the phase is not clean, until a later pass records it `fixed`, its
 owner accepts it or, once asked, its owner answers ("Applying the owner's answers").
 
-**A finding carried to a pull request** after a redesign gets one more there, then is `asked`. Its
-thread says so in a marker, `<!-- agtk:carried v1 outcome=carried redesigned=<chain> -->`, and the
-review file gives it `redesigned_chain`, the `<chain>` it names ("On a pull request"), so a clone
-with no local ledger knows it too. `record` then refuses a plain fix. Every finding carried from the
-same `<chain>` is fixed by the one redesign, in the pass that first lists them; its redesigner is
-handed the chain as the threads' history gives it, and `git show` of each commit named there.
+**A finding carried to a pull request** after a redesign gets one more there, then is `asked`. `status`
+lists it under `carried_in`, in whichever clone it runs, with the `redesigned_chain` it comes from and
+every earlier attempt under `tried`; its thread states the same for people and is not read for it.
+`record` then refuses a plain fix. Every finding carried from the
+same `redesigned_chain` is fixed by the one redesign, in the pass that first lists them; its redesigner is
+handed the chain as `tried` gives it, and `git show` of each commit named there.
 
 ## Sweeping GREEN remarks
 
@@ -514,16 +516,20 @@ two above.
 
 ## The ledger
 
-Run state lives in a ledger **outside the reviewed tree**, so it is never committed, never read
-by a reviewer, and survives a session restart:
+Run state lives in a ledger **outside the reviewed tree**, so it is never part of the change, never read
+by a reviewer, and survives a session restart. `<phase>` is `local` (before the pull request) or
+`pr` (after it), and each keeps its ledger in its own place:
 
-```
-$(git rev-parse --path-format=absolute --git-common-dir)/agtk-review-ledger/<branch>/<phase>.json
-```
+- `local`: a file of this repository,
+  `$(git rev-parse --path-format=absolute --git-common-dir)/agtk-review-ledger/<branch>/local.json`.
+  Another clone does not see it.
+- `pr`: the file `loops/<branch>/pr.json` on the branch `agtk-state` of `origin`, which every command
+  reads and writes there. Any clone with the branch checked out resumes the phase, and this
+  repository keeps no copy.
 
-`<phase>` is `local` (before the pull request) or `pr` (after it).
-`agtk code-review loop path --phase <phase>` prints it. The checker is its only writer; never
-edit it by hand. Keep every working file of a step in the ledger's directory, never in the
+The checker is the ledger's only writer; never edit it by hand. `agtk code-review loop path --phase
+<phase>` prints `<git-common-dir>/agtk-review-ledger/<branch>/<phase>.json`, whose directory is **the
+ledger's directory** on either phase. Keep every working file of a step there, never in the
 worktree: `<phase>-pass<N>-review.json`, `-triage.json`
 and `-report.json` for a pass, `<phase>-check-verdicts.json` and `<phase>-check-report.json` for
 the Dismissal check.
@@ -553,6 +559,8 @@ the Dismissal check.
     "redesigned_chain": "…", "finding": {},
     "owner_answer": {"question": "…", "by": "<login>", "url": "…"}
   }],
+  "carried_in": [{"fingerprint": "…", "outcome": "carried|unfixed|left|undecided", "reason": "…",
+                  "finding": {}, "tried": [], "redesigned_chain": "…"}],
   "answers": [{"question": "…", "option": "defer|direct|more|cleared|stop", "finding": "…", "step": "…",
                "how": "…", "by": "<login>", "url": "…", "at": "…", "passes": 3, "applied": "…"}]
 }
@@ -561,8 +569,11 @@ the Dismissal check.
 `lands_on` is the earlier fix the finding lands on and what that commit fixed, and `redesign` marks
 a finding a redesign was run for ("When a fix keeps causing findings"). `needs` is `null` on an entry that is neither held worth fixing nor
 dismissed on its unlikely conditions. `redesigned_chain` is the
-review file's, and `owner_answer` is the answer a deferral carries out. Each is present only when it applies. `finding` is the finding as the review file
+one `carried_in` gives the finding, and `owner_answer` is the answer a deferral carries out. Each is present only when it applies. `finding` is the finding as the review file
 gives it.
+
+`carried_in`, in the `pr` ledger alone, is what the local phase left open and the pull request's review
+posted, each with the entries of its chain under `tried`.
 
 `answers` holds what the owner answered on the pull request and is absent when nothing was: who
 answered, the reply's link, and how many passes were recorded when `agtk code-review answers`
@@ -592,8 +603,9 @@ is not a remark.
 
 **A lost ledger** — absent when a phase was already under way, unreadable (not JSON, another
 version, or a key the checker reads missing or of the wrong type), or recording a head
-that is no longer in the branch's history (a rebase or reset) — is set aside as `*.lost-<time>`
-by `begin`, which reports `ledger_state: lost`. The phase restarts at pass 1 over the full diff,
+that is no longer in the branch's history (a rebase or reset) — is replaced
+by `begin`, which reports `ledger_state: lost`; the `local` one is set aside as `*.lost-<time>`. A
+`pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff,
 the pass counter resets, and the report says the ledger was lost and the phase restarted. On a
 pull request the range is the engine's, so a lost `pr` ledger restarts the pass count and not
 the range ("On a pull request"). When
@@ -624,8 +636,7 @@ agtk code-review loop path --phase local
 
 `<review.json>` is any document with a `findings` list whose entries carry `fingerprint`,
 `severity`, `category`, `path`, `start_line` and, optionally, `origin` (`introduced` or
-`preexisting`, read like a severity; absent is `introduced`, any other value is refused) and
-`redesigned_chain`. The ledger keeps each entry whole. Pass
+`preexisting`, read like a severity; absent is `introduced`, any other value is refused). The ledger keeps each entry whole. Pass
 1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
 prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
 reviews"). Before the pull request it is `agtk code-review
@@ -696,7 +707,10 @@ next pass reviews those commits like any fix.
   `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
   violation.
 - After the step, no tracked file is modified and no untracked file exists that was not there
-  when it began, so every change is a commit.
+  when it began, so every change is a commit. On the `pr` phase, which another clone may record,
+  an untracked file is only named in a warning.
+- On the `pr` phase, HEAD is the branch's head on GitHub. Otherwise `record` is refused with `push
+  first` or `pull first`, which is no violation: do that and run it again.
 
 Exit 0: the step is recorded, with any warnings printed on stderr. Exit 1 is one of two things,
 told apart by the first line of stderr:
@@ -772,7 +786,8 @@ The review is context-free: it is never handed a dismissal, an earlier finding o
 dismissed finding is not raised again because the fix commits do not touch it.
 
 Each pass: `begin`, review, triage, resolve escalations, apply fixes, `record`. Then read
-`status`.
+`status`. On the `pr` phase the fix commits are pushed before `record`: the ledger names them, and
+another clone can read on from it only when it can fetch them.
 
 ## Clean, stalled, capped
 
@@ -804,7 +819,8 @@ a session that ended partway. `begin --step <that step> --resume` keeps the HEAD
 `head_before`, and the untracked files that existed then, so `record` checks every commit made
 since against the report as one step. It refuses a different step, a tracked file still
 modified, and a HEAD that no longer descends from the step's start: those commits cannot be
-accounted for, and the phase stops there. A plain `begin` on an open step at an unmoved HEAD
+accounted for, and the phase stops there. On the `pr` phase it also asks that those commits are
+pushed first. A plain `begin` on an open step at an unmoved HEAD
 resumes it too.
 
 - **A pass that leaves no finding to fix is clean**, whether it found nothing or dismissed
@@ -840,7 +856,9 @@ reaches a verdict, run from the clone that holds the ledger, adds as findings li
 A finding fixed, accepted, or dismissed or deferred with the check's agreement is not added. One the
 review found too is posted once. Each comment states what the local phase did, and its
 `<!-- agtk:carried v1 outcome=… -->` marker gives how the finding ended there: `carried`, `unfixed`,
-`left` or `undecided`. The ledger then holds `handed_over`, and no later review adds them again.
+`left` or `undecided`. The same findings, with every earlier attempt at each, are written to the `pr` ledger's `carried_in`
+just before the review is posted; when that fails nothing is posted, and running the review again does
+both. The local ledger then holds `handed_over`, and no later review adds them again.
 
 ## The Dismissal check
 
@@ -885,6 +903,11 @@ it (no verdict, an unchecked thread, or a step left open). Its dismissals that n
 
 The `pr` phase keeps its own ledger and follows every rule above. In addition:
 
+- **HEAD is the branch's head on GitHub** whenever a step begins or is recorded: `begin`, `loop run`
+  and `record` refuse with `push first` or `pull first`. `status` and `loop raise` answer in any
+  clone with the branch checked out.
+- **A save another machine got ahead of is refused.** The command says the loop moved on: run
+  `status`, and go on from what it answers.
 - **The range is the engine's.** `agtk code-review run --pr` reads the delta since the last
   complete review of the pull request, or the whole change when it says why. That replaces
   `status`'s `base` and `head`, which are never passed, and `--full` is never passed either. A
@@ -902,8 +925,7 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   them is (absent ` · _pre-existing_` after the bold severity span, a thread is introduced), and
   `roots`, the list of its threads' root ids. It also takes `issue` and `failure_scenario`, the
   claim and the `Fails when:` text of its first thread's comment as written: a question to the
-  owner states them ("Asking the owner"). When a thread's root comment carries an `agtk:carried`
-  marker with `redesigned=<chain>`, the entry takes `redesigned_chain`, that `<chain>` as written. The Fixer gives the review file `origin_base`, the
+  owner states them ("Asking the owner"). The Fixer gives the review file `origin_base`, the
   pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
   evidence can be checked against what the change edits. The checker accepts that shape as it
   accepts `run --json`'s and ignores `roots`. The triager and the Dismissal check are handed every

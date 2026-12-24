@@ -238,7 +238,7 @@ func (l *Ledger) state() (obj, error) {
 		return out, nil
 	}
 	if open, ok := ledger["open"].(obj); ok {
-		current, err := l.git.Head()
+		current, err := l.home.head()
 		if err != nil {
 			return nil, err
 		}
@@ -281,7 +281,7 @@ func (l *Ledger) state() (obj, error) {
 	if ending != nil {
 		return ending, nil
 	}
-	current, err := l.git.Head()
+	current, err := l.home.head()
 	if err != nil {
 		return nil, err
 	}
@@ -387,12 +387,12 @@ func (l *Ledger) Rejected() (*Rejection, error) {
 }
 
 // missingCommits is the commits the rejected reports of a step begun at start
-// covered that HEAD does not descend from, start included. A report rejected
+// covered that the phase's head does not descend from, start included. A report rejected
 // at a head that does not descend from start covered none of the step's
 // commits, so going back to the step's own history leaves nothing missing. A
 // head git no longer holds is missing itself: its history cannot be read.
 func (l *Ledger) missingCommits(start string, violations []any) ([]string, error) {
-	current, err := l.git.Head()
+	current, err := l.home.head()
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +470,7 @@ func (l *Ledger) ending(since []obj, capped bool) (obj, error) {
 		return ending, nil
 	}
 	base := since[0]["head_before"]
-	current, err := l.git.Head()
+	current, err := l.home.head()
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +499,7 @@ func (l *Ledger) OriginBase() string {
 func (l *Ledger) Summary(extra obj) (obj, error) {
 	ledger := l.doc
 	out := obj{
-		"ledger":               l.path,
+		"ledger":               l.home.String(),
 		"phase":                ledger["phase"],
 		"branch":               ledger["branch"],
 		"max":                  ledger["max"],

@@ -56,8 +56,8 @@ pre-approve.
 
 Follow the repo's git rules: read the GitHub user from the root `.envrc` before any `gh` call,
 and export `GH_TOKEN` for that user on every call that reaches GitHub. Run from a checkout of the
-pull request's head branch, clean and up to date with it: the ledger is keyed by that branch,
-and every fix is a commit on it.
+pull request's head branch, clean and at its head on GitHub, which `begin` and `record` require: the ledger is keyed by that
+branch, any clone resumes it, and every fix is a commit on it.
 
 ## What each pass reads
 
@@ -195,7 +195,7 @@ Each pass first reads `agtk code-review loop status --phase pr` and routes on it
    a lydite mutant thread has not been handed to the resolver yet, invoke
    `pr-review-resolver <N> --unattended [--max <n>]`, adding `--checked-authors` under it. It
    triages this pass's agtk findings and records the pass, runs the Dismissal check when the
-   ledger calls for it, answers every other waiting thread, commits and pushes, replies, verifies
+   ledger calls for it, pushing each step's fixes before recording it, answers every other waiting thread, replies, verifies
    each reply, and on a phase ending `capped`, `stalled` or `left` publishes the loop-report
    comment — its `references/unattended.md`. Record every lydite mutant thread this
    pass listed as handed over. When it ends with **unchecked thread**, it has acted on
@@ -225,7 +225,7 @@ and decides what of it the change takes. A review summary or conversation commen
 unchecked author never takes this exit. Without `--checked-authors` this exit never applies.
 
 **Rejected.** `next` is `rejected`: the checker takes no more reports of a step, and the resolver
-stopped without pushing that step or replying for it. Stop, report the violations and ask the
+stopped without replying for it. Stop, report the violations and ask the
 owner; never re-run the pass for a different answer. A `refused:` `record` is not this stop: the
 step stays open, and the resolver corrects and retries it as `triage.md`'s `refused:` bullet
 under "The checker" says.

@@ -303,6 +303,7 @@ func wantIn(t *testing.T, body string, want ...string) {
 }
 
 func TestAskPostsTheBugARedesignDidNotClose(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	three := bug(4, "three")
 	c1, c2 := p.failedRedesign(three)
@@ -325,6 +326,7 @@ func TestAskPostsTheBugARedesignDidNotClose(t *testing.T) {
 }
 
 func TestAskPostsOneQuestionPerBug(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	p.failedRedesign(bug(4, "three"), bug(4, "four"))
 	n := newAskNet(p)
@@ -334,6 +336,7 @@ func TestAskPostsOneQuestionPerBug(t *testing.T) {
 }
 
 func TestAskPostsABugStillOpenAfterTheLastPass(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f := bug(4, "stuck")
 	p.pass(1, []reviewrun.Finding{f}, decided(f, nil))
@@ -347,6 +350,7 @@ func TestAskPostsABugStillOpenAfterTheLastPass(t *testing.T) {
 // The ceiling is ten passes, so a direction, which costs one more, is no option
 // once they are spent.
 func TestAskOffersNoDirectionAtTenPasses(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	for n := range 9 {
 		p.pass(10, nil)
@@ -363,6 +367,7 @@ func TestAskOffersNoDirectionAtTenPasses(t *testing.T) {
 // A direction takes the pass that makes the edit and the one that reviews it, so
 // it is no option with one pass left.
 func TestAskOffersADirectionOnlyWithItsReviewLeft(t *testing.T) {
+	t.Parallel()
 	for taken, offered := range map[int]bool{8: true, 9: false} {
 		p := newPRPhase(t)
 		for n := range taken - 1 {
@@ -378,6 +383,7 @@ func TestAskOffersADirectionOnlyWithItsReviewLeft(t *testing.T) {
 }
 
 func TestAskPostsAStepRejectedThreeTimes(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f := bug(4, "stuck")
 	p.begin(5)
@@ -400,6 +406,7 @@ func TestAskPostsAStepRejectedThreeTimes(t *testing.T) {
 // The text of a prompt-injection finding is what was written to steer a reader,
 // so the question points at it and quotes none of it.
 func TestAskPostsAStandingPromptInjectionFinding(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f, entry := injection()
 	p.pass(5, []reviewrun.Finding{f}, entry)
@@ -416,6 +423,7 @@ func TestAskPostsAStandingPromptInjectionFinding(t *testing.T) {
 // Fixes no review has read end the loop and leave the owner nothing to decide,
 // and so does a review with no verdict, which leaves its pass open.
 func TestAskPostsNothingWhenNoDecisionIsTheOwners(t *testing.T) {
+	t.Parallel()
 	for name, drive := range map[string]func(prPhase){
 		"capped alone": func(p prPhase) { p.fix(1, 1, bug(4, "one")) },
 		"no verdict":   func(p prPhase) { p.begin(5) },
@@ -431,6 +439,7 @@ func TestAskPostsNothingWhenNoDecisionIsTheOwners(t *testing.T) {
 }
 
 func TestAskReadsThePullRequestsPhaseAlone(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	f := bug(4, "stuck")
 	l.pass([]reviewrun.Finding{f}, decided(f, nil))
@@ -441,8 +450,10 @@ func TestAskReadsThePullRequestsPhaseAlone(t *testing.T) {
 }
 
 func TestAskRefusesAnotherBranchsLedger(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	loopGit(t, p.work, "checkout", "--quiet", "-b", "other")
+	loopGit(t, p.work, "push", "--quiet", "origin", "HEAD:refs/heads/other")
 	f := bug(4, "stuck")
 	p.pass(5, []reviewrun.Finding{f}, decided(f, nil))
 	n := newAskNet(p)
@@ -452,6 +463,7 @@ func TestAskRefusesAnotherBranchsLedger(t *testing.T) {
 }
 
 func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	p.failedRedesign(bug(4, "three"))
 	n := newAskNet(p)
@@ -461,7 +473,7 @@ func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
 	loopGit(t, p.work, "add", "c.go")
 	loopGit(t, p.work, "commit", "--quiet", "-m", "docs: another file")
 	p.headSHA = loopGit(t, p.work, "rev-parse", "HEAD")
-	loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+	loopGit(t, p.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head", "HEAD:refs/heads/feature/x")
 	if _, err := n.ask(); err != nil || len(n.reviews) != 1 {
 		t.Errorf("an unanswered question was asked %d times: %v", len(n.reviews), err)
 	}
@@ -487,6 +499,7 @@ func TestAskingTwicePostsNothingWhileTheQuestionIsOpen(t *testing.T) {
 // Anybody can comment on a pull request, so a question somebody else wrote
 // silences none of the App's.
 func TestAForgedQuestionDoesNotStopTheRealOne(t *testing.T) {
+	t.Parallel()
 	for name, relays := range map[string]bool{"registered": false, "relayed": true} {
 		p := newPRPhase(t)
 		f := bug(4, "three")
@@ -510,6 +523,7 @@ func TestAForgedQuestionDoesNotStopTheRealOne(t *testing.T) {
 // A machine holding no registration hands the relay what `code-review post`
 // reads, and writes nothing but the label itself.
 func TestAskGoesThroughTheRelayOnAnUnregisteredMachine(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f := bug(4, "three")
 	p.failedRedesign(f)
@@ -542,6 +556,7 @@ func TestAskGoesThroughTheRelayOnAnUnregisteredMachine(t *testing.T) {
 }
 
 func TestAskSaysHowToCreateAMissingLabelAndKeepsTheQuestion(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	p.failedRedesign(bug(4, "three"))
 	n := newAskNet(p)
@@ -563,6 +578,7 @@ func TestAskSaysHowToCreateAMissingLabelAndKeepsTheQuestion(t *testing.T) {
 // A question's post is no review of the head, and its open thread is an open
 // conversation like any other.
 func TestAQuestionHoldsApprovalAndNeverCountsAsAReview(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	p.failedRedesign(bug(4, "three"))
 	n := newAskNet(p)
@@ -585,6 +601,7 @@ func TestAQuestionHoldsApprovalAndNeverCountsAsAReview(t *testing.T) {
 // On a machine that reads with a token the App is known by its account, and only
 // an App's account: a person's comment holding a finding's marker is not it.
 func TestAPersonsMarkerDoesNotMakeThemTheApp(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f := bug(4, "three")
 	p.failedRedesign(f)
@@ -602,6 +619,7 @@ func TestAPersonsMarkerDoesNotMakeThemTheApp(t *testing.T) {
 // A fork's author names its branch, so a ledger kept for a branch of that name
 // here is not the fork's.
 func TestTheLoopAsksAndAnswersNothingOnAFork(t *testing.T) {
+	t.Parallel()
 	a := askedBug(t)
 	a.reply("owner", "agtk: defer", 1)
 	a.headRepo = "mallory/widgets"
@@ -619,6 +637,7 @@ func TestTheLoopAsksAndAnswersNothingOnAFork(t *testing.T) {
 // A run that posts one question beside one still open has something to say of
 // each.
 func TestAskNamesTheQuestionPostedAndTheOneStillOpen(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	p.failedRedesign(bug(4, "three"), bug(4, "four"))
 	n := newAskNet(p)
@@ -633,6 +652,7 @@ func TestAskNamesTheQuestionPostedAndTheOneStillOpen(t *testing.T) {
 }
 
 func TestAskWithNoLedgerSaysItIsAbsent(t *testing.T) {
+	t.Parallel()
 	l := newLocalPhase(t)
 	_, err := readAsking(l.work)
 	if err == nil || !strings.Contains(err.Error(), "no ledger of the pr phase to read a question from (absent)") {
@@ -643,6 +663,7 @@ func TestAskWithNoLedgerSaysItIsAbsent(t *testing.T) {
 // Each way asking can fail says what stands on the pull request by then, and
 // what to do about it.
 func TestAskSaysWhatFailed(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	p.failedRedesign(bug(4, "three"))
 	registered := clientSeam{dir: registration(t), getenv: environment(map[string]string{"GH_TOKEN": ownerToken})}
@@ -675,6 +696,7 @@ func TestAskSaysWhatFailed(t *testing.T) {
 // A question on a line the diff does not hold is a comment of its own, and one
 // GitHub refuses leaves the owner unasked, so it is asked again.
 func TestAskSaysWhichQuestionGotNoThread(t *testing.T) {
+	t.Parallel()
 	p := newPRPhase(t)
 	f := bug(1, "off the diff")
 	p.pass(1, []reviewrun.Finding{f}, decided(f, nil))

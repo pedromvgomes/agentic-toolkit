@@ -178,21 +178,20 @@ func Report(o Options, r ReportOptions) (int, error) {
 }
 
 func (lp *loop) report(r ReportOptions) error {
-	path, _, err := ledgerPath(lp.git, r.Phase)
+	h, _, err := homeHere(lp.git, r.Phase)
 	if err != nil {
 		return err
 	}
-	doc, lost, err := load(lp.git, path)
+	ledger, lost, err := load(lp.git, h)
 	if err != nil {
 		return err
 	}
-	if doc == nil {
+	if ledger == nil {
 		if lost == "" {
 			lost = "absent"
 		}
 		return ledgerdoc.Refuse("no ledger to report (%s)", lost)
 	}
-	ledger := &Ledger{path: path, git: lp.git, doc: doc}
 	// The markdown lists at most reportListCap commits, so only those subjects
 	// are looked up; the JSON carries them all.
 	subjects := -1

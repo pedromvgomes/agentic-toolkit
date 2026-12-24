@@ -177,7 +177,7 @@ func (l *Ledger) ApplyAnswer(a Answer) error {
 // dismissals it was judging: the pass before it is tried again and decides
 // their findings anew.
 func (l *Ledger) retryStep() error {
-	head, err := l.git.Head()
+	head, err := l.home.head()
 	if err != nil {
 		return err
 	}
@@ -259,10 +259,9 @@ type AskedFix struct {
 }
 
 // Rebuild is the pr phase's ledger put back from the questions it left on its pull
-// request, for a machine that has none. asked is of one ledger, whose ID the
-// rebuilt one keeps. It takes the ledger's lock as Load does,
-// returns the stored ledger when there is one after all, and writes nothing
-// until Save.
+// request, when the shared state holds none. asked is of one ledger, whose ID the
+// rebuilt one keeps. It returns the stored ledger when there is one after all,
+// and writes nothing until Save.
 //
 // It holds how many passes were taken, the commit the last review read, each
 // finding asked about with its chain of fixes, and each rejected step. No
@@ -270,31 +269,19 @@ type AskedFix struct {
 // what a rejected report locked, and the caps the owner raised.
 func Rebuild(dir string, asked []Asked, originBase string) (*Ledger, error) {
 	git := reviewgit.Repo{Dir: dir}
-	path, branch, err := ledgerPath(git, "pr")
+	h, branch, err := homeHere(git, "pr")
 	if err != nil {
 		return nil, err
 	}
-	unlock, err := lockLedger(path)
-	if err != nil {
-		return nil, err
+	stored, _, err := load(git, h)
+	if stored != nil || err != nil {
+		return stored, err
 	}
-	l := &Ledger{path: path, git: git, unlock: unlock}
-	if err := l.rebuild(branch, asked, originBase); err != nil {
-		l.Release()
-		return nil, err
-	}
-	return l, nil
+	l := &Ledger{home: h, git: git}
+	return l, l.rebuild(branch, asked, originBase)
 }
 
 func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error {
-	doc, _, err := load(l.git, l.path)
-	if err != nil {
-		return err
-	}
-	if doc != nil {
-		l.doc = doc
-		return nil
-	}
 	head, err := l.git.Head()
 	if err != nil {
 		return err
@@ -337,7 +324,6 @@ func (l *Ledger) rebuild(branch string, asked []Asked, originBase string) error 
 			l.addAsked(q)
 		}
 	}
-	l.replaces = true
 	return nil
 }
 
