@@ -8,7 +8,7 @@ anchors:
   - path: source/toolkit/internal/definitions/hostmanifests.go
     blob: 7b5ff6a21127
   - path: source/toolkit/go.mod
-    blob: a806d53f4091
+    blob: 939bbbdcb064
 confidence: suspect
 ---
 
@@ -19,7 +19,7 @@ components and triggers only; `source/toolkit/internal/definitions/hostmanifests
 function manifest.
 
 The reason, as the explorer reported it from hatua's source (`hatua.dev/go v0.1.1`,
-`source/toolkit/go.mod:18`): `ValidateDefinition` builds its function registry from the core
+`source/toolkit/go.mod:24`, still that version): `ValidateDefinition` builds its function registry from the core
 declarations alone and its inputs carry only context and connections, so `{{agtk.x(...)}}` is
 reported as `EXPR_UNKNOWN_REFERENCE: Nothing named agtk is in scope here`. Host function
 registration exists one layer down (`expressions.HostFunctions`, `MergeRegistries`) but is not
