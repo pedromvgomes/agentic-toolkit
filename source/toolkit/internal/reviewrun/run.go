@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -370,6 +371,7 @@ func Run(ctx context.Context, opts Options) (*Review, error) {
 	// attempt, so it is closed once here rather than once per panel tried.
 	defer func() { _ = pm.root.Close() }()
 
+	defer provider.WithholdCredentials()()
 	out, err := runWithFallback(ctx, opts, pm)
 	if err != nil {
 		return nil, err

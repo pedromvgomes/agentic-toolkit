@@ -1,5 +1,5 @@
 ---
-description: A command that spawns a model CLI calls usagetoken.Withhold before the first spawn and applies usagetoken.DenyTools where the provider can.
+description: A command that spawns a model CLI withholds the ingest token and other credentials before the first spawn, scopes read grants to a directory and applies usagetoken.DenyTools where the provider can.
 ---
 
 # Withhold the ingest token before spawning a model run
@@ -13,6 +13,10 @@ directory, which holds the 0600 token file.
 Every command that hands work to a model (`internal/curator`, `internal/reviewrun`) and any future
 one. Such a command never pushes usage itself.
 
+The same commands scope every read grant to a directory, never a bare `Read`, `Grep` or `Glob`, which
+grants every file the user can read, and call `provider.WithholdCredentials` around the run, which
+unsets the GitHub tokens and the signing key and sets them again after it.
+
 ## Known limit
 
 A provider whose dialect cannot deny individual tools, such as codex, gets no `DenyTools` list. It
@@ -20,6 +24,9 @@ is confined only by its sandbox mode, which blocks writes and allows reads anywh
 file is readable to such a run. Reading it takes a model run steered by the text it reviews, and
 the Ingest token is write-only and revocable. Do not add a deny list to a provider that cannot apply
 one: the driver refuses it and the run never starts.
+
+Such a run also has no scoped read grant, so every other file the user can read is open to it. The
+owner accepts this until https://github.com/pedromvgomes/agentic-toolkit/issues/500 closes it.
 
 ## Example
 

@@ -93,9 +93,9 @@ func TestTheToolGrantReachesTheStoreWritersAndNoFurther(t *testing.T) {
 			t.Errorf("the curator cannot %s, so it cannot stamp or regenerate", want)
 		}
 	}
-	for _, forbidden := range []string{"Bash", "Bash(*)", "*", "Bash(rm *)"} {
+	for _, forbidden := range []string{"Bash", "Bash(*)", "*", "Bash(rm *)", "Read", "Grep", "Glob"} {
 		if slices.Contains(granted, forbidden) {
-			t.Errorf("the grant includes %q, which is far more than clearing the backlog", forbidden)
+			t.Errorf("the grant includes %q, which reaches past the repository and its store", forbidden)
 		}
 	}
 }
