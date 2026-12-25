@@ -1432,11 +1432,226 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "152a8d253674": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "On the first mockup of a repository, `git checkout --orphan mockups` and the commit create local branch `mockups`, then the push is refused (a branch rule, or a token without write access) and the skill stops. Removing the worktree does not delete the branch. The person fixes the rule and reruns. ls-remote finds no remote `mockups`, so the else branch adds a worktree at HEAD and `checkout --orphan mockups` fails with 'a branch named mockups already exists'. Nothing stops the block: `rm -rf -q .` empties the tree on detached HEAD, the commit succeeds on top of the feature branch, and `push origin HEAD:refs/heads/mockups` publishes that branch's unpushed commits as permanent ancestors of `mockups`. The new `|| exit 1` guards only the commit, which succeeds.",
+        "fingerprint": "152a8d253674",
+        "issue": "The publish block, whose commit and push handling this change rewrites, does not check `checkout --orphan mockups`. After a first push that was refused, a local `mockups` branch exists while the remote has none. On a rerun the orphan checkout fails and the block carries on from a detached HEAD of the code branch. It deletes every tracked file there, commits, and pushes that commit with the whole code history to `mockups`. The skill forbids rewriting or deleting that branch afterwards.",
+        "origin": "preexisting",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5053365622
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Stay independent of a local branch name and stop on failure, for example `git -C \"$tmp\" checkout --orphan \"mockups-$(openssl rand -hex 4)\" || exit 1`, since the push already names refs/heads/mockups explicitly."
+      },
+      "204e849c4971": {
+        "category": "security:credential-exposure",
+        "end_line": 76,
+        "failure_scenario": "The maintainer has run `agtk usage login`, so the token is in the usage state directory. They start a trial with run.sh. The session reads text from the trial repository's issues or review comments that steers it, or makes a mistake, and reads the token file. No deny rule refuses the read, and the token ends up in stream.jsonl or in something the session posts. This lets whoever sees it write usage rows as the maintainer until the token is revoked. The README discloses that the file stays readable, but nothing in the code closes it.",
+        "fingerprint": "204e849c4971",
+        "issue": "The kit withholds credentials from a model run with its own two-variable list and leaves the ingest token's file readable. docs/THREAT_MODEL.md, 'Mechanisms to reuse', says a model run gets no credential it does not need: `usagetoken.Withhold` and `provider.WithholdCredentials` unset them, 'and `usagetoken.DenyTools` closes the token file'. The generated settings.json contains only an allow list and no deny rule, so unsetting AGTK_USAGE_TOKEN protects nothing when the token is stored in its file.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053365395
+        ],
+        "severity": "AMBER",
+        "start_line": 74,
+        "suggestion": "Add the deny rules `usagetoken.DenyTools` produces to the generated settings.json under `permissions.deny`, or point the session at an empty usage state directory of the run's own."
+      },
+      "7373b45e8656": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "A caller sets AGTK_FINISH_TOOL and starts `/detail-feature owner/repo#N` (the use CONSUMER-GUIDE documents: 'Planning and detailing write none of them ... They still open the documents pull request'). settle-decisions edits CONTEXT.md or adds an ADR and the plan is approved. caller-named-tools.md has the items returned, not written, and says 'Skip a step that needs the issue posted'. The step conditioned on 'Once the items are written' never becomes due, or runs after the single finish call and so cannot be linked in the report. The session ends and the edits are lost with the worktree. settle-decisions' 'open the pull request either way' only helps if the session gets as far as invoking that section.",
+        "fingerprint": "7373b45e8656",
+        "issue": "With AGTK_FINISH_TOOL set, the approved items are returned and never written, but this command (and detail-backlog-item's shape A step 5, \"Once the body is written, open a pull request\") still ties the documents pull request to the items having been written. The change adds the 'or, when they are returned ... before the final report' rule to plan-initiative.md only. The glossary and ADR changes from the interview can therefore be lost with the worktree. TestReturnedIssuesStillGetTheDocumentsPullRequest checks only plan-initiative and settle-decisions, so it passes despite the gap.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/commands/detail-feature.md",
+        "roots": [
+          5053365566
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Use the plan-initiative wording in detail-feature.md section 7 and in detail-backlog-item shape A step 5 ('or, when they are returned through the tool AGTK_FINISH_TOOL names, before the final report'), and add both files to TestReturnedIssuesStillGetTheDocumentsPullRequest."
+      },
+      "7e6450ebec90": {
+        "category": "security:information-disclosure",
+        "end_line": 76,
+        "failure_scenario": "A caller sets AGTK_ASK_TOOL and starts /plan-initiative (which invokes write-feature) on a public repository, for an unannounced feature. The mockup uses the plan's \"real copy\" (customer names, pricing, an unreleased product name). The skill pushes the PNG or SVG to `mockups` on origin and only then asks. The maintainer answers \"remove the customer's name\". A second commit is pushed, but the first stays world-readable at its permalink and in branch history, and the skill forbids rewriting that history. The user was never asked before, or told, that the picture would become public.",
+        "fingerprint": "7e6450ebec90",
+        "issue": "With AGTK_ASK_TOOL set, mockups are pushed to GitHub before the user has seen or approved them, and nothing distinguishes a public repository. The consent gate that sat before publication (\"Nothing is pushed ... until the user has seen the pictures\") is removed for this path. The only visibility caveat covers private repositories. The publication is permanent by the skill's own rules: rejected pictures stay in the branch, and the branch is never deleted or rewritten. ADR 0065 routes plans and mockups through the tool but does not accept publishing unapproved ones. The owner of the unreleased screen content loses control of it.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5053365388
+        ],
+        "severity": "AMBER",
+        "start_line": 71,
+        "suggestion": "Before the first push, read the repository's visibility. When it is public, ask through the AGTK_ASK_TOOL tool for consent to publish unapproved pictures, stating what they show and that they stay public. Push only after a yes. Keep push-then-ask for private repositories."
+      },
+      "9677140302ec": {
+        "category": "security:sensitive-logging",
+        "end_line": 133,
+        "failure_scenario": "A maintainer runs `./run.sh --remote ... plan answers/plan-initiative.json \"...\"` as the README documents. The session reads files and runs commands with the account's environment, which the README says stays readable apart from two variables. Any tool result that contains a token or file content is written verbatim to ~/.cache/agtk-caller-tools-trials/<run>/results/stream.jsonl, and the prompt to prompt.txt. Nothing redacts or deletes them. umask 077 limits them to the account, but the credential stays on disk after the trial until someone remembers to delete it.",
+        "fingerprint": "9677140302ec",
+        "issue": "The kit records the whole session stream, and server.py records every tool call's arguments, in files that are kept indefinitely. docs/THREAT_MODEL.md, 'Logs, output and usage rows', says: 'Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of files', with a review as the only exception for content. The kit's README acknowledges that the files hold all of these unredacted, but the threat model has no exception for it.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053365409
+        ],
+        "severity": "AMBER",
+        "start_line": 128,
+        "suggestion": "Either keep only what judging a trial needs (tool names, order, matched pattern) and delete the raw stream when the run ends, or have the owner record an explicit exception for trial kits in docs/THREAT_MODEL.md."
+      },
+      "a0836cf0187f": {
+        "category": "correctness",
+        "end_line": 40,
+        "failure_scenario": "A caller sets AGTK_FINISH_TOOL and starts `/pr-review-resolver <N>` with a person answering (trial 8's shape). The approved plan defers an AMBER finding outside the change's scope. pr-review-resolver/references/triage.md:133-144 has the Fixer create the issue with `gh issue create` and sync labels if missing, and the checker 'refuses the deferral unless it is an open issue carrying both labels'. This instruction says issues an approved plan would write are 'returned in it, not written, and no label is synced'. The session has no issue number to record, so the deferral is refused and the phase cannot end clean.",
+        "fingerprint": "a0836cf0187f",
+        "issue": "The rule that approved issues are returned and not written is unscoped, and the review skills now require this instruction. A Deferral needs a real, open, labelled issue before the triage checker accepts it. Following the rule in an interactive review session leaves the deferral without an issue, so the ledger step is refused or the deferral reply is never posted.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+        "roots": [
+          5053365380
+        ],
+        "severity": "AMBER",
+        "start_line": 38,
+        "suggestion": "Limit the rule to Initiatives, Features and Backlog items that planning and detailing write, and say that a deferral's issue is still created. The file has 1 byte left in its 2600-byte budget, so trim elsewhere or put the exception in triage.md."
+      },
+      "bb687af8eda6": {
+        "category": "security:credential-exposure",
+        "end_line": 93,
+        "failure_scenario": "An operator who has run `agtk usage login` has the token file in the usage state directory. They run a trial with run.sh. The session reads text that steers it (an issue, a review comment on the trial pull request, a fetched page) or simply explores, and calls Read on the token file. No deny rule refuses it. The token lands in results/stream.jsonl and can be repeated in a pull request or issue the session writes. Unsetting AGTK_USAGE_TOKEN did not help, because the file holds the same credential.",
+        "fingerprint": "bb687af8eda6",
+        "issue": "The trial starts a model run without closing the ingest token file. docs/THREAT_MODEL.md (\"Mechanisms to reuse\") says a model run gets no credential it does not need, and that `usagetoken.DenyTools` closes the token file. run.sh unsets the environment variable but writes a settings file with only an `allow` list. The same token therefore stays readable from the usage state directory. The README admits the file is readable, but that does not meet the rule, and the threat model's accepted risk for this file covers Codex runs only, not Claude runs. The harm is a leaked ingest token, which can write forged usage rows until revoked.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053365404
+        ],
+        "severity": "AMBER",
+        "start_line": 88,
+        "suggestion": "Write a `deny` list beside `allow` with the entries `usagetoken.DenyTools` produces for the usage state directory: Read, Grep and Glob on `//<state dir>/**`. Because the trials also allow shell commands, additionally point the session at an empty XDG state directory, or refuse to start while a token file exists."
+      },
+      "db59097d06c1": {
+        "category": "security:sensitive-data-logging",
+        "end_line": 133,
+        "failure_scenario": "An operator runs a trial with GH_TOKEN in the environment, which run.sh leaves there. During the session the model runs `env`, or a git or gh command that prints a credential. `--output-format stream-json --verbose` writes that tool result verbatim to results/stream.jsonl, and server.py appends every ask/finish argument to calls.jsonl. The script exits and leaves both files in place indefinitely, so a later backup, a shared cache directory or a pasted result file discloses the token.",
+        "fingerprint": "db59097d06c1",
+        "issue": "The kit records the full session stream, the prompt and every tool call's arguments to disk, with no redaction and no removal. docs/THREAT_MODEL.md (\"Logs, output and usage rows\") lists local files among the places it governs and says never recorded: \"tokens, private keys and other credentials, prompts, tool inputs, and the contents of files\". Its only exception is a review quoting changed code. The README tells the operator to delete the files by hand, which documents the breach rather than preventing it. umask 077 limits the readers to the same account, but the data persists under ~/.cache.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053365414
+        ],
+        "severity": "AMBER",
+        "start_line": 128,
+        "suggestion": "Filter the stream before it reaches disk, keeping what judging needs (message type, tool name, the ask/finish calls) and dropping other tool inputs and results. Delete the run directory once judged through a flag or a cleanup command. If full capture is really required, have the owner record it as an accepted risk in docs/THREAT_MODEL.md."
+      }
+    },
     "head": "41d5ae0909b658c0d3c2187700eed43c60d85274",
+    "locks": {
+      "152a8d253674": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "data",
+        "needs": "the first push to mockups is refused, and the skill runs again in the same clone (.agentic-toolkit/catalog/skills/write-feature/SKILL.md:119)",
+        "not_dismissed": "yes",
+        "origin": "preexisting",
+        "severity": "AMBER"
+      },
+      "204e849c4971": {
+        "category": "security:credential-exposure",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "text the session reads steers it, or it makes a mistake, so that it reads the token file (docs/spikes/caller-named-tools/README.md:28)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "4c0661e14a8b": {
+        "category": "security:mutable-pin",
+        "finding": "yes",
+        "origin": "introduced",
+        "severity": "GREEN"
+      },
+      "7373b45e8656": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "data",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "7e6450ebec90": {
+        "category": "security:information-disclosure",
+        "finding": "yes",
+        "harm": "security",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "9677140302ec": {
+        "category": "security:sensitive-logging",
+        "finding": "yes",
+        "harm": "security",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "a0836cf0187f": {
+        "category": "correctness",
+        "finding": "yes",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "b48f6660cc9f": {
+        "category": "security:supply-chain",
+        "finding": "yes",
+        "origin": "introduced",
+        "severity": "GREEN"
+      },
+      "bb687af8eda6": {
+        "category": "security:credential-exposure",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "text the session reads steers it, or it makes a mistake, so that it reads the token file (docs/spikes/caller-named-tools/README.md:28)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "db59097d06c1": {
+        "category": "security:sensitive-data-logging",
+        "finding": "yes",
+        "harm": "security",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      }
+    },
     "pass": 3,
     "review_base": "c8d5502163b725c4f2a33e371dbe965284413c0d",
     "started": "2026-12-25T07:08:37Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2026-12-25T07:29:51Z",
+        "errors": [
+          "commit 2a2e14940ac7 is in this step's range and neither a reported fix nor other_commits names it",
+          "commit 787c030df0d0 is in this step's range and neither a reported fix nor other_commits names it",
+          "commit 4429ded98489 is in this step's range and neither a reported fix nor other_commits names it"
+        ],
+        "head": "4429ded98489620809f6bbf427ce7ec171bb112b"
+      }
+    ]
   },
   "origin_base": "3186053fecff97beb8e39e2549f222eacc7058ce",
   "phase": "pr",
