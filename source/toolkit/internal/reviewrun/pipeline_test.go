@@ -14,6 +14,7 @@ import (
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
 
@@ -2293,17 +2294,26 @@ func TestFinalSurvivorResolvesABrokenChainToNothing(t *testing.T) {
 	}
 }
 
+// Without its directory a run has no grant to state, and a grant guessed at would
+// refuse every read of a review that then reports nothing wrong.
+func TestARequestWhoseReviewDirectoryIsGoneIsRefused(t *testing.T) {
+	root := &Root{Code: filepath.Join(t.TempDir(), "gone", "root")}
+	if _, err := request(review.Runner{Provider: "claudecode"}, "body", findingSchema, root, 0); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("error = %v, want the missing directory", err)
+	}
+}
+
 // A provider's own shell inherits the environment, and what a reviewer writes
 // is posted. The variables come back, because a relayed post reads them after.
 func TestAReviewRunSeesNoCredentialVariableAndLeavesThemSet(t *testing.T) {
 	r, base := reviewedRepo(t)
 	t.Setenv("GH_TOKEN", "decoy")
-	t.Setenv("AGTK_SIGNING_KEY_B64", "decoy")
+	t.Setenv(cloudinit.EnvSigningKey, "decoy")
 
 	ran := false
 	inv := &scripted{failReviewer: func(int) (agentic.Result, error) {
 		ran = true
-		for _, name := range []string{"GH_TOKEN", "AGTK_SIGNING_KEY_B64"} {
+		for _, name := range []string{"GH_TOKEN", cloudinit.EnvSigningKey} {
 			if _, set := os.LookupEnv(name); set {
 				t.Errorf("a run is made with %s in its environment", name)
 			}

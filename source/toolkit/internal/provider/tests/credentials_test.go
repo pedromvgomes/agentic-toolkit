@@ -4,11 +4,12 @@ import (
 	"os"
 	"testing"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
 )
 
 func TestWithheldCredentialsComeBackAsTheyWere(t *testing.T) {
-	names := []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "AGTK_SIGNING_KEY_B64"}
+	names := []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", cloudinit.EnvSigningKey}
 	for _, name := range names {
 		t.Setenv(name, "decoy-"+name)
 	}

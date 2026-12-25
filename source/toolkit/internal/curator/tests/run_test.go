@@ -10,6 +10,7 @@ import (
 
 	"go.pedromvgomes.dev/agentic-driver/agentictest"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/curator"
 )
 
@@ -543,8 +544,19 @@ func TestADryRunCannotDeleteNotes(t *testing.T) {
 	}
 }
 
-func TestNoCredentialVariableReachesTheChild(t *testing.T) {
-	names := []string{"AGTK_USAGE_TOKEN", "GH_TOKEN", "AGTK_SIGNING_KEY_B64"}
+func TestTheIngestTokenDoesNotReachTheChild(t *testing.T) {
+	t.Setenv("AGTK_USAGE_TOKEN", "secret-token")
+	fake, _, err := run(t, curatedEnvelope, curator.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := fake.Recorded(t).Env["AGTK_USAGE_TOKEN"]; ok {
+		t.Errorf("AGTK_USAGE_TOKEN reached the model process: %q", v)
+	}
+}
+
+func TestNoGitHubOrSigningCredentialReachesTheChild(t *testing.T) {
+	names := []string{"GH_TOKEN", cloudinit.EnvSigningKey}
 	for _, name := range names {
 		t.Setenv(name, "secret")
 	}
