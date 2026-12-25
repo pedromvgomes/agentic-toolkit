@@ -7,6 +7,20 @@
     "head": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
     "pass": 1,
     "review_base": null,
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-25T00:14:28Z",
+      "available": true,
+      "cost_usd": 0.6221752,
+      "fingerprints": [
+        "3bfeb452d32b",
+        "7c6795d600a1",
+        "98a4fcfdb033",
+        "b2ccb8d01114"
+      ],
+      "head": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
+      "scope": "full change (no earlier review by this installation reached a verdict)"
+    },
     "started": "2026-12-25T00:12:42Z",
     "step": "pass"
   },
