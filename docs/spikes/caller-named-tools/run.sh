@@ -14,6 +14,8 @@
 # TRIAL_ROOT holds the clones and results, AGTK_BIN names an agtk built from this checkout
 # (unset, one is built) and CLAUDE_MODEL picks the model.
 set -euo pipefail
+# The run's directory holds everything the session printed: keep it to this account.
+umask 077
 
 usage() { sed -n '/^# Usage:/,/^set /p' "${BASH_SOURCE[0]}" | sed '$d' >&2; exit 2; }
 

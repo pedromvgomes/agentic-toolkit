@@ -51,6 +51,10 @@ directory per run. `results/` holds:
 | `github-before.jsonl`, `github-after.jsonl` | the repository's labels and issues around the run |
 | `prompt.txt`, `answers.json`, `settings.json`, `mcp.json` | what the run was given |
 
+These files hold prompts, tool inputs, file contents and any secret the session printed, and
+nothing redacts or removes them. Do not share or commit them. Delete the run's directory once the
+trial is judged, and Claude Code's own transcript of the session under `~/.claude/projects/`.
+
 The session runs with the rendered permission rules and the two trial tools. A call it is
 refused shows in `stream.jsonl`; `--allow '<rule>'` grants one more, and the outcome below
 records each rule a trial needed. No trial runs with permissions skipped.
