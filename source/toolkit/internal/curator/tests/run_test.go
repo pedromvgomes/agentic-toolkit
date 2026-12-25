@@ -2,6 +2,7 @@ package tests
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
