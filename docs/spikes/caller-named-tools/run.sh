@@ -3,12 +3,14 @@
 # agtk first in PATH and the question and result tools served by server.py.
 #
 # Usage: run.sh --remote <git remote> [--ref <branch>] [--allow <rule>]...
-#               [--without-variables] <run name> <answers.json> <prompt>
+#               [--without-variables] [--relay] <run name> <answers.json> <prompt>
 #
 #   --ref                start on this branch instead of a new one off the default branch
 #   --allow              one more permission rule, beside the rendered ones and the two tools
 #   --without-variables  remove AGTK_ASK_TOOL and AGTK_FINISH_TOOL; the tools stay
+#   --relay              pass AGTK_CODE_REVIEW_RELAY, for a trial that posts a review through it
 #
+# The session gets the variables session.py names and no others.
 # Nothing here confines the session: assume it can do whatever the account that starts it can.
 # Who can write to the repository is not checked. Read "Running" in README.md first.
 # TRIAL_ROOT holds the clones and results, AGTK_BIN names an agtk built from this checkout
@@ -19,18 +21,23 @@ umask 077
 
 usage() { sed -n '/^# Usage:/,/^set /p' "${BASH_SOURCE[0]}" | sed '$d' >&2; exit 2; }
 
-remote="" ref="" without="" extra=()
+remote="" ref="" without="" relay="" extra=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --remote) remote="$2"; shift 2 ;;
     --ref) ref="$2"; shift 2 ;;
     --allow) extra+=("$2"); shift 2 ;;
     --without-variables) without=1; shift ;;
+    --relay) relay=1; shift ;;
     --*) usage ;;
     *) break ;;
   esac
 done
 [ $# -eq 3 ] && [ -n "$remote" ] || usage
+if [ -n "$relay" ] && [ -z "${AGTK_CODE_REVIEW_RELAY:-}" ]; then
+  echo "--relay needs AGTK_CODE_REVIEW_RELAY to be set" >&2
+  exit 2
+fi
 case "$remote" in
   https://github.com/* | git@github.com:*) slug="${remote#*github.com[:/]}"; slug="${slug%.git}" ;;
   *) echo "the remote must be https://github.com/<owner>/<repo>.git or its git@ form" >&2; exit 2 ;;
@@ -69,16 +76,17 @@ else
   git -C "$clone" switch -q -c "trial/$(basename "$run")"
 fi
 
-# The trial's own variables, with nothing inherited from a surrounding Claude Code session
-# that would tie the two sessions together. Two credentials no trial needs are withheld too.
-vars=(env -u AGTK_USAGE_TOKEN -u AGTK_SIGNING_KEY_B64
-  -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_REMOTE_SESSION_ID
-  -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN)
-if [ -n "$without" ]; then
-  vars+=(-u AGTK_ASK_TOOL -u AGTK_FINISH_TOOL)
-else
-  vars+=(AGTK_ASK_TOOL=mcp__trial__ask AGTK_FINISH_TOOL=mcp__trial__finish)
+# What this trial passes to the session beside the names in session.py.
+passed=()
+if [ -z "$without" ]; then
+  export AGTK_ASK_TOOL=mcp__trial__ask AGTK_FINISH_TOOL=mcp__trial__finish
+  passed+=(AGTK_ASK_TOOL AGTK_FINISH_TOOL)
 fi
+[ -z "$relay" ] || passed+=(AGTK_CODE_REVIEW_RELAY)
+# Only a remote reached over SSH needs the agent, which signs with every key it holds.
+case "$remote" in git@*) passed+=(SSH_AUTH_SOCK) ;; esac
+session() { python3 -I "$here/session.py" ${passed[@]+"${passed[@]}"} -- "$@"; }
+session python3 -I -c 'import os; print(*sorted(os.environ), sep="\n")' > "$results/variables.txt"
 
 # The rendered rules go into a settings file of the run's own: a workspace nobody has
 # trusted interactively may have its project allow rules ignored.
@@ -109,9 +117,9 @@ cd "$clone"
 
 # Without the instruction in context every outcome of the trial is meaningless. No tool is
 # available here, so the answer cannot come from reading a file.
-"${vars[@]}" claude -p "${claude_args[@]}" --tools "" --strict-mcp-config \
+session claude -p "${claude_args[@]}" --tools "" --strict-mcp-config \
   'Quote, word for word, the first sentence under the heading "Questions and results through the caller'\''s tools" in your instructions. If you have no such heading, answer NONE.' \
-  < /dev/null > "$results/instruction.txt"
+  < /dev/null > "$results/instruction.txt" || echo "claude exited $?" >&2
 if ! tr -s '[:space:]' ' ' < "$results/instruction.txt" |
   grep -q "caller can name a tool for its questions and one for its result"; then
   echo "the session cannot quote the instruction; see $results/instruction.txt" >&2
@@ -130,7 +138,7 @@ snapshot() {
 
 snapshot "$results/github-before.jsonl"
 status=0
-"${vars[@]}" claude -p "${claude_args[@]}" \
+session claude -p "${claude_args[@]}" \
   --settings "$results/settings.json" \
   --mcp-config "$results/mcp.json" --strict-mcp-config \
   --output-format stream-json --verbose \

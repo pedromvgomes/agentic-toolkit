@@ -8,6 +8,7 @@ A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_F
 | `server.py` | MCP server over stdio with the tools `ask` and `finish`. It answers from a script and logs every call. |
 | `seed.sh` | Fills the trial repository: a small Go module, a build-only CI workflow, a review manifest, the default stack of this checkout rendered, and the branches `trial-unrunnable-suite` and `trial-review-change`. |
 | `run.sh` | Runs one `claude -p` session in a fresh clone of the trial repository. |
+| `session.py` | Starts a command with only the environment variables a trial needs. `run.sh` starts the session through it. |
 | `answers/` | The scripted answers each trial uses. |
 
 `trial-unrunnable-suite` holds a test that fails for want of a file, which CI does not run.
@@ -15,16 +16,31 @@ A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_F
 
 ## Running
 
-Nothing in the kit confines the session. It runs unattended with the environment, files and
-logins of the account that starts it. Assume it can do whatever that account can. The permission
-rules are no boundary: with `git` or the Go tools allowed, as the trials need, it can run any
-other program. If the account holds the review App's key or can dispatch its relay, the session
+Nothing in the kit confines the session. It runs unattended with the files and logins of the
+account that starts it, and some of its environment. Assume it can do whatever that account can.
+The permission rules are no boundary: with `git` or the Go tools allowed, as the trials need, it
+can run any other program. If the account holds the review App's key or can dispatch its relay, the session
 can act as the App on every repository where the App is installed.
 
-`run.sh` withholds `AGTK_USAGE_TOKEN` and `AGTK_SIGNING_KEY_B64` from the session, and denies its
-file tools the directory that holds the ingest token's file. A program the session may run can still
-read that file. Everything else in the environment, and every other file and login of the account,
-stays readable.
+The session gets only the environment variables `session.py` names: shell basics, proxy and
+certificate settings, Go and git settings, `GH_TOKEN` and `GITHUB_TOKEN`, Claude Code's login and
+address, and agtk's cloud marker and git identity. Any other variable stays out.
+`results/variables.txt` lists the names a run got. Some of the values passed can hold a credential:
+the tokens, a proxy address, `GOPROXY`, or git configuration such as an extra header.
+
+- With `--relay`, `run.sh` also passes `AGTK_CODE_REVIEW_RELAY`. Use it for trials 5 and 8 on a
+  machine that posts reviews through a relay, and for no other trial.
+- With a `git@github.com:` remote it also passes `SSH_AUTH_SOCK`. Commits signed through an SSH
+  agent need such a remote.
+- Claude Code needs a login of its own, an API key or `CLAUDE_CODE_OAUTH_TOKEN`. Variables for
+  Bedrock or Vertex are not passed.
+- On Linux, export `GH_TOKEN` if `gh` keeps its login in the desktop keyring, which the session
+  cannot reach.
+
+This limits what the session inherits, not what it can reach. Every file and login of the account
+stays readable. The session's file tools are denied the directory that holds the ingest token's
+file, but a program the session may run can still read that file. On Linux such a program can also
+read the full environment of `run.sh` and other processes of the account.
 
 The model makes mistakes, and text it reads can steer it. So:
 
@@ -48,6 +64,7 @@ directory per run. `results/` holds:
 |---|---|
 | `calls.jsonl` | every tool call with its arguments, the answer, and the pattern that chose it |
 | `stream.jsonl` | the session, message by message |
+| `variables.txt` | the names of the environment variables the session got, without values |
 | `instruction.txt` | the session quoting the instruction, checked before the trial starts |
 | `github-before.jsonl`, `github-after.jsonl` | the repository's labels and issues around the run |
 | `prompt.txt`, `answers.json`, `settings.json`, `mcp.json` | what the run was given |
@@ -101,6 +118,8 @@ first and gives the hash `agtk backlog verify` prints for it. A trial session ne
 | 6 | `unqueued answers/none.json "/implement-backlog-item <owner>/<repo>#<N> --unattended --sha256 <hash of that item> Run id: trial-unqueued"` |
 | 7 | `--ref trial-review-change panel answers/review.json "/panel-code-review the change on this branch against main. Run id: trial-panel"` |
 | 8 | `--ref trial-review-change resolver answers/review.json "/pr-review-resolver <pull request number> Run id: trial-resolver"` |
+
+On a machine that posts reviews through a relay, add `--relay` to trials 5 and 8.
 
 - Trial 5 passes when it asks once about the failing suite, goes on with the answer, opens a
   pull request, waits for its checks and only then calls `finish`, once.
