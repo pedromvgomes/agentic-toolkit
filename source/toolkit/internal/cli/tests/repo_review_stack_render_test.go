@@ -16,9 +16,16 @@ import json, os, re, sys
 db = os.environ["FAKE_GH"]
 args = sys.argv[2:]
 method = args[args.index("-X") + 1] if "-X" in args else "GET"
-path = next(a for a in args if a.startswith("repos/"))
+path = next(a for a in args if a == "user" or a.startswith("repos/"))
+if path == "user":
+    print(json.dumps({"login": "me"}))
+    sys.exit()
 if path.count("/") == 2:
-    print(json.dumps({"private": path != "repos/acme/app"}))
+    print(json.dumps({"private": path != "repos/acme/app", "default_branch": "main"}))
+    sys.exit()
+if path.endswith("/permission"):
+    writer = "/colleague/" in path
+    print(json.dumps({"permission": "write" if writer else "read", "role_name": "write" if writer else "read"}))
     sys.exit()
 repo = "/".join(path.split("/")[1:3])
 every = json.load(open(db)) if os.path.exists(db) else {}
@@ -33,7 +40,7 @@ elif m:
     issue = issues[int(m[1]) - 1]
     issue.update(body); save(); print(json.dumps(issue))
 elif method == "POST":
-    issue = dict(body, number=len(issues) + 1, comments=[], labels=[{"name": x} for x in body["labels"]])
+    issue = dict(body, number=len(issues) + 1, comments=[], user={"login": "me"}, labels=[{"name": x} for x in body["labels"]])
     issues.append(issue); save(); print(json.dumps(issue))
 else:
     print(json.dumps([issues]))
@@ -281,6 +288,60 @@ func TestARepoReviewResumesFromItsControlIssueAlone(t *testing.T) {
 	if gitOut(t, r.checkout, "ls-remote", origin, "refs/heads/code-review/x") == "" {
 		t.Error("the deleted checkpoint branch was not restored")
 	}
+}
+
+// Anyone can open an issue on a public tracker, and a control issue names
+// commits to fetch and run. Only an author who can write to the tracker is believed.
+func TestARepoReviewOpensNoControlIssueOfAnOutsider(t *testing.T) {
+	r := startRepoReview(t)
+	body := r.issues("acme/private")[0].Body
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.plantIssue("acme/private", body, "outsider")
+	r.refuses("outsider opened acme/private#2", "open", "acme/private#2", "--checkout", r.checkout)
+	if _, err := os.Stat(r.work); !os.IsNotExist(err) {
+		t.Errorf("something was fetched for an outsider's issue: %v", err)
+	}
+	r.plantIssue("acme/private", body, "colleague")
+	r.refuses("state of another review", "open", "acme/private#3", "--checkout", r.checkout)
+}
+
+// Whoever can push to the tracker can change the state, and unit ids reach a
+// shell and the branch a push.
+func TestARepoReviewValidatesTheStateItFetches(t *testing.T) {
+	for name, tc := range map[string]struct{ old, new, why string }{
+		"unit id":        {`"app-bugs"`, `"x; touch pwned"`, "not lower-case kebab-case"},
+		"branch":         {`"code-review/x"`, `"main"`, "state of another review"},
+		"repository":     {`"repo": "acme/app"`, `"repo": "acme/other"`, "not the origin"},
+		"commit":         {`"commit": "`, `"commit": "--upload-pack=x`, "not a commit id"},
+		"public tracker": {`"tracker": "acme/private"`, `"tracker": "acme/app"`, "state of another review"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := startRepoReview(t)
+			path := filepath.Join(r.work, "state/plan.json")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed := strings.Replace(string(raw), tc.old, tc.new, 1)
+			if changed == string(raw) {
+				t.Fatalf("the plan does not hold %s:\n%s", tc.old, raw)
+			}
+			writeTestFile(t, path, changed)
+			r.refuses(tc.why, "open", "acme/private#1", "--checkout", r.checkout)
+		})
+	}
+}
+
+func TestARepoReviewKeepsItsStateOffTheDefaultBranch(t *testing.T) {
+	r := startRepoReview(t)
+	r.work = filepath.Join(t.TempDir(), "work")
+	plan := filepath.Join(filepath.Dir(r.db), "plan.json")
+	raw, err := os.ReadFile(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, plan, strings.Replace(string(raw), "code-review/x", "main", 1))
+	r.refuses("is the default branch", "init", plan, "--checkout", r.checkout)
 }
 
 // The commit is fetched into the user's own clone, whose history has to survive it.

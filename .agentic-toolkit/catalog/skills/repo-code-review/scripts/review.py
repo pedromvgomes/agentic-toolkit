@@ -296,21 +296,46 @@ def add_code(checkout, commit):
     git(checkout, "worktree", "add", "-q", "--detach", CODE, commit)
 
 
-def cmd_init(path, checkout):
-    p = load(path)
-    need(p, ["repo", "commit", "branch", "title"], "plan")
-    p.setdefault("tracker", p["repo"])
-    p.setdefault("publish", p["tracker"])
+def check_plan(p, checkout):
+    """Refuses a plan that must not run here, one just written and one fetched alike."""
+    need(p, ["repo", "tracker", "publish", "commit", "branch", "title"], "plan")
     for k in ("repo", "tracker", "publish"):
         if not REPO.fullmatch(p[k]):
             die(f'plan: "{k}" must be owner/name')
+    origin = re.search(r"([^/:]+/[^/]+?)(\.git)?/?$", git(checkout, "remote", "get-url", "origin"))
+    if not origin or origin[1].lower() != p["repo"].lower():
+        die(f"the plan reviews {p['repo']}, which is not the origin of {checkout}")
     check_units(p.get("units"), "plan", set())
-    for label in p.setdefault("labels", []):
+    for label in p.get("labels", []):
         need(label, ["name", "when"], "plan label")
+    tracker = gh("GET", f"repos/{p['tracker']}")
+    if p["branch"] == tracker["default_branch"]:
+        die(f"{p['branch']} is the default branch of {p['tracker']}; the state needs a branch of its own")
     # The branch holds unverified security findings, and the tracker the verified ones.
-    if not gh("GET", f"repos/{p['tracker']}")["private"] and not p.get("public_disclosure"):
+    if not tracker["private"] and not p.get("public_disclosure"):
         die(f"{p['tracker']} is public, so security findings would be too; name a private \"tracker\", "
             'or set "public_disclosure" to true if the user accepts that')
+
+
+def check_author(tracker, issue):
+    """Refuses a control issue that somebody without write access opened.
+
+    It names the commits this machine fetches, whose tests reviewers run."""
+    login = issue["user"]["login"]
+    if login == gh("GET", "user")["login"]:
+        return
+    access = gh("GET", f"repos/{tracker}/collaborators/{urllib.parse.quote(login)}/permission")
+    if access["permission"] not in ("admin", "write") or access.get("role_name") in ("triage", "read", "none"):
+        die(f"{login} opened {tracker}#{issue['number']} and cannot write to {tracker}, so its review is not trusted")
+
+
+def cmd_init(path, checkout):
+    p = load(path)
+    need(p, ["repo"], "plan")
+    p.setdefault("tracker", p["repo"])
+    p.setdefault("publish", p["tracker"])
+    p.setdefault("labels", [])
+    check_plan(p, checkout)
     if os.path.exists(WORK):
         die(f"{WORK} exists; use `open` to resume, or another directory")
     check_identity(checkout)
@@ -349,9 +374,11 @@ def cmd_init(path, checkout):
 def cmd_open(ref, checkout):
     m = REF.fullmatch(ref) or die("name the control issue as owner/repo#N")
     tracker, number = m[1], int(m[2])
-    marker = CONTROL_MARKER.match(gh("GET", f"repos/{tracker}/issues/{number}")["body"] or "")
+    issue = gh("GET", f"repos/{tracker}/issues/{number}")
+    marker = CONTROL_MARKER.match(issue["body"] or "")
     if not marker:
         die(f"{ref} is not the control issue of a repository code review")
+    check_author(tracker, issue)
     check_identity(checkout)
     branch, sha = marker[1], marker[2]
     url = remote_url(checkout, tracker)
@@ -366,8 +393,13 @@ def cmd_open(ref, checkout):
         if gone:
             print(f"the branch {branch} was gone; restored it from {sha[:12]}")
     p = plan()
-    if (p["tracker"], p.get("control", number)) != (tracker, number):
-        die(f"{branch} holds the state of another review")
+    if (p["tracker"], p.get("control", number), p["branch"]) != (tracker, number, branch):
+        die(f"{STATE} holds the state of another review")
+    # Fetched state is only as good as whoever could push it, so it passes what a new plan does.
+    check_plan(p, checkout)
+    if not re.fullmatch(r"[0-9a-f]{40}", p["commit"]):
+        die(f"plan: {p['commit']} is not a commit id")
+    check_units(extras() or [], "extras.json", {u["id"] for u in p["units"]})
     p["control"] = number
     dump(os.path.join(STATE, "plan.json"), p)
     checkpoint("plan")
