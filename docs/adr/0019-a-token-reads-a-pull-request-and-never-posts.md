@@ -72,8 +72,9 @@ protects. The App's key and the installation tokens minted from it stay in `inte
 which no model-invoking package can import. A token in the operator's environment is a different
 matter, and one this decision leaves to the packages that start a model: `reviewrun` builds its drivers with
 agentic-driver's ambient credentials, which inherit the parent environment, so what keeps a
-`GH_TOKEN` or `GITHUB_TOKEN` the operator exported from every reviewer, judge and validator is
-`provider.WithholdCredentials`, which unsets them for as long as the runs last. The fallback reads
+`GH_TOKEN` or `GITHUB_TOKEN` the operator exported out of the environment a reviewer, judge or
+validator inherits is `provider.WithholdCredentials`, which unsets them for as long as the runs
+last. It covers the variables and not a token stored in a file. The fallback reads
 the variable in `internal/cli` and puts nothing into any environment — the guard banning
 `os.Setenv` and `os.Environ` walks `internal/cli` as well as the credential surface. agentic-driver's isolated credentials would build the child environment
 from a fixed list instead; the review pipeline does not use them.
