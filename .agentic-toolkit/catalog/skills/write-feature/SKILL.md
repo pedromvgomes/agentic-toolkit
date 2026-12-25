@@ -110,18 +110,23 @@ msg="$(mktemp)"
 cat > "$msg" <<'MMD_<hex>'
 docs(mockups): <feature title>
 MMD_<hex>
-git -C "$tmp" commit -F "$msg"
+git -C "$tmp" commit -F "$msg" || { echo "nothing was committed; see $tmp" >&2; exit 1; }
 rm -f "$msg"
-git -C "$tmp" push origin HEAD:refs/heads/mockups
-sha="$(git -C "$tmp" rev-parse HEAD)"
-echo "$sha"
-git worktree remove --force "$tmp"
+if git -C "$tmp" push origin HEAD:refs/heads/mockups; then
+  git -C "$tmp" rev-parse HEAD
+  git worktree remove --force "$tmp"
+else
+  echo "the push was refused; the commit is in $tmp" >&2
+  exit 1
+fi
 ```
 
 Never force-push, never delete the branch and never rewrite its history: a permalink is valid only
-while its commit stays reachable from some ref. A push the remote refuses as non-fast-forward is
-fetched, rebased and pushed again. A push refused for any other reason, such as a protected branch,
-is a **stop**: say so, and do not route the write through a pull request or any other branch.
+while its commit stays reachable from some ref. A push the remote refuses because the branch moved is
+retried from the kept worktree at the printed path: fetch, rebase, push again. A push refused for any
+other reason, such as a protected branch, is a **stop**: say so, and do not route the write through a
+pull request or any other branch. Permalinks use only the sha printed after the push that landed
+(`rev-parse HEAD`), and the worktree is removed after that push or when the run stops.
 
 The image URL for each screen is:
 

@@ -66,6 +66,8 @@ func TestPlanInitiativeWritesAnInitiativeAndItsFeaturesThroughWriteFeature(t *te
 // A mockup is shown to the user before anything is pushed when no question tool
 // is named, lives on a branch nobody force-pushes, and is embedded by a
 // permalink pinned to a commit, so the body a run is verified against holds the picture itself.
+// The sha is printed only for a push that lands, and a refused push keeps the
+// worktree that holds the commit, so no permalink names a commit the remote lacks.
 func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -76,6 +78,8 @@ func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testi
 		"`<feature number>-<slug>/`",
 		"unprotected orphan branch, `mockups`",
 		"blob/<sha>/<dir>/<file>?raw=true",
+		`commit -F "$msg" || { echo "nothing was committed; see $tmp" >&2; exit 1; }`,
+		`if git -C "$tmp" push origin HEAD:refs/heads/mockups; then git -C "$tmp" rev-parse HEAD git worktree remove --force "$tmp" else echo "the push was refused; the commit is in $tmp" >&2 exit 1 fi`,
 		"Never force-push, never delete the branch and never rewrite its history",
 		"--label agtk:feature",
 	} {
