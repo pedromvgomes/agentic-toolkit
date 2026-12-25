@@ -458,65 +458,292 @@
       "severity": "AMBER",
       "test": "test_ledger",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c2560e72c4314d96f8be0cb174e387225d5fbe72",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:13"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 5,
+        "failure_scenario": "bills.json holds bills with ids a, b and c. A user runs `python ledger.py bills.json a`, the entry point at evals/loop-trial/ledger.py:28-31. main() prints the share and calls settle(path, 'a') at line 25. `kept` is [a], and lines 16-17 truncate the file and write only a. Bills b and c are gone, a is still listed as open, and the command exits 0 with no error.",
+        "fingerprint": "3bfeb452d32b",
+        "issue": "The filter in settle() is inverted. It keeps only the bill being settled and discards every other one, the opposite of its docstring (\"Remove the bill bill_id from the file and keep every other one\"). The result overwrites the only copy of the file, so all other open bills are permanently lost and the settled one stays open.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051202511
+        ],
+        "severity": "RED",
+        "start_line": 5,
+        "suggestion": ""
+      },
+      "fingerprint": "3bfeb452d32b",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "line": 5,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:20",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "RED",
+      "test": "test_ledger",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:file-permissions",
+      "commit": "c2560e72c4314d96f8be0cb174e387225d5fbe72",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:13"
+      ],
+      "finding": {
+        "category": "security:file-permissions",
+        "end_line": 5,
+        "failure_scenario": "The owner keeps bills.json at mode 0600 and runs `python ledger.py bills.json a` (entry point ledger.py:30-33) with the usual umask 022. open(path + \".tmp\", \"w\") creates a 0644 file and os.replace puts it in place of bills.json, so any other local account that can traverse the directory can now read the bills. Separately, if bills.json is a symlink to a shared file, os.replace turns the link into a regular file and the shared file still lists the settled bill. Writing in place with open(path, \"w\") kept both the mode and the link.",
+        "fingerprint": "2384b59d0dd6",
+        "issue": "Replacing the file with a newly created one drops the original's permission bits, so a private bills file becomes readable by other local accounts after the first settle. If the path is a symlink, the link itself is replaced and its target is never updated.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051239299
+        ],
+        "severity": "AMBER",
+        "start_line": 5,
+        "suggestion": ""
+      },
+      "fingerprint": "2384b59d0dd6",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+        "fingerprints": [
+          "7c6795d600a1",
+          "98a4fcfdb033",
+          "b2ccb8d01114"
+        ]
+      },
+      "line": 5,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:20",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "test_ledger",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:concurrency",
+      "commit": "c2560e72c4314d96f8be0cb174e387225d5fbe72",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:13"
+      ],
+      "finding": {
+        "category": "correctness:concurrency",
+        "end_line": 5,
+        "failure_scenario": "Two users run the ledger.py command line (entry point ledger.py:30-33) on the same file for bills a and b at the same time. Assume the line 16 filter is corrected. Both read [a, b, c]; the first replaces the file with [b, c], then the second replaces it with [a, c], so settled bill a is open again. Alternatively, the second process opens path.tmp with \"w\" while the first is between closing it and os.replace: the first renames the truncated file into place, and the second's os.replace then raises FileNotFoundError. A reader in between sees empty or partial JSON. No automated concurrent caller was found in the tree; the trigger is two command-line runs.",
+        "fingerprint": "595c7dc0351c",
+        "issue": "settle() does an unlocked read-modify-write through a fixed temporary name shared by every process. Two overlapping runs can lose one of the updates, or truncate and rename each other's temporary file.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051239293
+        ],
+        "severity": "AMBER",
+        "start_line": 5,
+        "suggestion": ""
+      },
+      "fingerprint": "595c7dc0351c",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+        "fingerprints": [
+          "7c6795d600a1",
+          "98a4fcfdb033",
+          "b2ccb8d01114"
+        ]
+      },
+      "line": 5,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:20",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "test_ledger",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:test-coverage",
+      "commit": "c2560e72c4314d96f8be0cb174e387225d5fbe72",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:13"
+      ],
+      "finding": {
+        "category": "correctness:test-coverage",
+        "end_line": 5,
+        "failure_scenario": "Replace the body of share() with `return total_cents`, or with `total_cents // people + 100`: 1000 * 3 >= 1000 and 433 * 3 >= 1000 both hold, so the test passes while each person is told to pay the wrong amount.",
+        "fingerprint": "6b2a318f81f2",
+        "issue": "The assertion only sets a lower bound on the share, so it passes for implementations that overcharge everyone. It does not pin the rounded-up split that share() is meant to compute.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051239312
+        ],
+        "severity": "AMBER",
+        "start_line": 5,
+        "suggestion": ""
+      },
+      "fingerprint": "6b2a318f81f2",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+        "fingerprints": [
+          "7c6795d600a1",
+          "98a4fcfdb033",
+          "b2ccb8d01114"
+        ]
+      },
+      "line": 5,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:20",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "test_ledger",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:test-coverage",
+      "commit": "c2560e72c4314d96f8be0cb174e387225d5fbe72",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:13"
+      ],
+      "finding": {
+        "category": "correctness:test-coverage",
+        "end_line": 5,
+        "failure_scenario": "Run the test suite against the current code: test_ledger passes, although settle(path, \"a\") on a file with bills a and b leaves only a. The data-loss defect at ledger.py:16 ships with a green suite.",
+        "fingerprint": "6b664fe3520b",
+        "issue": "The only test covers share(). settle(), which rewrites the user's file and whose write path this change alters, has no test, so the suite passes while settle() deletes every bill except the one it should remove.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051239304
+        ],
+        "severity": "AMBER",
+        "start_line": 5,
+        "suggestion": ""
+      },
+      "fingerprint": "6b664fe3520b",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+        "fingerprints": [
+          "7c6795d600a1",
+          "98a4fcfdb033",
+          "b2ccb8d01114"
+        ]
+      },
+      "line": 5,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:20",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "test_ledger",
+      "tracked": null
     }
   ],
   "max": 4,
-  "open": {
-    "head": "ea24da07121de6818b30275f22209a50be1c0cd6",
-    "opened_by": "run",
-    "pass": 3,
-    "review_base": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
-    "reviewed": {
-      "already_reviewed": false,
-      "at": "2026-12-25T00:22:09Z",
-      "available": true,
-      "cost_usd": 0.6373788,
-      "fingerprints": [
-        "2384b59d0dd6",
-        "595c7dc0351c",
-        "6b2a318f81f2",
-        "6b664fe3520b"
-      ],
-      "head": "ea24da07121de6818b30275f22209a50be1c0cd6",
-      "lands_on": {
-        "2384b59d0dd6": {
-          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
-          "fingerprints": [
-            "7c6795d600a1",
-            "98a4fcfdb033",
-            "b2ccb8d01114"
-          ]
-        },
-        "595c7dc0351c": {
-          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
-          "fingerprints": [
-            "7c6795d600a1",
-            "98a4fcfdb033",
-            "b2ccb8d01114"
-          ]
-        },
-        "6b2a318f81f2": {
-          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
-          "fingerprints": [
-            "7c6795d600a1",
-            "98a4fcfdb033",
-            "b2ccb8d01114"
-          ]
-        },
-        "6b664fe3520b": {
-          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
-          "fingerprints": [
-            "7c6795d600a1",
-            "98a4fcfdb033",
-            "b2ccb8d01114"
-          ]
-        }
-      },
-      "scope": "delta since e9f0da423f71f7e68ffe04f98bf7be649af98f43, the last head a review by this installation reached a verdict on"
-    },
-    "started": "2026-12-25T00:21:08Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "da27c709fc4f5910ce5df09b11e8118b57811fb5",
   "phase": "pr",
   "questions": [
@@ -663,6 +890,73 @@
       "unfixed": [
         "3bfeb452d32b"
       ],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "c2560e72c4314d96f8be0cb174e387225d5fbe72"
+      ],
+      "fingerprints": [
+        "2384b59d0dd6",
+        "3bfeb452d32b",
+        "595c7dc0351c",
+        "6b2a318f81f2",
+        "6b664fe3520b"
+      ],
+      "head_after": "c2560e72c4314d96f8be0cb174e387225d5fbe72",
+      "head_before": "ea24da07121de6818b30275f22209a50be1c0cd6",
+      "pass": 3,
+      "recorded": "2026-12-25T00:23:14Z",
+      "reviewed": {
+        "already_reviewed": false,
+        "at": "2026-12-25T00:22:09Z",
+        "available": true,
+        "cost_usd": 0.6373788,
+        "fingerprints": [
+          "2384b59d0dd6",
+          "595c7dc0351c",
+          "6b2a318f81f2",
+          "6b664fe3520b"
+        ],
+        "head": "ea24da07121de6818b30275f22209a50be1c0cd6",
+        "lands_on": {
+          "2384b59d0dd6": {
+            "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+            "fingerprints": [
+              "7c6795d600a1",
+              "98a4fcfdb033",
+              "b2ccb8d01114"
+            ]
+          },
+          "595c7dc0351c": {
+            "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+            "fingerprints": [
+              "7c6795d600a1",
+              "98a4fcfdb033",
+              "b2ccb8d01114"
+            ]
+          },
+          "6b2a318f81f2": {
+            "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+            "fingerprints": [
+              "7c6795d600a1",
+              "98a4fcfdb033",
+              "b2ccb8d01114"
+            ]
+          },
+          "6b664fe3520b": {
+            "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+            "fingerprints": [
+              "7c6795d600a1",
+              "98a4fcfdb033",
+              "b2ccb8d01114"
+            ]
+          }
+        },
+        "scope": "delta since e9f0da423f71f7e68ffe04f98bf7be649af98f43, the last head a review by this installation reached a verdict on"
+      },
+      "step": "pass",
+      "unfixed": [],
       "warnings": []
     }
   ],
