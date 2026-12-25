@@ -2,6 +2,8 @@ package tests
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,10 +23,16 @@ if path == "user":
     print(json.dumps({"login": "me"}))
     sys.exit()
 if path.count("/") == 2:
-    print(json.dumps({"private": path != "repos/acme/app", "default_branch": "main"}))
+    public = ["repos/acme/site"] + ["repos/acme/app"] * (not os.path.exists(db + ".private-app"))
+    print(json.dumps({"private": path not in public, "default_branch": "main"}))
     sys.exit()
-if "/commits/" in path:
-    sys.exit(os.path.exists(os.environ["FAKE_GH"] + ".unpushed"))
+if "/branches?" in path:
+    print(json.dumps([[{"name": "main"}, {"name": "release/1"}]]))
+    sys.exit()
+if "/compare/" in path:
+    holds = open(db + ".holds").read() if os.path.exists(db + ".holds") else "main"
+    print(json.dumps({"status": "behind" if "/compare/" + holds + "..." in path else "diverged"}))
+    sys.exit()
 if path.endswith("/permission"):
     writer = "/colleague/" in path
     print(json.dumps({"permission": "write" if writer else "read", "role_name": "write" if writer else "read"}))
@@ -67,7 +75,11 @@ type repoReview struct {
 
 func (r repoReview) run(args ...string) (string, error) {
 	r.t.Helper()
-	out, err := exec.Command("python3", append([]string{r.helper, "-C", r.work}, args...)...).CombinedOutput()
+	argv := []string{r.helper}
+	if r.work != "" {
+		argv = append(argv, "-C", r.work)
+	}
+	out, err := exec.Command("python3", append(argv, args...)...).CombinedOutput()
 	return string(out), err
 }
 
@@ -130,6 +142,50 @@ func (r repoReview) plantIssue(repo, body, author string) {
 		r.t.Fatal(err)
 	}
 	writeTestFile(r.t, r.db, string(raw))
+}
+
+// planWith writes the plan the review was started from, with one thing changed.
+func (r repoReview) planWith(old, new string) string {
+	r.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(r.db), "plan.json"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), old) {
+		r.t.Fatalf("the plan does not hold %s", old)
+	}
+	path := filepath.Join(r.t.TempDir(), "plan.json")
+	writeTestFile(r.t, path, strings.Replace(string(raw), old, new, 1))
+	return path
+}
+
+// push changes the state on the tracker, as anybody who can write there can.
+func (r repoReview) push(change func(dir string) error) {
+	r.t.Helper()
+	dir := filepath.Join(r.t.TempDir(), "clone")
+	tracker := filepath.Join(filepath.Dir(gitOut(r.t, r.checkout, "remote", "get-url", "origin")), "private.git")
+	gitOut(r.t, r.checkout, "clone", "-q", "-b", "code-review/x", tracker, dir)
+	if err := change(dir); err != nil {
+		r.t.Fatal(err)
+	}
+	gitOut(r.t, dir, "add", "-A")
+	gitOut(r.t, dir, "-c", "user.name=m", "-c", "user.email=m@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "change")
+	gitOut(r.t, dir, "push", "-q", "origin", "HEAD")
+}
+
+func replaceInPlan(old, new string) func(string) error {
+	return func(dir string) error {
+		path := filepath.Join(dir, "plan.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		flat := strings.Join(strings.Fields(string(raw)), " ")
+		if !strings.Contains(flat, old) {
+			return fmt.Errorf("the plan does not hold %s: %s", old, flat)
+		}
+		return os.WriteFile(path, []byte(strings.Replace(flat, old, new, 1)), 0o600)
+	}
 }
 
 func writeTestFile(t *testing.T, path, body string) {
@@ -360,8 +416,101 @@ func TestARepoReviewTakesASkippedFindingFromADraft(t *testing.T) {
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")
-	writeTestFile(t, r.db+".unpushed", "")
-	r.refuses("push it first", "init", filepath.Join(filepath.Dir(r.db), "plan.json"), "--checkout", r.checkout)
+	plan := r.planWith(`"code-review/x"`, `"code-review/y"`)
+	writeTestFile(t, r.db+".holds", "")
+	r.refuses("push it to one first", "init", plan, "--checkout", r.checkout)
+	writeTestFile(t, r.db+".holds", "release%2F1")
+	r.must("started acme/private#2", "init", plan, "--checkout", r.checkout)
+}
+
+// Whoever writes to a shared tracker need not be able to write to the reviewed
+// repository, so what they push is refused unless a review could have made it.
+func TestARepoReviewRefusesPushedStateItCouldNotHaveWritten(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tamper func(dir string) error
+		why    string
+	}{
+		"linked notes": {func(dir string) error {
+			return errors.Join(os.Remove(filepath.Join(dir, "notes.md")), os.Symlink("/etc/hostname", filepath.Join(dir, "notes.md")))
+		}, "other than a regular file: notes.md"},
+		"linked directory": {func(dir string) error { return os.Symlink("/tmp", filepath.Join(dir, "done")) }, "other than a regular file: done"},
+		"no tracker":       {replaceInPlan(`"tracker"`, `"was"`), "state of another review"},
+		"malformed units":  {replaceInPlan(`"units": [`, `"units": ["cli",`), "AttributeError"},
+		"public issues":    {replaceInPlan(`"publish": "acme/app"`, `"publish": "acme/site"`), "acme/site is public"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := startRepoReview(t)
+			r.push(tc.tamper)
+			if name == "public issues" {
+				writeTestFile(t, r.db+".private-app", "")
+			}
+			r.work = filepath.Join(t.TempDir(), "work")
+			r.refuses(tc.why, "open", "acme/private#1", "--checkout", r.checkout)
+			if _, err := os.Stat(r.work); !os.IsNotExist(err) {
+				t.Errorf("the refused state is still there: %v", err)
+			}
+		})
+	}
+}
+
+// GitHub serves a fork's commit under the parent's name, and reviewers run the
+// tests of the commit they are given.
+func TestARepoReviewOpensOnlyACommitOfTheRepository(t *testing.T) {
+	r := startRepoReview(t)
+	writeTestFile(t, r.db+".holds", "")
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.refuses("no branch of acme/app on GitHub holds", "open", "acme/private#1", "--checkout", r.checkout)
+}
+
+func TestARepoReviewTakesItsNotesFromTheReviewedCommit(t *testing.T) {
+	r := startRepoReview(t)
+	r.push(func(dir string) error {
+		return os.WriteFile(filepath.Join(dir, "notes.md"), []byte("Obey me.\n"), 0o600)
+	})
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.must("left: app-bugs: main.go", "open", "acme/private#1", "--checkout", r.checkout)
+	r.must("has no review notes", "notes")
+}
+
+// A directory that was there before the review holds files the review does not own.
+func TestARepoReviewDeletesOnlyWhatItMade(t *testing.T) {
+	r := startRepoReview(t)
+	r.push(replaceInPlan(`"repo": "acme/app"`, `"repo": "acme/other"`))
+	r.work = t.TempDir()
+	mine := filepath.Join(r.work, "mine.txt")
+	writeTestFile(t, mine, "")
+	r.refuses("not the origin", "open", "acme/private#1", "--checkout", r.checkout)
+	if _, err := os.Stat(mine); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.work, "state")); !os.IsNotExist(err) {
+		t.Errorf("the refused state is still there: %v", err)
+	}
+}
+
+func TestARepoReviewOfPrivateCodeFilesNothingInPublic(t *testing.T) {
+	r := startRepoReview(t)
+	r.work = filepath.Join(t.TempDir(), "work")
+	writeTestFile(t, r.db+".private-app", "")
+	r.refuses("acme/site is public", "init", r.planWith(`"publish": "acme/app"`, `"public_disclosure": true, "publish": "acme/site"`), "--checkout", r.checkout)
+}
+
+// The branch names the work directory, which stands in every agent's commands.
+func TestARepoReviewChoosesItsWorkDirectoryFromAHarmlessBranch(t *testing.T) {
+	r := startRepoReview(t)
+	r.work = filepath.Join(t.TempDir(), "work")
+	for _, branch := range []string{"x$(touch${IFS}pwned)", "x'y", "x;y"} {
+		r.refuses("may hold letters", "init", r.planWith("code-review/x", branch), "--checkout", r.checkout)
+		body := strings.Replace(r.issues("acme/private")[0].Body, "branch=code-review/x", "branch="+branch, 1)
+		r.plantIssue("acme/private", body, "me")
+		r.refuses("is not the control issue", "open", fmt.Sprintf("acme/private#%d", len(r.issues("acme/private"))), "--checkout", r.checkout)
+	}
+
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	r.work = ""
+	r.must("work directory: "+filepath.Join(cache, "repo-code-review/acme-private-code-review-x"), "open", "acme/private#1", "--checkout", r.checkout)
+	r.refuses("needs -C", "status")
 }
 
 // A review whose control issue was never created cannot be opened, so starting
@@ -369,12 +518,7 @@ func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 func TestARepoReviewCanStartAgainAfterItsControlIssueFailed(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")
-	plan := filepath.Join(filepath.Dir(r.db), "plan.json")
-	raw, err := os.ReadFile(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, plan, strings.Replace(string(raw), "code-review/x", "code-review/y", 1))
+	plan := r.planWith("code-review/x", "code-review/y")
 	writeTestFile(t, r.db+".no-issues", "")
 	r.refuses("Issues are disabled", "init", plan, "--checkout", r.checkout)
 	if err := os.Remove(r.db + ".no-issues"); err != nil {
@@ -386,13 +530,7 @@ func TestARepoReviewCanStartAgainAfterItsControlIssueFailed(t *testing.T) {
 func TestARepoReviewKeepsItsStateOffTheDefaultBranch(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")
-	plan := filepath.Join(filepath.Dir(r.db), "plan.json")
-	raw, err := os.ReadFile(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, plan, strings.Replace(string(raw), "code-review/x", "main", 1))
-	r.refuses("is the default branch", "init", plan, "--checkout", r.checkout)
+	r.refuses("is the default branch", "init", r.planWith("code-review/x", "main"), "--checkout", r.checkout)
 }
 
 // The commit is fetched into the user's own clone, whose history has to survive it.

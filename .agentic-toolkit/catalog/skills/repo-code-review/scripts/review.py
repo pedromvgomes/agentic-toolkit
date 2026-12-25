@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """State of a repository code review, kept on a git branch, and its issues.
 
-    review.py -C <workdir> <command> ...
+    review.py [-C <workdir>] <command> ...
 
-<workdir> holds two worktrees of the reviewed checkout: code/, detached at the
+`init` and `open` choose <workdir> themselves unless -C names one, and print it;
+every other command needs -C. <workdir> holds two worktrees of the reviewed checkout: code/, detached at the
 commit under review, and state/, detached on the checkpoint branch. That branch
 shares no history with the code and holds the whole state of the review. It is
 pushed to the plan's "tracker" repository, where the control issue and the
@@ -56,7 +57,9 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 REF = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)")
 LOCATION = re.compile(r"(?P<path>.+?)(?::(?P<from>[0-9]+)(?:-(?P<to>[0-9]+))?)?")
-CONTROL_MARKER = re.compile(r"<!-- repo-code-review branch=(\S+) state=([0-9a-f]{40}) -->")
+# Nothing a shell reads as more than a word: the branch names the work directory, which stands in commands.
+BRANCH = r"[A-Za-z0-9][A-Za-z0-9._/-]*"
+CONTROL_MARKER = re.compile(rf"<!-- repo-code-review branch=({BRANCH}) state=([0-9a-f]{{40}}) -->")
 # Published text describes the change, never the tool that wrote it.
 FOOTER = re.compile(r"co-authored-by:|claude-session:|claude\.ai/code/session|generated (with|by) \[?claude", re.I)
 # GitHub refuses a body over 65536 characters.
@@ -307,6 +310,8 @@ def check_plan(p, checkout):
     check_units(p.get("units"), "plan", set())
     for label in p.get("labels", []):
         need(label, ["name", "when"], "plan label")
+    if not re.fullmatch(BRANCH, p["branch"]):
+        die('plan: "branch" may hold letters, digits and ._/- only')
     tracker = gh("GET", f"repos/{p['tracker']}")
     if p["branch"] == tracker["default_branch"]:
         die(f"{p['branch']} is the default branch of {p['tracker']}; the state needs a branch of its own")
@@ -314,18 +319,58 @@ def check_plan(p, checkout):
     if not tracker["private"] and not p.get("public_disclosure"):
         die(f"{p['tracker']} is public, so security findings would be too; name a private \"tracker\", "
             'or set "public_disclosure" to true if the user accepts that')
+    # Every issue quotes the code. Nothing in a plan waives this, since a fetched one may not be the user's.
+    if gh("GET", f"repos/{p['repo']}")["private"]:
+        for repo in (p["tracker"], p["publish"]):
+            if not gh("GET", f"repos/{repo}")["private"]:
+                die(f"{p['repo']} is private and {repo} is public, so issues there would publish its code")
+
+
+def can_write(repo, login):
+    if login == gh("GET", "user")["login"]:
+        return True
+    access = gh("GET", f"repos/{repo}/collaborators/{urllib.parse.quote(login)}/permission")
+    return access["permission"] in ("admin", "write") and access.get("role_name") not in ("triage", "read", "none")
 
 
 def check_author(tracker, issue):
     """Refuses a control issue that somebody without write access opened.
 
-    It names the commits this machine fetches, whose tests reviewers run."""
+    It names the state this machine fetches."""
     login = issue["user"]["login"]
-    if login == gh("GET", "user")["login"]:
-        return
-    access = gh("GET", f"repos/{tracker}/collaborators/{urllib.parse.quote(login)}/permission")
-    if access["permission"] not in ("admin", "write") or access.get("role_name") in ("triage", "read", "none"):
+    if not can_write(tracker, login):
         die(f"{login} opened {tracker}#{issue['number']} and cannot write to {tracker}, so its review is not trusted")
+
+
+def check_commit(p):
+    """Refuses a commit no branch of the reviewed repository holds.
+
+    GitHub serves every commit of the fork network under the parent's name, and
+    reviewers run the tests of the one they are given."""
+    base = f"repos/{p['repo']}"
+    first = gh("GET", base)["default_branch"]
+    # Branches only: a commit that nothing but a tag reaches is refused too.
+    for branch in dict.fromkeys([first, *(b["name"] for b in gh_list(base + "/branches?per_page=100"))]):
+        r = subprocess.run(["gh", "api", f"{base}/compare/{urllib.parse.quote(branch, safe='')}...{p['commit']}?per_page=1"],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and json.loads(r.stdout)["status"] in ("behind", "identical"):
+            return
+    die(f"no branch of {p['repo']} on GitHub holds {p['commit']}; push it to one first")
+
+
+def write_notes():
+    """Takes the notes from the reviewed commit, never from the fetched state: reviewers obey them."""
+    notes = read_notes()
+    with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
+        f.write(notes)
+    print(f"review notes: {len(notes.splitlines())} lines")
+
+
+def place(tracker, branch):
+    """The work directory of a review, unless -C named one."""
+    if not WORK:
+        cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        use(os.path.join(cache, "repo-code-review", f"{tracker}/{branch}".replace("/", "-")))
 
 
 def cmd_init(path, checkout):
@@ -335,58 +380,58 @@ def cmd_init(path, checkout):
     p.setdefault("publish", p["tracker"])
     p.setdefault("labels", [])
     check_plan(p, checkout)
+    place(p["tracker"], p["branch"])
     if os.path.exists(WORK):
         die(f"{WORK} exists; use `open` to resume, or another directory")
     check_identity(checkout)
     p["commit"] = git(checkout, "rev-parse", "--verify", p["commit"] + "^{commit}")
-    # Every issue links to the commit there, and another checkout fetches it from there.
-    if subprocess.run(["gh", "api", f"repos/{p['repo']}/commits/{p['commit']}"], capture_output=True).returncode:
-        die(f"GitHub does not have {p['commit']} in {p['repo']}; push it first")
+    check_commit(p)
     url = remote_url(checkout, p["tracker"])
     if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
     os.makedirs(WORK)
-    pushed = False
+    pushing = False
     try:
         add_code(checkout, p["commit"])
-        notes = read_notes()
         tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
         root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
         git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
         dump(os.path.join(STATE, "plan.json"), p)
-        with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
-            f.write(notes)
+        write_notes()
         # The branch goes first: a control issue names a branch that exists.
+        pushing = True
         checkpoint("plan")
-        pushed = True
         issue = gh("POST", f"repos/{p['tracker']}/issues",
                    {"title": p["title"], "body": control_body(), "labels": ["code-review"]})
-    except SystemExit:
+    except BaseException:
         # Without a control issue there is nothing to open, so a second init must find nothing in its way.
         shutil.rmtree(WORK)
         git(checkout, "worktree", "prune")
-        if pushed and subprocess.run(["git", "push", "-q", url, "--delete", "refs/heads/" + p["branch"]],
-                                     cwd=checkout, capture_output=True).returncode:
-            print(f"review.py: delete the branch {p['branch']} of {p['tracker']} before trying again", file=sys.stderr)
+        if pushing and subprocess.run(["git", "push", "-q", url, "--delete", "refs/heads/" + p["branch"]],
+                                      cwd=checkout, capture_output=True).returncode:
+            print(f"review.py: if {p['tracker']} has the branch {p['branch']}, delete it before trying again", file=sys.stderr)
         raise
     p["control"] = issue["number"]
     dump(os.path.join(STATE, "plan.json"), p)
     checkpoint("control issue")
     sync_control()
+    print(f"work directory: {WORK}")
     print(f"started {p['tracker']}#{p['control']}")
-    print(f"review notes: {len(notes.splitlines())} lines")
 
 
 def check_fetched(tracker, number, branch, checkout):
-    """The plan in state/, once it is known to be this review's and fit to run."""
+    """The plan in state/, once it is known to be this review's and fit to run.
+
+    Whoever can push to the tracker can change it, and need not be able to
+    write to the reviewed repository, so it is believed no more than a new plan."""
     p = plan()
-    if (p["tracker"], p.get("control", number), p["branch"]) != (tracker, number, branch):
+    if (p.get("tracker"), p.get("control", number), p.get("branch")) != (tracker, number, branch):
         die(f"{STATE} holds the state of another review")
-    # Fetched state is only as good as whoever could push it, so it passes what a new plan does.
     check_plan(p, checkout)
     if not re.fullmatch(r"[0-9a-f]{40}", p["commit"]):
         die(f"plan: {p['commit']} is not a commit id")
     check_units(extras() or [], "extras.json", {u["id"] for u in p["units"]})
+    check_commit(p)
     return p
 
 
@@ -400,8 +445,8 @@ def cmd_open(ref, checkout):
     check_author(tracker, issue)
     check_identity(checkout)
     branch, sha = marker[1], marker[2]
+    place(tracker, branch)
     url = remote_url(checkout, tracker)
-    os.makedirs(WORK, exist_ok=True)
     fetched = not os.path.exists(STATE)
     if fetched:
         # A deleted branch is recovered from the commit the issue records:
@@ -409,23 +454,37 @@ def cmd_open(ref, checkout):
         gone = not git(checkout, "ls-remote", url, "refs/heads/" + branch)
         git(checkout, "worktree", "prune")
         git(checkout, "fetch", "-q", url, sha if gone else "refs/heads/" + branch)
-        git(checkout, "worktree", "add", "-q", "--detach", STATE, "FETCH_HEAD")
+        # The helper writes regular files only. A link would lead its reads and writes out of state/.
+        for entry in git(checkout, "ls-tree", "-r", "-z", "FETCH_HEAD").split("\0"):
+            if entry and not entry.startswith("100644 "):
+                die(f"the state on {branch} holds something other than a regular file: {entry.split(chr(9))[-1]}")
         if gone:
-            print(f"the branch {branch} was gone; restored it from {sha[:12]}")
+            print(f"the branch {branch} was gone; restoring it from {sha[:12]}")
+    created, coded = not os.path.exists(WORK), not os.path.exists(CODE)
+    os.makedirs(WORK, exist_ok=True)
     try:
+        if fetched:
+            git(checkout, "worktree", "add", "-q", "--detach", STATE, "FETCH_HEAD")
         p = check_fetched(tracker, number, branch, checkout)
-    except SystemExit:
+        if coded:
+            add_code(checkout, p["commit"])
+        write_notes()
+    except BaseException:
         # State this run fetched and refused must not be there for the next command to use.
         if fetched:
-            shutil.rmtree(WORK)
+            for path in [WORK] if created else [STATE] + [CODE] * coded:
+                shutil.rmtree(path, ignore_errors=True)
             git(checkout, "worktree", "prune")
         raise
     p["control"] = number
     dump(os.path.join(STATE, "plan.json"), p)
     checkpoint("plan")
-    if not os.path.exists(CODE):
-        add_code(checkout, p["commit"])
     sync_control()
+    print(f"work directory: {WORK}")
+    print(f"findings that are not security are filed in {p['publish']}")
+    for u in units():
+        if not is_done(u["id"]):
+            print(f"left: {u['id']}: {u['paths']}" + (f" — {u['focus']}" if u.get("focus") else ""))
     cmd_status()
 
 
@@ -714,14 +773,18 @@ def cmd_finish():
 
 def main():
     args = sys.argv[1:]
-    if len(args) < 3 or args[0] != "-C":
+    if args[:1] == ["-C"] and len(args) > 1:
+        use(args[1])
+        args = args[2:]
+    if not args:
         die(__doc__)
-    use(args[1])
-    cmd, rest = args[2], args[3:]
+    cmd, rest = args[0], args[1:]
     if cmd in ("init", "open"):
         if len(rest) != 3 or rest[1] != "--checkout":
             die(f"usage: {cmd} <{'plan.json' if cmd == 'init' else 'owner/repo#N'}> --checkout <dir>")
         return (cmd_init if cmd == "init" else cmd_open)(rest[0], os.path.abspath(rest[2]))
+    if not WORK:
+        die(f"{cmd} needs -C <workdir>")
     if not os.path.isdir(STATE):
         die(f"{WORK} holds no review; run `init` or `open` first")
     if cmd == "notes":
