@@ -68,6 +68,10 @@ func TestPlanInitiativeWritesAnInitiativeAndItsFeaturesThroughWriteFeature(t *te
 // permalink pinned to a commit, so the body a run is verified against holds the picture itself.
 // The sha is printed only for a push that lands, and a refused push keeps the
 // worktree that holds the commit, so no permalink names a commit the remote lacks.
+// Each step exits on failure, because a step that runs after a failed orphan
+// checkout pushes the code history as `mockups`. `set -e` does not do this in a
+// shell that runs the block inside an `&&` list. The orphan branch's local name
+// is random, so a branch an earlier run left behind does not collide with it.
 func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -78,7 +82,9 @@ func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testi
 		"`<feature number>-<slug>/`",
 		"unprotected orphan branch, `mockups`",
 		"blob/<sha>/<dir>/<file>?raw=true",
-		`commit -F "$msg" || { echo "nothing was committed; see $tmp" >&2; exit 1; }`,
+		`git -C "$tmp" checkout --orphan "mockups-$(openssl rand -hex 4)" || exit 1`,
+		`git -C "$tmp" add "$dir" || exit 1`,
+		`git -C "$tmp" commit -F "$msg" || exit 1`,
 		`if git -C "$tmp" push origin HEAD:refs/heads/mockups; then git -C "$tmp" rev-parse HEAD git worktree remove --force "$tmp" else echo "the push was refused; the commit is in $tmp" >&2 exit 1 fi`,
 		"Never force-push, never delete the branch and never rewrite its history",
 		"--label agtk:feature",

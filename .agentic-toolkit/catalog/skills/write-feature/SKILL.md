@@ -91,26 +91,29 @@ from colliding:
 The commit subject carries the Feature's title, so it reaches git through a file and never the
 command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
 title is final and matching no line of it, as the `issue-diagrams` skill's title rule says, and the
-block below then runs as one Bash call.
+block below then runs as one Bash call. It stops at the first step that fails.
 
 ```bash
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d)" || exit 1
 if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
-  git fetch origin mockups
-  git worktree add --detach "$tmp" origin/mockups
+  git fetch origin mockups || exit 1
+  git worktree add --detach "$tmp" origin/mockups || exit 1
 else
-  git worktree add --detach "$tmp" HEAD
-  git -C "$tmp" checkout --orphan mockups
-  git -C "$tmp" rm -rf -q .
-  git -C "$tmp" clean -fdxq
+  git worktree add --detach "$tmp" HEAD || exit 1
+  git -C "$tmp" checkout --orphan "mockups-$(openssl rand -hex 4)" || exit 1
+  git -C "$tmp" rm -rf -q . || exit 1
+  git -C "$tmp" clean -fdxq || exit 1
 fi
-mkdir -p "$tmp/$dir" && cp "$scratch"/*.png "$scratch"/*.svg "$tmp/$dir/" 2>/dev/null
-git -C "$tmp" add "$dir"
-msg="$(mktemp)"
-cat > "$msg" <<'MMD_<hex>'
+mkdir -p "$tmp/$dir" || exit 1
+for f in "$scratch"/*; do
+  case "$f" in *.png|*.svg) cp "$f" "$tmp/$dir/" || exit 1 ;; esac
+done
+git -C "$tmp" add "$dir" || exit 1
+msg="$(mktemp)" || exit 1
+cat > "$msg" <<'MMD_<hex>' || exit 1
 docs(mockups): <feature title>
 MMD_<hex>
-git -C "$tmp" commit -F "$msg" || { echo "nothing was committed; see $tmp" >&2; exit 1; }
+git -C "$tmp" commit -F "$msg" || exit 1
 rm -f "$msg"
 if git -C "$tmp" push origin HEAD:refs/heads/mockups; then
   git -C "$tmp" rev-parse HEAD
