@@ -87,11 +87,11 @@ The full format is printed by the linter's `spec` command.
 
 ## 5 — Check and report
 
-Run the format's own linter. The format is still an alpha, so pin the version you ran and name it in your
-report:
+Run the format's own linter, at exactly this version. It is a package run with the session's access, so
+ask the user before running any other version of it, a newer one included:
 
 ```bash
-npx --yes @google/design.md@<version> lint DESIGN.md
+npx --yes @google/design.md@0.5.0 lint DESIGN.md
 ```
 
 Fix every error, and a contrast warning too unless the user accepts it. When the linter cannot be
