@@ -21,9 +21,10 @@ rules are no boundary: with `git` or the Go tools allowed, as the trials need, i
 other program. If the account holds the review App's key or can dispatch its relay, the session
 can act as the App on every repository where the App is installed.
 
-`run.sh` withholds `AGTK_USAGE_TOKEN` and `AGTK_SIGNING_KEY_B64` from the session. Everything else
-in the environment, and every file and login of the account, stays readable, the ingest token's own
-file included.
+`run.sh` withholds `AGTK_USAGE_TOKEN` and `AGTK_SIGNING_KEY_B64` from the session, and denies its
+file tools the directory that holds the ingest token's file. A program the session may run can still
+read that file. Everything else in the environment, and every other file and login of the account,
+stays readable.
 
 The model makes mistakes, and text it reads can steer it. So:
 

@@ -84,14 +84,18 @@ fi
 # trusted interactively may have its project allow rules ignored.
 python3 -I - "$clone/.claude/settings.json" "$results" "$here/server.py" \
   ${extra[@]+"${extra[@]}"} <<'PY'
-import json, sys
+import json, os, sys
 
 rendered, results, server, *extra = sys.argv[1:]
 with open(rendered) as f:
     allow = json.load(f)["permissions"]["allow"]
 allow += ["mcp__trial__ask", "mcp__trial__finish", *extra]
+# The deny rules of usagetoken.DenyTools; a program the session may run can still open the file.
+state = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local/state")
+pattern = "/" + os.path.normpath(os.path.join(state, "agentic-toolkit/usage")) + "/**"
+deny = [f"{tool}({pattern})" for tool in ("Read", "Grep", "Glob")]
 with open(f"{results}/settings.json", "w") as f:
-    json.dump({"permissions": {"allow": allow}}, f, indent=2)
+    json.dump({"permissions": {"allow": allow, "deny": deny}}, f, indent=2)
 env = {"TRIAL_LOG": f"{results}/calls.jsonl", "TRIAL_ANSWERS": f"{results}/answers.json"}
 servers = {"trial": {"command": "python3", "args": ["-I", server], "env": env}}
 with open(f"{results}/mcp.json", "w") as f:
