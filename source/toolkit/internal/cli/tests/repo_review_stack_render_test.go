@@ -41,6 +41,8 @@ if path.endswith("/comments"):
 elif m:
     issue = issues[int(m[1]) - 1]
     issue.update(body); save(); print(json.dumps(issue))
+elif method == "POST" and os.path.exists(db + ".no-issues"):
+    sys.exit("Issues are disabled for this repo")
 elif method == "POST":
     issue = dict(body, number=len(issues) + 1, comments=[], user={"login": "me"}, labels=[{"name": x} for x in body["labels"]])
     issues.append(issue); save(); print(json.dumps(issue))
@@ -339,6 +341,25 @@ func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r.work = filepath.Join(t.TempDir(), "work")
 	writeTestFile(t, r.db+".unpushed", "")
 	r.refuses("push it first", "init", filepath.Join(filepath.Dir(r.db), "plan.json"), "--checkout", r.checkout)
+}
+
+// A review whose control issue was never created cannot be opened, so starting
+// it again is the only way on.
+func TestARepoReviewCanStartAgainAfterItsControlIssueFailed(t *testing.T) {
+	r := startRepoReview(t)
+	r.work = filepath.Join(t.TempDir(), "work")
+	plan := filepath.Join(filepath.Dir(r.db), "plan.json")
+	raw, err := os.ReadFile(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, plan, strings.Replace(string(raw), "code-review/x", "code-review/y", 1))
+	writeTestFile(t, r.db+".no-issues", "")
+	r.refuses("Issues are disabled", "init", plan, "--checkout", r.checkout)
+	if err := os.Remove(r.db + ".no-issues"); err != nil {
+		t.Fatal(err)
+	}
+	r.must("started acme/private#2", "init", plan, "--checkout", r.checkout)
 }
 
 func TestARepoReviewKeepsItsStateOffTheDefaultBranch(t *testing.T) {

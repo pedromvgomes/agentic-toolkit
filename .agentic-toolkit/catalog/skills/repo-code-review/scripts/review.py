@@ -347,25 +347,29 @@ def cmd_init(path, checkout):
     if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
     os.makedirs(WORK)
+    pushed = False
     try:
         add_code(checkout, p["commit"])
         notes = read_notes()
+        tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
+        root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
+        git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
+        dump(os.path.join(STATE, "plan.json"), p)
+        with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
+            f.write(notes)
+        # The branch goes first: a control issue names a branch that exists.
+        checkpoint("plan")
+        pushed = True
+        issue = gh("POST", f"repos/{p['tracker']}/issues",
+                   {"title": p["title"], "body": control_body(), "labels": ["code-review"]})
     except SystemExit:
-        # Nothing is started yet, so a second init must find nothing in its way.
+        # Without a control issue there is nothing to open, so a second init must find nothing in its way.
         shutil.rmtree(WORK)
         git(checkout, "worktree", "prune")
+        if pushed and subprocess.run(["git", "push", "-q", url, "--delete", "refs/heads/" + p["branch"]],
+                                     cwd=checkout, capture_output=True).returncode:
+            print(f"review.py: delete the branch {p['branch']} of {p['tracker']} before trying again", file=sys.stderr)
         raise
-
-    tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
-    root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
-    git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
-    dump(os.path.join(STATE, "plan.json"), p)
-    with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
-        f.write(notes)
-    # The branch goes first: a control issue names a branch that exists.
-    checkpoint("plan")
-    issue = gh("POST", f"repos/{p['tracker']}/issues",
-               {"title": p["title"], "body": control_body(), "labels": ["code-review"]})
     p["control"] = issue["number"]
     dump(os.path.join(STATE, "plan.json"), p)
     checkpoint("control issue")
