@@ -91,44 +91,69 @@ from colliding:
 The commit subject carries the Feature's title, so it reaches git through a file and never the
 command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
 title is final and matching no line of it, as the `issue-diagrams` skill's title rule says, and the
-block below then runs as one Bash call. It stops at the first step that fails.
+block below then runs as one Bash call. Its first two lines are its inputs. Write them out in full,
+since shell variables do not survive between calls: the path of every picture, one quoted argument
+each, and the directory without its closing slash.
 
 ```bash
 (
+set -- '<path of a picture>' '<path of the next picture>'
+dir='<directory>'
+[ $# -gt 0 ] || { echo "no picture is named" >&2; exit 1; }
 tmp="$(mktemp -d)" && branch="mockups-$(openssl rand -hex 4)" || exit 1
 trap 'git worktree remove --force "$tmp/tree"; git branch -qD "$branch" 2>/dev/null; rm -rf "$tmp"' EXIT
-if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
-  git fetch origin mockups && git worktree add -q --detach "$tmp/tree" FETCH_HEAD || exit 1
-else
-  git worktree add -q --detach "$tmp/tree" HEAD &&
-    git -C "$tmp/tree" checkout --orphan "$branch" && git -C "$tmp/tree" rm -rfq . || exit 1
-fi
-mkdir -p "$tmp/tree/$dir" || exit 1
-for f in "$scratch"/*; do
-  case "$f" in *.png|*.svg) cp "$f" "$tmp/tree/$dir/" || exit 1 ;; esac
-done
-git -C "$tmp/tree" add "$dir" || exit 1
 cat > "$tmp/msg" <<'MMD_<hex>' || exit 1
 docs(mockups): <feature title>
 MMD_<hex>
-git -C "$tmp/tree" diff --cached --quiet || git -C "$tmp/tree" commit -q -F "$tmp/msg" || exit 1
-sha="$(git -C "$tmp/tree" rev-parse HEAD)" && git push origin "$sha:refs/heads/mockups" && echo "$sha"
+{
+  # The temporary worktree stays empty: only its index is filled, so no ignore rule or filter applies.
+  tip="$(git ls-remote origin refs/heads/mockups)" || exit 1
+  if [ -n "$tip" ]; then
+    git fetch origin refs/heads/mockups &&
+      git worktree add --detach --no-checkout "$tmp/tree" FETCH_HEAD &&
+      git -C "$tmp/tree" read-tree HEAD || exit 1
+  else
+    git worktree add --detach --no-checkout "$tmp/tree" HEAD &&
+      git -C "$tmp/tree" symbolic-ref HEAD "refs/heads/$branch" || exit 1
+  fi
+  for f in "$@"; do
+    blob="$(git hash-object -w --no-filters -- "$f")" &&
+      git -C "$tmp/tree" update-index --add --cacheinfo "100644,$blob,$dir/${f##*/}" || exit 1
+  done
+  git -C "$tmp/tree" diff --cached --quiet || git -C "$tmp/tree" commit -q -F "$tmp/msg" || exit 1
+  sha="$(git -C "$tmp/tree" rev-parse HEAD)" &&
+    repo="$(git remote get-url --push origin | sed -E 's#/*$##; s#\.git$##; s#^.*[:/]([^:/]+/[^:/]+)$#\1#')" || exit 1
+  for f in "$@"; do
+    file="$dir/${f##*/}"
+    [ "$(git rev-parse "${sha}:$file")" = "$(git hash-object --no-filters -- "$f")" ] ||
+      { echo "the commit does not hold $f; two pictures may share a file name"; exit 1; }
+    jq -rn --arg at "https://github.com/$repo/blob/$sha/" --arg file "$file" \
+      '$at + ($file | split("/") | map(@uri) | join("/")) + "?raw=true"' >> "$tmp/links" || exit 1
+  done
+  git push origin "${sha}:refs/heads/mockups" || exit 1
+} >&2
+cat "$tmp/links"
 )
 ```
 
-The block removes its temporary worktree and branch however it ends. It prints the commit's sha only
-after a push that landed, also when the pictures are unchanged, and permalinks use that sha.
+The block prints one permalink per named picture, in the order they are named, and only after a push
+that landed. It reads each back from the commit, which must hold that very picture, so a run that
+printed nothing published nothing you may link to. A picture that has not changed gets a permalink
+too. The block removes its temporary worktree and branch however it ends.
 
 Never force-push, never delete the branch and never rewrite its history: a permalink is valid only
 while its commit stays reachable from some ref. When the remote refuses the push because the branch
 moved, run the block again. A push refused for any other reason, such as a protected branch, is a
 **stop**: say so, and do not route the write through a pull request or any other branch.
 
-The image URL for each screen is:
+Each printed line is the image URL of one screen, in this shape:
 
 ```
 https://github.com/<owner>/<repo>/blob/<sha>/<dir>/<file>?raw=true
 ```
+
+Copy it whole, wherever a permalink is asked for or embedded. Never put one together by hand: a
+screen without a printed line has no permalink.
 
 In a private repository those images render for signed-in viewers only. Say so when the repository
 is private.

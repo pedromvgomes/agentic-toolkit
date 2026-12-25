@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,29 +91,44 @@ func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testi
 }
 
 // The block runs inside an `&&` list, as an agent's shell runs it, where `set -e`
-// has no effect: a step that fails has to stop it by itself. The sha it prints goes
-// into permalinks, so it is printed only for a commit the remote holds, and the
-// branch never carries the code's history.
+// has no effect: a step that fails has to stop it by itself. What it prints goes
+// into an issue, so it prints a permalink only for a picture that a commit on the
+// remote holds, one for each picture it was given, or it fails and prints nothing.
 func TestTheMockupBlockPrintsOnlyACommitThatIsPublished(t *testing.T) {
 	skill := readRendered(t, renderFeatureFlowStack(t), ".claude/skills/write-feature/SKILL.md")
-	_, block, ok := strings.Cut(skill, "```bash\n(\ntmp=\"$(mktemp -d)\"")
+	const inputs = "(\nset -- '<path of a picture>' '<path of the next picture>'\ndir='<directory>'\n"
+	_, block, ok := strings.Cut(skill, "```bash\n"+inputs)
 	if !ok {
-		t.Fatal("write-feature has no publish block")
+		t.Fatal("write-feature has no publish block that opens with its inputs")
 	}
-	block, _, _ = strings.Cut("(\ntmp=\"$(mktemp -d)\""+block, "```")
+	block, _, _ = strings.Cut(block, "```")
 
+	for _, shell := range []string{"bash", "zsh"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s is not installed", shell)
+			}
+			testMockupBlock(t, shell, block)
+		})
+	}
+}
+
+func testMockupBlock(t *testing.T, shell, block string) {
 	root := t.TempDir()
-	remote, clone, pics := filepath.Join(root, "remote.git"), filepath.Join(root, "clone"), filepath.Join(root, "pics")
+	remote, clone, pics := filepath.Join(root, "acme", "widgets.git"), filepath.Join(root, "clone"), filepath.Join(root, "pics")
+	tmp := filepath.Join(root, "tmp")
+	for _, dir := range []string{clone, pics, tmp} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	run := func(name string, args ...string) (string, error) {
 		cmd := exec.Command(name, args...)
-		cmd.Dir = root
-		if _, err := os.Stat(filepath.Join(clone, ".git")); err == nil {
-			cmd.Dir = clone
-		}
+		cmd.Dir = clone
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull,
 			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
 			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-			"TMPDIR="+root, "BLOCK="+block, "scratch="+pics, "dir=7-page")
+			"TMPDIR="+tmp)
 		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err
 	}
@@ -124,59 +140,150 @@ func TestTheMockupBlockPrintsOnlyACommitThatIsPublished(t *testing.T) {
 		}
 		return out
 	}
-	publish := func() (string, error) { return run("bash", "-c", `eval "$BLOCK" && true`) }
 	write := func(path, content string, mode os.FileMode) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(content), mode); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// publish runs the block with its two input lines filled in, each picture as
+	// the shell word the caller writes.
+	publish := func(dir string, words ...string) (string, error) {
+		filled := "(\nset -- " + strings.Join(words, " ") + "\ndir=" + dir + "\n" + block
+		return run(shell, "-c", `eval "$1" && true`, shell, filled)
+	}
+	quoted := func(name string) string { return "'" + filepath.Join(pics, name) + "'" }
+	tip := func() string {
+		sha, _, _ := strings.Cut(git("ls-remote", "origin", "refs/heads/mockups"), "\t")
+		return sha
+	}
+	refused := func(why, dir string, words ...string) {
+		t.Helper()
+		before := tip()
+		if out, err := publish(dir, words...); err == nil || out != "" {
+			t.Errorf("%s: the block printed %q, error %v", why, out, err)
+		}
+		if after := tip(); after != before {
+			t.Errorf("%s: the block moved the branch from %q to %q", why, before, after)
+		}
+	}
+	// published publishes the named pictures and checks each printed permalink
+	// against the bytes the remote holds at the path the permalink names.
+	published := func(names ...string) {
+		t.Helper()
+		var words []string
+		for _, name := range names {
+			words = append(words, quoted(name))
+		}
+		out, err := publish("'7-page'", words...)
+		if err != nil {
+			t.Fatalf("publish %v: %v", names, err)
+		}
+		links := strings.Split(out, "\n")
+		if len(links) != len(names) {
+			t.Fatalf("the block printed %q for the pictures %v", out, names)
+		}
+		for i, name := range names {
+			want := "https://github.com/acme/widgets/blob/" + tip() + "/7-page/" + url.PathEscape(name) + "?raw=true"
+			if links[i] != want {
+				t.Errorf("the permalink of %q is %q, want %q", name, links[i], want)
+			}
+			picture, err := os.ReadFile(filepath.Join(pics, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held, err := run("git", "--git-dir", remote, "show", tip()+":7-page/"+name); err != nil || held != strings.TrimSpace(string(picture)) {
+				t.Errorf("the remote holds %q for %q, error %v", held, name, err)
+			}
+		}
+	}
+	// Runs that name nothing, or something that is not there, publish nothing.
+	refusedInputs := func(when string) {
+		t.Helper()
+		refused("no picture is named "+when, "'7-page'")
+		refused("the picture's directory is unset "+when, "'7-page'", `"$scratch/list.svg"`)
+		refused("one of the pictures does not exist "+when, "'7-page'", quoted("list.svg"), quoted("absent.svg"))
+		refused("the directory is empty "+when, "''", quoted("list.svg"))
+		refused("two pictures share a file name "+when, "'7-page'", quoted("list.svg"), quoted("other/list.svg"))
+		refused("the inputs are not filled in "+when, "'<directory>'", "'<path of a picture>'", "'<path of the next picture>'")
+	}
 
 	git("init", "-q", "--bare", remote)
 	git("init", "-q", "-b", "main", clone)
 	git("remote", "add", "origin", remote)
+	git("config", "core.autocrlf", "true")
 	write(filepath.Join(clone, "code.go"), "package code\n", 0o644)
 	git("add", ".")
 	git("commit", "-q", "-m", "code")
-	if err := os.Mkdir(pics, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if out, err := publish(); err == nil || out != "" {
-		t.Errorf("with no pictures the block printed %q, error %v", out, err)
-	}
+	write(filepath.Join(clone, "staged.go"), "package code\n", 0o644)
+	git("add", "staged.go")
+	write(filepath.Join(clone, "code.go"), "package edited\n", 0o644)
+	status, branches := git("status", "--porcelain"), git("branch", "--list")
 
 	write(filepath.Join(pics, "list.svg"), "<svg/>", 0o644)
+	write(filepath.Join(pics, "empty state.png"), "png", 0o644)
+	if err := os.Mkdir(filepath.Join(pics, "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(pics, "other", "list.svg"), "<svg>other</svg>", 0o644)
+
+	refusedInputs("before the branch exists")
+
 	hook := filepath.Join(remote, "hooks", "pre-receive")
 	write(hook, "#!/bin/sh\nexit 1\n", 0o755)
-	if out, err := publish(); err == nil || out != "" {
-		t.Errorf("after a refused push the block printed %q, error %v", out, err)
-	}
+	refused("the first push is refused", "'7-page'", quoted("list.svg"))
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
 
-	// The second run publishes the same pictures again.
-	for range 2 {
-		sha, err := publish()
-		if err != nil {
-			t.Fatalf("publish: %v", err)
-		}
-		if tip := git("ls-remote", "origin", "refs/heads/mockups"); sha == "" || !strings.HasPrefix(tip, sha) {
-			t.Errorf("the block printed %q, and the remote holds %q", sha, tip)
-		}
-		if files := git("ls-tree", "-r", "--name-only", sha); files != "7-page/list.svg" {
-			t.Errorf("the mockups branch holds %q", files)
-		}
+	published("list.svg", "empty state.png")
+	first := tip()
+	if files := git("ls-tree", "-r", "--name-only", first); files != "7-page/empty state.png\n7-page/list.svg" {
+		t.Errorf("the mockups branch holds %q", files)
 	}
-	if subjects := git("log", "--format=%s", "FETCH_HEAD"); strings.Contains(subjects, "code") {
-		t.Errorf("the mockups branch carries the code's history: %q", subjects)
+	if commits := git("log", "--format=%s", first); commits != "docs(mockups): <feature title>" {
+		t.Errorf("the mockups branch starts with the commits %q, want the pictures' own only", commits)
 	}
-	if left := git("status", "--porcelain") + git("branch", "--list", "mockups*"); left != "" {
-		t.Errorf("the block left %q in the user's clone", left)
+
+	published("empty state.png", "list.svg")
+	if tip() != first {
+		t.Error("publishing the same pictures again made a commit")
+	}
+
+	refusedInputs("after the branch exists")
+
+	write(filepath.Join(pics, "list.svg"), "<svg>changed</svg>", 0o644)
+	write(hook, "#!/bin/sh\nexit 1\n", 0o755)
+	refused("a later push is refused", "'7-page'", quoted("list.svg"))
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	published("list.svg")
+	git("merge-base", "--is-ancestor", first, tip())
+
+	// Neither files a person put on the branch nor the clone's line-ending setting
+	// drop or rewrite a picture.
+	side := filepath.Join(root, "side")
+	git("clone", "-q", "-b", "mockups", remote, side)
+	write(filepath.Join(side, ".gitignore"), "*.svg\n*.png\n", 0o644)
+	write(filepath.Join(side, ".gitattributes"), "*.svg text eol=lf\n", 0o644)
+	git("-C", side, "add", ".gitignore", ".gitattributes")
+	git("-C", side, "commit", "-q", "-m", "ignore")
+	git("-C", side, "push", "-q", "origin", "HEAD:mockups")
+	write(filepath.Join(pics, "detail.svg"), "<svg>\r\n</svg>", 0o644)
+	published("detail.svg", "list.svg")
+
+	if after := git("status", "--porcelain"); after != status {
+		t.Errorf("the block changed the user's files or index from %q to %q", status, after)
+	}
+	if after := git("branch", "--list"); after != branches {
+		t.Errorf("the block changed the user's branches from %q to %q", branches, after)
 	}
 	if trees := strings.Count(git("worktree", "list", "--porcelain"), "worktree "); trees != 1 {
 		t.Errorf("the clone has %d worktrees after the block, want its own only", trees)
+	}
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Errorf("the block left %v in the temporary directory, error %v", left, err)
 	}
 }
 
