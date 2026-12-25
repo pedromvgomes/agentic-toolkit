@@ -23,6 +23,8 @@ flowchart LR
   adapters --> files[rendered files]
 ```
 
+The table leaves out `termsafe`, a small helper that makes text safe to print.
+
 | Where | Purpose | Depends on |
 |---|---|---|
 | `cli` | every command; the only package that joins the others | all of them |
@@ -32,8 +34,8 @@ flowchart LR
 | `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
-| `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun` |
-| `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc` |
+| `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun`; `reviewapprove` also `review` |
+| `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
 | `githubapp` | GitHub as the App, or read-only with a token | `identity` |
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
