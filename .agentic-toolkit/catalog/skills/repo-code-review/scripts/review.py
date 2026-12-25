@@ -581,7 +581,8 @@ def pending(uid, n):
 def cmd_file(uid, n):
     n = int(n)
     v, p = pending(uid, n), plan()
-    repo = p["tracker"] if v["category"] == "security" else p["publish"]
+    # Private when either reviewer called it security: a finding cannot be unpublished.
+    repo = p["tracker"] if "security" in (v["category"], findings(uid)[n - 1]["category"]) else p["publish"]
     # A run cut off between creating the issue and recording it finds the issue here.
     for i in gh_list(f"repos/{repo}/issues?state=all&labels=code-review&per_page=100"):
         if (i["body"] or "").startswith(issue_marker(uid, n)):

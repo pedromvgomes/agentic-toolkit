@@ -290,6 +290,18 @@ func TestARepoReviewKeepsTheRemoteURLOutOfItsState(t *testing.T) {
 	}
 }
 
+// Publishing cannot be undone, so one reviewer calling a finding security keeps
+// it private whatever the other called it.
+func TestARepoReviewKeepsAFindingPrivateWhenItsReviewerCalledItSecurity(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"category": "bug"`, `"category": "security"`, 1), "")
+	r.save("verdicts/app-bugs/1.json", confirmed, "")
+	r.must("filed acme/private#2", "file", "app-bugs", "1")
+	if n := len(r.issues("acme/app")); n != 0 {
+		t.Errorf("%d issues reached the public repository, want none", n)
+	}
+}
+
 // A security finding goes to the private tracker with its assessment, and its
 // severity follows from the score, whatever the verifier called it.
 func TestARepoReviewRatesASecurityFindingByLikelihoodAndConsequence(t *testing.T) {
