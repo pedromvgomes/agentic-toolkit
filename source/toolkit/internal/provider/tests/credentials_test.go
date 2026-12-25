@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	agentic "go.pedromvgomes.dev/agentic-driver"
+
 	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
 )
@@ -38,5 +40,32 @@ func TestAnUnsetCredentialStaysUnset(t *testing.T) {
 	provider.WithholdCredentials()()
 	if _, set := os.LookupEnv("GH_TOKEN"); set {
 		t.Error("a variable nobody set came back set")
+	}
+}
+
+func TestARunGetsNoOtherProvidersCredential(t *testing.T) {
+	own := map[string][]string{
+		"claudecode": {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"},
+		"codex":      {"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
+	}
+	for _, name := range provider.Names {
+		t.Run(name, func(t *testing.T) {
+			p, err := provider.New(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inv, err := p.StreamCommand(agentic.Request{Prompt: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, other := range provider.Names {
+				for _, variable := range own[other] {
+					value, set := inv.Env[variable]
+					if blanked := set && value == ""; blanked != (other != name) {
+						t.Errorf("%s: blanked = %v in a %s run", variable, blanked, name)
+					}
+				}
+			}
+		})
 	}
 }

@@ -3,8 +3,8 @@ package provider
 import "os"
 
 // credentialVariables are the variables agtk's users keep a credential in that
-// no model run needs. The ingest token's is usagetoken's to withhold, and a
-// provider's own credential stays, since its CLI signs in with it.
+// no model run needs. The ingest token's is usagetoken's to withhold, and the
+// providers' own are kept from each other's runs by withoutOthers.
 var credentialVariables = []string{
 	"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
 	"AGTK_SIGNING_KEY_B64",

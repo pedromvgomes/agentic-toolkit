@@ -122,3 +122,14 @@ func TestThePolicyIsInlinedForAProviderThatCannotDefineAgents(t *testing.T) {
 		t.Errorf("a provider with no deny-list vocabulary was sent one: %q", argv)
 	}
 }
+
+func TestACodexRunDoesNotInheritTheClaudeCredential(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "decoy")
+	opts, fake := codexOpts(t, curator.Options{DryRun: true})
+	if _, err := curator.Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Recorded(t).Env["CLAUDE_CODE_OAUTH_TOKEN"]; got != "" {
+		t.Errorf("a codex run was given the Claude credential: %q", got)
+	}
+}
