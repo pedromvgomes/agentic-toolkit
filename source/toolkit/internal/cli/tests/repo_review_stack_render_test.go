@@ -336,6 +336,24 @@ func TestARepoReviewValidatesTheStateItFetches(t *testing.T) {
 	}
 }
 
+// The reason may quote an issue anybody could write, so it travels in a file
+// and never on a command line.
+func TestARepoReviewTakesASkippedFindingFromADraft(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", twoFindings, "")
+	r.save("verdicts/app-bugs/1.json", confirmed, "")
+	r.save("verdicts/app-bugs/2.json", confirmed, "")
+	r.save("filed/app-bugs/1.json", `{"created": 9, "existing": "acme/app#9", "skipped": "r"}`, "holds only")
+	r.save("filed/app-bugs/1.json", `{"existing": "#9", "skipped": "r"}`, "holds only")
+	r.save("filed/app-bugs/1.json", "{\"existing\": \"acme/app#9\", \"skipped\": \"same as `touch pwned` $(id)\"}", "")
+	r.save("filed/app-bugs/1.json", `{"existing": "acme/app#9", "skipped": "r"}`, "waiting to be filed")
+	r.must("filed acme/app#1", "file", "app-bugs", "2")
+	r.must("done app-bugs", "done", "app-bugs")
+	if got := r.issues("acme/private")[0].Comments[0]; !strings.Contains(got, "acme/app#9: same as `touch pwned` $(id)") {
+		t.Errorf("the unit's comment does not give the reason:\n%s", got)
+	}
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")

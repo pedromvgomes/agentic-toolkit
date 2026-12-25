@@ -13,7 +13,7 @@ security findings are filed too; the other findings go to its "publish" one.
   notes.md                   the repository's review notes at the commit
   findings/<unit>.json       what a unit's reviewer reported, unverified
   verdicts/<unit>/<n>.json   the verdict on finding n (1-based)
-  filed/<unit>/<n>.json      the issue filed for finding n, or why none was
+  filed/<unit>/<n>.json      the issue filed for finding n, or the open one that covers it
   done/<unit>.json           the unit is verified, filed and recorded
   extras.json                the units the completeness pass added
 
@@ -28,11 +28,10 @@ moves it into the state once it is valid: whatever state/ holds is finished.
   unit <unit>                             print a unit's scope and lenses
   finding <unit> <n>                      print one finding
   labels                                  print the labels a verdict may name
-  save <path>                             take a findings, verdict or extras draft into the state
+  save <path>                             take a findings, verdict, filed or extras draft into the state
   drafts <unit>                           print the confirmed findings not yet filed
   issues                                  print the open issues, for spotting duplicates
   file <unit> <n>                         create the issue for a finding
-  skip <unit> <n> <owner/repo#N> <reason...>   record that an open issue covers a finding
   done <unit>                             record a unit; refuses while a step is missing
   finish                                  post the summary; refuses while a unit is missing
 """
@@ -531,10 +530,18 @@ def cmd_save(path):
                     die(f"{rel}: label {label} is not one of {allowed}")
         if FOOTER.search(json.dumps(value)):
             die(f"{rel}: published text credits no tool and links no session")
+    elif parts[0] == "filed" and len(parts) == 3:
+        pending(parts[1], int(parts[2][:-5]))
+        need(value, ["existing", "skipped"], rel)
+        # "created" is the helper's own word: it alone creates issues.
+        if set(value) != {"existing", "skipped"} or not REF.fullmatch(value["existing"]):
+            die(f'{rel}: holds only "existing", as owner/repo#N, and "skipped", the reason')
+        if FOOTER.search(json.dumps(value)):
+            die(f"{rel}: published text credits no tool and links no session")
     elif rel == "extras.json":
         check_units(value.get("units"), rel, {u["id"] for u in plan()["units"]})
     else:
-        die(f"{path} is not a findings, verdict or extras draft under {DRAFT}")
+        die(f"{path} is not a findings, verdict, filed or extras draft under {DRAFT}")
     dump(os.path.join(STATE, rel), value)
     checkpoint(rel)
     print("saved " + rel)
@@ -637,15 +644,6 @@ def cmd_file(uid, n):
     print(f"filed {repo}#{number}")
 
 
-def cmd_skip(uid, n, ref, *reason):
-    n = int(n)
-    pending(uid, n)
-    if not REF.fullmatch(ref) or not reason:
-        die("usage: skip <unit> <n> <owner/repo#N> <reason...>")
-    record(uid, n, {"skipped": " ".join(reason), "existing": ref})
-    print("skipped")
-
-
 def cmd_done(uid):
     unit(uid)
     fs, verdicts, filed = findings(uid), numbered("verdicts", uid), numbered("filed", uid)
@@ -720,8 +718,6 @@ def main():
     commands = {"status": (cmd_status, 0), "unit": (cmd_unit, 1), "finding": (cmd_finding, 2), "save": (cmd_save, 1),
                 "drafts": (cmd_drafts, 1), "issues": (cmd_issues, 0), "file": (cmd_file, 2), "done": (cmd_done, 1),
                 "finish": (cmd_finish, 0)}
-    if cmd == "skip" and len(rest) >= 4:
-        return cmd_skip(*rest)
     if cmd not in commands or len(rest) != commands[cmd][1]:
         die(__doc__)
     commands[cmd][0](*rest)
