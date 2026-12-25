@@ -61,8 +61,9 @@ LOCATION = re.compile(r"(?P<path>.+?)(?::(?P<from>[0-9]+)(?:-(?P<to>[0-9]+))?)?"
 # Nothing a shell reads as more than a word: the branch names the work directory, which stands in commands.
 BRANCH = r"[A-Za-z0-9][A-Za-z0-9._/-]*"
 CONTROL_MARKER = re.compile(rf"<!-- repo-code-review branch=({BRANCH}) state=([0-9a-f]{{40}}) -->")
-# Published text describes the change, never the tool that wrote it.
-FOOTER = re.compile(r"co-authored-by:|claude-session:|claude\.ai/code/session|generated (with|by) \[?claude", re.I)
+# Published text describes the change, never the tool that wrote it. The shapes are those of agtk's own
+# guard (internal/guard/footers.go): a line that is a footer, not a sentence that names one.
+FOOTER = re.compile(r"^\s*(co-authored-by:|claude-session:)|claude\.ai/code/session_\S|^[^a-z\n]*generated with", re.I | re.M)
 # GitHub refuses a body over 65536 characters.
 BODY_LIMIT = 65000
 
@@ -241,6 +242,14 @@ def need(value, keys, where):
 def one_of(value, key, allowed, where):
     if value.get(key) not in allowed:
         die(f'{where}: "{key}" must be one of {allowed}')
+
+
+def check_footer(value, where):
+    """Refuses a footer in any text of a draft, however deep."""
+    if isinstance(value, str) and FOOTER.search(value):
+        die(f"{where}: published text credits no tool and links no session")
+    for v in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+        check_footer(v, where)
 
 
 def check_locations(value, where):
@@ -615,8 +624,7 @@ def cmd_save(path):
             for label in value.get("labels", []):
                 if label not in allowed:
                     die(f"{rel}: label {label} is not one of {allowed}")
-        if FOOTER.search(json.dumps(value)):
-            die(f"{rel}: published text credits no tool and links no session")
+        check_footer(value, rel)
     elif parts[0] == "filed" and len(parts) == 3:
         pending(parts[1], int(parts[2][:-5]))
         need(value, ["existing", "skipped"], rel)
@@ -624,8 +632,7 @@ def cmd_save(path):
         if set(value) != {"existing", "skipped"} or not REF.fullmatch(value["existing"]):
             die(f'{rel}: holds only "existing", as owner/repo#N, and "skipped", the reason')
         check_existing(value["existing"], is_private(parts[1], int(parts[2][:-5])), rel)
-        if FOOTER.search(json.dumps(value)):
-            die(f"{rel}: published text credits no tool and links no session")
+        check_footer(value, rel)
     elif rel == "extras.json":
         check_units(value.get("units"), rel, {u["id"] for u in plan()["units"]})
     else:
