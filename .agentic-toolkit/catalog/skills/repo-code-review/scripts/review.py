@@ -725,8 +725,10 @@ def to_file(uid):
 
 
 def cmd_drafts(uid):
+    # Security first: a public duplicate must not go out before the private one it repeats.
+    drafts = sorted(to_file(uid).items(), key=lambda x: (not is_private(uid, x[0]), x[0]))
     print(json.dumps([{"n": n, "security": is_private(uid, n), "title": v["title"], "locations": v["locations"], "summary": v["summary"]}
-                      for n, v in to_file(uid).items()], indent=1, ensure_ascii=False))
+                      for n, v in drafts], indent=1, ensure_ascii=False))
 
 
 def cmd_issues():

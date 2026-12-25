@@ -455,6 +455,19 @@ func TestARepoReviewDropsASecurityFindingOnlyForATrustedIssue(t *testing.T) {
 	r.save("filed/app-bugs/1.json", skip("acme/private#3"), "")
 }
 
+// The filer files the first of two drafts of one problem, and only a security
+// one goes to the private tracker.
+func TestARepoReviewPrintsSecurityDraftsFirst(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"B", "category": "bug"`, `"B", "category": "security"`, 1), "")
+	r.save("verdicts/app-bugs/1.json", confirmed, "")
+	r.save("verdicts/app-bugs/2.json", confirmed, "")
+	out, err := r.run("drafts", "app-bugs")
+	if first, second := strings.Index(out, `"n": 2`), strings.Index(out, `"n": 1`); err != nil || first < 0 || second < first {
+		t.Errorf("the security draft is not printed first (%v):\n%s", err, out)
+	}
+}
+
 // GitHub drops the labels of an author who cannot write to the repository.
 func TestARepoReviewFindsAnIssueItFiledWithoutLabels(t *testing.T) {
 	r := startRepoReview(t)
