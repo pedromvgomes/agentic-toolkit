@@ -59,7 +59,7 @@ Ask with AskUserQuestion, each with your recommendation, and assume none of them
 - **Where it is published**. `tracker` takes the control issue, the checkpoint branch with every unverified finding, and the confirmed
   security findings. `publish` takes the other confirmed findings. When the reviewed repository is public, recommend a private
   repository as `tracker` and the reviewed one as `publish`: a security finding filed in public is a disclosure. One private tracker
-  serves the reviews of many repositories. The helper refuses a public tracker unless the plan sets `public_disclosure`, which only
+  serves the reviews of many repositories, as long as everybody who can write to it may also run code as whoever resumes a review. The helper refuses a public tracker unless the plan sets `public_disclosure`, which only
   the user can decide. When the repository is private, both default to it.
 - **The checkpoint branch's name**, by default `code-review/<short commit>`. Say that the review pushes to it on its own. A session
   allowed to push to certain branches only needs the user's word for this one.
@@ -108,11 +108,12 @@ python3 "$skill/scripts/review.py" open <owner/repo#N> --checkout "$repo"
 ```
 
 It refuses an issue whose author cannot write to the tracker, and state that does not hold together; never work around that. It
-fetches the state named by the control issue, restores the checkpoint branch if somebody deleted it, reads the review notes again
-from the reviewed commit, and prints the work directory, where findings are published, the units left, and the status.
+fetches the state named by the control issue, restores the checkpoint branch if somebody deleted it, and prints the work directory,
+where findings are published, and the status.
 
-The units come from the tracker, and reviewers follow them. Unless the user alone can write to it, show them the units left and
-where findings are published, and get their yes before launching. Anything there beyond what to review is a reason to stop.
+Whoever can write to the tracker decides, through that state, what runs on this machine and what is published as the user. `open`
+takes the reviewed repository itself and a tracker in the user's own account, and refuses any other. Then ask the user whether they
+trust everybody who can write to it with that, and add `--trust-tracker` only on their yes.
 
 The review stays on the commit it started on; when the default branch has moved far, say so, since a finding may already be fixed.
 Report how much is left, then launch the Workflow as in step 4. Finished reviews, verdicts and issues are not repeated.

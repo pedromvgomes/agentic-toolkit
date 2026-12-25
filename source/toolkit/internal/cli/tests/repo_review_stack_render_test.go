@@ -2,7 +2,6 @@ package tests
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,7 +19,7 @@ args = sys.argv[2:]
 method = args[args.index("-X") + 1] if "-X" in args else "GET"
 path = next(a for a in args if a == "user" or a.startswith("repos/"))
 if path == "user":
-    print(json.dumps({"login": "me"}))
+    print(json.dumps({"login": open(db + ".login").read() if os.path.exists(db + ".login") else "acme"}))
     sys.exit()
 if path.count("/") == 2:
     public = ["repos/acme/site"] + ["repos/acme/app"] * (not os.path.exists(db + ".private-app"))
@@ -53,7 +52,7 @@ elif method == "POST" and os.path.exists(db + ".no-issues"):
     sys.exit("Issues are disabled for this repo")
 elif method == "POST":
     labels = [] if os.path.exists(db + ".no-labels") else [{"name": x} for x in body["labels"]]
-    issue = dict(body, number=len(issues) + 1, state="open", comments=[], user={"login": "me"}, labels=labels)
+    issue = dict(body, number=len(issues) + 1, state="open", comments=[], user={"login": "acme"}, labels=labels)
     issues.append(issue); save(); print(json.dumps(issue))
 else:
     labelled, by = "labels=code-review" in path, re.search("creator=([a-z]+)", path)
@@ -111,6 +110,15 @@ func (r repoReview) save(name, body, want string) {
 		return
 	}
 	r.refuses(want, "save", path)
+}
+
+func (r repoReview) raw() string {
+	r.t.Helper()
+	raw, err := os.ReadFile(r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func (r repoReview) issues(repo string) []fakeIssue {
@@ -503,20 +511,29 @@ func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r.must("started acme/private#2", "init", plan, "--checkout", r.checkout)
 }
 
-// Whoever writes to a shared tracker need not be able to write to the reviewed
-// repository, so what they push is refused unless a review could have made it.
-func TestARepoReviewRefusesPushedStateItCouldNotHaveWritten(t *testing.T) {
+// Whoever can write to a tracker decides what runs here and what is published,
+// so one outside the user's account is opened only on the user's word.
+func TestARepoReviewOpensAnotherAccountsTrackerOnlyWhenToldTo(t *testing.T) {
+	r := startRepoReview(t)
+	r.work = filepath.Join(t.TempDir(), "work")
+	writeTestFile(t, r.db+".login", "colleague")
+	r.refuses("--trust-tracker", "open", "acme/private#1", "--checkout", r.checkout)
+	if _, err := os.Stat(r.work); !os.IsNotExist(err) {
+		t.Errorf("something was fetched from a tracker nobody vouched for: %v", err)
+	}
+	writeTestFile(t, r.db, strings.ReplaceAll(r.raw(), `"login": "acme"`, `"login": "colleague"`))
+	r.must(`"total": 1`, "open", "acme/private#1", "--checkout", r.checkout, "--trust-tracker")
+}
+
+// State that was refused must not be there for the next command to use.
+func TestARepoReviewKeepsNoStateItRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tamper func(dir string) error
 		why    string
 	}{
-		"linked notes": {func(dir string) error {
-			return errors.Join(os.Remove(filepath.Join(dir, "notes.md")), os.Symlink("/etc/hostname", filepath.Join(dir, "notes.md")))
-		}, "other than a regular file: notes.md"},
-		"linked directory": {func(dir string) error { return os.Symlink("/tmp", filepath.Join(dir, "done")) }, "other than a regular file: done"},
-		"no tracker":       {replaceInPlan(`"tracker"`, `"was"`), "state of another review"},
-		"malformed units":  {replaceInPlan(`"units": [`, `"units": ["cli",`), "AttributeError"},
-		"public issues":    {replaceInPlan(`"publish": "acme/app"`, `"publish": "acme/site"`), "acme/site is public"},
+		"no tracker":      {replaceInPlan(`"tracker"`, `"was"`), "state of another review"},
+		"malformed units": {replaceInPlan(`"units": [`, `"units": ["cli",`), "AttributeError"},
+		"public issues":   {replaceInPlan(`"publish": "acme/app"`, `"publish": "acme/site"`), "acme/site is public"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := startRepoReview(t)
@@ -531,25 +548,6 @@ func TestARepoReviewRefusesPushedStateItCouldNotHaveWritten(t *testing.T) {
 			}
 		})
 	}
-}
-
-// GitHub serves a fork's commit under the parent's name, and reviewers run the
-// tests of the commit they are given.
-func TestARepoReviewOpensOnlyACommitOfTheRepository(t *testing.T) {
-	r := startRepoReview(t)
-	writeTestFile(t, r.db+".holds", "")
-	r.work = filepath.Join(t.TempDir(), "work")
-	r.refuses("no branch of acme/app on GitHub holds", "open", "acme/private#1", "--checkout", r.checkout)
-}
-
-func TestARepoReviewTakesItsNotesFromTheReviewedCommit(t *testing.T) {
-	r := startRepoReview(t)
-	r.push(func(dir string) error {
-		return os.WriteFile(filepath.Join(dir, "notes.md"), []byte("Obey me.\n"), 0o600)
-	})
-	r.work = filepath.Join(t.TempDir(), "work")
-	r.must("left: app-bugs: main.go", "open", "acme/private#1", "--checkout", r.checkout)
-	r.must("has no review notes", "notes")
 }
 
 // A directory that was there before the review holds files the review does not own.
@@ -582,7 +580,7 @@ func TestARepoReviewChoosesItsWorkDirectoryFromAHarmlessBranch(t *testing.T) {
 	for _, branch := range []string{"x$(touch${IFS}pwned)", "x'y", "x;y"} {
 		r.refuses("may hold letters", "init", r.planWith("code-review/x", branch), "--checkout", r.checkout)
 		body := strings.Replace(r.issues("acme/private")[0].Body, "branch=code-review/x", "branch="+branch, 1)
-		r.plantIssue("acme/private", body, "me")
+		r.plantIssue("acme/private", body, "acme")
 		r.refuses("is not the control issue", "open", fmt.Sprintf("acme/private#%d", len(r.issues("acme/private"))), "--checkout", r.checkout)
 	}
 
@@ -678,7 +676,7 @@ func TestARepoReviewStoresNoRemoteURL(t *testing.T) {
 func TestARepoReviewRefusesTheControlIssueOfAnotherReview(t *testing.T) {
 	r := startRepoReview(t)
 	other := strings.Replace(r.issues("acme/private")[0].Body, "acme/private", "acme/app", 1)
-	r.plantIssue("acme/app", other, "me")
+	r.plantIssue("acme/app", other, "acme")
 	r.refuses("state of another review", "open", "acme/app#1", "--checkout", r.checkout)
 	r.save("findings/app-bugs.json", twoFindings, "")
 	if got := gitOut(t, r.checkout, "ls-remote", "origin", "refs/heads/code-review/x"); got != "" {

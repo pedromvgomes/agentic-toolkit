@@ -23,7 +23,8 @@ agent writes its result under <workdir>/draft/, at the path above, and `save`
 moves it into the state once it is valid: whatever state/ holds is finished.
 
   init <plan.json> --checkout <dir>       start a review: branch, control issue
-  open <owner/repo#N> --checkout <dir>    get a started review from its control issue
+  open <owner/repo#N> --checkout <dir> [--trust-tracker]
+                                          get a started review from its control issue
   status                                  print the state as JSON
   notes                                   print the review notes
   unit <unit>                             print a unit's scope and lenses
@@ -125,6 +126,11 @@ def gh_list(path):
 
 def plan():
     return load(os.path.join(STATE, "plan.json"))
+
+
+def origin_repo(checkout):
+    origin = re.search(r"([^/:]+/[^/]+?)(\.git)?/?$", git(checkout, "remote", "get-url", "origin"))
+    return origin[1] if origin else ""
 
 
 def remote_url(checkout, repo):
@@ -327,8 +333,7 @@ def check_plan(p, checkout):
     for k in ("repo", "tracker", "publish"):
         if not REPO.fullmatch(p[k]):
             die(f'plan: "{k}" must be owner/name')
-    origin = re.search(r"([^/:]+/[^/]+?)(\.git)?/?$", git(checkout, "remote", "get-url", "origin"))
-    if not origin or origin[1].lower() != p["repo"].lower():
+    if origin_repo(checkout).lower() != p["repo"].lower():
         die(f"the plan reviews {p['repo']}, which is not the origin of {checkout}")
     check_units(p.get("units"), "plan", set())
     for label in p.get("labels", []):
@@ -356,6 +361,19 @@ def can_write(repo, login):
     return access["permission"] in ("admin", "write") and access.get("role_name") not in ("triage", "read", "none")
 
 
+def check_tracker(tracker, checkout, trusted):
+    """Refuses a tracker whose writers may be people the reviewed repository does not trust.
+
+    The state on it decides what runs here and what is published as the user, and no check of its content
+    tells a verdict a review wrote from one somebody pushed. So who can write there is what has to be right:
+    those of the reviewed repository, those the user let into their own, or the ones the user vouches for."""
+    owner = tracker.split("/")[0].lower()
+    if trusted or tracker.lower() == origin_repo(checkout).lower() or owner == gh("GET", "user")["login"].lower():
+        return
+    die(f"everybody who can write to {tracker} could run code here through this review and publish as the user; "
+        "pass --trust-tracker once the user confirms they trust them all with that")
+
+
 def check_author(tracker, issue):
     """Refuses a control issue that somebody without write access opened.
 
@@ -366,10 +384,8 @@ def check_author(tracker, issue):
 
 
 def check_commit(p):
-    """Refuses a commit no branch of the reviewed repository holds.
-
-    GitHub serves every commit of the fork network under the parent's name, and
-    reviewers run the tests of the one they are given."""
+    """Refuses a commit no branch of the reviewed repository holds: every issue links to it there, and
+    another checkout fetches it from there."""
     base = f"repos/{p['repo']}"
     first = gh("GET", base)["default_branch"]
     # Branches only: a commit that nothing but a tag reaches is refused too.
@@ -379,14 +395,6 @@ def check_commit(p):
         if r.returncode == 0 and json.loads(r.stdout)["status"] in ("behind", "identical"):
             return
     die(f"no branch of {p['repo']} on GitHub holds {p['commit']}; push it to one first")
-
-
-def write_notes():
-    """Takes the notes from the reviewed commit, never from the fetched state: reviewers obey them."""
-    notes = read_notes()
-    with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
-        f.write(notes)
-    print(f"review notes: {len(notes.splitlines())} lines")
 
 
 def place(tracker, branch):
@@ -416,11 +424,13 @@ def cmd_init(path, checkout):
     pushing = False
     try:
         add_code(checkout, p["commit"])
+        notes = read_notes()
         tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
         root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
         git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
         dump(os.path.join(STATE, "plan.json"), p)
-        write_notes()
+        with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
+            f.write(notes)
         # The branch goes first: a control issue names a branch that exists.
         pushing = True
         checkpoint("plan")
@@ -440,13 +450,11 @@ def cmd_init(path, checkout):
     sync_control()
     print(f"work directory: {WORK}")
     print(f"started {p['tracker']}#{p['control']}")
+    print(f"review notes: {len(notes.splitlines())} lines")
 
 
 def check_fetched(tracker, number, branch, checkout):
-    """The plan in state/, once it is known to be this review's and fit to run.
-
-    Whoever can push to the tracker can change it, and need not be able to
-    write to the reviewed repository, so it is believed no more than a new plan."""
+    """The plan in state/, once it is known to be this review's and fit to run."""
     p = plan()
     if (p.get("tracker"), p.get("control", number), p.get("branch")) != (tracker, number, branch):
         die(f"{STATE} holds the state of another review")
@@ -454,13 +462,13 @@ def check_fetched(tracker, number, branch, checkout):
     if not re.fullmatch(r"[0-9a-f]{40}", p["commit"]):
         die(f"plan: {p['commit']} is not a commit id")
     check_units(extras() or [], "extras.json", {u["id"] for u in p["units"]})
-    check_commit(p)
     return p
 
 
-def cmd_open(ref, checkout):
+def cmd_open(ref, checkout, trusted):
     m = REF.fullmatch(ref) or die("name the control issue as owner/repo#N")
     tracker, number = m[1], int(m[2])
+    check_tracker(tracker, checkout, trusted)
     issue = gh("GET", f"repos/{tracker}/issues/{number}")
     marker = CONTROL_MARKER.match(issue["body"] or "")
     if not marker:
@@ -477,10 +485,6 @@ def cmd_open(ref, checkout):
         gone = not git(checkout, "ls-remote", url, "refs/heads/" + branch)
         git(checkout, "worktree", "prune")
         git(checkout, "fetch", "-q", url, sha if gone else "refs/heads/" + branch)
-        # The helper writes regular files only. A link would lead its reads and writes out of state/.
-        for entry in git(checkout, "ls-tree", "-r", "-z", "FETCH_HEAD").split("\0"):
-            if entry and not entry.startswith("100644 "):
-                die(f"the state on {branch} holds something other than a regular file: {entry.split(chr(9))[-1]}")
         if gone:
             print(f"the branch {branch} was gone; restoring it from {sha[:12]}")
     created, coded = not os.path.exists(WORK), not os.path.exists(CODE)
@@ -491,7 +495,6 @@ def cmd_open(ref, checkout):
         p = check_fetched(tracker, number, branch, checkout)
         if coded:
             add_code(checkout, p["commit"])
-        write_notes()
     except BaseException:
         # State this run fetched and refused must not be there for the next command to use.
         if fetched:
@@ -505,9 +508,6 @@ def cmd_open(ref, checkout):
     sync_control()
     print(f"work directory: {WORK}")
     print(f"findings that are not security are filed in {p['publish']}")
-    for u in units():
-        if not is_done(u["id"]):
-            print(f"left: {u['id']}: {u['paths']}" + (f" — {u['focus']}" if u.get("focus") else ""))
     cmd_status()
 
 
@@ -825,9 +825,11 @@ def main():
         die(__doc__)
     cmd, rest = args[0], args[1:]
     if cmd in ("init", "open"):
-        if len(rest) != 3 or rest[1] != "--checkout":
-            die(f"usage: {cmd} <{'plan.json' if cmd == 'init' else 'owner/repo#N'}> --checkout <dir>")
-        return (cmd_init if cmd == "init" else cmd_open)(rest[0], os.path.abspath(rest[2]))
+        trusted = cmd == "open" and rest[3:] == ["--trust-tracker"]
+        if len(rest) != 3 + trusted or rest[1] != "--checkout":
+            die(__doc__)
+        checkout = os.path.abspath(rest[2])
+        return cmd_init(rest[0], checkout) if cmd == "init" else cmd_open(rest[0], checkout, trusted)
     if not WORK:
         die(f"{cmd} needs -C <workdir>")
     if not os.path.isdir(STATE):
