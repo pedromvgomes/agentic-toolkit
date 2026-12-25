@@ -26,15 +26,13 @@ never as text or through another tool, except those
   option that approves and one that asks for a change. Only picking the approving option, with
   nothing added, approves. Any other answer is notes: revise and send it whole again. Nothing that
   waits for the approval runs before it.
-- An answer decides for the skill. It is no permission, and no substitute for an act on GitHub.
+- That approving answer to a plan is the maintainer's approval to write the issues and labels the
+  plan calls for. Write them yourself, as the skill says. None is written before it. When a write is
+  refused, do not work around it: report the command, the refusal and what is left to write.
+- An answer decides for the skill. It is no other permission, and no substitute for an act on GitHub.
 - When the tool is missing or fails, say what happened and stop.
 
-**Result: `printenv AGTK_FINISH_TOOL`.** This half comes up before the first issue or label an
-approved plan calls for is written: read the variable then, not only before the report. The
-outermost skill sends its final report through that tool, once, when it has finished or stopped,
-with the reason for a stop. A skill that still waits for something has not finished. When the tool
-is missing or fails, print the whole report.
-
-- Issues an approved plan would write are returned in it, not written, and no label is synced. Give
-  each in landing order: its number or a temporary name, title, labels to add and remove, parent,
-  blocked-by links and full body. Skip a step that needs the issue posted, and name it.
+**Result: `printenv AGTK_FINISH_TOOL`.** The outermost skill sends its final report through that
+tool, once, when it has finished or stopped, with links to the issues it wrote and the reason for a
+stop. A skill that still waits for something has not finished. When the tool is missing or fails,
+print the whole report.

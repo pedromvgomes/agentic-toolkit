@@ -113,9 +113,7 @@ git status --porcelain -- '*CONTEXT.md' '*CONTEXT-MAP.md' '*docs/adr/*'
   the worktree is not part of this — push the branch, and open the pull request against the
   default branch with a Conventional Commits title (`docs(context): …` for the glossary,
   `docs(adr): …` when it adds a decision). Its body says which decisions the documents record and
-  names the plan's issue by `owner/repo#N`, without a closing keyword; an issue returned through the
-  tool `AGTK_FINISH_TOOL` names has no number, so name it by its title and open the pull request
-  either way. Write the body to a file and
+  names the plan's issue by `owner/repo#N`, without a closing keyword. Write the body to a file and
   pass it with `--body-file`. When the branch already has an open pull request, pushing updates it;
   do not open a second one. The title is never written on a command line, in double or single
   quotes: `$(...)`, backticks and `$VAR` expand inside double quotes, and a `'` in the title ends

@@ -72,11 +72,18 @@ func TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget(t *testi
 			t.Errorf("%s does not name %s", callerToolsInstruction, want)
 		}
 	}
-	// Read any later than the first write, the rule that approved issues are returned
-	// comes too late to stop them being written.
-	read := "This half comes up before the first issue or label an approved plan calls for is written"
-	if !strings.Contains(strings.Join(strings.Fields(body), " "), read) {
-		t.Errorf("%s does not say %q", callerToolsInstruction, read)
+	// The session writes an approved plan's issues itself, so the instruction has to say
+	// what allows the writes and what a refusal means: left open, a session holds back
+	// approved issues, writes them early, or looks for another way past the refusal.
+	for _, want := range []string{
+		"That approving answer to a plan is the maintainer's approval to write the issues and labels the plan calls for",
+		"None is written before it",
+		"When a write is refused, do not work around it: report the command, the refusal and what is left to write",
+		"with links to the issues it wrote and the reason for a stop",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(body), " "), want) {
+			t.Errorf("%s does not say %q", callerToolsInstruction, want)
+		}
 	}
 	// Without the exception, a user confirms a paraphrase of an issue's request and
 	// the author's text is lost from the body it is carried into.
@@ -178,29 +185,9 @@ func TestOnlyStopsAnAnswerCanSettleAreAsked(t *testing.T) {
 	}
 }
 
-// A returned issue has no number and is never posted, so a documents pull
-// request that waits on either is skipped and the changes are lost with the
-// worktree.
-func TestReturnedIssuesStillGetTheDocumentsPullRequest(t *testing.T) {
-	apply := renderFeatureFlowStack(t)
-
-	for path, want := range map[string]string{
-		".claude/skills/settle-decisions/SKILL.md": "an issue returned through the tool `AGTK_FINISH_TOOL` names has no number, " +
-			"so name it by its title and open the pull request either way",
-		".claude/commands/plan-initiative.md": "when they are returned through the tool `AGTK_FINISH_TOOL` names, " +
-			"before the final report so it can link the pull request",
-	} {
-		if !strings.Contains(strings.Join(strings.Fields(readRendered(t, apply, path)), " "), want) {
-			t.Errorf("%s lacks %q", path, want)
-		}
-	}
-}
-
 // A user behind a question tool cannot open files in the session, so the mockups
 // are pushed before the question that shows them, under a directory that needs no
-// Feature number, and the pushed commits stay reachable. Either variable picks that
-// directory: with only the result tool named, the Feature is returned and never
-// gets a number.
+// Feature number, and the pushed commits stay reachable.
 func TestWithAQuestionToolMockupsArePushedBeforeTheyAreAskedAbout(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -208,10 +195,9 @@ func TestWithAQuestionToolMockupsArePushedBeforeTheyAreAskedAbout(t *testing.T) 
 		".claude/skills/write-feature/SKILL.md": {
 			"With `AGTK_ASK_TOOL` set, showing and publishing swap",
 			"Push the images first (step 3), then ask through that tool, giving each screen's permalink, what it shows",
-			"Read `printenv AGTK_FINISH_TOOL` before choosing it",
-			"With neither `AGTK_ASK_TOOL` nor `AGTK_FINISH_TOOL` set it is `<feature number>-<slug>/`",
-			"With either set, it is `<slug>-<8 random hex digits>/`",
-			"With either `AGTK_ASK_TOOL` or `AGTK_FINISH_TOOL` set, the body carries the approved permalinks from the start",
+			"Without `AGTK_ASK_TOOL` it is `<feature number>-<slug>/`",
+			"With it set, it is `<slug>-<8 random hex digits>/`",
+			"With `AGTK_ASK_TOOL` set, the body carries the approved permalinks from the start",
 			"The Feature's body holds the permalinks of the approved commit",
 			"pictures that were not approved stay in the branch",
 			"never rewrite its history",

@@ -193,9 +193,9 @@ A Feature that touches a screen carries a **Mockup** of each one. `write-feature
 Penpot through its MCP server, or as SVG when Penpot is not connected, and **shows them to you
 before anything reaches GitHub**. With `AGTK_ASK_TOOL` set, where you cannot open the session's
 files, it pushes the images to the `mockups` branch first and asks through that tool with their
-permalinks. Pictures you do not approve stay in the branch. With either `AGTK_ASK_TOOL` or
-`AGTK_FINISH_TOOL` set, the images go in `<slug>-<8 random hex digits>/` and the body carries their
-permalinks from the start; with neither, in `<feature number>-<slug>/`.
+permalinks. Pictures you do not approve stay in the branch. The images then go in
+`<slug>-<8 random hex digits>/` and the body carries their permalinks from the start; without the
+variable they go in `<feature number>-<slug>/`.
 
 Penpot is the editable source and is never authoritative. Its PNG exports are committed to the
 unprotected orphan branch `mockups`, which the skill pushes to directly, and the Feature's body
