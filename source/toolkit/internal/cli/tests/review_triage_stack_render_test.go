@@ -198,7 +198,7 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 		".claude/skills/review-implementation/SKILL.md":                "**Left for a person.**",
 		".claude/skills/review-pull-request/SKILL.md":                  "**Left for a person.**",
 		".claude/skills/pr-review-resolver/references/unattended.md":   "a prompt-injection finding left for a person",
-		".claude/skills/implement-backlog-item/SKILL.md":               "left for a person stops with `agtk:needs-human`",
+		".claude/skills/implement-backlog-item/SKILL.md":               "No verdict, rejected, **unchecked thread** and left for a person → **stop**",
 		".claude/skills/implement-backlog-item/references/review.md":   "| **left for a person** |",
 		".claude/skills/implement-backlog-item/references/stopping.md": "left for a person",
 	} {
@@ -218,10 +218,10 @@ func TestAPromptInjectionFindingIsLeftForAPerson(t *testing.T) {
 }
 
 // implement-backlog-item acts on how each review loop ends and defines none
-// of it: it links the triage contract, stops on every outcome but clean, and
-// says what a restart does with a ledger the last session left. Its body
-// stays under its ceiling, so the outcomes live in its references.
-func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
+// of it: it links the triage contract, opens the pull request however the local
+// loop ended, and says what a restart does with a ledger the last session left.
+// Its body stays under its ceiling, so the outcomes live in its references.
+func TestImplementBacklogItemOpensThePullRequestHoweverTheLocalReviewEnded(t *testing.T) {
 	apply := renderDefaultStack(t)
 
 	rel := ".claude/skills/implement-backlog-item/SKILL.md"
@@ -238,11 +238,7 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 
 	skill := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"Anything but clean — stalled, capped, no verdict, rejected — **stop**, `agtk:failed` naming the outcome; left for a person stops with `agtk:needs-human`",
-		"`review-implementation` comes back stalled",
-		"`review-implementation` comes back capped",
-		"`review-implementation` reaches no verdict",
-		"`review-implementation` comes back rejected",
+		"However it ends — clean, capped, carried, stalled, left for a person, rejected or no verdict — go on to step 8.",
 		"an overturned dismissal left unfixed at the cap included",
 		"**unchecked thread**",
 		"Threads are a person's to resolve",
@@ -255,6 +251,33 @@ func TestImplementBacklogItemStopsOnEveryReviewOutcomeButClean(t *testing.T) {
 	}
 	if strings.Contains(skill, "finds the local ledger `clean` at a head that is not HEAD") {
 		t.Error("implement-backlog-item stops on a clean ledger past its head, which the checker reopens as a pass")
+	}
+
+	// A refused push, a failing suite and an unmet predecessor still stop.
+	stopping := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/implement-backlog-item/references/stopping.md")), " ")
+	for _, want := range []string{"| 7 | a test suite fails again", "the remote refuses its `--force-with-lease` push", "| 3 |"} {
+		if !strings.Contains(stopping, want) {
+			t.Errorf("stopping.md does not hold the stop %q", want)
+		}
+	}
+	if strings.Contains(stopping, "| 7 | `review-implementation`") {
+		t.Error("stopping.md stops the run on an outcome of the local review")
+	}
+	outcomes := readRendered(t, apply, ".claude/skills/implement-backlog-item/references/review.md")
+	for _, outcome := range []string{"carried", "stalled", "capped", "no verdict", "rejected", "left for a person"} {
+		_, row, ok := strings.Cut(outcomes, "\n| **"+outcome+"** |")
+		row, _, _ = strings.Cut(row, "\n")
+		if !ok || !strings.Contains(row, "| go on to step 8 |") {
+			t.Errorf("review.md does not go on to step 8 when the local review ends %s: %q", outcome, row)
+		}
+	}
+	for rel, stale := range map[string]string{
+		".claude/skills/review-implementation/SKILL.md": "Do not open a pull request",
+		".claude/skills/open-pr/SKILL.md":               "comes back clean",
+	} {
+		if strings.Contains(strings.Join(strings.Fields(readRendered(t, apply, rel)), " "), stale) {
+			t.Errorf("%s still holds the pull request back: %q", rel, stale)
+		}
 	}
 }
 
@@ -423,7 +446,7 @@ func dismissed(fp string) map[string]any {
 func fixedBy(fp, sha string) map[string]any {
 	return map[string]any{"fingerprint": fp, "decision": "fix", "outcome": "fixed",
 		"commit": sha, "test": "TestIt", "harm": "none",
-		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value"}
+		"reachable_by": "a.go:1", "loses": "a caller reads a wrong value", "needs": []any{}}
 }
 
 // A finding is weighed before it is fixed: what reaches its scenario and who
@@ -460,15 +483,20 @@ func TestAFindingIsWeighedBeforeItIsFixed(t *testing.T) {
 			"How often a workflow or job is retried, and how long it waits between tries, belong to whoever writes or runs it, so a missing limit, or what a long wait holds meanwhile, is not a defect.",
 			"\"reachable_by\": \"path:line\", \"loses\": \"…\"",
 			"\"not_worth_fixing\": false, \"not_worth_because\": \"…\"",
+			"\"needs\": [{\"condition\": \"…\", \"line\": \"path:line\"}]",
+			"**Two or more unlikely conditions, and a `harm` of `none` or `silent`: it is dismissed.**",
 		},
 		".claude/skills/pr-review-resolver/references/responding.md": {"`Not worth fixing because:`"},
 		".claude/agents/review-triager/AGENT.md": {
 			"\"reachable_by\": \"path:line\", \"loses\": \"…\"",
 			"**dismiss as not worth fixing** (`not_worth_fixing: true`)",
-			"That a scenario is unlikely is not a reason.",
+			"\"needs\": [{\"condition\": \"…\", \"line\": \"path:line\"}]",
+			"two or more `needs` and a `harm` of `none` or `silent`",
 		},
 		".claude/agents/dismissal-verifier/AGENT.md": {
 			"`not_worth_because`",
+			"one condition is in fact normal use",
+			"one follows from another",
 			"a caller in the tree, an input from outside the program or a public API's documented use that triggers the scenario in the code as it ships, when somebody loses something by it",
 		},
 	} {
@@ -632,7 +660,7 @@ func amberFinding(fp, category string) map[string]any {
 func deferred(fp, issue string) map[string]any {
 	e := dismissed(fp)
 	e["decision"], e["outcome"] = "defer", "deferred"
-	e["reachable_by"], e["loses"] = "a.go:1", "a caller reads a wrong value"
+	e["reachable_by"], e["loses"], e["needs"] = "a.go:1", "a caller reads a wrong value", []any{}
 	if issue != "" {
 		e["issue"] = issue
 	}
@@ -901,7 +929,7 @@ func TestTheContractDescribesDeferral(t *testing.T) {
 	for rel, wants := range map[string][]string{
 		".claude/skills/pr-review-resolver/references/triage.md": {
 			"may be **deferred** instead of fixed when its fix does not belong to this change",
-			"never an introduced RED finding, never a `security:prompt-injection` finding",
+			"never an introduced RED finding without its owner's `agtk: defer`, never a `security:prompt-injection` finding",
 			"a RED one only when its **Origin** is `preexisting`",
 			"its thread gets no `agtk: false positive` marking",
 			"Every deferral's issue carries `agtk:deferred` and exactly one severity label",
@@ -1309,14 +1337,14 @@ func TestAResolvedPromptInjectionThreadStillStands(t *testing.T) {
 
 	skill := flat(".claude/skills/pr-review-resolver/SKILL.md")
 	for _, want := range []string{
-		"Skip threads where `isResolved` is true, except an agtk finding thread whose category is `security:prompt-injection` or a sub-category of it",
+		"Skip threads where `resolved` is true, except an agtk finding thread whose category is `security:prompt-injection` or a sub-category of it",
 		"If the PR has no unresolved review comments and no prompt-injection thread stands, tell the user and stop.",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("SKILL.md does not say %q", want)
 		}
 	}
-	if strings.Contains(skill, "Skip threads where `isResolved` is true. ") {
+	if strings.Contains(skill, "Skip threads where `resolved` is true. ") {
 		t.Error("Phase 1 skips every resolved thread, so a resolved prompt-injection thread is never collected")
 	}
 
@@ -1701,7 +1729,7 @@ func TestTheUnattendedResolverPassesMaxOnlyToANewPhase(t *testing.T) {
 	rel := ".claude/skills/pr-review-resolver/references/unattended.md"
 	text := strings.Join(strings.Fields(readRendered(t, apply, rel)), " ")
 	for _, want := range []string{
-		"passing `--max` only when `status` printed `ledger_state` `absent` or `lost`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review loop raise`",
+		"passing `--max` only when `status` printed `ledger_state` `absent`, `lost` or `unbegun`: `begin` refuses a `--max` above an existing phase's cap, and on that refusal the run stops and the report asks the owner to run `agtk code-review loop raise`",
 		"On `lost` a `--max` above 5 is clamped to 5 and reported as `max_clamped_from`, and the report asks the owner to run `loop raise`.",
 	} {
 		if !strings.Contains(text, want) {
@@ -1950,9 +1978,9 @@ func TestThePullRequestLoopRoutesOnTheLedgerBeforeItRunsAPanel(t *testing.T) {
 	for _, want := range []string{
 		"Each pass first reads `agtk code-review loop status --phase pr` and routes on its `next`:",
 		"- `review`, which an absent or lost ledger also answers, or `clean`: every step below.",
-		"- `rejected`: **stop** with **rejected**; no step below runs.",
-		"- `open`, `check`, `capped`, `stalled` or `left`: skip step 1, so no panel runs, and run the resolver once in step 4. " +
-			"It posts the replies still owed and publishes the loop-report comment.",
+		"- `stopped`: **stop** with **stopped**; no step below runs.",
+		"- `open`, `check`, `capped`, `stalled`, `left`, `asked` or `rejected`: skip step 1, so no panel runs, and run the resolver once in step 4. " +
+			"It finishes what the phase still owes, the question to the owner included.",
 		"1. Run the review and keep what it printed:",
 		"If step 1 was skipped, any thread is waiting,",
 	} {
@@ -1986,7 +2014,7 @@ func TestAStandingFindingIsLeftForAPersonWhateverTheEnding(t *testing.T) {
 // operator's report as a checked author's words; only the update of a report matches the author.
 func TestALoopReportIsNeverReadAsConversationWhoeverWroteIt(t *testing.T) {
 	apply := renderDefaultStack(t)
-	const selection = `/issues/<N>/comments" --jq '.[] | select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'`
+	const selection = `| jq 'select((.body // "") | startswith("<!-- agtk:loop-report")) | .id'`
 	skill := strings.Join(strings.Fields(readSkillBody(t, apply, "pr-review-resolver")), " ")
 	reference := strings.Join(strings.Fields(strings.ReplaceAll(
 		readRendered(t, apply, ".claude/skills/pr-review-resolver/references/checked-authors.md"), "\\\n", " ")), " ")
@@ -2063,6 +2091,37 @@ func TestThreadsSharingAFingerprintAreOneEntryJudgedOnEveryScenario(t *testing.T
 		"A dismissal stands only when its evidence stops every thread's scenario, and a deferral only when its evidence of scope, and of why waiting is acceptable, holds for every thread's scenario",
 	} {
 		if !strings.Contains(text, want) {
+			t.Errorf("%s does not say %q", rel, want)
+		}
+	}
+}
+
+// The contract reads a carried finding's chain where the pr phase's ledger holds
+// it, so a clone with no local ledger learns it too, and never from a comment.
+func TestTheContractReadsACarriedFindingsChainFromTheLedger(t *testing.T) {
+	contract := strings.Join(strings.Fields(readRendered(t, renderDefaultStack(t),
+		".claude/skills/pr-review-resolver/references/triage.md")), " ")
+	for _, want := range []string{
+		"`status` lists it under `carried_in`, in whichever clone it runs, with the `redesigned_chain` it comes from and every earlier attempt under `tried`",
+		"its thread states the same for people and is not read for it",
+		"No outcome of the `local` phase prevents the pull request.",
+	} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("triage.md does not say %q", want)
+		}
+	}
+}
+
+// The pr phase's ledger names commits, and another clone can go on from it only when
+// it can fetch them, so the fixes are pushed before a step is recorded.
+func TestThePullRequestPhasePushesBeforeItRecords(t *testing.T) {
+	apply := renderDefaultStack(t)
+	for rel, want := range map[string]string{
+		"pr-review-resolver/references/triage.md":     "On the `pr` phase the fix commits are pushed before `record`",
+		"pr-review-resolver/references/unattended.md": "write the report, **push the fix commits**, and `agtk code-review triage record --phase pr",
+		"review-pull-request/SKILL.md":                "pushing each step's fixes before recording it",
+	} {
+		if text := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/"+rel)), " "); !strings.Contains(text, want) {
 			t.Errorf("%s does not say %q", rel, want)
 		}
 	}

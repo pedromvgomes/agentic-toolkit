@@ -54,7 +54,9 @@ Dismissal check: agreed
 
 - **Not worth fixing.** The reason says it is not worth fixing, and `Not worth fixing because:`
   replaces `Impossible because:`, saying what was searched and not found, or why nobody loses
-  anything, and citing by `path:line` the callers or code that show it.
+  anything, and citing by `path:line` the callers or code that show it. A dismissal on its `needs`
+  lists each unlikely condition there with its `path:line`, and says that the bug is real and why its
+  harm is minor.
 - **No gain.** The reason says the failure yields nothing, and `No gain because:` replaces
   `Impossible because:`, citing by `path:line` where the input is set, who can write it there,
   and why that access already covers what the failure gives.
@@ -78,6 +80,17 @@ Deferred, not fixed in this change.
 
 Scenario: <the Fails-when inputs or state, restated>
 Not fixed here because: <why the fix belongs elsewhere, with path:line>
+Tracked in: <the issue>
+```
+
+A deferral the owner chose is not checked, so it is answered once its pass is recorded, and the reply
+says whose decision it is:
+
+```
+Deferred by the owner, not fixed in this change.
+
+Scenario: <the Fails-when inputs or state, restated>
+Decided in: <the link of the owner's answer>
 Tracked in: <the issue>
 ```
 

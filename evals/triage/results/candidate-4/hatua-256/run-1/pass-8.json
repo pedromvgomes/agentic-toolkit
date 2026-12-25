@@ -1,0 +1,164 @@
+{
+  "dataset": "hatua-256",
+  "pass": "8",
+  "run": 1,
+  "commit": "21fc1656f051a17598a2107144d94d6553c1c6d5",
+  "handed": [
+    "2026-12-22T01:56:09Z|source/runner/board.go|1371|The attempt ceiling bounds the number of retries while leavi",
+    "2026-12-22T01:56:11Z|source/runner/board.go|1|A concurrent fork can discard an attempts-limit failure that",
+    "2026-12-22T01:56:12Z|source/runner/board.go|1|Retry work multiplies with nesting despite the per-try ceili",
+    "2026-12-22T01:56:13Z|source/runner/engine.go|1|The public Run documentation leads execution-record consumer"
+  ],
+  "prompt_sha256": "d1d53823404349fb4061ceffb9255f1cd638c16650405fdf384d9799385c415c",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 61.1,
+  "cost_usd": 1.194006,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.358 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "3207346a95e3",
+      "decision": "dismiss",
+      "reason": "The trace is accurate: a try waits for its backoff inside the active walk, so the run keeps its slot, and a poll with no free slot starts nothing. But the hour-long wait is the workflow author's own `backoff_ms`, documented as a fixed wait between tries. How many runs execute at once is the Host's setting. The runner does what both of them configured, so what a long configured wait holds meanwhile is not a defect.",
+      "evidence": [
+        "source/runner/board.go:1397",
+        "docs/adr/0013-control-flow-nests.md:474-475",
+        "source/runner/runner.go:105-111",
+        "source/runner/scheduler.go:289-291"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The length of the wait belongs to whoever writes the workflow, and the number of slots to the Host through WithMaxConcurrentRuns (default 5). The queued run is delayed, not lost: it stays due in the Store and starts when a slot frees. I searched the runner's retry waits, the scheduler's poll and the ADRs, and found no promise that a retry wait releases its slot.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "79819bea4e6e",
+      "decision": "dismiss",
+      "reason": "The race exists: `report` keeps only the first error, so an attempts-limit error reported just after a sibling's ordinary failure is discarded, and an enclosing try may handle the sibling's failure. It needs two separate unlikely conditions at once: a try whose `attempts` is above 1000, and a sibling branch failing in the short window after the limit error is raised and before it is reported. The outcome is the documented rule that the first branch to fail fails the fork. It is also the outcome when the sibling fails before the nested try is reached. The over-limit try never runs its body, so no retry budget is exceeded.",
+      "evidence": [
+        "source/runner/board.go:938-945",
+        "source/runner/board.go:960-966",
+        "source/runner/board.go:1356-1358",
+        "source/runner/board.go:896-903"
+      ],
+      "needs": [
+        {
+          "condition": "A nested try in one branch declares or resolves `attempts` above the maximum of 1000, a value the runner refuses",
+          "line": "source/runner/board.go:1356"
+        },
+        {
+          "condition": "A sibling branch's own failure is reported in the instant between the limit error being raised and its branch reporting it",
+          "line": "source/runner/board.go:941"
+        }
+      ],
+      "not_worth_fixing": true,
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a07d41599718",
+      "decision": "dismiss",
+      "reason": "Nested tries do multiply, because each entry into an inner try starts with a fresh budget. That is what a try is specified to do: each attempt re-runs the whole body, and the 1000 limit is stated per try. ADR 0038 states the same multiplication for a try around a Step policy. Reaching a billion calls takes an author who writes three nested tries of 1000 attempts, no backoff and handlers that fail again. How often a workflow retries belongs to its author, so a missing run-wide limit is not a defect.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:474-477",
+        "docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:16",
+        "source/runner/board.go:1271-1274",
+        "source/runner/board.go:1377-1400"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the `attempts` values in the Go, YAML, TypeScript and JSON files and the retry text in the docs. The workflows and fixtures I found use small budgets, the only values near or above the limit are in tests of the limit itself, and nothing shows or recommends nested tries with budgets near 1000. The retry count is the author's own choice, and the runner makes the calls that were asked for.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "917d114be233",
+      "decision": "dismiss",
+      "reason": "The comment is not public documentation. It sits on the unexported method `engine.run`, and it points to the unexported function `errorType`, so an integration reading the package's documentation sees neither. The exported documentation is correct: the code constants are described as the codes given in place of the error's type to failures no try catches, and `ErrorCodeAttemptsLimit` is listed there with its meaning. The full mapping is also stated on `recordedCode`.",
+      "evidence": [
+        "source/runner/engine.go:752",
+        "source/runner/errors.go:38-49",
+        "source/runner/record.go:783-789"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched for callers of `engine.run` and for other text describing the record's codes. The only direct caller found is the test helper at source/runner/served_test.go:211. The exported Runner, Failure and package documentation do not say that an attempts-limit failure is recorded as `error`. A consumer of the record is told the right code by the exported constant, so nobody misclassifies the failure by following the public contract.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 59923,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.194006,
+    "usage": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 118591,
+      "cache_read_input_tokens": 478610,
+      "output_tokens": 7475,
+      "output_tokens_details": {
+        "thinking_tokens": 1424
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 118591,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 2185,
+          "cache_read_input_tokens": 118807,
+          "cache_creation_input_tokens": 5153,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 5153
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 14,
+        "outputTokens": 7475,
+        "cacheReadInputTokens": 478610,
+        "cacheCreationInputTokens": 118591,
+        "webSearchRequests": 0,
+        "costUSD": 1.194006,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1424,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 118591,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 30,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"3207346a95e3\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The trace is accurate: a try waits for its backoff inside the active walk, so the run keeps its slot, and a poll with no free slot starts nothing. But the hour-long wait is the workflow author's own `backoff_ms`, documented as a fixed wait between tries. How many runs execute at once is the Host's setting. The runner does what both of them configured, so what a long configured wait holds meanwhile is not a defect.\",\n    \"evidence\": [\"source/runner/board.go:1397\", \"docs/adr/0013-control-flow-nests.md:474-475\", \"source/runner/runner.go:105-111\", \"source/runner/scheduler.go:289-291\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"The length of the wait belongs to whoever writes the workflow, and the number of slots to the Host through WithMaxConcurrentRuns (default 5). The queued run is delayed, not lost: it stays due in the Store and starts when a slot frees. I searched the runner's retry waits, the scheduler's poll and the ADRs, and found no promise that a retry wait releases its slot.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"79819bea4e6e\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The race exists: `report` keeps only the first error, so an attempts-limit error reported just after a sibling's ordinary failure is discarded, and an enclosing try may handle the sibling's failure. It needs two separate unlikely conditions at once: a try whose `attempts` is above 1000, and a sibling branch failing in the short window after the limit error is raised and before it is reported. The outcome is the documented rule that the first branch to fail fails the fork. It is also the outcome when the sibling fails before the nested try is reached. The over-limit try never runs its body, so no retry budget is exceeded.\",\n    \"evidence\": [\"source/runner/board.go:938-945\", \"source/runner/board.go:960-966\", \"source/runner/board.go:1356-1358\", \"source/runner/board.go:896-903\"],\n    \"needs\": [\n      {\"condition\": \"A nested try in one branch declares or resolves `attempts` above the maximum of 1000, a value the runner refuses\", \"line\": \"source/runner/board.go:1356\"},\n      {\"condition\": \"A sibling branch's own failure is reported in the instant between the limit error being raised and its branch reporting it\", \"line\": \"source/runner/board.go:941\"}\n    ],\n    \"not_worth_fixing\": true,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"a07d41599718\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"Nested tries do multiply, because each entry into an inner try starts with a fresh budget. That is what a try is specified to do: each attempt re-runs the whole body, and the 1000 limit is stated per try. ADR 0038 states the same multiplication for a try around a Step policy. Reaching a billion calls takes an author who writes three nested tries of 1000 attempts, no backoff and handlers that fail again. How often a workflow retries belongs to its author, so a missing run-wide limit is not a defect.\",\n    \"evidence\": [\"docs/adr/0013-control-flow-nests.md:474-477\", \"docs/adr/0038-a-step-policy-retries-one-handler-call-and-layers-under-core-try.md:16\", \"source/runner/board.go:1271-1274\", \"source/runner/board.go:1377-1400\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched the `attempts` values in the Go, YAML, TypeScript and JSON files and the retry text in the docs. The workflows and fixtures I found use small budgets, the only values near or above the limit are in tests of the limit itself, and nothing shows or recommends nested tries with budgets near 1000. The retry count is the author's own choice, and the runner makes the calls that were asked for.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"917d114be233\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The comment is not public documentation. It sits on the unexported method `engine.run`, and it points to the unexported function `errorType`, so an integration reading the package's documentation sees neither. The exported documentation is correct: the code constants are described as the codes given in place of the error's type to failures no try catches, and `ErrorCodeAttemptsLimit` is listed there with its meaning. The full mapping is also stated on `recordedCode`.\",\n    \"evidence\": [\"source/runner/engine.go:752\", \"source/runner/errors.go:38-49\", \"source/runner/record.go:783-789\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched for callers of `engine.run` and for other text describing the record's codes. The only direct caller found is the test helper at source/runner/served_test.go:211. The exported Runner, Failure and package documentation do not say that an attempts-limit failure is recorded as `error`. A consumer of the record is told the right code by the exported constant, so nobody misclassifies the failure by following the public contract.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 60614
+  }
+}

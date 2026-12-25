@@ -45,7 +45,7 @@ func TestLoadWhoseLockCannotBeOpenedFailsWithNothingLost(t *testing.T) {
 
 func TestLoadAtAnUnresolvableHeadFailsWithNothingLostAndReleasesTheLock(t *testing.T) {
 	r := newRepo(t)
-	r.openReview(func(string, string) error { return nil })
+	r.openReview(func(string) error { return nil })
 	r.recordPass(nil, "")
 	r.unbornHead()
 	ledger, lost, err := Load(r.dir, "local")
@@ -57,7 +57,7 @@ func TestLoadAtAnUnresolvableHeadFailsWithNothingLostAndReleasesTheLock(t *testi
 
 func TestLoadOfALedgerWhoseLastHeadIsNotInHistoryNamesItLost(t *testing.T) {
 	r := newRepo(t)
-	r.openReview(func(string, string) error { return nil })
+	r.openReview(func(string) error { return nil })
 	r.recordPass(nil, "")
 	recorded := r.head()
 	r.commit("a.go", 1)

@@ -9,85 +9,73 @@ import (
 	"time"
 )
 
-// Callers of one Store take the lock in the order they asked, so one that asks
-// again the moment it lets go does not keep another waiting until ErrBusy.
-func TestACallerThatKeepsTakingTheLockLetsAnotherIn(t *testing.T) {
-	s, err := Open(t.TempDir(), 0)
+// A caller that has waited is served before one that comes back for the lock.
+// Without an order, the Collector's requests can keep the lock from one of
+// their own until it gives up, and that request's usage rows are lost.
+func TestAWaitingCallerGetsTheLockBeforeOneThatReturnsForIt(t *testing.T) {
+	dir := t.TempDir()
+	held, err := acquire(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var turns atomic.Int64
-	stop, held, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var served atomic.Bool
+	waited := make(chan error, 1)
 	go func() {
-		for {
-			lk, err := s.acquire()
-			if err != nil {
-				done <- err
-				return
-			}
-			if turns.Add(1) == 1 {
-				close(held)
-			}
-			time.Sleep(5 * time.Millisecond)
-			if err := lk.release(); err != nil {
-				done <- err
-				return
-			}
-			select {
-			case <-stop:
-				done <- nil
-				return
-			default:
-			}
+		lk, err := acquire(dir)
+		if err == nil {
+			served.Store(true)
+			err = lk.release()
 		}
+		waited <- err
 	}()
-	<-held
-	for range 10 {
-		before := turns.Load()
-		lk, err := s.acquire()
-		if err != nil {
-			t.Errorf("the second caller never got the lock: %v", err)
+
+	const returns = 20
+	for range returns {
+		time.Sleep(lockPoll / 2) // time for the waiter to be in line
+		if err := held.release(); err != nil {
+			t.Fatal(err)
+		}
+		if held, err = acquire(dir); err != nil {
+			t.Fatal(err)
+		}
+		if served.Load() {
 			break
 		}
-		if waited := turns.Load() - before; waited > 3 {
-			t.Errorf("the second caller waited out %d turns of the first", waited)
-		}
-		if err := lk.release(); err != nil {
-			t.Error(err)
-		}
 	}
-	close(stop)
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
-}
-
-// A caller waits no longer behind another caller of the same Store than behind
-// another process, and one that gave up leaves nothing held.
-func TestAcquireGivesUpBehindACallerOfTheSameStore(t *testing.T) {
-	s, err := Open(t.TempDir(), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held, err := s.acquire()
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	if _, err := s.WithDestination("elsewhere").acquire(); !errors.Is(err, ErrBusy) {
-		t.Fatalf("a second acquire = %v, want ErrBusy", err)
-	}
-	if waited := time.Since(start); waited < lockWait || waited > 4*lockWait {
-		t.Errorf("a second acquire gave up after %v, want about %v", waited, lockWait)
+	if !served.Load() {
+		t.Errorf("the lock was retaken %d times ahead of a caller waiting for it", returns)
 	}
 	if err := held.release(); err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.acquire()
-	if err != nil {
-		t.Fatalf("acquire once the lock is free = %v", err)
+	if err := <-waited; err != nil {
+		t.Errorf("the waiter was refused: %v", err)
 	}
-	if err := again.release(); err != nil {
-		t.Error(err)
+}
+
+// The wait stays bounded for a caller in line, and giving up leaves the line
+// usable for the next one.
+func TestACallerGivesUpOnAHeldLockAndTheNextIsServed(t *testing.T) {
+	dir := t.TempDir()
+	held, err := acquire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := acquire(dir); !errors.Is(err, ErrBusy) {
+		t.Errorf("err = %v, want ErrBusy", err)
+	}
+	if waited := time.Since(start); waited < lockWait || waited > 2*lockWait {
+		t.Errorf("gave up after %s, want about %s", waited, lockWait)
+	}
+	if err := held.release(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := acquire(dir)
+	if err != nil {
+		t.Fatalf("the lock was not free after its release: %v", err)
+	}
+	if err := next.release(); err != nil {
+		t.Fatal(err)
 	}
 }

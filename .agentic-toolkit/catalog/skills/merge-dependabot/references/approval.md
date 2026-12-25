@@ -8,8 +8,9 @@ comment's body is REFERENCE.md section 4's.
 Find it among the comments the run's own account wrote:
 
 ```bash
-comment_id="$(gh api --paginate "repos/$repo/issues/$n/comments" \
-  | jq -rs --arg me "$me" '[add | .[] | select(.user.login == $me
+# with `pages` defined as in references/triage.md
+comment_id="$(pages "repos/$repo/issues/$n/comments?" \
+  | jq -rs --arg me "$me" '[.[] | select(.user.login == $me
         and (.body | startswith("<!-- agtk:merge-dependabot approval-requested")))]
       | sort_by(.created_at) | first | .id // empty')"
 ```

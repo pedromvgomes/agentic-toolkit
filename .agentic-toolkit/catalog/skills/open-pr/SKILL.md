@@ -4,7 +4,7 @@ description: |
   Ship the current branch: update the documentation for the modules it touched, stage what the work taught into the memory store,
   push, open the pull request under the repo's git rules, and put it through a posted panel review that loops until nothing
   is left to fix and every thread is answered. Usable on its own for any finished branch, and the step `implement-backlog-item` forks to once its review loop
-  comes back clean. Trigger on "open a PR", "open the PR for this branch", "ship this branch", "raise a pull request", "let's get
+  has ended, clean or not. Trigger on "open a PR", "open the PR for this branch", "ship this branch", "raise a pull request", "let's get
   this reviewed".
 requires:
   - agents/wrap-session-reviewer
@@ -43,13 +43,12 @@ Stop, and say which applies, if any of these hold:
   second is not a thing to recover from.
 
   ```bash
-  gh pr list --head <branch> --state open --json number,url,isCrossRepository \
-    --jq '.[] | select(.isCrossRepository == false) | .url'
+  gh api "repos/{owner}/{repo}/pulls?state=open&head={owner}:<branch>" \
+    --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | .html_url'
   ```
 
-  Only a pull request with `isCrossRepository == false` counts. `--head` matches a branch name
-  alone, and a fork can open a pull request whose head carries the same name; counting it would
-  refuse to open this branch's own.
+  Only a pull request whose head is in this repository counts. A fork can open one whose head
+  carries the same branch name; counting it would refuse to open this branch's own.
 
 Follow the repo's git rules for everything below: establish the layout, read the GitHub user
 from the root `.envrc` before any `gh` call, and never merge.
@@ -187,6 +186,9 @@ gh pr create --base <base> --title "$(cat "$title")" --body-file <body>
 rm -f "$title"
 ```
 
+Where GraphQL is refused, the git instruction's REST form of `gh pr create` takes the same title,
+base and body file.
+
 The body says what the change does and why, and links whatever it closes. When the caller names
 a backlog item, the body carries `Closes #<item>`; on a Feature's last slice it also carries
 `Closes #<feature>`. The caller says which applies, and this skill does not decide it. The body
@@ -201,6 +203,11 @@ step's, and a question here about whether to fix would stop a run that has nobod
 Name no panel. The review manifest's defaults put a pull request on its own panel, so the change
 is read by a model trained differently from the one that read it locally, and an escalation
 rule that fires still applies; a named panel would silence both.
+
+When the branch's local review left findings open, this first review posts them too, each with its
+history, and they block approval like any other. A local review that did not end clean is therefore
+no reason not to open the pull request. They are read from the local review's ledger, so run this
+from the clone that holds it. When the run says on stderr that one could not be added, report it.
 
 This review is pass 1 of the next step's loop and counts against its cap: a second reading, not
 a repeat of any local one. Report the posted review's URL, the panel that ran, and how many

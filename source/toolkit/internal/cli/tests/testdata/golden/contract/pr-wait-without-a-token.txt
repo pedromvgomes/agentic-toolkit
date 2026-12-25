@@ -10,5 +10,5 @@ exit: 6
   "waiting_threads": [],
   "answered_unresolved": 0,
   "referral_pending": false,
-  "error": "no GitHub token to read o/r#7 with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its pull requests and checks, or run `gh auth login` (`gh auth token --hostname github.com` failed: exit status 1)"
+  "error": "no GitHub token to read o/r#7 with: set GH_TOKEN or GITHUB_TOKEN to a token that can read its contents, pull requests, checks and commit statuses, or run `gh auth login` (`gh auth token --hostname github.com` failed: exit status 1)"
 }

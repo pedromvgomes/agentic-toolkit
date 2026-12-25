@@ -61,15 +61,14 @@ If every task is `done` or `dropped` and `body_changed` is unset, check for a pu
 from this repository:
 
 ```bash
-gh pr list --repo "$repo" --head "$branch" --state open \
-  --json number,url,isCrossRepository,headRepositoryOwner,baseRefName \
-  | jq -r --arg base "$source" \
-      '.[] | select(.isCrossRepository == false and .baseRefName == $base) | "\(.number) \(.url)"'
+gh api "repos/$repo/pulls?state=open&per_page=100&head=${repo%%/*}:$branch" \
+  | jq -r --arg base "$source" --arg repo "$repo" \
+      '.[] | select(.head.repo.full_name == $repo and .base.ref == $base) | "\(.number) \(.html_url)"'
 ```
 
-`--head` matches a branch name alone, and the name is public — it is in the progress comment — so
-a fork can open a pull request whose head carries the same name. Only a pull request with
-`isCrossRepository == false` and `baseRefName` equal to `$source` is this item's; every other one
+The branch name is public — it is in the progress comment — so a fork can open a pull request
+whose head carries the same name. Only a pull request whose head is in `$repo` and whose base is
+`$source` is this item's; every other one
 the list returns is ignored, never reviewed, waited on, labelled or linked.
 
 Exactly one matches → it is `$pr`, its URL `$pr_url`, and the run skips to step 8's review loop
@@ -82,7 +81,8 @@ as step 8 does, through "Changing the item's state label":
 agtk backlog state "$item" --to agtk:in-review
 ```
 
-The loop's outcomes are step 8's, in `references/review.md`: clean, stalled and capped go on to
+The loop applies the owner's answers before its first pass, so an answer given since the last run is
+carried out here. The loop's outcomes are step 8's, in `references/review.md`: clean, stalled and capped go on to
 step 9, stalled and capped reported as not clean with the loop-report comment's link; no
 verdict, rejected and left for a person → **stop** (`agtk:needs-human`), and an **unchecked
 thread** is the same `agtk:needs-human` stop, linking each thread and never quoting its text. The loop resumes from
@@ -122,8 +122,9 @@ and it is run here before step 7.
 
 Each review loop keeps its run state in a ledger outside the worktree, one per phase: `local`
 for `review-implementation`, `pr` for the loop on the pull request ("The ledger" in
-`pr-review-resolver/references/triage.md`). It survives the session that wrote it, so a restart
-that reaches a loop reads it before running anything:
+`pr-review-resolver/references/triage.md`). It survives the session that wrote it, the `pr` one on every
+clone and the `local` one on this clone alone, so a restart that reaches a loop reads it before running
+anything:
 
 ```bash
 agtk code-review loop status --phase local   # or --phase pr
@@ -150,8 +151,8 @@ agtk code-review loop status --phase local   # or --phase pr
   counts against the cap, or `capped` when no pass is left, which is acted on as that outcome
   is.
 - **A lost ledger** — absent although the progress comment or the pull request shows the loop
-  under way, unreadable, or recording a head no longer in the branch's history — is set aside by
-  `begin`. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
+  under way, unreadable, or recording a head no longer in the branch's history — is replaced by
+  `begin`. A `pr` ledger that cannot be reached is not lost: the command stops with the reason. The phase restarts at pass 1 over the full diff with the pass counter reset, and the
   report, and unattended the closing or stop comment, says the ledger was lost and the phase
   restarted. A rebase at step 7 rewrites every head the `local` ledger recorded, so a restart
   whose source moved always restarts that phase. The `pr` ledger is not lost that way: once the

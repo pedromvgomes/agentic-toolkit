@@ -6,19 +6,19 @@ anchors:
   - path: source/toolkit/internal/bump/linkguard.go
     blob: 1bb82279b22e
   - path: source/toolkit/internal/bump/provider.go
-    blob: bcf32d3032e8
+    blob: d4ecd49b65c0
   - path: source/toolkit/internal/bump/compare.go
-    blob: 787a661625b2
+    blob: d72afa7fcb31
 confidence: suspect
 ---
 
-`Provider.Provide` wraps every fetched tree in `guardLinks` (`bump/linkguard.go:20`), which Lstats each path component
+`Provider.Provide` (`bump/provider.go:235`) wraps every fetched tree in `guardLinks` (`bump/linkguard.go:20`), which Lstats each path component
 from the repository root and refuses a symlink anywhere on the way, so a candidate tag that commits a directory above a
 definition (such as `definitions/skills`) as a link out of the checkout cannot make `hashTree` read the operator's
 files; `lstatPath` in `compare.go` only sees the sub-FS below that point. A link that is the last component is still
-answered by `Lstat`/`ReadLink` so `hashLink` records it. `originOf` (`provider.go:292`) returns the whole url for
+answered by `Lstat`/`ReadLink` so `hashLink` records it. `originOf` (`provider.go:299`) returns the whole url for
 `file://`, not a shared `file://` origin, so a test fixture that needs a newly reached source on a pinned origin must
 put it in the pinned repository under another ref (`gitfixture` cannot commit symlinks, which is why the guard is
 tested over `os.DirFS`). `Compare` hashes the locked side over both the moved row and any lock row at the candidate
-ref, or content the other row provides reads as added and the Pin comes out proposed. Only the two function locations
-were checked when curating. See [[anchored-symlinks-are-refused-not-followed]].
+ref, or content the other row provides reads as added and the Pin comes out proposed. The guard and
+`originOf` were read when curating; the `gitfixture` and `Compare` claims were not. See [[anchored-symlinks-are-refused-not-followed]].

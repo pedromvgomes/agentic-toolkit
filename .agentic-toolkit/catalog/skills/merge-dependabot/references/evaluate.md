@@ -17,10 +17,11 @@ What each exit of `agtk pr wait` means here:
 | 7 | no checks on the head: there is no CI to wait for, and the rest of the evaluation decides. |
 | 1, 2 | with empty stdout, the command did not start (a malformed reference, a usage error): fix the invocation. Action needed is 8, never 2. |
 | 8 | `failing` names the failed checks and statuses → the fix loop. A `waiting_threads` entry is a review thread a person or a reviewer opened; the run never answers or resolves one, so the pull request is **needs a human fix**, linking each thread and never quoting it. |
+| 9 | nothing needs action, and a review loop on the pull request waits for its owner's answer → **needs a human fix**, linking the pull request. |
 
 ## Reading the checks without a token
 
-**Without a token** — a cloud session — the run polls for itself under the same verdicts and the
+**Without a token** — a cloud session may hold none — the run polls for itself under the same verdicts and the
 same 2-hour cap: every 5 minutes, waiting as a background command or with whatever the harness
 offers to wake the session later, never a long foreground sleep. Each poll reads, for the current
 head, the check runs and commit statuses through the session's GitHub tools, and counts
@@ -32,7 +33,7 @@ A major bump's breaking changes are read before it is merged, whatever its check
 checks prove only what the tests exercise.
 
 - The release notes and changelog dependabot quotes in the body, and the upstream's own for every
-  version between the two: `gh api "repos/<upstream>/releases" --paginate`, or its `CHANGELOG`.
+  version between the two: `pages "repos/<upstream>/releases?"` (`references/triage.md`), or its `CHANGELOG`.
 - Each breaking change, matched against how this repository uses the package —
   `git grep -n '<package or module path>'` in the worktree — and its impact on that use stated in
   one line.

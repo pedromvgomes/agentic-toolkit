@@ -2,9 +2,11 @@ package tests
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,8 +30,13 @@ type prGitHub struct {
 	statuses  string
 	comments  string
 	threads   string
+	// repo is the repository the head branch is in.
+	repo string
 	// viewer is the login GET /user answers for the token.
 	viewer string
+	// loop is the state of feat's review loop on agtk-state, and empty when there
+	// is none.
+	loop string
 }
 
 func cleanPR() *prGitHub {
@@ -41,6 +48,7 @@ func cleanPR() *prGitHub {
 		statuses:  `[]`,
 		comments:  `[]`,
 		threads:   `[]`,
+		repo:      "o/r",
 		viewer:    "agent-bot",
 	}
 }
@@ -51,7 +59,8 @@ func (g *prGitHub) handle(r *http.Request) (int, string) {
 	case "GET /user":
 		return 200, `{"login":"` + g.viewer + `"}`
 	case "GET /repos/o/r/pulls/7":
-		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + waitBase + `"},"head":{"sha":"` + head + `"}}`
+		return 200, `{"number":7,"state":"` + g.state + `","base":{"sha":"` + waitBase + `","repo":{"full_name":"o/r"}},` +
+			`"head":{"sha":"` + head + `","ref":"feat","repo":{"full_name":"` + g.repo + `"}}}`
 	case "GET /repos/o/r/actions/runs":
 		if r.URL.Query().Get("head_sha") != head {
 			break
@@ -61,6 +70,11 @@ func (g *prGitHub) handle(r *http.Request) (int, string) {
 		return 200, `{"total_count":` + count(g.runs) + `,"check_runs":` + g.runs + `}`
 	case "GET /repos/o/r/commits/" + head + "/status":
 		return 200, `{"state":"pending","total_count":` + count(g.statuses) + `,"statuses":` + g.statuses + `}`
+	case "GET /repos/o/r/contents/loops/feat/pr.json":
+		if g.loop == "" || r.URL.Query().Get("ref") != "agtk-state" {
+			break
+		}
+		return 200, g.loop
 	case "GET /repos/o/r/issues/7/comments":
 		return 200, g.comments
 	case "POST /graphql":
@@ -224,6 +238,110 @@ func TestPRWaitCountsAThreadTheTokensAccountAnsweredAndListsOnlyTheWaitingOne(t 
 	}
 	if !strings.Contains(stdout, "answered unresolved threads: 1") || !strings.Contains(stderr, "0 waiting threads, 1 answered") {
 		t.Errorf("the answered thread is not reported:\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+}
+
+// loopAsking is the state of feat's loop holding questions, a JSON array.
+func loopAsking(questions string) string {
+	return `{"version":1,"phase":"pr","branch":"feat","max":5,"created":"t","unreliable":null,"open":null,"steps":[],"entries":[],"questions":` + questions + `}`
+}
+
+// asksOwner is thread id, which opens as the review loop's question does, opened by
+// an account of the kind given and last written on by last.
+func asksOwner(id int, path, root, kind, last string) string {
+	return `{"path":"` + path + `","isResolved":false,"isOutdated":false,"comments":{"nodes":[{"fullDatabaseId":"` + strconv.Itoa(id) + `","body":` +
+		`"<!-- agtk:question v1 id=abcdefgh2347 pass=3 options=defer,stop finding=0123456789ab -->\n\n**This bug needs your decision.**",` +
+		`"viewerDidAuthor":false,"author":{"login":"` + root + `","__typename":"` + kind + `"}}]},"latest":{"nodes":[{"author":{"login":"` + last + `"}}]}}`
+}
+
+// loopQuestion is a question as the loop's state holds it, on thread id.
+func loopQuestion(id int, closed bool) string {
+	return fmt.Sprintf(`{"id":"abcdefgh2347","pass":3,"options":["defer","stop"],"finding":"0123456789ab","thread":%d,"bot":"review-app[bot]","closed":%v}`, id, closed)
+}
+
+// The loop's state says whether a question is open, so the wait reads no reply, no
+// label and nobody's permission, and it needs no checkout of the repository.
+func TestPRWaitExitsQuestionOpenWhileTheLoopWaitsForItsOwner(t *testing.T) {
+	withToken(t)
+	pr := cleanPR()
+	pr.threads = `[` + asksOwner(10, "calc.go", "review-app", "Bot", "reader") + `]`
+	fake := useGitHub(t, pr.handle)
+	pr.loop = loopAsking(`[` + loopQuestion(10, false) + `]`)
+
+	code, stdout, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--json")
+	var got struct {
+		Verdict        string          `json:"verdict"`
+		WaitingThreads []prwait.Thread `json:"waiting_threads"`
+		Questions      []prwait.Thread `json:"questions"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
+	}
+	if code != 9 || got.Verdict != "question-open" || len(got.WaitingThreads) != 0 || len(got.Questions) != 1 || got.Questions[0].Path != "calc.go" {
+		t.Errorf("exit %d with %+v, stderr:\n%s", code, got, stderr)
+	}
+	for _, request := range fake.requests {
+		if !strings.HasPrefix(request, "GET ") && request != "POST /graphql" || strings.Contains(request, "/collaborators/") || strings.Contains(request, "/labels") {
+			t.Errorf("the wait made %s", request)
+		}
+	}
+	_, stdout, stderr = runBacklog(t, "pr", "wait", "o/r#7")
+	if !strings.Contains(stdout, "questions for the owner:\n  \"calc.go\"") || !strings.Contains(stderr, "1 questions for the owner") {
+		t.Errorf("the question is not reported:\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+
+	pr.loop = loopAsking(`[` + loopQuestion(10, true) + `]`)
+	if code, stdout, _ = runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean || !strings.Contains(stdout, "answered unresolved threads: 1") {
+		t.Errorf("once the answer is applied: exit %d\n%s", code, stdout)
+	}
+}
+
+// Anybody can write the marker, so a thread the loop does not name waits like any
+// other, whoever opened it, and hides no question.
+func TestPRWaitTakesNoThreadForAQuestionByWhatItSays(t *testing.T) {
+	withToken(t)
+	pr := cleanPR()
+	pr.threads = `[` + asksOwner(11, "forged.go", "mallory", "User", "mallory") + `,` + asksOwner(12, "lint.go", "github-actions", "Bot", "github-actions") + `,` +
+		asksOwner(10, "calc.go", "review-app", "Bot", "review-app") + `]`
+	useGitHub(t, pr.handle)
+	if code, stdout, _ := runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitActionNeeded || strings.Contains(stdout, "questions for the owner") {
+		t.Errorf("with no state: exit %d\n%s", code, stdout)
+	}
+	pr.loop = loopAsking(`[` + loopQuestion(10, false) + `]`)
+	code, stdout, _ := runBacklog(t, "pr", "wait", "o/r#7")
+	if code != prwait.ExitActionNeeded || !strings.Contains(stdout, "waiting threads:\n  \"forged.go\"") || !strings.Contains(stdout, "\n  \"lint.go\"") ||
+		!strings.Contains(stdout, "questions for the owner:\n  \"calc.go\"") {
+		t.Errorf("exit %d\n%s", code, stdout)
+	}
+
+	// A fork's author names its branch, and may name it as one whose loop asks.
+	pr.repo, pr.threads = "mallory/r", `[]`
+	if code, stdout, _ := runBacklog(t, "pr", "wait", "o/r#7"); code != prwait.ExitClean {
+		t.Errorf("a fork whose branch is named as another's: exit %d\n%s", code, stdout)
+	}
+}
+
+func TestPRWaitTakesStateItCannotReadForNoVerdict(t *testing.T) {
+	for name, state := range map[string]struct {
+		status     int
+		body, want string
+	}{
+		"malformed":    {200, loopAsking(`"none"`), "the review loop's state of feat is unreadable"},
+		"not answered": {500, `{"message":"boom"}`, "GitHub answered 500"},
+		"refused":      {403, `{"message":"Resource not accessible by personal access token"}`, "GitHub refused this token access"},
+	} {
+		withToken(t)
+		pr := cleanPR()
+		useGitHub(t, func(r *http.Request) (int, string) {
+			if r.URL.Path == "/repos/o/r/contents/loops/feat/pr.json" {
+				return state.status, state.body
+			}
+			return pr.handle(r)
+		})
+		code, _, stderr := runBacklog(t, "pr", "wait", "o/r#7", "--poll", "1ms")
+		if code != prwait.ExitCouldNotRead || strings.Count(stderr, state.want) != 3 {
+			t.Errorf("%s: exit %d:\n%s", name, code, stderr)
+		}
 	}
 }
 

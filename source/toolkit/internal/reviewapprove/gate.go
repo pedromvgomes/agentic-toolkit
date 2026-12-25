@@ -7,6 +7,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
 
@@ -40,6 +41,9 @@ type Inputs struct {
 	Reviews []githubapp.SubmittedReview
 	// Threads are every comment thread on it, with the replies on each.
 	Threads []githubapp.AnsweredThread
+	// Owner is what the newest Owner question about each finding came to, by
+	// fingerprint. A finding no question names is absent.
+	Owner map[string]OwnerAnswer
 }
 
 // Check reports every reason this head may not be approved.
@@ -207,6 +211,11 @@ func ReviewChain(reviews []githubapp.SubmittedReview, head string) ([]reviewrun.
 // conversation it opened is over. A thread resolved with no answer, or
 // answered and left open, is neither.
 //
+// A finding whose owner was asked about it is cleared by their answer. A reply
+// on its own thread does not stand in for one, because the loop replies there
+// itself to say that the owner decides. Only a direction leaves it to that
+// reply: it has the code changed, and the reply says how.
+//
 // A carried finding that reached no thread blocks nothing, as it did when it
 // was reported — unless it quotes an instruction addressed at the reviewer.
 // That one is a deadlock that only a review of the whole change can lift,
@@ -254,6 +263,15 @@ func carried(in Inputs, head reviewrun.ReviewMarker) []Refusal {
 				continue
 			}
 			if _, cleared := clearedBy(thread); cleared {
+				continue
+			}
+			owner, asked := in.Owner[f.Fingerprint]
+			if owner.clears(thread) {
+				continue
+			}
+			if asked && owner.Option != reviewpost.OptionDirect {
+				refusals = append(refusals, owner.refusal(in.Number, fmt.Sprintf("%s %s on %s, carried from the review of %s",
+					f.Severity, f.Fingerprint, threadLocation(thread), earlier.Head)))
 				continue
 			}
 			if thread.Resolved && answeredByWriter(thread) {
@@ -306,8 +324,9 @@ func deadlocks(marker reviewrun.ReviewMarker) []Refusal {
 // answered.
 //
 // A finding is answered by changing the code, in which case the next review
-// does not report it and it is not here, or by saying on its thread that it is
-// not a defect. Those are the two ways, and both are acts on the pull request.
+// does not report it and it is not here, by saying on its thread that it is
+// not a defect, or by its owner's answer to a question about it. Those are the
+// three ways, and each is an act on the pull request.
 func unanswered(in Inputs, marker reviewrun.ReviewMarker) []Refusal {
 	byFingerprint := agtkThreads(in.Threads)
 	var refusals []Refusal
@@ -329,6 +348,12 @@ func unanswered(in Inputs, marker reviewrun.ReviewMarker) []Refusal {
 			continue
 		}
 		if _, cleared := clearedBy(thread); cleared {
+			continue
+		}
+		if owner, asked := in.Owner[f.Fingerprint]; owner.clears(thread) {
+			continue
+		} else if asked {
+			refusals = append(refusals, owner.refusal(in.Number, fmt.Sprintf("%s %s on %s", f.Severity, f.Fingerprint, threadLocation(thread))))
 			continue
 		}
 		missing := fmt.Sprintf("%s %s on %s is neither fixed nor marked a false positive",

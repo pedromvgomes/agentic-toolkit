@@ -11,20 +11,22 @@ import (
 // taken before OpenReview and released once RecordReview returns, so two runs
 // on the same branch and phase cannot both open or continue a pass and spend
 // a panel on it: the ledger holds nothing between the two that would refuse
-// the second, and RecordReview refuses it only after its review has run.
+// the second, and RecordReview refuses it only after its review has run. It is
+// held by one repository on one machine, on either phase, so a run of the pr phase
+// on another machine is refused only there.
 type ReviewLock struct {
 	f *os.File
 }
 
 // LockReview takes the phase's review lock: a flock on <phase>.review.lock
-// beside the phase's ledger, which the kernel releases when the process dies,
-// so a run that crashes never leaves a stale lock behind. It is not the
-// ledger's lock, <phase>.json.lock, which every write of the ledger holds only
-// from its load to its save: the review lock is held across a whole panel, and
-// OpenReview and RecordReview each take the ledger's lock inside it. A lock another run holds is
-// refused at once, writing `refused:` and its reason to stderr and returning
-// 1; any other error is returned. On a platform without flock the lock is
-// taken and excludes nothing.
+// beside the path of the phase's ledger, which the kernel releases when the
+// process dies, so a run that crashes never leaves a stale lock behind. It is not
+// the ledger's lock, <phase>.json.lock, which a write of the local ledger holds
+// only from its load to its save: the review lock is held across a whole panel,
+// and OpenReview and RecordReview each take the ledger's lock inside it. A lock
+// another run holds is refused at once, writing `refused:` and its reason to
+// stderr and returning 1; any other error is returned. On a platform without
+// flock the lock is taken and excludes nothing.
 func LockReview(o Options, phase string) (*ReviewLock, int, error) {
 	lp := newLoop(o)
 	l, err := lp.lockReview(phase)
@@ -33,7 +35,7 @@ func LockReview(o Options, phase string) (*ReviewLock, int, error) {
 }
 
 func (lp *loop) lockReview(phase string) (*ReviewLock, error) {
-	ledger, _, err := ledgerPath(lp.git, phase)
+	ledger, err := ledgerPath(lp.git, phase)
 	if err != nil {
 		return nil, err
 	}

@@ -48,7 +48,10 @@ through — the callers that reach it and the callees it relies on. Then:
   trigger it in the code as it ships, and somebody loses something by it. Find what supplies the
   value or state the scenario needs: a configuration or caller the code would accept, but nobody
   ships or documents, does not. Give both on the decision: `reachable_by`, the `path:line` of that
-  caller, entry point or documentation, and `loses`, who loses what. The checker refuses a fix without them. A reachable finding that leaks,
+  caller, entry point or documentation, and `loses`, who loses what. Give `needs` too: each unlikely
+  condition the scenario depends on, with the `path:line` that makes it one, and an empty list when it
+  happens in normal use. List only conditions that stand on their own, never one that follows from
+  another. The checker refuses a fix without the three. A reachable finding that leaks,
   corrupts or bypasses access is always fixed. Before you write the change, find
   how the repository already handles the finding's concern elsewhere (redaction, escaping,
   authorisation, validation, error wrapping) and route the fix through that mechanism, naming it
@@ -67,6 +70,11 @@ through — the callers that reach it and the callees it relies on. Then:
   for every caller and entry point first: `not_worth_because` says what you searched and did not
   find, or why nobody loses anything, and `evidence` cites the callers or code that show it. That
   a fix is hard, or was tried and failed, is never the reason.
+- **dismiss as not worth fixing, on its `needs`** when the scenario is reachable but has two or more
+  `needs` and a `harm` of `none` or `silent`: the checker refuses to fix it. Set
+  `not_worth_fixing: true` and give those `needs`, which are the reason, with `evidence` citing the
+  code they come from. One condition is not enough, and a `harm` of `security` or `data` is fixed
+  however rare it is. Never stretch the list to close a bug, nor shorten it to have one fixed.
 - **dismiss as yielding nothing** (`no_gain: true`) only under every condition "Findings that
   yield nothing" lists: the scenario needs an input somebody chose, your evidence cites where
   that input is set, `no_gain_because` names who can write it there, the capability writing it
@@ -77,7 +85,7 @@ through — the callers that reach it and the callees it relies on. Then:
   writer from a cited line, or `harm` is not `none`, escalate.
 - **escalate** when the code does not settle whether the scenario happens, or whether anything
   reaches it. That a scenario is unlikely is not a reason. Set `local_fix: true` only when you can
-  give `reachable_by` and `loses`, and the fix stays inside the finding's own file, changes no
+  give `reachable_by`, `loses` and `needs`, and the fix stays inside the finding's own file, changes no
   exported signature, adds no dependency and is a few lines.
 - **escalate** every `security:prompt-injection` finding, and every one filed under a
   sub-category of it such as `security:prompt-injection:suppression`, whatever the code shows,
@@ -95,7 +103,7 @@ decision: a real pre-existing defect is still `fix`, and the origin is the Fixer
 
 Set `harm` on every decision to what the scenario damages: `security`, `data`, `silent` or
 `none`. `harm` is absolute: what the scenario damages, never discounted by who could cause it.
-Set `not_worth_because` only on a dismissal as not worth fixing, and `no_gain_because` only on a
+Set `not_worth_because` only on a dismissal as not worth fixing that does not rest on `needs`, and `no_gain_because` only on a
 no-gain dismissal.
 
 Decide each finding on its own. You are not told what earlier passes decided, and do not guess.
@@ -108,6 +116,7 @@ fingerprint you were not:
 ```json
 {"decisions": [{"fingerprint": "…", "decision": "fix|dismiss|escalate",
   "reason": "…", "evidence": ["path:line"], "reachable_by": "path:line", "loses": "…",
+  "needs": [{"condition": "…", "line": "path:line"}],
   "not_worth_fixing": false, "not_worth_because": "…", "no_gain": false, "no_gain_because": "…", "harm": "none|security|data|silent", "fix": "…", "fix_files": ["path"],
   "local_fix": false, "intricate": false}]}
 ```
@@ -116,6 +125,6 @@ For a `fix` decision, `fix_files` lists the files the fix changes, relative to t
 root. A fix does not have to change the finding's own file (it can be a document, a test or the
 caller), and naming where it lands is how the report shows that.
 
-Paths are relative to the repository root. Every cited line, `reachable_by` included, must exist at HEAD: the checker
+Paths are relative to the repository root. Every cited line, `reachable_by` and those of `needs` included, must exist at HEAD: the checker
 refuses the whole pass when one does not. The pass is then corrected and recorded again, with
-every valid `harm`, and every decision that was not a dismissal, held as first given.
+every valid `harm` and `needs`, and every decision that was not a dismissal, held as first given.

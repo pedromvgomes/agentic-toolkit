@@ -11,7 +11,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
 )
 
-// fakeGitHub answers the three calls approval makes, and records the one it
+// fakeGitHub answers the calls approval makes, and records the one it
 // writes.
 type fakeGitHub struct {
 	reviews    []githubapp.SubmittedReview
@@ -20,6 +20,8 @@ type fakeGitHub struct {
 	// sent is the payload CreateReview was called with, and is nil when it
 	// was not called at all.
 	sent *githubapp.ReviewPayload
+	// permissionReads counts the calls to ReadPermission.
+	permissionReads int
 }
 
 func (f *fakeGitHub) ReadSubmittedReviews(context.Context, int) ([]githubapp.SubmittedReview, error) {

@@ -11,7 +11,7 @@ import (
 
 // openReview opens or continues the local phase's pass for a review, with
 // ready run before anything is written.
-func (r *repo) openReview(ready func(branch, head string) error) (Pass, result) {
+func (r *repo) openReview(ready func(branch string) error) (Pass, result) {
 	r.t.Helper()
 	var p Pass
 	res := r.run(func(o Options) (int, error) {
@@ -60,8 +60,8 @@ func (r *repo) recordPass(commits []string, originBase string) {
 // nothing is printed on stdout.
 func TestOpenReviewOpensTheFirstPassOfAPhaseWithNoLedger(t *testing.T) {
 	r := newRepo(t)
-	var readyFor, readyAt string
-	p, res := r.openReview(func(branch, head string) error { readyFor, readyAt = branch, head; return nil })
+	var readyFor string
+	p, res := r.openReview(func(branch string) error { readyFor = branch; return nil })
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("the first review's pass did not open (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
 	}
@@ -71,9 +71,6 @@ func TestOpenReviewOpensTheFirstPassOfAPhaseWithNoLedger(t *testing.T) {
 	}
 	if readyFor != "feat" {
 		t.Errorf("ready was handed %q, want the ledger's branch", readyFor)
-	}
-	if readyAt != r.head() {
-		t.Errorf("ready was handed head %q, want HEAD %s", readyAt, r.head())
 	}
 	wantFields(t, "status", r.status(), map[string]any{"next": "open", "step": "pass", "max": float64(DefaultMax), "passes": 0.0})
 }
@@ -88,8 +85,8 @@ func TestOpenReviewContinuesAnOpenPassThatHoldsNoReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var readyAt string
-	again, res := r.openReview(func(_, head string) error { readyAt = head; return nil })
+	ready := 0
+	again, res := r.openReview(func(string) error { ready++; return nil })
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("the pass was not continued (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
 	}
@@ -97,8 +94,8 @@ func TestOpenReviewContinuesAnOpenPassThatHoldsNoReview(t *testing.T) {
 	if again != first {
 		t.Errorf("the continued pass is %+v, want %+v", again, first)
 	}
-	if readyAt != first.Head {
-		t.Errorf("ready was handed head %q, want the commit the pass began at, %s", readyAt, first.Head)
+	if ready != 1 {
+		t.Errorf("ready ran %d times, want 1", ready)
 	}
 	after, err := os.ReadFile(r.ledgerFile())
 	if err != nil {
@@ -290,8 +287,8 @@ func TestOpenReviewContinuesAReviewlessPassAtAHEADThatMovedOnFromItsStart(t *tes
 	r.recordPass([]string{fix}, origin)
 	opened := r.mustOpenReview()
 	moved := r.commit("a.go", 2)
-	var readyAt string
-	p, res := r.openReview(func(_, head string) error { readyAt = head; return nil })
+	ready := 0
+	p, res := r.openReview(func(string) error { ready++; return nil })
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("the pass was not continued at the moved HEAD (exit %d):\n%s%s", res.code, res.stdout, res.stderr)
 	}
@@ -302,8 +299,8 @@ func TestOpenReviewContinuesAReviewlessPassAtAHEADThatMovedOnFromItsStart(t *tes
 	if opened.Number != p.Number || opened.ReviewBase != p.ReviewBase {
 		t.Errorf("continuing moved the pass from %+v to %+v", opened, p)
 	}
-	if readyAt != moved {
-		t.Errorf("ready was handed head %q, want the moved HEAD %s", readyAt, moved)
+	if ready != 1 {
+		t.Errorf("ready ran %d times, want 1", ready)
 	}
 	open, _ := r.ledger()["open"].(map[string]any)
 	wantFields(t, "the continued pass", open, map[string]any{"head": moved, "pass": 2.0, "review_base": first.Head})
@@ -421,7 +418,7 @@ func TestOpenReviewKeepsAReviewlessPassWhereItBeganWhenReadyRefusesTheMovedHEAD(
 	r := newRepo(t)
 	p := r.mustOpenReview()
 	r.commit("a.go", 1)
-	_, res := r.openReview(func(string, string) error { return ledgerdoc.Refuse("the pull request is elsewhere") })
+	_, res := r.openReview(func(string) error { return ledgerdoc.Refuse("the pull request is elsewhere") })
 	wantFailure(t, "a moved HEAD ready refused", res, "refused: the pull request is elsewhere\n")
 	if head := r.ledger()["open"].(map[string]any)["head"]; head != p.Head {
 		t.Errorf("a refused review moved the pass's head to %v, want %s", head, p.Head)
@@ -432,7 +429,7 @@ func TestOpenReviewKeepsAReviewlessPassWhereItBeganWhenReadyRefusesTheMovedHEAD(
 // tracked file is refused as begin refuses it.
 func TestOpenReviewWritesNothingItRefuses(t *testing.T) {
 	r := newRepo(t)
-	_, res := r.openReview(func(string, string) error { return ledgerdoc.Refuse("the pull request is elsewhere") })
+	_, res := r.openReview(func(string) error { return ledgerdoc.Refuse("the pull request is elsewhere") })
 	wantFailure(t, "a review ready refused", res, "refused: the pull request is elsewhere\n")
 	if _, err := os.Stat(r.ledgerFile()); !os.IsNotExist(err) {
 		t.Errorf("a review ready refused wrote a ledger: %v", err)
@@ -458,7 +455,7 @@ func TestALedgerWhoseReviewIsMalformedIsLost(t *testing.T) {
 // A ledger that loads reports nothing lost.
 func TestLoadReportsNothingLostForALedgerThatLoads(t *testing.T) {
 	r := newRepo(t)
-	r.openReview(func(string, string) error { return nil })
+	r.openReview(func(string) error { return nil })
 	r.recordPass(nil, "")
 	ledger, lost, err := Load(r.dir, "local")
 	if err != nil || ledger == nil || lost != "" {

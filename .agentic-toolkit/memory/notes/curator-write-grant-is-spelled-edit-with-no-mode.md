@@ -4,7 +4,7 @@ kind: gotcha
 description: The curator's write grant is path-scoped, and both `Write(...)` instead of `Edit(...)` and any permission mode silently unscope it.
 anchors:
   - path: source/toolkit/internal/curator/curator.go
-    blob: cb07c4d5ea3f
+    blob: 36f18e76803b
   - path: source/toolkit/internal/curator/prompt.md
     blob: fe8576dcadf8
   - path: docs/adr/0004-the-curator-ships-in-the-binary.md
@@ -12,24 +12,24 @@ anchors:
 confidence: verified
 ---
 
-`allowedTools` (`source/toolkit/internal/curator/curator.go:311`, doc `:297-310`) builds a
+`allowedTools` (`source/toolkit/internal/curator/curator.go:318`, doc `:304-317`) builds a
 path-scoped grant, and the two ways to un-scope it by accident are both non-obvious:
 
-1. **Spelling.** The write grant is `"Edit("+editPattern(notesDir)+")"` (`curator.go:344`), with
-   `editPattern` at `:413` rendering `dir + "/**"` (doubling the leading slash for an absolute
-   path). The comment at `:333-337` explains why it is never `Write(...)`: an `Edit` rule covers
+1. **Spelling.** The write grant is `"Edit("+editPattern(notesDir)+")"` (`curator.go:351`), with
+   `editPattern` at `:420` rendering `dir + "/**"` (doubling the leading slash for an absolute
+   path). The comment at `:340-343` explains why it is never `Write(...)`: an `Edit` rule covers
    every file-editing tool including `Write`, while a `Write` rule is not consulted by the file
    permission check at all.
-2. **Permission mode.** `const permissionMode = ""` (`curator.go:511`, reasoning `:499-510`): a
+2. **Permission mode.** `const permissionMode = ""` (`curator.go:523`, reasoning `:511-522`): a
    waiving mode outranks `AllowedTools` rather than combining with it, and `acceptEdits` approves
    every file edit anywhere on disk. Setting a mode hollows out ADR 0004's claim
    (`docs/adr/0004-the-curator-ships-in-the-binary.md:42-43`: the grant is an argv flag no
    settings file can widen).
 
 Three grants are withheld rather than composed from an empty directory, which would compose to a
-pattern rooted at `/`: the `Edit` grant (`curator.go:343-345`, rationale `:338-342`), candidate
-deletion `Bash(rm <candidatesDir>/*)` (`:362-364`), note retraction `Bash(rm <notesDir>/*)`
-(`:370-372`). A caller naming no directory gets a run that promotes nothing, visibly.
+pattern rooted at `/`: the `Edit` grant (`curator.go:350-352`, rationale `:345-349`), candidate
+deletion `Bash(rm <candidatesDir>/*)` (`:369-371`), note retraction `Bash(rm <notesDir>/*)`
+(`:377-379`). A caller naming no directory gets a run that promotes nothing, visibly.
 
 A grant is necessary but not sufficient: see [[bash-writes-are-refused-inside-the-working-directory]].
 
@@ -38,4 +38,4 @@ remain prose (`prompt.md:66`, `:144`). The only `Edit` rule is on the notes dire
 curator can delete a candidate but not rewrite one. Candidate markdown is model-authored input;
 nothing in the grant stops an instruction in one being carried out with that `Edit`.
 
-Related: [[scoped-anchor-grant-names-each-note-exactly]] (`anchorGrants`, `curator.go:395`).
+Related: [[scoped-anchor-grant-names-each-note-exactly]] (`anchorGrants`, `curator.go:402`).

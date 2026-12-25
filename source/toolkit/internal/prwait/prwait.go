@@ -1,7 +1,7 @@
 // Package prwait watches one pull request until a poll reaches a verdict:
-// clean, something needing action, the head moving, the pull request closing,
-// no checks registered on the head, the cap running out, or GitHub not
-// answering.
+// clean, something needing action, a question only the owner can answer, the
+// head moving, the pull request closing, no checks registered on the head, the
+// cap running out, or GitHub not answering.
 //
 // It reads and decides, and nothing else. Every read goes through Reader,
 // which a token's githubapp.ReadClient satisfies; nothing here writes to
@@ -56,6 +56,9 @@
 //     failure calls for can answer the thread. lydite/referral waits for a
 //     person and never counts as running, and the placeholder of a head with
 //     no checks does not either.
+//   - Question open: Options.Questions names a question of the review loop that
+//     waits for the owner, and nothing needs action. It is decided once nothing
+//     is still running, as action needed is.
 //   - No checks: the head has no check runs and no statuses on a second
 //     judged poll. One empty poll is pending, because CI registers its checks
 //     a moment after a push; a head still bare a poll interval later has no
@@ -90,6 +93,14 @@
 // opened, or anybody else spoke last on, is judged as above, so copying
 // lydite's text into a comment does not hide it.
 //
+// A thread that asks an Owner question of the review loop is never waiting: the
+// session cannot answer it. The loop's own state (Options.Questions) says which
+// threads those are and which questions are open, and nothing written on the pull
+// request does: a thread that only carries a question's marker is judged as any
+// other, whoever opened it. An open question is reported whatever was replied on
+// its thread and whether or not that is resolved. The thread of one that is closed
+// counts as answered, waiting for a person to resolve it.
+//
 // Only a person resolves a thread, so an answered thread stays unresolved
 // until one does. It is reported as a count beside the verdict and never
 // holds the wait: counting it as waiting would make every pull request with
@@ -113,7 +124,8 @@
 // # Read failures
 //
 // A poll whose reads fail is no verdict: the next poll tries again. Three
-// consecutive failed polls end the wait as could-not-read.
+// consecutive failed polls end the wait as could-not-read. The loop's state is
+// one of the reads: state that cannot be read never says there is no question.
 package prwait
 
 import (
@@ -175,6 +187,7 @@ const (
 	Closed       Verdict = "closed"
 	CouldNotRead Verdict = "could-not-read"
 	NoChecks     Verdict = "no-checks"
+	QuestionOpen Verdict = "question-open"
 )
 
 // The exit code each verdict ends `agtk pr wait` with. 1 is the code of a
@@ -191,6 +204,7 @@ const (
 	ExitClosed       = 5
 	ExitCouldNotRead = 6
 	ExitNoChecks     = 7
+	ExitQuestionOpen = 9
 )
 
 // ExitCode is the exit code v ends the command with.
@@ -208,6 +222,8 @@ func (v Verdict) ExitCode() int {
 		return ExitClosed
 	case NoChecks:
 		return ExitNoChecks
+	case QuestionOpen:
+		return ExitQuestionOpen
 	}
 	return ExitCouldNotRead
 }
@@ -235,9 +251,12 @@ type Options struct {
 	// read, and only a thread wholly by that account is left out of the
 	// thread judgement. DefaultLyditeApp when empty.
 	LyditeApp string
-	// FailFast ends the wait on the first poll that finds a failure or a
-	// waiting thread, with checks still running. Left unset, a failure or a
-	// waiting thread is judged only once nothing is pending: a check still
+	// Questions reads the Owner questions of the pull request's review loop, on
+	// every poll. The loop asked none when it is nil.
+	Questions func(githubapp.PullRequest) ([]Question, error)
+	// FailFast ends the wait on the first poll that finds a failure, a
+	// waiting thread or an open question, with checks still running. Left
+	// unset, each is judged only once nothing is pending: a check still
 	// running can supersede the failure, and a thread can be answered by
 	// the fix the failure calls for.
 	FailFast bool
@@ -250,14 +269,24 @@ type Options struct {
 	Progress func(PollReport)
 }
 
+// Question is an Owner question of the review loop.
+type Question struct {
+	// Thread is the ReviewThread.ID of its thread, and zero while it has none.
+	Thread int64
+	// Open reports that the loop waits for its answer.
+	Open bool
+}
+
 // PollReport is one poll's outcome, for a progress line.
 type PollReport struct {
 	Poll           int
 	Pending        int
 	Failing        int
 	WaitingThreads int
+	// Questions counts the open Owner questions.
+	Questions int
 	// AnsweredThreads counts the unresolved threads the token's account
-	// spoke last on.
+	// spoke last on, and the Owner questions that are not open.
 	AnsweredThreads int
 	// ReadErr is set when the poll's reads failed and nothing was judged.
 	ReadErr error
@@ -283,12 +312,12 @@ type Item struct {
 	URL   string `json:"url"`
 }
 
-// Thread is one review thread that is waiting.
+// Thread is one review thread that is waiting, or that asks an open question.
 type Thread struct {
 	Path     string `json:"path"`
 	Outdated bool   `json:"outdated"`
-	// Excerpt is the first line of the thread's opening comment, cut to
-	// excerptLimit runes.
+	// Excerpt is the first line of the thread's opening comment, past a marker it
+	// opens with, cut to excerptLimit runes.
 	Excerpt string `json:"excerpt"`
 }
 
@@ -306,9 +335,12 @@ type Result struct {
 	Failing        []Item
 	Pending        []Item
 	WaitingThreads []Thread
+	// Questions are the open Owner questions, which are never among
+	// WaitingThreads: only the owner can answer one.
+	Questions []Thread
 	// AnsweredUnresolved counts the unresolved threads whose latest comment
-	// the token's account wrote: answered, and waiting on a person to
-	// resolve them.
+	// the token's account wrote, and the Owner questions that are not open:
+	// answered, and waiting on a person to resolve them.
 	AnsweredUnresolved int
 	// Viewer is the login of the account the token belongs to, empty until
 	// it has been read.
@@ -337,7 +369,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		lyditeApp = DefaultLyditeApp
 	}
 	start := clock.Now()
-	res := Result{Failing: []Item{}, Pending: []Item{}, WaitingThreads: []Thread{}}
+	res := Result{Failing: []Item{}, Pending: []Item{}, WaitingThreads: []Thread{}, Questions: []Thread{}}
 	finish := func(v Verdict) Result {
 		res.Verdict = v
 		res.Elapsed = clock.Now().Sub(start)
@@ -350,7 +382,7 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 	failures, emptyPolls := 0, 0
 	for {
 		res.Polls++
-		poll, err := read(ctx, reader, opts.Number, res.HeadSHA, &res.Viewer)
+		poll, err := read(ctx, reader, opts, res.HeadSHA, &res.Viewer)
 		if err == nil {
 			res.State = poll.pr.State
 			switch {
@@ -375,9 +407,9 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 		} else {
 			failures = 0
 			res.Err = nil
-			j := judge(poll, res.Viewer, lyditeApp, opts.WaitForReferral)
+			j := judge(poll, res.Viewer, lyditeApp, opts)
 			res.Failing, res.Pending, res.WaitingThreads, res.ReferralPending = j.failing, j.pending, j.waiting, j.referral
-			res.AnsweredUnresolved = j.answered
+			res.AnsweredUnresolved, res.Questions = j.answered, j.questions
 			now := clock.Now()
 			if j.lyditeRunning {
 				lyditeRunningAt = now
@@ -393,12 +425,16 @@ func Wait(ctx context.Context, reader Reader, opts Options) Result {
 			}
 			report(opts, PollReport{
 				Poll: res.Polls, Pending: len(j.pending), Failing: len(j.failing),
-				WaitingThreads: len(j.waiting), AnsweredThreads: j.answered,
+				WaitingThreads: len(j.waiting), AnsweredThreads: j.answered, Questions: len(j.questions),
 			})
 			switch {
 			case (len(j.failing) > 0 || len(j.waiting) > 0) && (opts.FailFast || j.settled()):
 				res.Lydite = lyditeDetail(poll.comments, lyditeApp, lyditeRunningAt)
 				return finish(ActionNeeded)
+			// A head just pushed has no checks yet, and one that fails is work
+			// that comes before the question.
+			case len(j.questions) > 0 && (opts.FailFast || j.settled()) && (!j.empty || emptyPolls >= MaxEmptyPolls):
+				return finish(QuestionOpen)
 			case emptyPolls >= MaxEmptyPolls:
 				return finish(NoChecks)
 			case len(j.pending) == 0:
@@ -434,6 +470,7 @@ type polled struct {
 	statuses  githubapp.CombinedStatus
 	comments  []githubapp.IssueComment
 	threads   []githubapp.ReviewThread
+	questions []Question
 }
 
 // read makes one poll's reads. The head's checks are read only once the pull
@@ -441,9 +478,10 @@ type polled struct {
 // request or a moved head is a verdict with no need of them. The viewer is
 // read while *viewer is empty, and a failure to read it fails the poll: a
 // thread cannot be judged answered or waiting without it.
-func read(ctx context.Context, reader Reader, number int, watched string, viewer *string) (polled, error) {
+func read(ctx context.Context, reader Reader, opts Options, watched string, viewer *string) (polled, error) {
 	var p polled
 	var err error
+	number := opts.Number
 	if p.pr, err = reader.ReadPullRequest(ctx, number); err != nil {
 		return polled{}, fmt.Errorf("read pull request %d: %w", number, err)
 	}
@@ -478,6 +516,11 @@ func read(ctx context.Context, reader Reader, number int, watched string, viewer
 	if p.threads, err = reader.ReadReviewThreads(ctx, number); err != nil {
 		return polled{}, fmt.Errorf("read the review threads on pull request %d: %w", number, err)
 	}
+	if opts.Questions != nil {
+		if p.questions, err = opts.Questions(p.pr); err != nil {
+			return polled{}, fmt.Errorf("read the questions of pull request %d's review loop: %w", number, err)
+		}
+	}
 	return p, nil
 }
 
@@ -485,7 +528,10 @@ func read(ctx context.Context, reader Reader, number int, watched string, viewer
 type judgement struct {
 	failing, pending []Item
 	waiting          []Thread
-	// answered counts the unresolved threads the viewer spoke last on.
+	// questions are the open Owner questions.
+	questions []Thread
+	// answered counts the unresolved threads the viewer spoke last on, and the
+	// Owner questions that are not open.
 	answered int
 	// empty reports a head with no check runs and no statuses at all.
 	empty    bool
@@ -498,8 +544,8 @@ type judgement struct {
 // passingConclusions are the check run conclusions a clean head may carry.
 var passingConclusions = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-func judge(p polled, viewer, lyditeApp string, waitForReferral bool) judgement {
-	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}}
+func judge(p polled, viewer, lyditeApp string, opts Options) judgement {
+	j := judgement{failing: []Item{}, pending: []Item{}, waiting: []Thread{}, questions: []Thread{}}
 	runs, bare := current(p.runs, p.workflows)
 	for _, run := range runs {
 		url := run.HTMLURL
@@ -517,7 +563,7 @@ func judge(p polled, viewer, lyditeApp string, waitForReferral bool) judgement {
 		case status.State == "success":
 		case status.State == "pending" && status.Context == referralContext:
 			j.referral = true
-			if waitForReferral {
+			if opts.WaitForReferral {
 				j.pending = append(j.pending, item)
 			}
 		case status.State == "pending":
@@ -533,18 +579,39 @@ func judge(p polled, viewer, lyditeApp string, waitForReferral bool) judgement {
 		j.empty = true
 		j.pending = append(j.pending, Item{Kind: "none", Name: "no checks registered on the head", State: "pending"})
 	}
+	asks := map[int64]Question{}
+	for _, q := range p.questions {
+		if q.Thread != 0 {
+			asks[q.Thread] = q
+		}
+	}
+	read := map[int64]bool{}
 	for _, thread := range p.threads {
+		read[thread.ID] = true
+		named := Thread{Path: thread.Path, Outdated: thread.Outdated, Excerpt: excerpt(thread.Body)}
+		q, asked := asks[thread.ID]
 		switch {
+		case q.Open:
+			j.questions = append(j.questions, named)
 		case thread.Resolved:
 		case lyditeThread(thread, lyditeApp):
-		case answeredBy(thread, viewer):
+		case asked || answeredBy(thread, viewer):
 			j.answered++
 		default:
-			j.waiting = append(j.waiting, Thread{Path: thread.Path, Outdated: thread.Outdated, Excerpt: excerpt(thread.Body)})
+			j.waiting = append(j.waiting, named)
+		}
+	}
+	for _, q := range p.questions {
+		if q.Open && (q.Thread == 0 || !read[q.Thread]) {
+			j.questions = append(j.questions, Thread{Excerpt: unposted})
 		}
 	}
 	return j
 }
+
+// unposted stands for a question that has no thread: it was never posted, or its
+// comment was deleted.
+const unposted = "a question of the review loop is on no thread: run `agtk code-review ask` again"
 
 // settled reports that nothing is still running: every pending item is the
 // placeholder for a head with no checks, or lydite/referral, which waits for
@@ -649,7 +716,14 @@ func isLydite(name string) bool {
 const excerptLimit = 120
 
 func excerpt(body string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	body = strings.TrimSpace(body)
+	// A comment agtk posts can open with a marker, which GitHub does not show.
+	if strings.HasPrefix(body, "<!--") {
+		if _, shown, closed := strings.Cut(body, "-->"); closed && strings.TrimSpace(shown) != "" {
+			body = strings.TrimSpace(shown)
+		}
+	}
+	line, _, _ := strings.Cut(body, "\n")
 	line = strings.TrimSpace(line)
 	if runes := []rune(line); len(runes) > excerptLimit {
 		return string(runes[:excerptLimit]) + "…"

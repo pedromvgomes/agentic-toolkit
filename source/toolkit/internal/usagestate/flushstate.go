@@ -149,7 +149,7 @@ func (s *Store) updateFlush(change func(*FlushState)) error {
 // reports false or an error, the file is left as it was, apart from a corrupt
 // one already moved aside.
 func (s *Store) updateFlushIf(change func(*FlushState) (bool, error)) (err error) {
-	lk, err := s.acquire()
+	lk, err := acquire(s.dir)
 	if err != nil {
 		return err
 	}

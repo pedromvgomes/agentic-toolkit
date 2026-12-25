@@ -24,8 +24,9 @@ const (
 		"Granted only when the head carries a review by this installation that reached\n" +
 		"a verdict, every finding at or above the manifest's approval floor is marked a\n" +
 		"false positive on its thread by an account that can push, and every comment\n" +
-		"thread is resolved. Nothing overrides any of it: a finding is answered by\n" +
-		"changing the code or by saying on its thread that it is not a defect.\n" +
+		"thread is resolved. A finding also clears when its owner answered\n" +
+		"`agtk: defer` or `agtk: cleared` on the question `code-review ask` posted\n" +
+		"about it and both threads are resolved. Nothing overrides any of it.\n" +
 		"\n" +
 		"A person types this. No review run reaches it."
 	codeReviewApprovePRUsage = "pull request to approve"

@@ -22,7 +22,7 @@ const repo = "octo/widgets"
 // that reason belongs to and no body handed over.
 func mustRefuse(t *testing.T, f *fakeReader, trustedApp string, want backlog.Reason, wantKind backlog.Kind) *backlog.Refusal {
 	t.Helper()
-	got, refusal := backlog.Verify(context.Background(), f, repo, 7, trustedApp)
+	got, refusal := backlog.Verify(context.Background(), f, repo, 7, trustedApp, "")
 	if refusal == nil {
 		t.Fatalf("Verify trusted the item, want refusal %s", want)
 	}
@@ -44,7 +44,7 @@ func mustRefuse(t *testing.T, f *fakeReader, trustedApp string, want backlog.Rea
 // mustTrust runs Verify and fails unless it hands over the body.
 func mustTrust(t *testing.T, f *fakeReader, trustedApp string) backlog.Verified {
 	t.Helper()
-	got, refusal := backlog.Verify(context.Background(), f, repo, 7, trustedApp)
+	got, refusal := backlog.Verify(context.Background(), f, repo, 7, trustedApp, "")
 	if refusal != nil {
 		t.Fatalf("Verify refused (%s): %s", refusal.Reason, refusal.Message)
 	}

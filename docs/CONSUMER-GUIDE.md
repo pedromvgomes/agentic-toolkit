@@ -522,6 +522,12 @@ its own change is judged against (ADR 0045). A note the branch adds is
 therefore not read until it has merged. `--dry-run` names the notes that apply,
 and `--json` lists them under `notes`, the notes a stack carries included.
 
+`agtk code-review notes` prints every note at a commit (`--ref`, `HEAD` by
+default) with the paths it applies to and what it includes, the notes a stack
+carries first. It is for a reader with no change to match the paths against,
+such as the `repo-code-review` skill of the `repo-review` stack, whose reviewers
+hold the whole repository to them.
+
 ### Notes a stack carries
 
 A stack may list **review notes** in a `review-notes:` list, as definitions of
@@ -570,6 +576,43 @@ Nothing is read by default. A repo with no notes, and no stack carrying any,
 gets no repo section in its prompts; the reviewer still reads the whole tree. A review manifest that sets
 `conventions:` is refused: move each document it lists into a note's
 `include:`.
+
+## Questions from the review loop
+
+When the review loop on a pull request cannot decide something, it asks the
+owner there: an **Owner question** in [CONTEXT.md](../CONTEXT.md).
+
+- `agtk code-review ask --pr N` posts one comment thread per question, as the
+  review App or through the relay, and labels the pull request
+  `agtk:needs-human` with your token. The label has to exist: create it with
+  `agtk backlog labels sync --repo owner/repo`.
+- Reply on the thread, from an account that can push, with a line the question
+  offers: `agtk: defer`, `agtk: direct <how>`, `agtk: more`, `agtk: cleared` or
+  `agtk: stop`.
+- `agtk code-review answers --pr N --apply`, run from a checkout of the pull
+  request's head branch, applies the answers to the loop's ledger and removes the
+  label once no question waits. Without `--apply` it only reports. When the loop
+  has no ledger, it refuses.
+- `agtk pr wait` exits 9 when nothing else needs action and a question waits. A
+  question waits until its answer is applied, whatever was replied. It reads the
+  questions through GitHub's API, so it needs no checkout of the repository.
+- The label is only a signal. Taking it off by hand changes nothing.
+
+The loop keeps its ledger on the branch `agtk-state` of `origin`, one file per
+pull request branch, so any clone can go on with it (ADR 0067). agtk creates that
+branch and pushes to it with your own git credential, and every step of the loop
+needs GitHub to answer. Do not protect the branch or delete it, and allow it
+where your rules restrict new branches. Everybody who can read the repository can read it, dismissal
+reasons included; `agtk code-review approve` never does.
+
+A finding answered `agtk: defer` or `agtk: cleared` stops blocking
+`agtk code-review approve` once its own thread and the question's are both
+resolved. The head still needs a complete review. A finding you were asked about
+and did not answer keeps blocking, even with its thread resolved.
+
+What each reply does, and why a pull request opens even when the review before
+it did not end clean, is in
+[FEATURE-FLOW.md](FEATURE-FLOW.md#when-the-loop-asks-you) (ADR 0068).
 
 ## Memory store
 
@@ -876,6 +919,13 @@ environment; this is harmless when the script has already re-rendered. Without a
 variable and from the file. The mitigation is blast radius, not secrecy: use a signing-only key,
 registered on GitHub only as a signing key, and rotate it. See
 [ADR 0027](adr/0027-cloud-init-signs-with-the-users-own-key-when-one-is-supplied.md) for the decision and the rejected alternatives.
+
+**GitHub from a cloud session.** Some networks refuse GitHub's GraphQL and answer REST, a claude.ai
+cloud session's among them. The skills read over REST for that reason. `gh issue` and `gh pr`
+commands that write need GraphQL, so there the skills write through `gh api` instead, in the forms
+the `git` instruction lists. No stack pre-approves `gh api`, which can write anything the token can:
+an unattended cloud run needs a permission mode, chosen by whoever starts it, that allows those
+calls. `reviewDecision` has no REST form, so there it is reported as unknown, never as approved.
 
 ## Choosing where to apply from
 

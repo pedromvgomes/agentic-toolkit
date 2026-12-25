@@ -8,7 +8,7 @@ anchors:
   - path: source/toolkit/internal/cloudinit/tests/options_test.go
     blob: 6ca5784d774f
   - path: source/toolkit/internal/cloudinit/tests/render_test.go
-    blob: 85a1f309ada9
+    blob: b65fab5c4826
 confidence: verified
 ---
 

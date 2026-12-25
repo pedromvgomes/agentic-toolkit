@@ -491,7 +491,7 @@ func TestPlanInitiativeReadsTheNamedIssueInItsOwnRepositoryBeforeWritingIt(t *te
 		t.Error("plan-initiative does not say, after the passage on the `## Request` section, that everything after it sits under a level-2 heading")
 	}
 	host := strings.Index(flat, "An issue URL is accepted only when its host is `github.com`.")
-	view := strings.Index(flat, `gh issue view "$initiative" --repo "$repo" --json labels,body`)
+	view := strings.Index(flat, `gh api "repos/$repo/issues/$initiative" --jq '{body, labels: [.labels[].name]}'`)
 	stop := strings.Index(flat, "If it carries any `agtk:*` label other than `agtk:initiative`, **stop** without editing it")
 	settle := strings.Index(flat, "Invoke the `settle-decisions` skill on every run")
 	sync := strings.Index(flat, `agtk backlog labels sync --repo "$repo"`)

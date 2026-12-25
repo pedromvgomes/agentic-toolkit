@@ -1,8 +1,9 @@
 // Package reviewloop keeps the review loop's ledger: one per branch and
-// phase, under the git common directory, and decides from it what the phase
-// does next. It opens a step (Begin), reports the phase (Status, Path) and
-// lifts its cap (Raise); the triage checker records each step into it through
-// Ledger's methods, which change nothing else.
+// phase, the local phase's under the git common directory and the pr phase's in
+// the state every clone of the repository reads (loopstate). It decides from the
+// ledger what the phase does next. It opens a step (Begin), reports the phase
+// (Status, Path) and lifts its cap (Raise); the triage checker records each step
+// into it through Ledger's methods, which change nothing else.
 //
 // `loop run` reviews through OpenReview and RecordReview: the first opens the
 // pass a review runs in, or continues the open pass that holds no review yet;
@@ -19,10 +20,18 @@
 // from, to, at), so a phase that ran past its first cap says who allowed it
 // and when.
 //
-// Every command that writes the ledger holds its lock, <phase>.json.lock
-// beside it, from the read to its last save, and takes it once: the ledger is
-// rewritten whole, so a write landing between another writer's read and save
-// would be lost. Load hands the lock to its caller with the Ledger.
+// The ledger is rewritten whole, so a write landing between another writer's read
+// and save would be lost. Every command that writes the local ledger holds its
+// lock, <phase>.json.lock beside it, from the read to its last save, and takes it
+// once; Load hands the lock to its caller with the Ledger. A save of the pr ledger
+// replaces only what its command read, and is refused when another machine wrote
+// meanwhile. State that cannot be read stops the command and is never an absent
+// ledger.
+//
+// Begin and OpenReview, and the triage checker's record, take a step of the pr
+// phase only while HEAD is the branch's head on GitHub, so the ledger names no
+// commit another clone cannot fetch. A recorded commit that is not in the history
+// then only means the branch was rewritten.
 //
 // A report the triage checker rejects leaves its step open: the step keeps the
 // violations, the HEAD each was found at and what the report validly judged
@@ -33,8 +42,9 @@
 // again with nothing locked.
 //
 // A ledger that cannot be read, has the wrong shape, or whose last recorded
-// head left the branch's history is lost: status says why, and begin sets it
-// aside and starts again. Commands that only read the ledger never write it.
+// head left the branch's history is lost: status says why, and begin starts
+// again. The local ledger is set aside in a file beside it; the state branch's
+// history keeps the pr one. Commands that only read the ledger never write it.
 //
 // Exit status: 0 the command succeeded, 1 it refused.
 package reviewloop
@@ -73,8 +83,9 @@ var Steps = []string{"pass", "check"}
 
 // checked are the outcomes the Dismissal check judges: a deferral is a
 // decision that a finding is not fixed here, and is as open to being wrong as
-// a dismissal. An accepted finding is not judged: the owner's decision to live
-// with it is not a claim about the code.
+// a dismissal. An accepted finding is not judged, and neither is a deferral the
+// owner chose (awaits): the owner's decision to live with a finding is not a
+// claim about the code.
 var checked = []string{"dismissed", "deferred"}
 
 type obj = ledgerdoc.Obj
@@ -109,14 +120,15 @@ func now() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05Z")
 }
 
-// Path prints the phase's ledger path and creates the directory that holds
-// it, so a file saved beside the ledger by a shell redirect has somewhere to
-// go before any step has begun. The ledger itself is not created: an empty
-// directory leaves the phase's ledger absent.
+// Path prints the path of the phase's ledger in this repository and creates the
+// directory of that path, where the working files of the phase's steps go, so one
+// saved there by a shell redirect has somewhere to go before any step has begun.
+// The ledger itself is not created. The pr phase's is kept in the shared state and
+// never there, and its working files are this machine's own.
 func Path(o Options, phase string) (int, error) {
 	lp := newLoop(o)
 	return lp.finish(func() error {
-		path, _, err := ledgerPath(lp.git, phase)
+		path, err := ledgerPath(lp.git, phase)
 		if err != nil {
 			return err
 		}
@@ -195,9 +207,10 @@ func (lp *loop) begin(b BeginOptions) error {
 	return lp.printSummary(ledger, extra)
 }
 
-// beginLedger takes the ledger's lock and returns the phase's ledger, holding
-// it, and the ledger_state begin reports; the caller releases it. A missing
-// ledger is created with b.Max as its cap. A lost one is set aside and
+// beginLedger returns the phase's ledger, held, and the ledger_state begin
+// reports; the caller releases it. It refuses, having written nothing, unless HEAD
+// is the commit the phase stands at. A missing ledger is created with b.Max as its
+// cap, and one no step was begun in (unbegun) takes b.Max as if created. A lost one is set aside and
 // replaced by a ledger capped at DefaultMax, or at a lower b.Max the caller
 // gave: its stored cap cannot be read, so a person raises the new one with
 // Raise, and a b.Max above DefaultMax is reported as max_clamped_from rather
@@ -205,45 +218,45 @@ func (lp *loop) begin(b BeginOptions) error {
 // keeps its stored cap: a b.Max given above it is refused, and one equal to or
 // below it changes nothing.
 func (lp *loop) beginLedger(b BeginOptions) (*Ledger, obj, error) {
-	path, branch, err := ledgerPath(lp.git, b.Phase)
+	h, branch, err := homeHere(lp.git, b.Phase)
 	if err != nil {
 		return nil, nil, err
 	}
-	unlock, err := lockLedger(path)
-	if err != nil {
+	if err := h.current(); err != nil {
 		return nil, nil, err
 	}
-	ledger, extra, err := lp.readForBegin(b, path, branch)
-	if err != nil {
-		unlock()
+	if err := h.lock(); err != nil {
 		return nil, nil, err
 	}
-	ledger.unlock = unlock
+	ledger, extra, err := readForBegin(lp.git, b, h, branch)
+	if err != nil {
+		h.release()
+		return nil, nil, err
+	}
 	return ledger, extra, nil
 }
 
-// readForBegin is beginLedger's work under the ledger's lock.
-func (lp *loop) readForBegin(b BeginOptions, path, branch string) (*Ledger, obj, error) {
-	doc, lost, err := load(lp.git, path)
+// readForBegin is beginLedger's work once the ledger is held.
+func readForBegin(git reviewgit.Repo, b BeginOptions, h home, branch string) (*Ledger, obj, error) {
+	stored, lost, err := readStored(git, h)
 	if err != nil {
 		return nil, nil, err
 	}
 	// The cap is checked before a lost ledger is set aside: a refused begin
-	// moves nothing, so its retry still reports the ledger lost. A lost
-	// ledger loads as nil.
-	if (doc == nil || b.MaxGiven) && (b.Max < 1 || b.Max > Cap) {
+	// moves nothing, so its retry still reports the ledger lost.
+	begun := stored != nil && lost == "" && !unbegun(stored)
+	if (!begun || b.MaxGiven) && (b.Max < 1 || b.Max > Cap) {
 		return nil, nil, ledgerdoc.Refuse("--max must be between 1 and %d", Cap) // [lydite:exclude_from_mutation][callers read the ledger only when err is nil]
 	}
-	if doc != nil {
-		if err := keepsStoredCap(b, doc); err != nil {
+	if begun {
+		if err := keepsStoredCap(b, stored); err != nil {
 			return nil, nil, err
 		}
+		return &Ledger{home: h, git: git, doc: stored}, obj{"ledger_state": "resumed"}, nil
 	}
-	var extra obj
-	max := b.Max
-	switch {
-	case lost != "":
-		if err := setAside(path); err != nil {
+	max, extra := b.Max, obj{"ledger_state": "created"}
+	if lost != "" {
+		if err := h.setAside(); err != nil {
 			return nil, nil, err
 		}
 		extra = obj{"ledger_state": "lost", "lost_reason": lost}
@@ -254,16 +267,29 @@ func (lp *loop) readForBegin(b BeginOptions, path, branch string) (*Ledger, obj,
 		if b.MaxGiven && b.Max > DefaultMax {
 			extra["max_clamped_from"] = b.Max
 		}
-	case doc == nil:
-		extra = obj{"ledger_state": "created"}
-	default:
-		extra = obj{"ledger_state": "resumed"}
 	}
-	if doc == nil {
-		doc = obj{"version": Version, "phase": b.Phase, "branch": branch, "max": max,
-			"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
+	doc := obj{"version": Version, "phase": b.Phase, "branch": branch, "max": max,
+		"created": now(), "unreliable": nil, "open": nil, "steps": []any{}, "entries": []any{}}
+	// What the local phase left open is of the change, not of the passes, and its
+	// threads are still on the pull request.
+	if carried := stored["carried_in"]; carried != nil {
+		doc["carried_in"] = carried
 	}
-	return &Ledger{path: path, git: lp.git, doc: doc}, extra, nil
+	// The threads of what a lost ledger asked are on the pull request too, and no
+	// answer on one decides anything here.
+	if asked := questionsOf(stored); len(asked) > 0 {
+		for i := range asked {
+			asked[i].Closed = true
+		}
+		doc["questions"] = questionDocs(asked)
+	}
+	return &Ledger{home: h, git: git, doc: doc}, extra, nil
+}
+
+// unbegun reports whether ledger is as CarryIn created it: no step of the phase was
+// begun and its owner raised no cap, so its cap is still begin's to set.
+func unbegun(ledger obj) bool {
+	return ledger["carried_in"] != nil && ledger["open"] == nil && len(ledgerdoc.AsList(ledger["steps"])) == 0 && ledger["raised"] == nil
 }
 
 // keepsStoredCap refuses a --max given above ledger's stored cap. begin runs
@@ -349,28 +375,33 @@ func (lp *loop) printSummary(ledger *Ledger, extra obj) error {
 func Status(o Options, phase string) (int, error) {
 	lp := newLoop(o)
 	return lp.finish(func() error {
-		path, _, err := ledgerPath(lp.git, phase)
+		h, _, err := homeHere(lp.git, phase)
 		if err != nil {
 			return err
 		}
-		doc, lost, err := load(lp.git, path)
+		ledger, lost, err := load(lp.git, h)
 		if err != nil {
 			return err
 		}
-		if doc == nil {
+		if ledger == nil {
 			state, reason := "absent", any(nil)
 			if lost != "" {
 				state, reason = "lost", lost
 			}
-			return ledgerdoc.Print(lp.Stdout, obj{"ledger": path, "ledger_state": state, "lost_reason": reason,
+			return ledgerdoc.Print(lp.Stdout, obj{"ledger": h.String(), "ledger_state": state, "lost_reason": reason,
 				"next": "review", "base": nil, "passes": 0})
 		}
-		ledger := &Ledger{path: path, git: lp.git, doc: doc}
 		out, err := ledger.Summary(nil)
 		if err != nil {
 			return err
 		}
-		out["entries"] = doc["entries"]
+		out["entries"] = ledger.doc["entries"]
+		if carried := ledger.doc["carried_in"]; carried != nil {
+			out["carried_in"] = carried
+		}
+		if unbegun(ledger.doc) {
+			out["ledger_state"] = "unbegun"
+		}
 		return ledgerdoc.Print(lp.Stdout, out)
 	}())
 }
@@ -384,10 +415,10 @@ type RaiseOptions struct {
 }
 
 // Raise lifts the cap of the phase's ledger to r.Max and records the raise in
-// it, holding the ledger's lock from its read to its save. A phase with no
-// ledger, or a lost one, has no cap to raise. The ledger is an unauthenticated
-// file: the terminal guard on `loop raise` deters an agent's ordinary use of it
-// and stops nothing that edits the file directly, which the shape check can
+// it. A phase with no ledger, or a lost one, has no cap to raise. The pr phase's is
+// raised from any clone with the branch checked out, whatever commit it is at. The
+// ledger is unauthenticated: the terminal guard on `loop raise` deters an agent's ordinary use of it
+// and stops nothing that edits it directly, which the shape check can
 // only bound.
 func Raise(o Options, r RaiseOptions) (int, error) {
 	lp := newLoop(o)

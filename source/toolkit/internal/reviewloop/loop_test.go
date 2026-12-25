@@ -80,6 +80,9 @@ func TestAnUnreadableLedgerIsSetAside(t *testing.T) {
 			if len(lost) != 1 {
 				t.Errorf("the unreadable ledger was not set aside: %v", lost)
 			}
+			if asked, held := r.ledger()["questions"]; held {
+				t.Errorf("a loop that asked nothing starts over holding the questions %v", asked)
+			}
 		})
 	}
 	r := newRepo(t)
@@ -303,7 +306,7 @@ func TestSaveDoesNotWriteThroughASymlinkBesideTheLedger(t *testing.T) {
 	if err := os.Symlink(target, ledger+".tmp"); err != nil {
 		t.Fatal(err)
 	}
-	if err := save(ledger, obj{"version": float64(Version)}); err != nil {
+	if err := save(ledger, validLedger()); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(target); string(got) != "untouched" {
@@ -377,7 +380,7 @@ func TestASaveThatCannotRenameLeavesNoTemporaryFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(ledger, "occupied"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := save(ledger, obj{"version": float64(Version)}); err == nil {
+	if err := save(ledger, validLedger()); err == nil {
 		t.Error("a save over a directory reported success")
 	}
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(ledger), ".local.json.*.tmp"))

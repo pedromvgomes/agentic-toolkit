@@ -34,6 +34,10 @@ var stateTargets = []string{LabelInProgress, LabelInReview, LabelFailed, LabelNe
 // dispatching the item again, goes first.
 var sessionLabels = []string{LabelQueued, LabelInProgress, LabelInReview}
 
+// supersededAtPickup are the labels a session starting work also takes off:
+// each names why the item was waiting, and it no longer is.
+var supersededAtPickup = []string{LabelBlocked, LabelFailed, LabelNeedsHuman}
+
 // StateFailure is one label write SetState could not make.
 type StateFailure struct {
 	Label string `json:"label"`
@@ -52,8 +56,9 @@ type StateResult struct {
 	// StillQueued reports that the item carried agtk:queued and still does:
 	// the Factory dispatches it again until a person takes the label off.
 	StillQueued bool `json:"still_queued"`
-	// NoStateLabel reports that the item ends carrying no session label and
-	// none was added, so it waits for a person.
+	// NoStateLabel reports that the target could not be added and the item
+	// carries no other state label. A detailed item in that shape reads as
+	// ready to queue, so a person has to label it.
 	NoStateLabel bool `json:"no_state_label"`
 }
 
@@ -64,15 +69,19 @@ func ValidState(to string) bool {
 
 // SetState moves one item to the state to: it removes each of agtk:queued,
 // agtk:in-progress and agtk:in-review the item carries, except to itself, and
-// adds to when the item does not carry it. StateNone only removes.
+// adds to when the item does not carry it. A pickup, to agtk:in-progress, also
+// removes agtk:blocked, agtk:failed and agtk:needs-human. StateNone only
+// removes.
 //
 // agtk:queued is never a target. The trust check judges who queued an item by
 // who applied that label (ADR 0028), so no state change may apply it.
 //
-// Removals come first, one call each, because an item left queued while a
-// session works on it is dispatched again; a failed write is recorded and the
-// next is still attempted, so one refusal does not leave the rest undone. The
-// result lists what was written beside the error naming every failure.
+// agtk:queued comes off first, because an item left queued while a session
+// works on it is dispatched again. The target goes on next, and when it cannot
+// the item keeps the other labels it carries: a detailed item with no state
+// label reads as ready to queue. Any other failed write is recorded and the
+// next still attempted. The result lists what was written beside the error
+// naming every failure.
 func SetState(ctx context.Context, store StateStore, number int, to string) (StateResult, error) {
 	res := StateResult{Number: number, To: to, Added: []string{}, Removed: []string{}, Failed: []StateFailure{}}
 	if strings.EqualFold(to, LabelQueued) {
@@ -87,26 +96,42 @@ func SetState(ctx context.Context, store StateStore, number int, to string) (Sta
 	}
 	wasQueued := slices.Contains(carried, LabelQueued)
 
-	for _, label := range sessionLabels {
+	remove := func(label string) {
 		if label == to || !slices.Contains(carried, label) {
-			continue
+			return
 		}
 		if err := store.RemoveLabel(ctx, number, label); err != nil {
 			res.Failed = append(res.Failed, StateFailure{Label: label, Op: "remove", Error: err.Error()})
-			continue
+			return
 		}
 		res.Removed = append(res.Removed, label)
 	}
-	if to != StateNone && !slices.Contains(carried, to) {
+
+	remove(LabelQueued)
+	inState := to == StateNone || slices.Contains(carried, to)
+	if !inState {
 		if err := store.AddLabel(ctx, number, to); err != nil {
 			res.Failed = append(res.Failed, StateFailure{Label: to, Op: "add", Error: err.Error()})
 		} else {
 			res.Added = append(res.Added, to)
+			inState = true
+		}
+	}
+	if inState {
+		for _, label := range sessionLabels[1:] {
+			remove(label)
+		}
+		if to == LabelInProgress {
+			for _, label := range supersededAtPickup {
+				remove(label)
+			}
 		}
 	}
 
 	res.StillQueued = wasQueued && !slices.Contains(res.Removed, LabelQueued)
-	res.NoStateLabel = to != StateNone && !slices.Contains(carried, to) && len(res.Added) == 0
+	res.NoStateLabel = !inState && !slices.ContainsFunc(stateLabels, func(label string) bool {
+		return label != LabelQueued && slices.Contains(carried, label)
+	})
 	if len(res.Failed) == 0 {
 		return res, nil
 	}

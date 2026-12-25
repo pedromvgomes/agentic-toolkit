@@ -32,6 +32,9 @@ func TestBacklogVerifyHelpCarriesTheUsageLine(t *testing.T) {
 	if !strings.Contains(res.Stdout, "agtk backlog verify owner/repo#N") {
 		t.Errorf("backlog verify --help does not carry the usage line on stdout:\n%s", res.Stdout)
 	}
+	if !strings.Contains(res.Stdout, "--sha256") {
+		t.Errorf("backlog verify --help does not list --sha256:\n%s", res.Stdout)
+	}
 }
 
 func TestBacklogStateHelpCarriesTheUsageLine(t *testing.T) {

@@ -4,7 +4,7 @@ kind: invariant
 description: The lexical anchor check is backed by a filesystem containment check at every resolution site, so a symlink in the anchored set is refused rather than hashed through.
 anchors:
   - path: source/toolkit/internal/memory/lint.go
-    blob: 55ed2c6534eb
+    blob: 69162c090427
   - path: source/toolkit/internal/memory/anchor.go
     blob: a8d7491d9e82
   - path: source/toolkit/internal/memory/audit.go
@@ -14,9 +14,9 @@ anchors:
 confidence: verified
 ---
 
-`ValidateAnchorPath` (`source/toolkit/internal/memory/lint.go:26`) is purely lexical — `**`, `filepath.IsAbs`,
+`ValidateAnchorPath` (`source/toolkit/internal/memory/lint.go:27`) is purely lexical — `**`, `filepath.IsAbs`,
 and `filepath.Clean` tested against `..`. It never touches the filesystem, so on its own it
-cannot see a symlink, and the confinement it promises at `:23-25` would be a property of path
+cannot see a symlink, and the confinement it promises at `:24-26` would be a property of path
 *strings* only.
 
 **It is not on its own.** `contained` (`source/toolkit/internal/memory/anchor.go:148`) resolves the whole path
@@ -47,7 +47,7 @@ Two reasons the obvious shortcuts are wrong, both written down beside the code:
 Do not weaken either half on the assumption the other covers it: the lexical check is what
 keeps a written-down anchor honest, and `contained` is what keeps the filesystem from
 contradicting it. Pinned by `TestAuditRefusesAnAnchorUnderASymlinkedDirectory` and its
-neighbours in `source/toolkit/internal/memory/tests/anchor_test.go:331`.
+neighbours in `source/toolkit/internal/memory/tests/anchor_test.go:335`.
 
 Supersedes an earlier note that recorded this as an open gap ("anchor confinement is lexical
 only"); the gap was closed and the note inverted.

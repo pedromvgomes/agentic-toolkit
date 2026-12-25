@@ -71,12 +71,13 @@ It also states precisely what ADR 0006's "no model in a review run holds a GitHu
 protects. The App's key and the installation tokens minted from it stay in `internal/githubapp`,
 which no model-invoking package can import. A token in the operator's environment is a different
 matter, and one this decision does not change: `reviewrun` builds its drivers with
-agentic-driver's ambient credentials, which inherit the parent environment, so a `GH_TOKEN` or
-`GITHUB_TOKEN` the operator exported reaches every reviewer, judge and validator process whether
-or not `agtk` reads it. The fallback reads the variable in `internal/cli` and puts nothing into
-any environment — the guard banning `os.Setenv` and `os.Environ` walks `internal/cli` as well as
-the credential surface. agentic-driver's isolated credentials would build the child environment
-from a fixed list instead; the review pipeline does not use them.
+agentic-driver's ambient credentials, which inherit the parent environment, so `internal/cli`
+removes `GH_TOKEN` and `GITHUB_TOKEN` from it before a panel starts and never puts them back. Their
+values stay in memory, and `internal/reviewgit` hands them only to the git calls that talk to a
+remote. The fallback puts nothing into the process's environment — the guard banning `os.Setenv` and
+`os.Environ` walks `internal/cli` as well as the credential surface. agentic-driver's isolated
+credentials would build the child environment from a fixed list instead; the review pipeline does
+not use them.
 
 Posting on a machine that holds no registration is outside this decision.
 

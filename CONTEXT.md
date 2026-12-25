@@ -231,8 +231,9 @@ _Avoid_: status, result
 **Deferral**:
 A **Finding** the **Fixer** records as real and not fixed in this change, because its fix lies in
 code or behaviour the change is not about. It names an open issue that records the finding, is
-never of a RED finding unless that finding's **Origin** is pre-existing, and goes through the
-**Dismissal check** like a dismissal. It is not a
+never of a RED finding unless that finding's **Origin** is pre-existing or its owner chose the
+deferral in answer to an **Owner question**, and goes through the **Dismissal check** like a
+dismissal unless the owner chose it. It is not a
 dismissal: its thread gets no false-positive marking and keeps waiting for a person. Its issue
 carries `agtk:deferred` and the finding's **Severity** label (`agtk:severity-red`, `-amber` or
 `-green`), and is off the **Backlog** unless it also carries `agtk:backlog-item`.
@@ -550,14 +551,30 @@ _Avoid_: judgement, verdict, validation
 **Worth fixing**:
 What a **Finding** is when its **Failure scenario** can be triggered in the code as it ships, by a
 caller in the tree, an input from outside the program or a public API's documented use, and somebody
-loses something by it. Decided in **Triage** before any fix, and never because a fix failed. A
+loses something by it. One that needs two or more unlikely conditions at once is worth fixing only when
+it would leak, corrupt or bypass access, or its owner answered about it in an **Owner question**.
+Decided in **Triage** before any fix, and never because a fix failed. A
 finding that is not worth fixing is a **Dismissal**.
 _Avoid_: important, valid, actionable
+
+**Redesign**:
+One fresh run's replacement for a fix that kept causing **Finding**s **Worth fixing** after one
+correction. It is handed the original finding and everything the earlier attempts caused, and
+rethinks the approach they share: it may remove what keeps needing fixes. Another patch, or a neater
+rewrite of the same idea, is not one.
+_Avoid_: retry, rework, patch
+
+**Owner question**:
+A **Comment thread** the App opens on a pull request when the review loop cannot go on without its
+owner's decision, with `agtk:needs-human` on the pull request. Answered by a reply from an account
+with write access other than the App. The label is only a signal, and taking it off answers nothing. It is not a **Finding** and its post is not a **Review**.
+_Avoid_: escalation, prompt, approval request
 
 **Dismissal**:
 A **Finding** the **Fixer** has decided not to act on, with the code evidence for it. A finding
 that is not **Worth fixing** is dismissed with its callers cited as evidence, whatever its **Failure
-scenario** would damage if it could happen; one that is reachable and leaks, corrupts or bypasses
+scenario** would damage if it could happen, or, when something reaches it, with the unlikely
+conditions it needs as the reason; one that is reachable and leaks, corrupts or bypasses
 access is never dismissed on that ground. A `security:prompt-injection` finding is never dismissed at
 all. A finding dismissed for yielding nothing needs a limited impact, a cited line showing where its
 hostile input is set and who can write it there, and that writer already holding at least what the
@@ -607,14 +624,16 @@ repository contents is what makes an approval an approval rather than a decorati
 0009.
 
 Granted only when a **Review** exists for the PR's current head commit and reached a verdict,
-every **Finding** it reports at or above the **Severity** floor is marked a **False positive**,
+every **Finding** it reports at or above the **Severity** floor is marked a **False positive**
+or was deferred or cleared by its owner in answer to an **Owner question**,
 and no **Comment thread** on the PR is unresolved. A **Review** that read only what changed since
 an earlier one speaks for the whole change together with it, back to one that read everything; a
 **Finding** from an earlier one that the head's did not repeat is cleared by a **False positive**
 marking, or by an answer from somebody with write access on a thread that is then resolved —
-never by its absence, since the head's **Review** did not read that code. See ADR 0018. Nothing overrides any of it. A defect is
-cleared by changing the code, and a wrong **Finding** by saying so on the PR, and those are the
-only two ways: there is no flag that approves anyway, because one would make the whole of this
+never by its absence, since the head's **Review** did not read that code. See ADR 0018. One its owner
+was asked about waits for their answer instead (ADR 0068). Nothing overrides any of it. A defect is
+cleared by changing the code or by its owner's answer, and a wrong **Finding** by saying so on the PR,
+and those are the only ways: there is no flag that approves anyway, because one would make the whole of this
 a checklist rather than a control.
 
 A **Review** here is presumed to be what a panel actually produced. The one exception is a
@@ -885,8 +904,7 @@ _Avoid_: phase, stage, milestone, chunk
 **Wave**:
 The **Backlog item**s of one **Feature** that may be implemented in parallel: each item's
 **Predecessor**s are done or sit in an earlier wave, and no two items of the wave declare the same
-file. `agtk backlog plan` prints a Feature's waves in the order they run; a wave is done when its
-pull requests have merged.
+file. A wave is done when its pull requests have merged.
 _Avoid_: stage, phase, tier, batch
 
 **Task**:
@@ -950,12 +968,6 @@ behaviour is, how it is told to be done, and a **Mockup** of every screen it tou
 never in a state — and it closes when its last item closes.
 _Avoid_: epic, request issue, parent issue
 
-**Queued Feature**:
-A **Feature** that carries `agtk:feature-queued`, applied by a person with write access, which
-vouches for the bodies of its items as they stood at that moment. Not a state: a Feature still
-has none. No code path of agtk applies the label, as none applies `agtk:queued`.
-_Avoid_: approved feature, released feature
-
 **Initiative**:
 The issue a request is planned under, with the `agtk:initiative` kind label. Its **Feature**s are
 its sub-issues, and a request that plans one Feature still has one. Its body holds the request,
@@ -979,7 +991,7 @@ _Avoid_: legacy label, stale label, old label
 
 **Factory**:
 The loop that starts **Workflow Execution**s from their triggers without a person starting them:
-unblocking **Backlog item**s whose **Predecessor**s are done, sweeping stalled items back to the
+queuing detailed **Backlog item**s whose **Predecessor**s are done, sweeping stalled items back to the
 queue, and dispatching. A Workflow Execution does what its **Workflow Definition**'s **Step**s do
 and nothing more; the one that implements a Backlog item takes it from queued to an open pull
 request and stops there because its own Steps do.
@@ -996,6 +1008,17 @@ key has one holder. Code-capable work in a **Workflow Execution** is done with a
 that Workflow Execution alone, never with the Factory App's. Distinct from the review **App
 registration**, and never the **Relay**.
 _Avoid_: bot, factory token
+
+**Question tool**:
+The tool a session's caller names for everything the session would ask a person: a question, a
+plan to approve, a **Mockup** to look at. Its answer is the maintainer's decision for the skill that
+asked, and never stands in for queuing a **Backlog item** or for a permission.
+_Avoid_: ask tool, prompt, approval tool
+
+**Result tool**:
+The tool a session's caller names for what the session ends with: its report, the reason for a stop,
+and any finished issues, which the caller then writes. Called once, by the skill the caller started.
+_Avoid_: finish tool, output, callback
 
 ### Merge
 
@@ -1215,6 +1238,14 @@ as unpriced with its token counts, never costed at zero.
 _Avoid_: pricing, rate card, cost table
 
 ## Flagged ambiguities
+**"Severity"** — the term is a **Finding**'s RED, AMBER or GREEN. The whole-repository review of the
+`repo-code-review` skill files issues instead, and rates each critical, high, medium or low: say
+**issue severity** for that one. RED reads as critical or high, AMBER as medium, GREEN as low.
+
+**"Verdict"** — the term is the memory store's still-true, now-false or unchecked. What a verifier
+of the `repo-code-review` skill answers about a reported finding (confirmed, refuted or uncertain)
+is a **finding verdict**.
+
 **"Marker"** — the bare noun is a **Signal** synonym to avoid; the HTML comment that carries a
 **Fingerprint** is a **Fingerprint marker**, always both words.
 

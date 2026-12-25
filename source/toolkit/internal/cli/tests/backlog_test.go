@@ -68,7 +68,8 @@ func withToken(t *testing.T) string {
 	return config
 }
 
-// runBacklog runs agtk with args under the App, as the binary does.
+// runBacklog runs agtk with args under the App, as the binary does, in a directory
+// that holds nothing.
 func runBacklog(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var outBuf, errBuf bytes.Buffer
@@ -243,6 +244,72 @@ func TestVerifyTrustsTheLabelOfTheAppNamedByTrustedApp(t *testing.T) {
 	code, _, stderr = runBacklog(t, "backlog", "verify", "o/r#7")
 	if code != 1 || !strings.Contains(stderr, string(backlog.ReasonLabelActorUntrusted)) {
 		t.Errorf("without --trusted-app, exit %d, stderr:\n%s", code, stderr)
+	}
+}
+
+// proxiedItem answers o/r#7 as a trusted item on a network that refuses
+// GraphQL, where only REST answers.
+func proxiedItem(r *http.Request) (int, string) {
+	switch r.Method + " " + r.URL.Path {
+	case "GET /repos/o/r/issues/7":
+		raw, _ := json.Marshal(map[string]any{
+			"number": 7, "state": "open", "body": trustedBody,
+			"user":   map[string]string{"login": "alice", "type": "User"},
+			"labels": []map[string]string{{"name": backlog.LabelQueued}},
+		})
+		return 200, string(raw)
+	case "GET /repos/o/r/issues/7/events":
+		return 200, `[{"id":1,"event":"labeled","created_at":"2026-01-01T00:00:00Z",` +
+			`"actor":{"login":"factory[bot]","type":"Bot"},"label":{"name":"agtk:queued"}}]`
+	case "POST /graphql":
+		return 403, `{"message":"GitHub GraphQL is not available from Claude Code sessions"}`
+	}
+	return trustedItem(r)
+}
+
+func TestVerifyWithAHashHandsOverTheBodyWhereGraphQLIsRefused(t *testing.T) {
+	withToken(t)
+	useGitHub(t, proxiedItem)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "verify", "o/r#7", "--trusted-app", "factory", "--sha256", sha(trustedBody))
+	if code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+	if want := "sha256 " + sha(trustedBody) + "\n" + trustedBody; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+
+	code, stdout, stderr = runBacklog(t, "backlog", "verify", "o/r#7", "--trusted-app", "factory", "--sha256", sha("other"))
+	if code != 1 || stdout != "" || !strings.Contains(stderr, string(backlog.ReasonBodyHashMismatch)) {
+		t.Errorf("another body's hash: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+func TestVerifyWithoutAHashNamesTheFixWhereGraphQLIsRefused(t *testing.T) {
+	withToken(t)
+	useGitHub(t, proxiedItem)
+
+	code, stdout, stderr := runBacklog(t, "backlog", "verify", "o/r#7", "--trusted-app", "factory")
+	if code != 1 || stdout != "" {
+		t.Errorf("exit %d, stdout %q", code, stdout)
+	}
+	for _, want := range []string{"could not determine", string(backlog.ReasonGraphQLUnavailable), "agtk backlog verify o/r#7", "--sha256"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestVerifyRefusesAMalformedHashBeforeAnyRequest(t *testing.T) {
+	withToken(t)
+	useGitHub(t, func(r *http.Request) (int, string) {
+		t.Errorf("%s %s was sent", r.Method, r.URL.Path)
+		return 500, `{}`
+	})
+	for _, hash := range []string{"", "abc", strings.ToUpper(sha("x")), sha("x") + "\n"} {
+		if code, _, stderr := runBacklog(t, "backlog", "verify", "o/r#7", "--sha256", hash); code == 0 || !strings.Contains(stderr, "64 lower-case hex digits") {
+			t.Errorf("--sha256 %q: exit %d, stderr:\n%s", hash, code, stderr)
+		}
 	}
 }
 

@@ -63,10 +63,7 @@ func mustBatchID(t *testing.T) string {
 
 func TestARowWhoseBatchAloneFillsTheBoundExactlyIsStaged(t *testing.T) {
 	const bound = 4096
-	s, err := Open(t.TempDir(), bound)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := &Store{dir: t.TempDir(), maxBytes: bound, cache: &batchCache{}}
 	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, mustBatchID(t), bound)})
 	if err != nil {
 		t.Fatal(err)
@@ -78,10 +75,7 @@ func TestARowWhoseBatchAloneFillsTheBoundExactlyIsStaged(t *testing.T) {
 
 func TestARowWhoseBatchAloneExceedsTheBoundByOneByteIsRejected(t *testing.T) {
 	const bound = 4096
-	s, err := Open(t.TempDir(), bound)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := &Store{dir: t.TempDir(), maxBytes: bound, cache: &batchCache{}}
 	res, err := s.Stage([]usagerow.Row{rowOfBatchSize(t, mustBatchID(t), bound+1)})
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +111,7 @@ func unlockableStore(t *testing.T) *Store {
 	notRoot(t)
 	dir := t.TempDir()
 	readOnlyDir(t, dir)
-	return &Store{dir: dir, turn: make(chan struct{}, 1)}
+	return &Store{dir: dir}
 }
 
 func TestBindReportsNotBoundWhenTheLockCannotBeTaken(t *testing.T) {

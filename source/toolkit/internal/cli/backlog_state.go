@@ -38,11 +38,13 @@ func (s issueLabelStore) RemoveLabel(ctx context.Context, number int, label stri
 const (
 	backlogStateSummary = "Move a backlog item to a state label, taking its session labels off"
 	backlogStateLong    = "Moves one item to a state (ADR 0034). It reads the item's labels, removes\n" +
-		"each of agtk:queued, agtk:in-progress and agtk:in-review the item carries\n" +
-		"except the target, in that order, then adds the target when the item does\n" +
-		"not carry it. --to is one of agtk:in-progress, agtk:in-review,\n" +
-		"agtk:failed, agtk:needs-human or agtk:needs-info, or `none`, which removes\n" +
-		"and adds nothing more.\n" +
+		"agtk:queued, adds the target when the item does not carry it, then removes\n" +
+		"agtk:in-progress and agtk:in-review, except the target. A target that\n" +
+		"cannot be added leaves those two on, because a detailed item with no state\n" +
+		"label reads as ready to queue (ADR 0064). A move to agtk:in-progress also\n" +
+		"removes agtk:blocked, agtk:failed and agtk:needs-human. --to is one of\n" +
+		"agtk:in-progress, agtk:in-review, agtk:failed, agtk:needs-human or\n" +
+		"agtk:needs-info, or `none`, which removes and adds nothing more.\n" +
 		"\n" +
 		"agtk:queued is never a target and is never applied: the trust check\n" +
 		"judges who queued an item (ADR 0028). Removing it is what keeps the\n" +
@@ -50,10 +52,10 @@ const (
 		"\n" +
 		"It writes with the token in GH_TOKEN, then GITHUB_TOKEN, then gh's login\n" +
 		"for github.com, never as an App registration. A label it cannot write is\n" +
-		"recorded and the rest are still attempted. Each change is one line on\n" +
+		"recorded, and the command exits non-zero. Each change is one line on\n" +
 		"stdout, `removed <label>` or `added <label>`; each failure is a line on\n" +
-		"stderr, and the command exits non-zero. An item that still carries\n" +
-		"agtk:queued, or ends with no state label, is named on stderr. With\n" +
+		"stderr. An item that still carries agtk:queued, or ends with no state\n" +
+		"label, is named on stderr. With\n" +
 		"--json, stdout is {\"number\",\"to\",\"added\",\"removed\",\"failed\",\n" +
 		"\"still_queued\",\"no_state_label\"}."
 	backlogStateToUsage   = "the state to move the item to: a state label, or none"
@@ -128,7 +130,7 @@ func runBacklogState(ctx context.Context, env *Env, seam clientSeam, ref, to str
 		fmt.Fprintf(env.Stderr, "%s#%d STILL CARRIES agtk:queued: the Factory dispatches it again until a person takes the label off\n", repo, number)
 	}
 	if res.NoStateLabel {
-		fmt.Fprintf(env.Stderr, "%s#%d has no %s: it waits for a person\n", repo, number, to)
+		fmt.Fprintf(env.Stderr, "%s#%d has no %s and no other state label: a detailed item in that state reads as ready to queue until a person labels it\n", repo, number, to)
 	}
 	return setErr
 }
