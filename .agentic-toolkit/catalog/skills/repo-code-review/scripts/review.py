@@ -156,7 +156,7 @@ def checkpoint(what):
     with open(os.path.join(WORK, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         git(STATE, "add", "-A")
-        if git(STATE, "status", "--porcelain"):
+        if git(STATE, "diff", "--cached", "--name-only"):
             git(STATE, "commit", "-q", "-m", f"chore(code-review): checkpoint {what}")
         push()
 
