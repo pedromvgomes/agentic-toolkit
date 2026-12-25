@@ -32,12 +32,14 @@ moves it into the state once it is valid: whatever state/ holds is finished.
   labels                                  print the labels a verdict may name
   save <path>                             take a findings, verdict, filed or extras draft into the state
   drafts <unit>                           print the confirmed findings not yet filed
-  issues                                  print the open issues, for spotting duplicates
+  issues                                  print the open issues of people who can write to their repository
+  issue <owner/repo#N>                    print one of them in full
   file <unit> <n>                         create the issue for a finding
   done <unit>                             record a unit; refuses while a step is missing
   finish                                  post the summary; refuses while a unit is missing
 """
 import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -407,6 +409,7 @@ def check_plan(p, checkout):
             die(f"{p['repo']} is {own} and {repo} is {seen}, so issues there would publish its code")
 
 
+@functools.cache
 def can_write(repo, login):
     if login == gh("GET", "user")["login"]:
         return True
@@ -731,12 +734,31 @@ def cmd_drafts(uid):
                       for n, v in drafts], indent=1, ensure_ascii=False))
 
 
+def is_trusted(repo, issue):
+    """Whether the author of an issue can write to its repository.
+
+    The agent that reads issues sees unpublished security findings and holds the user's credentials, and on a
+    public repository anybody can write what it reads. So nobody else's text is printed."""
+    return (issue["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR")
+            and can_write(repo, issue["user"]["login"]))
+
+
+def cmd_issue(ref):
+    m, p = REF.fullmatch(ref) or die("name the issue as owner/repo#N"), plan()
+    if m[1] not in (p["tracker"], p["publish"], p["repo"]):
+        die(f"{m[1]} is not a repository of this review")
+    issue = gh("GET", f"repos/{m[1]}/issues/{m[2]}")
+    if not is_trusted(m[1], issue):
+        die(f"the author of {ref} cannot write to {m[1]}")
+    print(f"{ref} {issue['title']}\n\n{issue['body'] or ''}")
+
+
 def cmd_issues():
     p = plan()
     print(f"tracker: {p['tracker']}")
     for repo in dict.fromkeys([p["tracker"], p["publish"], p["repo"]]):
         for i in gh_list(f"repos/{repo}/issues?state=open&per_page=100"):
-            if "pull_request" in i or (repo == p["tracker"] and i["number"] == p["control"]):
+            if "pull_request" in i or (repo == p["tracker"] and i["number"] == p["control"]) or not is_trusted(repo, i):
                 continue
             labels = [x["name"] for x in i["labels"]]
             print(f"{repo}#{i['number']} [{', '.join(labels)}] {i['title']}")
@@ -898,7 +920,7 @@ def main():
     if cmd == "labels":
         return print(json.dumps(plan()["labels"], indent=1, ensure_ascii=False))
     commands = {"status": (cmd_status, 0), "unit": (cmd_unit, 1), "finding": (cmd_finding, 2), "save": (cmd_save, 1),
-                "drafts": (cmd_drafts, 1), "issues": (cmd_issues, 0), "file": (cmd_file, 2), "done": (cmd_done, 1),
+                "drafts": (cmd_drafts, 1), "issues": (cmd_issues, 0), "issue": (cmd_issue, 1), "file": (cmd_file, 2), "done": (cmd_done, 1),
                 "finish": (cmd_finish, 0)}
     if cmd not in commands or len(rest) != commands[cmd][1]:
         die(__doc__)

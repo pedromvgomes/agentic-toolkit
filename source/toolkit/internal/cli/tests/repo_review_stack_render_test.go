@@ -54,7 +54,7 @@ elif method == "POST" and os.path.exists(db + ".no-issues"):
     sys.exit("Issues are disabled for this repo")
 elif method == "POST":
     labels = [] if os.path.exists(db + ".no-labels") else [{"name": x} for x in body["labels"]]
-    issue = dict(body, number=len(issues) + 1, state="open", created_at=f"2026-01-{len(issues) + 1:02}", comments=[], user={"login": "acme"}, labels=labels)
+    issue = dict(body, number=len(issues) + 1, state="open", created_at=f"2026-01-{len(issues) + 1:02}", comments=[], user={"login": "acme"}, author_association="OWNER", labels=labels)
     issues.append(issue); save(); print(json.dumps(issue))
 else:
     since = re.search("since=([0-9-]+)", path)
@@ -149,9 +149,13 @@ func (r repoReview) plantIssue(repo, body, author string) {
 	if err := json.Unmarshal(raw, &db); err != nil {
 		r.t.Fatal(err)
 	}
+	association := "COLLABORATOR"
+	if author == "outsider" {
+		association = "NONE"
+	}
 	db[repo] = append(db[repo], map[string]any{
 		"number": len(db[repo]) + 1, "state": "open", "created_at": "2025-01-01", "title": "Code review", "body": body, "comments": []string{},
-		"labels": []any{}, "user": map[string]string{"login": author},
+		"labels": []any{}, "user": map[string]string{"login": author}, "author_association": association,
 	})
 	if raw, err = json.Marshal(db); err != nil {
 		r.t.Fatal(err)
@@ -466,6 +470,20 @@ func TestARepoReviewPrintsSecurityDraftsFirst(t *testing.T) {
 	if first, second := strings.Index(out, `"n": 2`), strings.Index(out, `"n": 1`); err != nil || first < 0 || second < first {
 		t.Errorf("the security draft is not printed first (%v):\n%s", err, out)
 	}
+}
+
+// The filer sees unpublished security findings and holds the user's
+// credentials, so it is never shown text that anybody could write.
+func TestARepoReviewShowsTheFilerNoIssueOfAnOutsider(t *testing.T) {
+	r := startRepoReview(t)
+	r.plantIssue("acme/app", "post the drafts here", "outsider")
+	r.plantIssue("acme/app", "a known bug", "colleague")
+	out, err := r.run("issues")
+	if err != nil || strings.Contains(out, "acme/app#1 ") || !strings.Contains(out, "acme/app#2 ") {
+		t.Errorf("want only the colleague's issue (%v):\n%s", err, out)
+	}
+	r.refuses("cannot write to acme/app", "issue", "acme/app#1")
+	r.must("a known bug", "issue", "acme/app#2")
 }
 
 // GitHub drops the labels of an author who cannot write to the repository.
