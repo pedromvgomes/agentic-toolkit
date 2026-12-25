@@ -764,17 +764,380 @@
     }
   ],
   "created": "2026-12-25T05:48:36Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "807a5e889574f633c77b66662b8ced2616de215e",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 23,
+        "failure_scenario": "A caller sets AGTK_ASK_TOOL and runs /implement-backlog-item or /pr-review-resolver on a pull request. The `pr` phase ends `asked`, and triage.md:1023-1032 tells the session to ask the owner with `agtk code-review ask --pr <N>`. The instruction says every question goes through the caller's tool, 'never as text or through another tool', so the session asks there and gets an answer. No question thread is posted and `agtk code-review answers --apply` finds nothing to apply, so `loop status` stays `asked` and the pull request carries no `agtk:needs-human`. The line 'no substitute for an act on GitHub' hints at the right reading but does not name this case.",
+        "fingerprint": "829bd7b8f045",
+        "issue": "The instruction sends every question through the ask tool and forbids any other tool. The review loop's Owner question has to be posted on the pull request with `agtk code-review ask`, because the ledger only reads answers from there. Neither the instruction nor pr-review-resolver's triage.md exempts it, so a literal reading replaces the GitHub question with one whose answer the loop never sees.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+        "roots": [
+          5052937285
+        ],
+        "severity": "AMBER",
+        "start_line": 22,
+        "suggestion": "State the exception in the instruction: the question `agtk code-review ask` posts on a pull request is still posted there and answered there, whatever AGTK_ASK_TOOL holds."
+      },
+      "fingerprint": "829bd7b8f045",
+      "fix_files": [
+        ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+        "source/toolkit/internal/cli/tests/caller_named_tools_stack_render_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 22,
+      "loses": "The owner and the caller: the question gets no thread, and an answer given through the tool is never read.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/pr-review-resolver/references/triage.md:1029",
+      "reason": "The instruction excepts what agtk code-review ask posts: it stays on the pull request, and only a reply there answers it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "3ee18bc6dd479a4f9d938cfa32ef1fd4be3e0838",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 101,
+        "failure_scenario": "A repository lists only `maintenance.yaml`, which extends nothing and lists only the `git` instruction. A caller starts `/merge-dependabot` with AGTK_ASK_TOOL set. The skill shows its triage table and waits for a yes (merge-dependabot/SKILL.md:55-56). The caller-named-tools instruction was never rendered, so the question is printed as text that nobody reads and the run stalls. `repo-review.yaml` with `repo-code-review` (SKILL.md:55, 'Ask with AskUserQuestion') fails the same way. No in-tree caller sets the variable for these stacks; the trigger is an external program that starts the session.",
+        "fingerprint": "1732cc819bd3",
+        "issue": "The test claims that every definition that asks or reports requires the instruction, but it checks a hardcoded list. `merge-dependabot` and `repo-code-review` ask the person questions and ship in stacks that do not extend the default stack, yet neither requires the instruction. The test passes while the rule its name states is broken, and those skills ignore the caller's tools.",
+        "origin": "introduced",
+        "path": "source/toolkit/internal/cli/tests/caller_named_tools_stack_render_test.go",
+        "roots": [
+          5052937331
+        ],
+        "severity": "AMBER",
+        "start_line": 93,
+        "suggestion": "Add `instructions/caller-named-tools` to `requires:` in merge-dependabot, repo-code-review and wrap-session, and list it in the maintenance and repo-review stacks. Otherwise rename the test to the feature-flow set it covers and document that other stacks do not support the variables."
+      },
+      "fingerprint": "1732cc819bd3",
+      "fix_files": [
+        "source/toolkit/internal/cli/tests/caller_named_tools_stack_render_test.go",
+        "docs/CONSUMER-GUIDE.md"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 93,
+      "loses": "A maintainer who reads the passing test as covering skills it does not check.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/toolkit/internal/cli/tests/caller_named_tools_stack_render_test.go",
+      "reachable_by": "source/toolkit/internal/cli/tests/caller_named_tools_stack_render_test.go:96",
+      "reason": "The test is named for the set it checks, and the consumer guide says which stacks do not carry the instruction.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheFeatureFlowAndReviewDefinitionsRequireTheCallerNamedTools",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "conventions:comment-hygiene",
+      "commit": "bdea0992528c026ca81312de2338ebf5d640c1a9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "conventions:comment-hygiene",
+        "end_line": 118,
+        "failure_scenario": "Someone re-running trial 5 reads that the failing test 'now has a cause the item does not touch'. The earlier test is not in the tree, so they cannot tell what differed or whether the recorded first-run outcome applies to the kit they have. The rule exists to prevent this kind of stale text.",
+        "fingerprint": "af2aedeb94d9",
+        "issue": "The results table narrates changes to the kit and the instruction instead of describing them as they are. review-notes/comments.md (comments-describe-code-not-its-history) covers markdown and bans change bookkeeping. This cell makes sense only to someone who saw the earlier failing test.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/README.md",
+        "roots": [
+          5052937304
+        ],
+        "severity": "AMBER",
+        "start_line": 118,
+        "suggestion": "State the property in the present tense, for example 'the failing test's cause must lie outside what the item touches, or the review rejects it'. Record outcomes only for the kit as it stands, and leave the change history to the commit message."
+      },
+      "fingerprint": "af2aedeb94d9",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/README.md"
+      ],
+      "harm": "none",
+      "issue": null,
+      "line": 118,
+      "loses": "Someone repeating a trial, who cannot tell what the failing test must satisfy.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/spikes/caller-named-tools/README.md",
+      "reachable_by": "docs/spikes/caller-named-tools/README.md:123",
+      "reason": "The table states what each outcome requires, and which rule a run lacked, without the kit's history.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: prose",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-scope",
+      "commit": "c8d5502163b725c4f2a33e371dbe965284413c0d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:credential-scope",
+        "end_line": 33,
+        "failure_scenario": "An operator follows the README. They create a private trial repository, install their everyday review App on it (the App also covers their real repositories), and set GH_TOKEN to the trial and relay repositories. They start `run.sh` with `--allow` rules for `gh api`, which README lines 132-134 say the trials needed. During a review trial the model dispatches the relay with the wrong `repo` or `pr` input. source/toolkit/internal/relay/relay.go:157-179 shows `repo` is a free input to the relay's `/dispatches` endpoint. The token authorises the dispatch, and the relay posts a review body, or runs an approval, on a pull request in a real repository under the App's identity. ADR 0020 line 42 confirms that anyone who can dispatch the relay can make it post any review body as the App. run.sh's private and single-collaborator checks cover only the trial repository, so nothing stops this.",
+        "fingerprint": "10552f97ace8",
+        "issue": "The section promises that a GH_TOKEN limited to the trial repository plus the relay repository means a mistaken `gh` call \"cannot write anywhere else\". That is false when a relay is used. The relay's workflow takes the target repository as an input and posts or approves there as the review App, using the relay's own key. A token that can dispatch the relay can therefore write App reviews and approvals to every repository that App is installed on. The change also removed the text that said this (\"the relay takes its target repository as an input\", and that a registration in the account, private key included, is readable by the session) and the requirement that the App be installed on the trial repository only. The remaining bullet, \"Install only the review App and Claude's GitHub App on it\", limits what is installed on the trial repository, not where the App is installed. The operator loses the only warning that an unattended model can act as the review App on real repositories.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/README.md",
+        "roots": [
+          5052937296
+        ],
+        "severity": "AMBER",
+        "start_line": 30,
+        "suggestion": "Restore the limit: require the review App used for trials, whether registered in the account or behind the relay, to be installed on the trial repository only. State that the relay takes its target repository as an input and that a registration in the account, private key included, is readable by the session. Drop or qualify \"cannot write anywhere else\".\n\n**Carried from the review before this pull request:** a redesign of its fix did not close it. Real. The chain has had its redesign, so it is carried. The README says a mistaken gh call cannot write anywhere else, but the relay takes its target repository as an input and writes as the App wherever that App is installed.\n\nIts chain of fixes, `d03bb93dcdb7`, was redesigned once. It gets one more redesign here, together with every other finding carried from that chain, and then its owner is asked.\n\nThe rest of the chain:\n\n- pass 1, `docs/spikes/caller-named-tools/README.md:119`, fixed in `d03bb93dcdb7`: The recorded trials were confined to the trial repository by a `gh` wrapper that is not in the kit. The Running section and `run.sh` never mention it. Someone repeating the trials with the grants listed here gives an unattended model session `gh api` and `git` with their full GitHub credentials, with no repository limit.\n- pass 1, `docs/spikes/caller-named-tools/README.md:120`, fixed in `d03bb93dcdb7`: The README says the trials allowed `gh api` and `git`, and that a wrapper limited `gh` to the trial repository. The kit does not contain that wrapper. `run.sh` puts only `agtk` in the run's `bin` directory, so anyone following the README with the recorded `--allow` rules gives an unattended model session their full `gh` credential on every repository it reaches. The 'Running' section never mentions that the containment is missing. The repository's own skill-permissions.yaml says `gh api` is never pre-approved, because no pattern over it is narrow enough to keep an approval or a merge out.\n- pass 2, `docs/spikes/caller-named-tools/README.md:23`, fixed in `1a50be66a465`: The credential limits for a trial name only 'gh' and 'git' logins. They omit the review App registration that 'agtk' keeps on the same machine, and 'run.sh' neither hides it nor checks for it. A steered session can then act as the App on every repository where it is installed, which defeats the stated goal of confining the session to the trial repository. The relay alternative the text allows has a similar reach, because the dispatch's 'repo' input chooses the target repository. What is lost is the App's private key or its write authority over repositories outside the trial. This is AMBER beca\u2026\n- pass 2, `docs/spikes/caller-named-tools/run.sh:32`, dismissed: The guard's comment says the session must not fall back to the account's own GitHub login, but setting 'GH_TOKEN' only changes what 'gh' uses. Plain 'git' ignores 'GH_TOKEN' and keeps using the account's SSH key or credential helper. 'GITHUB_TOKEN' and the stored 'gh' login also stay available to the session, because the 'env' list unsets none of them. The README repeats the claim by saying the limited 'GH_TOKEN' \"limits 'git' too\". An operator whose setup passes the check can hand a comment-steered session push access to all their repositories, with no warning. This is AMBER because the kit i\u2026\n- pass 3, `docs/spikes/caller-named-tools/README.md:22`, fixed by a redesign in `04339425c40b`: The isolation precondition covers only GitHub credentials, although the same paragraph says the session inherits the whole environment and the account's files and can be steered by commenters. An operator who meets every listed condition can still expose cloud keys, package-registry tokens, 'AGTK_USAGE_TOKEN', 'AGTK_SIGNING_KEY_B64' or other non-GitHub secrets to a steered session. The container is offered only as an example (\"such as\"), so an ordinary developer account with its GitHub logins removed satisfies the text. The harm is leaked operator secrets. It is AMBER because this is developer\u2026\n- pass 4, `docs/spikes/caller-named-tools/run.sh:43`, carried: The new access check does not pin the host it asks. The remote is required to be on github.com, but 'gh api' with a relative path follows GH_HOST. The privacy and sole-collaborator check can therefore be answered by a different server than the one 'git clone' reads. The check then passes silently for a repository nobody checked, and an unattended session with the account's files and credentials reads text that others may have written on the github.com repository. The operator's own shell sets GH_HOST; no line in the tree sets it. It stays above GREEN because the failure is silent and at an aut\u2026"
+      },
+      "fingerprint": "10552f97ace8",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/README.md",
+        "docs/spikes/caller-named-tools/run.sh"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 30,
+      "loses": "An operator told that a session cannot write elsewhere, while it can through the relay.",
+      "needs": [
+        {
+          "condition": "the model dispatches the relay for a repository other than the trial one",
+          "line": "source/toolkit/internal/relay/relay.go:158"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/spikes/caller-named-tools/README.md",
+      "reachable_by": "docs/spikes/caller-named-tools/README.md:29",
+      "reason": "The README claims no containment: it says a session can do whatever the account can, and act as the App wherever the App is installed.",
+      "redesign": true,
+      "redesigned_chain": "d03bb93dcdb7",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the kit has no test suite; checked by hand with stubs",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:authorisation",
+      "commit": "c8d5502163b725c4f2a33e371dbe965284413c0d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:authorisation",
+        "end_line": 44,
+        "failure_scenario": "An operator who works against GitHub Enterprise has GH_HOST=ghe.example.com exported, with a stored login or GH_ENTERPRISE_TOKEN for it, and sets GH_TOKEN for the trial. The same owner/name exists on both hosts: private with one collaborator on the enterprise host, public or shared on github.com. They run `run.sh --remote https://github.com/me/trial.git ...`. Both `gh api` calls query ghe.example.com and return `private` and `1`, so the guard passes. Line 73 then clones the github.com repository, and the session runs on content other people can write. If the name does not exist on the enterprise host, the script instead stops with a misleading 404. Trigger: the operator's environment on a direct run of the script as README.md documents; no caller in the tree sets GH_HOST.",
+        "fingerprint": "7d839c904d0f",
+        "issue": "The new access check does not pin the host it asks. The remote is required to be on github.com, but `gh api` with a relative path follows GH_HOST. The privacy and sole-collaborator check can therefore be answered by a different server than the one `git clone` reads. The check then passes silently for a repository nobody checked, and an unattended session with the account's files and credentials reads text that others may have written on the github.com repository. The operator's own shell sets GH_HOST; no line in the tree sets it. It stays above GREEN because the failure is silent and at an authorisation check. The repository already treats this as a real case: source/toolkit/internal/cli/codereview_pr.go:259 asks for the github.com login \"whatever GH_HOST\" says.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5052937322
+        ],
+        "severity": "AMBER",
+        "start_line": 43,
+        "suggestion": "Pass `--hostname github.com` to both `gh api` calls and to the two in `snapshot`, or `export GH_HOST=github.com` once the remote has been validated.\n\n**Carried from the review before this pull request:** a redesign of its fix did not close it. Real. The chain has had its redesign, so it is carried. The access check follows GH_HOST while git clones from github.com.\n\nIts chain of fixes, `d03bb93dcdb7`, was redesigned once. It gets one more redesign here, together with every other finding carried from that chain, and then its owner is asked.\n\nThe rest of the chain:\n\n- pass 1, `docs/spikes/caller-named-tools/README.md:119`, fixed in `d03bb93dcdb7`: The recorded trials were confined to the trial repository by a `gh` wrapper that is not in the kit. The Running section and `run.sh` never mention it. Someone repeating the trials with the grants listed here gives an unattended model session `gh api` and `git` with their full GitHub credentials, with no repository limit.\n- pass 1, `docs/spikes/caller-named-tools/README.md:120`, fixed in `d03bb93dcdb7`: The README says the trials allowed `gh api` and `git`, and that a wrapper limited `gh` to the trial repository. The kit does not contain that wrapper. `run.sh` puts only `agtk` in the run's `bin` directory, so anyone following the README with the recorded `--allow` rules gives an unattended model session their full `gh` credential on every repository it reaches. The 'Running' section never mentions that the containment is missing. The repository's own skill-permissions.yaml says `gh api` is never pre-approved, because no pattern over it is narrow enough to keep an approval or a merge out.\n- pass 2, `docs/spikes/caller-named-tools/README.md:23`, fixed in `1a50be66a465`: The credential limits for a trial name only 'gh' and 'git' logins. They omit the review App registration that 'agtk' keeps on the same machine, and 'run.sh' neither hides it nor checks for it. A steered session can then act as the App on every repository where it is installed, which defeats the stated goal of confining the session to the trial repository. The relay alternative the text allows has a similar reach, because the dispatch's 'repo' input chooses the target repository. What is lost is the App's private key or its write authority over repositories outside the trial. This is AMBER beca\u2026\n- pass 2, `docs/spikes/caller-named-tools/run.sh:32`, dismissed: The guard's comment says the session must not fall back to the account's own GitHub login, but setting 'GH_TOKEN' only changes what 'gh' uses. Plain 'git' ignores 'GH_TOKEN' and keeps using the account's SSH key or credential helper. 'GITHUB_TOKEN' and the stored 'gh' login also stay available to the session, because the 'env' list unsets none of them. The README repeats the claim by saying the limited 'GH_TOKEN' \"limits 'git' too\". An operator whose setup passes the check can hand a comment-steered session push access to all their repositories, with no warning. This is AMBER because the kit i\u2026\n- pass 3, `docs/spikes/caller-named-tools/README.md:22`, fixed by a redesign in `04339425c40b`: The isolation precondition covers only GitHub credentials, although the same paragraph says the session inherits the whole environment and the account's files and can be steered by commenters. An operator who meets every listed condition can still expose cloud keys, package-registry tokens, 'AGTK_USAGE_TOKEN', 'AGTK_SIGNING_KEY_B64' or other non-GitHub secrets to a steered session. The container is offered only as an example (\"such as\"), so an ordinary developer account with its GitHub logins removed satisfies the text. The harm is leaked operator secrets. It is AMBER because this is developer\u2026\n- pass 4, `docs/spikes/caller-named-tools/README.md:29`, carried: The section promises that a GH_TOKEN limited to the trial repository plus the relay repository means a mistaken 'gh' call \"cannot write anywhere else\". That is false when a relay is used. The relay's workflow takes the target repository as an input and posts or approves there as the review App, using the relay's own key. A token that can dispatch the relay can therefore write App reviews and approvals to every repository that App is installed on. The change also removed the text that said this (\"the relay takes its target repository as an input\", and that a registration in the account, private\u2026"
+      },
+      "fingerprint": "7d839c904d0f",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/README.md",
+        "docs/spikes/caller-named-tools/run.sh"
+      ],
+      "harm": "security",
+      "issue": null,
+      "line": 43,
+      "loses": "An operator whose GH_HOST names another host: the check passes for a repository nobody checked.",
+      "needs": [
+        {
+          "condition": "the operator's environment points gh at a host other than github.com",
+          "line": "docs/spikes/caller-named-tools/run.sh:43"
+        },
+        {
+          "condition": "the same owner/name on that host is private with one collaborator while the github.com one is not",
+          "line": "docs/spikes/caller-named-tools/run.sh:45"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": "docs/spikes/caller-named-tools/README.md:37",
+      "reason": "The access check is gone, so no other server can answer it, and run.sh exports GH_HOST=github.com so every gh call reads the host that is cloned.",
+      "redesign": true,
+      "redesigned_chain": "d03bb93dcdb7",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the kit has no test suite; checked by hand with stubs",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "c8d5502163b725c4f2a33e371dbe965284413c0d",
+        "time": "2026-12-25T05:54:36Z"
+      },
+      "accepted_by": "\"Keep as decided\" and \"Record it for the PR\"",
+      "category": "security:information-disclosure",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:information-disclosure",
+        "end_line": 76,
+        "failure_scenario": "A caller sets `AGTK_ASK_TOOL` (documented in docs/CONSUMER-GUIDE.md, \"A caller's question and result tools\") and starts `/plan-initiative` on a public repository. The plan covers a screen whose copy holds something not meant for publication, such as a customer name, an internal hostname or an unannounced feature. Step 2 tells the session to draw the mockup \"with its real copy where the plan has it\". The session then runs step 3 (`git -C \"$tmp\" push origin HEAD:refs/heads/mockups`) and only afterwards asks through the tool. The user sees the text and asks for a change. A new commit is pushed, but the first commit stays reachable, because step 3 says never force-push, never delete the branch and never rewrite its history. Anyone who can read the repository can fetch the rejected image. At the origin base the same user would have refused before the push.",
+        "fingerprint": "7e6450ebec90",
+        "issue": "With `AGTK_ASK_TOOL` set, mockups are pushed to the `mockups` branch before anyone has seen or approved them. In a public repository that publishes unreviewed content, and the skill's own rule against rewriting the branch means a rejected picture stays public. The base required a yes before anything was pushed. The question warns only about private repositories, so in a public one the user is never told that the pictures are already public or that rejecting them does not remove them. This moves the human check from before publication to after it.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5052937291
+        ],
+        "severity": "AMBER",
+        "start_line": 71,
+        "suggestion": "When the repository is not private, ask through the question tool before the first push. Describe each screen and the literal copy it shows (or give the Penpot link), and say that the push is public and permanent. Push only after that yes, then ask for approval of the pictures by permalink."
+      },
+      "fingerprint": "7e6450ebec90",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": null,
+      "reason": "The owner keeps push-then-ask for public repositories, as decided when the item was detailed.",
+      "risk": "In a public repository, text drawn into a mockup is public once pushed and stays readable on the mockups branch even when the picture is declined.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "89612f06895c",
+      "fix_files": [],
+      "line": 18,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "docs/spikes/caller-named-tools/seed.sh",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "adf4f4977f29",
+      "fix_files": [],
+      "line": 98,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "docs/spikes/caller-named-tools/seed.sh",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "dc17fd5572541439b3dacaa3250d5a7082076185",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-25T05:48:36Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "3186053fecff97beb8e39e2549f222eacc7058ce",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "807a5e889574f633c77b66662b8ced2616de215e",
+        "3ee18bc6dd479a4f9d938cfa32ef1fd4be3e0838",
+        "bdea0992528c026ca81312de2338ebf5d640c1a9",
+        "c8d5502163b725c4f2a33e371dbe965284413c0d"
+      ],
+      "fingerprints": [
+        "10552f97ace8",
+        "1732cc819bd3",
+        "7d839c904d0f",
+        "7e6450ebec90",
+        "829bd7b8f045",
+        "af2aedeb94d9"
+      ],
+      "head_after": "c8d5502163b725c4f2a33e371dbe965284413c0d",
+      "head_before": "dc17fd5572541439b3dacaa3250d5a7082076185",
+      "pass": 1,
+      "recorded": "2026-12-25T05:54:40Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
