@@ -35,7 +35,8 @@ Do not restate these as instructions to yourself. They are properties of the cod
 them here as rules is how they quietly become optional (ADR 0007):
 
 - The manifest and the reviewer prompts are read **from the base ref**, and the repo's review
-  notes from the origin base, so a branch cannot write the rules it is judged against.
+  notes from the origin base, so a branch cannot write the rules it is judged against. On a stacked
+  change all three come from the rules base, on the branch the stack lands on.
 - No reviewer runs with the reviewed code as its working directory, instruction filenames are
   never written into the copy under review, and symlinks are refused rather than followed.
 - A `security:prompt-injection` finding is never withheld and never dropped.

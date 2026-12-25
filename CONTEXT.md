@@ -439,15 +439,15 @@ the binary, for the reason **Signal**'s is.
 A repo adds its own as globs, for the one thing detection cannot reach: source a person wrote
 that is not worth a review's budget. It only ever removes files, which is the opposite
 direction from an **Escalation**, so it is declared in the **Review manifest** rather than
-given on a command line — committed where anyone can read it, and read from the base ref so a
-branch cannot exclude itself. A repo's own reason is reported ahead of a mechanical one,
+given on a command line — committed where anyone can read it, and read from the base ref, or
+the **Rules base**, so a branch cannot exclude itself. A repo's own reason is reported ahead of a mechanical one,
 because only it points at a line somebody can edit.
 _Avoid_: ignore, skip, filter, exemption
 
 **Critical surface**:
 The files of a repo whose defects cost the most, declared in the **Review manifest** under
-`critical:` and, in a context that posts, read from the base ref, so a branch cannot declare its own
-files non-critical.
+`critical:` and, in a context that posts, read from the base ref, or the **Rules base**, so a
+branch cannot declare its own files non-critical.
 A change touches it when a changed file belongs to it. It is the union of its sources, each of
 which returns the critical files in a change with a reason per file, shown by `explain`. A
 source that cannot answer leaves a file unclassified, never non-critical.
@@ -865,8 +865,8 @@ A document a repository writes for its own **Review**s, in `.agentic-toolkit/cod
 what matters in this repo, the rules a change is held against, and repo documents it includes.
 Independent of the **Review manifest**, so a repo that keeps the built-in panels still has its
 own notes. A note may name the paths it applies to, and then reaches only a change touching one
-of them. Read with everything it includes at the change's base, never from the branch under
-review. A repo with no notes gives its reviewers no repo rules: no document is read for it by
+of them. Read with everything it includes at the change's base, or its **Rules base**, never from
+the branch under review. A repo with no notes gives its reviewers no repo rules: no document is read for it by
 default.
 
 A **Stack** may also carry notes, as a **Definition** of its own **Category**, and a repo that
@@ -874,17 +874,28 @@ composes the **Stack** is reviewed against them before its own. A stack note inc
 **Definition**s of the same **Stack** by name, so the rules a **Platform** is rendered with and
 the rules a **Review** holds a change to can be one document. A repo note of the same name
 replaces a stack note, as a local **Definition** replaces a **Stack**'s. Which **Stack**s apply
-is read from the **Entry manifest** at the change's base, never from the branch under review,
-and their content comes from the lockfile at that base (the machine's own when the base commits
+is read from the **Entry manifest** at the change's base, or its **Rules base**, never from the
+branch under review, and their content comes from the lockfile at that base (the machine's own when the base commits
 none) and the source cache; a **Review** makes no
 network call, and a cache that lacks a **Stack** is an error naming `agtk sync`, never a note
 silently skipped. A repo's own **Definition**s may not be notes: those are read from the
 working tree, which a branch controls.
 _Avoid_: conventions, convention docs, review instructions, house rules
 
+**Rules base**:
+The commit where a stacked change left the branch its GitHub stack lands on, and what a **Review**
+of it reads its rules at: the **Review manifest**, prompts, **Review note**s, **Entry manifest**,
+**Stack**s and lockfile. The branch below is unmerged, so nothing is read there as a rule, while the
+diff, a note's paths and a **Finding**'s **Origin** are still measured against it. A pull request
+above the lowest of a GitHub stack has one, as does a local review given `--rules-base`; other
+changes have none. A file changed since it is the change's own, so what a lower branch wrote cannot
+support a no-gain or accepted-risk **Dismissal**.
+_Avoid_: landing base, stack base
+
 **Base documents**:
-A repository's own Markdown documents as they stand at a change's base, given to a **Review** beside
-the code under review and without the platforms' instruction files. A **Review note** points at one by
+A repository's own Markdown documents as they stand at a change's base (on a pull request, at the
+tip of the branch it lands on; on a local stacked change, at the **Rules base**), given to a
+**Review** beside the code under review and without the platforms' instruction files. A **Review note** points at one by
 path instead of including it, and the reviewer never takes a rule from the branch's copy.
 _Avoid_: context docs, convention docs, reference docs
 

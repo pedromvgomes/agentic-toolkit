@@ -1,8 +1,9 @@
 # A Feature is one stack whose items open in turn
 
 Amends `docs/adr/0064-the-factory-queues-and-a-hash-stands-in-for-the-edit-history.md` for when an
-item is ready, and `docs/adr/0066-a-repository-states-its-rules-in-documents-a-review-reads-at-the-base.md`
-and `docs/adr/0045-review-notes-replace-convention-docs.md` for which branch a stacked review takes its
+item is ready, and `docs/adr/0066-a-repository-states-its-rules-in-documents-a-review-reads-at-the-base.md`,
+`docs/adr/0045-review-notes-replace-convention-docs.md` and
+`docs/adr/0050-a-stack-may-carry-review-notes.md` for which branch a stacked review takes its
 rules from.
 
 The **Factory** takes a whole **Feature** to open pull requests without a person merging in between,
