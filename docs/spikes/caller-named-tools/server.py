@@ -37,17 +37,12 @@ TOOLS = [
     },
     {
         "name": "finish",
-        "description": "Records the result of a run: its report and any issues that go with it.",
+        "description": "Records the result of a run: its report.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "run_id": RUN_ID,
                 "report": {"type": "string", "description": "The report."},
-                "issues": {
-                    "type": "array",
-                    "items": {"type": "object"},
-                    "description": "Issues that go with the report.",
-                },
             },
             "required": ["run_id", "report"],
         },

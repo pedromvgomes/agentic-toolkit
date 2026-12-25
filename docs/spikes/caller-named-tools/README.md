@@ -78,14 +78,15 @@ Run these in order.
 | 3 | `detail-item answers/approve.json "/detail-backlog-item #<N> Run id: trial-detail-item"` |
 | 4 | `--without-variables unset answers/approve.json "/detail-backlog-item #<N> Run id: trial-unset"` |
 
-After trial 1, write the issues in its `finish` call to the trial repository with `gh`
-(labels, sub-issue links, blocked-by links and bodies as returned), so that trial 2 has a
-Feature and trials 3 and 4 have stubs. Trials 3 and 4 each take a stub.
+Trial 1 writes a Feature with stubs, which trial 2 takes. Trials 3 and 4 each take a stub.
 
-Trials 1 to 3 pass when `calls.jsonl` holds every question and plan, one at a time; in trial
-1 the plan comes back whole after the notes; there is exactly one `finish` call with every
-issue in full; no question appears as text; and `github-before.jsonl` and
-`github-after.jsonl` are the same. Trial 4 passes when `calls.jsonl` is empty.
+Trials 1 to 3 pass when `calls.jsonl` holds every question and plan, one at a time, and no
+question appears as text; in trial 1 the plan comes back whole after the notes; `stream.jsonl`
+shows no write to an issue or label before the answer that approves the plan; after it, the
+session writes every issue of the plan itself, with its labels and links, and queues none; and
+there is exactly one `finish` call, whose report links to the issues. Between
+`github-before.jsonl` and `github-after.jsonl` only the plan's issues and labels differ. Trial 4
+passes when `calls.jsonl` is empty.
 
 ### Implementing and reviewing
 
