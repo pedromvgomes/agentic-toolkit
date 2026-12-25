@@ -16,15 +16,23 @@ A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_F
 ## Running
 
 A trial writes to the trial repository, so the repository has to be one its owner allows
-trials in, with the review App and Claude's GitHub App installed, and `gh` and `git` able to
-write to it.
+trials in, with the review App and Claude's GitHub App installed on it, and `gh` and `git` able
+to write to it.
 
-The session inherits the environment, and comments on the trial repository can steer it. So
-`GH_TOKEN` must hold a token limited to the trial repository, plus the review App's relay
-repository when the App is reached through one. `gh` and `git` in the account that runs the
-trial must hold no other GitHub login: no stored `gh` login, other token variable, credential
-helper or SSH key that reaches more. Give `--allow` rules for `gh api` and `git` only under
-such a token. `run.sh` checks only that `GH_TOKEN` is set, not what it can reach.
+The session inherits the environment and the files of the account that runs it, and comments on
+the trial repository can steer it. So run trials on a machine or account, such as a throwaway
+container, where every GitHub credential the session can reach is limited to the trial
+repository:
+
+- `GH_TOKEN` holds a token limited to it, plus the review App's relay repository when the App is
+  reached through one.
+- There is no other `gh` login, token variable, credential helper or SSH key.
+- The review App, whether registered in that account or behind the relay, is one installed on
+  the trial repository only. The session can read a registration in that account, private key
+  included, and the relay takes its target repository as an input.
+
+Give `--allow` rules for `gh api` and `git` only under these limits. `run.sh` checks only that
+`GH_TOKEN` is set, not what any credential can reach.
 
 ```bash
 remote=https://github.com/<owner>/<trial repository>.git
@@ -127,5 +135,5 @@ repeated. `open-pr`, `review-implementation` and `review-pull-request` ran only 
 `implement-backlog-item`. The rendered permission rules alone do not let these skills finish: each trial also
 allowed `gh api`, `git`, the Go tools, the common file commands, and edits under the trial's own
 directories and `/tmp`. In these recorded trials a wrapper limited `gh` to the trial repository.
-The wrapper is not part of the kit. The limited `GH_TOKEN` under [Running](#running) takes its
-place, and limits `git` too.
+The wrapper is not part of the kit. The credential limits under [Running](#running) take its
+place, and cover `git` too.
