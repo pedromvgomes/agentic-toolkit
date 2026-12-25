@@ -410,9 +410,17 @@ def check_plan(p, checkout):
 
 
 @functools.cache
+def can_push(repo):
+    """Whether the user can push to repo. GitHub tells nobody else who can write there."""
+    return gh("GET", f"repos/{repo}")["permissions"]["push"]
+
+
+@functools.cache
 def can_write(repo, login):
     if login == gh("GET", "user")["login"]:
         return True
+    if not can_push(repo):
+        return False
     access = gh("GET", f"repos/{repo}/collaborators/{urllib.parse.quote(login)}/permission")
     return access["permission"] in ("admin", "write") and access.get("role_name") not in ("triage", "read", "none")
 
@@ -757,6 +765,8 @@ def cmd_issues():
     p = plan()
     print(f"tracker: {p['tracker']}")
     for repo in dict.fromkeys([p["tracker"], p["publish"], p["repo"]]):
+        if not can_push(repo):
+            print(f"{repo}: only the user's own issues, since GitHub does not say who else can write there")
         for i in gh_list(f"repos/{repo}/issues?state=open&per_page=100"):
             if "pull_request" in i or (repo == p["tracker"] and i["number"] == p["control"]) or not is_trusted(repo, i):
                 continue

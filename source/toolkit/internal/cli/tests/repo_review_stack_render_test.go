@@ -25,7 +25,8 @@ if path.count("/") == 2:
     seen = {"repos/acme/site": "public", "repos/acme/corp": "internal", "repos/acme/app": "public"}
     if os.path.exists(db + ".private-app"):
         del seen["repos/acme/app"]
-    print(json.dumps({"visibility": seen.get(path, "private"), "default_branch": "main"}))
+    print(json.dumps({"visibility": seen.get(path, "private"), "default_branch": "main",
+                      "permissions": {"push": path != "repos/acme/app" or not os.path.exists(db + ".read-only-app")}}))
     sys.exit()
 if "/branches?" in path:
     print(json.dumps([[{"name": "main"}, {"name": "release/1"}]]))
@@ -35,6 +36,8 @@ if "/compare/" in path:
     print(json.dumps({"status": "behind" if "/compare/" + holds + "..." in path else "diverged"}))
     sys.exit()
 if path.endswith("/permission"):
+    if "/acme/app/" in path and os.path.exists(db + ".read-only-app"):
+        sys.exit("Must have push access to view collaborator permission. (HTTP 403)")
     writer = "/colleague/" in path
     print(json.dumps({"permission": "write" if writer else "read", "role_name": "write" if writer else "read"}))
     sys.exit()
@@ -484,6 +487,14 @@ func TestARepoReviewShowsTheFilerNoIssueOfAnOutsider(t *testing.T) {
 	}
 	r.refuses("cannot write to acme/app", "issue", "acme/app#1")
 	r.must("a known bug", "issue", "acme/app#2")
+
+	// GitHub tells only those who can push who else can write.
+	r.plantIssue("acme/app", "my own", "acme")
+	writeTestFile(t, r.db+".read-only-app", "")
+	out, err = r.run("issues")
+	if err != nil || strings.Contains(out, "acme/app#2 ") || !strings.Contains(out, "acme/app#3 ") || !strings.Contains(out, "only the user's own issues") {
+		t.Errorf("want only the user's own issue (%v):\n%s", err, out)
+	}
 }
 
 // GitHub drops the labels of an author who cannot write to the repository.
