@@ -207,6 +207,52 @@
   "open": null,
   "origin_base": "da27c709fc4f5910ce5df09b11e8118b57811fb5",
   "phase": "pr",
+  "questions": [
+    {
+      "closed": false,
+      "finding": "7c6795d600a1",
+      "id": "6xcxd3ibmsbk",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 1
+    },
+    {
+      "closed": false,
+      "finding": "3bfeb452d32b",
+      "id": "f5iqlscbqmlr",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 1
+    },
+    {
+      "closed": false,
+      "finding": "98a4fcfdb033",
+      "id": "6sglmt2rsyit",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 1
+    },
+    {
+      "closed": false,
+      "finding": "b2ccb8d01114",
+      "id": "oyk6p4qhegex",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 1
+    }
+  ],
   "steps": [
     {
       "commits": [],
