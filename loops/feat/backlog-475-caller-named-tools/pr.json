@@ -2279,16 +2279,281 @@
       "path": "docs/spikes/caller-named-tools/seed.sh",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "80e2e45a4a86b8397390127f013d90090d165b89",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 116,
+        "failure_scenario": "An agent runs /plan-initiative or write-feature in a repository whose origin already has `mockups` (any second Feature). The block uses `$scratch`, which it never assigns, and shell variables do not survive between Bash calls; the agent sets `dir` but leaves `scratch` unset, points it at the wrong directory, or exported files as `.PNG`. The `for` loop matches nothing, `git add \"$dir\"` on the existing empty directory succeeds silently, `diff --cached --quiet` is true so the commit is skipped, HEAD is the old mockups tip, the push is a no-op with exit 0, and that old sha is echoed. Every permalink built from it returns 404.",
+        "fingerprint": "8497b964e8bd",
+        "issue": "The publish block reports success and prints a sha when it copied no picture at all, provided the remote already has a `mockups` branch. The text says the block \"stops at the first step that fails\" and that permalinks use the printed sha, so the Feature is written with (or, with a question tool, the owner is asked about) permalinks to files that do not exist at that commit. The new test covers the no-pictures case only when no `mockups` branch exists, where the unborn HEAD happens to make `rev-parse` fail.",
+        "origin": "preexisting",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5054659929
+        ],
+        "severity": "AMBER",
+        "start_line": 116,
+        "suggestion": "After the copy loop, fail when nothing was copied, e.g. `[ -n \"$(ls -A \"$tmp/tree/$dir\")\" ] || exit 1`, better still by counting the copies, and require `${scratch:?}` and `${dir:?}`. Extend TestTheMockupBlockPrintsOnlyACommitThatIsPublished with an empty picture directory after the branch exists."
+      },
+      "fingerprint": "8497b964e8bd",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        ".agentic-toolkit/catalog/skills/write-feature/references/feature-template.md",
+        "source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "80cacbd39879a547532c8e88c3418c0d426b7a09",
+        "fingerprints": [
+          "cce1dffd6fc9"
+        ]
+      },
+      "line": 116,
+      "loses": "The person who reads or approves the Feature: its permalinks return 404 or show the previous pictures while the block reports success.",
+      "needs": [
+        {
+          "condition": "the pictures are unset, wrongly pathed or missing in the call that runs the block",
+          "line": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md:101"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md:108",
+      "reason": "Every picture is named in full and read back from the commit, and the block prints one permalink per picture, only after the push.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheMockupBlockPrintsOnlyACommitThatIsPublished",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "80e2e45a4a86b8397390127f013d90090d165b89",
+        "time": "2026-12-25T11:44:44Z"
+      },
+      "accepted_by": "\"yes, accepted\", answering \"Do you accept c7f94ba1a2f0, 12276bdc4ca0 and db59097d06c1 for this last pass\"",
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 76,
+        "failure_scenario": "A caller starts a session with `AGTK_ASK_TOOL` set on a public repository and runs `/write-feature`, or `/plan-initiative`, which invokes it at .agentic-toolkit/catalog/commands/plan-initiative.md:392. The model fills a mockup with 'real copy' (step 2), taken from the request or a Penpot file, and it includes a customer name or internal figure. Step 3 runs `git push origin \"$sha:refs/heads/mockups\"`. Only then does the question reach the maintainer, who asks for the detail to be removed. A new commit is pushed, but the first stays publicly reachable because the skill says never to delete the branch or rewrite its history. Without the variable, the maintainer would have refused the picture before any push.",
+        "fingerprint": "c7f94ba1a2f0",
+        "issue": "With `AGTK_ASK_TOOL` set, the skill publishes mockups to GitHub before anyone has seen them. The same change keeps rejected pictures on the branch for good. In a public repository that is an unreviewed, irrevocable publication: the approval step that kept the pictures private now runs after the disclosure. The question tells the maintainer about visibility only for a private repository, so on a public one nobody learns that the images are already world-readable. The loss is whatever the maintainer would have rejected the picture for, such as real customer data or an unannounced detail in the mockup's copy.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5054659926
+        ],
+        "severity": "AMBER",
+        "start_line": 71,
+        "suggestion": "In a public repository, ask through the question tool before the first push. State that the pictures become public and permanent, and describe the copy each one holds. Push only after a yes, then ask for approval with the permalinks. Private repositories can keep the push-first order."
+      },
+      "fingerprint": "c7f94ba1a2f0",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": null,
+      "reason": "The owner keeps push-then-ask for public repositories.",
+      "risk": "In a public repository, text drawn into a mockup is public once pushed and stays readable on the mockups branch even when the picture is declined.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "80e2e45a4a86b8397390127f013d90090d165b89",
+        "time": "2026-12-25T11:44:46Z"
+      },
+      "accepted_by": "\"yes, accepted\", answering \"Do you accept c7f94ba1a2f0, 12276bdc4ca0 and db59097d06c1 for this last pass\"",
+      "category": "security:logging",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:logging",
+        "end_line": 143,
+        "failure_scenario": "A maintainer runs `run.sh --remote ... plan answers/plan-initiative.json \"...\"` as the README documents. The session, which is passed GH_TOKEN and Claude's login, runs a command whose output includes a token or reads a private file. `--output-format stream-json --verbose` puts that tool input and result into `~/.cache/agtk-caller-tools-trials/<run>/results/stream.jsonl`, and server.py appends full arguments to `calls.jsonl`. Both stay on disk until someone deletes them by hand. umask 077 keeps other accounts out but does not stop the recording the rule forbids.",
+        "fingerprint": "12276bdc4ca0",
+        "issue": "The trial runner writes the prompt, every tool input and the contents of files the session read to persistent local files, with no redaction or cleanup. docs/THREAT_MODEL.md, \"Logs, output and usage rows\", says: \"Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of files\", with a review as the only exception. The kit's README acknowledges that the files hold these and \"any secret the session printed\", but the threat model has no exception or accepted risk for it.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5054659933
+        ],
+        "severity": "AMBER",
+        "start_line": 139,
+        "suggestion": "Either have the owner state the exception for trial kits in docs/THREAT_MODEL.md with its conditions, or reduce the recorded stream to what a trial is judged on (tool names, order, exit status) and remove the raw stream when the run ends."
+      },
+      "fingerprint": "12276bdc4ca0",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "af12095158993dfaa9d63bb7bcd18552c70227e6",
+        "fingerprints": [
+          "1fba861d9509",
+          "204e849c4971"
+        ]
+      },
+      "line": 139,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": null,
+      "reason": "The trials are judged from these records, so the recording stays.",
+      "risk": "A session's prompts, tool inputs and any secret it prints stay on the account's disk in plain text until someone deletes them.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "80e2e45a4a86b8397390127f013d90090d165b89",
+        "time": "2026-12-25T11:44:48Z"
+      },
+      "accepted_by": "\"yes, accepted\", answering \"Do you accept c7f94ba1a2f0, 12276bdc4ca0 and db59097d06c1 for this last pass\"",
+      "category": "security:sensitive-data-logging",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:sensitive-data-logging",
+        "end_line": 145,
+        "failure_scenario": "An operator runs `run.sh` with `GH_TOKEN` exported, which session.py passes through. While debugging a refused `gh` call, the session runs `env`, `gh auth token` or `git config --list`; the README says trials allow `gh api`, `git` and the common file commands. The tool result holding the token is written to `results/stream.jsonl`, and server.py appends every ask and finish argument to `calls.jsonl`. Nothing removes either file, so the live token persists until someone deletes the run directory by hand, and it leaks if the results are shared as trial evidence.",
+        "fingerprint": "db59097d06c1",
+        "issue": "The kit records full prompts, tool inputs, file contents and tool outputs to disk, unredacted and with no cleanup. docs/THREAT_MODEL.md, 'Logs, output and usage rows', covers local files and says 'Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of files.' The change breaks that rule without amending the document. The session holds `GH_TOKEN`, `GITHUB_TOKEN` and Claude's login, so a credential it prints stays in plain text under `~/.cache`. `umask 077` keeps other accounts out, but a backup, a shared results directory or a later process of the same account still exposes it. The README acknowledges the content and leaves deletion to the operator.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5054659936
+        ],
+        "severity": "AMBER",
+        "start_line": 140,
+        "suggestion": "Before the run ends, replace the values of the credential variables passed to the session (`GH_TOKEN`, `GITHUB_TOKEN`, `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN`) in the result files. Also have the owner decide on an explicit exception for trial transcripts in docs/THREAT_MODEL.md, as reviews already have one."
+      },
+      "fingerprint": "db59097d06c1",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "af12095158993dfaa9d63bb7bcd18552c70227e6",
+        "fingerprints": [
+          "1fba861d9509",
+          "204e849c4971"
+        ]
+      },
+      "line": 140,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 5,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": null,
+      "reason": "The trials are judged from these records, so the recording stays.",
+      "risk": "A GitHub or Claude token the session prints stays in the trial's files in plain text until someone deletes them.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "b82c36a92881",
+      "fix_files": [],
+      "line": 53,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:duplicated-mechanism",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "e46073fabd95",
+      "fix_files": [],
+      "line": 100,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:supply-chain",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "b48f6660cc9f",
+      "fix_files": [],
+      "line": 85,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "docs/spikes/caller-named-tools/seed.sh",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "7de02bcaddc0215febb53dd70ac734e7eb8abf81",
-    "pass": 5,
-    "review_base": "bb0bb7085fac06cd05dca475ab3ee52e0748692c",
-    "started": "2026-12-25T11:30:35Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "3186053fecff97beb8e39e2549f222eacc7058ce",
   "phase": "pr",
   "steps": [
@@ -2395,6 +2660,24 @@
       "head_before": "bb0bb7085fac06cd05dca475ab3ee52e0748692c",
       "pass": 4,
       "recorded": "2026-12-25T09:38:31Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "80e2e45a4a86b8397390127f013d90090d165b89"
+      ],
+      "fingerprints": [
+        "12276bdc4ca0",
+        "8497b964e8bd",
+        "c7f94ba1a2f0",
+        "db59097d06c1"
+      ],
+      "head_after": "80e2e45a4a86b8397390127f013d90090d165b89",
+      "head_before": "7de02bcaddc0215febb53dd70ac734e7eb8abf81",
+      "pass": 5,
+      "recorded": "2026-12-25T11:44:51Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
