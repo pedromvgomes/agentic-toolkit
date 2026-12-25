@@ -599,6 +599,22 @@ func TestARepoReviewSearchesOnlyIssuesSinceItsStart(t *testing.T) {
 	r.must("filed acme/app#2", "file", "app-bugs", "1")
 }
 
+func TestARepoReviewIsReadableByItsUserAlone(t *testing.T) {
+	r := startRepoReview(t)
+	started := r.work
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.must(`"total": 1`, "open", "acme/private#1", "--checkout", r.checkout)
+	for _, dir := range []string{started, r.work} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o700 {
+			t.Errorf("%s has mode %o, want 700", dir, got)
+		}
+	}
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")

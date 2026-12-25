@@ -472,7 +472,7 @@ def cmd_init(path, checkout):
     url = remote_url(checkout, p["tracker"])
     if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
-    os.makedirs(WORK)
+    os.makedirs(WORK, mode=0o700)  # unverified security findings, and code that may be private
     mine = ""
     try:
         add_code(checkout, p["commit"])
@@ -543,7 +543,7 @@ def cmd_open(ref, checkout, trusted):
         if gone:
             print(f"the branch {branch} was gone; restoring it from {sha[:12]}")
     created, coded = not os.path.exists(WORK), not os.path.exists(CODE)
-    os.makedirs(WORK, exist_ok=True)
+    os.makedirs(WORK, mode=0o700, exist_ok=True)
     try:
         if fetched:
             add_worktree(checkout, STATE, "FETCH_HEAD")
