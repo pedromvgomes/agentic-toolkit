@@ -44,6 +44,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
@@ -142,14 +143,24 @@ def push():
     url = remote_url(STATE, p["tracker"])
     err = ""
     for attempt in range(4):
-        r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", url,
-                            f"HEAD:refs/heads/{p['branch']}"], cwd=STATE, capture_output=True, text=True)
+        if attempt:
+            time.sleep(2 ** attempt)
+        # Every save waits for this one, so it may neither hang nor ask for a password. Its output goes to a
+        # file because the helper git leaves behind on a timeout keeps a pipe open.
+        with tempfile.TemporaryFile("w+") as out:
+            try:
+                r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", url,
+                                    f"HEAD:refs/heads/{p['branch']}"], cwd=STATE, stdout=out, stderr=out,
+                                   stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            except subprocess.TimeoutExpired:
+                err = "no answer within a minute"
+                continue
+            out.seek(0)
+            err = out.read().strip()
         if r.returncode == 0:
             return
-        err = r.stderr.strip()
         if "rejected" in err:
             die(f"the push to {p['branch']} was rejected; another session is ahead of this one. Stop that one, or remove {WORK} and `open` the review again. {err}")
-        time.sleep(2 * 2 ** attempt)
     die("push failed, the checkpoint is committed locally only: " + err)
 
 
