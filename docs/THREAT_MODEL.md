@@ -39,7 +39,7 @@ One command listens on a network, and only on loopback: the usage collector (`in
 
 | Input | Enters at | Before it is used |
 |---|---|---|
-| A pull request's files, and its rules for its own review | `internal/reviewrun` | for a review that posts, the manifest, prompts, notes and documents come from the base (a local one reads the checkout's manifest); the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007) |
+| A pull request's files, and its rules for its own review | `internal/reviewrun` | for a review that posts, the manifest, prompts and notes come from the merge base and the documents from the tip of the base branch (a local one reads the checkout's manifest); the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007) |
 | Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
 | Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |
@@ -61,15 +61,17 @@ session and request IDs, email addresses, repository and project names, host nam
 Never in anything posted to GitHub or printed in a CI log: an email address.
 
 Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of
-files. A review is the exception for content: it quotes the changed code it reports on.
+files. A review is the exception for content: it quotes the changed code it reports on, and its
+`--dry-run` prints the prompts it would send.
 
 ## Mechanisms to reuse
 
 - **Credentials** each have one package that reads them: `internal/githubapp` for the App,
   `internal/usagetoken` for the ingest token. `credential_surface_test.go` in `internal/cli/tests` keeps
   other packages from reaching them; add a new package to its lists.
-- **A model run** gets no credential it does not need. `usagetoken.Withhold` and `usagetoken.DenyTools`
-  are the pattern.
+- **A model run** gets no credential it does not need: `usagetoken.Withhold` and
+  `provider.WithholdCredentials` unset them, and `usagetoken.DenyTools` closes the token file. Its read
+  tools are granted for one directory, never for every file.
 - **A command that takes outside text** gets it in an argument list or on stdin, never in a shell string.
 - **A GitHub client holding the user's token** has no method that posts (ADR 0019).
 
@@ -86,6 +88,13 @@ files. A review is the exception for content: it quotes the changed code it repo
 | A cloud session can read the commit-signing key it was given | signing needs it there (ADR 0027) | the key only signs, and authenticates nowhere |
 | The session that fixes findings can edit the review ledger, its acceptances and its pass cap | the ledger is a record, not a control (ADRs 0051 and 0052) | nothing treats the ledger as proof to a third party |
 | `AGTK_ALLOW_UNSIGNED=1` installs on the checksum alone | the person installing chose it | it stays off by default |
+
+### Gaps not accepted
+
+These are defects with an issue, so a change that relies on them or widens them is a finding:
+
+- A Codex run can read any file its user can, because Codex takes no per-tool grant (#500).
+- A curation run can read the files git ignores in the repository it works in (#502).
 
 ## Out of scope
 

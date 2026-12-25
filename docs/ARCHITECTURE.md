@@ -23,7 +23,8 @@ flowchart LR
   adapters --> files[rendered files]
 ```
 
-The table leaves out `termsafe`, a small helper that makes text safe to print.
+The table covers the main packages. Smaller commands and helpers, such as `bump`, `selfupdate` and
+`termsafe`, are left out, so a package it does not name may still exist.
 
 | Where | Purpose | Depends on |
 |---|---|---|
