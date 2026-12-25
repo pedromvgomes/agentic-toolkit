@@ -184,6 +184,27 @@ func TestAStackedPullRequestIsJudgedByTheBranchTheStackLandsOn(t *testing.T) {
 	check(t, again)
 }
 
+// A Stack that cannot be resolved at the rules base is reported there, not at
+// the branch the change is compared with.
+func TestAStackedPullRequestsStackErrorNamesTheRulesBase(t *testing.T) {
+	s := newStackedPR(t)
+	gitIn(t, s.origin.dir, "checkout", "-q", "upper")
+	s.origin.write(".agentic-toolkit/catalog/stacks/team.yaml", "review-notes:\n  - absent\n")
+	broken := s.origin.commit("a stack naming no note")
+	s.origin.write("upper.go", "package a\n\nvar upper = 2\n")
+	head := s.origin.commit("a change on top")
+	gitIn(t, s.origin.dir, "update-ref", "refs/heads/broken", broken)
+	gitIn(t, s.origin.dir, "update-ref", "refs/pull/7/head", head)
+
+	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: s.work.dir}
+	_, err := reviewChange(context.Background(), env, reviewTarget{pr: 7}, runFlags{noPost: true},
+		s.seam(s.rest("lower", s.lower, head, inStack("broken")), reviewsOf()),
+		func(context.Context, reviewrun.Options) (*reviewrun.Review, error) { return reviewFor(true), nil })
+	if err == nil || !strings.Contains(err.Error(), "at the rules base") || strings.Contains(err.Error(), "origin base") {
+		t.Errorf("error = %v", err)
+	}
+}
+
 // The lowest of a stack is compared with the branch it lands on, so it is
 // reviewed as a pull request in no stack is.
 func TestAPullRequestComparedWithItsLandingBranchHasNoRulesBase(t *testing.T) {

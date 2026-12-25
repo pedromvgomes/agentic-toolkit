@@ -750,6 +750,9 @@ type panelsOutJSON struct {
 	Manifest string      `json:"manifest"`
 	Context  string      `json:"context"`
 	Panels   []panelJSON `json:"panels"`
+	// RulesBase is the commit the manifest was read at when the caller named
+	// one.
+	RulesBase string `json:"rules_base,omitempty"`
 }
 
 // panelsJSON lists the panels a manifest declares, shallowest first.

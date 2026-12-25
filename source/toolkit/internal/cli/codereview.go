@@ -69,6 +69,11 @@ type reviewTarget struct {
 	// naming a pull request decides all three, because the change is the one
 	// GitHub is holding and the context is the one that posts.
 	pr int
+	// rulesBase is the ref --rules-base named, and rulesBaseNamed says whether
+	// the command line named it at all, so an empty value is refused rather
+	// than read as the rules of the checkout.
+	rulesBase      string
+	rulesBaseNamed bool
 	// prNamed is set when the command line named --pr, whatever its value, so
 	// `--pr 0` is told apart from no --pr.
 	prNamed bool
@@ -90,6 +95,7 @@ const (
 	reviewPanelUsage = "run this panel instead of the one the rules choose"
 	reviewJSONUsage  = "emit the decision as JSON"
 	reviewPRUsage    = "explain the review this open pull request would get"
+	reviewRulesUsage = "for a stacked branch: the ref it lands on, to read the rules where the head left it instead"
 )
 
 func reviewContextUsage() string { return "what the review runs against: " + contextNames() }
@@ -97,8 +103,8 @@ func reviewContextUsage() string { return "what the review runs against: " + con
 // targetSpecFlags are the spec handles of the flags changeFlags and
 // targetFlags register. panel and pr are nil on a command that takes neither.
 type targetSpecFlags struct {
-	base, head, context, panel *spec.FlagOf[string]
-	pr                         *spec.FlagOf[int]
+	base, head, context, rulesBase, panel *spec.FlagOf[string]
+	pr                                    *spec.FlagOf[int]
 }
 
 // newChangeSpecFlags returns the handles of the flags that name a change and
@@ -108,6 +114,8 @@ func newChangeSpecFlags() targetSpecFlags {
 		base:    spec.StringFlag("base", reviewBaseUsage),
 		head:    spec.StringFlag("head", reviewHeadUsage),
 		context: spec.StringFlag("context", reviewContextUsage(), spec.Default(string(review.ContextWorktree))),
+
+		rulesBase: spec.StringFlag("rules-base", reviewRulesUsage),
 	}
 }
 
@@ -121,7 +129,7 @@ func newTargetSpecFlags(prUsage string) targetSpecFlags {
 }
 
 func (f targetSpecFlags) all() []spec.Flag {
-	flags := []spec.Flag{f.base, f.head, f.context}
+	flags := []spec.Flag{f.base, f.head, f.context, f.rulesBase}
 	if f.panel != nil {
 		flags = append(flags, f.panel)
 	}
@@ -136,6 +144,7 @@ func (f targetSpecFlags) target(inv *spec.Invocation) reviewTarget {
 	t := reviewTarget{
 		base: f.base.Get(inv), head: f.head.Get(inv),
 		context: f.context.Get(inv), contextNamed: f.context.IsSet(inv),
+		rulesBase: f.rulesBase.Get(inv), rulesBaseNamed: f.rulesBase.IsSet(inv),
 	}
 	if f.panel != nil {
 		t.panel = f.panel.Get(inv)
@@ -171,6 +180,43 @@ func resolveTarget(env *Env, target reviewTarget) (root, base, mergeBase string,
 		return "", "", "", fmt.Errorf("anchor the change to %s: %w", base, err)
 	}
 	return root, base, mergeBase, nil
+}
+
+// resolveRulesBase turns --rules-base into the commit the rules are read at,
+// the merge base of the named ref and the head, and is empty when the flag was
+// not named. A ref that does not resolve fails: rules taken from anywhere else
+// would look like any other review.
+func resolveRulesBase(root string, target reviewTarget) (string, error) {
+	if !target.rulesBaseNamed {
+		return "", nil
+	}
+	if target.rulesBase == "" {
+		return "", &flagUsageError{msg: "--rules-base names no ref"}
+	}
+	rulesBase, err := review.MergeBase(root, target.rulesBase, target.head)
+	if err != nil {
+		return "", &flagUsageError{msg: fmt.Sprintf("--rules-base %s: anchor it to the head: %v", target.rulesBase, err)}
+	}
+	return rulesBase, nil
+}
+
+// refuseRulesBaseWithPR refuses --rules-base beside --pr, whose rules base is
+// read off the pull request's stack.
+func refuseRulesBaseWithPR(target reviewTarget) error {
+	if !target.rulesBaseNamed {
+		return nil
+	}
+	return &flagUsageError{msg: "--rules-base names where a local change's rules are read; a --pr review takes them from the pull request"}
+}
+
+// localManifest is governingManifest for a local change. A rules base is read
+// in every context, never the checkout: the caller named it as what the change
+// is held to.
+func localManifest(root, mergeBase, rulesBase string, ctx review.Context) (*review.Manifest, string, error) {
+	if rulesBase != "" {
+		return governingManifest(root, rulesBase, review.ContextPR)
+	}
+	return governingManifest(root, mergeBase, ctx)
 }
 
 // governingManifest reads the manifest a review in ctx is judged by, and
@@ -224,7 +270,12 @@ const (
 		"App registration `code-review register` writes or, on a machine holding\n" +
 		"none, a token that can read the repository, from GH_TOKEN, then\n" +
 		"GITHUB_TOKEN, then gh's login for github.com (`gh auth token`);\n" +
-		"without --pr nothing is read but this repository."
+		"without --pr nothing is read but this repository.\n" +
+		"\n" +
+		"Without --pr the manifest is read from the checkout, or from the base in\n" +
+		"a context that posts. --rules-base reads it where the head left the named\n" +
+		"ref instead, in every context, for a stacked branch whose base is unmerged.\n" +
+		"The change profiled is the same either way. It is refused with --pr."
 )
 
 func newCodeReviewExplainSpec(seam clientSeam) *spec.Command {
@@ -247,6 +298,9 @@ func codeReviewExplain(ctx context.Context, env *Env, target reviewTarget, asJSO
 	// silently, and accepting the --base and --head that the pull-request path
 	// refuses.
 	if namedPullRequest(target) {
+		if err := refuseRulesBaseWithPR(target); err != nil {
+			return err
+		}
 		return explainPullRequest(ctx, env, target, asJSON, seam)
 	}
 	reviewCtx := review.Context(target.context)
@@ -255,7 +309,11 @@ func codeReviewExplain(ctx context.Context, env *Env, target reviewTarget, asJSO
 		return err
 	}
 
-	m, label, err := governingManifest(root, mergeBase, reviewCtx)
+	rulesBase, err := resolveRulesBase(root, target)
+	if err != nil {
+		return err
+	}
+	m, label, err := localManifest(root, mergeBase, rulesBase, reviewCtx)
 	if err != nil {
 		return err
 	}
@@ -275,7 +333,13 @@ func codeReviewExplain(ctx context.Context, env *Env, target reviewTarget, asJSO
 		return err
 	}
 
-	return writeExplain(env, asJSON, label, rangeLabel(base, target.head), m, profile, sel)
+	rng := rangeLabel(base, target.head)
+	if asJSON {
+		out := explainJSON(label, rng, m, profile, sel)
+		out.RulesBase = rulesBase
+		return writeJSON(env, out)
+	}
+	return writeExplain(env, false, label, rng, m, profile, sel)
 }
 
 // explainPullRequest reports the panel an open pull request would get.
@@ -359,7 +423,9 @@ const (
 		"here rather than knowing them.\n" +
 		"\n" +
 		"The manifest listed is the one a review in --context would be judged by, so\n" +
-		"a PR context lists the panels declared at the base ref."
+		"a PR context lists the panels declared at the base ref. --rules-base lists\n" +
+		"those declared where the head left the named ref, in every context, for a\n" +
+		"stacked branch whose base is unmerged."
 	codeReviewPanelsJSONUsage = "emit the list as JSON"
 )
 
@@ -384,13 +450,19 @@ func runCodeReviewPanels(env *Env, target reviewTarget, asJSON bool) error {
 		return err
 	}
 
-	m, label, err := governingManifest(root, mergeBase, ctx)
+	rulesBase, err := resolveRulesBase(root, target)
+	if err != nil {
+		return err
+	}
+	m, label, err := localManifest(root, mergeBase, rulesBase, ctx)
 	if err != nil {
 		return err
 	}
 
 	if asJSON {
-		return writeJSON(env, panelsJSON(label, ctx, m))
+		out := panelsJSON(label, ctx, m)
+		out.RulesBase = rulesBase
+		return writeJSON(env, out)
 	}
 	fmt.Fprintf(env.Stdout, "manifest: %s\n", label)
 	for _, name := range panelsByDepth(m) {

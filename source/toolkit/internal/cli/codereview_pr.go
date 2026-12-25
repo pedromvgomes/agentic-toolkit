@@ -1003,7 +1003,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	// Read where the rest of the rules are, never on the branch: a branch cannot
 	// choose the Stacks it is held to.
 	var warnings []string
-	if opts.StackNotes, warnings, err = stackNotesAndWarningsAtBase(root, t.rulesRef()); err != nil {
+	if opts.StackNotes, warnings, err = stackNotesAndWarningsAt(root, t.rulesRef(), reviewrun.RulesAt(t.rulesBase)); err != nil {
 		return res, err
 	}
 	printStackNoteWarnings(env, warnings)

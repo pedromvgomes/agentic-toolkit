@@ -87,6 +87,15 @@ const (
 		"cached by `agtk fetch` on a checkout of the origin base. With no lockfile at\n" +
 		"the base, `agtk sync` here supplies what this machine's lockfile lacks.\n" +
 		"\n" +
+		"--rules-base is for a local review of a stacked branch, whose base is\n" +
+		"unmerged work. Without it the manifest is read from the checkout (from the\n" +
+		"base in a context that posts), the prompts from the base, and the notes,\n" +
+		"the stacks, the lockfile and the repository's documents from the origin\n" +
+		"base. With it, all of those are read where the head left the named ref,\n" +
+		"and nothing of the checkout's manifest. The diff, a note's paths: and a\n" +
+		"finding's origin follow --base and --origin-base either way. A --pr review\n" +
+		"refuses it.\n" +
+		"\n" +
 		"A --pr review above the lowest of a stack compares with the pull request\n" +
 		"below and takes its rules from the branch the stack lands on: the manifest,\n" +
 		"the prompts and the notes from where the head left that branch, the\n" +
@@ -152,6 +161,9 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		if flags.originBaseNamed {
 			return res, &flagUsageError{msg: "--origin-base names the base of a local change; a --pr review judges origin against the pull request's merge base"}
 		}
+		if err := refuseRulesBaseWithPR(target); err != nil {
+			return res, err
+		}
 		return reviewPullRequest(ctx, env, target, flags, seam, engine)
 	}
 	// --no-post withholds the post a --pr review would make. Without --pr
@@ -179,6 +191,10 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 	if err != nil {
 		return res, err
 	}
+	rulesBase, err := resolveRulesBase(root, target)
+	if err != nil {
+		return res, err
+	}
 	// A working-tree review ends at no commit, so only a named head resolves.
 	if target.head != "" {
 		if res.HeadSHA, err = commitOf(root, target.head); err != nil {
@@ -186,7 +202,11 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		}
 	}
 
-	stackNotes, warnings, err := stackNotesAndWarningsAtBase(root, originBase)
+	notesBase := originBase
+	if rulesBase != "" {
+		notesBase = rulesBase
+	}
+	stackNotes, warnings, err := stackNotesAndWarningsAt(root, notesBase, reviewrun.RulesAt(rulesBase))
 	if err != nil {
 		return res, err
 	}
@@ -197,6 +217,7 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		Base:        mergeBase,
 		BaseLabel:   base,
 		OriginBase:  originBase,
+		RulesBase:   rulesBase,
 		Head:        target.head,
 		Context:     review.Context(target.context),
 		Panel:       target.panel,

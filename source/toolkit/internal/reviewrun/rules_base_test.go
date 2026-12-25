@@ -159,3 +159,24 @@ func TestWithoutARulesBaseEachRuleKeepsItsOwnBase(t *testing.T) {
 		t.Errorf("the document = %q, %v", got, err)
 	}
 }
+
+// An error about a note read at the rules base sends its reader to that commit.
+func TestANoteErrorNamesTheRulesBase(t *testing.T) {
+	r := newGitRepo(t)
+	r.write(review.ManifestRelPath, stackedManifest("strict", "vendor/**"))
+	for _, role := range []string{"reviewer", "judge", "validator"} {
+		r.write(review.ManifestDir+"/"+role+".md", role+" prompt\n")
+	}
+	r.write(notePath("rules.md"), "---\ninclude: [docs]\n---\nnote\n")
+	r.write("docs/RULES.md", "include\n")
+	landing := r.commit("landing")
+	r.write("upper.go", "package main\n")
+	r.commit("upper")
+
+	_, _, _, _, err := Prepare(Options{
+		Dir: r.dir, Base: landing, RulesBase: landing, Head: "HEAD", Context: review.ContextWorktree,
+	})
+	if err == nil || !strings.Contains(err.Error(), "is not a file at the rules base") {
+		t.Errorf("error = %v", err)
+	}
+}

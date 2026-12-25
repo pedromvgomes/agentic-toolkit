@@ -627,8 +627,8 @@ func writeRuns(b *strings.Builder, r *reviewrun.Review, c caps) {
 		writeAttacks(b, silent, c)
 	}
 	if len(r.MissingIncludes) > 0 {
-		fmt.Fprintf(b, "Documents a review note includes that the origin base does not hold: %s\n\n",
-			strings.Join(r.MissingIncludes, ", "))
+		fmt.Fprintf(b, "Documents a review note includes that the %s does not hold: %s\n\n",
+			reviewrun.RulesAt(r.RulesBase), strings.Join(r.MissingIncludes, ", "))
 	}
 	if len(r.Skipped) > 0 {
 		fmt.Fprintf(b, "Absent from the reviewed copy (%d): a symlink, a submodule or a file too large to read is not code this review looked at.\n\n",

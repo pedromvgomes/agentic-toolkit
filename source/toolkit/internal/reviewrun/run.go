@@ -229,7 +229,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		_ = root.Close()
 		return nil, err
 	}
-	notes, missing, err := readNotes(opts.Dir, opts.rulesOr(opts.originBase()), changed, opts.StackNotes)
+	notes, missing, err := readNotes(opts.Dir, opts.rulesOr(opts.originBase()), RulesAt(opts.RulesBase), changed, opts.StackNotes)
 	if err != nil {
 		_ = root.Close()
 		return nil, err
@@ -243,6 +243,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		Range:        opts.rangeLabel(),
 		Base:         opts.diffBase(),
 		OriginBase:   opts.originBase(),
+		RulesBase:    opts.RulesBase,
 	}
 	return &preparedMaterial{
 		m: m, manifestLbl: manifestLbl, profile: profile, root: root,

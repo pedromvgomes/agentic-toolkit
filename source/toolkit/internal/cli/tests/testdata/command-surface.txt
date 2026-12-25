@@ -17,7 +17,7 @@ code-review accept: --fingerprint --phase
 code-review answers: --apply --pr
 code-review approve: --pr
 code-review ask: --pr
-code-review explain: --base --context --head --json --panel --pr
+code-review explain: --base --context --head --json --panel --pr --rules-base
 code-review init: --dry-run --force
 code-review loop:
 code-review loop begin: --max --phase --resume --step
@@ -27,10 +27,10 @@ code-review loop report: --json --phase
 code-review loop run: --json --local --panel --pr
 code-review loop status: --phase
 code-review notes: --ref
-code-review panels: --base --context --head --json
+code-review panels: --base --context --head --json --rules-base
 code-review post: --pr
 code-review register: --app-id --dry-run --key-file --key-stdin
-code-review run: --base --context --dry-run --force --full --head --json --max-parallel --no-post --panel --pr --timeout
+code-review run: --base --context --dry-run --force --full --head --json --max-parallel --no-post --panel --pr --rules-base --timeout
 code-review signals:
 code-review triage:
 code-review triage record: --findings --phase --report --verdicts
