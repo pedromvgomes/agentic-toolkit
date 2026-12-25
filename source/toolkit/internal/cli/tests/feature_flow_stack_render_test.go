@@ -140,6 +140,27 @@ func TestOpenPRDocumentsTheBranchBeforeItOpensAnything(t *testing.T) {
 	}
 }
 
+// open-pr's --base is the branch this pull request is compared against. The
+// reviewer dispatched for the documentation step has to be given that branch,
+// or it computes the merge-base against the default branch and reviews the
+// parent branch's commits too.
+func TestOpenPRPassesItsBaseToTheDocumentationReviewer(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	skill := readRendered(t, apply, ".claude/skills/open-pr/SKILL.md")
+	if !strings.Contains(skill, "`base`") || !strings.Contains(skill, "`--base`") {
+		t.Fatalf("open-pr does not pass its base to wrap-session-reviewer:\n%s", skill)
+	}
+
+	agent := readRendered(t, apply, ".claude/agents/wrap-session-reviewer/AGENT.md")
+	if !strings.Contains(agent, "`base`") {
+		t.Fatalf("wrap-session-reviewer declares no base input:\n%s", agent)
+	}
+	if !strings.Contains(agent, "origin/<base_branch>") {
+		t.Error("wrap-session-reviewer computes the merge-base against the default branch even when given a base")
+	}
+}
+
 // The memory store's notes/ has exactly one writer (ADR 0003), and a note
 // needs an anchor — so a finding with no file to point at cannot become one
 // however useful it is, and staging it only buys a rejection later.

@@ -63,6 +63,8 @@ Dispatch the `wrap-session-reviewer` subagent with:
 - `scope`: `branch_commits` — the commits on this branch that are not on its base.
   This is the only scope that means anything here. Do not ask which scope to use; `wrap-session`
   asks because a session being wrapped might not be a branch being shipped, and this one is.
+- `base`: the branch named by `--base`, when one was passed. Omit it otherwise, and the reviewer
+  compares with the repository's default branch. Passing the default branch explicitly is harmless.
 - `repo_root`: the absolute repository root.
 - `session_summary`: one to three sentences on what this branch does, at the level of themes and
   modules touched.
