@@ -43,6 +43,17 @@
       "passes": 1,
       "question": "oyk6p4qhegex",
       "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/499#discussion_r5051212998"
+    },
+    {
+      "applied": "2026-12-25T00:20:46Z",
+      "at": "2026-12-25T00:20:30Z",
+      "by": "pedromvgomes",
+      "finding": "3bfeb452d32b",
+      "how": "use != in the filter",
+      "option": "direct",
+      "passes": 2,
+      "question": "3wlixk5f7kpl",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/499#discussion_r5051232075"
     }
   ],
   "branch": "test/review-loop-live-trial",
@@ -449,7 +460,7 @@
       "tracked": null
     }
   ],
-  "max": 3,
+  "max": 4,
   "open": null,
   "origin_base": "da27c709fc4f5910ce5df09b11e8118b57811fb5",
   "phase": "pr",
@@ -508,7 +519,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "3bfeb452d32b",
       "id": "3wlixk5f7kpl",
       "options": [
@@ -527,6 +538,12 @@
       "at": "2026-12-25T00:17:05Z",
       "from": 1,
       "to": 3
+    },
+    {
+      "answer": "3wlixk5f7kpl",
+      "at": "2026-12-25T00:20:46Z",
+      "from": 3,
+      "to": 4
     }
   ],
   "steps": [
