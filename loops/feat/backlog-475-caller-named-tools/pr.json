@@ -1894,17 +1894,374 @@
       "path": "docs/spikes/caller-named-tools/seed.sh",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credentials",
+      "commit": "af12095158993dfaa9d63bb7bcd18552c70227e6",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:credentials",
+        "end_line": 76,
+        "failure_scenario": "A maintainer whose shell exports AGTK_CODE_REVIEW_RELAY and a GH_TOKEN able to dispatch the relay runs planning trial 1 through run.sh. The session inherits both. Through a model mistake, or text it reads that steers it, it runs an `agtk code-review` posting or approving command against another repository's pull request. The relay carries it out as the App. Nothing in run.sh prevents this, although the trial had no use for the relay.",
+        "fingerprint": "1fba861d9509",
+        "issue": "The kit withholds only two credential variables from an unattended model session. docs/THREAT_MODEL.md (\"Mechanisms to reuse\") says: \"A model run gets no credential it does not need: `usagetoken.Withhold` and `provider.WithholdCredentials` unset them\". `provider.WithholdCredentials` (source/toolkit/internal/provider/credentials.go) also unsets AGTK_CODE_REVIEW_RELAY. run.sh leaves that variable set for every trial, including planning and detailing trials 1 to 4, which post no review. The rendered permission rules pre-approve agtk review commands, and the README itself says the session \"can act as the App on every repository where the App is installed\". The harm is an App-authored review or approval on a repository unrelated to the trial, posted by a session nobody watches. The kit copies part of the withholding list by hand, so it also drifts from the mechanism the repository already has.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053523291
+        ],
+        "severity": "AMBER",
+        "start_line": 74,
+        "suggestion": "Also pass `-u AGTK_CODE_REVIEW_RELAY` by default, and point the session at a config directory without the App registration. Add an explicit flag that restores review posting for the trials that need it (5 and 8)."
+      },
+      "fingerprint": "1fba861d9509",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/run.sh",
+        "docs/spikes/caller-named-tools/session.py",
+        "docs/spikes/caller-named-tools/README.md"
+      ],
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "669c7329c32ee4a0c9bba96832cfb7181ef3c859",
+        "fingerprints": [
+          "a84c86ef0108"
+        ]
+      },
+      "line": 74,
+      "loses": "Owners of repositories the review App is installed on: a trial session can post there as the App.",
+      "needs": [
+        {
+          "condition": "the session, by mistake or steered by text it read, runs a posting command against another repository",
+          "line": "docs/spikes/caller-named-tools/run.sh:141"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": "docs/spikes/caller-named-tools/run.sh:141",
+      "reason": "The session gets only the variables session.py names, and the relay variable only with --relay.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the kit has no test suite; checked by hand with a stubbed claude that wrote down the names it got",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "af12095158993dfaa9d63bb7bcd18552c70227e6",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 76,
+        "failure_scenario": "A developer whose shell exports GH_ENTERPRISE_TOKEN for their employer's GitHub Enterprise runs `run.sh --remote https://github.com/me/trial.git ...`. The unattended session inherits the token. An issue body or pull request comment in the trial repository, or a model mistake, leads it to run `env` or a Go program that prints its environment. The token then lands in stream.jsonl, or is posted to the trial repository through the allowed `gh` calls. It gives access to an enterprise host the trial never used.",
+        "fingerprint": "204e849c4971",
+        "issue": "The script hand-writes its own list of credentials to withhold from the model run and covers only two of them. docs/THREAT_MODEL.md, 'Mechanisms to reuse', says a model run gets no credential it does not need, and names `provider.WithholdCredentials`. That list (source/toolkit/internal/provider/credentials.go:7-10) also holds GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN. The kit refuses any remote not on github.com and forces GH_HOST=github.com, so no trial can need either. The README discloses that the rest of the environment stays readable, but that does not make these tokens needed.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053523296
+        ],
+        "severity": "AMBER",
+        "start_line": 74,
+        "suggestion": "Add `-u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN` to `vars`, following the list in internal/provider/credentials.go. Withhold AGTK_CODE_REVIEW_RELAY too unless the trial being run posts a review through the relay."
+      },
+      "fingerprint": "204e849c4971",
+      "fix_files": [
+        "docs/spikes/caller-named-tools/run.sh",
+        "docs/spikes/caller-named-tools/session.py",
+        "docs/spikes/caller-named-tools/README.md"
+      ],
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "669c7329c32ee4a0c9bba96832cfb7181ef3c859",
+        "fingerprints": [
+          "a84c86ef0108"
+        ]
+      },
+      "line": 74,
+      "loses": "A developer who exports a GitHub Enterprise token: the session can print or post it.",
+      "needs": [
+        {
+          "condition": "the session, by mistake or steered by text it read, prints its environment",
+          "line": "docs/spikes/caller-named-tools/run.sh:141"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": "docs/spikes/caller-named-tools/run.sh:141",
+      "reason": "The list of variables to withhold is replaced by a list of variables to pass, and the enterprise tokens are not on it.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the kit has no test suite; checked by hand with a stubbed claude that wrote down the names it got",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "80cacbd39879a547532c8e88c3418c0d426b7a09",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "end_line": 116,
+        "failure_scenario": "A user re-runs write-feature on an existing Feature (`owner/repo#N`, the argument the skill documents) without AGTK_ASK_TOOL. The directory is again `<feature number>-<slug>/` and the scratch images are byte-identical to those published. The same happens when the block is repeated after a push whose output was lost. `git worktree add` checks out origin/mockups, `cp` writes the same bytes, and `git add` stages nothing. `git commit -F \"$msg\"` prints \"nothing to commit\" and exits 1, and the block exits. The session gets no sha for the permalinks, and an orphaned worktree in /tmp stays in `git worktree list`.",
+        "fingerprint": "cce1dffd6fc9",
+        "issue": "The publish block now exits when `git commit` fails. `git commit` also exits 1 when there is nothing to commit, so republishing images already on `mockups` ends with an error. No sha is printed, although the pictures are published and `HEAD` is a valid commit to pin. This exit also leaves the temporary worktree registered and never prints its path. Only the refused-push branch prints `$tmp`, and shell variables do not survive to the next Bash call, so the text's instruction to remove the worktree when the run stops cannot be followed. At the origin base the block had no `|| exit 1`: the commit failure was ignored, the push was a no-op, the sha was read and the worktree was removed.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5053523287
+        ],
+        "severity": "AMBER",
+        "start_line": 116,
+        "suggestion": "Commit only when something is staged: `git -C \"$tmp\" diff --cached --quiet || git -C \"$tmp\" commit -F \"$msg\" || exit 1`. An unchanged publish then falls through to the no-op push and prints the current sha. Also print `$tmp`, or remove the worktree, on every failing exit, for example with an EXIT trap that the refused-push branch disables."
+      },
+      "fingerprint": "cce1dffd6fc9",
+      "fix_files": [
+        ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "source/toolkit/internal/cli/tests/initiative_flow_stack_render_test.go",
+        "source/toolkit/internal/cli/tests/feature_flow_stack_render_test.go"
+      ],
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "8380da61c0ba3f4b4554e19390e4612d6c2f5fc1",
+        "fingerprints": [
+          "152a8d253674"
+        ]
+      },
+      "line": 116,
+      "loses": "The user updating a Feature whose screens did not change gets no sha to pin and a stray worktree.",
+      "needs": [
+        {
+          "condition": "the images published again equal those on the branch",
+          "line": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md:110"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md:42",
+      "reason": "An unchanged publish skips the commit and prints the current sha, and a trap removes the worktree and branch on every exit.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheMockupBlockPrintsOnlyACommitThatIsPublished",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "80cacbd39879a547532c8e88c3418c0d426b7a09",
+        "time": "2026-12-25T09:38:24Z"
+      },
+      "accepted_by": "\"yes\", answering \"Do you accept d0636ff2bbbf, b88a6e8a48f8 and 1e61f3556a9e for this pass\"",
+      "category": "security:data-exposure",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:data-exposure",
+        "end_line": 76,
+        "failure_scenario": "A caller sets AGTK_ASK_TOOL and starts /plan-initiative (section 6 invokes write-feature) on a public repository. The confirmed request or the Penpot file holds real customer names, an unreleased feature or an internal URL, and step 2 tells the session to use 'its real copy where the plan has it'. The session renders the PNG or SVG and runs the step 3 push to origin `mockups`. Only then does it ask. The user sees the data in the question and rejects the picture. The file is already public, and the change request adds a new commit while the old one stays reachable. Without the variable, the same user would have rejected it before any push.",
+        "fingerprint": "d0636ff2bbbf",
+        "issue": "With AGTK_ASK_TOOL set, mockups are pushed to GitHub before anybody has seen them, so the human check that guards publication is lost. In a public repository the picture is world-readable at once. The skill also forbids force-pushing, deleting or rewriting the `mockups` branch, so a rejected picture stays published permanently. The only visibility rule covers private repositories. Nothing makes the session ask, or warn, before publishing to a public one.",
+        "origin": "introduced",
+        "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+        "roots": [
+          5053523279
+        ],
+        "severity": "AMBER",
+        "start_line": 71,
+        "suggestion": "Before the first push, ask through the same tool for leave to publish. Give each screen's text description, say whether the repository is public, and say that a pushed picture cannot be withdrawn. At minimum, require that question when the repository is not private."
+      },
+      "fingerprint": "d0636ff2bbbf",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 71,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 4,
+      "path": ".agentic-toolkit/catalog/skills/write-feature/SKILL.md",
+      "reachable_by": null,
+      "reason": "The owner keeps push-then-ask for public repositories.",
+      "risk": "In a public repository, text drawn into a mockup is public once pushed and stays readable on the mockups branch even when the picture is declined.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "80cacbd39879a547532c8e88c3418c0d426b7a09",
+        "time": "2026-12-25T09:38:26Z"
+      },
+      "accepted_by": "\"yes\", answering \"Do you accept d0636ff2bbbf, b88a6e8a48f8 and 1e61f3556a9e for this pass\"",
+      "category": "security:logging",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:logging",
+        "end_line": 137,
+        "failure_scenario": "A maintainer runs a trial as the README describes, with GH_TOKEN in the environment, which run.sh leaves in place. The session, allowed the shell tools the README says the trials needed, runs a command that prints its environment or a credential file while diagnosing a refused write. The stream-json output puts that tool result, token included, in `~/.cache/agtk-caller-tools-trials/<run>/results/stream.jsonl`. server.py also appends each question's full arguments to calls.jsonl, and prompt.txt holds the prompt. The files stay until somebody deletes them by hand.",
+        "fingerprint": "b88a6e8a48f8",
+        "issue": "The kit writes the session's prompt, every tool input and the contents of files it read to disk, unredacted. docs/THREAT_MODEL.md (\"Logs, output and usage rows\") covers local files and says: \"Never recorded: tokens, private keys and other credentials, prompts, tool inputs, and the contents of files.\" The only exception it states is for a review. The kit's README admits the files hold \"any secret the session printed\" and that nothing redacts them. The change neither follows the rule nor asks the owner to extend the exception. The harm is a persistent plaintext copy of whatever an unattended session, holding the account's own logins, happened to print.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053523300
+        ],
+        "severity": "AMBER",
+        "start_line": 133,
+        "suggestion": "Either keep only what judging needs (tool names, order, outcomes, and redacted question and report text) and delete the raw stream when the run ends, or have the owner add an explicit trial-kit exception to docs/THREAT_MODEL.md with its conditions."
+      },
+      "fingerprint": "b88a6e8a48f8",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 133,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 4,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": null,
+      "reason": "The trials are judged from these records, so the recording stays.",
+      "risk": "A session's prompts, tool inputs and any secret it prints stay on the account's disk in plain text until someone deletes them.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "80cacbd39879a547532c8e88c3418c0d426b7a09",
+        "time": "2026-12-25T09:38:28Z"
+      },
+      "accepted_by": "\"yes\", answering \"Do you accept d0636ff2bbbf, b88a6e8a48f8 and 1e61f3556a9e for this pass\"",
+      "category": "security:sensitive-logging",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:sensitive-logging",
+        "end_line": 137,
+        "failure_scenario": "An operator runs any trial. The session holds the account's GitHub login and may run `git` and Go tools. It prints a token, for example through `gh auth token` or by dumping its environment. The value is written verbatim to $TRIAL_ROOT/<run>/results/stream.jsonl and stays under ~/.cache until somebody deletes it by hand. An operator who shares the results directory as evidence of a trial leaks it. umask 077 stops other local accounts but not this.",
+        "fingerprint": "1e61f3556a9e",
+        "issue": "The kit writes the whole session, with prompts, tool inputs and file contents, to local files that are kept with no redaction or expiry. docs/THREAT_MODEL.md, 'Logs, output and usage rows', lists local files among the places it covers and says never recorded: 'tokens, private keys and other credentials, prompts, tool inputs, and the contents of files', with reviews as the only exception. The kit's README describes this recording, but the threat model grants no exception for it. The unconfirmed step is whether the owner means the rule to cover a trial kit as well as agtk itself.",
+        "origin": "introduced",
+        "path": "docs/spikes/caller-named-tools/run.sh",
+        "roots": [
+          5053523306
+        ],
+        "severity": "AMBER",
+        "start_line": 136,
+        "suggestion": "Keep only what a trial is judged on: tool names, call order, permission denials and the ask/finish calls. Filter the stream before it reaches disk. Otherwise have the owner record an explicit exception for trial transcripts in docs/THREAT_MODEL.md."
+      },
+      "fingerprint": "1e61f3556a9e",
+      "fix_files": [],
+      "harm": "security",
+      "issue": null,
+      "line": 136,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 4,
+      "path": "docs/spikes/caller-named-tools/run.sh",
+      "reachable_by": null,
+      "reason": "The trials are judged from these records, so the recording stays.",
+      "risk": "A session's prompts, tool inputs and any secret it prints stay on the account's disk in plain text until someone deletes them.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "6b14e313caac",
+      "fix_files": [],
+      "line": 13,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 4,
+      "path": ".agentic-toolkit/catalog/instructions/caller-named-tools.md",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:unpinned-dependency",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "c4d0b163b18b",
+      "fix_files": [],
+      "line": 85,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 4,
+      "path": "docs/spikes/caller-named-tools/seed.sh",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "bb0bb7085fac06cd05dca475ab3ee52e0748692c",
-    "pass": 4,
-    "resumed": "2026-12-25T07:38:30Z",
-    "review_base": "41d5ae0909b658c0d3c2187700eed43c60d85274",
-    "started": "2026-12-25T07:34:01Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "3186053fecff97beb8e39e2549f222eacc7058ce",
   "phase": "pr",
   "steps": [
@@ -1990,6 +2347,27 @@
       ],
       "pass": 3,
       "recorded": "2026-12-25T07:30:12Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "af12095158993dfaa9d63bb7bcd18552c70227e6",
+        "80cacbd39879a547532c8e88c3418c0d426b7a09"
+      ],
+      "fingerprints": [
+        "1e61f3556a9e",
+        "1fba861d9509",
+        "204e849c4971",
+        "b88a6e8a48f8",
+        "cce1dffd6fc9",
+        "d0636ff2bbbf"
+      ],
+      "head_after": "80cacbd39879a547532c8e88c3418c0d426b7a09",
+      "head_before": "bb0bb7085fac06cd05dca475ab3ee52e0748692c",
+      "pass": 4,
+      "recorded": "2026-12-25T09:38:31Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
