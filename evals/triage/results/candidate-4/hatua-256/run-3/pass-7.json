@@ -1,0 +1,154 @@
+{
+  "dataset": "hatua-256",
+  "pass": "7",
+  "run": 3,
+  "commit": "cd829d34477355899244f48140d14b50e791c695",
+  "handed": [
+    "2026-12-22T01:46:51Z|source/runner/board.go|None|An enclosing try can swallow a retry-budget violation and tu",
+    "2026-12-22T01:46:51Z|source/runner/board.go|None|Rejecting a nonnumeric collection requires recursively copyi",
+    "2026-12-22T01:46:51Z|source/runner/engine_test.go|None|The new regression test accepts a diagnostic that names the "
+  ],
+  "prompt_sha256": "852ed97029b9afa509b63e43c180ac340cb1ff01d46460ec8881b60520b04cec",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 44.5,
+  "cost_usd": 0.8198217999999999,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.358 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "f7cecb6155c6",
+      "decision": "fix",
+      "reason": "docs/adr/0013-control-flow-nests.md:475-477 says a try declaring more than 1000 attempts fails with an error no `core.try` catches. board.go:1358 returns a plain fmt.Errorf wrapped in a *StepError by b.fail. isCatchable (errors.go:329-333) refuses only *cancelError and *RepeatCeilingError, and the error is neither the run's own loss nor its own stop. An enclosing try therefore passes the check at board.go:1391, retries its body, runs its handler and lets the run succeed. The written rule is broken by this line.",
+      "evidence": [
+        "docs/adr/0013-control-flow-nests.md:475-477",
+        "source/runner/board.go:1357-1359",
+        "source/runner/board.go:1391-1394",
+        "source/runner/errors.go:329-333"
+      ],
+      "reachable_by": "source/runner/board.go:1358",
+      "loses": "The workflow author, and whoever relies on the run: a region whose try is refused for its budget never runs, yet the enclosing try's handler absorbs the refusal and the run is recorded as succeeded. The ADR's rule exists to make that definition error fail the run.",
+      "needs": [
+        {
+          "condition": "a nested core.try's `attempts` resolves to more than 1000",
+          "line": "source/runner/board.go:1357"
+        }
+      ],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "Use the repository's existing mechanism for uncatchable failures: a Go error type that isCatchable names, as it does *RepeatCeilingError. In errors.go add an unexported error type (for example `attemptsLimitError` holding the resolved attempts and the limit) whose Error() keeps the current text, `runner: attempts %v is above the most attempts of %d`. Make isCatchable return false when errors.As finds it, and update its doc comment. In board.go:1358 return b.fail(step, &attemptsLimitError{...}) instead of the fmt.Errorf, and change the try doc comment, which now says only that `this try does not catch` the error, to say no core.try catches an over-limit `attempts`. Leave non-numeric and unresolvable fields catchable, as today. Add a row to TestIsCatchableReadsTheGoTypeAndNeverTheNamedType, and an engine test with a try of `attempts: 1001` inside an outer try with a mail handler, asserting that the run fails at the inner try and that neither the outer handler nor the step after it runs.",
+      "fix_files": [
+        "source/runner/errors.go",
+        "source/runner/board.go",
+        "source/runner/errors_test.go",
+        "source/runner/engine_test.go"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "dbc909d7d4fd",
+      "decision": "dismiss",
+      "reason": "The extra copy is real, but it happens only when a workflow author writes a large list of objects into a field declared as a number, and it happens once, just before that try fails.",
+      "evidence": [
+        "source/runner/board.go:1347-1363",
+        "source/runner/board.go:1430-1440",
+        "source/schemas/core-manifests.yaml:73-77",
+        "source/runner/record.go:325-333"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Searched every use of `attempts` and `backoff_ms` in the tree. numberField is called only at board.go:1353 and board.go:1360, for the two core.try fields the core manifest declares `kind: number`. Every shipped definition, fixture and document gives them small numbers, and none supplies a collection. A large list there is an absurd value the author chose for their own workflow. The try fails on it before its body runs, so the cost is one more temporary copy of a value already held in memory from the definition, and it is not repeated per attempt. The result and the error message are correct either way, so nobody loses anything.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "f167c5206849",
+      "decision": "dismiss",
+      "reason": "The scenario needs a later edit that mislabels a field. The code at HEAD names each field correctly, and the test already fails if the behaviour its name promises breaks. Asserting the field name too would only make the check stricter.",
+      "evidence": [
+        "source/runner/engine_test.go:2244-2261",
+        "source/runner/board.go:1353",
+        "source/runner/board.go:1360",
+        "source/runner/board.go:1437"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "The test is named TestEngineTryFailsBeforeItsBodyOnANonNumericAttemptsOrBackoff. It asserts a *StepError at guard, a message saying `not a number`, and that neither the body nor the handler ran, so it does not pass with that promised behaviour broken. Neither its name nor any comment promises which field the message names. The only two callers of numberField, board.go:1353 and board.go:1360, pass the right key, and board.go:1437 prints it, so no author gets a misleading diagnostic from the code as it ships.",
+      "no_gain": false,
+      "harm": "none",
+      "fix_files": [],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 43581,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.8198217999999999,
+    "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 84621,
+      "cache_read_input_tokens": 158409,
+      "output_tokens": 5557,
+      "output_tokens_details": {
+        "thinking_tokens": 1371
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 84621,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1976,
+          "cache_read_input_tokens": 83470,
+          "cache_creation_input_tokens": 9346,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 9346
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 8,
+        "outputTokens": 5557,
+        "cacheReadInputTokens": 158409,
+        "cacheCreationInputTokens": 84621,
+        "webSearchRequests": 0,
+        "costUSD": 0.8198217999999999,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 1371,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 84621,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 15,
+    "subtype": "success",
+    "result": "{\"decisions\": [{\"fingerprint\": \"f7cecb6155c6\", \"decision\": \"fix\", \"reason\": \"docs/adr/0013-control-flow-nests.md:475-477 says a try declaring more than 1000 attempts fails with an error no `core.try` catches. board.go:1358 returns a plain fmt.Errorf wrapped in a *StepError by b.fail. isCatchable (errors.go:329-333) refuses only *cancelError and *RepeatCeilingError, and the error is neither the run's own loss nor its own stop. An enclosing try therefore passes the check at board.go:1391, retries its body, runs its handler and lets the run succeed. The written rule is broken by this line.\", \"evidence\": [\"docs/adr/0013-control-flow-nests.md:475-477\", \"source/runner/board.go:1357-1359\", \"source/runner/board.go:1391-1394\", \"source/runner/errors.go:329-333\"], \"reachable_by\": \"source/runner/board.go:1358\", \"loses\": \"The workflow author, and whoever relies on the run: a region whose try is refused for its budget never runs, yet the enclosing try's handler absorbs the refusal and the run is recorded as succeeded. The ADR's rule exists to make that definition error fail the run.\", \"needs\": [{\"condition\": \"a nested core.try's `attempts` resolves to more than 1000\", \"line\": \"source/runner/board.go:1357\"}], \"not_worth_fixing\": false, \"no_gain\": false, \"harm\": \"silent\", \"fix\": \"Use the repository's existing mechanism for uncatchable failures: a Go error type that isCatchable names, as it does *RepeatCeilingError. In errors.go add an unexported error type (for example `attemptsLimitError` holding the resolved attempts and the limit) whose Error() keeps the current text, `runner: attempts %v is above the most attempts of %d`. Make isCatchable return false when errors.As finds it, and update its doc comment. In board.go:1358 return b.fail(step, &attemptsLimitError{...}) instead of the fmt.Errorf, and change the try doc comment, which now says only that `this try does not catch` the error, to say no core.try catches an over-limit `attempts`. Leave non-numeric and unresolvable fields catchable, as today. Add a row to TestIsCatchableReadsTheGoTypeAndNeverTheNamedType, and an engine test with a try of `attempts: 1001` inside an outer try with a mail handler, asserting that the run fails at the inner try and that neither the outer handler nor the step after it runs.\", \"fix_files\": [\"source/runner/errors.go\", \"source/runner/board.go\", \"source/runner/errors_test.go\", \"source/runner/engine_test.go\"], \"local_fix\": false, \"intricate\": false}, {\"fingerprint\": \"dbc909d7d4fd\", \"decision\": \"dismiss\", \"reason\": \"The extra copy is real, but it happens only when a workflow author writes a large list of objects into a field declared as a number, and it happens once, just before that try fails.\", \"evidence\": [\"source/runner/board.go:1347-1363\", \"source/runner/board.go:1430-1440\", \"source/schemas/core-manifests.yaml:73-77\", \"source/runner/record.go:325-333\"], \"not_worth_fixing\": true, \"not_worth_because\": \"Searched every use of `attempts` and `backoff_ms` in the tree. numberField is called only at board.go:1353 and board.go:1360, for the two core.try fields the core manifest declares `kind: number`. Every shipped definition, fixture and document gives them small numbers, and none supplies a collection. A large list there is an absurd value the author chose for their own workflow. The try fails on it before its body runs, so the cost is one more temporary copy of a value already held in memory from the definition, and it is not repeated per attempt. The result and the error message are correct either way, so nobody loses anything.\", \"no_gain\": false, \"harm\": \"none\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false}, {\"fingerprint\": \"f167c5206849\", \"decision\": \"dismiss\", \"reason\": \"The scenario needs a later edit that mislabels a field. The code at HEAD names each field correctly, and the test already fails if the behaviour its name promises breaks. Asserting the field name too would only make the check stricter.\", \"evidence\": [\"source/runner/engine_test.go:2244-2261\", \"source/runner/board.go:1353\", \"source/runner/board.go:1360\", \"source/runner/board.go:1437\"], \"not_worth_fixing\": true, \"not_worth_because\": \"The test is named TestEngineTryFailsBeforeItsBodyOnANonNumericAttemptsOrBackoff. It asserts a *StepError at guard, a message saying `not a number`, and that neither the body nor the handler ran, so it does not pass with that promised behaviour broken. Neither its name nor any comment promises which field the message names. The only two callers of numberField, board.go:1353 and board.go:1360, pass the right key, and board.go:1437 prints it, so no author gets a misleading diagnostic from the code as it ships.\", \"no_gain\": false, \"harm\": \"none\", \"fix_files\": [], \"local_fix\": false, \"intricate\": false}]}",
+    "duration_ms": 43968
+  }
+}

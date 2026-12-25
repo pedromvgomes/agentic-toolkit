@@ -74,8 +74,9 @@ by someone who can push.
   recorded afterwards does not reopen it.
 - Every accepted finding at or above the approval floor is reported as blocking approval, on a
   pull request with its thread's link; the pull request needs a person to approve over it.
-- The record lives in the ledger, at `<git-common-dir>/agtk-review-ledger/<branch>/<phase>.json`.
-  In an ordinary clone, which every cloud session is, that is under `<repo>/.git`, inside the
+- The record lives in the phase's ledger. The `pr` phase's is `loops/<branch>/pr.json` on the branch
+  `agtk-state` of `origin`, which any session that can push can write. The `local` phase's is
+  `<git-common-dir>/agtk-review-ledger/<branch>/local.json`. In an ordinary clone, which every cloud session is, that is under `<repo>/.git`, inside the
   session's working directory, and the Fixer writes deferral bodies into the same directory. A
   session whose file edits are auto-approved can write an acceptance record with no prompt, and
   the checker cannot tell it from the command's.

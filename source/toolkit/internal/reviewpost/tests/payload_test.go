@@ -1007,3 +1007,46 @@ func TestTheSummaryCountsOnlyPreexistingFindings(t *testing.T) {
 		t.Errorf("a review with no pre-existing finding mentions origin:\n%s", payload.Body)
 	}
 }
+
+// A carried finding says so on its thread, and in the review's body when it has none.
+func TestACarriedFindingShowsItsHistoryWhereverItIsPosted(t *testing.T) {
+	inline, unplaced := finding("a.go", at(4), at(4), "correctness"), finding("", nil, nil, "correctness")
+	inline.Carried = &reviewrun.Carried{Outcome: "unfixed", Reason: "the suite failed"}
+	unplaced.Carried = inline.Carried
+	payload, _ := reviewpost.Build(reviewWith(inline, unplaced), githubapp.PullRequest{HeadSHA: "head"}, reviewpost.AddedLines{"a.go": {4: true}})
+	if len(payload.Comments) != 1 {
+		t.Fatalf("the findings were laid out as %+v", payload)
+	}
+	const want = "\n**Carried from the review before this pull request:** its fix landed no commit. the suite failed\n"
+	for where, body := range map[string]string{"the thread": payload.Comments[0].Body, "the body": payload.Body} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s does not say %q:\n%s", where, want, body)
+		}
+	}
+}
+
+func TestACarriedFindingsChainIsListedUnderIt(t *testing.T) {
+	const attribution = "\n<sub>reported by correctness · 2 instances agreed</sub>\n\n"
+	const intro = "\n**Carried from the review before this pull request:** a redesign of its fix did not close it.\n"
+	for name, c := range map[string]struct {
+		carried reviewrun.Carried
+		want    string
+	}{
+		"no chain": {reviewrun.Carried{Outcome: "carried"}, intro + attribution + "<!-- agtk:carried v1 outcome=carried -->\n"},
+		"a redesigned chain": {reviewrun.Carried{Outcome: "carried", Redesigned: "feedfacefeed",
+			Tried: []reviewrun.Tried{{Pass: 1, Path: "a.go", Line: 4, Issue: "off by one", Outcome: "fixed", Commit: "aaaaaaaaaaaa"},
+				{Pass: 2, Path: "a.go", Line: 5, Issue: "still off", Outcome: "fixed", Commit: "bbbbbbbbbbbb", WasRedesigned: true},
+				{Pass: 3, Path: "a.go", Line: 6, Issue: "off again", Outcome: "carried", WasRedesigned: true}}},
+			intro + "\nIts chain of fixes, `feedfacefeed`, was redesigned once. It gets one more redesign here, together with every other " +
+				"finding carried from that chain, and then its owner is asked.\n\nThe rest of the chain:\n\n" +
+				"- pass 1, `a.go:4`, fixed in `aaaaaaaaaaaa`: off by one\n" +
+				"- pass 2, `a.go:5`, fixed by a redesign in `bbbbbbbbbbbb`: still off\n- pass 3, `a.go:6`, redesign failed: off again\n" + attribution + "<!-- agtk:carried v1 outcome=carried redesigned=feedfacefeed -->\n"},
+	} {
+		f := finding("a.go", at(4), at(4), "correctness")
+		f.Carried = &c.carried
+		want := c.want + reviewpost.FingerprintMarker(f.Fingerprint()) + "\n"
+		if body := reviewpost.CommentBody(f); !strings.HasSuffix(body, want) {
+			t.Errorf("%s: the comment ends otherwise than %q:\n%s", name, want, body)
+		}
+	}
+}

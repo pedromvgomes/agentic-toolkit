@@ -13,6 +13,9 @@ import (
 // tell an outdated thread from a resolved one — and those two states oblige
 // opposite things.
 type ReviewThread struct {
+	// ID is the id of the comment that opened the thread, the same over GraphQL and
+	// REST. Set by ReadReviewThreads, and zero in an AnsweredThread.
+	ID int64
 	// Path is the file the thread hangs off, as it is named now.
 	Path string
 	// Resolved reports that somebody read this thread and closed it.
@@ -39,9 +42,9 @@ type ReviewThread struct {
 	// evidence of ByViewer: ByViewer is what GitHub says about the viewer,
 	// and a reader under a credential other than the App's clears it whatever
 	// RootAuthor says.
-	//
-	// Set by ReadReviewThreads.
 	RootAuthor string
+	// RootBot reports that RootAuthor is an App's account rather than a user's.
+	RootBot bool
 	// LastAuthor is the login of whoever wrote the thread's latest comment —
 	// the root when nobody has replied — and empty when that account has been
 	// deleted. It says who spoke last, which is what tells a thread somebody
@@ -58,7 +61,7 @@ type ReviewThread struct {
 // One comment body per thread: the root is what agtk posted and therefore the
 // only comment that carries a fingerprint marker agtk wrote. Asking for
 // replies would fetch text no decision is made from, and enlarge a response
-// that is read under a size cap. The root is also read for its author's login,
+// that is read under a size cap. The root is also read for its author's login and type,
 // and the latest comment for its author's login alone, under the alias latest.
 var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String){
   repository(owner:$owner,name:$repo){
@@ -69,7 +72,7 @@ var reviewThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$number
           path
           isResolved
           isOutdated
-          comments(first:1){nodes{body viewerDidAuthor author{login}}}
+          comments(first:1){nodes{fullDatabaseId body viewerDidAuthor author{login __typename}}}
           latest:comments(last:1){nodes{author{login}}}
         }
       }
@@ -121,12 +124,14 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 							IsOutdated bool   `json:"isOutdated"`
 							Comments   struct {
 								Nodes []struct {
+									ID              int64  `json:"fullDatabaseId,string"`
 									Body            string `json:"body"`
 									ViewerDidAuthor bool   `json:"viewerDidAuthor"`
 									// Author is null when the account has
 									// been deleted.
 									Author *struct {
 										Login string `json:"login"`
+										Type  string `json:"__typename"`
 									} `json:"author"`
 								} `json:"nodes"`
 							} `json:"comments"`
@@ -158,10 +163,11 @@ func (c *Client) readReviewThreadsGraphQL(ctx context.Context, owner, repo strin
 		for _, node := range threads.Nodes {
 			thread := ReviewThread{Path: node.Path, Resolved: node.IsResolved, Outdated: node.IsOutdated}
 			if len(node.Comments.Nodes) > 0 {
-				thread.Body = node.Comments.Nodes[0].Body
+				thread.ID, thread.Body = node.Comments.Nodes[0].ID, node.Comments.Nodes[0].Body
 				thread.ByViewer = node.Comments.Nodes[0].ViewerDidAuthor
 				if node.Comments.Nodes[0].Author != nil {
 					thread.RootAuthor = node.Comments.Nodes[0].Author.Login
+					thread.RootBot = node.Comments.Nodes[0].Author.Type == accountBot
 				}
 			}
 			if len(node.Latest.Nodes) > 0 && node.Latest.Nodes[0].Author != nil {
@@ -211,9 +217,9 @@ func (c *Client) readReviewThreadsViaProxy(ctx context.Context, owner, repo stri
 				return nil, fmt.Errorf("the thread on %s names comment %d, which is not among %s#%d's comments",
 					node.Path, node.CommentIDs[0], c.slug, number)
 			}
-			thread.Body = root.Body
+			thread.ID, thread.Body = root.ID, root.Body
 			thread.ByViewer = viewer != "" && root.User.Login == viewer
-			thread.RootAuthor = root.User.Login
+			thread.RootAuthor, thread.RootBot = root.User.Login, root.User.Type == accountBot
 			lastID := node.CommentIDs[len(node.CommentIDs)-1]
 			last, ok := comments[lastID]
 			if !ok {

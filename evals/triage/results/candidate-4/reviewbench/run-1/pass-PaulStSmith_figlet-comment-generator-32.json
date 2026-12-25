@@ -1,0 +1,184 @@
+{
+  "dataset": "reviewbench",
+  "pass": "PaulStSmith_figlet-comment-generator-32",
+  "run": 1,
+  "commit": "1d0b6642fcf5ca31fc308c3d603b19ab02ea249e",
+  "handed": [
+    "PaulStSmith_figlet-comment-generator-32|ef3b4aaaa44d",
+    "PaulStSmith_figlet-comment-generator-32|d8616a498064",
+    "PaulStSmith_figlet-comment-generator-32|c7efc6f123b8",
+    "PaulStSmith_figlet-comment-generator-32|87f00afc5087"
+  ],
+  "prompt_sha256": "1a4193eb57b6f60730a0d281b81c057e0a017db25cd50ae5efd824b971ed2210",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 74.3,
+  "cost_usd": 0.9928208000000001,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.358 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "ef3b4aaaa44d",
+      "decision": "fix",
+      "reason": "The three header lines are double-quoted PowerShell strings in a `shell: pwsh` step, so `$schema` is interpolated. Nothing in the step assigns `$schema` and strict mode is not on, so it expands to an empty string. All three manifests start with `# yaml-language-server: =https://aka.ms/...`. The step's own note at lines 201-204 says the winget-pkgs pipeline fails validation without a proper header. The checked-in manifests under FIGPrint/winget show the intended form with a literal `$schema=`.",
+      "evidence": [
+        ".github/workflows/publish-figprint.yml:209",
+        ".github/workflows/publish-figprint.yml:222",
+        ".github/workflows/publish-figprint.yml:243",
+        ".github/workflows/publish-figprint.yml:201-204",
+        "FIGPrint/winget/ByteForge.FIGPrint.yaml:1"
+      ],
+      "reachable_by": ".github/workflows/publish-figprint.yml:209",
+      "loses": "The maintainer and FIGPrint's winget users: every release submits three manifests with a malformed schema header, which by the workflow's own note fails winget-pkgs validation, so the version does not reach winget.",
+      "needs": [],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "Escape the dollar sign with a backtick in the three header strings (lines 209, 222 and 243), e.g. \"# yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.1.12.0.schema.json\", and the same for defaultLocale and installer. Backtick escaping is what this script already uses in double-quoted strings (\"$ownerLogin`:$branchName\" at line 344). Leave the other array entries double-quoted, since they need interpolation.",
+      "fix_files": [
+        ".github/workflows/publish-figprint.yml"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "d8616a498064",
+      "decision": "dismiss",
+      "reason": "The alias line is missing, but the command users type does not change. As the finding itself says, winget then registers the portable app under its executable name. That name is FIGPrint.exe, which differs from the alias `figprint` only in letter case. winget runs on Windows, where command lookup ignores case and resolves the .exe extension, so the documented `figprint Hello World` still starts the program on new and updated installs. The blank line at 255 is inside a PowerShell array literal and has no effect on the output.",
+      "evidence": [
+        ".github/workflows/publish-figprint.yml:254",
+        ".github/workflows/publish-figprint.yml:262",
+        "FIGPrint/FIGPrint.csproj:8",
+        "readme.md:63"
+      ],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. I searched the repository for every use of the alias and the command name. The only winget usage documented is `figprint Hello World` (readme.md:63) and `FIGPrint ...` in FIGPrint/readme.md, and both resolve to FIGPrint.exe on Windows. No script or document depends on the alias being a separate, case-sensitive name.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c7efc6f123b8",
+      "decision": "fix",
+      "reason": "Each publish workflow's merge trigger lists only source extensions, so a merged PR that touches only other shipped files starts no publish run. Those files include the VS Code package.json (commands, menus, settings and dependencies), the small.flf fonts, the VS extension's XAML and vsixmanifest, the .csproj files, pyproject.toml and FIGLet.TS/package.json. No other workflow publishes them: ci.yml only tests, and the sync workflows only align versions. A manual workflow_dispatch works, but nothing tells anyone it is needed.",
+      "evidence": [
+        ".github/workflows/publish-vscode-extension.yml:7-10",
+        ".github/workflows/publish-figlet-nuget.yml:7-9",
+        ".github/workflows/publish-figlet-py.yml:7-9",
+        ".github/workflows/publish-figlet-ts.yml:7-10",
+        ".github/workflows/publish-figprint.yml:7-9",
+        ".github/workflows/publish-vs-extension.yml:7-10",
+        "FIGLet.VSCodeExtension/package.json:28-128",
+        "FIGLet/FIGLet.csproj:27"
+      ],
+      "reachable_by": ".github/workflows/publish-vscode-extension.yml:8",
+      "loses": "Users of the published packages: a merged fix to a manifest, dependency, font or XAML file never reaches the marketplace or registry, and the maintainer gets no failed run to show it.",
+      "needs": [],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "silent",
+      "fix": "In the `paths:` list of all six publish workflows, replace the extension-only globs with the component's directory glob, followed by a negated Markdown pattern so documentation-only merges still do not publish, and add the workflow's own file. For VS Code: 'FIGLet.VSCodeExtension/**', '!FIGLet.VSCodeExtension/**/*.md', '.github/workflows/publish-vscode-extension.yml'. Do the same for FIGLet/** (nuget), FIGLet.Python/** (py), FIGLet.TS/** (ts), FIGPrint/** (figprint), and both FIGLet.VisualStudioExtension/** and FIGLet/** (vs-extension). Use `!` patterns inside `paths`, not `paths-ignore`, because GitHub does not allow both filters on one event. The repository's existing mechanism is the `paths:` filter itself; the sync-*-versions workflows already list manifest files in theirs.",
+      "fix_files": [
+        ".github/workflows/publish-vscode-extension.yml",
+        ".github/workflows/publish-figlet-nuget.yml",
+        ".github/workflows/publish-figlet-py.yml",
+        ".github/workflows/publish-figlet-ts.yml",
+        ".github/workflows/publish-figprint.yml",
+        ".github/workflows/publish-vs-extension.yml"
+      ],
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "87f00afc5087",
+      "decision": "fix",
+      "reason": "insertBanner reads only `editor.selection.active` and inserts at column 0 of that line. For a multi-line selection made downward, the active end is the last line, so the banner lands inside the selected block. The same selection made upward puts it above the block. FigletPanel passes the editor through without looking at the selection, and the command is offered from the context menu and a keybinding whether or not text is selected. If the selected block is a block comment, the inserted banner's own comment end closes it early and leaves the rest as code. Leaving the selected text in place matches the documentation, which describes insertion at the cursor and never replacement, so the defect is the position.",
+      "evidence": [
+        "FIGLet.VSCodeExtension/src/BannerUtils.ts:60-62",
+        "FIGLet.VSCodeExtension/src/BannerUtils.ts:74-76",
+        "FIGLet.VSCodeExtension/src/FigletPanel.ts:217-230",
+        "FIGLet.VSCodeExtension/README.md:51"
+      ],
+      "reachable_by": "FIGLet.VSCodeExtension/package.json:97",
+      "loses": "A VS Code user who runs the command with several lines selected: the banner splits the selected block, which can break the code when that block is a comment, and they must undo it and move the cursor.",
+      "needs": [],
+      "not_worth_fixing": false,
+      "no_gain": false,
+      "harm": "none",
+      "fix": "In BannerUtils.insertBanner, anchor on the start of the selection instead of its active end: use `const anchor = editor.selection.start;`, take the indentation from `getIndentation(editor, anchor)` and insert at `anchor.with(anchor.line, 0)`. With an empty selection, `start` equals the cursor, so normal use does not change. Update the method's doc comment to say the banner goes above the line where the selection starts and that selected text is kept, not replaced. The repository has no existing helper for selection anchoring in the VS Code extension.",
+      "fix_files": [
+        "FIGLet.VSCodeExtension/src/BannerUtils.ts"
+      ],
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 73179,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 0.9928208000000001,
+    "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 96660,
+      "cache_read_input_tokens": 166144,
+      "output_tokens": 9314,
+      "output_tokens_details": {
+        "thinking_tokens": 3381
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 96660,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 3378,
+          "cache_read_input_tokens": 89861,
+          "cache_creation_input_tokens": 12168,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 12168
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 8,
+        "outputTokens": 9314,
+        "cacheReadInputTokens": 166144,
+        "cacheCreationInputTokens": 96660,
+        "webSearchRequests": 0,
+        "costUSD": 0.9928208000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 3381,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 96660,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 24,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"ef3b4aaaa44d\",\n    \"decision\": \"fix\",\n    \"reason\": \"The three header lines are double-quoted PowerShell strings in a `shell: pwsh` step, so `$schema` is interpolated. Nothing in the step assigns `$schema` and strict mode is not on, so it expands to an empty string. All three manifests start with `# yaml-language-server: =https://aka.ms/...`. The step's own note at lines 201-204 says the winget-pkgs pipeline fails validation without a proper header. The checked-in manifests under FIGPrint/winget show the intended form with a literal `$schema=`.\",\n    \"evidence\": [\".github/workflows/publish-figprint.yml:209\", \".github/workflows/publish-figprint.yml:222\", \".github/workflows/publish-figprint.yml:243\", \".github/workflows/publish-figprint.yml:201-204\", \"FIGPrint/winget/ByteForge.FIGPrint.yaml:1\"],\n    \"reachable_by\": \".github/workflows/publish-figprint.yml:209\",\n    \"loses\": \"The maintainer and FIGPrint's winget users: every release submits three manifests with a malformed schema header, which by the workflow's own note fails winget-pkgs validation, so the version does not reach winget.\",\n    \"needs\": [],\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"Escape the dollar sign with a backtick in the three header strings (lines 209, 222 and 243), e.g. \\\"# yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.1.12.0.schema.json\\\", and the same for defaultLocale and installer. Backtick escaping is what this script already uses in double-quoted strings (\\\"$ownerLogin`:$branchName\\\" at line 344). Leave the other array entries double-quoted, since they need interpolation.\",\n    \"fix_files\": [\".github/workflows/publish-figprint.yml\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"d8616a498064\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The alias line is missing, but the command users type does not change. As the finding itself says, winget then registers the portable app under its executable name. That name is FIGPrint.exe, which differs from the alias `figprint` only in letter case. winget runs on Windows, where command lookup ignores case and resolves the .exe extension, so the documented `figprint Hello World` still starts the program on new and updated installs. The blank line at 255 is inside a PowerShell array literal and has no effect on the output.\",\n    \"evidence\": [\".github/workflows/publish-figprint.yml:254\", \".github/workflows/publish-figprint.yml:262\", \"FIGPrint/FIGPrint.csproj:8\", \"readme.md:63\"],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything. I searched the repository for every use of the alias and the command name. The only winget usage documented is `figprint Hello World` (readme.md:63) and `FIGPrint ...` in FIGPrint/readme.md, and both resolve to FIGPrint.exe on Windows. No script or document depends on the alias being a separate, case-sensitive name.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"c7efc6f123b8\",\n    \"decision\": \"fix\",\n    \"reason\": \"Each publish workflow's merge trigger lists only source extensions, so a merged PR that touches only other shipped files starts no publish run. Those files include the VS Code package.json (commands, menus, settings and dependencies), the small.flf fonts, the VS extension's XAML and vsixmanifest, the .csproj files, pyproject.toml and FIGLet.TS/package.json. No other workflow publishes them: ci.yml only tests, and the sync workflows only align versions. A manual workflow_dispatch works, but nothing tells anyone it is needed.\",\n    \"evidence\": [\".github/workflows/publish-vscode-extension.yml:7-10\", \".github/workflows/publish-figlet-nuget.yml:7-9\", \".github/workflows/publish-figlet-py.yml:7-9\", \".github/workflows/publish-figlet-ts.yml:7-10\", \".github/workflows/publish-figprint.yml:7-9\", \".github/workflows/publish-vs-extension.yml:7-10\", \"FIGLet.VSCodeExtension/package.json:28-128\", \"FIGLet/FIGLet.csproj:27\"],\n    \"reachable_by\": \".github/workflows/publish-vscode-extension.yml:8\",\n    \"loses\": \"Users of the published packages: a merged fix to a manifest, dependency, font or XAML file never reaches the marketplace or registry, and the maintainer gets no failed run to show it.\",\n    \"needs\": [],\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"silent\",\n    \"fix\": \"In the `paths:` list of all six publish workflows, replace the extension-only globs with the component's directory glob, followed by a negated Markdown pattern so documentation-only merges still do not publish, and add the workflow's own file. For VS Code: 'FIGLet.VSCodeExtension/**', '!FIGLet.VSCodeExtension/**/*.md', '.github/workflows/publish-vscode-extension.yml'. Do the same for FIGLet/** (nuget), FIGLet.Python/** (py), FIGLet.TS/** (ts), FIGPrint/** (figprint), and both FIGLet.VisualStudioExtension/** and FIGLet/** (vs-extension). Use `!` patterns inside `paths`, not `paths-ignore`, because GitHub does not allow both filters on one event. The repository's existing mechanism is the `paths:` filter itself; the sync-*-versions workflows already list manifest files in theirs.\",\n    \"fix_files\": [\".github/workflows/publish-vscode-extension.yml\", \".github/workflows/publish-figlet-nuget.yml\", \".github/workflows/publish-figlet-py.yml\", \".github/workflows/publish-figlet-ts.yml\", \".github/workflows/publish-figprint.yml\", \".github/workflows/publish-vs-extension.yml\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"87f00afc5087\",\n    \"decision\": \"fix\",\n    \"reason\": \"insertBanner reads only `editor.selection.active` and inserts at column 0 of that line. For a multi-line selection made downward, the active end is the last line, so the banner lands inside the selected block. The same selection made upward puts it above the block. FigletPanel passes the editor through without looking at the selection, and the command is offered from the context menu and a keybinding whether or not text is selected. If the selected block is a block comment, the inserted banner's own comment end closes it early and leaves the rest as code. Leaving the selected text in place matches the documentation, which describes insertion at the cursor and never replacement, so the defect is the position.\",\n    \"evidence\": [\"FIGLet.VSCodeExtension/src/BannerUtils.ts:60-62\", \"FIGLet.VSCodeExtension/src/BannerUtils.ts:74-76\", \"FIGLet.VSCodeExtension/src/FigletPanel.ts:217-230\", \"FIGLet.VSCodeExtension/README.md:51\"],\n    \"reachable_by\": \"FIGLet.VSCodeExtension/package.json:97\",\n    \"loses\": \"A VS Code user who runs the command with several lines selected: the banner splits the selected block, which can break the code when that block is a comment, and they must undo it and move the cursor.\",\n    \"needs\": [],\n    \"not_worth_fixing\": false,\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"fix\": \"In BannerUtils.insertBanner, anchor on the start of the selection instead of its active end: use `const anchor = editor.selection.start;`, take the indentation from `getIndentation(editor, anchor)` and insert at `anchor.with(anchor.line, 0)`. With an empty selection, `start` equals the cursor, so normal use does not change. Update the method's doc comment to say the banner goes above the line where the selection starts and that selected text is kept, not replaced. The repository has no existing helper for selection anchoring in the VS Code extension.\",\n    \"fix_files\": [\"FIGLet.VSCodeExtension/src/BannerUtils.ts\"],\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 73746
+  }
+}

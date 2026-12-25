@@ -17,6 +17,7 @@ What each exit of `agtk pr wait` means here:
 | 7 | no checks on the head: there is no CI to wait for, and the rest of the evaluation decides. |
 | 1, 2 | with empty stdout, the command did not start (a malformed reference, a usage error): fix the invocation. Action needed is 8, never 2. |
 | 8 | `failing` names the failed checks and statuses → the fix loop. A `waiting_threads` entry is a review thread a person or a reviewer opened; the run never answers or resolves one, so the pull request is **needs a human fix**, linking each thread and never quoting it. |
+| 9 | nothing needs action, and a review loop on the pull request waits for its owner's answer → **needs a human fix**, linking the pull request. |
 
 ## Reading the checks without a token
 

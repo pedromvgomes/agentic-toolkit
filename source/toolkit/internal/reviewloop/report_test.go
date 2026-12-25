@@ -104,11 +104,11 @@ func TestReportAccountsForACappedPhase(t *testing.T) {
 		"## Review loop (local): capped\n\n" +
 		"The phase is not clean: the pass cap was reached with fixes no review has read.\n\n" +
 		"Passes taken: 2 of 2.\n\n" +
-		"| Pass | RED | AMBER | GREEN | fixed | unfixed | dismissed | deferred | accepted | left for a person | GREEN left | GREEN noted |\n" +
-		"|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n" +
-		"| 1 | 1 | 2 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |\n" +
-		"| 2 | 0 | 0 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |\n" +
-		"| **Total** | 1 | 2 | 3 | 3 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |\n" +
+		"| Pass | RED | AMBER | GREEN | fixed | unfixed | dismissed | deferred | accepted | carried | asked | left for a person | GREEN left | GREEN noted |\n" +
+		"|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n" +
+		"| 1 | 1 | 2 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n" +
+		"| 2 | 0 | 0 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |\n" +
+		"| **Total** | 1 | 2 | 3 | 3 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |\n" +
 		"\n### Unreviewed commits\n\n" +
 		"- `" + unreviewed[0][:12] + "` `fix: change a.go`\n" +
 		"- `" + unreviewed[1][:12] + "` `fix: change a.go`\n" +
@@ -183,7 +183,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.recordStep([]obj{remark(1, "fp-green", "left")}, nil, nil)
 		}, []string{
 			"## Review loop (local): clean\n\nThe phase is clean: every finding is settled and every commit has been reviewed.\n",
-			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n",
+			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n",
 			"\nNothing is left for the owner to decide.\n",
 		}},
 		{"dismissals unchecked at the cap", func(r *repo) {
@@ -235,7 +235,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.recordStep([]obj{finding(1, "fp-inject", "GREEN", "escalate", "left")}, nil, nil)
 		}, []string{
 			"## Review loop (local): left\n\nThe phase is not clean: findings are left for a person.\n",
-			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |\n",
+			"| 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |\n",
 			"### Left for a person\n\n- `fp-inject` at `a.go:3` (pass 1)\n",
 			"\nLeft: nothing more is reviewed; the findings left for a person stand until a person settles them.\n",
 		}},
@@ -266,7 +266,7 @@ func TestReportNamesEachOutcome(t *testing.T) {
 			r.commit("a.go", 1)
 		}, []string{
 			"## Review loop (local): capped\n",
-			"\n| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n",
+			"\n| 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n",
 			"\nThe cap is already 10, the most passes a phase takes: no raise is left.\n",
 		}},
 	} {
@@ -547,7 +547,7 @@ func TestTheReportShowsARejectedPhaseAndItsViolations(t *testing.T) {
 			t.Fatalf("the ledger did not load: %v", err)
 		}
 		defer ledger.Release()
-		ledger.RejectReport(errs, r.head(), Locks{"fp-1": {LockSeverity: "RED"}})
+		ledger.RejectReport(errs, r.head(), Locks{"fp-1": {LockSeverity: "RED"}}, nil)
 		if err := ledger.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -579,7 +579,7 @@ func TestOpenReviewRefusesAPassHoldingARejectedReport(t *testing.T) {
 	for name, change := range map[string]func(open map[string]any){
 		"a pass with no review": func(map[string]any) {},
 		"a pass holding its review": func(open map[string]any) {
-			open["reviewed"] = obj{"head": "x", "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
+			open["reviewed"] = obj{"head": someCommit, "at": "t", "available": true, "already_reviewed": false, "cost_usd": 0, "scope": ""}
 		},
 		"a pass that `begin` opened": func(open map[string]any) { delete(open, openedByKey) },
 	} {
@@ -678,13 +678,17 @@ func TestTheReportNamesTheGroundOfEachDismissal(t *testing.T) {
 	}
 	plain := finding(1, "fp-plain", "AMBER", "dismiss", "dismissed")
 	plain["improbable"], plain["improbable_because"] = false, nil
-	r.recordStep(append(entries, plain), nil, nil)
+	unlikely := finding(1, "fp-unlikely", "AMBER", "dismiss", "dismissed")
+	unlikely["not_worth_fixing"], unlikely["not_worth_because"] = true, nil
+	unlikely["needs"] = []any{obj{"condition": "a <retry>", "line": "a.go:8"}, obj{"condition": "a restart", "line": "a.go:9"}}
+	r.recordStep(append(entries, plain, unlikely), nil, nil)
 	out := r.mustReport()
 	for _, want := range []string{
 		"- `fp-not_worth` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing: nothing &lt;calls> it\n",
 		"- `fp-no_gain` at `a.go:3` (pass 1), Dismissal check: unchecked. No gain: nothing &lt;calls> it\n",
 		"- `fp-improbable` at `a.go:3` (pass 1), Dismissal check: unchecked. Improbable: nothing &lt;calls> it\n",
 		"- `fp-plain` at `a.go:3` (pass 1), Dismissal check: unchecked\n",
+		"- `fp-unlikely` at `a.go:3` (pass 1), Dismissal check: unchecked. Not worth fixing. Needs: a &lt;retry> (`a.go:8`); a restart (`a.go:9`)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report does not hold %q:\n%s", want, out)
@@ -712,14 +716,17 @@ func TestTheReportSaysWhatMadeEachFindingWorthFixing(t *testing.T) {
 	for _, e := range []obj{deferred, unfixed, dismissed} {
 		e["reachable_by"], e["loses"] = "a.go:7", "the @caller"
 	}
+	unfixed["needs"] = []any{}
+	deferred["needs"] = []any{obj{"condition": "a <retry>", "line": "a.go:8"}, obj{"condition": "a restart", "line": "a.go:9"}}
 	r.recordStep([]obj{deferred, unfixed, dismissed}, []string{"fp-red"}, nil)
 	want := "### Worth fixing\n\n" +
-		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller\n" +
+		"- `fp-defer` at `a.go:3` (pass 1), deferred, reachable by: `a.go:7`, loses: the &#64;caller, needs: a &lt;retry> (`a.go:8`); a restart (`a.go:9`)\n" +
 		"- `fp-red` at `a.go:3` (pass 1), unfixed, reachable by: `a.go:7`, loses: the &#64;caller\n"
 	if out := r.mustReport(); !strings.Contains(out, want) {
 		t.Errorf("the report does not hold %q:\n%s", want, out)
 	}
 	wantFields(t, "the JSON report", r.report(true).out(t), map[string]any{"worth_fixing": []any{
-		map[string]any{"fingerprint": "fp-defer", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "deferred", "reachable_by": "a.go:7", "loses": "the @caller"},
+		map[string]any{"fingerprint": "fp-defer", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "deferred", "reachable_by": "a.go:7", "loses": "the @caller",
+			"needs": []any{map[string]any{"condition": "a <retry>", "line": "a.go:8"}, map[string]any{"condition": "a restart", "line": "a.go:9"}}},
 		map[string]any{"fingerprint": "fp-red", "pass": 1.0, "path": "a.go", "line": 3.0, "outcome": "unfixed", "reachable_by": "a.go:7", "loses": "the @caller"}}})
 }

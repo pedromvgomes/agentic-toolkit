@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -57,10 +58,18 @@ func prComments(comments ...string) string {
 
 // prComment renders one comment as the substitute route's ordinary,
 // paginated comments endpoint reports it.
+//
+// A login ending in [bot] is an App's account, and a comment is written at the
+// minute its id names.
 func prComment(id int64, body, login, authorAssociation string) string {
+	kind := "User"
+	if strings.HasSuffix(login, "[bot]") {
+		kind = "Bot"
+	}
 	raw, err := json.Marshal(map[string]any{
 		"id": id, "body": body, "author_association": authorAssociation,
-		"user": map[string]any{"login": login},
+		"created_at": fmt.Sprintf("2026-01-02T03:%02d:00Z", id),
+		"user":       map[string]any{"login": login, "type": kind},
 	})
 	if err != nil {
 		panic(err)
@@ -94,8 +103,8 @@ func TestReadReviewThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *t
 	net.done()
 
 	want := []githubapp.ReviewThread{
-		{Path: "a.go", Body: "open by the app", ByViewer: true, RootAuthor: "agtk-code-review[bot]", LastAuthor: "author"},
-		{Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "someone"},
+		{ID: 1, Path: "a.go", Body: "open by the app", ByViewer: true, RootAuthor: "agtk-code-review[bot]", RootBot: true, LastAuthor: "author"},
+		{ID: 2, Path: "b.go", Resolved: true, Body: "resolved by a person", RootAuthor: "someone", LastAuthor: "someone"},
 		{Path: "c.go", Outdated: true},
 	}
 	if len(threads) != len(want) {
@@ -378,10 +387,11 @@ func TestAReviewListThatNeverEndsIsRefusedRatherThanLoopedOnOverREST(t *testing.
 func TestReadAnsweredThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t *testing.T) {
 	c, net := client(t, append(append(auth(far()), blockedByProxy()),
 		exchange{method: http.MethodGet, path: ccrThreadsPath, status: 200, body: `[` +
-			`{"resolved":false,"outdated":false,"path":"a.go","comment_ids":[1,2]}]`},
+			`{"resolved":false,"outdated":false,"path":"a.go","comment_ids":[1,2,3]}]`},
 		exchange{method: http.MethodGet, path: prCommentsPath, status: 200, body: prComments(
 			prComment(1, "a finding", "agtk-code-review[bot]", ""),
 			prComment(2, "not a defect", "someone", "OWNER"),
+			prComment(3, "noted", "agtk-code-review[bot]", ""),
 		)},
 		appLogin(),
 	)...)
@@ -399,7 +409,16 @@ func TestReadAnsweredThreadsFallsBackToTheSubstituteRouteWhenGraphQLIsBlocked(t 
 	if thread.Body != "a finding" || !thread.ByViewer {
 		t.Errorf("the thread's own root read as %+v", thread)
 	}
-	if len(thread.Replies) != 1 || thread.Replies[0].Body != "not a defect" || thread.Replies[0].AuthorAssociation != "OWNER" {
+	if thread.RootAuthor != "agtk-code-review[bot]" || len(thread.Replies) != 2 || thread.Replies[0].Author != "someone" {
+		t.Errorf("the authors read as %+v", thread)
+	}
+	if !thread.RootBot || thread.Replies[0].Bot || thread.Replies[0].ByViewer || !thread.Replies[1].ByViewer {
+		t.Errorf("the kinds of account read as %+v", thread)
+	}
+	if thread.CreatedAt != "2026-01-02T03:01:00Z" || thread.Replies[0].CreatedAt != "2026-01-02T03:02:00Z" {
+		t.Errorf("the times read as %+v", thread)
+	}
+	if thread.Replies[0].Body != "not a defect" || thread.Replies[0].AuthorAssociation != "OWNER" {
 		t.Errorf("the reply read as %+v", thread.Replies)
 	}
 }

@@ -543,6 +543,7 @@ func writeFindingList(b *strings.Builder, heading string, findings []reviewrun.F
 		fmt.Fprintf(b, "%s · `%s`\n\n%s\n", findingHeading(f), clip(location(f), c.label),
 			clip(prose(f.Issue), c.field))
 		writeDetail(b, f, c.field)
+		writeCarried(b, f, c.field)
 		if e := prose(f.Evidence); e != "" {
 			fmt.Fprintf(b, "\n%s\n%s\n%s\n", fence(e), e, fence(e))
 		}

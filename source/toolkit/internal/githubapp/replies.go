@@ -3,7 +3,10 @@ package githubapp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 )
 
 // ThreadReply is one reply on a comment thread.
@@ -21,7 +24,31 @@ type ThreadReply struct {
 	// replies from the change's author and from a maintainer, and only one of
 	// those clears a finding.
 	AuthorAssociation string
+	// Author is the login of whoever wrote the reply, and empty when that
+	// account has been deleted. GraphQL names an App's account by its bare slug
+	// and REST with a [bot] suffix, so two logins are compared with SameLogin.
+	Author string
+	// Bot reports that Author is an App's account rather than a user's.
+	Bot bool
+	// ByViewer reports whether this installation wrote the reply.
+	ByViewer bool
+	// URL is the reply's page, and CreatedAt when it was written, in RFC 3339
+	// UTC as GitHub gives it.
+	URL, CreatedAt string
 }
+
+// botSuffix ends an App's login as REST gives it.
+const botSuffix = "[bot]"
+
+// SameLogin reports whether a and b name one account, whichever form each is
+// in. A user can hold the bare slug of an App as their login, so a caller that
+// tells the two apart reads Bot as well.
+func SameLogin(a, b string) bool {
+	return a != "" && strings.EqualFold(strings.TrimSuffix(a, botSuffix), strings.TrimSuffix(b, botSuffix))
+}
+
+// accountBot is the type both GraphQL and REST give an App's account.
+const accountBot = "Bot"
 
 // Associations that mean the author can push to this repository.
 //
@@ -57,6 +84,8 @@ func (r ThreadReply) CanWrite() bool {
 // which one an empty slice is.
 type AnsweredThread struct {
 	ReviewThread
+	// CreatedAt is when the thread was opened, as GitHub gives it.
+	CreatedAt string
 	// Replies are the comments under the one that opened the thread, in the
 	// order they were written.
 	Replies []ThreadReply
@@ -85,13 +114,13 @@ var answeredThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$numb
           isOutdated
           comments(first:%d){
             pageInfo{hasNextPage}
-            nodes{body viewerDidAuthor authorAssociation}
+            nodes{body viewerDidAuthor authorAssociation url createdAt author{login __typename}}
           }
         }
       }
     }
   }
-}`, answeredThreadsPerPage, commentsPerThread)
+}`, answeredThreadsPerPage, CommentsPerThread)
 
 // How much of a pull request's conversation one page of this query carries.
 //
@@ -101,7 +130,7 @@ var answeredThreadsQuery = fmt.Sprintf(`query($owner:String!,$repo:String!,$numb
 // are usually a sentence.
 const (
 	answeredThreadsPerPage = 10
-	commentsPerThread      = 20
+	CommentsPerThread      = 20
 )
 
 // ReadAnsweredThreads reads every comment thread on a pull request together
@@ -154,6 +183,14 @@ func (c *Client) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo str
 									Body              string `json:"body"`
 									ViewerDidAuthor   bool   `json:"viewerDidAuthor"`
 									AuthorAssociation string `json:"authorAssociation"`
+									URL               string `json:"url"`
+									CreatedAt         string `json:"createdAt"`
+									// Author is null when the account has
+									// been deleted, and reads as its zero.
+									Author struct {
+										Login string `json:"login"`
+										Type  string `json:"__typename"`
+									} `json:"author"`
 								} `json:"nodes"`
 							} `json:"comments"`
 						} `json:"nodes"`
@@ -185,11 +222,18 @@ func (c *Client) readAnsweredThreadsGraphQL(ctx context.Context, owner, repo str
 				if i == 0 {
 					thread.Body = comment.Body
 					thread.ByViewer = comment.ViewerDidAuthor
+					thread.RootAuthor, thread.RootBot = comment.Author.Login, comment.Author.Type == accountBot
+					thread.CreatedAt = comment.CreatedAt
 					continue
 				}
 				thread.Replies = append(thread.Replies, ThreadReply{
 					Body:              comment.Body,
 					AuthorAssociation: comment.AuthorAssociation,
+					Author:            comment.Author.Login,
+					Bot:               comment.Author.Type == accountBot,
+					ByViewer:          comment.ViewerDidAuthor,
+					URL:               comment.URL,
+					CreatedAt:         comment.CreatedAt,
 				})
 			}
 			out = append(out, thread)
@@ -244,14 +288,74 @@ func (c *Client) readAnsweredThreadsViaProxy(ctx context.Context, owner, repo st
 			if i == 0 {
 				thread.Body = comment.Body
 				thread.ByViewer = viewer != "" && comment.User.Login == viewer
+				thread.RootAuthor, thread.RootBot = comment.User.Login, comment.User.Type == accountBot
+				thread.CreatedAt = comment.CreatedAt
 				continue
 			}
 			thread.Replies = append(thread.Replies, ThreadReply{
 				Body:              comment.Body,
 				AuthorAssociation: comment.AuthorAssociation,
+				Author:            comment.User.Login,
+				Bot:               comment.User.Type == accountBot,
+				ByViewer:          viewer != "" && comment.User.Login == viewer,
+				URL:               comment.HTMLURL,
+				CreatedAt:         comment.CreatedAt,
 			})
 		}
 		out = append(out, thread)
+	}
+	return out, nil
+}
+
+// CommentThread is one comment thread with every comment on it, however many there
+// are.
+//
+// It names accounts and says nothing of the viewer, of resolution or of staleness:
+// a caller that acts on it holds the login it expects.
+type CommentThread struct {
+	// ID is the id of the comment that opened the thread, which ReviewThread.ID is
+	// too. A later thread has a higher one.
+	ID int64
+	// Body is that comment's markdown source and Author the login that wrote it,
+	// empty when the account has been deleted. Bot reports that it is an App's.
+	Body, Author string
+	Bot          bool
+	// Replies are the comments under it, oldest first. ByViewer is never set.
+	Replies []ThreadReply
+}
+
+// ReadCommentThreads reads every comment thread on a pull request whole, the one
+// opened first coming first.
+//
+// It reads over REST, where a thread is the comments that name its first one, so
+// no thread's length is bounded and a network that blocks GraphQL reads the same.
+func (c *Client) ReadCommentThreads(ctx context.Context, number int) ([]CommentThread, error) {
+	if number < 1 {
+		return nil, fmt.Errorf("%d is not a pull request number", number)
+	}
+	owner, repo, err := c.ownerRepo()
+	if err != nil {
+		return nil, err
+	}
+	comments, err := c.readAllPRComments(ctx, owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+	var out []CommentThread
+	at := map[int64]int{}
+	for _, id := range slices.Sorted(maps.Keys(comments)) {
+		comment := comments[id]
+		bot := comment.User.Type == accountBot
+		if comment.ReplyTo == 0 {
+			at[id] = len(out)
+			out = append(out, CommentThread{ID: id, Body: comment.Body, Author: comment.User.Login, Bot: bot})
+			continue
+		}
+		// A reply whose first comment was deleted is on no thread anybody can name.
+		if n, ok := at[comment.ReplyTo]; ok {
+			out[n].Replies = append(out[n].Replies, ThreadReply{Body: comment.Body, AuthorAssociation: comment.AuthorAssociation,
+				Author: comment.User.Login, Bot: bot, URL: comment.HTMLURL, CreatedAt: comment.CreatedAt})
+		}
 	}
 	return out, nil
 }

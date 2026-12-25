@@ -14,7 +14,7 @@ var credentialVariables = []string{
 // credential it can print is one that text can ask for.
 //
 // It is for good, so a command reads what it needs of them before it starts a
-// run: a pull request is resolved and a relay route holds its own token by then.
+// run, and keeps in memory a token that git needs after one.
 //
 // Limit: on Linux the environment this process started with stays in
 // /proc/<pid>/environ. A scoped read grant refuses that path, and codex's
