@@ -40,6 +40,9 @@ pre-approve.
   at five, a person raises it knowingly, and never above ten. It sets the cap of a phase `begin`
   creates; the cap of a phase already under way is raised only by the owner's
   `agtk code-review loop raise --phase local --max <n>`.
+- `--base <branch>` and `--rules-base <branch>` — for a stacked branch: the branch below this one,
+  and the branch the stack lands on. Both or neither: given one alone, say so and stop. Pass 1 hands
+  both to `panel-code-review`; once it is recorded the ledger holds the bases.
 - `--dry-run` — run one pass and its triage, report, fix nothing, record nothing. For seeing
   where a branch stands.
 
@@ -58,14 +61,14 @@ lowered severity is the one it counts at.
 ## What each pass looks at
 
 **Pass 1 reviews the whole change** — everything on the branch, against the base it will merge
-into. This is the pass that has to see every line, because nothing else in the flow gives the
+into (with `--base`, everything above the branch below). This is the pass that has to see every line, because nothing else in the flow gives the
 branch an independent reading: the coordinator read each task's diff as it landed, and that is
 the same model that accepted it.
 
 **Every later pass reviews only what changed since the pass before it**: the fix commits that
 pass landed, from the HEAD it began at to HEAD. `begin` prints them as `review_base` and
 `began_at`, and `origin_base`: the base pass 1 judged each finding's **Origin**
-against. A later pass passes it as `--origin-base`, so code the branch added before the fix
+against. On a stacked branch it also prints `rules_base`, where the review rules are read. A later pass passes it as `--origin-base`, so code the branch added before the fix
 commits is still judged introduced rather than pre-existing, and an introduced RED is never
 deferred. The rest of the branch was read one pass ago, and the reviewer is
 never handed what earlier passes found or dismissed: a dismissed finding is not raised again
@@ -89,13 +92,18 @@ no new review or triage. Then, each pass:
    `local-pass<N>-review.json` in the ledger's directory: the whole branch on pass 1,
    `--base <review_base> --head <began_at> --origin-base <origin_base>` after that, all three
    from step 1's `begin` output (`--origin-base` only when it prints one, and the whole branch
-   when `review_base` is null). It
+   when `review_base` is null). A whole-branch review also takes the invocation's `--base` and
+   `--rules-base` when given. A later one adds `--rules-base <rules_base>` whenever `begin` prints
+   `rules_base`, and never the invocation's branches beside a `review_base`. It
    is a review only; `--auto-fix` is for a person at the keyboard. Say "my branch" so the target
    resolves without a question: an open PR must not turn this into a PR review, because a PR
    review posts, and this loop happens before anything is published.
 3. If the run reached no verdict, stop (see "Stopping").
 4. Dispatch `review-triager` with this pass's RED and AMBER findings and the output of
-   `git diff --name-only <origin_base>..HEAD`, nothing else.
+   `git diff --name-only <origin_base>..HEAD`, nothing else. When there is a rules base (`rules_base`
+   in the review's JSON or in `begin`'s output), it is `<rules_base>..HEAD` instead: a file a lower
+   branch of the stack wrote is the change's own for no-gain and accepted-risk evidence, while each
+   finding's origin stays judged against `origin_base`.
 5. Read `chains` in `agtk code-review loop status --phase local`: a finding on a fix already corrected
    once takes a redesign. Settle every escalation and apply every fix, one `task-implementer` at a time, running the
    project's own checks and committing each fix — "Resolving an escalation" and "Applying

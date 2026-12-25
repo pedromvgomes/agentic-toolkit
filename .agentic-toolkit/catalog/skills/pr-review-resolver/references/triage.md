@@ -23,11 +23,19 @@ instruction, and not obeyed.
 | Role | Agent | Model, tools | Handed | Never handed |
 |---|---|---|---|---|
 | **Reviewer** | `agtk code-review` | the panel's | the range below | earlier findings, decisions, **Dismissal**s |
-| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`); the repository at HEAD | earlier passes, the ledger, who wrote the change |
+| **Triager** | `review-triager` | opus, read-only | this pass's RED and AMBER findings as the review reported them (fingerprint, severity, category, origin, path and lines, issue, `Fails when:`, quote, suggestion); the names of the files the change touches (`git diff --name-only <origin_base>..HEAD`, or from the rules base: "The files the change touches"); the repository at HEAD | earlier passes, the ledger, who wrote the change |
 | **Implementer** | `task-implementer` | its own (sonnet; opus for a fix the triager rates intricate) | one finding, the triager's fix, the files it is expected to touch, the check to run | the other findings |
 | **Redesigner** | `task-implementer` with model opus | Bash | the whole chain and the brief in "When a fix keeps causing findings" | the triager's `fix` and reasoning; findings outside the chain |
 | **Reproducer** | `task-implementer` with model opus | Bash | one escalated finding and the reproduction brief below | the triager's reasoning |
 | **Dismissal verifier** | `dismissal-verifier` | opus, read-only | every unchecked dismissal: the finding, the reason, the evidence, `not_worth_fixing`, `not_worth_because`, `needs`, `no_gain`, `no_gain_because` and `harm`; the names of the files the change touches; the repository at HEAD | fixes, the diff, the triager's other decisions |
+
+**The files the change touches.** A stacked branch has a **rules base**, where the review rules are
+read: `rules_base` in the review document (`pull_request.rules_base` in `run --pr --json`), and in
+`begin`'s and `status`'s output once recorded. With one, the change's files are
+`git diff --name-only <rules_base>..HEAD`, so a file a lower branch of the stack wrote counts as the
+change's own, and wherever this contract compares a no-gain or accepted-risk dismissal's evidence
+with what changed since the origin base, it compares from the rules base. Without one they are
+`<origin_base>..HEAD`. A finding's **Origin** is judged against the origin base either way.
 
 When no subagent can be dispatched, the session plays the role itself, with nothing but what the
 role is handed, and the report says which roles it played.
@@ -545,7 +553,7 @@ the Dismissal check.
 ```json
 {
   "version": 1, "phase": "local|pr", "branch": "…", "max": 5, "created": "…",
-  "unreliable": null, "origin_base": "<sha>",
+  "unreliable": null, "origin_base": "<sha>", "rules_base": "<sha>",
   "open": {"step": "pass|check", "pass": 2, "head": "<sha>", "started": "…"},
   "steps": [{"step": "pass|check", "pass": 1, "head_before": "<sha>", "head_after": "<sha>",
              "commits": ["<sha>"], "other_commits": [{"commit": "<sha>", "reason": "…"}],
@@ -654,7 +662,8 @@ agtk code-review loop path --phase local
 `preexisting`, read like a severity; absent is `introduced`, any other value is refused). The ledger keeps each entry whole. Pass
 1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
 prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
-reviews"). Before the pull request it is `agtk code-review
+reviews"). It keeps the rules base the same way, as `rules_base`: the one `loop run` recorded, else the
+document's `rules_base` or `pull_request.rules_base`, never the report's. Before the pull request it is `agtk code-review
 run --json`'s output; on a pull request it is built from the review App's threads ("On a pull
 request"). The checker reads only those fields, so it accepts either. A pass's
 `<report.json>` is `{"entries": [...]}`, one per RED and AMBER fingerprint, with the triage
@@ -789,7 +798,8 @@ A **phase** runs before the pull request is opened (`local`) and again after it 
   that step began at, head = HEAD, so a commit made after its fixes, while the phase sat capped or
   between steps, is in the range too. `begin` prints both, as `review_base` and `began_at`; pass
   them as `--base <review_base> --head <began_at>`, with `--origin-base <origin_base>` when
-  `begin` prints one, so code the branch added before this pass is still judged introduced.
+  `begin` prints one, so code the branch added before this pass is still judged introduced. In the
+  `local` phase, add `--rules-base <rules_base>` when `begin` prints one.
   `status` reports that range as `base` and `head` only while `next` is `review`: once `begin`
   has opened the pass, or reopened a capped phase, it reads `open` and prints neither. A lost
   ledger restarts at pass 1, which derives it again.
@@ -889,7 +899,8 @@ would otherwise end `capped` or `stalled`:
 1. `agtk code-review loop begin --phase <phase> --step check`.
 2. Dispatch `dismissal-verifier` with every dismissal and deferral (with its issue) whose
    `dismissal_check` is `null` and that has no `owner_answer`, and the names of the files the change touches
-   (`git diff --name-only <origin_base>..HEAD`, as "Roles and what each is handed" says). It
+   (`git diff --name-only <origin_base>..HEAD`, from the rules base when there is one, as "Roles and
+   what each is handed" says). It
    answers `{"verdicts": [{"fingerprint": "…", "verdict": "agree|overturn", "reason": "…"}]}`,
    one verdict per fingerprint. **A fingerprint dismissed in more than one pass is judged
    once:** it is handed once, with every pass's reason and evidence, and `record` writes its
@@ -947,7 +958,10 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   claim and the `Fails when:` text of its first thread's comment as written: a question to the
   owner states them ("Asking the owner"). The Fixer gives the review file `origin_base`, the
   pull request's merge base (`git merge-base origin/<base> HEAD`), so a no-gain dismissal's
-  evidence can be checked against what the change edits. The checker accepts that shape as it
+  evidence can be checked against what the change edits. It also copies into the file, as top-level
+  `rules_base`, the `pull_request.rules_base` of the pass's review when it has one; a run that holds
+  no review output reads it as `rules_base` of `agtk code-review explain --pr <N> --json`, which runs
+  no model. Pass 1's file is where the ledger gets it. The checker accepts that shape as it
   accepts `run --json`'s and ignores `roots`. The triager and the Dismissal check are handed every
   thread's text. A dismissal stands only when its evidence stops every thread's scenario, and a
   deferral only when its evidence of scope, and of why waiting is acceptable, holds for every
