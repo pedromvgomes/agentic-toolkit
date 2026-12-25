@@ -934,6 +934,28 @@
       "pass": 2,
       "relay_run": 51692858731,
       "thread": 5051228769
+    },
+    {
+      "closed": false,
+      "finding": "a25104cbb75b",
+      "id": "l4jxzepi5iwl",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "6f31ed1b07aa",
+      "id": "usst4f6deejk",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
     }
   ],
   "raised": [
