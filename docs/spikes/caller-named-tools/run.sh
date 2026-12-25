@@ -9,6 +9,8 @@
 #   --allow              one more permission rule, beside the rendered ones and the two tools
 #   --without-variables  remove AGTK_ASK_TOOL and AGTK_FINISH_TOOL; the tools stay
 #
+# GH_TOKEN must be set, and limited to what the trial may reach (see README.md). Only that it
+# is set is checked, not its scope.
 # TRIAL_ROOT holds the clones and results, AGTK_BIN names an agtk built from this checkout
 # (unset, one is built) and CLAUDE_MODEL picks the model.
 set -euo pipefail
@@ -27,6 +29,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -eq 3 ] && [ -n "$remote" ] || usage
+# The session inherits this environment, and whoever comments on the trial repository can steer
+# it, so it must not fall back to the account's own GitHub login.
+if [ -z "${GH_TOKEN:-}" ]; then
+  echo "GH_TOKEN is not set: set it to a token limited to the trial repository (see README.md)" >&2
+  exit 2
+fi
 name="$1" prompt="$3"
 answers="$(realpath "$2")"
 

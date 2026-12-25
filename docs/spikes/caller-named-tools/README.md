@@ -19,6 +19,13 @@ A trial writes to the trial repository, so the repository has to be one its owne
 trials in, with the review App and Claude's GitHub App installed, and `gh` and `git` able to
 write to it.
 
+The session inherits the environment, and comments on the trial repository can steer it. So
+`GH_TOKEN` must hold a token limited to the trial repository, plus the review App's relay
+repository when the App is reached through one. `gh` and `git` in the account that runs the
+trial must hold no other GitHub login: no stored `gh` login, other token variable, credential
+helper or SSH key that reaches more. Give `--allow` rules for `gh api` and `git` only under
+such a token. `run.sh` checks only that `GH_TOKEN` is set, not what it can reach.
+
 ```bash
 remote=https://github.com/<owner>/<trial repository>.git
 ./seed.sh "$remote"
@@ -119,4 +126,6 @@ Trials 1, 2, 6 and 7 ran before the change to the instruction that trial 3 led t
 repeated. `open-pr`, `review-implementation` and `review-pull-request` ran only inside
 `implement-backlog-item`. The rendered permission rules alone do not let these skills finish: each trial also
 allowed `gh api`, `git`, the Go tools, the common file commands, and edits under the trial's own
-directories and `/tmp`. `gh` was limited to the trial repository by a wrapper.
+directories and `/tmp`. In these recorded trials a wrapper limited `gh` to the trial repository.
+The wrapper is not part of the kit. The limited `GH_TOKEN` under [Running](#running) takes its
+place, and limits `git` too.
