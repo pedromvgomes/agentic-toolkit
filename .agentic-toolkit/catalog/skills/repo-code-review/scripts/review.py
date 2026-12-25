@@ -126,7 +126,7 @@ def plan():
 def remote_url(checkout, repo):
     """The URL that reaches repo the way the checkout's origin reaches its own.
 
-    Kept in the work directory, never in the state: an origin URL may carry a token."""
+    Derived at each use and stored nowhere: an origin URL may carry a token."""
     origin = git(checkout, "remote", "get-url", "origin")
     url, n = re.subn(r"[^/:]+/[^/]+?(\.git)?/?$", lambda _: repo, origin)
     if not n:
@@ -134,22 +134,13 @@ def remote_url(checkout, repo):
     return url
 
 
-def write_remote(url):
-    with open(os.path.join(WORK, "remote"), "w", encoding="utf-8") as f:
-        f.write(url)
-
-
-def remote():
-    with open(os.path.join(WORK, "remote"), encoding="utf-8") as f:
-        return f.read()
-
-
 def push():
     """Pushes state/ to the checkpoint branch, riding out a network failure."""
     p = plan()
+    url = remote_url(STATE, p["tracker"])
     err = ""
     for attempt in range(4):
-        r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", remote(),
+        r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", url,
                             f"HEAD:refs/heads/{p['branch']}"], cwd=STATE, capture_output=True, text=True)
         if r.returncode == 0:
             return
@@ -328,7 +319,6 @@ def cmd_init(path, checkout):
     if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
     os.makedirs(WORK)
-    write_remote(url)
     try:
         add_code(checkout, p["commit"])
         notes = read_notes()
@@ -366,7 +356,6 @@ def cmd_open(ref, checkout):
     branch, sha = marker[1], marker[2]
     url = remote_url(checkout, tracker)
     os.makedirs(WORK, exist_ok=True)
-    write_remote(url)
     if not os.path.exists(STATE):
         # A deleted branch is recovered from the commit the issue records:
         # GitHub keeps serving a commit no branch reaches.

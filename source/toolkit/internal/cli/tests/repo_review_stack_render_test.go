@@ -100,6 +100,27 @@ func (r repoReview) issues(repo string) []fakeIssue {
 	return out[repo]
 }
 
+// plantIssue adds an issue the helper did not create.
+func (r repoReview) plantIssue(repo, body, author string) {
+	r.t.Helper()
+	raw, err := os.ReadFile(r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var db map[string][]map[string]any
+	if err := json.Unmarshal(raw, &db); err != nil {
+		r.t.Fatal(err)
+	}
+	db[repo] = append(db[repo], map[string]any{
+		"number": len(db[repo]) + 1, "title": "Code review", "body": body, "comments": []string{},
+		"labels": []any{}, "user": map[string]string{"login": author},
+	})
+	if raw, err = json.Marshal(db); err != nil {
+		r.t.Fatal(err)
+	}
+	writeTestFile(r.t, r.db, string(raw))
+}
+
 func writeTestFile(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -284,16 +305,36 @@ func TestARepoReviewDoesNotFileAFindingTwice(t *testing.T) {
 	r.must("filed acme/app#2", "file", "app-bugs", "1")
 }
 
-// An origin URL can hold a token, and the state is pushed.
-func TestARepoReviewKeepsTheRemoteURLOutOfItsState(t *testing.T) {
+// An origin URL can hold a token, so neither the pushed state nor the work
+// directory keeps one. code/ and state/ hold only git's own link files besides.
+func TestARepoReviewStoresNoRemoteURL(t *testing.T) {
 	r := startRepoReview(t)
-	origin := gitOut(t, r.checkout, "remote", "get-url", "origin")
-	raw, err := os.ReadFile(filepath.Join(r.work, "state/plan.json"))
+	origin := strings.TrimSuffix(gitOut(t, r.checkout, "remote", "get-url", "origin"), "app.git")
+	err := filepath.WalkDir(r.work, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if strings.Contains(string(raw), origin) {
+			t.Errorf("%s holds a remote's URL:\n%s", path, raw)
+		}
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), strings.TrimSuffix(origin, ".git")) {
-		t.Errorf("the pushed plan holds the remote's URL:\n%s", raw)
+}
+
+// The state goes to the tracker its own plan names, whichever control issue
+// the work directory was last asked to open.
+func TestARepoReviewRefusesTheControlIssueOfAnotherReview(t *testing.T) {
+	r := startRepoReview(t)
+	other := strings.Replace(r.issues("acme/private")[0].Body, "acme/private", "acme/app", 1)
+	r.plantIssue("acme/app", other, "me")
+	r.refuses("state of another review", "open", "acme/app#1", "--checkout", r.checkout)
+	r.save("findings/app-bugs.json", twoFindings, "")
+	if got := gitOut(t, r.checkout, "ls-remote", "origin", "refs/heads/code-review/x"); got != "" {
+		t.Errorf("the state reached the public repository: %s", got)
 	}
 }
 
