@@ -477,6 +477,22 @@ func TestARepoReviewPushesOnASecondTryWhatTheFirstCouldNot(t *testing.T) {
 	}
 }
 
+// A repository's own notes do not depend on an entry manifest.
+func TestARepoReviewReadsTheNotesOfARepositoryWithoutAManifest(t *testing.T) {
+	r := startRepoReview(t)
+	agtk := filepath.Join(filepath.Dir(r.db), "bin", "agtk")
+	writeTestFile(t, agtk, "#!/bin/sh\n[ \"$*\" = \"code-review notes\" ] && cat .agentic-toolkit/code-review/notes/*\n")
+	if err := os.Chmod(agtk, 0o700); err != nil { // #nosec G302 -- the stand-in has to be executable
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(r.checkout, ".agentic-toolkit/code-review/notes/10-go.md"), "Wrap every error.\n")
+	gitOut(t, r.checkout, "add", "-A")
+	gitOut(t, r.checkout, "commit", "-q", "-m", "notes")
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.must("review notes: 1 lines", "init", r.planWith("code-review/x", "code-review/y"), "--checkout", r.checkout)
+	r.must("Wrap every error.", "notes")
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")

@@ -287,15 +287,18 @@ def check_units(value, where, taken):
 
 def read_notes():
     """The review notes at the reviewed commit, stack notes included."""
-    if not os.path.exists(os.path.join(CODE, ".agentic-toolkit", "manifest.yaml")):
+    root = os.path.join(CODE, ".agentic-toolkit")
+    stacked = os.path.exists(os.path.join(root, "manifest.yaml"))
+    if not stacked and not os.path.isdir(os.path.join(root, "code-review", "notes")):
         return ""
     if not shutil.which("agtk"):
         die("the repository uses agentic-toolkit and agtk is not installed, so its review notes cannot be read")
     # A note a remote stack carries is read through the lockfile, from the source
     # cache alone. A repository may leave its lockfile out of git.
-    if not os.path.exists(os.path.join(CODE, ".agentic-toolkit", "lock.yaml")):
-        run(["agtk", "lock"], cwd=CODE)
-    run(["agtk", "fetch"], cwd=CODE)
+    if stacked:
+        if not os.path.exists(os.path.join(root, "lock.yaml")):
+            run(["agtk", "lock"], cwd=CODE)
+        run(["agtk", "fetch"], cwd=CODE)
     r = subprocess.run(["agtk", "code-review", "notes"], cwd=CODE, capture_output=True, text=True)
     if r.returncode != 0:
         die("agtk could not print the review notes; `agtk update` if the command is unknown to it: " + r.stderr.strip())
