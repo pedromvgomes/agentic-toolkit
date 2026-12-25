@@ -515,7 +515,8 @@
         "direct",
         "stop"
       ],
-      "pass": 2
+      "pass": 2,
+      "relay_run": 51692858731
     }
   ],
   "raised": [
