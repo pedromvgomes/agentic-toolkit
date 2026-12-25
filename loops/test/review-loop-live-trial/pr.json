@@ -466,6 +466,54 @@
     "opened_by": "run",
     "pass": 3,
     "review_base": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
+    "reviewed": {
+      "already_reviewed": false,
+      "at": "2026-12-25T00:22:09Z",
+      "available": true,
+      "cost_usd": 0.6373788,
+      "fingerprints": [
+        "2384b59d0dd6",
+        "595c7dc0351c",
+        "6b2a318f81f2",
+        "6b664fe3520b"
+      ],
+      "head": "ea24da07121de6818b30275f22209a50be1c0cd6",
+      "lands_on": {
+        "2384b59d0dd6": {
+          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+          "fingerprints": [
+            "7c6795d600a1",
+            "98a4fcfdb033",
+            "b2ccb8d01114"
+          ]
+        },
+        "595c7dc0351c": {
+          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+          "fingerprints": [
+            "7c6795d600a1",
+            "98a4fcfdb033",
+            "b2ccb8d01114"
+          ]
+        },
+        "6b2a318f81f2": {
+          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+          "fingerprints": [
+            "7c6795d600a1",
+            "98a4fcfdb033",
+            "b2ccb8d01114"
+          ]
+        },
+        "6b664fe3520b": {
+          "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+          "fingerprints": [
+            "7c6795d600a1",
+            "98a4fcfdb033",
+            "b2ccb8d01114"
+          ]
+        }
+      },
+      "scope": "delta since e9f0da423f71f7e68ffe04f98bf7be649af98f43, the last head a review by this installation reached a verdict on"
+    },
     "started": "2026-12-25T00:21:08Z",
     "step": "pass"
   },
