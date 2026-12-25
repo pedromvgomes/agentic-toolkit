@@ -23,7 +23,8 @@ type Root struct {
 	// Work is the review workdir: empty, and in no repository.
 	Work string
 	// BaseDocs holds the repository's Markdown documents as they stand at the
-	// origin base, beside Code and never inside it. Empty when the base has none.
+	// commit Options.docsBase names, beside Code and never inside it. Empty when
+	// that commit has none.
 	BaseDocs string
 	// Skipped lists what the tree held and the copy does not.
 	Skipped []Skipped

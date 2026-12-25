@@ -20,11 +20,11 @@ changes nothing.
 `docs/` as the policy for reporting a vulnerability, so the document for agents has another name.
 `DESIGN.md` sits in the root because the format's own tools look for it there.
 
-**A review is given the base's Markdown documents beside the copy under review.** On a pull request the
-base is the tip of the branch it merges into, read from the remote. The merge base is the author's to
-pick, by where they branch, so a risk the owner has stopped accepting would still excuse a finding
-there. The base commit GitHub gives for a pull request stays where the branch was at the last push. A
-local review reads its origin base. The documents are written
+**A review is given the owner's Markdown documents beside the copy under review.** On a pull request they
+are read at the head of the repository's default branch, asked of the remote. The author picks the merge
+base, by where they branch, and the branch the pull request targets, which may be one of their own: rules
+read at either could accept the very risk the change adds. A local review, which asks no remote, reads
+its origin base. The documents are written
 to a sibling directory that the prompt names, without the instruction files the copy withholds. A note
 points at a document by path and the reviewer opens the base's copy. A branch cannot excuse itself by
 editing the document it is judged against, which is what ADR 0045 requires of notes. The clause that has a
@@ -39,8 +39,9 @@ made the judgement, in a merged document, with its condition. A concern outside 
 every decision to `settle-decisions`. With nobody to answer it stops, because reviews go quiet on whatever
 the document accepts.
 
-**A dismissal rests on the threat model the review read.** The loop records the commit, and a dismissal
-that cites a copy the base branch has moved past is refused.
+**A dismissal rests on the default branch's threat model.** On the `pr` phase the checker reads it there
+itself, so the check does not depend on what a review recorded, and refuses a dismissal that cites a
+different copy.
 
 ## Considered options
 
@@ -53,10 +54,13 @@ that cites a copy the base branch has moved past is refused.
   them whole, on changes they have no bearing on. Rejected.
 - **Let the reviewer read the branch's copy and tell it to distrust edits.** A narrowed pass's diff does
   not show an edit an earlier commit made. Rejected.
+- **Read the documents at the tip of the branch the pull request targets.** Its author can write that
+  branch, and the review stands after the pull request is retargeted. Rejected.
 
 ## Consequences
 
-- A document governs reviews once it has merged. The change that introduces it is reviewed without it.
+- A document governs reviews once it has merged into the default branch, also for a pull request that
+  targets another branch. The change that introduces it is reviewed without it.
 - A wrong statement in a threat model quiets a real finding. The change that makes it is reviewed, and
   loosening a rule is itself a finding.
 - The notes take effect with the agtk release that names the base documents.

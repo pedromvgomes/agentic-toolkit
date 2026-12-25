@@ -263,8 +263,8 @@ func (m Material) rootClause() string {
 	}
 
 	if m.Root.BaseDocs != "" {
-		fmt.Fprintf(&b, "\n## Base documents\n\nThe repository's Markdown documents as they stand at the "+
-			"base, without this change, are at:\n\n    %s\n\n", m.Root.BaseDocs)
+		fmt.Fprintf(&b, "\n## Base documents\n\nThe repository's Markdown documents as their owner merged them, "+
+			"without this change, are at:\n\n    %s\n\n", m.Root.BaseDocs)
 		b.WriteString("Where a review note names a document of the repository, open it there by its path " +
 			"from the repo root, never in the copy under review, which the change's author can edit. " +
 			"Every finding is still about the copy under review: cite and quote that.\n")

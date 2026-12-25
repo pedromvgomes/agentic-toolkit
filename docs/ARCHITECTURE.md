@@ -35,8 +35,9 @@ The table covers the main packages. Smaller commands and helpers, such as `bump`
 | `adapters/claude`, `adapters/codex` | write a plan in one platform's layout | `adapters/fsops`, `definitions`, `resolver`; `claude` also `memory` |
 | `review` | the review manifest, panels and escalation; starts no model | `provider`, `gitremote` |
 | `reviewrun` | builds the review root and runs the panel | `review`, `provider`, `usagetoken` |
-| `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun`; `reviewapprove` also `review` |
-| `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `triagecheck` also `reviewloop` |
+| `reviewpost`, `reviewapprove` | post a review and approve as the App | `githubapp`, `reviewrun`; `reviewapprove` also `review`, `reviewpost` also `reviewloop` |
+| `reviewloop`, `triagecheck` | the ledger and rules of the review loop | `reviewgit`, `ledgerdoc`; `reviewloop` also `loopstate`, `triagecheck` also `reviewloop` and `gitremote` |
+| `loopstate` | keeps the pull request loop's ledger on the `agtk-state` branch | `reviewgit` |
 | `memory`, `curator` | the store, and the one model run that writes to it | `curator` on `memory`, `provider`, `usagetoken` |
 | `githubapp` | GitHub as the App, or read-only with a token | `identity` |
 | `backlog`, `prwait` | judge issues and pull requests from what GitHub says | result types of `githubapp` |
@@ -59,14 +60,15 @@ Tests named here are in `source/toolkit/internal/cli/tests/`.
   (`TestTheRelayCannotReachTheCredential`, `TestTheIngestTokenPackagesCannotReachTheCredential`)
 - **Invariant:** a client holding the user's token has no method that posts, and the one that writes,
   writes labels only. (ADRs 0019 and 0034, `TestATokenClientReadsAndNothingElse`)
-- **Invariant:** nothing in the binary writes contents or refs to a GitHub repository, or merges,
-  although the App may. (ADR 0009, `TestNothingInTheBinaryWritesToARepository`)
+- **Invariant:** nothing in the binary uses GitHub's API to write contents or refs, or to merge, although
+  the App may. The one thing it pushes is the `agtk-state` branch, from `loopstate`, with the user's own
+  git credential. (ADRs 0009 and 0067, `TestNothingInTheBinaryWritesToARepository`)
 - **Invariant:** no review path reaches approval. Approving is a separate command.
   (`TestNoReviewPathCanReachTheApproval`)
 - **Invariant:** `render`, `plan`, `fetch` and `status` use only the commits the lockfile pins. The one
   exception is a stack named by `--with`. (ADR 0038, `live_resolution_surface_test.go`)
-- **Invariant:** a review that posts takes its manifest, prompts, notes and documents from the base,
-  never from the branch under review. A local review takes only its notes and documents from there: it
+- **Invariant:** a review that posts takes its manifest, prompts and notes from the merge base and its
+  documents from the default branch, never from the branch under review. A local review takes only its notes and documents from there: it
   reads the checkout's manifest, and prompt files at the `--base` it is given. (ADRs 0007, 0045 and 0066)
 - **Invariant:** only the curator writes a memory note. Everything else stages candidates. (ADR 0003)
 - **Invariant:** rendered output is never a source. A change is made in the definition and rendered.

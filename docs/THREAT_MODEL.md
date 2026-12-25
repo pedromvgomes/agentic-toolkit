@@ -39,7 +39,7 @@ One command listens on a network, and only on loopback: the usage collector (`in
 
 | Input | Enters at | Before it is used |
 |---|---|---|
-| A pull request's files, and its rules for its own review | `internal/reviewrun` | for a review that posts, the manifest, prompts and notes come from the merge base and the documents from the tip of the base branch (a local one reads the checkout's manifest); the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007) |
+| A pull request's files, and its rules for its own review | `internal/reviewrun` | for a review that posts, the manifest, prompts and notes come from the merge base and the documents from the default branch (a local one reads the checkout's manifest); the head is copied without symlinks and instruction files, and nothing runs inside it (ADR 0007) |
 | Text a model wrote | `internal/reviewpost`, `internal/reviewrun` | `prose` or `label` before posting, `terminalSafe` or `internal/termsafe` before a terminal |
 | Issue bodies and labels | `internal/backlog` | acted on only when `agtk backlog verify` accepts who wrote, edited and queued them (ADR 0028) |
 | Pull request titles, branch names and event fields in CI | `.github/workflows` | passed to a script through `env:`, never as an expression inside `run:` |

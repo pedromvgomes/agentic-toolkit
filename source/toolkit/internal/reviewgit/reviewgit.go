@@ -108,9 +108,33 @@ func (r Repo) Network(args ...string) (string, error) {
 // RemoteHead is the commit branch is at on remote, and "" when remote answers
 // that it has no such branch.
 func (r Repo) RemoteHead(remote, branch string) (string, error) {
-	out, err := r.Network("ls-remote", remote, "refs/heads/"+branch)
-	sha, _, _ := strings.Cut(out, "\t")
+	return r.remoteRef(remote, "refs/heads/"+branch)
+}
+
+// DefaultHead is the commit the default branch of remote is at.
+func (r Repo) DefaultHead(remote string) (string, error) {
+	sha, err := r.remoteRef(remote, "HEAD")
+	if err == nil && sha == "" {
+		return "", failed("%s names no default branch", remote)
+	}
 	return sha, err
+}
+
+// remoteRef is the commit ref names on remote, and "" when remote has no such
+// ref. git matches a name against the end of every ref, so a branch called
+// a/refs/heads/main also answers to refs/heads/main: only the row of ref itself
+// is read.
+func (r Repo) remoteRef(remote, ref string) (string, error) {
+	out, err := r.Network("ls-remote", remote, ref)
+	if err != nil {
+		return "", err
+	}
+	for row := range strings.Lines(out) {
+		if sha, name, _ := strings.Cut(strings.TrimSpace(row), "\t"); name == ref {
+			return sha, nil
+		}
+	}
+	return "", nil
 }
 
 // FetchCommit brings commit sha and its history from remote, unless the

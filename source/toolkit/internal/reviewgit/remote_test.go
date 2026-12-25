@@ -59,6 +59,24 @@ func TestRemoteHeadIsTheBranchOnTheRemote(t *testing.T) {
 	}
 }
 
+// Anyone who can push may create a branch whose name ends like another ref's.
+func TestAHeadIsReadFromTheRefItselfAndNotFromOneThatEndsLikeIt(t *testing.T) {
+	remote, commits := newRemote(t)
+	repo := Repo{Dir: cloneOf(t, remote)}
+	gitIn(t, remote, "update-ref", "refs/heads/a/refs/heads/main", commits[0])
+	gitIn(t, remote, "update-ref", "refs/heads/HEAD", commits[0])
+	if got, err := repo.RemoteHead("origin", "main"); err != nil || got != commits[2] {
+		t.Errorf("RemoteHead = %q, %v; want %s", got, err, commits[2])
+	}
+	if got, err := repo.DefaultHead("origin"); err != nil || got != commits[2] {
+		t.Errorf("DefaultHead = %q, %v; want %s", got, err, commits[2])
+	}
+	gitIn(t, remote, "symbolic-ref", "HEAD", "refs/heads/none")
+	if got, err := repo.DefaultHead("origin"); err == nil {
+		t.Errorf("DefaultHead of a remote with no default branch = %q", got)
+	}
+}
+
 // A shallow clone gets the history it leaves out and no ref moves, though its
 // remote's branch moved on.
 func TestCompleteHistoryBringsWhatAShallowCloneLeavesOut(t *testing.T) {

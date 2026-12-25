@@ -32,9 +32,6 @@ type Pass struct {
 type Reviewed struct {
 	// Head is the commit the review read.
 	Head string
-	// DocsBase is the commit the review read the repository's own documents at,
-	// and is empty on a local review.
-	DocsBase string
 	// Available reports that the review's own panel reached a verdict.
 	Available bool
 	// AlreadyReviewed reports that the head already carried a completed
@@ -288,9 +285,6 @@ func (l *Ledger) setReviewed(p Pass, r Reviewed) error {
 	}
 	reviewed := obj{"head": r.Head, "at": now(), "available": r.Available,
 		"already_reviewed": r.AlreadyReviewed, "cost_usd": r.CostUSD, "scope": r.Scope}
-	if r.DocsBase != "" {
-		reviewed["docs_base"] = r.DocsBase
-	}
 	if r.Fingerprints != nil {
 		reviewed["fingerprints"] = ledgerdoc.StrsToAny(slices.Sorted(slices.Values(r.Fingerprints)))
 	}

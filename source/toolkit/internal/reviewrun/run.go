@@ -67,9 +67,9 @@ type Options struct {
 	// the manifest are read as Base and Since say.
 	OriginBase string
 	// DocsBase is the commit the repository's own documents are read at, and
-	// empty means the origin base. On a pull request it is the tip of the branch
-	// the change merges into: the author picks the origin base by where they
-	// branch, so a rule the owner has since tightened would not bind them there.
+	// empty means the origin base. On a pull request it is the head of the
+	// default branch: the author picks the origin base, by where they branch and
+	// which branch they target, so the rules there are not the owner's to keep.
 	DocsBase string
 	// Context is what the review runs against.
 	Context review.Context

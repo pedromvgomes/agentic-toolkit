@@ -85,9 +85,8 @@ checker refuses any other decision for it.
 A dismissal with no `path:line` that exists at HEAD and supports the reason is not a dismissal;
 the checker refuses it.
 
-When the change edits `docs/THREAT_MODEL.md`, the phase has no origin base, or the file has moved on at
-the tip of the branch the pull request merges into, no dismissal cites that
-file, whatever it rests on, since the change may have written the line. Cite evidence outside it that
+When the change edits `docs/THREAT_MODEL.md`, the phase has no origin base, or the pull request's copy
+is not the default branch's, no dismissal cites that file, whatever it rests on, since the change may have written the line. Cite evidence outside it that
 settles the scenario, or escalate. The one exception, never for a no-gain dismissal, is a finding outside
 the security categories whose `harm` is `none`, such as one about the document's wording.
 
@@ -720,8 +719,8 @@ next pass reviews those commits like any fix.
   record.
 - No finding is dismissed on evidence in `docs/THREAT_MODEL.md` when that file changed between the
   origin base and HEAD, or when there is no origin base to compare against: a change cannot accept its
-  own risk. On the `pr` phase it is also refused, which is no violation, when the file differs from the one
-  the pass's `loop run` review read at the tip of the base branch. Only a finding outside the security categories whose `harm` is stated as `none` is exempt.
+  own risk. On the `pr` phase it is also refused, which is no violation, when the file differs from the
+  default branch's. Only a finding outside the security categories whose `harm` is stated as `none` is exempt.
 - A finding worth fixing that lands on an earlier fix ends as its chain's `next_fix` says, and
   `carried` or `asked` ends no other finding. A report that says otherwise is refused, and is no
   violation.

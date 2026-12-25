@@ -779,18 +779,16 @@ func (t *pullRequestTarget) options(root string, target reviewTarget, flags runF
 	}
 }
 
-// baseTip is the commit branch is at on the remote now, brought into the local
-// repository. The base commit GitHub gives for a pull request is where the
-// branch was at the last push, and stays there while the branch moves on.
-func baseTip(root, branch string) (string, error) {
-	tip, err := reviewgit.Repo{Dir: root}.RemoteHead(gitremote.DefaultRemote, branch)
+// defaultBranchHead is the commit the repository's default branch is at on the
+// remote now, brought into the local repository. The repository's own documents
+// are read there: a pull request's author chooses where it branches from and
+// which branch it targets, and can write to a branch of their own.
+func defaultBranchHead(root string) (string, error) {
+	head, err := reviewgit.Repo{Dir: root}.DefaultHead(gitremote.DefaultRemote)
 	if err != nil {
-		return "", fmt.Errorf("read where %s is, for the repository's own documents: %w", branch, err)
+		return "", fmt.Errorf("read where the default branch is, for the repository's own documents: %w", err)
 	}
-	if tip == "" {
-		return "", fmt.Errorf("%s has no branch %s to read the repository's own documents from", gitremote.DefaultRemote, branch)
-	}
-	return tip, review.FetchCommit(root, tip)
+	return head, review.FetchCommit(root, head)
 }
 
 // renderEnvelope writes what a review of this pull request would be posted as,
@@ -946,10 +944,9 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	t.scope = chooseScope(root, t, reviews, reviewsErr, flags.full)
 	res.Scope = t.scope.describe()
 	opts := t.options(root, target, flags, priorThreads(ctx, t, reviewsErr))
-	if opts.DocsBase, err = baseTip(root, t.pr.BaseRef); err != nil {
+	if opts.DocsBase, err = defaultBranchHead(root); err != nil {
 		return res, err
 	}
-	res.DocsBase = opts.DocsBase
 	// Read at the merge base, the origin base of the whole change, which is
 	// the base ref's side: a branch cannot choose the Stacks it is held to.
 	var warnings []string

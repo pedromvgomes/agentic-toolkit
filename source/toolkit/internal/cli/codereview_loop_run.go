@@ -213,7 +213,7 @@ func wholeBranchOrigin(dir, reviewBase string) (string, error) {
 // recordLoopPass records res in pass p and says what was recorded.
 func recordLoopPass(env *Env, o reviewloop.Options, phase string, p reviewloop.Pass, res reviewRunResult) error {
 	code, err := reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
-		Head: res.HeadSHA, DocsBase: res.DocsBase, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
+		Head: res.HeadSHA, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
 		CostUSD: res.CostUSD, Scope: res.Scope, Fingerprints: res.Fingerprints, Findings: res.Findings,
 	})
 	if err != nil {

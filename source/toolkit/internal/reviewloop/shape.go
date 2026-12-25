@@ -463,10 +463,6 @@ func checkReviewedShape(step obj, where string) error {
 	if err := requireCommits(reviewed, where, false, "head"); err != nil {
 		return err
 	}
-	// A local review records no docs_base.
-	if err := requireCommits(reviewed, where, true, "docs_base"); err != nil {
-		return err
-	}
 	// A review none of whose findings lands on an earlier fix has no lands_on.
 	lands, err := ledgerdoc.Require(reviewed, "lands_on", []string{ledgerdoc.KindDict}, where, true)
 	if err != nil || lands == nil {

@@ -127,16 +127,16 @@ func TestAPullRequestRunThatPostsReportsTheHeadItReviewed(t *testing.T) {
 		t.Errorf("the scope %q is not the one the run printed:\n%s", res.Scope, out)
 	}
 	res.Scope = ""
-	want := reviewRunResult{HeadSHA: headSHA, HeadRef: "feature/x", DocsBase: baseSHA, Available: true, CostUSD: 1.5, Fingerprints: []string{}}
+	want := reviewRunResult{HeadSHA: headSHA, HeadRef: "feature/x", Available: true, CostUSD: 1.5, Fingerprints: []string{}}
 	if !reflect.DeepEqual(res, want) {
 		t.Errorf("the posting run established %+v, want %+v", res, want)
 	}
 }
 
-// The base commit GitHub gives for a pull request stays where the base branch was
-// at the last push, so the rules the review reads come from the branch itself: a
-// risk its owner has since stopped accepting must not still excuse a finding.
-func TestAPullRequestIsReviewedAgainstTheBaseBranchsNewestDocuments(t *testing.T) {
+// The author chooses where a pull request branches from and which branch it
+// targets, so the rules a review reads come from neither: a branch of their own
+// could accept the very risk the change adds.
+func TestAPullRequestIsReviewedAgainstTheDefaultBranchsDocuments(t *testing.T) {
 	work, baseSHA, headSHA := prRepo(t)
 	git := func(dir string, args ...string) string {
 		t.Helper()
@@ -148,35 +148,31 @@ func TestAPullRequestIsReviewedAgainstTheBaseBranchsNewestDocuments(t *testing.T
 		}
 		return strings.TrimSpace(string(out))
 	}
-	// The checkout does not hold the tip, as one that last fetched before the base
-	// moved on does not.
+	// The checkout holds neither commit, as one that last fetched before does not.
 	origin := git(work, "config", "remote.origin.pushurl")
-	tip := git(origin, "commit-tree", "-p", baseSHA, "-m", "the base moves on", baseSHA+"^{tree}")
-	git(origin, "update-ref", "refs/heads/main", tip)
+	commit := func(message string) string {
+		return git(origin, "commit-tree", "-p", baseSHA, "-m", message, baseSHA+"^{tree}")
+	}
+	owners := commit("the default branch moves on")
+	git(origin, "update-ref", "refs/heads/main", owners)
+	git(origin, "update-ref", "refs/heads/target", commit("a branch of the author's"))
+	doer := postingDoer(baseSHA, headSHA, reviewsOf())
+	doer.rest["/repos/acme/widgets/pulls/7"] = strings.Replace(doer.rest["/repos/acme/widgets/pulls/7"], `"main"`, `"target"`, 1)
 	engine := &cannedEngine{review: costing(reviewFor(true), 1.5)}
-	seam := clientSeam{dir: registration(t), doer: postingDoer(baseSHA, headSHA, reviewsOf())}
 
-	res, _, err := reviewWith(t, work, reviewTarget{pr: 7}, runFlags{}, seam, engine)
-	if err != nil {
+	if _, _, err := reviewWith(t, work, reviewTarget{pr: 7}, runFlags{}, clientSeam{dir: registration(t), doer: doer}, engine); err != nil {
 		t.Fatal(err)
 	}
-	if len(engine.calls) != 1 || engine.calls[0].DocsBase != tip || res.DocsBase != tip {
-		t.Errorf("documents read at %+v and recorded at %q, want the branch's tip %s", engine.calls, res.DocsBase, tip)
-	}
-	if engine.calls[0].OriginBase != baseSHA {
-		t.Errorf("the change is measured from %s, want %s", engine.calls[0].OriginBase, baseSHA)
+	if len(engine.calls) != 1 || engine.calls[0].BaseLabel != "target" || engine.calls[0].DocsBase != owners {
+		t.Errorf("the review read %+v, want the documents at %s", engine.calls, owners)
 	}
 }
 
-// Without the base branch there are no rules to read, and a review that ran all the
-// same would pass over what the repository states.
-func TestAReviewIsRefusedWhenItsBaseBranchIsGone(t *testing.T) {
-	work, _, _ := prRepo(t)
-	if tip, err := baseTip(work, "gone"); err == nil || !strings.Contains(err.Error(), "has no branch gone") {
-		t.Errorf("tip %q, err %v", tip, err)
-	}
-	if _, err := baseTip(t.TempDir(), "main"); err == nil {
-		t.Error("a remote that cannot be read answered")
+// Without the rules there is nothing to hold the change to, and a review that ran
+// all the same would pass over what the repository states.
+func TestAReviewIsRefusedWhenTheDefaultBranchCannotBeRead(t *testing.T) {
+	if _, err := defaultBranchHead(t.TempDir()); err == nil {
+		t.Error("a repository with no remote answered")
 	}
 }
 

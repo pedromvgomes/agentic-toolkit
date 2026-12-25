@@ -57,13 +57,6 @@ func (r *repo) reviewedPass(fingerprints []string) {
 // reviewedPassIn is reviewedPass for the named phase.
 func (r *repo) reviewedPassIn(phase string, fingerprints []string) {
 	r.t.Helper()
-	r.reviewedPassAt(phase, reviewloop.Reviewed{Fingerprints: fingerprints})
-}
-
-// reviewedPassAt opens a pass of phase and records rv as its review, reached at
-// the pass's head.
-func (r *repo) reviewedPassAt(phase string, rv reviewloop.Reviewed) {
-	r.t.Helper()
 	var p reviewloop.Pass
 	if res := r.run(func(o Options) (int, error) {
 		var code int
@@ -74,8 +67,7 @@ func (r *repo) reviewedPassAt(phase string, rv reviewloop.Reviewed) {
 		r.t.Fatalf("the review's pass did not open (exit %d):\n%s", res.code, res.stderr)
 	}
 	if res := r.run(func(o Options) (int, error) {
-		rv.Head, rv.Available = p.Head, true
-		return reviewloop.RecordReview(o, phase, p, rv)
+		return reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{Head: p.Head, Available: true, Fingerprints: fingerprints})
 	}); res.code != 0 {
 		r.t.Fatalf("the review was not recorded (exit %d):\n%s", res.code, res.stderr)
 	}

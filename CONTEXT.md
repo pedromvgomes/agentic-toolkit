@@ -883,7 +883,7 @@ working tree, which a branch controls.
 _Avoid_: conventions, convention docs, review instructions, house rules
 
 **Base documents**:
-A repository's own Markdown documents as they stand at a change's base, given to a **Review** beside
+A repository's own Markdown documents as its owner merged them, given to a **Review** beside
 the code under review and without the platforms' instruction files. A **Review note** points at one by
 path instead of including it, and the reviewer never takes a rule from the branch's copy.
 _Avoid_: context docs, convention docs, reference docs
