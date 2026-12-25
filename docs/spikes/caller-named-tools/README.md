@@ -15,24 +15,21 @@ A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_F
 
 ## Running
 
-A trial writes to the trial repository, so the repository has to be one its owner allows
-trials in, with the review App and Claude's GitHub App installed on it, and `gh` and `git` able
-to write to it.
+The session runs unattended with the environment and files of the account that starts it, and what
+it reads on the trial repository can steer it. So nobody else may be able to write there:
 
-The session inherits the environment and the files of the account that runs it, and comments on
-the trial repository can steer it. So run trials on a machine or account, such as a throwaway
-container, where every GitHub credential the session can reach is limited to the trial
-repository:
+- Create a new private repository for the trials, and never make it public.
+- Add no collaborator. In an organization, no other member may have access.
+- Install only the review App and Claude's GitHub App on it.
 
-- `GH_TOKEN` holds a token limited to it, plus the review App's relay repository when the App is
-  reached through one.
-- There is no other `gh` login, token variable, credential helper or SSH key.
-- The review App, whether registered in that account or behind the relay, is one installed on
-  the trial repository only. The session can read a registration in that account, private key
-  included, and the relay takes its target repository as an input.
+`run.sh` refuses to start unless GitHub reports the repository as private with exactly one
+collaborator. It cannot see text left by someone whose access has ended.
+A Claude Code cloud session may not read the collaborators, so there `run.sh` stops.
 
-Give `--allow` rules for `gh api` and `git` only under these limits. `run.sh` checks only that
-`GH_TOKEN` is set, not what any credential can reach.
+A mistake of the model can still reach what your account can. Set `GH_TOKEN` to a token limited to
+the trial repository, plus the review App's relay repository when the App is reached through one,
+so that a mistaken `gh` call cannot write anywhere else. `run.sh` checks that it is set, not its
+scope. `git` may use your other credentials.
 
 ```bash
 remote=https://github.com/<owner>/<trial repository>.git
@@ -135,5 +132,4 @@ repeated. `open-pr`, `review-implementation` and `review-pull-request` ran only 
 `implement-backlog-item`. The rendered permission rules alone do not let these skills finish: each trial also
 allowed `gh api`, `git`, the Go tools, the common file commands, and edits under the trial's own
 directories and `/tmp`. In these recorded trials a wrapper limited `gh` to the trial repository.
-The wrapper is not part of the kit. The credential limits under [Running](#running) take its
-place, and cover `git` too.
+The wrapper is not part of the kit; [Running](#running) says what the kit relies on.

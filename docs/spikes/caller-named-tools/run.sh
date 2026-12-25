@@ -9,8 +9,8 @@
 #   --allow              one more permission rule, beside the rendered ones and the two tools
 #   --without-variables  remove AGTK_ASK_TOOL and AGTK_FINISH_TOOL; the tools stay
 #
-# GH_TOKEN must be set, and limited to what the trial may reach (see README.md). Only that it
-# is set is checked, not its scope.
+# The remote must be a private GitHub repository with one collaborator, and GH_TOKEN a token
+# limited to it (see README.md). The token's scope is not checked.
 # TRIAL_ROOT holds the clones and results, AGTK_BIN names an agtk built from this checkout
 # (unset, one is built) and CLAUDE_MODEL picks the model.
 set -euo pipefail
@@ -29,10 +29,21 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -eq 3 ] && [ -n "$remote" ] || usage
-# The session inherits this environment, and whoever comments on the trial repository can steer
-# it, so it must not fall back to the account's own GitHub login.
+case "$remote" in
+  https://github.com/* | git@github.com:*) slug="${remote#*github.com[:/]}"; slug="${slug%.git}" ;;
+  *) echo "the remote must be https://github.com/<owner>/<repo>.git or its git@ form" >&2; exit 2 ;;
+esac
+# gh would otherwise use the account's own login, which reaches more than the trial repository.
 if [ -z "${GH_TOKEN:-}" ]; then
   echo "GH_TOKEN is not set: set it to a token limited to the trial repository (see README.md)" >&2
+  exit 2
+fi
+# The session has this account's files and environment, and text on the repository steers it, so
+# nobody else may be able to write there. An internal repository is open to its whole enterprise.
+visibility="$(gh api "repos/$slug" --jq .visibility)"
+collaborators="$(gh api "repos/$slug/collaborators?per_page=2" --jq length)"
+if [ "$visibility" != private ] || [ "$collaborators" != 1 ]; then
+  echo "$slug must be private, with you as its only collaborator (see README.md)" >&2
   exit 2
 fi
 name="$1" prompt="$3"
@@ -111,13 +122,8 @@ if ! tr -s '[:space:]' ' ' < "$results/instruction.txt" |
   exit 1
 fi
 
-# The issues and labels of a GitHub remote, to compare before and after. Read only.
+# The repository's issues and labels, to compare before and after. Read only.
 snapshot() {
-  local slug
-  case "$remote" in
-    *github.com[:/]*) slug="${remote##*github.com[:/]}"; slug="${slug%.git}" ;;
-    *) return 0 ;;
-  esac
   {
     gh api --paginate "repos/$slug/labels?per_page=100" \
       --jq '.[] | ["label", .name, .color, .description] | @json' | sort
