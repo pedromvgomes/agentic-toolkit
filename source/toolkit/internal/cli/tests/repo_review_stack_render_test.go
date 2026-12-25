@@ -54,9 +54,11 @@ elif method == "POST" and os.path.exists(db + ".no-issues"):
     sys.exit("Issues are disabled for this repo")
 elif method == "POST":
     labels = [] if os.path.exists(db + ".no-labels") else [{"name": x} for x in body["labels"]]
-    issue = dict(body, number=len(issues) + 1, state="open", comments=[], user={"login": "acme"}, labels=labels)
+    issue = dict(body, number=len(issues) + 1, state="open", created_at=f"2026-01-{len(issues) + 1:02}", comments=[], user={"login": "acme"}, labels=labels)
     issues.append(issue); save(); print(json.dumps(issue))
 else:
+    since = re.search("since=([0-9-]+)", path)
+    issues = [i for i in issues if not since or i["created_at"] >= since[1]]
     labelled, by = "labels=code-review" in path, re.search("creator=([a-z]+)", path)
     print(json.dumps([[i for i in issues if (not labelled or "code-review" in [x["name"] for x in i["labels"]])
                        and (not by or i["user"]["login"] == by[1])]]))
@@ -148,7 +150,7 @@ func (r repoReview) plantIssue(repo, body, author string) {
 		r.t.Fatal(err)
 	}
 	db[repo] = append(db[repo], map[string]any{
-		"number": len(db[repo]) + 1, "state": "open", "title": "Code review", "body": body, "comments": []string{},
+		"number": len(db[repo]) + 1, "state": "open", "created_at": "2025-01-01", "title": "Code review", "body": body, "comments": []string{},
 		"labels": []any{}, "user": map[string]string{"login": author},
 	})
 	if raw, err = json.Marshal(db); err != nil {
@@ -572,6 +574,22 @@ func TestARepoReviewOfAPartialCheckoutHoldsEverything(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.checkout, "lib")); !os.IsNotExist(err) {
 		t.Errorf("the user's own checkout is no longer partial: %v", err)
 	}
+}
+
+// A tracker serves many reviews, so the search for an issue already filed
+// reads none that is older than this one.
+func TestARepoReviewSearchesOnlyIssuesSinceItsStart(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", twoFindings, "")
+	r.save("verdicts/app-bugs/1.json", confirmed, "")
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
+	if err := os.Remove(filepath.Join(r.work, "state/filed/app-bugs/1.json")); err != nil {
+		t.Fatal(err)
+	}
+	body := r.issues("acme/app")[0].Body
+	writeTestFile(t, r.db, strings.Replace(r.raw(), `"acme/app": [`, `"acme/app_was": [`, 1))
+	r.plantIssue("acme/app", body, "acme")
+	r.must("filed acme/app#2", "file", "app-bugs", "1")
 }
 
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {

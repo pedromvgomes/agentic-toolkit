@@ -784,8 +784,10 @@ def cmd_file(uid, n):
     # A run cut off between creating the issue and recording it finds the issue here. GitHub drops the labels
     # of an author who cannot write to the repository, so the user's own issues are searched as well.
     mine = "creator=" + urllib.parse.quote(gh("GET", "user")["login"])
+    # Nothing this review filed is older than its control issue.
+    since = gh("GET", f"repos/{p['tracker']}/issues/{p['control']}")["created_at"]
     number = next((i["number"] for by in ("labels=code-review", mine)
-                   for i in gh_list(f"repos/{repo}/issues?state=all&{by}&per_page=100")
+                   for i in gh_list(f"repos/{repo}/issues?state=all&{by}&since={since}&per_page=100")
                    if (i["body"] or "").startswith(issue_marker(uid, n, v))), None)
     if number is None:
         labels = ["code-review", "severity:" + v["severity"], v["category"], *v.get("labels", [])]
