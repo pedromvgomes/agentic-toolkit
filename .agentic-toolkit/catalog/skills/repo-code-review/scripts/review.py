@@ -767,7 +767,8 @@ def cmd_done(uid):
         p = plan()
         gh("POST", f"repos/{p['tracker']}/issues/{p['control']}/comments", {"body": "\n".join(body)[:BODY_LIMIT]})
         dump(os.path.join(STATE, "done", uid + ".json"), {"unit": uid})
-        checkpoint(uid + " done")
+    # Outside the block: a run whose push failed left the record here, and the next one has to push it.
+    checkpoint(uid + " done")
     sync_control()
     print("done " + uid)
 
@@ -789,7 +790,7 @@ def cmd_finish():
         p = plan()
         gh("POST", f"repos/{p['tracker']}/issues/{p['control']}/comments", {"body": "\n".join(out)[:BODY_LIMIT]})
         dump(os.path.join(STATE, "done", "review.json"), {"issues": len(rows)})
-        checkpoint("review done")
+    checkpoint("review done")
     sync_control()
     print(f"finished: {len(rows)} issues")
 

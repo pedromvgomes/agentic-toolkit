@@ -454,6 +454,29 @@ func TestARepoReviewFindsAnIssueItFiledWithoutLabels(t *testing.T) {
 	r.must("filed acme/app#1", "file", "app-bugs", "1")
 }
 
+// The machine may be gone after finish, so a second try has to push what the first could not.
+func TestARepoReviewPushesOnASecondTryWhatTheFirstCouldNot(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", `{"findings": []}`, "")
+	r.save("extras.json", `{"units": []}`, "")
+	tracker := filepath.Join(filepath.Dir(gitOut(t, r.checkout, "remote", "get-url", "origin")), "private.git")
+	hook := filepath.Join(tracker, "hooks/pre-receive")
+	for _, step := range [][]string{{"done", "app-bugs"}, {"finish"}} {
+		writeTestFile(t, hook, "#!/bin/sh\nexit 1\n")
+		if err := os.Chmod(hook, 0o700); err != nil { // #nosec G302 -- git runs the hook only when it is executable
+			t.Fatal(err)
+		}
+		r.refuses("push", step...)
+		if err := os.Remove(hook); err != nil {
+			t.Fatal(err)
+		}
+		r.must("", step...)
+	}
+	for _, name := range []string{"app-bugs", "review"} {
+		gitOut(t, tracker, "cat-file", "-e", "code-review/x:done/"+name+".json")
+	}
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")
