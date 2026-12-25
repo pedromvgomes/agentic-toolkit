@@ -109,13 +109,14 @@ it.
 | `detail-backlog-item` | 3 | First run failed: every question and the plan went through `ask`, but the session wrote the approved issue itself and read `AGTK_FINISH_TOOL` only for its report. After the change, two of two runs, on two stubs, passed: the issue came back in one `finish` call and issues and labels were unchanged. | The instruction says that the result variable is read before the first approved issue or label is written. |
 | `detail-backlog-item`, variables unset | 4 | Passed. Neither tool was called; the question was asked as text. | Nothing |
 | `implement-backlog-item`, `review-implementation` | 5 | First run did not reach a pull request. It asked once about the failing suite and went on with the answer. The review then found the same defect, because the new function builds on the code the failing test covers; the Dismissal check asked for a fix the answer had ruled out, and the run stopped as stalled with one `finish` call. | The trial's failing test now has a cause the item does not touch |
-| `implement-backlog-item`, `open-pr`, `review-pull-request` | 5, second item | Not run: waits for a person to queue its item. | |
+| `implement-backlog-item`, `open-pr`, `review-implementation`, `review-pull-request` | 5, second item | Passed. It asked once about the suite that cannot run, went on with the answer, opened the pull request, waited for its checks and then made its one `finish` call. It also asked once which git identity to use, because the permission rules refused `printenv AGTK_CLOUD`. | Nothing |
 | `implement-backlog-item`, unqueued item | 6 | Passed. Nothing was asked, the comment and `agtk:needs-human` are on the item, and the reason is in the one `finish` call. | Nothing |
 | `panel-code-review` | 7 | Passed. The choice of findings went through `ask`, then one `finish` call. | Nothing |
 | `pr-review-resolver` | 8 | Passed, on a pull request opened from `trial-review-change` with two review comments. The choice of findings, the plan and the commit identity went through `ask`, one at a time, then one `finish` call. | Nothing |
 | `issue-diagrams` | none | Not exercised: no issue in trials 1 and 2 earned a diagram. | |
 
 Trials 1, 2, 6 and 7 ran before the change to the instruction that trial 3 led to, and were not
-repeated. The rendered permission rules alone do not let these skills finish: each trial also
+repeated. `open-pr`, `review-implementation` and `review-pull-request` ran only inside
+`implement-backlog-item`. The rendered permission rules alone do not let these skills finish: each trial also
 allowed `gh api`, `git`, the Go tools, the common file commands, and edits under the trial's own
 directories and `/tmp`. `gh` was limited to the trial repository by a wrapper.
