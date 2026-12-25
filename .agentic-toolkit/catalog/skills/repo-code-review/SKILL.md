@@ -107,7 +107,7 @@ it `severity:<level>` and `risk:<score>`, and lists the security findings on the
 python3 "$skill/scripts/review.py" -C "$work" open <owner/repo#N> --checkout "$repo"
 ```
 
-It fetches the state named by the control issue, restores the checkpoint branch if somebody deleted it, and prints the status. The
+It refuses an issue whose author cannot write to the tracker; never work around that. It fetches the state named by the control issue, restores the checkpoint branch if somebody deleted it, and prints the status. The
 review stays on the commit it started on; when the default branch has moved far, say so, since a finding may already be fixed.
 Report how much is left, then launch the Workflow as in step 4. Finished reviews, verdicts and issues are not repeated.
 

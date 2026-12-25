@@ -307,6 +307,9 @@ func TestARepoReviewOpensNoControlIssueOfAnOutsider(t *testing.T) {
 	}
 	r.plantIssue("acme/private", body, "colleague")
 	r.refuses("state of another review", "open", "acme/private#3", "--checkout", r.checkout)
+	if _, err := os.Stat(r.work); !os.IsNotExist(err) {
+		t.Errorf("the refused state is still there: %v", err)
+	}
 }
 
 // Whoever can push to the tracker can change the state, and unit ids reach a

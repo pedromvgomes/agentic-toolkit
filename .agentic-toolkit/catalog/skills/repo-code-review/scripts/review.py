@@ -377,6 +377,19 @@ def cmd_init(path, checkout):
     print(f"review notes: {len(notes.splitlines())} lines")
 
 
+def check_fetched(tracker, number, branch, checkout):
+    """The plan in state/, once it is known to be this review's and fit to run."""
+    p = plan()
+    if (p["tracker"], p.get("control", number), p["branch"]) != (tracker, number, branch):
+        die(f"{STATE} holds the state of another review")
+    # Fetched state is only as good as whoever could push it, so it passes what a new plan does.
+    check_plan(p, checkout)
+    if not re.fullmatch(r"[0-9a-f]{40}", p["commit"]):
+        die(f"plan: {p['commit']} is not a commit id")
+    check_units(extras() or [], "extras.json", {u["id"] for u in p["units"]})
+    return p
+
+
 def cmd_open(ref, checkout):
     m = REF.fullmatch(ref) or die("name the control issue as owner/repo#N")
     tracker, number = m[1], int(m[2])
@@ -389,7 +402,8 @@ def cmd_open(ref, checkout):
     branch, sha = marker[1], marker[2]
     url = remote_url(checkout, tracker)
     os.makedirs(WORK, exist_ok=True)
-    if not os.path.exists(STATE):
+    fetched = not os.path.exists(STATE)
+    if fetched:
         # A deleted branch is recovered from the commit the issue records:
         # GitHub keeps serving a commit no branch reaches.
         gone = not git(checkout, "ls-remote", url, "refs/heads/" + branch)
@@ -398,14 +412,14 @@ def cmd_open(ref, checkout):
         git(checkout, "worktree", "add", "-q", "--detach", STATE, "FETCH_HEAD")
         if gone:
             print(f"the branch {branch} was gone; restored it from {sha[:12]}")
-    p = plan()
-    if (p["tracker"], p.get("control", number), p["branch"]) != (tracker, number, branch):
-        die(f"{STATE} holds the state of another review")
-    # Fetched state is only as good as whoever could push it, so it passes what a new plan does.
-    check_plan(p, checkout)
-    if not re.fullmatch(r"[0-9a-f]{40}", p["commit"]):
-        die(f"plan: {p['commit']} is not a commit id")
-    check_units(extras() or [], "extras.json", {u["id"] for u in p["units"]})
+    try:
+        p = check_fetched(tracker, number, branch, checkout)
+    except SystemExit:
+        # State this run fetched and refused must not be there for the next command to use.
+        if fetched:
+            shutil.rmtree(WORK)
+            git(checkout, "worktree", "prune")
+        raise
     p["control"] = number
     dump(os.path.join(STATE, "plan.json"), p)
     checkpoint("plan")
