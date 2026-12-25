@@ -9,8 +9,8 @@
 #   --allow              one more permission rule, beside the rendered ones and the two tools
 #   --without-variables  remove AGTK_ASK_TOOL and AGTK_FINISH_TOOL; the tools stay
 #
-# The remote must be a private GitHub repository with one collaborator, and GH_TOKEN a token
-# limited to it (see README.md). The token's scope is not checked.
+# Nothing here confines the session: assume it can do whatever the account that starts it can.
+# Who can write to the repository is not checked. Read "Running" in README.md first.
 # TRIAL_ROOT holds the clones and results, AGTK_BIN names an agtk built from this checkout
 # (unset, one is built) and CLAUDE_MODEL picks the model.
 set -euo pipefail
@@ -33,19 +33,8 @@ case "$remote" in
   https://github.com/* | git@github.com:*) slug="${remote#*github.com[:/]}"; slug="${slug%.git}" ;;
   *) echo "the remote must be https://github.com/<owner>/<repo>.git or its git@ form" >&2; exit 2 ;;
 esac
-# gh would otherwise use the account's own login, which reaches more than the trial repository.
-if [ -z "${GH_TOKEN:-}" ]; then
-  echo "GH_TOKEN is not set: set it to a token limited to the trial repository (see README.md)" >&2
-  exit 2
-fi
-# The session has this account's files and environment, and text on the repository steers it, so
-# nobody else may be able to write there. An internal repository is open to its whole enterprise.
-visibility="$(gh api "repos/$slug" --jq .visibility)"
-collaborators="$(gh api "repos/$slug/collaborators?per_page=2" --jq length)"
-if [ "$visibility" != private ] || [ "$collaborators" != 1 ]; then
-  echo "$slug must be private, with you as its only collaborator (see README.md)" >&2
-  exit 2
-fi
+# gh api follows GH_HOST, and the snapshots and the session must reach the repository cloned here.
+export GH_HOST=github.com
 name="$1" prompt="$3"
 answers="$(realpath "$2")"
 

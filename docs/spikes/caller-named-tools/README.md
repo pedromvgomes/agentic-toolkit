@@ -15,21 +15,20 @@ A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_F
 
 ## Running
 
-The session runs unattended with the environment and files of the account that starts it, and what
-it reads on the trial repository can steer it. So nobody else may be able to write there:
+Nothing in the kit confines the session. It runs unattended with the environment, files and
+logins of the account that starts it. Assume it can do whatever that account can. The permission
+rules are no boundary: with `git` or the Go tools allowed, as the trials need, it can run any
+other program. If the account holds the review App's key or can dispatch its relay, the session
+can act as the App on every repository where the App is installed.
 
-- Create a new private repository for the trials, and never make it public.
-- Add no collaborator. In an organization, no other member may have access.
-- Install only the review App and Claude's GitHub App on it.
+The model makes mistakes, and text it reads can steer it. So:
 
-`run.sh` refuses to start unless GitHub reports the repository as private with exactly one
-collaborator. It cannot see text left by someone whose access has ended.
-A Claude Code cloud session may not read the collaborators, so there `run.sh` stops.
+- Start a trial only from an account where you accept the session using, changing or publishing
+  anything the account reaches. A throwaway container with logins made for the trials is one way.
+- Use a new private repository that only you can open, with the review App and Claude's GitHub App
+  installed on it.
 
-A mistake of the model can still reach what your account can. Set `GH_TOKEN` to a token limited to
-the trial repository, plus the review App's relay repository when the App is reached through one,
-so that a mistaken `gh` call cannot write anywhere else. `run.sh` checks that it is set, not its
-scope. `git` may use your other credentials.
+`run.sh` checks neither.
 
 ```bash
 remote=https://github.com/<owner>/<trial repository>.git
@@ -128,10 +127,10 @@ it.
 | `issue-diagrams` | none | Not exercised: no issue in trials 1 and 2 earned a diagram. | |
 
 Trials 1, 2, 6 and 7 ran without the rule that `AGTK_FINISH_TOOL` is read before the first write,
-and have no run with it. No trial
-covers the rules on text carried word for word and on what `agtk code-review ask` posts. `open-pr`, `review-implementation` and `review-pull-request` ran only
+and have no run with it. No trial covers the rules on text carried word for word and on what `agtk
+code-review ask` posts. `open-pr`, `review-implementation` and `review-pull-request` ran only
 inside `implement-backlog-item`. The rendered permission rules alone do not let these skills
 finish: each trial also allowed `gh api`, `git`, the Go tools, the common file commands, and edits
 under the trial's own directories and `/tmp`. In these recorded trials a wrapper limited `gh` to
-the trial repository. The wrapper is not part of the kit; [Running](#running) says what the kit
-relies on.
+the trial repository. The wrapper is not part of the kit, and nothing in the kit takes its place:
+see [Running](#running).
