@@ -247,25 +247,210 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:8"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 8,
+        "failure_scenario": "A bill has total_cents=1000 and people=3. Running `python ledger.py bills.json <id>` reaches share(1000, 3) from main() at line 24 and prints \"each of 3 pays 333 cents\". Three payments of 333 make 999, one cent short of the total. With total_cents=2 and people=3 it prints 0 cents each, so nothing is collected.",
+        "fingerprint": "7c6795d600a1",
+        "issue": "share() rounds down, so whenever the total is not divisible by the number of people the shares add up to less than the bill. This breaks the documented contract \"The shares together cover the total\". The user is told a wrong amount to collect, and whoever paid the bill is left short.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051202509
+        ],
+        "severity": "RED",
+        "start_line": 8,
+        "suggestion": ""
+      },
+      "fingerprint": "7c6795d600a1",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "silent",
+      "issue": null,
+      "line": 8,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:25",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "RED",
+      "test": "test_ledger",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:15"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 15,
+        "failure_scenario": "bills.json holds bills with ids a, b and c. A user runs `python ledger.py bills.json a`, the entry point at evals/loop-trial/ledger.py:28-31. main() prints the share and calls settle(path, 'a') at line 25. `kept` is [a], and lines 16-17 truncate the file and write only a. Bills b and c are gone, a is still listed as open, and the command exits 0 with no error.",
+        "fingerprint": "3bfeb452d32b",
+        "issue": "The filter in settle() is inverted. It keeps only the bill being settled and discards every other one, the opposite of its docstring (\"Remove the bill bill_id from the file and keep every other one\"). The result overwrites the only copy of the file, so all other open bills are permanently lost and the settled one stays open.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051202511
+        ],
+        "severity": "RED",
+        "start_line": 15,
+        "suggestion": ""
+      },
+      "fingerprint": "3bfeb452d32b",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "line": 15,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "unfixed",
+      "pass": 2,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:25",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "RED",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:test-coverage",
+      "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:12"
+      ],
+      "finding": {
+        "category": "correctness:test-coverage",
+        "end_line": 12,
+        "failure_scenario": "settle() ships keeping the settled bill and deleting the others, and share() ships under-collecting. The repository's tests still pass because none calls either function, so the first sign of the defect is a user's bills file losing its other entries after running the script (entry point at lines 28-31).",
+        "fingerprint": "98a4fcfdb033",
+        "issue": "Nothing in the tree exercises share() or settle(). A search for `loop-trial`, `ledger.py` and `total_cents` matches only this file. Both functions contradict their own docstrings, and no check reports it.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051202512
+        ],
+        "severity": "AMBER",
+        "start_line": 12,
+        "suggestion": ""
+      },
+      "fingerprint": "98a4fcfdb033",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "line": 12,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:25",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "test_ledger",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "ea24da07121de6818b30275f22209a50be1c0cd6",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "evals/loop-trial/ledger.py:17"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 17,
+        "failure_scenario": "A user runs `python ledger.py bills.json a` (entry point at lines 28-31). open(path, \"w\") truncates bills.json to zero bytes, then json.dump or the flush on close fails because the disk is full, or the process is killed. The file is left empty or as truncated JSON. The next run raises JSONDecodeError at line 23 and the bills cannot be recovered from the file.",
+        "fingerprint": "b2ccb8d01114",
+        "issue": "settle() rewrites the only copy of the bills file in place. Opening with \"w\" truncates it before the new content is written, so a failure during the write leaves the file empty or partial and loses every open bill.",
+        "origin": "introduced",
+        "path": "evals/loop-trial/ledger.py",
+        "roots": [
+          5051202517
+        ],
+        "severity": "AMBER",
+        "start_line": 17,
+        "suggestion": ""
+      },
+      "fingerprint": "b2ccb8d01114",
+      "fix_files": [
+        "evals/loop-trial/ledger.py"
+      ],
+      "harm": "data",
+      "issue": null,
+      "line": 17,
+      "loses": "Whoever runs the script loses bills or money.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "evals/loop-trial/ledger.py",
+      "reachable_by": "evals/loop-trial/ledger.py:25",
+      "reason": "The scenario follows from the code of the trial.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "test_ledger",
+      "tracked": null
     }
   ],
   "max": 3,
-  "open": {
-    "head": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
-    "opened_by": "run",
-    "pass": 2,
-    "review_base": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
-    "reviewed": {
-      "already_reviewed": true,
-      "at": "2026-12-25T00:17:47Z",
-      "available": false,
-      "cost_usd": 0,
-      "head": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
-      "scope": ""
-    },
-    "started": "2026-12-25T00:17:29Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "da27c709fc4f5910ce5df09b11e8118b57811fb5",
   "phase": "pr",
   "questions": [
@@ -363,6 +548,34 @@
         "7c6795d600a1",
         "98a4fcfdb033",
         "b2ccb8d01114"
+      ],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "ea24da07121de6818b30275f22209a50be1c0cd6"
+      ],
+      "fingerprints": [
+        "3bfeb452d32b",
+        "7c6795d600a1",
+        "98a4fcfdb033",
+        "b2ccb8d01114"
+      ],
+      "head_after": "ea24da07121de6818b30275f22209a50be1c0cd6",
+      "head_before": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
+      "pass": 2,
+      "recorded": "2026-12-25T00:18:05Z",
+      "reviewed": {
+        "already_reviewed": true,
+        "at": "2026-12-25T00:17:47Z",
+        "available": false,
+        "cost_usd": 0,
+        "head": "e9f0da423f71f7e68ffe04f98bf7be649af98f43",
+        "scope": ""
+      },
+      "step": "pass",
+      "unfixed": [
+        "3bfeb452d32b"
       ],
       "warnings": []
     }
