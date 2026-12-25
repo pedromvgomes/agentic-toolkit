@@ -140,8 +140,9 @@ func AcceptsSandbox(p agentic.Provider, mode string) error {
 // ReadOnly returns how to confine a run that only reads.
 //
 // The narrower grant — the per-tool allowlist — is preferred, and a provider
-// without one is bounded by a read-only sandbox, which expresses "reads
-// nothing else" at least as tightly as withholding tools from a list does.
+// without one is bounded by a read-only sandbox. That sandbox blocks writes and
+// nothing else: a path scope in tools is lost there, and the run can read every
+// file the user can.
 //
 // A run that writes cannot use this: see the curator, which refuses a sandbox
 // fallback outright because the widest sandbox that would let it write covers
