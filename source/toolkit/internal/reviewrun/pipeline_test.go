@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/cloudinit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 )
 
@@ -758,7 +762,11 @@ func TestAJudgeLessReviewWithAFailingInstanceIsPartial(t *testing.T) {
 // Every run is read-only and its working directory is the empty one, never the
 // reviewed code.
 func TestEveryRequestIsReadOnlyAndRunsInTheWorkdir(t *testing.T) {
-	root := &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &Root{Code: filepath.Join(dir, "root"), Work: filepath.Join(dir, "work")}
 	runner := review.Runner{Provider: "claudecode", Model: "sonnet"}
 
 	req, err := request(runner, "body", findingSchema, root, 0)
@@ -786,16 +794,52 @@ func TestEveryRequestIsReadOnlyAndRunsInTheWorkdir(t *testing.T) {
 	if len(req.Schema) == 0 {
 		t.Error("the run is not schema-constrained")
 	}
-	// claudecode takes a per-tool allowlist; the grant is the read-only one.
-	if strings.Join(req.AllowedTools, ",") != strings.Join(review.ReadOnlyTools, ",") {
-		t.Errorf("the grant is %v, want %v", req.AllowedTools, review.ReadOnlyTools)
+	// claudecode takes a per-tool allowlist; the grant is the read-only one, and
+	// only inside the directory agtk made for this review. A bare tool name would
+	// grant every file the user can read to a run steered by the change.
+	want := "Read(/" + dir + "/**),Grep(/" + dir + "/**),Glob(/" + dir + "/**)"
+	if got := strings.Join(req.AllowedTools, ","); got != want {
+		t.Errorf("the grant is %s, want %s", got, want)
+	}
+}
+
+// The CLI checks a path as written and as resolved, and refuses it unless both
+// are granted. The temporary directory is behind a link on macOS.
+func TestTheReadGrantNamesALinkedReviewDirectoryBothWays(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(real, "link")
+	target := filepath.Join(real, "review")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	root := &Root{Code: filepath.Join(link, "root"), Work: filepath.Join(link, "work")}
+	req, err := request(review.Runner{Provider: "claudecode"}, "body", findingSchema, root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{link, target} {
+		for _, tool := range review.ReadOnlyTools {
+			if want := tool + "(/" + dir + "/**)"; !slices.Contains(req.AllowedTools, want) {
+				t.Errorf("the grant %v lacks %s", req.AllowedTools, want)
+			}
+		}
 	}
 }
 
 // codex has no per-tool allowlist, so it is bounded by a sandbox mode instead.
 // Asked of the provider, never switched on by name.
 func TestASandboxOnlyProviderIsBoundedByItsSandbox(t *testing.T) {
-	root := &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &Root{Code: filepath.Join(dir, "root"), Work: filepath.Join(dir, "work")}
 	req, err := request(review.Runner{Provider: "codex"}, "body", findingSchema, root, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -809,7 +853,11 @@ func TestASandboxOnlyProviderIsBoundedByItsSandbox(t *testing.T) {
 }
 
 func TestARequestForAnUnknownProviderIsRefused(t *testing.T) {
-	root := &Root{Code: "/tmp/x/root", Work: "/tmp/x/work"}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &Root{Code: filepath.Join(dir, "root"), Work: filepath.Join(dir, "work")}
 	if _, err := request(review.Runner{Provider: "nope"}, "body", findingSchema, root, 0); err == nil {
 		t.Fatal("a request was built for a provider that does not exist")
 	}
@@ -2243,5 +2291,60 @@ func TestFinalSurvivorResolvesABrokenChainToNothing(t *testing.T) {
 	}
 	if at, ok := finalSurvivor("f1", map[string]string{"f1": "f2", "f2": "f3"}, map[string]int{"f3": 4}); !ok || at != 4 {
 		t.Errorf("a chain ending at a kept finding resolved to %d, %v; want 4, true", at, ok)
+	}
+}
+
+// The CLI reads a rule as a pattern, so a directory whose name holds a pattern
+// character matches nothing unless it is escaped, and the review posts a clean
+// result without having opened a file.
+func TestTheReadGrantEscapesADirectoryNamedLikeAPattern(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "t[ci] (x)")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	req, err := request(review.Runner{Provider: "claudecode"}, "body", findingSchema, &Root{Code: filepath.Join(dir, "root")}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Read(/" + base + `/t\[ci\] \(x\)/**)`; !slices.Contains(req.AllowedTools, want) {
+		t.Errorf("the grant is %v, want %s", req.AllowedTools, want)
+	}
+}
+
+// Without its directory a run has no grant to state, and a grant guessed at would
+// refuse every read of a review that then reports nothing wrong.
+func TestARequestWhoseReviewDirectoryIsGoneIsRefused(t *testing.T) {
+	root := &Root{Code: filepath.Join(t.TempDir(), "gone", "root")}
+	if _, err := request(review.Runner{Provider: "claudecode"}, "body", findingSchema, root, 0); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("error = %v, want the missing directory", err)
+	}
+}
+
+// A provider's own shell inherits the environment, and what a reviewer writes
+// is posted.
+func TestAReviewRunSeesNoCredentialVariable(t *testing.T) {
+	r, base := reviewedRepo(t)
+	t.Setenv("GH_TOKEN", "decoy")
+	t.Setenv(cloudinit.EnvSigningKey, "decoy")
+
+	ran := false
+	inv := &scripted{failReviewer: func(int) (agentic.Result, error) {
+		ran = true
+		for _, name := range []string{"GH_TOKEN", cloudinit.EnvSigningKey} {
+			if _, set := os.LookupEnv(name); set {
+				t.Errorf("a run is made with %s in its environment", name)
+			}
+		}
+		return agentic.Result{Structured: json.RawMessage(`{"findings":[],"attacks":[]}`)}, nil
+	}}
+	if _, err := Run(context.Background(), Options{Dir: r.dir, Base: base, Context: review.ContextWorktree, invoker: inv}); err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		t.Fatal("no run was made")
 	}
 }

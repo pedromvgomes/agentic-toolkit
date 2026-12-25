@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
@@ -664,7 +665,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 			fixes = append(fixes, *f)
 		}
 	}
-	if err := c.checkNoGainEvidence(ledger, review, open.Pass, seen, &errs); err != nil {
+	if err := c.checkOutsideEvidence(ledger, review, open, want, seen, &errs); err != nil {
 		return nil, err
 	}
 
@@ -1416,54 +1417,102 @@ func checkHarm(fp string, e obj, errs *[]string) {
 	}
 }
 
-// checkNoGainEvidence holds each no-gain dismissal to evidence the change did
-// not write: who can write an input is settled only by code outside the
-// change, since the change's author writes everything inside it. The change
-// is every file that differs between its origin base and HEAD; the base is
-// the one the phase's first pass recorded. Only the first pass, which records
-// its document's origin_base, may take it from the review document: a later
-// pass's document is whatever it was handed, and a base at or after the change
-// would narrow the changed set to nothing. A no-gain dismissal with no base to
-// compare against is refused.
-func (c *checker) checkNoGainEvidence(ledger *reviewloop.Ledger, review any, pass int64, seen orderedFindings, errs *[]string) error {
-	var noGain []string
+// threatModel is the document whose accepted risks may dismiss a finding.
+const threatModel = "docs/THREAT_MODEL.md"
+
+// isSecurity reports whether a finding's category is security or one under it.
+func isSecurity(f obj) bool {
+	category := categoryOf(f)
+	return category == "security" || strings.HasPrefix(category, "security:")
+}
+
+// checkOutsideEvidence holds two kinds of dismissal to evidence the change did
+// not write, since the change's author writes everything inside it. A no-gain
+// dismissal rests on who can write an input, so none of its evidence may be the
+// change's. A finding dismissed on the threat model rests on a risk the owner
+// accepted, so that file may not be the change's. The one exemption is a finding
+// that is not security by category and whose harm is stated as none, such as one
+// about the document itself.
+//
+// The change is every file that differs between its origin base and HEAD; the
+// base is the one the phase's first pass recorded. Only the first pass, which
+// records its document's origin_base, may take it from the review document: a
+// later pass's document is whatever it was handed, and a base at or after the
+// change would narrow the changed set to nothing. A dismissal of either kind
+// with no base to compare against is refused.
+//
+// The review read the threat model at the tip of the base branch, where the owner
+// may have stopped accepting a risk since the change branched off. A dismissal
+// that cites another copy is refused, and is no violation: nothing else tells
+// whoever wrote it that the document has moved on.
+func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, open reviewloop.OpenStep, want, seen orderedFindings, errs *[]string) error {
+	type held struct {
+		fp, kind string
+		files    []string
+	}
+	var all []held
 	for _, fp := range seen.order {
-		if ledgerdoc.Truthy(seen.byFP[fp]["no_gain"]) {
-			noGain = append(noGain, fp)
+		e := seen.byFP[fp]
+		files := citedFiles(e)
+		if ledgerdoc.Truthy(e["no_gain"]) {
+			all = append(all, held{fp, "as no gain", files})
+		} else if e["outcome"] == "dismissed" && (isSecurity(want.byFP[fp]) || e["harm"] != "none") && slices.Contains(files, threatModel) {
+			all = append(all, held{fp, "as an accepted risk", []string{threatModel}})
 		}
 	}
-	if len(noGain) == 0 {
+	if len(all) == 0 {
 		return nil
 	}
 	base := ledger.OriginBase()
-	if m, ok := review.(obj); ok && base == "" && pass == 1 {
+	if m, ok := review.(obj); ok && base == "" && open.Pass == 1 {
 		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
 	}
 	if base == "" {
-		for _, fp := range noGain {
-			*errs = append(*errs, fp+": dismissed as no gain with no origin_base to compare its evidence against; the phase recorded none")
+		for _, h := range all {
+			*errs = append(*errs, fmt.Sprintf("%s: dismissed %s with no origin_base to compare its evidence against; the phase recorded none", h.fp, h.kind))
 		}
 		return nil
 	}
+	if open.DocsBase != "" {
+		if err := c.git.FetchCommit(gitremote.DefaultRemote, open.DocsBase); err != nil {
+			return err
+		}
+		read, _ := c.git.FileAt(open.DocsBase, threatModel)
+		here, _ := c.git.FileAt("HEAD", threatModel)
+		for _, h := range all {
+			if slices.Contains(h.files, threatModel) && !bytes.Equal(read, here) {
+				c.form(errs, "%s: dismissed %s, and %s is not the one the review read, at %s on the base branch: decide the finding without it",
+					h.fp, h.kind, threatModel, ledgerdoc.Prefix(open.DocsBase, 12))
+			}
+		}
+	}
 	changed, err := c.git.ChangedSince(base)
 	if err != nil {
-		return ledgerdoc.Refuse("origin_base %s names no commit to compare no-gain evidence against: %v", ledgerdoc.Repr(base), err)
+		return ledgerdoc.Refuse("origin_base %s names no commit to compare a dismissal's evidence against: %v", ledgerdoc.Repr(base), err)
 	}
-	for _, fp := range noGain {
-		reported := map[string]bool{}
-		for _, cite := range ledgerdoc.AsList(seen.byFP[fp]["evidence"]) {
-			m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
-			if m == nil {
-				continue
-			}
-			file := group(citation, m, "path")
-			if changed[file] && !reported[file] {
-				reported[file] = true
-				*errs = append(*errs, fmt.Sprintf("%s: dismissed as no gain on evidence the change itself wrote: %s", fp, file))
+	for _, h := range all {
+		for _, file := range h.files {
+			if changed[file] {
+				*errs = append(*errs, fmt.Sprintf("%s: dismissed %s on evidence the change itself wrote: %s", h.fp, h.kind, file))
 			}
 		}
 	}
 	return nil
+}
+
+// citedFiles is each file a decision's evidence cites, once, in order.
+func citedFiles(e obj) []string {
+	var files []string
+	for _, cite := range ledgerdoc.AsList(e["evidence"]) {
+		m := citation.FindStringSubmatch(ledgerdoc.Str(cite))
+		if m == nil {
+			continue
+		}
+		if file := group(citation, m, "path"); !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 // passEntries is the ledger entry of each decision a pass recorded, in the

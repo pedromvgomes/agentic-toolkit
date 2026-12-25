@@ -627,9 +627,8 @@ func TestAFlushSendsOnlyBatchesBoundToItsDestination(t *testing.T) {
 	if got := r.wire.sent(); got["other"] != 0 {
 		t.Errorf("a batch bound to another destination was sent: %v", got)
 	}
-	if n := r.pending(t); n != 1 {
-		t.Errorf("pending rows %d, want the foreign one", n)
-	}
+	// The server has a batch before the Sender takes it off the Outbox.
+	eventually(t, "only the foreign row to be left pending", func() bool { return r.pending(t) == 1 })
 	if fs, _ := r.store.FlushState(); !fs.LastFlush.IsZero() {
 		t.Error("a flush that left a batch pending was stamped as drained")
 	}
@@ -659,9 +658,8 @@ func TestAServerSendsNothingStagedForAnotherTokensDestination(t *testing.T) {
 	if got := r.wire.sent(); got["a1"] != 0 {
 		t.Errorf("a batch staged for another token's destination was sent: %v", got)
 	}
-	if n := r.pending(t); n != 1 {
-		t.Errorf("pending rows %d, want the other destination's one", n)
-	}
+	// The server has a batch before the Sender takes it off the Outbox.
+	eventually(t, "only the other destination's row to be left pending", func() bool { return r.pending(t) == 1 })
 }
 
 func TestAFullOutboxDropsItsOldestRowsAndCountsThem(t *testing.T) {

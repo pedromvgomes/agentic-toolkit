@@ -10,6 +10,9 @@ requires:
   - agents/wrap-session-reviewer
   - skills/panel-code-review
   - skills/review-pull-request
+  - skills/write-architecture
+  - skills/write-design
+  - skills/write-threat-model
   - instructions/git
   - instructions/caller-named-tools
 extensions:
@@ -67,6 +70,18 @@ Dispatch the `wrap-session-reviewer` subagent with:
 
 Show what it reports, unedited. If it wrote nothing, say so and continue — a branch that
 warrants no documentation change is an ordinary outcome, not a problem.
+
+Then compare the branch with the repository's own documents, each only when it exists. When the
+change makes a statement in one untrue, update that statement through its skill, before pushing:
+
+| Document | Check it when the branch changes | Skill |
+|---|---|---|
+| `docs/THREAT_MODEL.md` | an entry point, a credential, who is trusted, what is logged | `write-threat-model` |
+| `docs/ARCHITECTURE.md` | a module, a dependency between modules, an invariant | `write-architecture` |
+| `DESIGN.md` | a design token or a shared component | `write-design` |
+
+An update that needs a decision nobody can answer is left out and reported, never guessed. Never
+create a document here.
 
 ## 2 — Stage what the work taught, before the context is gone
 

@@ -52,10 +52,36 @@ func New(name string) (agentic.Provider, error) {
 	case "claudecode":
 		return claudecode.NewOnPath()
 	case "codex":
-		return codex.NewOnPath()
+		p, err := codex.NewOnPath()
+		return codexProvider{p}, err
 	default:
 		return nil, fmt.Errorf("%q is not a provider; use one of %s", name, strings.Join(Names, ", "))
 	}
+}
+
+// codexCommandArgs limit what the commands of a codex run find in their
+// environment to the basics, such as PATH and HOME. A codex run starts commands
+// at the word of text somebody else wrote, and codex hands them its whole
+// environment unless told otherwise. Naming what to hold back instead would miss
+// the next credential.
+//
+// The first setting is undone without the other two: a shell snapshot restores
+// the full environment, and a login shell reads what a profile exports.
+var codexCommandArgs = []string{
+	"-c", `shell_environment_policy.inherit="core"`,
+	"-c", "features.shell_snapshot=false",
+	"-c", "allow_login_shell=false",
+}
+
+// codexProvider embeds the concrete provider, not the interface: the driver
+// finds what a provider can do by type assertion, and an embedded interface
+// would hide it.
+type codexProvider struct{ *codex.PathProvider }
+
+func (p codexProvider) StreamCommand(req agentic.Request) (agentic.Invocation, error) {
+	inv, err := p.PathProvider.StreamCommand(req)
+	inv.Args = append(inv.Args, codexCommandArgs...)
+	return inv, err
 }
 
 // Bound is how one run is confined, in the vocabulary its provider has. The
@@ -114,8 +140,9 @@ func AcceptsSandbox(p agentic.Provider, mode string) error {
 // ReadOnly returns how to confine a run that only reads.
 //
 // The narrower grant — the per-tool allowlist — is preferred, and a provider
-// without one is bounded by a read-only sandbox, which expresses "reads
-// nothing else" at least as tightly as withholding tools from a list does.
+// without one is bounded by a read-only sandbox. That sandbox blocks writes and
+// nothing else: a path scope in tools is lost there, and the run can read every
+// file the user can.
 //
 // A run that writes cannot use this: see the curator, which refuses a sandbox
 // fallback outright because the widest sandbox that would let it write covers

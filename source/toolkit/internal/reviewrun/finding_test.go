@@ -246,13 +246,14 @@ func TestACandidateFindingCarriesItsEvidenceAndCorroboration(t *testing.T) {
 	f := Finding{
 		ID: "f1", Reviewer: "security", Path: "a.go", StartLine: ptr(3), EndLine: ptr(5),
 		Category: "security:injection", Severity: SeverityRed, Confidence: "high",
-		Issue: "unparameterised query", FailureScenario: "a name containing a quote",
+		Issue: "unparameterised query", FailureScenario: "a name containing a quote", Suggestion: "bind the name",
 		Evidence:      "db.Query(\"select \" + name)",
 		Corroboration: 2, Verdict: &Verdict{Verdict: VerdictUpheld, Reason: "confirmed"},
 	}
 	got := renderCandidateFinding(f, true)
 	for _, want := range []string{"## f1", "a.go", "3-5", "security:injection", "RED",
-		"2 reviewer instance", "upheld", "db.Query", "failure scenario: a name containing a quote"} {
+		"2 reviewer instance", "upheld", "db.Query", "failure scenario: a name containing a quote",
+		"- reviewer: security\n", "- confidence: high\n", "- issue: unparameterised query\n", "- suggested: bind the name\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the candidate rendering omits %q:\n%s", want, got)
 		}

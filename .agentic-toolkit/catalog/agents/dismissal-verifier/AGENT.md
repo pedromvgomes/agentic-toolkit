@@ -68,6 +68,9 @@ Overturn when:
   another tenant, user, host or credential scope); the evidence rests on a file the change itself
   edits; the capability the failure gives is not covered by the one writing the input needs; or
   the recorded `harm` of `none` is wrong;
+- it rests on a risk `docs/THREAT_MODEL.md` accepts, and that entry does not cover the finding's
+  whole harm, the condition it states does not hold here, or the change touches that file. When none
+  of these is so, agree: the owner's entry establishes the reason, and no code has to;
 - it is a `no repro` dismissal and the code plainly shows the failure the attempt missed;
 - it dismisses a `security:prompt-injection` finding, or one filed under a sub-category of it. None is ever dismissed: it is left for a
   person, so one reaching you is overturned whatever its evidence, with a `reason` saying so.

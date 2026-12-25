@@ -161,6 +161,10 @@ func TestEveryCommitALedgerHoldsIsAFullObjectID(t *testing.T) {
 		}, false},
 		{"the open step review 'head'", func(l obj, v any) { open(l)["reviewed"] = reviewed(v, lands(someCommit)) }, false},
 		{"the open step review 'fp' 'commit'", func(l obj, v any) { open(l)["reviewed"] = reviewed(someCommit, lands(v)) }, false},
+		{"the open step review 'docs_base'", func(l obj, v any) {
+			open(l)["reviewed"] = reviewed(someCommit, lands(someCommit))
+			open(l)["reviewed"].(obj)["docs_base"] = v
+		}, true},
 		{"step 0 'head_before'", func(l obj, v any) { step(l)["head_before"] = v }, false},
 		{"step 0 'head_after'", func(l obj, v any) { step(l)["head_after"] = v }, false},
 		{"step 0 other commit 0 'commit'", func(l obj, v any) {

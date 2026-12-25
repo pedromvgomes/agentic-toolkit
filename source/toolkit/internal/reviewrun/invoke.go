@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -116,6 +117,38 @@ func (d driverInvoker) Invoke(ctx context.Context, r review.Runner, req agentic.
 	return drv.Run(ctx, req)
 }
 
+// ruleEscaper makes a path literal inside a permission rule, whose body the CLI
+// reads as a pattern in parentheses.
+var ruleEscaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`, "!", `\!`)
+
+// readGrant is review.ReadOnlyTools, each scoped to dir, the directory agtk
+// made for this review.
+//
+// A bare tool name grants every file the user can read. The run is steered by
+// text the change's author wrote, and what it answers is posted, so a credential
+// file it can open is one that text can publish.
+//
+// The CLI checks a path both as written and with its links resolved, and refuses
+// it unless both are granted, so a directory reached through a link is named both
+// ways. The temporary directory on macOS is one.
+func readGrant(dir string) ([]string, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the review's directory: %w", err)
+	}
+	dirs := []string{dir}
+	if resolved != dir {
+		dirs = append(dirs, resolved)
+	}
+	var grant []string
+	for _, d := range dirs {
+		for _, tool := range review.ReadOnlyTools {
+			grant = append(grant, tool+"(/"+ruleEscaper.Replace(filepath.ToSlash(d))+"/**)")
+		}
+	}
+	return grant, nil
+}
+
 // request builds the driver request for one run.
 //
 // MaxTurns is always zero. Codex refuses a non-zero one outright — it has no
@@ -132,7 +165,11 @@ func request(r review.Runner, prompt string, schema json.RawMessage, root *Root,
 	if err != nil {
 		return agentic.Request{}, err
 	}
-	b, err := provider.ReadOnly(p, review.ReadOnlyTools)
+	grant, err := readGrant(filepath.Dir(root.Code))
+	if err != nil {
+		return agentic.Request{}, err
+	}
+	b, err := provider.ReadOnly(p, grant)
 	if err != nil {
 		return agentic.Request{}, err
 	}

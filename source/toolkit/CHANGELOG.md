@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.35.0 - 2026-12-25
+
+### Breaking changes
+
+- **review:** share the pull request loop's state, redesign a failing fix and ask the owner what is left (#491) (4ad74bb)
+- **review:** weigh whether a finding is worth fixing, and keep a rejected report correctable (#482) (9c2445c)
+
+### Features
+
+- **review:** have agents and reviews read a repository's threat model, architecture and design documents (#498) (76cf4ca)
+- **skills:** add repo-code-review, a resumable review of a whole repository (#497) (40f6961)
+- **backlog:** let the factory queue and verify items in cloud sessions (#488) (29a293d)
+- **code-review:** record every finding a review still reports (#481) (6b9e5c5)
+- **code-review:** a capped phase still finishes its replies (#467) (b1dd083)
+- **usage:** add agtk monitor to start and stop the collector (#465) (cdc6784)
+- **review:** review on Claude Opus 5.6 through the opus alias (#468) (cfc544d)
+
+### Fixes
+
+- **review:** give a model run only the files and variables it needs (#501) (ee296ae)
+- **usage:** serve callers waiting for the state lock in order (#492) (82e9724)
+- **skills:** run the backlog flow over REST where GraphQL is refused (#489) (797619e)
+
+### Other changes
+
+- **usage:** wait for the Sender to take a batch off the Outbox before counting rows (#484) (5cec2d6)
+
 ## v0.34.0 - 2026-12-21
 
 ### Breaking changes

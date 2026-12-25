@@ -70,9 +70,10 @@ a repository.
 It also states precisely what ADR 0006's "no model in a review run holds a GitHub credential"
 protects. The App's key and the installation tokens minted from it stay in `internal/githubapp`,
 which no model-invoking package can import. A token in the operator's environment is a different
-matter, and one this decision does not change: `reviewrun` builds its drivers with
-agentic-driver's ambient credentials, which inherit the parent environment, so `internal/cli`
-removes `GH_TOKEN` and `GITHUB_TOKEN` from it before a panel starts and never puts them back. Their
+matter, and one this decision leaves to the packages that start a model: `reviewrun` builds its
+drivers with agentic-driver's ambient credentials, which inherit the parent environment, so
+`provider.WithholdCredentials` removes `GH_TOKEN` and `GITHUB_TOKEN` from it before the first run
+starts and never puts them back. It covers the variables and not a token stored in a file. Their
 values stay in memory, and `internal/reviewgit` hands them only to the git calls that talk to a
 remote. The fallback puts nothing into the process's environment — the guard banning `os.Setenv` and
 `os.Environ` walks `internal/cli` as well as the credential surface. agentic-driver's isolated

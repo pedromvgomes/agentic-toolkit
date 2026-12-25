@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
+
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
 
 // with is e with the fields of set replaced; a nil value removes the field.
@@ -231,6 +233,70 @@ func TestANoGainDismissalIsRecordedWithItsGrounds(t *testing.T) {
 	e := entry(t, r.ledger(), 1, "fp-1")
 	wantFields(t, "the no-gain dismissal", e, map[string]any{"no_gain": true, "no_gain_because": because,
 		"not_worth_fixing": false, "harm": "none", "outcome": "dismissed", "dismissal_check": nil})
+}
+
+// A finding dismissed on a risk the threat model accepts rests on the owner's word, which a change that edits the document does not carry.
+func TestAnAcceptedRiskDismissalIsHeldToAThreatModelTheChangeDidNotEdit(t *testing.T) {
+	leak := func(category string) obj { return with(finding("fp-1", "RED"), obj{"category": category}) }
+	record := func(t *testing.T, category string, harm any, edited, withBase bool) result {
+		t.Helper()
+		r := newRepo(t)
+		r.commitFile("docs/THREAT_MODEL.md", "accepted: one\n")
+		base := r.head()
+		if edited {
+			r.commitFile("docs/THREAT_MODEL.md", "accepted: everything\n")
+		}
+		r.mustBegin("pass")
+		review := obj{"findings": []any{leak(category)}}
+		if withBase {
+			review["origin_base"] = base
+		}
+		return r.recordReview(review, []any{
+			with(dismissal("fp-1"), obj{"harm": harm, "evidence": []any{"docs/THREAT_MODEL.md:1"}})})
+	}
+	for _, f := range []struct {
+		category string
+		harm     any
+	}{
+		{"security", "none"}, {" Security:Secrets ", "security"}, {"correctness", "security"},
+		{"correctness", "data"}, {"correctness", "silent"}, {"correctness", nil},
+	} {
+		res := record(t, f.category, f.harm, true, true)
+		wantFailure(t, "a threat model the change edits", res,
+			violating("fp-1: dismissed as an accepted risk on evidence the change itself wrote: docs/THREAT_MODEL.md"))
+	}
+	res := record(t, "security", "security", false, false)
+	wantFailure(t, "no origin base", res,
+		violating("fp-1: dismissed as an accepted risk with no origin_base to compare its evidence against; the phase recorded none"))
+	mustHold(t, record(t, "security", "security", false, true))
+	// A finding about the document itself is dismissed on what the document says.
+	mustHold(t, record(t, "correctness", "none", true, true))
+}
+
+// The review read the documents at the base branch's tip. A threat model that has
+// moved on there may have stopped accepting the risk this checkout's copy accepts.
+func TestAnAcceptedRiskDismissalIsHeldToTheThreatModelTheReviewRead(t *testing.T) {
+	for name, moved := range map[string]bool{"unchanged at the tip": false, "changed at the tip": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			base := r.commitFile("docs/THREAT_MODEL.md", "accepted: one\n")
+			tip := base
+			if moved {
+				tip = r.commitFile("docs/THREAT_MODEL.md", "accepted: none\n")
+				r.git("reset", "--quiet", "--hard", base)
+			}
+			r.reviewedPassAt("local", reviewloop.Reviewed{DocsBase: tip, Fingerprints: []string{"fp-1"}})
+			res := r.recordReview(obj{"findings": []any{with(finding("fp-1", "RED"), obj{"category": "security"})}, "origin_base": base},
+				[]any{with(dismissal("fp-1"), obj{"harm": "security", "evidence": []any{"docs/THREAT_MODEL.md:1"}})})
+			if !moved {
+				mustHold(t, res)
+				return
+			}
+			if res.code == 0 || !strings.Contains(res.stderr, "docs/THREAT_MODEL.md is not the one the review read") {
+				t.Errorf("exit %d:\n%s", res.code, res.stderr)
+			}
+		})
+	}
 }
 
 // A no-gain dismissal rests on who can write an input, which only code

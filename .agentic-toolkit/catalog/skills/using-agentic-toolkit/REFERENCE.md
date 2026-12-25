@@ -371,7 +371,14 @@ base commits is read; a person running `agtk code-review` directly caches them w
 a checkout of the base, since syncing the branch caches the branch's pins instead. Stack
 notes come first, in name order; a repo note of the same file stem replaces one, and a
 later-listed stack wins a collision. A review note under the repo's own definitions is refused;
-put it in `.agentic-toolkit/code-review/notes/`. Fuller reference:
+put it in `.agentic-toolkit/code-review/notes/`.
+
+A note may also point at a Markdown document of the repo by its path instead of including it: the
+review writes the origin base's Markdown files, instruction files left out, to a directory the prompt
+names. The default stack does so for `docs/THREAT_MODEL.md`, `docs/ARCHITECTURE.md` and `DESIGN.md`,
+with the notes `threat-model`, `architecture` and `design`. A repo that wants its own trust, module or
+design rules followed adds the document, with `write-threat-model`, `write-architecture` or
+`write-design`; one it lacks changes nothing. Fuller reference:
 `docs/CONSUMER-GUIDE.md`, "Review notes".
 
 ## 3g. Answer the review loop's questions

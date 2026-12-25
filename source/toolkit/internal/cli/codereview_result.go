@@ -35,6 +35,9 @@ type reviewRunResult struct {
 	// HeadRef is the branch a pull request's head is on, and is empty on a
 	// local run.
 	HeadRef string
+	// DocsBase is the commit the repository's own documents were read at on a
+	// pull request, and is empty on a local run and when no panel was prepared.
+	DocsBase string
 	// Scope says how much of a pull request the review read, as the run's
 	// own "scope:" line words it. It is empty on a local run, which prints
 	// no such line, and when the head already carried a review, since no

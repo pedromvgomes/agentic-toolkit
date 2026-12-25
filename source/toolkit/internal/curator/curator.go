@@ -323,10 +323,14 @@ func allowedTools(agtk, notesDir, candidatesDir string, opts grantScope) []strin
 	// the deletion of candidates are exactly the operations that change the
 	// store, so a preview that keeps any of them is a preview only for as long
 	// as the model chooses to make it one.
+	//
+	// Reading is scoped to the working directory, which is the repository. A
+	// bare tool name grants every file the user can read, their credentials
+	// included, and a curator writes what it reads into notes that are committed.
 	tools := []string{
-		"Read",
-		"Grep",
-		"Glob",
+		"Read(./**)",
+		"Grep(./**)",
+		"Glob(./**)",
 		"Bash(" + agtk + " memory show *)",
 		"Bash(" + agtk + " memory candidates*)",
 		"Bash(" + agtk + " memory stats*)",
@@ -540,6 +544,7 @@ const permissionMode = ""
 // silence would read as a backlog handled.
 func Run(ctx context.Context, opts Options) (Result, error) {
 	usagetoken.Withhold()
+	provider.WithholdCredentials()
 	provider, err := newProvider(opts.Provider)
 	if err != nil {
 		return Result{}, err
