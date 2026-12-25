@@ -28,6 +28,10 @@ one: the driver refuses it and the run never starts.
 Such a run also has no scoped read grant, so every other file the user can read is open to it. The
 owner accepts this until https://github.com/pedromvgomes/agentic-toolkit/issues/500 closes it.
 
+On Linux, codex's `use_legacy_landlock` option also gives its commands the process namespace `agtk`
+is in, so the environment `agtk` started with, withheld variables included, is readable through
+`/proc`. The default sandbox keeps it out of reach.
+
 ## Example
 
 Good: `reviewrun` calls `usagetoken.Withhold()` before invoking the driver and passes
