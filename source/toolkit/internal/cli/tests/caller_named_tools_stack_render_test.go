@@ -10,7 +10,8 @@ import (
 
 // The caller-named-tools instruction is what sends a session's questions and final report
 // through the tools its caller names. It has to be in context before any skill starts, so the
-// default stack renders it for both platforms and every skill that asks or reports requires it.
+// default stack renders it for both platforms, and the feature flow and review definitions
+// require it.
 
 const (
 	callerToolsInstruction = "instructions/caller-named-tools.md"
@@ -99,7 +100,7 @@ func TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget(t *testi
 }
 
 // A stack that lists one of these without the default stack still gets the instruction.
-func TestEveryDefinitionThatAsksOrReportsRequiresTheCallerNamedTools(t *testing.T) {
+func TestTheFeatureFlowAndReviewDefinitionsRequireTheCallerNamedTools(t *testing.T) {
 	definitions := []string{"commands/plan-initiative.md", "commands/detail-feature.md"}
 	for _, skill := range []string{
 		"settle-decisions", "write-feature", "detail-backlog-item", "issue-diagrams",

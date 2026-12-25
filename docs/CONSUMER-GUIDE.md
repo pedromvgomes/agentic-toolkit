@@ -966,6 +966,10 @@ Each variable works on its own, and an unset one leaves its half as each skill s
 session follows are in
 [the instruction](../.agentic-toolkit/catalog/instructions/caller-named-tools.md).
 
+The instruction comes with the default stack, so a stack used without it, such as `maintenance` or
+`repo-review`, does not carry it. List the default stack beside such a stack for its skills to use
+the caller's tools.
+
 - **Set them in an environment only the caller's sessions use.** Every session that reads them
   uses the tools they name, one a person started included.
 - **Pass a run id in the text that starts the session**, along with any other argument the tools
