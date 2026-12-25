@@ -68,8 +68,9 @@ else
 fi
 
 # The trial's own variables, with nothing inherited from a surrounding Claude Code session
-# that would tie the two sessions together.
-vars=(env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_REMOTE_SESSION_ID
+# that would tie the two sessions together. Two credentials no trial needs are withheld too.
+vars=(env -u AGTK_USAGE_TOKEN -u AGTK_SIGNING_KEY_B64
+  -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_REMOTE_SESSION_ID
   -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN)
 if [ -n "$without" ]; then
   vars+=(-u AGTK_ASK_TOOL -u AGTK_FINISH_TOOL)
