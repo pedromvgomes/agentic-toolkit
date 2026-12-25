@@ -19,6 +19,7 @@ import (
 	"github.com/pedromvgomes/agentic-toolkit/internal/relay"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewapprove"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -48,6 +49,11 @@ type pullRequestTarget struct {
 	// scope is how much of the change this review reads. The zero value is
 	// the whole of it.
 	scope reviewScope
+	// carryIn runs just before the review is posted, and handOver once the whole
+	// of it is on the pull request. Both are nil when it holds no finding carried
+	// from the local review.
+	carryIn  func() error
+	handOver func()
 }
 
 // reviewScope is how much of a pull request a review reads.
@@ -162,6 +168,8 @@ type pullRequestReader interface {
 	ReadPullRequest(ctx context.Context, number int) (githubapp.PullRequest, error)
 	ReadReviewThreads(ctx context.Context, number int) ([]githubapp.ReviewThread, error)
 	ReadSubmittedReviews(ctx context.Context, number int) ([]githubapp.SubmittedReview, error)
+	ReadCommentThreads(ctx context.Context, number int) ([]githubapp.CommentThread, error)
+	ReadPermission(ctx context.Context, login string) (githubapp.Permission, error)
 }
 
 // tokenVariables are where a token to read with is looked for, in order.
@@ -556,23 +564,40 @@ func routeToRelay(root string, asJSON bool, seam clientSeam, refusal error) (*re
 // request and in the run's log, which this process never sees, so only the
 // run's conclusion and address are reported.
 func (r *relayRoute) hand(ctx context.Context, env *Env, req relay.Request) error {
-	noun := relayNouns[req.Action]
-	target := relay.Target{Slug: r.repo, Token: r.token}
-	fmt.Fprintf(env.Stdout, "This machine holds no GitHub App registration: relaying the %s of %s#%d through %s.\n",
-		noun, r.slug, req.PR, r.repo)
-	dispatched, err := relay.Dispatch(ctx, r.doer, target, req)
+	dispatched, err := r.dispatch(ctx, env, req)
 	if err != nil {
-		return fmt.Errorf("relay the %s of %s#%d through %s, named by %s, with the token in %s: %w",
-			noun, r.slug, req.PR, r.repo, r.from, r.tokenFrom, err)
+		return err
+	}
+	return r.await(ctx, env, dispatched)
+}
+
+// failed is err as the relaying of req reports it.
+func (r *relayRoute) failed(req relay.Request, err error) error {
+	return fmt.Errorf("relay the %s of %s#%d through %s, named by %s, with the token in %s: %w",
+		relayNouns[req.Action], r.slug, req.PR, r.repo, r.from, r.tokenFrom, err)
+}
+
+// dispatch starts the relay's run for req.
+func (r *relayRoute) dispatch(ctx context.Context, env *Env, req relay.Request) (relay.Dispatched, error) {
+	fmt.Fprintf(env.Stdout, "This machine holds no GitHub App registration: relaying the %s of %s#%d through %s.\n",
+		relayNouns[req.Action], r.slug, req.PR, r.repo)
+	dispatched, err := relay.Dispatch(ctx, r.doer, relay.Target{Slug: r.repo, Token: r.token}, req)
+	if err != nil {
+		return relay.Dispatched{}, r.failed(req, err)
 	}
 	if dispatched.URL != "" {
 		fmt.Fprintf(env.Stdout, "Relay run: %s\n", dispatched.URL)
 	}
+	return dispatched, nil
+}
+
+// await waits for a dispatched run to end, and is nil once it has succeeded.
+func (r *relayRoute) await(ctx context.Context, env *Env, dispatched relay.Dispatched) error {
+	req, noun := dispatched.Request, relayNouns[dispatched.Request.Action]
 	fmt.Fprintf(env.Stdout, "Waiting up to %s for it to finish.\n", relay.DefaultTimeout)
-	result, err := relay.Await(ctx, r.doer, target, dispatched, 0)
+	result, err := relay.Await(ctx, r.doer, relay.Target{Slug: r.repo, Token: r.token}, dispatched, 0)
 	if err != nil {
-		return fmt.Errorf("relay the %s of %s#%d through %s, named by %s, with the token in %s: %w",
-			noun, r.slug, req.PR, r.repo, r.from, r.tokenFrom, err)
+		return r.failed(req, err)
 	}
 	if result.Conclusion != "success" {
 		return fmt.Errorf("the relay run for the %s of %s#%d did not succeed (%s): %s",
@@ -581,6 +606,17 @@ func (r *relayRoute) hand(ctx context.Context, env *Env, req relay.Request) erro
 	fmt.Fprintf(env.Stdout, "The relay run for the %s of %s#%d succeeded: %s\n", noun, r.slug, req.PR, result.URL)
 	fmt.Fprintln(env.Stdout, "What it posted is on the pull request, and its log says how it got there.")
 	return nil
+}
+
+// ended waits for a dispatched run to end, however it does. A run the relay does not
+// have can post nothing any more, so that is its end too.
+func (r *relayRoute) ended(ctx context.Context, dispatched relay.Dispatched) error {
+	_, err := relay.Await(ctx, r.doer, relay.Target{Slug: r.repo, Token: r.token}, dispatched, 0)
+	var refused *relay.Error
+	if err == nil || errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	return r.failed(dispatched.Request, err)
 }
 
 // relayOrRefuse answers a command that resolvePullRequest refused and that
@@ -920,10 +956,23 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 		return res, nil
 	}
 
+	// Read before a panel is paid for, so a ledger that cannot be read refuses
+	// the run rather than the review it computed.
+	carried, kept, err := carriedFindings(env, root, t)
+	if err != nil {
+		return res, err
+	}
 	scrubDispatchSecrets()
 	result, err := engine(ctx, opts)
 	if err != nil {
 		return res, err
+	}
+	// A review with no verdict lists no finding, so it is not the one that
+	// carries them.
+	if result.Available && len(carried) > 0 {
+		result.Carry(carried)
+		t.carryIn = func() error { return carryIn(root, t, kept) }
+		t.handOver = func() { handOver(env, root, t, kept) }
 	}
 	res.absorb(result)
 	res.Relayed = relaysReview(t, result, flags)
@@ -971,12 +1020,17 @@ func relaysReview(t *pullRequestTarget, result *reviewrun.Review, flags runFlags
 // instruction embedded in that diff has no legitimate way to reach the
 // caller's own token or the relay this machine would otherwise dispatch to;
 // removing them here is what makes that true regardless of the sandbox a
-// provider gives its own child. Everything that needs one of these has
-// already read it by the time a panel starts: a pull request's target is
-// resolved, its prior reviews and threads are read, and a relay route, if
-// there is one, already holds its own token rather than this process's
-// environment.
+// provider gives its own child. They are never put back, so that holds for a
+// reviewer whenever it is started.
+//
+// This process has read what it needs of them by the time a panel starts: a
+// pull request's target is resolved, its prior reviews and threads are read,
+// and a relay route, if there is one, holds its own token. What needs a token
+// after the panel is git, whose credential helper may read it from the
+// environment when the loop's state is saved: reviewgit keeps the tokens in
+// memory and hands them to each git call that talks to a remote.
 func scrubDispatchSecrets() {
+	reviewgit.KeepForRemotes("GH_TOKEN", "GITHUB_TOKEN")
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", relayVariable} {
 		_ = os.Unsetenv(name)
 	}
@@ -1005,6 +1059,14 @@ func deliverReview(ctx context.Context, env *Env, t *pullRequestTarget, result *
 		}
 		return unavailableError(result)
 	}
+	if t.carryIn != nil {
+		if err := t.carryIn(); err != nil {
+			if reportErr := reportReview(env, t, result, payload, place, nil, nil, flags.json); reportErr != nil {
+				return reportErr
+			}
+			return err
+		}
+	}
 	if relaysReview(t, result, flags) {
 		return relayReview(ctx, env, t, result, payload, place, route)
 	}
@@ -1027,6 +1089,11 @@ func deliverReview(ctx context.Context, env *Env, t *pullRequestTarget, result *
 	// after the review has landed, so a failure here costs one thread and never
 	// the review.
 	failures := postFileComments(ctx, t.client, t.pr.Number, reviewpost.FileComments(t.pr, place))
+	// A refused comment is a finding with no thread, which only a later review
+	// can give one, so the carried findings wait for a review that lost none.
+	if len(failures) == 0 && t.handOver != nil {
+		t.handOver()
+	}
 
 	if err := reportReview(env, t, result, payload, place, &posted, failures, flags.json); err != nil {
 		return err
@@ -1066,6 +1133,9 @@ func relayReview(ctx context.Context, env *Env, t *pullRequestTarget, result *re
 		Repo: t.slug.String(), PR: t.pr.Number, Action: relay.ActionRun, Payload: string(raw),
 	}); err != nil {
 		return err
+	}
+	if t.handOver != nil {
+		t.handOver()
 	}
 	return unavailableError(result)
 }

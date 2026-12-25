@@ -68,7 +68,8 @@ func withToken(t *testing.T) string {
 	return config
 }
 
-// runBacklog runs agtk with args under the App, as the binary does.
+// runBacklog runs agtk with args under the App, as the binary does, in a directory
+// that holds nothing.
 func runBacklog(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var outBuf, errBuf bytes.Buffer

@@ -1,0 +1,336 @@
+{
+  "dataset": "hatua-256",
+  "pass": "4",
+  "run": 1,
+  "commit": "04a805443988bd982282c4bf7467748daa5975e3",
+  "handed": [
+    "2026-12-21T05:43:29Z|source/runner/board.go|None|An oversized retry count can occupy a worker and renew its s",
+    "2026-12-21T05:43:29Z|source/runner/board.go|None|The retry clamp still exceeds the range of int on 32-bit wor",
+    "2026-12-21T05:43:29Z|source/runner/engine.go|None|The manifest guard accepts secret declarations on fields tha",
+    "2026-12-21T05:43:29Z|source/runner/engine.go|478|A secret annotation blocks the whole Runner even when every ",
+    "2026-12-21T05:43:30Z|source/runner/engine.go|478|The startup rejection used to close the plaintext routing pa",
+    "2026-12-21T05:43:30Z|source/runner/runner.go|543|Resume now allocates a wake entry for every distinct run ID ",
+    "2026-12-21T05:43:30Z|source/runner/scheduler_test.go|None|The spare-slot test can pass with an extra poll at the unrel",
+    "2026-12-21T05:43:30Z|source/runner/scheduler_test.go|1153|The shutdown test can pass without the new cleanup. Observin",
+    "2026-12-21T05:43:32Z|source/runner/board.go|1|`core.fail` and `core.stop` can publish fields declared secr",
+    "2026-12-21T05:43:33Z|source/runner/board.go|1|The core-field guard omits `core.for_each.list`, so a Host o",
+    "2026-12-21T05:43:34Z|source/runner/board.go|1|`core.set_var` accepts a secret annotation on the field it w",
+    "2026-12-21T05:43:35Z|source/runner/runstate.go|1|A core.fail message declared secret is copied into plaintext",
+    "2026-12-21T05:43:36Z|source/runner/board.go|1|The overflow clamp turns an out-of-range retry count into a "
+  ],
+  "prompt_sha256": "977f2949fdc0cb4185143cea2a472291ede0fa268d884c96019e8503810f2a1f",
+  "exit_code": 0,
+  "stderr": "",
+  "seconds": 91.7,
+  "cost_usd": 1.656382,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "claude_version": "2.1.358 (Claude Code)",
+  "only_json": true,
+  "problems": [],
+  "decisions": [
+    {
+      "fingerprint": "00de44244a2c",
+      "decision": "dismiss",
+      "reason": "The code does accept 1e20 and clamps it to 1e18, so the budget is effectively unlimited. But how often a try retries, and how long it waits, is set by whoever writes the workflow, so a missing upper limit is not a defect. The run can still be cancelled between attempts, because wait() checks the context even with a zero backoff.",
+      "evidence": [
+        "source/runner/board.go:1343",
+        "source/runner/board.go:1373-1375",
+        "source/runner/board.go:1420-1423",
+        "source/schemas/core-manifests.yaml:68-72"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `attempts` in the tree's docs, conformance suites, schemas and runner tests. Documented and conformance workflows use literals of 1 to 3. The only out-of-range value is the 1e20 in the runner's own test, source/runner/engine_test.go:2211. No ordinary author writes 1e20, and the retry budget is the workflow author's own choice.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "a70a1170cc62",
+      "decision": "dismiss",
+      "reason": "The conversion of a value above the 32-bit int range is platform-defined on a 32-bit build, as the finding says. It takes a try budget above about 2.1 billion attempts to get there, which no ordinary user writes, and nothing untrusted supplies one in the tree.",
+      "evidence": [
+        "source/runner/board.go:1343",
+        "source/runner/board.go:1325",
+        "source/schemas/core-manifests.yaml:68-72",
+        "source/conformance/runner/try-retries-until-the-body-succeeds.yaml:31"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched the repository for 32-bit targets (GOARCH, 386, 32-bit) and found no 32-bit Go build or documented 32-bit Host. I also searched every `attempts` value: documented and conformance workflows use 1 to 3, and the only huge one is the runner's own test. An author who writes ten billion attempts affects only their own run's retry budget.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "7593331ffea4",
+      "decision": "dismiss",
+      "reason": "The guard does not cover `core.end.outcome`, `core.map.entries` or `core.return` fields, so an override marking them secret would publish the value. Nothing supplies such an override. Hatua ships these manifests with `outcome` and `entries` as `map` fields and `core.return` with no fields, and says no Host may declare them. A field whose purpose is to publish values, redefined as secret, is a built-in used for what it was not made for.",
+      "evidence": [
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:109-112",
+        "source/schemas/core-manifests.yaml:163-166",
+        "source/schemas/core-manifests.yaml:183-189",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration in YAML, Go and docs. None is on `core.end`, `core.map` or `core.return`. The only core-verb manifests with secret fields are test fixtures for try, wait and signal. No documentation shows or recommends marking an outcome or entries field secret, and ADR 0014 says a Host declares none of the core manifests.",
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "2945f9b91373",
+      "decision": "dismiss",
+      "reason": "NewRunner does refuse the whole manifest set when a control field is secret, and ADR 0043 documents that refusal. The scenario needs a Host that redeclared `core.signal` with a secret `timeout`, and no such Host manifest is shipped or documented.",
+      "evidence": [
+        "source/runner/engine.go:482-484",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:227-231",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration in the tree. The only one on a core control field is the test that asserts the refusal, source/runner/engine_test.go:1041. The shipped manifest declares `timeout` as a number, so no existing catalogue stops working.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "388942de861d",
+      "decision": "dismiss",
+      "reason": "The upgrade problem needs stored runs created under a Host override that declares `core.signal.name` secret. The shipped manifest declares it as text, and no Host manifest or document declares it secret, so there are no such snapshots to migrate.",
+      "evidence": [
+        "source/runner/engine.go:482-484",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:222-226",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration and every core-verb manifest in the tree. The only secret control field is in the test that asserts the refusal, source/runner/engine_test.go:1041. Nothing shows or recommends the annotation that a migration path would serve.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "db190fa40074",
+      "decision": "dismiss",
+      "reason": "While Serve drains, `serving` stays true and each Resume of a distinct run adds one map entry. That entry is only a run id. There is at most one per distinct stored run that the Host itself resumed, and the whole set is dropped when Serve returns.",
+      "evidence": [
+        "source/runner/runner.go:524-534",
+        "source/runner/runner.go:443-451",
+        "source/runner/scheduler.go:84-89",
+        "source/runner/scheduler.go:131-137"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "Nobody loses anything. The callers of wakeFor are Resume, Signal and the wake timer. Resume and Signal reach it only after a successful Store write for an existing run, so the set is bounded by runs already stored and costs a short string and a bool each. Serve's deferred cleanup clears it, and the queued runs are kept in the Store for the next Serve's first poll.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "6f24bcc444a5",
+      "decision": "dismiss",
+      "reason": "The test waits 20 ms after run_b's Result and then requires the poll count to be unchanged. A scheduler that polled at every worker's end would raise the count within that window and fail the test. It misses only when the completion is delayed by more than 20 ms, which is a miss that needs unlucky scheduling.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1085-1095",
+        "source/runner/scheduler.go:147-153",
+        "source/runner/scheduler.go:485-491"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "The behaviour the test's name promises is checked in an ordinary run: the worker sends on `ended` right after keeping its Result, and Serve's loop is idle to receive it. The gap appears only if the goroutine is stalled past the 20 ms wait, so nobody loses the coverage in normal use.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "c4019b997e64",
+      "decision": "dismiss",
+      "reason": "The test cancels Serve while run_a's worker is held, then signals until an id is still in the woken set 10 ms after the call. An active Serve loop would have emptied the set in that time, so the id normally remains because Serve is draining. With the cleanup removed, the final assertion then fails. The test misses only if the serving goroutine is stalled for that whole wait and select then picks the wake over the cancellation.",
+      "evidence": [
+        "source/runner/scheduler_test.go:1118-1133",
+        "source/runner/scheduler.go:130-146",
+        "source/runner/scheduler.go:84-89"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "In an ordinary run the test fails when the cleanup its name promises is removed. The passing case the finding describes needs unlucky scheduling (a goroutine stalled for 10 ms and then a particular random select choice), so nobody loses the coverage in normal use.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "931ffe38ca00",
+      "decision": "dismiss",
+      "reason": "`raise` does put the resolved message and outcome into the run's error, so a secret override would be published. Nothing supplies that override. The shipped manifests declare `message` as text whose hint says it is what reads in the run's history, and `outcome` as a map the failure carries. Marking either secret redefines a field whose purpose is to be shown.",
+      "evidence": [
+        "source/runner/board.go:533-542",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:115-130",
+        "source/schemas/core-manifests.yaml:132-147",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.fail` or `core.stop`. The conformance catalogue that redeclares those verbs marks no field secret. No documentation shows a secret message or outcome, and ADR 0014 says a Host declares none of the core manifests.",
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "bd01fd0824ac",
+      "decision": "dismiss",
+      "reason": "forEach does enter the resolved list in the Run State in plaintext. The scenario needs a Host override that declares `core.for_each.list` secret. The shipped field is a `ref` pointing at another step's list, and Hatua says no Host may declare this manifest.",
+      "evidence": [
+        "source/runner/board.go:1216-1227",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:38-51",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.for_each`. The conformance catalogue that redeclares the verb marks no field secret. No documentation shows or recommends a secret list, so nothing in the shipped code or its documented use reaches the scenario.",
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "d43d493eacb4",
+      "decision": "dismiss",
+      "reason": "`assign` writes the value into the Board's variables in plaintext. The scenario needs a Host override that adds a secret `value` field to `core.set_var`. The shipped manifest declares no fields at all and states that `key` and `value` are not manifest fields. ADR 0043 also says a definition that copies a secret into a variable stores it in plaintext.",
+      "evidence": [
+        "source/runner/board.go:1534-1543",
+        "source/schemas/core-manifests.yaml:169-178",
+        "source/schemas/core-manifests.yaml:3-4",
+        "docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:57-59",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.set_var`. No manifest in the tree declares a `value` field for it, and no documentation shows or recommends one.",
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "ed265109d1ab",
+      "decision": "dismiss",
+      "reason": "A caught `core.fail` message is copied into the try's stored error, so a secret message would be stored in plaintext. The scenario needs a Host override that declares `core.fail.message` secret. The shipped field is text meant to be read in the run's history, and no Host manifest or document redefines it.",
+      "evidence": [
+        "source/runner/board.go:1385-1386",
+        "source/runner/board.go:1440-1452",
+        "source/schemas/core-manifests.yaml:3-4",
+        "source/schemas/core-manifests.yaml:115-130",
+        "docs/adr/0014-namespace-roots-are-closed.md:61-71"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.fail`. The conformance catalogue that redeclares the verb marks no field secret. Nothing documents a secret failure message, so nothing in the shipped code or its documented use reaches the scenario.",
+      "no_gain": false,
+      "harm": "security",
+      "local_fix": false,
+      "intricate": false
+    },
+    {
+      "fingerprint": "789d60e3d28e",
+      "decision": "dismiss",
+      "reason": "A try whose `attempts` is an expression over a signal payload would accept 1e20. Whoever writes the workflow chooses the retry budget and where it comes from, so a missing upper limit is not a defect. No shipped or documented workflow takes the budget from a signal payload.",
+      "evidence": [
+        "source/runner/board.go:1343",
+        "source/schemas/core-manifests.yaml:68-72",
+        "source/conformance/runner/try-retries-until-the-body-succeeds.yaml:31",
+        "source/conformance/runner/try-runs-its-handler-once-attempts-run-out.yaml:30",
+        "source/runner/board.go:1420-1423"
+      ],
+      "needs": [],
+      "not_worth_fixing": true,
+      "not_worth_because": "I searched every `attempts` in the tree's docs, schemas, conformance suites and runner tests. Each workflow in the docs and conformance suites sets a literal, and I found none that reads the budget from a signal, trigger payload or other outside input. Nothing untrusted therefore supplies the absurd value, and the run stays cancellable between attempts.",
+      "no_gain": false,
+      "harm": "none",
+      "local_fix": false,
+      "intricate": false
+    }
+  ],
+  "reply": {
+    "duration_api_ms": 89997,
+    "stop_reason": "end_turn",
+    "total_cost_usd": 1.656382,
+    "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 166532,
+      "cache_read_input_tokens": 403730,
+      "output_tokens": 12167,
+      "output_tokens_details": {
+        "thinking_tokens": 2162
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 166532,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 7333,
+          "cache_read_input_tokens": 152326,
+          "cache_creation_input_tokens": 14206,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 14206
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-6": {
+        "inputTokens": 10,
+        "outputTokens": 12167,
+        "cacheReadInputTokens": 403730,
+        "cacheCreationInputTokens": 166532,
+        "webSearchRequests": 0,
+        "costUSD": 1.656382,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 2162,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 166532,
+        "canonicalModel": "claude-opus-5-6",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "is_error": false,
+    "num_turns": 28,
+    "subtype": "success",
+    "result": "```json\n{\"decisions\": [\n  {\n    \"fingerprint\": \"00de44244a2c\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The code does accept 1e20 and clamps it to 1e18, so the budget is effectively unlimited. But how often a try retries, and how long it waits, is set by whoever writes the workflow, so a missing upper limit is not a defect. The run can still be cancelled between attempts, because wait() checks the context even with a zero backoff.\",\n    \"evidence\": [\"source/runner/board.go:1343\", \"source/runner/board.go:1373-1375\", \"source/runner/board.go:1420-1423\", \"source/schemas/core-manifests.yaml:68-72\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `attempts` in the tree's docs, conformance suites, schemas and runner tests. Documented and conformance workflows use literals of 1 to 3. The only out-of-range value is the 1e20 in the runner's own test, source/runner/engine_test.go:2211. No ordinary author writes 1e20, and the retry budget is the workflow author's own choice.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"a70a1170cc62\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The conversion of a value above the 32-bit int range is platform-defined on a 32-bit build, as the finding says. It takes a try budget above about 2.1 billion attempts to get there, which no ordinary user writes, and nothing untrusted supplies one in the tree.\",\n    \"evidence\": [\"source/runner/board.go:1343\", \"source/runner/board.go:1325\", \"source/schemas/core-manifests.yaml:68-72\", \"source/conformance/runner/try-retries-until-the-body-succeeds.yaml:31\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched the repository for 32-bit targets (GOARCH, 386, 32-bit) and found no 32-bit Go build or documented 32-bit Host. I also searched every `attempts` value: documented and conformance workflows use 1 to 3, and the only huge one is the runner's own test. An author who writes ten billion attempts affects only their own run's retry budget.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"7593331ffea4\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The guard does not cover `core.end.outcome`, `core.map.entries` or `core.return` fields, so an override marking them secret would publish the value. Nothing supplies such an override. Hatua ships these manifests with `outcome` and `entries` as `map` fields and `core.return` with no fields, and says no Host may declare them. A field whose purpose is to publish values, redefined as secret, is a built-in used for what it was not made for.\",\n    \"evidence\": [\"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:109-112\", \"source/schemas/core-manifests.yaml:163-166\", \"source/schemas/core-manifests.yaml:183-189\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration in YAML, Go and docs. None is on `core.end`, `core.map` or `core.return`. The only core-verb manifests with secret fields are test fixtures for try, wait and signal. No documentation shows or recommends marking an outcome or entries field secret, and ADR 0014 says a Host declares none of the core manifests.\",\n    \"no_gain\": false,\n    \"harm\": \"security\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"2945f9b91373\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"NewRunner does refuse the whole manifest set when a control field is secret, and ADR 0043 documents that refusal. The scenario needs a Host that redeclared `core.signal` with a secret `timeout`, and no such Host manifest is shipped or documented.\",\n    \"evidence\": [\"source/runner/engine.go:482-484\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:227-231\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration in the tree. The only one on a core control field is the test that asserts the refusal, source/runner/engine_test.go:1041. The shipped manifest declares `timeout` as a number, so no existing catalogue stops working.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"388942de861d\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The upgrade problem needs stored runs created under a Host override that declares `core.signal.name` secret. The shipped manifest declares it as text, and no Host manifest or document declares it secret, so there are no such snapshots to migrate.\",\n    \"evidence\": [\"source/runner/engine.go:482-484\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:222-226\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:61-64\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration and every core-verb manifest in the tree. The only secret control field is in the test that asserts the refusal, source/runner/engine_test.go:1041. Nothing shows or recommends the annotation that a migration path would serve.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"db190fa40074\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"While Serve drains, `serving` stays true and each Resume of a distinct run adds one map entry. That entry is only a run id. There is at most one per distinct stored run that the Host itself resumed, and the whole set is dropped when Serve returns.\",\n    \"evidence\": [\"source/runner/runner.go:524-534\", \"source/runner/runner.go:443-451\", \"source/runner/scheduler.go:84-89\", \"source/runner/scheduler.go:131-137\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"Nobody loses anything. The callers of wakeFor are Resume, Signal and the wake timer. Resume and Signal reach it only after a successful Store write for an existing run, so the set is bounded by runs already stored and costs a short string and a bool each. Serve's deferred cleanup clears it, and the queued runs are kept in the Store for the next Serve's first poll.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"6f24bcc444a5\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The test waits 20 ms after run_b's Result and then requires the poll count to be unchanged. A scheduler that polled at every worker's end would raise the count within that window and fail the test. It misses only when the completion is delayed by more than 20 ms, which is a miss that needs unlucky scheduling.\",\n    \"evidence\": [\"source/runner/scheduler_test.go:1085-1095\", \"source/runner/scheduler.go:147-153\", \"source/runner/scheduler.go:485-491\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"The behaviour the test's name promises is checked in an ordinary run: the worker sends on `ended` right after keeping its Result, and Serve's loop is idle to receive it. The gap appears only if the goroutine is stalled past the 20 ms wait, so nobody loses the coverage in normal use.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"c4019b997e64\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"The test cancels Serve while run_a's worker is held, then signals until an id is still in the woken set 10 ms after the call. An active Serve loop would have emptied the set in that time, so the id normally remains because Serve is draining. With the cleanup removed, the final assertion then fails. The test misses only if the serving goroutine is stalled for that whole wait and select then picks the wake over the cancellation.\",\n    \"evidence\": [\"source/runner/scheduler_test.go:1118-1133\", \"source/runner/scheduler.go:130-146\", \"source/runner/scheduler.go:84-89\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"In an ordinary run the test fails when the cleanup its name promises is removed. The passing case the finding describes needs unlucky scheduling (a goroutine stalled for 10 ms and then a particular random select choice), so nobody loses the coverage in normal use.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"931ffe38ca00\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"`raise` does put the resolved message and outcome into the run's error, so a secret override would be published. Nothing supplies that override. The shipped manifests declare `message` as text whose hint says it is what reads in the run's history, and `outcome` as a map the failure carries. Marking either secret redefines a field whose purpose is to be shown.\",\n    \"evidence\": [\"source/runner/board.go:533-542\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:115-130\", \"source/schemas/core-manifests.yaml:132-147\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.fail` or `core.stop`. The conformance catalogue that redeclares those verbs marks no field secret. No documentation shows a secret message or outcome, and ADR 0014 says a Host declares none of the core manifests.\",\n    \"no_gain\": false,\n    \"harm\": \"security\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"bd01fd0824ac\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"forEach does enter the resolved list in the Run State in plaintext. The scenario needs a Host override that declares `core.for_each.list` secret. The shipped field is a `ref` pointing at another step's list, and Hatua says no Host may declare this manifest.\",\n    \"evidence\": [\"source/runner/board.go:1216-1227\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:38-51\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.for_each`. The conformance catalogue that redeclares the verb marks no field secret. No documentation shows or recommends a secret list, so nothing in the shipped code or its documented use reaches the scenario.\",\n    \"no_gain\": false,\n    \"harm\": \"security\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"d43d493eacb4\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"`assign` writes the value into the Board's variables in plaintext. The scenario needs a Host override that adds a secret `value` field to `core.set_var`. The shipped manifest declares no fields at all and states that `key` and `value` are not manifest fields. ADR 0043 also says a definition that copies a secret into a variable stores it in plaintext.\",\n    \"evidence\": [\"source/runner/board.go:1534-1543\", \"source/schemas/core-manifests.yaml:169-178\", \"source/schemas/core-manifests.yaml:3-4\", \"docs/adr/0043-a-secret-field-is-sealed-before-the-runner-persists-it.md:57-59\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.set_var`. No manifest in the tree declares a `value` field for it, and no documentation shows or recommends one.\",\n    \"no_gain\": false,\n    \"harm\": \"security\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"ed265109d1ab\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"A caught `core.fail` message is copied into the try's stored error, so a secret message would be stored in plaintext. The scenario needs a Host override that declares `core.fail.message` secret. The shipped field is text meant to be read in the run's history, and no Host manifest or document redefines it.\",\n    \"evidence\": [\"source/runner/board.go:1385-1386\", \"source/runner/board.go:1440-1452\", \"source/schemas/core-manifests.yaml:3-4\", \"source/schemas/core-manifests.yaml:115-130\", \"docs/adr/0014-namespace-roots-are-closed.md:61-71\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `kind: secret` declaration in YAML, Go and docs, and none is on `core.fail`. The conformance catalogue that redeclares the verb marks no field secret. Nothing documents a secret failure message, so nothing in the shipped code or its documented use reaches the scenario.\",\n    \"no_gain\": false,\n    \"harm\": \"security\",\n    \"local_fix\": false,\n    \"intricate\": false\n  },\n  {\n    \"fingerprint\": \"789d60e3d28e\",\n    \"decision\": \"dismiss\",\n    \"reason\": \"A try whose `attempts` is an expression over a signal payload would accept 1e20. Whoever writes the workflow chooses the retry budget and where it comes from, so a missing upper limit is not a defect. No shipped or documented workflow takes the budget from a signal payload.\",\n    \"evidence\": [\"source/runner/board.go:1343\", \"source/schemas/core-manifests.yaml:68-72\", \"source/conformance/runner/try-retries-until-the-body-succeeds.yaml:31\", \"source/conformance/runner/try-runs-its-handler-once-attempts-run-out.yaml:30\", \"source/runner/board.go:1420-1423\"],\n    \"needs\": [],\n    \"not_worth_fixing\": true,\n    \"not_worth_because\": \"I searched every `attempts` in the tree's docs, schemas, conformance suites and runner tests. Each workflow in the docs and conformance suites sets a literal, and I found none that reads the budget from a signal, trigger payload or other outside input. Nothing untrusted therefore supplies the absurd value, and the run stays cancellable between attempts.\",\n    \"no_gain\": false,\n    \"harm\": \"none\",\n    \"local_fix\": false,\n    \"intricate\": false\n  }\n]}\n```",
+    "duration_ms": 90662
+  }
+}

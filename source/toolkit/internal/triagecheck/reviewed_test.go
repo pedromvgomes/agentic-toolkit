@@ -106,8 +106,10 @@ func TestRecordTakesAnEmptyFindingsDocumentWhenItsReviewReportedNone(t *testing.
 // threaded findings' alone.
 func TestRecordTakesAPullRequestPassAgainstTheThreadedFindingsItsReviewReported(t *testing.T) {
 	r := newRepo(t)
+	r.push()
 	r.reviewedPassIn("pr", []string{"fp-1"})
 	sha := r.commit("a.go", 1)
+	r.push()
 	res := r.record(RecordOptions{
 		Phase:    "pr",
 		Findings: r.doc("review.json", obj{"findings": []any{finding("fp-1", "AMBER")}}),

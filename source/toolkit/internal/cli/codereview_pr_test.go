@@ -65,7 +65,8 @@ func registration(t *testing.T) string {
 }
 
 // prRepo builds a repository holding a pull request: a base commit, a head
-// commit that changes one file, and a remote carrying refs/pull/7/head.
+// commit that changes one file, and a remote carrying refs/pull/7/head and its
+// branch, feature/x.
 //
 // A real remote and a real pull ref, because resolving a pull request is
 // mostly git — fetching the head, anchoring it to the base and reading which
@@ -111,6 +112,7 @@ func prRepo(t *testing.T) (work, baseSHA, headSHA string) {
 	// GitHub publishes every pull request's head at this ref, and it is what
 	// a fetch by name asks for.
 	run(origin, "update-ref", "refs/pull/7/head", headSHA)
+	run(origin, "update-ref", "refs/heads/feature/x", headSHA)
 	// The base is what the branch is measured against, so the clone must not
 	// already hold the head.
 	run(origin, "update-ref", "refs/heads/main", baseSHA)

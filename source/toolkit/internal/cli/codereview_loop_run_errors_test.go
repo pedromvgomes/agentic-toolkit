@@ -76,7 +76,7 @@ func TestRecordLoopPassRefusesAPassTheLedgerDoesNotHold(t *testing.T) {
 // can locate.
 func TestPullRequestOnBranchFailsOutsideAGitRepository(t *testing.T) {
 	env := &Env{Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, WorkDir: t.TempDir()}
-	err := pullRequestOnBranch(context.Background(), env, 7, "feature/x", "abc", clientSeam{})
+	err := pullRequestOnBranch(context.Background(), env, 7, "feature/x", clientSeam{})
 	if err == nil || !strings.Contains(err.Error(), "locate the repository") {
 		t.Errorf("a directory outside a repository: %v", err)
 	}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 	"github.com/pedromvgomes/agentic-toolkit/internal/triagecheck"
@@ -61,6 +63,8 @@ type reviewRunResult struct {
 	// review states in its body alone. It is nil when no panel reached a
 	// verdict, and empty, not nil, when one did and reported none.
 	Fingerprints []string
+	// Findings is where each finding of Fingerprints is.
+	Findings []reviewloop.FindingLines
 }
 
 // absorb records what a finished panel reached and spent.
@@ -72,6 +76,14 @@ func (r *reviewRunResult) absorb(review *reviewrun.Review) {
 		for _, f := range review.Findings {
 			if triagecheck.NeedsDecision(string(f.Severity), f.Category) {
 				r.Fingerprints = append(r.Fingerprints, f.Fingerprint())
+				at := reviewloop.FindingLines{Fingerprint: f.Fingerprint(), Path: f.Path}
+				if f.StartLine != nil {
+					at.Start = int64(*f.StartLine)
+				}
+				if f.EndLine != nil {
+					at.End = int64(*f.EndLine)
+				}
+				r.Findings = append(r.Findings, at)
 			}
 		}
 	}
@@ -98,6 +110,7 @@ func (r *reviewRunResult) keepThreaded(place reviewpost.Placement) {
 		}
 	}
 	r.Fingerprints = kept
+	r.Findings = slices.DeleteFunc(r.Findings, func(f reviewloop.FindingLines) bool { return bodyOnly[f.Fingerprint] })
 }
 
 // commitOf resolves ref to the commit it names in root. A ref that begins

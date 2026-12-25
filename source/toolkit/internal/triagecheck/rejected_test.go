@@ -2,6 +2,7 @@ package triagecheck
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -270,6 +271,12 @@ func TestAnotherReviewsFindingsAreNotRequiredOfThePass(t *testing.T) {
 				[]any{dismissal("fp-old"), dismissal("fp-shared")}); res.code != 1 {
 				t.Fatalf("another review's document exited %d:\n%s", res.code, res.stderr)
 			}
+			kept, _ := r.ledger()["open"].(map[string]any)["findings"].(map[string]any)
+			for fp := range kept {
+				if !slices.Contains(c.reviewed, fp) {
+					t.Errorf("the open step keeps %s, which its review did not report", fp)
+				}
+			}
 			r.git("checkout", "--", "a.go")
 			var entries []any
 			for _, fp := range c.reviewed {
@@ -287,7 +294,7 @@ func TestADecisionOnAThreadHeldBesideTheReviewStands(t *testing.T) {
 	r.reviewedPass([]string{"fp-new"})
 	findings := []any{finding("fp-new", "RED"), finding("fp-held", "RED")}
 	fix := with(dismissal("fp-held"), obj{"decision": "fix", "outcome": "unfixed",
-		"reachable_by": "a.go:1", "loses": "the caller's data"})
+		"reachable_by": "a.go:1", "loses": "the caller's data", "needs": []any{}})
 	r.writeFile("a.go", "a change, not committed\n")
 	if res := r.recordPass(findings, []any{fix, dismissal("fp-new")}); res.code != 1 {
 		t.Fatalf("an uncommitted change exited %d:\n%s", res.code, res.stderr)

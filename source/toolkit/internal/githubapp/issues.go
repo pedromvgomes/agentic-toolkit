@@ -204,6 +204,23 @@ type Permission struct {
 	RoleName string
 }
 
+// CanWrite reports whether p includes write access.
+//
+// Permission folds maintain into "write" and triage into "read"; a custom role
+// reports the level it inherits from. Only "admin" and "write" count, and a
+// RoleName of triage or read refuses even under those, so a lower role is never
+// counted however the two fields disagree.
+func (p Permission) CanWrite() bool {
+	if p.Permission != "admin" && p.Permission != "write" {
+		return false
+	}
+	switch p.RoleName {
+	case "triage", "read", "none":
+		return false
+	}
+	return true
+}
+
 // ReadPermission fetches login's collaborator permission on the repository.
 func (c *Client) ReadPermission(ctx context.Context, login string) (Permission, error) {
 	if strings.TrimSpace(login) == "" {

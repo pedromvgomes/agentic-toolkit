@@ -1,13 +1,11 @@
 package reviewloop
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
@@ -17,16 +15,12 @@ import (
 // reached only through its methods, so a step recorded into it changes only
 // what those methods change.
 //
-// A Ledger that can be saved holds the ledger's lock, taken before it was read
-// and dropped by Release: every write of the ledger is made by the command that
-// read it, under one lock from that read to its last save.
+// A Ledger that is saved is held from its read to its last save, by its home's
+// lock, and dropped by Release.
 type Ledger struct {
-	path string
+	home home
 	git  reviewgit.Repo
 	doc  obj
-	// unlock releases the ledger's lock; it is nil for a ledger read without
-	// it, which is never saved.
-	unlock func()
 }
 
 // OpenStep is the step a ledger holds open.
@@ -36,7 +30,8 @@ type OpenStep struct {
 	Pass int64
 	// Head is the commit the step began at.
 	Head string
-	// Untracked is the untracked files the worktree held when the step began.
+	// Untracked is the untracked files the worktree held when the step began. A
+	// step of the pr phase holds none.
 	Untracked []string
 	// Reviewed is the fingerprints of the findings the step's `loop run`
 	// review reported that a pass must decide, and ReviewedFingerprints says
@@ -44,6 +39,28 @@ type OpenStep struct {
 	// review ran no panel, holds none.
 	Reviewed             []string
 	ReviewedFingerprints bool
+	// LandsOn is the fix each finding of the step's `loop run` review lands
+	// on, by fingerprint. A finding that lands on none is absent.
+	LandsOn map[string]Landing
+}
+
+// Landing is the recorded fix a finding lands on: the commit that last wrote
+// one of the finding's lines, and the fingerprints that commit fixed.
+type Landing struct {
+	Commit       string
+	Fingerprints []string
+}
+
+// Doc is the landing as the ledger stores it.
+func (n Landing) Doc() obj {
+	return obj{"commit": n.Commit, "fingerprints": ledgerdoc.StrsToAny(n.Fingerprints)}
+}
+
+// landingOf is the landing raw stores, and the zero Landing when it stores
+// none.
+func landingOf(raw any) Landing {
+	n, _ := raw.(obj)
+	return Landing{Commit: ledgerdoc.AsString(n["commit"]), Fingerprints: ledgerdoc.AsStrings(n["fingerprints"])}
 }
 
 // Step is what a step established when it is recorded.
@@ -70,52 +87,50 @@ type OtherCommit struct {
 	Commit, Reason string
 }
 
-// Load takes the ledger's lock and reads the phase's ledger in the repository
-// at dir. The caller holds the lock until it calls Release, which it does once
-// its last Save is made, and it takes the lock nowhere else meanwhile: a second
-// lock of the same ledger waits on the first. A ledger that is lost is not
-// returned, and lost says why; lost is empty when there is no ledger. Either
-// way, and on an error, the lock is already released.
+// Load reads the phase's ledger of the branch checked out in the repository at
+// dir, and takes the local ledger's lock first. The caller holds that lock until
+// it calls Release, which it does once its last Save is made, and it takes the
+// lock nowhere else meanwhile: a second lock of the same ledger waits on the
+// first. A ledger that is lost is not returned, and lost says why; lost is empty
+// when there is no ledger. Either way, and on an error, the lock is already
+// released.
 func Load(dir, phase string) (*Ledger, string, error) {
 	git := reviewgit.Repo{Dir: dir}
-	path, _, err := ledgerPath(git, phase)
+	h, _, err := homeHere(git, phase)
 	if err != nil {
 		return nil, "", err
 	}
-	unlock, err := lockLedger(path)
-	if err != nil {
+	if err := h.lock(); err != nil {
 		return nil, "", err
 	}
-	doc, lost, err := load(git, path)
-	if err != nil || doc == nil {
-		unlock()
-		return nil, lost, err
+	l, lost, err := load(git, h)
+	if l == nil {
+		h.release()
 	}
-	return &Ledger{path: path, git: git, doc: doc, unlock: unlock}, "", nil
+	return l, lost, err
 }
 
 // Release drops the ledger's lock. Releasing a ledger read without it, or
 // releasing one twice, does nothing.
 func (l *Ledger) Release() {
-	if l == nil || l.unlock == nil {
-		return
+	if l != nil {
+		l.home.release()
 	}
-	l.unlock()
-	l.unlock = nil
 }
 
-// errUnlocked is a save of a ledger whose lock is not held.
-var errUnlocked = errors.New("the ledger is saved only under its lock")
+// Save writes the ledger back where it was read from. One another writer may
+// have changed since is not written: a local ledger whose lock is not held, and
+// a pr ledger another machine saved.
+func (l *Ledger) Save() error { return l.home.save(l.doc) }
 
-// Save writes the ledger back where it was read from. A ledger whose lock is
-// not held is not written: a write made without it can land between another
-// writer's read and save and be lost.
-func (l *Ledger) Save() error {
-	if l.unlock == nil {
-		return errUnlocked
-	}
-	return save(l.path, l.doc)
-}
+// Current refuses unless HEAD is the commit the phase stands at. For the pr phase
+// that is the branch's head on GitHub, so what a step records names no commit
+// another clone cannot fetch; the local phase stands at HEAD.
+func (l *Ledger) Current() error { return l.home.current() }
+
+// Shared reports whether every clone of the repository reads the ledger, so that
+// another one may record the step this one opened.
+func (l *Ledger) Shared() bool { return l.home.shared() }
 
 // Open is the step the ledger holds open, and false when none is.
 func (l *Ledger) Open() (OpenStep, bool) {
@@ -136,8 +151,65 @@ func openStepOf(ledger obj) OpenStep {
 		if _, present := reviewed["fingerprints"]; present {
 			step.Reviewed, step.ReviewedFingerprints = ledgerdoc.AsStrings(reviewed["fingerprints"]), true
 		}
+		lands, _ := reviewed["lands_on"].(obj)
+		step.LandsOn = map[string]Landing{}
+		for fp, raw := range lands {
+			step.LandsOn[fp] = landingOf(raw)
+		}
 	}
 	return step
+}
+
+// LandsOn is the fix f lands on at head, and false when no commit the ledger
+// records as a fix wrote any of its lines. Of several, it is the newest: the
+// newest fix's chain is the longest, so a finding attributed to the wrong one
+// is at worst redesigned early.
+func (l *Ledger) LandsOn(f FindingLines, head string) (Landing, bool) {
+	fixed := map[string][]string{}
+	for _, raw := range ledgerdoc.AsList(l.doc["entries"]) {
+		e := raw.(obj)
+		if sha := fixCommit(e); sha != "" {
+			fixed[sha] = append(fixed[sha], ledgerdoc.AsString(e["fingerprint"]))
+		}
+	}
+	if len(fixed) == 0 || f.Path == "" || f.Start < 1 {
+		return Landing{}, false
+	}
+	wrote := l.git.LineCommits(head, f.Path, f.Start, max(f.Start, f.End))
+	for _, step := range slices.Backward(ledgerdoc.AsList(l.doc["steps"])) {
+		for _, sha := range slices.Backward(ledgerdoc.AsStrings(step.(obj)["commits"])) {
+			if wrote[sha] && fixed[sha] != nil {
+				return Landing{Commit: sha, Fingerprints: fixed[sha]}, true
+			}
+		}
+	}
+	return Landing{}, false
+}
+
+// landings is the fix each of findings lands on at head, by fingerprint, as
+// the ledger stores it.
+func (l *Ledger) landings(findings []FindingLines, head string) obj {
+	out := obj{}
+	for _, f := range findings {
+		if n, ok := l.LandsOn(f, head); ok {
+			out[f.Fingerprint] = n.Doc()
+		}
+	}
+	return out
+}
+
+// EntryLanding is the fix the finding entry records lands on, and the zero
+// Landing when it lands on none.
+func EntryLanding(entry obj) Landing {
+	return landingOf(entry["lands_on"])
+}
+
+// fixCommit is the commit that fixed entry, and "" when none did.
+func fixCommit(entry obj) string {
+	if entry["outcome"] != "fixed" {
+		return ""
+	}
+	return ledgerdoc.AsString(entry["commit"])
 }
 
 // Entries is a copy of every entry the ledger holds, in the order they were
@@ -163,10 +235,28 @@ func (l *Ledger) AwaitingCheck() []int {
 	return out
 }
 
+// Need is one unlikely condition a finding's scenario depends on, and the
+// path:line that makes it one.
+type Need struct {
+	Condition string `json:"condition"`
+	Line      string `json:"line"`
+}
+
+// NeedsOf is the unlikely conditions entry lists, and nil when it lists none.
+func NeedsOf(entry obj) []Need {
+	var out []Need
+	for _, raw := range ledgerdoc.AsList(entry["needs"]) {
+		need, _ := raw.(obj)
+		out = append(out, Need{Condition: ledgerdoc.AsString(need["condition"]), Line: ledgerdoc.AsString(need["line"])})
+	}
+	return out
+}
+
 // awaits reports whether entry is a dismissal or deferral no Dismissal check
-// has judged.
+// has judged. A deferral the owner chose, which holds their owner_answer, awaits
+// none: the check may not overturn it.
 func awaits(entry obj) bool {
-	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil
+	return slices.Contains(checked, ledgerdoc.AsString(entry["outcome"])) && entry["dismissal_check"] == nil && entry["owner_answer"] == nil
 }
 
 // Remark reports whether entry records a GREEN remark rather than a triaged
@@ -180,10 +270,19 @@ func Remark(entry obj) bool {
 }
 
 // openStep opens step number at head, with the untracked files the worktree
-// holds and the base the step's review reads from.
+// holds, when the phase keeps them, and the base the step's review reads from.
 func (l *Ledger) openStep(step string, number int64, head string, untracked []string, reviewBase any) {
-	l.doc["open"] = obj{"step": step, "pass": number, "head": head, "started": now(),
-		"untracked": ledgerdoc.StrsToAny(untracked), "review_base": reviewBase}
+	open := obj{"step": step, "pass": number, "head": head, "started": now(), "review_base": reviewBase}
+	l.holdUntracked(open, untracked)
+	l.doc["open"] = open
+}
+
+// holdUntracked keeps the worktree's untracked files in the open step. A shared
+// ledger's step holds none: they are not in the clone that may record it.
+func (l *Ledger) holdUntracked(open obj, untracked []string) {
+	if !l.Shared() {
+		open["untracked"] = ledgerdoc.StrsToAny(untracked)
+	}
 }
 
 // AppendPass records the open pass: its entries, then originBase as the
@@ -260,16 +359,20 @@ const (
 	LockFinding     = "finding"
 	LockDecisionDue = "decision_due"
 	// LockNotDismissed marks a finding a rejected report decided and did not
-	// dismiss, so it is never dismissed in the step. It holds LockSet.
+	// dismiss, so it is never dismissed in the step. It holds LockSet, or
+	// LockUnlessNeeds when the decision was refused for the finding's unlikely
+	// conditions, which are then the one ground it is dismissed on.
 	LockNotDismissed = "not_dismissed"
 	// The rest hold the value as first given.
 	LockSeverity = "severity"
 	LockCategory = "category"
 	LockOrigin   = "origin"
 	LockHarm     = "harm"
+	LockNeeds    = "needs"
 	LockVerdict  = "verdict"
 
-	LockSet = "yes"
+	LockSet         = "yes"
+	LockUnlessNeeds = "unless_needs"
 )
 
 // Set locks name for fingerprint at value, unless it is already locked: a
@@ -300,8 +403,9 @@ func (l *Ledger) Locks() Locks {
 
 // RejectReport records in the open step that a report recorded into it was
 // rejected at head for errs, and adds to the step's locks what that report
-// locks. The step stays open, and recording it drops both.
-func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
+// locks, and to its findings those the report was to decide. The step stays
+// open, and recording it drops all three.
+func (l *Ledger) RejectReport(errs []string, head string, locks Locks, findings map[string]obj) {
 	open := l.doc["open"].(obj)
 	held := l.Locks()
 	for fp, values := range locks {
@@ -318,6 +422,16 @@ func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
 		stored[fp] = row
 	}
 	open["locks"] = stored
+	if len(findings) > 0 {
+		kept, _ := open["findings"].(obj)
+		if kept == nil {
+			kept = obj{}
+		}
+		for fp, f := range findings {
+			kept[fp] = f
+		}
+		open["findings"] = kept
+	}
 	open["violations"] = append(ledgerdoc.AsList(open["violations"]),
 		obj{"at": now(), "head": head, "errors": ledgerdoc.StrsToAny(errs)})
 }
@@ -331,12 +445,12 @@ func (l *Ledger) RejectReport(errs []string, head string, locks Locks) {
 // The step has been triaged, so `loop run` must not restart it at HEAD past
 // the commits made since: it is owned by begin and triage, as a resumed step
 // is.
-func reopenUnreliable(git reviewgit.Repo, ledger obj) error {
+func reopenUnreliable(git reviewgit.Repo, ledger obj, at func() (string, error)) error {
 	if !ledgerdoc.Truthy(ledger["unreliable"]) {
 		return nil
 	}
 	if open, ok := ledger["open"].(obj); ok {
-		head, err := git.Head()
+		head, err := at()
 		if err != nil {
 			return err
 		}
@@ -354,29 +468,24 @@ func (l *Ledger) ClearOpen() {
 	l.doc["open"] = nil
 }
 
-func ledgerPath(git reviewgit.Repo, phase string) (string, string, error) {
-	branch := git.GitQuiet("symbolic-ref", "--quiet", "--short", "HEAD")
-	if branch == "" {
-		return "", "", ledgerdoc.Refuse("HEAD is detached: the ledger is keyed by branch") // [lydite:exclude_from_mutation][callers read the path and branch only when err is nil]
+// load is the ledger h holds, or nil and the reason the stored ledger is lost.
+// The reason is empty when there is no ledger. A step the stored ledger marks
+// unreliable is returned reopened (reopenUnreliable); what is stored keeps the
+// mark until a command that writes the ledger saves it.
+func load(git reviewgit.Repo, h home) (*Ledger, string, error) {
+	doc, lost, err := readStored(git, h)
+	if doc == nil || lost != "" || err != nil {
+		return nil, lost, err
 	}
-	common, err := git.Git("rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return "", "", err
-	}
-	return filepath.Join(common, "agtk-review-ledger", branch, phase+".json"), branch, nil
+	return &Ledger{home: h, git: git, doc: doc}, "", nil
 }
 
-// load returns the ledger at path, or nil and the reason the stored ledger was
-// set aside as lost. Both are empty when there is no ledger. A step the stored
-// ledger marks unreliable is returned reopened (reopenUnreliable); the file
-// keeps the mark until a command that writes the ledger saves it.
-func load(git reviewgit.Repo, path string) (obj, string, error) {
-	if _, err := os.Stat(path); err != nil {
-		return nil, "", nil
-	}
-	data, err := os.ReadFile(path) // #nosec G304 -- the ledger at the path this package derives from the git common directory
-	if err != nil {
-		return nil, "unreadable: " + err.Error(), nil
+// readStored is load's document. One that is lost because the branch was rewritten
+// is returned beside the reason, for what in it outlives that history.
+func readStored(git reviewgit.Repo, h home) (obj, string, error) {
+	data, lost, err := h.read()
+	if data == nil {
+		return nil, lost, err
 	}
 	doc, err := ledgerdoc.ParseJSON(data)
 	if err == nil {
@@ -386,22 +495,43 @@ func load(git reviewgit.Repo, path string) (obj, string, error) {
 		return nil, "unreadable: " + err.Error(), nil
 	}
 	ledger := doc.(obj)
-	if steps := ledgerdoc.AsList(ledger["steps"]); len(steps) > 0 {
-		last := ledgerdoc.AsString(steps[len(steps)-1].(obj)["head_after"])
-		if last != "" {
-			head, err := git.Head()
-			if err != nil {
-				return nil, "", err
-			}
-			if !git.IsAncestor(last, head) {
-				return nil, fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12)), nil
-			}
+	if last := lastRecorded(ledger); last != "" {
+		head, err := h.head()
+		if err != nil {
+			return nil, "", err
+		}
+		if !git.IsAncestor(last, head) {
+			return ledger, fmt.Sprintf("its last recorded head %s is not in this branch's history", ledgerdoc.Prefix(last, 12)), nil
 		}
 	}
-	if err := reopenUnreliable(git, ledger); err != nil {
-		return nil, "", err
+	return ledger, "", reopenUnreliable(git, ledger, h.head)
+}
+
+// lastRecorded is the commit ledger's last step was recorded at, and "" when it
+// recorded none.
+func lastRecorded(ledger obj) string {
+	steps := ledgerdoc.AsList(ledger["steps"])
+	if len(steps) == 0 {
+		return ""
 	}
-	return ledger, "", nil
+	return ledgerdoc.AsString(steps[len(steps)-1].(obj)["head_after"])
+}
+
+// stored is ledger as it is kept. One that could not be read back is refused:
+// saved, it would be lost whole, with every pass and decision before it.
+func stored(ledger obj) ([]byte, error) {
+	body, err := ledgerdoc.Dumps(ledger)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := ledgerdoc.ParseJSON(body)
+	if err == nil {
+		err = checkShape(doc)
+	}
+	if err != nil {
+		return nil, ledgerdoc.Refuse("nothing was saved, since the ledger could not be read back: %v", err)
+	}
+	return append(body, '\n'), nil
 }
 
 // save writes ledger to path whole, through a temporary file renamed over it,
@@ -411,7 +541,7 @@ func save(path string, ledger obj) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	body, err := ledgerdoc.Dumps(ledger)
+	body, err := stored(ledger)
 	if err != nil {
 		return err
 	}
@@ -422,7 +552,7 @@ func save(path string, ledger obj) error {
 		return err
 	}
 	tmp := f.Name()
-	err = writeAndClose(f, append(body, '\n'))
+	err = writeAndClose(f, body)
 	if err == nil {
 		err = os.Rename(tmp, path)
 	}
@@ -453,12 +583,4 @@ func writeAndClose(f syncFile, body []byte) error {
 		err = cerr
 	}
 	return err
-}
-
-// setAside moves a lost ledger to path.lost-<time>, beside where it was.
-func setAside(path string) error {
-	if _, err := os.Stat(path); err != nil {
-		return nil
-	}
-	return os.Rename(path, path+".lost-"+strings.ReplaceAll(now(), ":", ""))
 }

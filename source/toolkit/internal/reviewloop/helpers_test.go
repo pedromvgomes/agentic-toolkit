@@ -35,6 +35,10 @@ func newRepo(t *testing.T) *repo {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "gitconfig"))
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "t")
+		t.Setenv("GIT_"+who+"_EMAIL", "t@t")
+	}
 	// git reports a checkout's directory with symlinks resolved, and the
 	// tests compare paths it prints to r.dir, so r.dir is resolved too (macOS
 	// keeps its temporary directory behind a symlink).
@@ -44,13 +48,44 @@ func newRepo(t *testing.T) *repo {
 	}
 	r := &repo{t: t, dir: dir}
 	bin := t.TempDir()
-	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
+	// git runs the last two by name for a remote kept in a directory.
+	for _, name := range []string{"git", "git-upload-pack", "git-receive-pack"} {
+		if err := os.Symlink(git, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", bin)
 	r.git("init", "--quiet", "-b", "feat")
 	r.commit("a.go", 0)
 	return r
+}
+
+// share gives r a bare remote holding its branch, as origin, and returns it.
+func (r *repo) share() string {
+	r.t.Helper()
+	remote := filepath.Join(r.t.TempDir(), "remote.git")
+	r.git("init", "--quiet", "--bare", "-b", "main", remote)
+	r.git("remote", "add", "origin", "file://"+remote)
+	r.push()
+	return remote
+}
+
+// push publishes HEAD as the branch's head, whatever the remote's was.
+func (r *repo) push() {
+	r.t.Helper()
+	r.git("push", "--quiet", "--force", "origin", "HEAD:refs/heads/feat")
+}
+
+// clone is another machine's checkout of remote's feat.
+func (r *repo) clone(remote string, options ...string) *repo {
+	r.t.Helper()
+	dir := filepath.Join(r.t.TempDir(), "clone")
+	r.git(append(append([]string{"clone", "--quiet", "-b", "feat"}, options...), "file://"+remote, dir)...)
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return &repo{t: r.t, dir: dir}
 }
 
 func (r *repo) git(args ...string) string {

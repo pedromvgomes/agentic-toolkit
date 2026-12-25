@@ -18,13 +18,22 @@ const (
 		"it opens each pass and Dismissal check, holds the pass cap, and decides\n" +
 		"from the ledger what the phase does next. `loop run` runs a pass's review\n" +
 		"and records it. A triage step is checked and recorded into the ledger by\n" +
-		"`code-review triage record`. The ledger is an unauthenticated file, and the\n" +
+		"`code-review triage record`.\n" +
+		"\n" +
+		"The local phase's ledger is a file of this repository. The pr phase's is on\n" +
+		"the branch agtk-state of origin, so every clone reads the same one: a step\n" +
+		"stops when it cannot be reached or another machine wrote first, and begin,\n" +
+		"run and `triage record` refuse unless HEAD is the branch's head on GitHub.\n" +
+		"`path` prints a path in this repository for either phase: the working files\n" +
+		"of its steps go beside it.\n" +
+		"\n" +
+		"The ledger is unauthenticated, and the\n" +
 		"terminal guard on `loop raise` deters an agent's ordinary use only.\n" +
 		"\n" +
 		"Exit status: 0 the command succeeded, 1 the command was refused, 2 a usage\n" +
 		"error."
 
-	codeReviewLoopPathSummary   = "Print the phase's ledger path"
+	codeReviewLoopPathSummary   = "Print the path the phase's working files go beside, its ledger's on the local phase"
 	codeReviewLoopBeginSummary  = "Snapshot HEAD and open a step of the loop; refuses modified tracked files"
 	codeReviewLoopStatusSummary = "Print the ledger and what the phase does next"
 	codeReviewLoopRaiseSummary  = "Raise a phase's pass cap; run by a person at a terminal"
@@ -176,7 +185,7 @@ func newCodeReviewLoopReportSpec() *spec.Command {
 // newCodeReviewLoopRaiseSpec is raise. A loop that reaches its cap stops for
 // a person, and raising it is that person's call: an agent's shell tool runs
 // with no terminal, so raise refuses unless standard input and output are
-// both one, before the ledger is read. The ledger is an unauthenticated file,
+// both one, before the ledger is read. The ledger is unauthenticated,
 // so the terminal guard deters an agent's ordinary use only.
 func newCodeReviewLoopRaiseSpec() *spec.Command {
 	phase := reviewPhaseFlag()

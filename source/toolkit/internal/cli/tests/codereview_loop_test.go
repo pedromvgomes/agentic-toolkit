@@ -197,13 +197,13 @@ func TestCodeReviewLoopRaiseReopensACappedPhase(t *testing.T) {
 }
 
 // --pr 1 names the first pull request, so the flag check lets it through and
-// the run goes on to resolve the pull request: the repository has no origin
-// remote, and the run says so.
+// the run goes on to read the branch's head on GitHub: the repository has no
+// origin remote, and the run says so.
 func TestCodeReviewLoopRunAcceptsPullRequestNumberOne(t *testing.T) {
 	work := gitProject(t, nil)
 	_, stderr, err := runCLI(t, work, "code-review", "loop", "run", "--pr", "1")
-	if err == nil || !strings.Contains(err.Error(), "read the origin remote") {
-		t.Errorf("--pr 1 did not reach the pull request lookup: %v\n%s", err, stderr)
+	if err == nil || !strings.Contains(stderr, "git ls-remote origin refs/heads/main") {
+		t.Errorf("--pr 1 did not reach the branch on GitHub: %v\n%s", err, stderr)
 	}
 }
 
@@ -216,5 +216,14 @@ func TestCodeReviewLoopFailsOutsideAGitRepository(t *testing.T) {
 	}
 	if code := exitCodeOf(t, err); code == usageErrorExit || code == 0 {
 		t.Errorf("loop status outside a repository exited %d: %v\n%s", code, err, stderr)
+	}
+}
+
+func TestTheOwnersQuestionsTakeAPullRequestNumber(t *testing.T) {
+	for _, command := range []string{"ask", "answers"} {
+		_, stderr, err := runCLI(t, t.TempDir(), "code-review", command, "--pr", "0")
+		if err == nil || !strings.Contains(err.Error()+stderr, "0 is not a pull request number") {
+			t.Errorf("code-review %s --pr 0 gave %v\n%s", command, err, stderr)
+		}
 	}
 }
