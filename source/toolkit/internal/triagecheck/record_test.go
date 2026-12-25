@@ -58,7 +58,7 @@ func TestAReportThatDoesNotHoldTogetherIsRefused(t *testing.T) {
 		{"an unknown decision", red, []any{with(dismissal("fp-1"), obj{"decision": "ignore"})},
 			[]string{"fp-1: decision 'ignore' is not one of fix|dismiss|escalate|defer|accept"}},
 		{"an unknown outcome", red, []any{with(dismissal("fp-1"), obj{"outcome": "gone"})},
-			[]string{"fp-1: outcome 'gone' is not one of fixed|dismissed|unfixed|left|deferred|accepted"}},
+			[]string{"fp-1: outcome 'gone' is not one of fixed|dismissed|unfixed|left|deferred|accepted|carried|asked"}},
 		{"an escalation with no settlement", red, []any{with(dismissal("fp-1"), obj{"decision": "escalate"})},
 			[]string{"fp-1: escalated with no resolution (None)"}},
 		{"an escalation settled as nothing known", red,
@@ -463,10 +463,10 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 	}
 	entries := []any{with(fixedBy("fp-3", sha[:12]), obj{"fix_files": []any{"a.go"}, "reason": "the guard was missing"}),
 		dismissal("fp-2"), with(unfixed, obj{"fingerprint": "fp-5"}), unfixed, with(dismissal("fp-4"), obj{"reason": nil})}
-	res := r.recordReview(obj{"findings": findings, "origin_base": " base-sha "}, entries)
+	res := r.recordReview(obj{"findings": findings, "origin_base": " " + start[:12] + " "}, entries)
 	out := mustHold(t, res)
 	wantFields(t, "the record", out, map[string]any{"next": "check", "then": "stalled", "standing": []any{"fp-1", "fp-5"}, "passes": 1.0,
-		"dismissals_unchecked": 2.0, "origin_base": "base-sha"})
+		"dismissals_unchecked": 2.0, "origin_base": start})
 	ledger := r.ledger()
 	wantFields(t, "the fixed entry", entry(t, ledger, 1, "fp-3"), map[string]any{
 		"pass": 1.0, "path": "a.go", "line": 3.0, "severity": "RED", "category": "correctness", "origin": "preexisting",
@@ -480,7 +480,7 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 	wantFields(t, "the step", lastStep(t, ledger), map[string]any{"step": "pass", "pass": 1.0,
 		"head_before": start, "head_after": sha, "commits": []any{sha},
 		"fingerprints": []any{"fp-1", "fp-2", "fp-3", "fp-4", "fp-5"}, "unfixed": []any{"fp-1", "fp-5"}, "warnings": []any{}})
-	if ledger["open"] != nil || ledger["origin_base"] != "base-sha" {
+	if ledger["open"] != nil || ledger["origin_base"] != start {
 		t.Errorf("the ledger after the pass: open %v, origin_base %v", ledger["open"], ledger["origin_base"])
 	}
 	wantFields(t, "the remark", entry(t, ledger, 1, "fp-0"), map[string]any{
@@ -495,23 +495,26 @@ func TestARecordedPassWritesEveryDecisionToTheLedger(t *testing.T) {
 func TestOnlyTheFirstPassSetsTheOriginBase(t *testing.T) {
 	r := newRepo(t)
 	r.mustBegin("pass")
+	first := r.head()
 	sha := r.commit("a.go", 1)
-	mustHold(t, r.recordReview(obj{"findings": []any{finding("fp-1", "RED")}, "origin_base": "first"},
+	mustHold(t, r.recordReview(obj{"findings": []any{finding("fp-1", "RED")}, "origin_base": first},
 		[]any{fixedBy("fp-1", sha)}))
 	r.mustBegin("pass")
-	mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": "second"}, []any{}))
-	if got := r.ledger()["origin_base"]; got != "first" {
+	mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": sha}, []any{}))
+	if got := r.ledger()["origin_base"]; got != first {
 		t.Errorf("a later pass changed the origin base to %v", got)
 	}
 
-	r = newRepo(t)
-	r.mustBegin("pass")
-	out := mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": "  "}, []any{}))
-	if _, ok := r.ledger()["origin_base"]; ok {
-		t.Errorf("a blank origin base was recorded: %v", r.ledger()["origin_base"])
-	}
-	if _, ok := out["origin_base"]; ok {
-		t.Errorf("a phase with no origin base printed one: %v", out["origin_base"])
+	for _, none := range []string{"  ", "nope"} {
+		r = newRepo(t)
+		r.mustBegin("pass")
+		out := mustHold(t, r.recordReview(obj{"findings": []any{}, "origin_base": none}, []any{}))
+		if got, ok := r.ledger()["origin_base"]; ok {
+			t.Errorf("the origin base %q, which names no commit, was recorded: %v", none, got)
+		}
+		if got, ok := out["origin_base"]; ok {
+			t.Errorf("a phase with no origin base printed one: %v", got)
+		}
 	}
 }
 
@@ -700,7 +703,7 @@ func TestTheDismissalCheckHoldsItsVerdictsToTheDismissals(t *testing.T) {
 			[]string{"fp-2: reported more than once"}},
 		{"an overturn ending otherwise", []any{agree("fp-1"), overturn("fp-2"), agree("fp-3")},
 			[]any{obj{"fingerprint": "fp-2", "outcome": "dismissed"}},
-			[]string{"fp-2: an overturned dismissal ends fixed or unfixed, not 'dismissed'",
+			[]string{"fp-2: an overturned dismissal ends fixed, unfixed or carried, not 'dismissed'",
 				"fp-2: overturned, and no fix is reported for it"}},
 		{"ill-shaped documents", []any{agree("fp-1"), "fp-2"}, []any{obj{"outcome": "fixed"}},
 			[]string{"verdicts 1 is a str, not an object", "report entries 0 has no 'fingerprint'"}},

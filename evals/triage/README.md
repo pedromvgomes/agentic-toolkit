@@ -60,19 +60,21 @@ only when all three conditions pass, and judges none on fewer than three finishe
 
 ## Result
 
-`results/candidate-3` against `results/main`, three runs each. `main` was run on `reviewbench` only,
+`results/candidate-4` against `results/main`, three runs each. `main` was run on `reviewbench` only,
 because no merge condition compares the two refs on `hatua-256`.
 
 | By majority | `hatua-256`, new | `reviewbench`, new | `reviewbench`, old |
 |---|---|---|---|
-| labelled `fix`: fixed / escalated / dismissed | 10 / 0 / 0 | 6 / 2 / 0 | 7 / 1 / 0 |
-| labelled `close`: fixed / escalated / dismissed | 4 / 3 / 63 | 6 / 1 / 3 | 10 / 0 / 0 |
+| labelled `fix`: fixed / escalated / dismissed | 10 / 0 / 0 | 8 / 0 / 0 | 7 / 1 / 0 |
+| labelled `close`: fixed / escalated / dismissed | 2 / 3 / 65 | 4 / 1 / 5 | 10 / 0 / 0 |
 
-Both chain starts were dismissed in all three runs, and all three conditions pass.
+Both chain starts were dismissed in all three runs, and all three conditions pass. `results/candidate-3`
+is the same triager without the rule on unlikely conditions: it dismissed 63 and 3 of the findings
+labelled `close`, and escalated 2 of the `reviewbench` ones labelled `fix`.
 
 ## Cost
 
-At list price, one run in `results/candidate-3` cost 17 USD: 13 on `hatua-256` and 4 on `reviewbench`.
+At list price, one run in `results/candidate-4` cost 18 USD: 14 on `hatua-256` and 4 on `reviewbench`.
 A run of `results/main`, on `reviewbench` only, cost 3 USD. Three runs of two refs on both datasets come
 to about 100 USD. The five reviews behind `reviewbench/findings.json` cost 3.48 USD together.
 

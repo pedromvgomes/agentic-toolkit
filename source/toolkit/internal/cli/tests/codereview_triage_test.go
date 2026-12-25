@@ -143,6 +143,9 @@ func TestCodeReviewLoopRaiseRaisesWhatBeginRefusesToRaise(t *testing.T) {
 		!strings.Contains(stderr, "refused: --max must be at most 10") {
 		t.Errorf("a raise past the ceiling exited %d:\n%s", code, stderr)
 	}
+	remote := t.TempDir()
+	runGit(t, remote, "init", "--quiet", "--bare")
+	runGit(t, work, "remote", "add", "origin", "file://"+remote)
 	if code, _, stderr := runLoopRaisePhase(t, work, terminal, "pr", "6"); code != 1 ||
 		!strings.Contains(stderr, "refused: no ledger whose cap to raise (absent)") {
 		t.Errorf("a raise of a phase with no ledger exited %d:\n%s", code, stderr)

@@ -36,7 +36,7 @@ type AcceptOptions struct {
 // is: only a pass reads an acceptance, and only while its step is open, so a
 // record made then would cover no step that reads it.
 //
-// The ledger's lock is held from the read to the save.
+// The local ledger's lock is held from the read to the save.
 func Accept(o Options, a AcceptOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.accept(a))

@@ -8,9 +8,9 @@ import (
 )
 
 // heldReal is e with what makes a finding worth fixing: what reaches the
-// scenario, and who loses what by it.
+// scenario in normal use, and who loses what by it.
 func heldReal(e obj) obj {
-	return with(e, obj{"reachable_by": "a.go:3", "loses": "a caller reads another caller's value"})
+	return with(e, obj{"reachable_by": "a.go:3", "loses": "a caller reads another caller's value", "needs": []any{}})
 }
 
 // notWorthFixing is a dismissal of fp as not worth fixing whose scenario would
@@ -114,7 +114,8 @@ func TestReachableByMayCiteCodeTheFixRemoved(t *testing.T) {
 	r.git("rm", "-q", "caller.go")
 	r.git("commit", "-qm", "remove the caller")
 	sha := strings.TrimSpace(r.git("rev-parse", "HEAD"))
-	e := with(fixedBy("fp-1", sha), obj{"reachable_by": "caller.go:3", "loses": "a caller reads a wrong value", "fix_files": []any{"caller.go"}})
+	e := with(fixedBy("fp-1", sha), obj{"reachable_by": "caller.go:3", "loses": "a caller reads a wrong value", "fix_files": []any{"caller.go"},
+		"needs": []any{obj{"condition": "the caller retries", "line": "caller.go:2"}}})
 	r.mustRecordPass([]any{finding("fp-1", "RED")}, []any{e})
 }
 

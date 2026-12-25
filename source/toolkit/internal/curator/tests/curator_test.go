@@ -98,6 +98,24 @@ func TestTheToolGrantReachesTheStoreWritersAndNoFurther(t *testing.T) {
 			t.Errorf("the grant includes %q, which is far more than clearing the backlog", forbidden)
 		}
 	}
+	assertReadsStayInside(t, granted)
+}
+
+// assertReadsStayInside fails unless granted reads the working directory, which
+// is the repository, and nothing else.
+func assertReadsStayInside(t *testing.T, granted []string) {
+	t.Helper()
+	var reads []string
+	for _, tool := range granted {
+		for _, name := range []string{"Read", "Grep", "Glob"} {
+			if strings.HasPrefix(tool, name) {
+				reads = append(reads, tool)
+			}
+		}
+	}
+	if want := []string{"Read(./**)", "Grep(./**)", "Glob(./**)"}; !slices.Equal(reads, want) {
+		t.Errorf("read grants = %v, want %v", reads, want)
+	}
 }
 
 // Clearing the backlog and retracting a note are the only things the curator

@@ -23,7 +23,8 @@ extensions:
 
 You are handed dismissals, and deferrals, which are the same kind of decision: findings a fixer decided not to act on, each with its reason, the
 `path:line` evidence it cited, whether it was dismissed as not worth fixing and, if so, what was
-searched and not found or why nobody loses anything (`not_worth_because`), whether it was dismissed as yielding nothing
+searched and not found or why nobody loses anything (`not_worth_because`) or which
+unlikely conditions its scenario needs (`needs`, each with its `path:line`), whether it was dismissed as yielding nothing
 and, if so, who writes the input and what the failure gives them (`no_gain_because`), and the
 harm its scenario would do. You are also handed the names of the files the change touches, so
 you can tell when a dismissal's evidence is a file the change itself wrote. For each one you answer **agree** or **overturn**. Your verdict is final: an
@@ -56,6 +57,11 @@ Overturn when:
   when the reason is that a fix failed, or when it is that nobody loses anything and only a
   comment or a claim the change itself wrote says so. Its `harm` alone is no reason to overturn: harm nobody can
   cause is not harm;
+- it is a dismissal as not worth fixing that rests on `needs`, which grants that something reaches the
+  scenario. Do not overturn it for that. Re-read each condition at its line, and overturn when fewer
+  than two hold: one condition is in fact normal use, the line does not make it a condition, or
+  one follows from another, so they are not independent. Overturn too when the scenario's harm is
+  `security` or `data`, whatever `harm` was recorded;
 - it is a no-gain dismissal and any condition fails: the scenario happens on ordinary input; the
   cited lines do not show where the input is set or who can write it; somebody with less or
   different access can write it (a pull request author whose text reaches a runner-set file,

@@ -9,8 +9,12 @@
 // HEAD, and a prompt-injection finding is never dismissed: it is left for a
 // person. A finding decided worth fixing cites what reaches its scenario
 // (reachable_by) and says who loses what (loses); one that is not is dismissed
-// with not_worth_fixing and why, whatever its harm. Record is the only writer of a recorded step, so the ledger never
-// holds a step that failed those checks. A fix whose commit touches neither the
+// with not_worth_fixing and why, whatever its harm. It also lists the unlikely
+// conditions its scenario depends on (needs), empty for normal use: with two or
+// more of them it is fixed only when its harm is security or data or its owner
+// answered about it, and is otherwise dismissed on those conditions. Record is
+// the only writer of a recorded step, so the ledger never holds a step that
+// failed those checks. A fix whose commit touches neither the
 // finding's file nor a file the entry's fix_files names is recorded with a
 // warning, because a finding can be closed by a change elsewhere.
 //
@@ -45,6 +49,20 @@
 // and establish nothing. An accepted finding never stalls the phase, and the
 // Dismissal check does not judge it.
 //
+// A finding that lands on the lines an earlier fix of the phase wrote is that
+// fix's: the first is corrected by a plain fix, and the next one in the chain
+// is fixed only by a redesign (redesign: true), a fresh run that replaces every
+// attempt. When the redesign fails, or a later finding lands on the chain, the
+// finding ends carried in the local phase and asked in the pr phase. It stalls
+// nothing and stands: only its fix, the owner's acceptance or the owner's answer
+// settles it. The next pass carries an answer out: a finding the owner deferred
+// is deferred, and one the owner gave a direction for is fixed as directed or
+// ends unfixed or asked, whatever chain it is in. A
+// finding that is not worth fixing is dismissed whatever it lands on. A finding
+// carried to the pull request after a redesign names the chain that was
+// redesigned, which the ledger holds (carried_in): the findings of that
+// chain get one more redesign there, together, and then end asked.
+//
 // The first pass's review document names the origin base every finding's
 // origin was judged against (origin_base). The ledger keeps it, and status
 // prints it, so a later pass that reviews only fix commits judges origin
@@ -63,17 +81,18 @@
 // A report that contradicts git or the contract is rejected: the step stays
 // open here too, and holds the violation, HEAD and what the report validly
 // judged, which is locked. Each finding stays in the step with its severity,
-// category and origin, each harm other than none and each Dismissal check
-// verdict stays as first given, and a finding that was not dismissed is never
-// dismissed; a report that changes one of these is rejected for it. What a
+// category and origin, each harm other than none, each list of needs, with a
+// harm of none beside two or more, and each Dismissal check verdict stays as
+// first given, and a finding that was not dismissed is never dismissed, unless
+// its needs refused its fix and are the ground; a report that changes one of these is rejected for it. What a
 // report says was done is not locked. The locks keep a rejected step from
 // being triaged again for a different answer. After reviewloop.MaxViolations
 // rejected reports, or once commits a rejected one covered have left the
 // history, the phase is rejected and no report is recorded into the step.
 // Form errors lock nothing and are not counted.
 //
-// Record and Accept write the ledger through reviewloop, holding its lock from
-// the read to the last save.
+// Record and Accept write the ledger through reviewloop, holding the local one's
+// lock from the read to the last save.
 //
 // Git and GitHub are read through the git and gh executables on PATH, run in
 // the repository the ledger belongs to.
@@ -89,6 +108,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
@@ -104,7 +124,7 @@ type obj = ledgerdoc.Obj
 var (
 	decisions   = []string{"fix", "dismiss", "escalate", "defer", "accept"}
 	escalations = []string{"local-fix", "reproduced", "no-repro", "person"}
-	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred", "accepted"}
+	outcomes    = []string{"fixed", "dismissed", "unfixed", "left", "deferred", "accepted", "carried", "asked"}
 	// A deferred finding is real and is not fixed in this change: an open
 	// issue records it. A finding of these severities is deferred only when its
 	// origin is preexisting: a RED the change introduced is never deferred.
@@ -122,9 +142,16 @@ var (
 	// finding's category: only harm none may be dismissed as one, whatever the
 	// finding is filed under.
 	harms = []string{"none", "security", "data", "silent"}
+	// A finding whose scenario needs several unlikely conditions at once is
+	// fixed only for a graveHarm, and dismissed on them only for a minorHarm.
+	graveHarms = []string{"security", "data"}
+	minorHarms = []string{"none", "silent"}
 )
 
 const (
+	// severalNeeds is how many unlikely conditions close a finding whose harm
+	// is minor.
+	severalNeeds  = 2
 	deferredLabel = "agtk:deferred"
 	// trackedByNone is what an accepted finding's tracked names when no issue
 	// carries its fix.
@@ -148,8 +175,11 @@ type checker struct {
 	// errors are all of this kind is refused and not recorded, so the report
 	// can be corrected and recorded again.
 	formErrors map[string]bool
-	// warnings are what a recorded step noticed without refusing it.
+	// warnings are what a recorded step noticed without refusing it, and strays
+	// the one of them its ledger does not hold: the untracked files of this
+	// worktree, which no other clone has.
 	warnings []string
+	strays   []string
 	// repo and repoErr are the one lookup of the checkout's own repository a
 	// run makes.
 	repo, repoErr string
@@ -167,8 +197,18 @@ type checker struct {
 	// the ledger holds no owner's acceptance of recorded while the step was
 	// open, in the order it was judged.
 	unrecordedAcceptances []string
-	// locks is what the step's documents fix if the report is rejected.
-	locks reviewloop.Locks
+	// answered is the owner's answers the pass being recorded carries out, by
+	// fingerprint.
+	answered map[string]reviewloop.Answer
+	// ledger is the phase's ledger, whose fix chains say what fixes a finding,
+	// and handedOn the outcome the phase gives one no further fix is tried on.
+	ledger   *reviewloop.Ledger
+	handedOn string
+	// locks is what the step's documents fix if the report is rejected, and
+	// findings the findings a pass was to decide, by fingerprint: a rejected
+	// step leaves every one of them undecided.
+	locks    reviewloop.Locks
+	findings map[string]obj
 }
 
 func newChecker(o Options) *checker {
@@ -288,7 +328,9 @@ type RecordOptions struct {
 // for a corrected report. A phase that is rejected, by this report or before
 // it, records nothing (exit 1, `triage rejected:`). An acceptance a report
 // claims that the owner never recorded is noted under refused_acceptances
-// either way. The ledger's lock is held from the read to the last save.
+// either way. A step of the pr phase is recorded only while HEAD is the branch's
+// head on GitHub: a commit another clone cannot fetch would read there as one the
+// branch lost. The local ledger's lock is held from the read to the last save.
 func Record(o Options, r RecordOptions) (int, error) {
 	c := newChecker(o)
 	return c.finish(c.record(r))
@@ -306,6 +348,10 @@ func (c *checker) record(r RecordOptions) error {
 		return ledgerdoc.Refuse("no ledger to record into (%s)", lost)
 	}
 	defer ledger.Release()
+	if err := ledger.Current(); err != nil {
+		return err
+	}
+	c.ledger, c.handedOn = ledger, reviewloop.HandedOn(r.Phase)
 	open, ok := ledger.Open()
 	if !ok {
 		return ledgerdoc.Refuse("no step is open: run begin first")
@@ -356,12 +402,13 @@ func (c *checker) record(r RecordOptions) error {
 	if err := ledger.Save(); err != nil {
 		return err
 	}
-	for _, w := range c.warnings {
+	warnings := slices.Concat(c.warnings, c.strays)
+	for _, w := range warnings {
 		fmt.Fprintln(c.Stderr, "warning: "+w)
 	}
 	var extra obj
-	if len(c.warnings) > 0 {
-		extra = obj{"warnings": ledgerdoc.StrsToAny(c.warnings)}
+	if len(warnings) > 0 {
+		extra = obj{"warnings": ledgerdoc.StrsToAny(warnings)}
 	}
 	out, err := ledger.Summary(extra)
 	if err != nil {
@@ -377,7 +424,7 @@ func (c *checker) reject(ledger *reviewloop.Ledger, errs []string) error {
 	if err != nil {
 		return err
 	}
-	ledger.RejectReport(errs, head, c.locks)
+	ledger.RejectReport(errs, head, c.locks, c.findings)
 	rejected, err := ledger.Rejected()
 	if err != nil {
 		return err

@@ -559,6 +559,11 @@ var writeEndpoints = []string{
 	"/merge",
 }
 
+// fileReader is the one file that may name the contents endpoint, however it is
+// spelled, and only to read: the same path written to with another method changes a
+// file.
+const fileReader = "source/toolkit/internal/githubapp/files.go"
+
 // The App holds `contents: write` only so that its approvals count.
 //
 // GitHub weighs a review by whether its author can push, and drops one from an
@@ -572,6 +577,7 @@ var writeEndpoints = []string{
 func TestNothingInTheBinaryWritesToARepository(t *testing.T) {
 	repo := repoRoot(t)
 	var offenders []string
+	reads := false
 	err := filepath.Walk(filepath.Join(repo, "source/toolkit/internal"), func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
@@ -590,6 +596,12 @@ func TestNothingInTheBinaryWritesToARepository(t *testing.T) {
 					offenders = append(offenders, rel+":"+strconv.Itoa(lineNo+1)+" names "+endpoint)
 				}
 			}
+			if strings.Contains(line, "/contents/") && rel != fileReader && !strings.HasSuffix(rel, "_test.go") {
+				offenders = append(offenders, rel+":"+strconv.Itoa(lineNo+1)+" names /contents/, which only "+fileReader+" may")
+			}
+		}
+		if rel == fileReader {
+			reads = strings.Count(string(body), "http.Method") == 1 && strings.Contains(string(body), "http.MethodGet")
 		}
 		return nil
 	})
@@ -598,6 +610,12 @@ func TestNothingInTheBinaryWritesToARepository(t *testing.T) {
 	}
 	if len(offenders) > 0 {
 		t.Errorf("the binary names an endpoint that writes to a repository; the App holds contents: write only so that its approvals count: %v", offenders)
+	}
+	if !reads {
+		t.Errorf("%s may name the contents endpoint because it only reads with it, and it makes another request than one GET", fileReader)
+	}
+	if _, app := reflect.TypeFor[*githubapp.Client]().MethodByName("ReadFile"); app {
+		t.Error("the App's client can name a file of a repository, which only a token's client may")
 	}
 }
 

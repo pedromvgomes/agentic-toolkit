@@ -1,0 +1,7 @@
+description: |
+  Whole-repository review — the repo-code-review skill, which reviews a repository unit by unit in a
+  Claude Code Workflow, checks every finding with a second reviewer and files the confirmed ones as
+  GitHub issues. It extends nothing and depends on nothing in the default stack; a repo that adopts
+  both has its review notes, the default stack's included, applied by every reviewer.
+skills:
+  - repo-code-review

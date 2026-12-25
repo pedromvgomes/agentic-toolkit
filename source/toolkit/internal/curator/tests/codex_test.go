@@ -122,3 +122,13 @@ func TestThePolicyIsInlinedForAProviderThatCannotDefineAgents(t *testing.T) {
 		t.Errorf("a provider with no deny-list vocabulary was sent one: %q", argv)
 	}
 }
+
+func TestACodexPreviewHidesItsEnvironmentFromItsCommands(t *testing.T) {
+	opts, fake := codexOpts(t, curator.Options{DryRun: true})
+	if _, err := curator.Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if argv := strings.Join(fake.Recorded(t).Args, "\x00"); !strings.Contains(argv, "-c\x00shell_environment_policy.inherit=\"core\"") {
+		t.Errorf("the run's commands get its whole environment: %q", argv)
+	}
+}

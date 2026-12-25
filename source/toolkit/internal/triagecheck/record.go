@@ -50,12 +50,13 @@ var (
 		{"harm", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}},
 		{"issue", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"accepted_by", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"risk", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"tracked", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
+		{"risk", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"tracked", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
+		{"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}}
 	verdictFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"verdict", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 	checkFixFields = []field{{"fingerprint", []string{ledgerdoc.KindStr}}, {"outcome", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
 		{"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"test", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}},
-		{"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}}
+		{"fix_files", []string{ledgerdoc.KindList, ledgerdoc.KindNone}}, {"redesign", []string{ledgerdoc.KindBool, ledgerdoc.KindNone}}}
 	otherCommitFields = []field{{"commit", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}, {"reason", []string{ledgerdoc.KindStr, ledgerdoc.KindNone}}}
 )
 
@@ -579,19 +580,22 @@ func (c *checker) warnIfElsewhere(f fix, sha string) error {
 }
 
 // checkStray fails the step when the worktree holds a tracked change, or an
-// untracked file that was not there when the step began.
+// untracked file that was not there when the step began. The step of a ledger every
+// clone reads does not say which were there, so its untracked files are warned of.
 func (c *checker) checkStray(open reviewloop.OpenStep, errs *[]string) error {
 	changed, untracked, err := c.git.Worktree()
 	if err != nil {
 		return err
 	}
-	before := map[string]bool{}
-	for _, p := range open.Untracked {
-		before[p] = true
-	}
 	stray := append([]string{}, changed...)
+	if c.ledger.Shared() {
+		if len(untracked) > 0 {
+			c.strays = []string{"no commit holds these untracked files: " + strings.Join(untracked, ", ")}
+		}
+		untracked = nil
+	}
 	for _, p := range untracked {
-		if !before[p] {
+		if !slices.Contains(open.Untracked, p) {
 			stray = append(stray, "?? "+p)
 		}
 	}
@@ -629,8 +633,13 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return nil, err
 	}
 	rawEntries := report["entries"]
-	c.acceptances, c.open = ledger.Acceptances(), open
+	c.acceptances, c.open, c.answered = ledger.Acceptances(), open, ledger.DueAnswers()
 	c.locks = c.passLocks(rawFindings, rawEntries)
+	reported, _ := splitFindings(named(rawFindings))
+	c.findings = reported.byFP
+	if open.ReviewedFingerprints {
+		maps.DeleteFunc(c.findings, func(fp string, _ obj) bool { return !slices.Contains(open.Reviewed, fp) })
+	}
 	var errs []string
 	// Both documents are judged, so the report names every ill-shaped item.
 	findings, okF := shaped(rawFindings, "findings", findingFields, &errs)
@@ -641,10 +650,12 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	}
 	want, seen, remarks := c.matchDecisions(findings, entries, &errs)
 	c.checkReviewed(open, want, &errs)
-	checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
+	c.checkAnswered(want, &errs)
+	c.checkPassLocks(ledger.Locks(), want, seen, remarks.found, &errs)
+	lands := c.landings(open, want)
 	var fixes []fix
 	for _, fp := range seen.order {
-		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], &errs); f != nil {
+		if f := c.judgeDecision(fp, seen.byFP[fp], want.byFP[fp], lands[fp], &errs); f != nil {
 			fixes = append(fixes, *f)
 		}
 	}
@@ -668,19 +679,71 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 		return errs, nil
 	}
 
-	entriesOut, unfixed := c.passEntries(open.Pass, want, seen)
+	entriesOut, unfixed := c.passEntries(open.Pass, want, seen, lands)
 	entriesOut = append(entriesOut, c.remarkEntries(open.Pass, remarks)...)
 	// The first pass reviews the whole change, so its origin base is the
 	// phase's; a later pass's is whatever it was handed, and records nothing.
-	// A review document without one records nothing either.
+	// A review document without one, or whose one names no commit, records
+	// nothing either. The ledger holds only full commit ids, so a shorter name
+	// is recorded as the commit it names.
 	originBase := ""
 	if base, ok := review.(obj)["origin_base"].(string); ok && open.Pass == 1 {
-		originBase = strings.TrimSpace(base)
+		originBase = c.git.ResolveCommit(strings.TrimSpace(base))
 	}
 	step.Fingerprints, step.Unfixed, step.Warnings = sortedOrder(want.order), unfixed, c.warnings
 	ledger.AppendPass(step, entriesOut, originBase)
 	supersede(ledger)
 	return nil, nil
+}
+
+// landings is the earlier fix each finding of want lands on, by fingerprint:
+// the one the pass's review recorded, and for a pass that holds none, as one
+// opened by begin does, the one that wrote the finding's lines where the pass
+// began.
+func (c *checker) landings(open reviewloop.OpenStep, want orderedFindings) map[string]reviewloop.Landing {
+	out := map[string]reviewloop.Landing{}
+	for _, fp := range want.order {
+		f := want.byFP[fp]
+		landing, ok := open.LandsOn[fp]
+		if !ok {
+			landing, ok = c.ledger.LandsOn(reviewloop.LinesOf(f), open.Head)
+		}
+		if ok {
+			out[fp] = landing
+		}
+	}
+	return out
+}
+
+// checkFixDue holds the outcome of a finding worth fixing to what the fix it
+// lands on allows: a plain fix corrects it once, a redesign replaces it, and
+// after that the finding is handed on. from is the chain a finding was carried
+// here from after a redesign, which one more redesign replaces. Each error is a
+// form error, so the redesign it asks for is still run and reported in the same
+// step.
+func (c *checker) checkFixDue(fp string, e obj, landing reviewloop.Landing, from string, errs *[]string) {
+	outcome, redesign := e["outcome"], ledgerdoc.Truthy(e["redesign"])
+	commit := ledgerdoc.Prefix(landing.Commit, 12)
+	due := fmt.Sprintf("lands on %s, in a chain whose fix was already corrected once: a redesign", commit)
+	spent := fmt.Sprintf("lands on %s, in a chain already redesigned", commit)
+	if from != "" {
+		due = "was carried here after a redesign: one more redesign"
+		spent = "was carried here, and its chain was redesigned again"
+	}
+	switch c.ledger.NextFix(landing, from) {
+	case reviewloop.Correction:
+		if outcome == c.handedOn {
+			c.form(errs, "%s: %s, and no redesign is due: only a finding whose redesign failed, or that lands on one, is handed on", fp, c.handedOn)
+		}
+	case reviewloop.Redesign:
+		if !redesign || outcome == "unfixed" {
+			c.form(errs, "%s: %s fixes it (redesign: true), and it ends %s when the redesign fails", fp, due, c.handedOn)
+		}
+	case reviewloop.NoFix:
+		if outcome != c.handedOn {
+			c.form(errs, "%s: %s: no further fix is tried on it, and it ends %s", fp, spent, c.handedOn)
+		}
+	}
 }
 
 // checkReviewed fails the pass when the review `loop run` recorded in it
@@ -702,6 +765,26 @@ func (c *checker) checkReviewed(open reviewloop.OpenStep, want orderedFindings, 
 		slices.Sort(missing)
 		*errs = append(*errs, "the findings document leaves out findings the pass's review reported: "+strings.Join(missing, ", "))
 	}
+}
+
+// checkAnswered fails the pass when the findings document leaves out a finding
+// whose owner answered what happens to it: the answer is due in this pass, and
+// one left out would never be carried out.
+func (c *checker) checkAnswered(want orderedFindings, errs *[]string) {
+	for _, fp := range slices.Sorted(maps.Keys(c.answered)) {
+		if _, ok := want.byFP[fp]; !ok {
+			c.form(errs, "%s: the owner answered %s, and the findings document leaves it out; this pass carries the answer out", fp, c.answered[fp].Option)
+		}
+	}
+}
+
+// answeredOutcomes is how a finding may end in the pass that carries out the
+// owner's answer.
+func (c *checker) answeredOutcomes(option string) []string {
+	if option == reviewloop.AnswerDefer {
+		return []string{"deferred", "accepted"}
+	}
+	return []string{"fixed", "unfixed", c.handedOn, "accepted"}
 }
 
 // remarks is the GREEN remarks a pass's review reported, by fingerprint, in
@@ -787,8 +870,10 @@ func named(raw any) []obj {
 }
 
 // passLocks is what a pass's documents fix when the report is rejected: each
-// finding, its severity, category and origin, each harm other than none, and
-// that a finding decided otherwise was not dismissed. A value that is not one
+// finding, its severity, category and origin, each harm other than none, the
+// unlikely conditions a decision rests on, and that a finding decided otherwise
+// was not dismissed. A harm of none is fixed beside several conditions, which
+// decide the finding together with it. A value that is not one
 // the contract knows is not locked, so it can be corrected, and neither is a
 // decision that holds a finding worth fixing on no valid reach or loss.
 //
@@ -827,7 +912,11 @@ func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 	}
 	for _, e := range named(rawEntries) {
 		fp := ledgerdoc.AsString(e["fingerprint"])
-		if harm := ledgerdoc.AsString(e["harm"]); harm != "none" && slices.Contains(harms, harm) {
+		needs, valid := c.validNeeds(fp, e)
+		if valid {
+			locks.Set(fp, reviewloop.LockNeeds, needsText(needs))
+		}
+		if harm := ledgerdoc.AsString(e["harm"]); slices.Contains(harms, harm) && (harm != "none" || len(needs) >= severalNeeds) {
 			locks.Set(fp, reviewloop.LockHarm, harm)
 		}
 		var unfounded []string
@@ -835,7 +924,11 @@ func (c *checker) passLocks(rawFindings, rawEntries any) reviewloop.Locks {
 			unfounded = c.worthFixingErrors(fp, e)
 		}
 		if decidedOtherwise(e) && len(unfounded) == 0 {
-			locks.Set(fp, reviewloop.LockNotDismissed, reviewloop.LockSet)
+			held := reviewloop.LockSet
+			if c.tooUnlikely(fp, e) {
+				held = reviewloop.LockUnlessNeeds
+			}
+			locks.Set(fp, reviewloop.LockNotDismissed, held)
 		}
 	}
 	return locks
@@ -859,8 +952,9 @@ func decidedOtherwise(e obj) bool {
 // checkPassLocks holds a pass to what the rejected reports of its step fixed: no
 // finding locked with LockFinding is left out, and of the findings the document
 // names, none held as one to decide becomes a remark, a locked value keeps its
-// value, and only one whose dismissal was rejected may be dismissed.
-func checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, errs *[]string) {
+// value, and only one whose dismissal was rejected, or whose fix its unlikely
+// conditions refused, may be dismissed.
+func (c *checker) checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, errs *[]string) {
 	var missing []string
 	for _, fp := range slices.Sorted(maps.Keys(locks)) {
 		lock := locks[fp]
@@ -886,7 +980,14 @@ func checkPassLocks(locks reviewloop.Locks, want, seen, found orderedFindings, e
 			continue
 		}
 		held(fp, reviewloop.LockHarm, ledgerdoc.AsString(e["harm"]), lock, errs)
-		if lock[reviewloop.LockNotDismissed] != "" && (dismisses(e) || e["outcome"] == "dismissed") {
+		if needs, valid := c.validNeeds(fp, e); valid {
+			held(fp, reviewloop.LockNeeds, needsText(needs), lock, errs)
+		}
+		dismissed, only := dismisses(e) || e["outcome"] == "dismissed", lock[reviewloop.LockNotDismissed]
+		if dismissed && only == reviewloop.LockUnlessNeeds && !restsOnNeeds(e) {
+			*errs = append(*errs, fp+": dismissed on another ground than its needs, and a rejected report held that something reaches it")
+		}
+		if dismissed && only == reviewloop.LockSet {
 			*errs = append(*errs, fp+": dismissed, and a rejected report decided it otherwise; a decision may move to fix or defer, never to a new dismissal")
 		}
 	}
@@ -994,7 +1095,7 @@ func (c *checker) remarkEntries(pass int64, rem remarks) []obj {
 // returns the fix it reports when it ends fixed. A decision that names no
 // known decision or outcome, or whose outcome its decision cannot follow, is
 // judged no further.
-func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
+func (c *checker) judgeDecision(fp string, e, f obj, landing reviewloop.Landing, errs *[]string) *fix {
 	decision, outcome := e["decision"], e["outcome"]
 	if !slices.Contains(decisions, ledgerdoc.AsString(decision)) {
 		c.form(errs, "%s: decision %s is not one of %s", fp, ledgerdoc.Repr(decision), strings.Join(decisions, "|"))
@@ -1012,6 +1113,11 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 		c.form(errs, "%s: %s/%s cannot end %s", fp, ledgerdoc.Str(decision), ledgerdoc.Str(e["escalation"]), ledgerdoc.Str(outcome))
 		return nil
 	}
+	answer, answered := c.answered[fp]
+	if ends := c.answeredOutcomes(answer.Option); answered && !slices.Contains(ends, outcome.(string)) {
+		c.form(errs, "%s: the owner answered %s, so it ends %s, not %s", fp, answer.Option, strings.Join(ends, "|"), ledgerdoc.Str(outcome))
+		return nil
+	}
 	var found *fix
 	switch outcome {
 	case "fixed":
@@ -1027,6 +1133,13 @@ func (c *checker) judgeDecision(fp string, e, f obj, errs *[]string) *fix {
 	if worthFixing(e) {
 		for _, problem := range c.worthFixingErrors(fp, e) {
 			c.form(errs, "%s", problem)
+		}
+		if c.tooUnlikely(fp, e) {
+			*errs = append(*errs, fmt.Sprintf("%s: held worth fixing, and its scenario needs %d unlikely conditions with harm %s; "+
+				"with two or more, only harm security or data is fixed: dismiss it with not_worth_fixing and the same needs",
+				fp, len(reviewloop.NeedsOf(e)), ledgerdoc.Repr(e["harm"])))
+		} else if e["decision"] != "defer" && !answered {
+			c.checkFixDue(fp, e, landing, c.ledger.CarriedFrom(fp), errs)
 		}
 	}
 	c.checkNotWorthFixing(fp, e, errs)
@@ -1047,33 +1160,112 @@ func worthFixing(e obj) bool {
 }
 
 // worthFixingErrors is what is wrong with how a finding held worth fixing says
-// what reaches its scenario and who loses what by it. The line may exist at
-// HEAD or where the step began, since a fix can move or delete the code that
-// reached the scenario. Each is a form error: it says the citation is wrong, not
+// what reaches its scenario, who loses what by it and which unlikely conditions
+// it depends on. Each is a form error: it says the citation is wrong, not
 // the decision, so it neither counts towards rejection nor locks the finding.
 func (c *checker) worthFixingErrors(fp string, e obj) []string {
 	var errs []string
 	if by := ledgerdoc.AsString(e["reachable_by"]); strings.TrimSpace(by) == "" {
 		errs = append(errs, fp+": worth fixing with no reachable_by: the path:line of the caller, the entry point or the documentation that triggers it")
-	} else if problem := c.citationProblem(by, "HEAD"); problem != "" &&
-		(c.open.Head == "" || c.citationProblem(by, c.open.Head) != "") {
+	} else if problem := c.reachProblem(by); problem != "" {
 		errs = append(errs, fmt.Sprintf("%s: reachable_by %s %s", fp, ledgerdoc.Repr(by), problem))
 	}
 	if strings.TrimSpace(ledgerdoc.AsString(e["loses"])) == "" {
 		errs = append(errs, fp+": worth fixing with no loses: who loses what by it")
 	}
+	return append(errs, c.needsErrors(fp, e)...)
+}
+
+// reachProblem is why cite is not a line that exists at HEAD or where the step
+// began, or "" when it is one. A fix can move or delete the code that reached
+// the scenario.
+func (c *checker) reachProblem(cite any) string {
+	problem := c.citationProblem(cite, "HEAD")
+	if problem != "" && c.open.Head != "" && c.citationProblem(cite, c.open.Head) == "" {
+		return ""
+	}
+	return problem
+}
+
+// needsErrors is what is wrong with e's needs. Each is a form error, as
+// worthFixingErrors' are.
+func (c *checker) needsErrors(fp string, e obj) []string {
+	list, ok := e["needs"].([]any)
+	for _, raw := range list {
+		need, _ := raw.(obj)
+		ok = ok && strings.TrimSpace(ledgerdoc.AsString(need["condition"])) != ""
+	}
+	if !ok {
+		return []string{fp + ": needs is not a list of the unlikely conditions its scenario depends on, each {condition, line}, empty for normal use"}
+	}
+	var errs []string
+	for _, raw := range list {
+		if line := raw.(obj)["line"]; c.reachProblem(line) != "" {
+			errs = append(errs, fmt.Sprintf("%s: needs line %s %s", fp, ledgerdoc.Repr(line), c.reachProblem(line)))
+		}
+	}
 	return errs
 }
 
+// restsOnNeeds reports whether e dismisses its finding on the unlikely
+// conditions it lists. A dismissal as not worth fixing that lists none says that
+// nothing reaches the scenario, or that nobody loses by it.
+func restsOnNeeds(e obj) bool {
+	return e["decision"] == "dismiss" && ledgerdoc.Truthy(e["not_worth_fixing"]) && ledgerdoc.Truthy(e["needs"])
+}
+
+// validNeeds is the unlikely conditions e's decision rests on, and false when it
+// rests on none or they are not well formed.
+func (c *checker) validNeeds(fp string, e obj) ([]reviewloop.Need, bool) {
+	if !worthFixing(e) && !restsOnNeeds(e) || len(c.needsErrors(fp, e)) > 0 {
+		return nil, false
+	}
+	return reviewloop.NeedsOf(e), true
+}
+
+// needsText is needs as a lock holds them.
+func needsText(needs []reviewloop.Need) string {
+	out := make([]string, len(needs))
+	for i, n := range needs {
+		out[i] = n.Condition + " (" + n.Line + ")"
+	}
+	return strings.Join(out, "; ")
+}
+
+// tooUnlikely reports whether e holds worth fixing a finding whose scenario
+// needs several unlikely conditions at once and does no grave harm. A finding
+// its owner answered about never is: they decided what happens to it.
+func (c *checker) tooUnlikely(fp string, e obj) bool {
+	if _, answered := c.ledger.OwnerAnswer(fp); answered || !worthFixing(e) {
+		return false
+	}
+	needs, _ := c.validNeeds(fp, e)
+	return len(needs) >= severalNeeds && !slices.Contains(graveHarms, ledgerdoc.AsString(e["harm"]))
+}
+
 // checkNotWorthFixing holds not_worth_fixing to the contract: it is a reason
-// only to dismiss, and says why. Its harm is not judged, since harm nobody can
-// cause is not harm.
+// only to dismiss, and says why. A dismissal on its unlikely conditions gives
+// them as the reason, and stands only where they would have refused the fix. The
+// harm of any other is not judged, since harm nobody can cause is not harm.
 func (c *checker) checkNotWorthFixing(fp string, e obj, errs *[]string) {
 	if !ledgerdoc.Truthy(e["not_worth_fixing"]) {
 		return
 	}
 	if e["decision"] != "dismiss" {
 		*errs = append(*errs, fp+": not worth fixing is only a reason to dismiss")
+	}
+	if restsOnNeeds(e) {
+		for _, problem := range c.needsErrors(fp, e) {
+			c.form(errs, "%s", problem)
+		}
+		if needs, valid := c.validNeeds(fp, e); valid && len(needs) < severalNeeds {
+			*errs = append(*errs, fp+": dismissed on 1 unlikely condition; it takes two or more")
+		}
+		if !slices.Contains(minorHarms, ledgerdoc.AsString(e["harm"])) {
+			*errs = append(*errs, fmt.Sprintf("%s: dismissed on its unlikely conditions with harm %s; only harm none or silent may be",
+				fp, ledgerdoc.Repr(e["harm"])))
+		}
+		return
 	}
 	if strings.TrimSpace(ledgerdoc.AsString(e["not_worth_because"])) == "" {
 		c.form(errs, "%s: dismissed as not worth fixing with no not_worth_because naming what was searched and not found, or why nobody loses anything", fp)
@@ -1113,7 +1305,7 @@ func (c *checker) allowedOutcomes(fp string, e obj, injected bool, errs *[]strin
 	case "accept":
 		return []string{"accepted"}
 	default:
-		return []string{"fixed", "unfixed"}
+		return []string{"fixed", "unfixed", c.handedOn}
 	}
 }
 
@@ -1134,15 +1326,23 @@ func (c *checker) escalatedOutcomes(fp string, esc any, injected bool, errs *[]s
 	case esc == "person":
 		return []string{"left"}
 	default:
-		return []string{"fixed", "unfixed"}
+		return []string{"fixed", "unfixed", c.handedOn}
 	}
 }
 
+// ownerDeferral is the owner's answer that defers fp, and false when the last
+// answer about it is another or there is none.
+func (c *checker) ownerDeferral(fp string) (reviewloop.Answer, bool) {
+	a, ok := c.ledger.OwnerAnswer(fp)
+	return a, ok && a.Option == reviewloop.AnswerDefer
+}
+
 // checkDeferral holds a deferral to the contract: an introduced RED finding
-// is never deferred, and a deferral gives its reason, cites code and names an
-// open, labelled issue in the repository under review.
+// is deferred only by its owner, and a deferral gives its reason, cites code
+// and names an open, labelled issue in the repository under review.
 func (c *checker) checkDeferral(fp string, e, f obj, errs *[]string) {
-	if sev, _ := severityOf(f).(string); slices.Contains(deferrableOnlyIfPreexisting, sev) && originOf(f) != "preexisting" {
+	_, byOwner := c.ownerDeferral(fp)
+	if sev, _ := severityOf(f).(string); !byOwner && slices.Contains(deferrableOnlyIfPreexisting, sev) && originOf(f) != "preexisting" {
 		c.form(errs, "%s: a %s finding the change introduced is never deferred; it is fixed. "+
 			"Only a preexisting one may be, and a finding with no origin is introduced", fp, sev)
 	}
@@ -1298,7 +1498,7 @@ func citedFiles(e obj) []string {
 
 // passEntries is the ledger entry of each decision a pass recorded, in the
 // order the report gave them, and the fingerprints it left unfixed, sorted.
-func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []string) {
+func (c *checker) passEntries(pass int64, want, seen orderedFindings, lands map[string]reviewloop.Landing) ([]obj, []string) {
 	var out []obj
 	var unfixed []string
 	for _, fp := range seen.order {
@@ -1320,7 +1520,11 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 		if !present {
 			reason = ""
 		}
-		out = append(out, obj{
+		var needs any
+		if _, valid := c.validNeeds(fp, e); valid {
+			needs = e["needs"]
+		}
+		entry := obj{
 			"pass":              pass,
 			"fingerprint":       fp,
 			"path":              f["path"],
@@ -1335,6 +1539,7 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			"reason":            reason,
 			"reachable_by":      e["reachable_by"],
 			"loses":             e["loses"],
+			"needs":             needs,
 			"not_worth_fixing":  ledgerdoc.Truthy(e["not_worth_fixing"]),
 			"not_worth_because": e["not_worth_because"],
 			"no_gain":           ledgerdoc.Truthy(e["no_gain"]),
@@ -1349,7 +1554,21 @@ func (c *checker) passEntries(pass int64, want, seen orderedFindings) ([]obj, []
 			"risk":              risk,
 			"tracked":           tracked,
 			"dismissal_check":   nil,
-		})
+			"finding":           f,
+		}
+		if from := c.ledger.CarriedFrom(fp); from != "" {
+			entry["redesigned_chain"] = from
+		}
+		if landing, ok := lands[fp]; ok {
+			entry["lands_on"] = landing.Doc()
+		}
+		if ledgerdoc.Truthy(e["redesign"]) && worthFixing(e) {
+			entry["redesign"] = true
+		}
+		if a, ok := c.ownerDeferral(fp); ok && e["outcome"] == "deferred" {
+			entry["owner_answer"] = obj{"question": a.Question, "by": a.By, "url": a.URL}
+		}
+		out = append(out, entry)
 	}
 	sort.Strings(unfixed)
 	return out, unfixed
@@ -1394,7 +1613,10 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 	for _, fp := range got.order {
 		held(fp, reviewloop.LockVerdict, ledgerdoc.AsString(got.byFP[fp]["verdict"]), locks[fp], &errs)
 	}
-	done := matchCheckFixes(entries, got, &errs)
+	done := c.matchCheckFixes(entries, got, &errs)
+	for _, fp := range done.order {
+		c.checkFixDue(fp, done.byFP[fp], pending.landing(fp), pending.redesignedChain(fp), &errs)
+	}
 	step, err := c.checkCommits(open, checkFixes(done, pending), others, &errs)
 	if err != nil {
 		return nil, err
@@ -1420,6 +1642,28 @@ func (c *checker) recordCheck(ledger *reviewloop.Ledger, open reviewloop.OpenSte
 type pendingChecks struct {
 	order []string
 	byFP  map[string][]obj
+}
+
+// landing is the fix fp last landed on, of the entries of it awaiting the
+// check, and the zero Landing when none landed on one.
+func (p pendingChecks) landing(fp string) reviewloop.Landing {
+	for _, e := range slices.Backward(p.byFP[fp]) {
+		if landing := reviewloop.EntryLanding(e); landing.Commit != "" {
+			return landing
+		}
+	}
+	return reviewloop.Landing{}
+}
+
+// redesignedChain is the chain fp was carried here from after a redesign, of
+// the entries of it awaiting the check, and "" when it was not.
+func (p pendingChecks) redesignedChain(fp string) string {
+	for _, e := range slices.Backward(p.byFP[fp]) {
+		if from := ledgerdoc.AsString(e["redesigned_chain"]); from != "" {
+			return from
+		}
+	}
+	return ""
 }
 
 // byFingerprint is the entries at each index of awaiting, by fingerprint.
@@ -1464,9 +1708,9 @@ func matchVerdicts(verdicts []obj, pending pendingChecks, errs *[]string) ordere
 
 // matchCheckFixes is the one fix reported for each overturned dismissal. A
 // fix for a dismissal the check did not overturn, a second one, one that ends
-// neither fixed nor unfixed, and an overturn left without one are each an
-// error.
-func matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) orderedFindings {
+// neither fixed, unfixed nor handed on, and an overturn left without one are
+// each an error.
+func (c *checker) matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) orderedFindings {
 	overturned := map[string]bool{}
 	for fp, v := range got.byFP {
 		if v["verdict"] == "overturn" {
@@ -1481,8 +1725,8 @@ func matchCheckFixes(entries []obj, got orderedFindings, errs *[]string) ordered
 			*errs = append(*errs, fmt.Sprintf("%s: a fix reported for a dismissal the check did not overturn", ledgerdoc.Repr(fp)))
 		case done.byFP[fp] != nil:
 			*errs = append(*errs, fp+": reported more than once")
-		case e["outcome"] != "fixed" && e["outcome"] != "unfixed":
-			*errs = append(*errs, fmt.Sprintf("%s: an overturned dismissal ends fixed or unfixed, not %s", fp, ledgerdoc.Repr(e["outcome"])))
+		case e["outcome"] != "fixed" && e["outcome"] != "unfixed" && e["outcome"] != c.handedOn:
+			*errs = append(*errs, fmt.Sprintf("%s: an overturned dismissal ends fixed, unfixed or %s, not %s", fp, c.handedOn, ledgerdoc.Repr(e["outcome"])))
 		default:
 			done.set(fp, e)
 		}
@@ -1534,6 +1778,9 @@ func (c *checker) verdictUpdates(recorded []obj, awaiting []int, got, done order
 				update["commit"] = c.git.ResolveCommit(ledgerdoc.AsString(d["commit"]))
 			}
 			update["test"] = d["test"]
+			if ledgerdoc.Truthy(d["redesign"]) {
+				update["redesign"] = true
+			}
 		}
 		updates[n] = update
 	}

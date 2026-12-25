@@ -7,9 +7,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Repo is the repository git runs in.
@@ -33,18 +36,26 @@ func failed(format string, args ...any) error {
 // Git runs git in the repository and returns its output, trimmed. A git that
 // fails is an *Error naming the call and git's own complaint.
 func (r Repo) Git(args ...string) (string, error) {
+	out, err := r.Run(nil, nil, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
+// Run is Git with env added to the process's environment and stdin as git's
+// input, its output returned byte for byte.
+func (r Repo) Run(env []string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...) // #nosec G204 -- every call site passes a fixed git subcommand; refs and paths are its arguments, never a program to run
 	cmd.Dir = r.Dir
+	cmd.Env = append(cmd.Environ(), env...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(stdin), &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
-			return "", failed("git %s: %v", strings.Join(args, " "), err)
+			return nil, failed("git %s: %v", strings.Join(args, " "), err)
 		}
-		return "", failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String())) // [lydite:exclude_from_mutation][callers read the output only when err is nil]
+		return nil, failed("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return stdout.Bytes(), nil
 }
 
 // GitQuiet runs git and returns its output, trimmed, whether or not it
@@ -59,6 +70,82 @@ func (r Repo) GitQuiet(args ...string) string {
 // Head is the commit HEAD names.
 func (r Repo) Head() (string, error) {
 	return r.Git("rev-parse", "HEAD")
+}
+
+// keptForRemotes holds the value of each variable KeepForRemotes was given, by
+// its name.
+var keptForRemotes sync.Map
+
+// KeepForRemotes remembers, in memory, the value of each named environment
+// variable that is set, for Network to hand to git once the process's
+// environment no longer holds it. A credential can so be taken out of the
+// environment every child inherits and still reach the git calls that need it.
+func KeepForRemotes(names ...string) {
+	for _, name := range names {
+		if value, set := os.LookupEnv(name); set {
+			keptForRemotes.Store(name, value)
+		}
+	}
+}
+
+// Network is Git for a command that talks to a remote, which fails where git
+// would otherwise ask for a password. What ssh asks, and a remote that goes
+// silent, hold it as they hold any git command. Git is given the variables
+// KeepForRemotes kept, except one the process's environment holds, whose value
+// there wins.
+func (r Repo) Network(args ...string) (string, error) {
+	env := []string{"GIT_TERMINAL_PROMPT=0"}
+	keptForRemotes.Range(func(name, value any) bool {
+		if _, set := os.LookupEnv(name.(string)); !set {
+			env = append(env, fmt.Sprintf("%s=%s", name, value))
+		}
+		return true
+	})
+	out, err := r.Run(env, nil, args...)
+	return strings.TrimSpace(string(out)), err
+}
+
+// RemoteHead is the commit branch is at on remote, and "" when remote answers
+// that it has no such branch.
+func (r Repo) RemoteHead(remote, branch string) (string, error) {
+	out, err := r.Network("ls-remote", remote, "refs/heads/"+branch)
+	sha, _, _ := strings.Cut(out, "\t")
+	return sha, err
+}
+
+// FetchCommit brings commit sha and its history from remote, unless the
+// repository has it.
+func (r Repo) FetchCommit(remote, sha string) error {
+	if r.ResolveCommit(sha) != "" {
+		return nil
+	}
+	return r.fetch(remote, sha)
+}
+
+// CompleteHistory brings from remote the history a shallow clone leaves out. A
+// clone that holds its whole history asks remote for nothing.
+func (r Repo) CompleteHistory(remote string) error {
+	shallow, err := r.Git("rev-parse", "--is-shallow-repository")
+	if err != nil || shallow != "true" {
+		return err
+	}
+	path, err := r.Git("rev-parse", "--path-format=absolute", "--git-path", "shallow")
+	if err != nil {
+		return err
+	}
+	// The file lists the commits whose parents were left out.
+	cut, err := os.ReadFile(path) // #nosec G304 -- git's own list of the commits its history stops at
+	if err != nil {
+		return failed("read where this shallow clone's history stops: %v", err)
+	}
+	return r.fetch(append([]string{"--unshallow", remote}, strings.Fields(string(cut))...)...)
+}
+
+// fetch brings commits named by their id and moves no ref of the user's: the
+// empty refmap keeps the remote-tracking refs as they are.
+func (r Repo) fetch(args ...string) error {
+	_, err := r.Network(append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--refmap="}, args...)...)
+	return err
 }
 
 // Worktree returns the tracked changes, as status lines, and the untracked
@@ -82,14 +169,14 @@ func (r Repo) Worktree() ([]string, []string, error) {
 
 // IsAncestor reports whether commit a is in the history of commit b.
 func (r Repo) IsAncestor(a, b string) bool {
-	cmd := exec.Command("git", "merge-base", "--is-ancestor", a, b) // #nosec G204 -- a and b are commits read from git or the ledger, passed as arguments to a fixed subcommand
+	cmd := exec.Command("git", "merge-base", "--is-ancestor", "--end-of-options", a, b) // #nosec G204 -- a and b follow --end-of-options, so neither is read as an option
 	cmd.Dir = r.Dir
 	return cmd.Run() == nil
 }
 
 // CommitsBetween is the commits after before up to after, oldest first.
 func (r Repo) CommitsBetween(before, after string) ([]string, error) {
-	out, err := r.Git("rev-list", "--reverse", before+".."+after)
+	out, err := r.Git("rev-list", "--reverse", "--end-of-options", before+".."+after)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +229,73 @@ func (r Repo) FileAt(commit, path string) ([]byte, bool) {
 	out, err := cmd.Output()
 	return out, err == nil
 }
+
+// LineCommits is the commits that last wrote lines start to end of path as it
+// stands at commit, a line moved within the file staying with the commit that
+// wrote it. It is empty when commit names no commit, or one with no such file or
+// line: the lines are a reviewer's claim, and one git cannot place was written by
+// no commit. Blame is given the sha commit resolves to, since it would read an
+// option in commit's place, and `--output` empties the file it names.
+//
+// No commit is ignored, whatever blame.ignoreRevsFile lists. Git reads that file
+// before it can be told not to, and fails every blame where there is no such
+// file, so a blame that failed is made again under no configuration: every fix
+// would otherwise read as nobody's.
+func (r Repo) LineCommits(commit, path string, start, end int64) map[string]bool {
+	commits := map[string]bool{}
+	sha := r.ResolveCommit(commit)
+	if sha == "" {
+		return commits
+	}
+	blame := func(env ...string) (string, error) {
+		cmd := exec.Command("git", "blame", "--ignore-revs-file=", "--porcelain", "-M", fmt.Sprintf("-L%d,%d", start, end), sha, "--", path) // #nosec G204 -- the commit is a resolved sha and the path follows --, so neither is read as an option
+		cmd.Dir, cmd.Env = r.Dir, append(os.Environ(), env...)
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	out, err := blame()
+	if err != nil {
+		if env, done, bareErr := r.unconfigured(); bareErr == nil {
+			out, _ = blame(env...)
+			done()
+		}
+	}
+	for _, line := range SplitLines(out) {
+		if m := blamed.FindStringSubmatch(line); m != nil {
+			commits[m[1]] = true
+		}
+	}
+	return commits
+}
+
+// unconfigured is the environment in which git reads this repository's objects
+// under no configuration, the repository's own included: git takes a
+// configuration from a file and has no way to leave one out, so the objects are
+// read from an empty repository. done removes it.
+func (r Repo) unconfigured() (env []string, done func(), err error) {
+	objects, err := r.Git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil {
+		return nil, nil, err
+	}
+	format, err := r.Git("rev-parse", "--show-object-format")
+	if err != nil {
+		return nil, nil, err
+	}
+	dir, err := os.MkdirTemp("", "agtk-blame-")
+	if err != nil {
+		return nil, nil, err
+	}
+	done = func() { _ = os.RemoveAll(dir) }
+	if _, err := r.Git("-c", "init.templateDir=", "init", "--quiet", "--bare", "--object-format="+format, dir); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=0", "GIT_DIR=" + dir, "GIT_OBJECT_DIRECTORY=" + objects}, done, nil
+}
+
+// blamed is the line git blame --porcelain opens each blamed line with. The
+// blamed text itself starts with a tab, so none of it is read as one.
+var blamed = regexp.MustCompile(`^([0-9a-f]{40,64}) [0-9]+ [0-9]+`)
 
 // SplitLines splits text at each line break, a carriage return included.
 func SplitLines(text string) []string {

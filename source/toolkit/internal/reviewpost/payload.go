@@ -209,9 +209,13 @@ func CommentBody(f reviewrun.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n%s\n", findingHeading(f), prose(f.Issue))
 	writeDetail(&b, f, -1)
+	writeCarried(&b, f, carriedField)
 	fmt.Fprintf(&b, "\n%s\n", attribution(f))
 	// Last, and on its own line: a marker inside a paragraph is still
 	// invisible, but a reader diffing raw bodies should find it in one place.
+	if f.Carried != nil {
+		fmt.Fprintf(&b, "\n%s", CarriedMarker(*f.Carried))
+	}
 	fmt.Fprintf(&b, "\n%s\n", FingerprintMarker(f.Fingerprint()))
 	return b.String()
 }

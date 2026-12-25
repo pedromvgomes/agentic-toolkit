@@ -282,3 +282,26 @@ func TestAValidatorIsShownTheFailureScenario(t *testing.T) {
 		t.Errorf("a validator is not shown the failure scenario:\n%s", got)
 	}
 }
+
+// A finding is placed on the nearest line that holds what it quotes, and one that
+// quotes no line of the file stays where it was.
+func TestAFindingIsPlacedOnTheNearestLineItQuotes(t *testing.T) {
+	at := func(start int, quote string) Finding {
+		end := start + 1
+		return Finding{StartLine: &start, EndLine: &end, Evidence: quote}
+	}
+	const content = "same\nother\nx\nx\nx\nsame\nlast"
+	for _, c := range []struct {
+		from  int
+		quote string
+		want  int
+	}{{2, "same", 1}, {5, "same", 6}, {6, "same", 6}, {2, "gone", 2}, {2, "", 2}} {
+		got := at(c.from, c.quote).At(content)
+		if *got.StartLine != c.want || *got.EndLine != c.want+1 {
+			t.Errorf("%q from line %d is on %d to %d, want %d", c.quote, c.from, *got.StartLine, *got.EndLine, c.want)
+		}
+	}
+	if got := (Finding{Evidence: "same"}).At(content); got.StartLine != nil {
+		t.Errorf("a finding with no line is put on %d", *got.StartLine)
+	}
+}

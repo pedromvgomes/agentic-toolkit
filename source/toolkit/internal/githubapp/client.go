@@ -147,6 +147,12 @@ func (r *ReadClient) ReadReviewThreads(ctx context.Context, number int) ([]Revie
 	return threads, nil
 }
 
+// ReadCommentThreads reads every comment thread on a pull request whole. No comment
+// in it is the viewer's, whatever the credential.
+func (r *ReadClient) ReadCommentThreads(ctx context.Context, number int) ([]CommentThread, error) {
+	return r.c.ReadCommentThreads(ctx, number)
+}
+
 // ReadSubmittedReviews reads every review on a pull request, none of them by
 // the viewer.
 //
@@ -190,22 +196,44 @@ func (e *Error) Error() string {
 // grant, so the status alone does not separate them; the reset header does.
 func (e *Error) RateLimited() bool { return !e.RetryAfter.IsZero() }
 
-// do makes one request, with a bearer token the caller chose.
+// do makes one request for JSON, with a bearer token the caller chose.
 func (c *Client) do(ctx context.Context, method, path, bearer string, body any, out any) error {
+	raw, err := c.send(ctx, method, path, bearer, jsonAnswer, body)
+	if err != nil || out == nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("read GitHub's answer to %s %s: %w", method, path, err)
+	}
+	return nil
+}
+
+// answer is what a request asks GitHub to answer with: a media type, and how many
+// bytes of it are read.
+type answer struct {
+	media string
+	limit int64
+}
+
+var jsonAnswer = answer{media: "application/vnd.github+json", limit: maxBody}
+
+// send makes one request, with a bearer token the caller chose, and returns the
+// body of GitHub's answer.
+func (c *Client) send(ctx context.Context, method, path, bearer string, want answer, body any) ([]byte, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return fmt.Errorf("build the %s %s request: %w", method, path, err)
+			return nil, fmt.Errorf("build the %s %s request: %w", method, path, err)
 		}
 		reader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
 	if err != nil {
-		return fmt.Errorf("build the %s %s request: %w", method, path, err)
+		return nil, fmt.Errorf("build the %s %s request: %w", method, path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", want.media)
 	req.Header.Set("X-GitHub-Api-Version", APIVersion)
 	req.Header.Set("User-Agent", UserAgent)
 	if body != nil {
@@ -214,15 +242,15 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body any, 
 
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s %s: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, want.limit))
 	if err != nil {
-		return fmt.Errorf("read GitHub's answer to %s %s: %w", method, path, err)
+		return nil, fmt.Errorf("read GitHub's answer to %s %s: %w", method, path, err)
 	}
 	if res.StatusCode >= 300 {
-		return &Error{
+		return nil, &Error{
 			StatusCode: res.StatusCode,
 			Method:     method,
 			Path:       path,
@@ -230,13 +258,7 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body any, 
 			RetryAfter: rateLimitReset(res),
 		}
 	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("read GitHub's answer to %s %s: %w", method, path, err)
-	}
-	return nil
+	return raw, nil
 }
 
 // apiMessage pulls the human-readable half out of an error body, falling back
