@@ -15,7 +15,8 @@ one. Such a command never pushes usage itself.
 
 The same commands scope every read grant to a directory, never a bare `Read`, `Grep` or `Glob`, which
 grants every file the user can read, and call `provider.WithholdCredentials` around the run, which
-unsets the GitHub tokens and the signing key and sets them again after it.
+unsets the GitHub tokens and the signing key and sets them again after it. They build the provider
+with `provider.New`, whose runs get their own provider's sign-in variables and blanks for the others'.
 
 ## Known limit
 
@@ -25,8 +26,9 @@ file is readable to such a run. Reading it takes a model run steered by the text
 the Ingest token is write-only and revocable. Do not add a deny list to a provider that cannot apply
 one: the driver refuses it and the run never starts.
 
-Such a run also has no scoped read grant, so every other file the user can read is open to it. The
-owner accepts this until https://github.com/pedromvgomes/agentic-toolkit/issues/500 closes it.
+Such a run also has no scoped read grant: `provider.ReadOnly` confines it by sandbox mode alone, so
+every other file the user can read is open to it. This is an
+[accepted risk](https://github.com/pedromvgomes/agentic-toolkit/issues/500).
 
 On Linux, codex's `use_legacy_landlock` option also gives its commands the process namespace `agtk`
 is in, so the environment `agtk` started with, withheld variables included, is readable through
