@@ -501,6 +501,14 @@ func TestARepoReviewReadsTheNotesOfARepositoryWithoutAManifest(t *testing.T) {
 	r.must("Wrap every error.", "notes")
 }
 
+func TestARepoReviewGivesUpOnACommandThatDoesNotAnswer(t *testing.T) {
+	r := startRepoReview(t)
+	gh := filepath.Join(filepath.Dir(r.db), "bin", "gh")
+	writeTestFile(t, gh, "#!/bin/sh\nsleep 30\n")
+	t.Setenv("REPO_CODE_REVIEW_CALL_LIMIT", "0.2")
+	r.refuses("no answer within 0.2 seconds", "issues")
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")

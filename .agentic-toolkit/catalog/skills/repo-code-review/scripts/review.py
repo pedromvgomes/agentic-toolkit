@@ -68,6 +68,9 @@ FOOTER = re.compile(r"^\s*(co-authored-by:|claude-session:)|claude\.ai/code/sess
 # GitHub refuses a body over 65536 characters.
 BODY_LIMIT = 65000
 
+# Seconds a command may take. A large fetch needs minutes.
+CALL_LIMIT = float(os.environ.get("REPO_CODE_REVIEW_CALL_LIMIT", 900))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = CODE = STATE = DRAFT = ""
 
@@ -97,8 +100,26 @@ def dump(path, value):
     os.replace(tmp, path)
 
 
-def run(args, cwd=None, stdin=None):
-    r = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True)
+def call(args, cwd=None, stdin="", limit=None):
+    """Runs a command that may neither hang nor ask for a password.
+
+    The output goes to files because a helper that git leaves behind on a timeout keeps a pipe open."""
+    limit = limit or CALL_LIMIT
+    with tempfile.TemporaryFile("w+") as given, tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+        given.write(stdin)
+        given.seek(0)
+        try:
+            code = subprocess.run(args, cwd=cwd, stdin=given, stdout=out, stderr=err, timeout=limit,
+                                  env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(args, 124, "", f"no answer within {limit:g} seconds")
+        out.seek(0)
+        err.seek(0)
+        return subprocess.CompletedProcess(args, code, out.read(), err.read())
+
+
+def run(args, cwd=None, stdin=""):
+    r = call(args, cwd, stdin)
     if r.returncode != 0:
         die(f"`{' '.join(args[:4])} …` failed: {(r.stderr or r.stdout).strip()}")
     return r.stdout
@@ -152,18 +173,9 @@ def push():
     for attempt in range(4):
         if attempt:
             time.sleep(2 ** attempt)
-        # Every save waits for this one, so it may neither hang nor ask for a password. Its output goes to a
-        # file because the helper git leaves behind on a timeout keeps a pipe open.
-        with tempfile.TemporaryFile("w+") as out:
-            try:
-                r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", url,
-                                    f"HEAD:refs/heads/{p['branch']}"], cwd=STATE, stdout=out, stderr=out,
-                                   stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-            except subprocess.TimeoutExpired:
-                err = "no answer within a minute"
-                continue
-            out.seek(0)
-            err = out.read().strip()
+        # Every save waits for this one.
+        r = call(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", url, f"HEAD:refs/heads/{p['branch']}"], STATE, limit=60)
+        err = r.stderr.strip()
         if r.returncode == 0:
             return
         if "rejected" in err:
@@ -314,7 +326,7 @@ def read_notes():
         if not os.path.exists(os.path.join(root, "lock.yaml")):
             run(["agtk", "lock"], cwd=CODE)
         run(["agtk", "fetch"], cwd=CODE)
-    r = subprocess.run(["agtk", "code-review", "notes"], cwd=CODE, capture_output=True, text=True)
+    r = call(["agtk", "code-review", "notes"], CODE)
     if r.returncode != 0:
         die("agtk could not print the review notes; `agtk update` if the command is unknown to it: " + r.stderr.strip())
     sys.stderr.write(r.stderr)
@@ -390,8 +402,7 @@ def check_commit(p):
     first = gh("GET", base)["default_branch"]
     # Branches only: a commit that nothing but a tag reaches is refused too.
     for branch in dict.fromkeys([first, *(b["name"] for b in gh_list(base + "/branches?per_page=100"))]):
-        r = subprocess.run(["gh", "api", f"{base}/compare/{urllib.parse.quote(branch, safe='')}...{p['commit']}?per_page=1"],
-                           capture_output=True, text=True)
+        r = call(["gh", "api", f"{base}/compare/{urllib.parse.quote(branch, safe='')}...{p['commit']}?per_page=1"])
         if r.returncode == 0 and json.loads(r.stdout)["status"] in ("behind", "identical"):
             return
     die(f"no branch of {p['repo']} on GitHub holds {p['commit']}; push it to one first")
