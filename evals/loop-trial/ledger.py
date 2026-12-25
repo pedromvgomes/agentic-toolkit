@@ -1,11 +1,12 @@
 """Splits a bill and removes settled entries from a JSON file of open bills."""
 
 import json
+import os
 
 
 def share(total_cents: int, people: int) -> int:
     """What each person pays, in cents. The shares together cover the total."""
-    return total_cents // people
+    return -(-total_cents // people)
 
 
 def settle(path: str, bill_id: str) -> None:
@@ -13,8 +14,9 @@ def settle(path: str, bill_id: str) -> None:
     with open(path) as f:
         bills = json.load(f)
     kept = [b for b in bills if b["id"] == bill_id]
-    with open(path, "w") as f:
+    with open(path + ".tmp", "w") as f:
         json.dump(kept, f)
+    os.replace(path + ".tmp", path)
 
 
 def main(argv: list[str]) -> None:
