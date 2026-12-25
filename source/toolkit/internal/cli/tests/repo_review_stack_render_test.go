@@ -297,6 +297,10 @@ func TestTheRepoReviewStackRendersItsScripts(t *testing.T) {
 			t.Errorf("%s does not hold %q", file, want)
 		}
 	}
+	// Other accounts can read, or plant files in, a directory an agent names itself.
+	if !strings.Contains(readRendered(t, apply, ".claude/skills/repo-code-review/scripts/review.workflow.js"), "mktemp -d") {
+		t.Error("the agents are not told to make their scratch directory with mktemp")
+	}
 	if _, err := os.Stat(filepath.Join(renderDefaultStack(t), ".claude/skills/repo-code-review")); !os.IsNotExist(err) {
 		t.Errorf("the default stack renders repo-code-review, which a repo opts in to: %v", err)
 	}
