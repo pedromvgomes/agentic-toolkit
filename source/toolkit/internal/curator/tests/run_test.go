@@ -542,13 +542,22 @@ func TestADryRunCannotDeleteNotes(t *testing.T) {
 	}
 }
 
-func TestTheIngestTokenDoesNotReachTheChild(t *testing.T) {
-	t.Setenv("AGTK_USAGE_TOKEN", "secret-token")
+func TestNoCredentialVariableReachesTheChild(t *testing.T) {
+	names := []string{"AGTK_USAGE_TOKEN", "GH_TOKEN", "AGTK_SIGNING_KEY_B64"}
+	for _, name := range names {
+		t.Setenv(name, "secret")
+	}
 	fake, _, err := run(t, curatedEnvelope, curator.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := fake.Recorded(t).Env["AGTK_USAGE_TOKEN"]; ok {
-		t.Errorf("AGTK_USAGE_TOKEN reached the model process: %q", v)
+	env := fake.Recorded(t).Env
+	for _, name := range names {
+		if _, ok := env[name]; ok {
+			t.Errorf("%s reached the model process", name)
+		}
+	}
+	if os.Getenv("GH_TOKEN") != "secret" {
+		t.Error("the GitHub token did not come back after the run")
 	}
 }
