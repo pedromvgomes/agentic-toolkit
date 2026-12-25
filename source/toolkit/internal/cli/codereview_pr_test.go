@@ -1228,18 +1228,30 @@ func TestALocalRunThatReachesThePanelScrubsDispatchSecretsFirst(t *testing.T) {
 // The loop's state is saved through git after the panel, by when the environment
 // holds no token.
 func TestAGitCallToARemoteStillGetsTheTokenAfterAReview(t *testing.T) {
-	work, _, _ := prRepo(t)
-	t.Setenv("GH_TOKEN", "ghp_after_review")
-
-	env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: work}
-	_ = codeReviewRun(context.Background(), env, reviewTarget{context: "worktree"}, runFlags{})
-
-	if _, set := os.LookupEnv("GH_TOKEN"); set {
-		t.Fatal("the review left the token in the environment")
-	}
-	got, err := reviewgit.Repo{Dir: work}.Network("-c", "alias.show-token=!printenv GH_TOKEN", "show-token")
-	if err != nil || got != "ghp_after_review" {
-		t.Errorf("git was given %q, %v, want the token", got, err)
+	for name, runReview := range map[string]func(*testing.T){
+		"local": func(t *testing.T) {
+			work, _, _ := prRepo(t)
+			env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: work}
+			_ = codeReviewRun(context.Background(), env, reviewTarget{context: "worktree"}, runFlags{})
+		},
+		"pull request": func(t *testing.T) {
+			work, baseSHA, headSHA := prRepo(t)
+			runPR(t, work, runFlags{}, prDoer(baseSHA, headSHA, reviewOf(headSHA, true, "looks good to me"), noThreads))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The kept value outlives a test, so each run looks for its own.
+			token := "after a " + name + " review"
+			t.Setenv("GH_TOKEN", token)
+			runReview(t)
+			if _, set := os.LookupEnv("GH_TOKEN"); set {
+				t.Fatal("the review left the token in the environment")
+			}
+			got, err := reviewgit.Repo{Dir: t.TempDir()}.Network("-c", "alias.show-token=!printenv GH_TOKEN", "show-token")
+			if err != nil || got != token {
+				t.Errorf("git was given %q, %v, want %q", got, err, token)
+			}
+		})
 	}
 }
 
