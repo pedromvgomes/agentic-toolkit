@@ -380,14 +380,16 @@ func grant(t *testing.T, opts curator.Options) []string {
 // hold back leaves the store one misreading away from being edited by a run
 // whose whole purpose was to touch nothing.
 func TestADryRunIsHandedNoWritingTools(t *testing.T) {
-	granted := strings.Join(grant(t, curator.Options{DryRun: true, CandidatesDir: "/repo/candidates"}), "\x00")
+	tools := grant(t, curator.Options{DryRun: true, CandidatesDir: "/repo/candidates"})
+	assertReadsStayInside(t, tools)
+	granted := strings.Join(tools, "\x00")
 
 	for _, forbidden := range []string{"Write", "Edit", "memory anchor", "memory index", "Bash(rm "} {
 		if strings.Contains(granted, forbidden) {
 			t.Errorf("a dry run was granted %q", forbidden)
 		}
 	}
-	if !strings.Contains(granted, "Read") || !strings.Contains(granted, "memory candidates") {
+	if !strings.Contains(granted, "memory candidates") {
 		t.Errorf("a dry run cannot read the backlog it is meant to report on: %q", granted)
 	}
 }
