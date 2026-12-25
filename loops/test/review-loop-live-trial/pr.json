@@ -507,6 +507,7 @@
       "thread": 5051208776
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "3bfeb452d32b",
       "id": "3wlixk5f7kpl",
@@ -516,7 +517,8 @@
         "stop"
       ],
       "pass": 2,
-      "relay_run": 51692858731
+      "relay_run": 51692858731,
+      "thread": 5051228769
     }
   ],
   "raised": [
