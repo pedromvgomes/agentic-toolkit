@@ -79,9 +79,16 @@ func TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget(t *testi
 	}
 	// Without the exception, a user confirms a paraphrase of an issue's request and
 	// the author's text is lost from the body it is carried into.
-	verbatim := "Text a skill says to show or carry verbatim goes unchanged"
-	if !strings.Contains(strings.Join(strings.Fields(body), " "), verbatim) {
-		t.Errorf("%s does not say %q", callerToolsInstruction, verbatim)
+	exact := "Text a skill shows in a fenced block or carries unchanged goes word for word"
+	if !strings.Contains(strings.Join(strings.Fields(body), " "), exact) {
+		t.Errorf("%s does not say %q", callerToolsInstruction, exact)
+	}
+	// The exception is keyed to the wording of the command it protects.
+	const command = "commands/plan-initiative.md"
+	shown := "show the request to the user in a fenced block"
+	rendered := readRendered(t, renderFeatureFlowStack(t), ".claude/"+command)
+	if !strings.Contains(strings.Join(strings.Fields(rendered), " "), shown) {
+		t.Errorf("%s does not say %q", command, shown)
 	}
 }
 
