@@ -505,6 +505,17 @@
       ],
       "pass": 1,
       "thread": 5051208776
+    },
+    {
+      "closed": false,
+      "finding": "3bfeb452d32b",
+      "id": "3wlixk5f7kpl",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 2
     }
   ],
   "raised": [
