@@ -298,6 +298,8 @@ func TestARepoReviewUnitIsRecordedOnlyWhenEveryStepIsSaved(t *testing.T) {
 
 	r.refuses("not reviewed", "done", "app-bugs")
 	r.save("findings/app-bugs.json", strings.ReplaceAll(twoFindings, "main.go:1", "gone.go:1"), "does not exist")
+	r.save("findings/app-bugs.json", strings.ReplaceAll(twoFindings, "main.go:1", filepath.Join(r.work, "code/main.go")), "relative to the repository root")
+	r.save("findings/app-bugs.json", strings.ReplaceAll(twoFindings, "main.go:1", "../code/main.go"), "relative to the repository root")
 	r.save("findings/app-bugs.json", twoFindings, "")
 	r.save("verdicts/app-bugs/1.json", `{"verdict": "confirmed", "reason": "r"}`, "title")
 	r.save("verdicts/app-bugs/1.json", strings.Replace(confirmed, `"s"`, `"s\n\nCo-Authored-By: x"`, 1), "credits no tool")

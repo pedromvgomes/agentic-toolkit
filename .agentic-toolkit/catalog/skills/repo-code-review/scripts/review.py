@@ -291,7 +291,9 @@ def check_locations(value, where):
         die(f'{where}: "locations" must be a non-empty list of path:line')
     for loc in locations:
         path = LOCATION.fullmatch(loc)["path"]
-        if not os.path.exists(os.path.join(CODE, path)):
+        # An absolute path would show the user's directories in a published issue.
+        inside = not os.path.isabs(path) and os.path.normpath(path).split("/")[0] != ".."
+        if not inside or not os.path.exists(os.path.join(CODE, path)):
             die(f"{where}: {path} does not exist at the reviewed commit; paths are relative to the repository root")
 
 
