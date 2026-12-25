@@ -51,7 +51,7 @@ func newCodeReviewSpec() *spec.Command {
 		Commands: []*spec.Command{
 			newCodeReviewRunSpec(), newCodeReviewApproveSpec(seam), newCodeReviewPostSpec(seam),
 			newCodeReviewInitializeSpec(), newCodeReviewInitSpec(), newCodeReviewExplainSpec(seam),
-			newCodeReviewPanelsSpec(), newCodeReviewSignalsSpec(), newCodeReviewLoopSpec(), newCodeReviewTriageSpec(),
+			newCodeReviewPanelsSpec(), newCodeReviewSignalsSpec(), newCodeReviewNotesSpec(), newCodeReviewLoopSpec(), newCodeReviewTriageSpec(),
 			newCodeReviewAcceptSpec(),
 		},
 	}

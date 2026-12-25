@@ -522,6 +522,12 @@ its own change is judged against (ADR 0045). A note the branch adds is
 therefore not read until it has merged. `--dry-run` names the notes that apply,
 and `--json` lists them under `notes`, the notes a stack carries included.
 
+`agtk code-review notes` prints every note at a commit (`--ref`, `HEAD` by
+default) with the paths it applies to and what it includes, the notes a stack
+carries first. It is for a reader with no change to match the paths against,
+such as the `repo-code-review` skill of the `repo-review` stack, whose reviewers
+hold the whole repository to them.
+
 ### Notes a stack carries
 
 A stack may list **review notes** in a `review-notes:` list, as definitions of
