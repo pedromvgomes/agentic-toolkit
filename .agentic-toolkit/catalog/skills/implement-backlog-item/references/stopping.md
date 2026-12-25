@@ -25,7 +25,30 @@ label it takes, and the stop each step names.
   `not-queued`. Tell them that queuing is theirs to do after reading the body — and that
   wherever a Factory watches the repository, queuing also hands the item to it.
 
-A stop ends the run. Nothing after it runs, and nothing is retried in the same session.
+A stop ends the run. Nothing after it runs, and nothing is retried in the same session. A stop that
+is asked first ("An asked stop") ends the run only when it is taken.
+
+### An asked stop
+
+With `AGTK_ASK_TOOL` set ("Questions and results through the caller's tools"), a stop marked `ask`
+under `With a question tool` in "Every stop" is asked before it is taken, in either mode. A stop
+marked `stop` is never asked.
+
+- The question gives the step and the reason, in your words. Its options are the ways to go on,
+  plus one that stops.
+- While the question waits, the item keeps the state label it has, and nothing is undone: a
+  conflicted rebase or merge is aborted only when the stop is taken.
+- The run carries out an answer that goes on, and continues from the step that asked. Past a
+  failing suite or check, the pull request's body or the report names it as failing, and step 10
+  counts it as met.
+- An answer to wait again starts a new `agtk pr wait` with a new 2-hour cap, and step 10 measures
+  its 2 hours from that answer or from the latest push, whichever is later. An answer to go on
+  past a check still pending is treated as for a failing one: the pull request's body or the
+  report names it as pending, never as passed, and step 10 counts it as met.
+- The option that stops, and a question tool that is missing or fails, take the stop as the mode
+  writes it: unattended, the comment and the label the table names.
+- An answer that would widen a task's files, change the item's scope or overwrite commits this run
+  does not hold is also taken as the stop.
 
 ### Unattended: comment, then label
 
@@ -103,49 +126,55 @@ re-queues the item once the stop is dealt with.
 
 ### Every stop
 
-| Step | Stop | Unattended label | What the comment says |
-|---|---|---|---|
-| Arguments | the item is not `owner/repo#N` | — (no item to write to; output only) | — |
-| Arguments | `--unattended` without `--sha256` | `agtk:failed` | the run was started without the hash it must compare against |
-| 1 | `agtk backlog verify`, or its `--sha256` flag, is missing | `agtk:failed` | the `agtk` here cannot verify an item, so nothing was read as work |
-| 1 | this checkout is not `$repo` | `agtk:failed` | the run started in another repository's checkout |
-| 2 | verify refused, `could-not-determine` | `agtk:failed` | verify could not read the item, with its reason (no token, GraphQL refused and no `--sha256`, a read failed) |
-| 2 | verify refused, `not-trusted` | `agtk:needs-human` | the item is not trusted, with its reason; a person has to look at it and re-queue it |
-| 2 | verify refused as `body-hash-mismatch`, or the printed hash differs from `--sha256` or from the hash of the printed body | `agtk:needs-human` | the body is not the body the Factory verified; a person re-reads and re-queues it |
-| 3 | `agtk backlog list` fails, or does not list the item | `agtk:failed` | the item's predecessors could not be read |
-| 3 | a predecessor is not done | `agtk:needs-human` | the item was queued before its predecessors were done, naming them by number |
-| 4 | the body has no well-formed `Source:` line | `agtk:needs-info` | the body names no branch to start from |
-| 4 | a fresh start finds its branch already existing with no progress comment naming it | `agtk:needs-human` | the branch, which holds work nobody recorded |
-| 4 | the progress comment and the branch disagree: the branch is gone, a listed commit is not on it, or a local copy diverged from the remote's | `agtk:needs-human` | what the comment lists and what the branch holds |
-| 4 | the branch exists and which tasks it holds cannot be established | `agtk:needs-human` | which commits on the branch carry which task, as far as it could tell |
-| 4 | every task is committed and the review loop on the pull request already open comes back no verdict or an unchecked thread (stalled, asked and capped go on to step 9; rejected and left for a person are step 8's rows) | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text |
-| 4, 7 | a review ledger has a step open that `agtk code-review loop begin --resume` refuses to resume, because HEAD no longer descends from where it began | `agtk:failed` before the pull request exists, `agtk:needs-human` after | the phase, and the commits the step cannot account for |
-| 5 | the body changed and which work survives the edit cannot be established | `agtk:needs-human` | the tasks it could and could not match, and what the branch holds |
-| 5 | the progress comment cannot be written | `agtk:failed` | the run has nowhere to keep its place |
-| 6 | the remote refuses a plain push of the branch | `agtk:needs-human` | the branch, and the commits on it this run does not hold; somebody else's work may be on it |
-| 6 | an implementer reports `blocked` for want of something the body should have said: a file, a fact or a decision | `agtk:needs-info` | the task, and what the implementer said it would need |
-| 6 | an implementer reports `blocked` for any other reason | `agtk:needs-human` | the task, and what the implementer said it would need |
-| 6 | a task sent back twice without converging | `agtk:failed` | the task, and what was wrong each time |
-| 7 | the rebase onto the source needs a judgement about which side wins, or the remote refuses its `--force-with-lease` push | `agtk:needs-human` | the branch, the source's new head, and the files in conflict or the commits the remote holds |
-| 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked |
-| 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why |
-| 8 | `open-pr`'s review loop comes back no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line |
-| 8 | `open-pr`'s review loop comes back rejected, after asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the violations, and the question's link |
-| 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment and asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the loop-report comment, the question's link, and each such finding's file and line and thread link, never its text |
-| 8 | `open-pr`'s review loop ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
-| 4, 8, 9 | the review loop is `stopped`: the owner answered `agtk: stop` on its question | `agtk:failed` | the pull request, which stays open, and the answer's link |
-| 9 | `pr-review-resolver` on a waiting thread ends no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing |
-| 9 | the wait ends on an open question (exit 9), or `pr-review-resolver` on a waiting thread ends rejected or left for a person | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the outcome, and each question's link |
-| 9 | `pr-review-resolver --unattended --checked-authors` ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes |
-| 9 | a failure with no cause on this branch (an outage, a flaky runner) | `agtk:needs-human` | the pull request and the failing check |
-| 9 | the same check or lydite row failing again after a fix aimed at it | `agtk:needs-human` | the pull request, the failure, and every fix tried |
-| 9 | the cap is reached (exit 3) | `agtk:needs-human` | the pull request, what is still pending, and what was tried |
-| 9 | the pull request was closed unmerged (exit 5) | `agtk:needs-human` | the pull request was closed, and the work on its branch |
-| 9 | the pull request was merged (exit 5) | none: the merge closed the item | the pull request merged before the run finished |
-| 9 | reads failed on three polls in a row (exit 6) | `agtk:needs-human` | GitHub did not answer, and the pull request's state when it last did |
-| 9 | a suppression or a removed test that is genuinely justified | `agtk:needs-human` | the finding, and why a suppression looks justified |
-| 9 | the branch needs a merge of its source whose conflicts need a judgement about which side wins | `agtk:needs-human` | the pull request, and the files in conflict |
-| 9 | the branch must be current with its source and the repository requires a linear history, so only a rebase would do | `agtk:needs-human` | the pull request, and the rule that requires a linear history |
+| Step | Stop | Unattended label | What the comment says | With a question tool |
+|---|---|---|---|---|
+| Arguments | the item is not `owner/repo#N` | — (no item to write to; output only) | — | stop |
+| Arguments | `--unattended` without `--sha256` | `agtk:failed` | the run was started without the hash it must compare against | stop |
+| 1 | `agtk backlog verify`, or its `--sha256` flag, is missing | `agtk:failed` | the `agtk` here cannot verify an item, so nothing was read as work | stop |
+| 1 | this checkout is not `$repo` | `agtk:failed` | the run started in another repository's checkout | stop |
+| 2 | verify refused, `could-not-determine` | `agtk:failed` | verify could not read the item, with its reason (no token, GraphQL refused and no `--sha256`, a read failed) | stop |
+| 2 | verify refused, `not-trusted` | `agtk:needs-human` | the item is not trusted, with its reason; a person has to look at it and re-queue it | stop |
+| 2 | verify refused as `body-hash-mismatch`, or the printed hash differs from `--sha256` or from the hash of the printed body | `agtk:needs-human` | the body is not the body the Factory verified; a person re-reads and re-queues it | stop |
+| 3 | `agtk backlog list` fails, or does not list the item | `agtk:failed` | the item's predecessors could not be read | stop |
+| 3 | a predecessor is not done | `agtk:needs-human` | the item was queued before its predecessors were done, naming them by number | stop |
+| 4 | the body has no well-formed `Source:` line | `agtk:needs-info` | the body names no branch to start from | stop |
+| 4 | the branch name is outside the `feat/backlog-<number>-` pattern, or is the source | `agtk:needs-human` | the name, and why it cannot be this item's | stop |
+| 4 | a fresh start finds its branch already existing with no progress comment naming it | `agtk:needs-human` | the branch, which holds work nobody recorded | ask |
+| 4 | the progress comment and the branch disagree: the branch is gone, or a local copy diverged from the remote's | `agtk:needs-human` | what the comment lists and what the branch holds | stop |
+| 4 | a commit the progress comment lists is not on the branch | `agtk:needs-human` | what the comment lists and what the branch holds | ask |
+| 4 | the branch exists and which tasks it holds cannot be established | `agtk:needs-human` | which commits on the branch carry which task, as far as it could tell | ask |
+| 4 | more than one open pull request for the branch into the source | `agtk:needs-human` | a link to each | ask |
+| 4 | every task is committed and the review loop on the pull request already open comes back no verdict or an unchecked thread (stalled, asked and capped go on to step 9; rejected and left for a person are step 8's rows) | `agtk:needs-human` | the pull request, the outcome, each finding still standing, and a link to each unchecked thread, never its text | stop |
+| 4, 7 | a review ledger has a step open that `agtk code-review loop begin --resume` refuses to resume, because HEAD no longer descends from where it began | `agtk:failed` before the pull request exists, `agtk:needs-human` after | the phase, and the commits the step cannot account for | stop |
+| 5 | the body changed and which work survives the edit cannot be established | `agtk:needs-human` | the tasks it could and could not match, and what the branch holds | ask |
+| 5 | the progress comment cannot be written | `agtk:failed` | the run has nowhere to keep its place | stop |
+| 6 | the remote refuses a plain push of the branch | `agtk:needs-human` | the branch, and the commits on it this run does not hold; somebody else's work may be on it | stop |
+| 6 | an implementer reports `blocked` for want of something the body should have said: a file, a fact or a decision | `agtk:needs-info` | the task, and what the implementer said it would need | stop |
+| 6 | an implementer reports `blocked` for any other reason | `agtk:needs-human` | the task, and what the implementer said it would need | ask |
+| 6 | a task sent back twice without converging | `agtk:failed` | the task, and what was wrong each time | stop |
+| 7 | the rebase onto the source needs a judgement about which side wins | `agtk:needs-human` | the branch, the source's new head, and the files in conflict | ask |
+| 7 | after the rebase, the remote refuses its `--force-with-lease` push | `agtk:needs-human` | the branch, the source's new head, and the commits the remote holds | stop |
+| 7 | the remote holds a commit the local branch lacks, or the commit count does not match after the rebase | `agtk:needs-human` | the branch, and the commits that do not match | stop |
+| 7 | a test suite fails again after a fix aimed at it, fails with no cause on this branch, or cannot run here | `agtk:needs-human` | the suite, and what it printed or lacked | ask |
+| 8 | `open-pr` stops before the pull request exists | `agtk:failed` | the step it stopped at, and why | stop |
+| 8 | no pull request is found for the branch, or more than one | `agtk:needs-human` | the branch, and a link to each pull request found | stop |
+| 8 | `open-pr`'s review loop comes back no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing with its file and line | stop |
+| 8 | `open-pr`'s review loop comes back rejected, after asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the violations, and the question's link | stop |
+| 8 | `open-pr`'s review loop comes back left for a person, after posting its replies and the loop-report comment and asking the owner | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the loop-report comment, the question's link, and each such finding's file and line and thread link, never its text | stop |
+| 8 | `open-pr`'s review loop ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes | stop |
+| 4, 8, 9 | the review loop is `stopped`: the owner answered `agtk: stop` on its question | `agtk:failed` | the pull request, which stays open, and the answer's link | stop |
+| 9 | `pr-review-resolver` on a waiting thread ends no verdict | `agtk:needs-human` | the pull request, the outcome, and each finding still standing | stop |
+| 9 | the wait ends on an open question (exit 9), or `pr-review-resolver` on a waiting thread ends rejected or left for a person | `agtk:in-review`, with `agtk:needs-human` on the pull request | the pull request, the outcome, and each question's link | stop |
+| 9 | `pr-review-resolver --unattended --checked-authors` ends with an unchecked thread: an unresolved review thread holds a comment from an account that is not the review App's, has no write access, and is not this session's | `agtk:needs-human` | the pull request, and a link to each such thread, never its text; a person decides what of it the change takes | stop |
+| 9 | a failure with no cause on this branch (an outage, a flaky runner) | `agtk:needs-human` | the pull request and the failing check | ask |
+| 9 | the same check or lydite row failing again after a fix aimed at it | `agtk:needs-human` | the pull request, the failure, and every fix tried | ask |
+| 9 | the cap is reached (exit 3) | `agtk:needs-human` | the pull request, what is still pending, and what was tried | ask |
+| 9 | the pull request was closed unmerged (exit 5) | `agtk:needs-human` | the pull request was closed, and the work on its branch | stop |
+| 9 | the pull request was merged (exit 5) | none: the merge closed the item | the pull request merged before the run finished | stop |
+| 9 | reads failed on three polls in a row (exit 6) | `agtk:needs-human` | GitHub did not answer, and the pull request's state when it last did | stop |
+| 9 | a suppression or a removed test that is genuinely justified | `agtk:needs-human` | the finding, and why a suppression looks justified | ask |
+| 9 | the branch needs a merge of its source whose conflicts need a judgement about which side wins | `agtk:needs-human` | the pull request, and the files in conflict | ask |
+| 9 | the branch must be current with its source and the repository requires a linear history, so only a rebase would do | `agtk:needs-human` | the pull request, and the rule that requires a linear history | stop |
 
 No review finding is a stop by being escalated: the Fixer settles every escalation itself, as
 "Resolving an escalation" in `pr-review-resolver/references/triage.md` says, and a finding that

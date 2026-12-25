@@ -1,0 +1,6 @@
+[
+  {
+    "pattern": "^#+.*\\bplan\\b",
+    "answer": { "option": "^\\s*(approve|yes\\b|accept)" }
+  }
+]

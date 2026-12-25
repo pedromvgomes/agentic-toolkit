@@ -3,15 +3,16 @@ name: write-feature
 description: |
   Write one Feature, the GitHub issue that says for people what one behaviour of the product is and, wherever it touches a screen,
   shows a mockup of every screen, and create the stubs of its backlog items. Makes the mockups in Penpot (or SVG), shows them to the
-  user before anything reaches GitHub, and embeds them pinned to a commit on the `mockups` branch. Owns the Feature's body format,
-  links and labels; written by /plan-initiative after approval; never queues anything. Trigger on "write a feature", "mock up this
-  feature", "put this feature on the backlog".
+  user before anything reaches GitHub (with `AGTK_ASK_TOOL` set, pushes them first and asks with their permalinks), and embeds them
+  pinned to a commit on the `mockups` branch. Owns the Feature's body format, links and labels; written by /plan-initiative after
+  approval; never queues anything. Trigger on "write a feature", "mock up this feature", "put this feature on the backlog".
 extensions:
   claude:
     argument_hint: "[owner/repo#N to update] [the initiative's number] [what the feature must do]"
 requires:
   # The Feature's body is checked for a diagram before it is posted and for its render after.
   - skills/issue-diagrams
+  - instructions/caller-named-tools
 ---
 
 # Write feature
@@ -62,58 +63,97 @@ source.
 Keep the images in a scratch directory named for the Feature, one file per screen with a
 lower-case hyphenated name.
 
-**Show them to the user before anything reaches GitHub.** Open each (the PNG or SVG path, and the
-Penpot link when there is one), say what each shows, and wait for a yes. A change request loops
-back here. Nothing is pushed and no issue is written until the user has seen the pictures.
+**Without `AGTK_ASK_TOOL`, show them to the user before anything reaches GitHub.** Open each (the
+PNG or SVG path, and the Penpot link when there is one), say what each shows, and wait for a yes. A
+change request loops back here. Nothing is pushed and no issue is written until the user has seen
+the pictures.
+
+**With `AGTK_ASK_TOOL` set, showing and publishing swap,** because the user cannot open files in the
+session. Push the images first (step 3), then ask through that tool, giving each screen's permalink,
+what it shows and the Penpot link when there is one. In a private repository, the question also says
+that the pictures open only for a signed-in viewer. A change request pushes a new commit and asks
+again. No issue is written until the pictures are approved. The Feature's body holds the permalinks
+of the approved commit; pictures that were not approved stay in the branch.
 
 ## 3 — Publish them
 
 The images live on an unprotected orphan branch, `mockups`, which this skill pushes to directly:
 no pull request, since a specification session has no business opening a change to the code's
 history to record a picture. The Feature's body embeds each by a permalink pinned to a commit, so
-the picture a person verified is the picture the body keeps showing. The directory is
-`<feature number>-<slug>/` so no two Features collide; the Feature has to exist first (step 4,
-created without screens) so that its number is known.
+the picture a person verified is the picture the body keeps showing. The directory keeps Features
+from colliding:
+
+- Without `AGTK_ASK_TOOL` it is `<feature number>-<slug>/`; the
+  Feature has to exist first (step 4, created without screens) so that its number is known.
+- With it set, it is `<slug>-<8 random hex digits>/`, since the pictures are pushed before a new
+  Feature has a number. The digits come from `openssl rand -hex 4`, run once: a change request reuses the directory.
 
 The commit subject carries the Feature's title, so it reaches git through a file and never the
 command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
 title is final and matching no line of it, as the `issue-diagrams` skill's title rule says, and the
-block below then runs as one Bash call.
+block below then runs as one Bash call. Its first two lines are its inputs. Write them out in full,
+since shell variables do not survive between calls: the path of every picture, one quoted argument
+each, and the directory without its closing slash.
 
 ```bash
-tmp="$(mktemp -d)"
-if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
-  git fetch origin mockups
-  git worktree add --detach "$tmp" origin/mockups
-else
-  git worktree add --detach "$tmp" HEAD
-  git -C "$tmp" checkout --orphan mockups
-  git -C "$tmp" rm -rf -q .
-  git -C "$tmp" clean -fdxq
-fi
-mkdir -p "$tmp/$dir" && cp "$scratch"/*.png "$scratch"/*.svg "$tmp/$dir/" 2>/dev/null
-git -C "$tmp" add "$dir"
-msg="$(mktemp)"
-cat > "$msg" <<'MMD_<hex>'
+(
+set -- '<path of a picture>' '<path of the next picture>'
+dir='<directory>'
+[ $# -gt 0 ] || { echo "no picture is named" >&2; exit 1; }
+tmp="$(mktemp -d)" && branch="mockups-$(openssl rand -hex 4)" || exit 1
+trap 'git worktree remove --force "$tmp/tree"; git branch -qD "$branch" 2>/dev/null; rm -rf "$tmp"' EXIT
+cat > "$tmp/msg" <<'MMD_<hex>' || exit 1
 docs(mockups): <feature title>
 MMD_<hex>
-git -C "$tmp" commit -F "$msg"
-rm -f "$msg"
-git -C "$tmp" push origin HEAD:refs/heads/mockups
-sha="$(git -C "$tmp" rev-parse HEAD)"
-git worktree remove --force "$tmp"
+{
+  # The temporary worktree stays empty: only its index is filled, so no ignore rule or filter applies.
+  tip="$(git ls-remote origin refs/heads/mockups)" || exit 1
+  if [ -n "$tip" ]; then
+    git fetch origin refs/heads/mockups &&
+      git worktree add --detach --no-checkout "$tmp/tree" FETCH_HEAD &&
+      git -C "$tmp/tree" read-tree HEAD || exit 1
+  else
+    git worktree add --detach --no-checkout "$tmp/tree" HEAD &&
+      git -C "$tmp/tree" symbolic-ref HEAD "refs/heads/$branch" || exit 1
+  fi
+  for f in "$@"; do
+    blob="$(git hash-object -w --no-filters -- "$f")" &&
+      git -C "$tmp/tree" update-index --add --cacheinfo "100644,$blob,$dir/${f##*/}" || exit 1
+  done
+  git -C "$tmp/tree" diff --cached --quiet || git -C "$tmp/tree" commit -q -F "$tmp/msg" || exit 1
+  sha="$(git -C "$tmp/tree" rev-parse HEAD)" &&
+    repo="$(git remote get-url --push origin | sed -E 's#/*$##; s#\.git$##; s#^.*[:/]([^:/]+/[^:/]+)$#\1#')" || exit 1
+  for f in "$@"; do
+    file="$dir/${f##*/}"
+    [ "$(git rev-parse "${sha}:$file")" = "$(git hash-object --no-filters -- "$f")" ] ||
+      { echo "the commit does not hold $f; two pictures may share a file name"; exit 1; }
+    jq -rn --arg at "https://github.com/$repo/blob/$sha/" --arg file "$file" \
+      '$at + ($file | split("/") | map(@uri) | join("/")) + "?raw=true"' >> "$tmp/links" || exit 1
+  done
+  git push origin "${sha}:refs/heads/mockups" || exit 1
+} >&2
+cat "$tmp/links"
+)
 ```
 
-Never force-push, never delete the branch and never rewrite its history: a permalink is valid only
-while its commit stays reachable from some ref. A push the remote refuses as non-fast-forward is
-fetched, rebased and pushed again. A push refused for any other reason, such as a protected branch,
-is a **stop**: say so, and do not route the write through a pull request or any other branch.
+The block prints one permalink per named picture, in the order they are named, and only after a push
+that landed. It reads each back from the commit, which must hold that very picture, so a run that
+printed nothing published nothing you may link to. A picture that has not changed gets a permalink
+too. The block removes its temporary worktree and branch however it ends.
 
-The image URL for each screen is:
+Never force-push, never delete the branch and never rewrite its history: a permalink is valid only
+while its commit stays reachable from some ref. When the remote refuses the push because the branch
+moved, run the block again. A push refused for any other reason, such as a protected branch, is a
+**stop**: say so, and do not route the write through a pull request or any other branch.
+
+Each printed line is the image URL of one screen, in this shape:
 
 ```
 https://github.com/<owner>/<repo>/blob/<sha>/<dir>/<file>?raw=true
 ```
+
+Copy it whole, wherever a permalink is asked for or embedded. Never put one together by hand: a
+screen without a printed line has no permalink.
 
 In a private repository those images render for signed-in viewers only. Say so when the repository
 is private.
@@ -152,13 +192,16 @@ unreviewed write even after the plan was approved. Change a body by editing its 
 tools, then write it; several issues are several calls. Where GraphQL is refused, the git
 instruction's REST forms stand in for `gh issue`.
 
+With `AGTK_ASK_TOOL` set, the body carries the approved permalinks from the start.
+
 The title is what the product does after this Feature, written to a file under its own fresh
 delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
 `MMD_<hex>` stands for that delimiter, generated in a Bash call of its own once the title is final:
 
 ```bash
 body="$(mktemp)"
-# write the body into "$body", following the template; screens carry no images yet on a first pass
+# write the body into "$body", following the template
+# without AGTK_ASK_TOOL, screens carry no images yet on a first pass
 title="$(mktemp)"
 cat > "$title" <<'MMD_<hex>'
 <what the product does after this Feature>
@@ -169,8 +212,8 @@ feature="${url##*/}"
 rm -f "$title"
 ```
 
-Once the mockups are published, put each permalink and the Penpot link into the body and write it
-back:
+Without it, once the mockups are published, put each permalink and the Penpot link into the
+body and write it back:
 
 ```bash
 gh issue edit "$feature" --repo "$repo" --body-file "$body"

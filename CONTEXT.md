@@ -1030,8 +1030,8 @@ asked, and never stands in for queuing a **Backlog item** or for a permission.
 _Avoid_: ask tool, prompt, approval tool
 
 **Result tool**:
-The tool a session's caller names for what the session ends with: its report, the reason for a stop,
-and any finished issues, which the caller then writes. Called once, by the skill the caller started.
+The tool a session's caller names for what the session ends with: its report, with links to the issues
+it wrote, and the reason for a stop. Called once, by the skill the caller started.
 _Avoid_: finish tool, output, callback
 
 ### Merge

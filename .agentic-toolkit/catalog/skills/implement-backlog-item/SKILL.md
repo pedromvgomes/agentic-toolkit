@@ -13,6 +13,7 @@ requires:
   - skills/review-pull-request
   - skills/pr-review-resolver
   - instructions/git
+  - instructions/caller-named-tools
 extensions:
   claude:
     argument_hint: "owner/repo#N [--unattended --sha256 <hash>] [--trusted-app <slug>]"
@@ -88,8 +89,9 @@ its reason and what they can do next. The only label changes are the pickup swap
 
 **Unattended** (`--unattended`). Nobody is present, so:
 
-- **Nothing waits for a yes.** Every place the interactive path waits, this path proceeds — or,
-  where the question is one only a person can answer, stops with `agtk:needs-human`.
+- **Nothing waits for a yes**, bar a stop asked first ("Stopping"). Every place the interactive
+  path waits, this path proceeds — or, where the question is one only a person can answer, stops
+  with `agtk:needs-human`.
 - **Push after every task**, once it is committed, so the work outlives the sandbox it runs in:
   `git push -u origin "$branch"`.
 - **Every stop is a comment on the item plus a label**, as the next section spells out.
@@ -125,6 +127,9 @@ the way the stop's own comment is.
 A stop ends the run. Nothing after it runs, and nothing is retried in the same session. Every
 step below says where it stops; **read `references/stopping.md` at the first stop**, for how a stop
 is written, which label it takes and the full list of stops by step.
+
+With `AGTK_ASK_TOOL` set, a stop marked `ask` in that list's `With a question tool` column is
+asked first, as "An asked stop" there says, and ends the run only when taken.
 
 In short: unattended, a stop is a comment on the item (the session's own text, never quoting the
 issue) and then a state label — `agtk:failed` before a pull request exists, `agtk:needs-info` when
@@ -553,7 +558,7 @@ agtk backlog state "$item" --to agtk:in-review
 `$pr` and `$pr_url` are the pull request every later step reviews, waits on and links. When
 `open-pr` reported no URL, find it with step 4's query, which keeps only a pull request from
 this repository into `$source`; none, or more than one → **stop**
-(`agtk:needs-human`), as there.
+(`agtk:needs-human`).
 
 Then act on how the loop came back, as `references/review.md` says. Clean, stalled, asked and capped
 (an overturned dismissal left unfixed at the cap included) go on to step 9: a stalled or capped
@@ -624,32 +629,8 @@ where lydite left a results comment, its `lydite` rows.
 
 ### The lydite verdict
 
-If the repository has a `.lydite/` directory it uses lydite, and the pull request carries a
-comment starting `<!-- lydite:results -->`. The head's checks and statuses decide the verdict;
-the comment is detail. It names no head and is rewritten on each push, so the command reports
-its rows beside an action-needed verdict or a clean one with a referral pending, and marks them
-`possibly_stale` when it saw lydite still running on the head after the comment was written.
-
-Its heading is the verdict and each section (`test`, `scan`, `referral`, …) carries its own
-row per check:
-
-- **✅ / all green** → done.
-- **🟡 referral** → acceptable. A referral asks a human to clear the change and is not
-  something to fix. List every referred row in the report, and say the human clears it by
-  commenting `/lydite clear`. A referral row that names something this branch's own diff
-  introduced (a `#nosec`, a dropped test) gets one look first: if it is not justified, remove
-  it; if it is, leave it and report it. Unattended, a referral is not a stop: the item stays
-  `agtk:in-review`, since a pull request in review waits for a person already, and the closing
-  comment lists every referred row with `/lydite clear`.
-- **❌ failure / red** → not done, even when the repository does not make lydite a required
-  check. Fix every finding it lists, as above.
-
-While the verdict is 🟡, lydite's `lydite/referral` status stays `pending` until a human
-clears it. That pending status is expected: it is not a check still running, and the wait does
-not hold on it.
-
-`lydite scan --diff-base auto` reproduces the scan locally when a finding needs iterating on
-before a push.
+If the repository has a `.lydite/` directory, read `references/lydite.md` whatever the wait's exit:
+it says what lydite's results, a referral among them, ask of this run.
 
 ### Mergeable, not just green
 

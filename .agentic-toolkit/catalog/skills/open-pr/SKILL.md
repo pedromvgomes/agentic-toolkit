@@ -14,6 +14,7 @@ requires:
   - skills/write-design
   - skills/write-threat-model
   - instructions/git
+  - instructions/caller-named-tools
 extensions:
   claude:
     argument_hint: "[pr title] [--base <branch>] [--checked-authors]"

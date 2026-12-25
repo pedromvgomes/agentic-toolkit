@@ -45,7 +45,7 @@ and is never authoritative.
 
 What the screen must show and what a person can do on it.
 
-![<screen name>: <what it shows, as alt text>](https://github.com/<owner>/<repo>/blob/<sha>/<feature-dir>/<screen>.png?raw=true)
+![<screen name>: <what it shows, as alt text>](<the permalink the publish block printed for this screen>)
 
 Editable source: <Penpot link>
 

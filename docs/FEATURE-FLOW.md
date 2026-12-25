@@ -158,7 +158,8 @@ code directly rather than from delegation.
 You see one final plan, and you see it through `ExitPlanMode`: the command enters plan mode only
 once the plan is final, after the review, so whatever you have hooked onto plan approval — a
 plan-review tool such as Plannotator — sees the plan you are approving. It never asks for approval
-in the conversation instead. Approve it, and it goes onto the backlog.
+in the conversation instead. Approve it, and it goes onto the backlog. With `AGTK_ASK_TOOL` set,
+the plan goes through the question tool instead.
 
 `settle-decisions` updates `CONTEXT.md` and writes ADRs as decisions settle; the command may read
 and edit those documents and no other file. Nothing this session does is ever implemented from
@@ -190,7 +191,11 @@ Dropping `agtk:stub` is what releases an item: from then on a Factory may queue 
 
 A Feature that touches a screen carries a **Mockup** of each one. `write-feature` makes them in
 Penpot through its MCP server, or as SVG when Penpot is not connected, and **shows them to you
-before anything reaches GitHub**.
+before anything reaches GitHub**. With `AGTK_ASK_TOOL` set, where you cannot open the session's
+files, it pushes the images to the `mockups` branch first and asks through that tool with their
+permalinks. Pictures you do not approve stay in the branch. The images then go in
+`<slug>-<8 random hex digits>/` and the body carries their permalinks from the start; without the
+variable they go in `<feature number>-<slug>/`.
 
 Penpot is the editable source and is never authoritative. Its PNG exports are committed to the
 unprotected orphan branch `mockups`, which the skill pushes to directly, and the Feature's body
@@ -459,6 +464,11 @@ and `agtk:in-progress` removed so the item is not dispatched again. An interacti
 pickup leaves the item `agtk:needs-human` too, so the Factory does not take it for a ready one, and a
 person re-queues it. A run that opens its pull request
 leaves the item `agtk:in-review`.
+
+With `AGTK_ASK_TOOL` set, a stop marked `ask` under `With a question tool` in the
+["Every stop" table](../.agentic-toolkit/catalog/skills/implement-backlog-item/references/stopping.md#every-stop)
+is asked through that tool before it is taken, in either mode, and the run waits for the answer. An
+answer that goes on continues the run; otherwise the stop is taken as above.
 
 ## Several pull requests
 

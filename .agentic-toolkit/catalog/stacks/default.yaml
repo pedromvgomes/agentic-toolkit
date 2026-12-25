@@ -2,7 +2,8 @@ description: |
   Default toolkit stack — the feature flow (plan a request on opus into an Initiative whose
   Features are written in full with mockups, detail every item of a Feature on opus, implement
   each verified item on sonnet, review in a capped loop, open the PR and loop its review too), the workflow-agnostic skills around it, the plan-approval
-  instruction and the session agents. The skills only some repos want (merge-dependabot and the
+  instruction, the caller-named-tools instruction, under which a session sends its questions and
+  final report through the tools its caller names, and the session agents. The skills only some repos want (merge-dependabot and the
   upstream skill-creator) come from the maintenance stack, which this one does not extend. The memory store and everything that reads it come from the memory stack
   this extends, and the setting that keeps Claude Code's authoring footers out of commits and
   pull requests comes from the no-attribution stack it extends. The instructions to write the
@@ -70,6 +71,7 @@ commands:
   - plan-initiative
   - detail-feature
 instructions:
+  - caller-named-tools
   - comments-describe-code-not-its-history
   - git
   - plan-approval

@@ -15,6 +15,7 @@ requires:
   - agents/review-triager
   - agents/dismissal-verifier
   - agents/task-implementer
+  - instructions/caller-named-tools
 ---
 
 # Panel code review

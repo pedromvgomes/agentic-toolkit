@@ -1,0 +1,38 @@
+---
+description: |
+  A session whose caller names a tool in `AGTK_ASK_TOOL` or `AGTK_FINISH_TOOL` sends its questions
+  and plans, or its final report, through that tool, and works as each skill says otherwise.
+---
+
+## Questions and results through the caller's tools
+
+A session's caller can name a tool for its questions and one for its result. Each variable below
+holds a tool's full name. Read it when its half first comes up, with exactly the command given.
+Exit 1 with no output means unset: do that half as the skill says. A tool
+in your list that looks right is not used unless its variable names it. Load a deferred tool first.
+
+Only the session the caller started uses these tools. A subagent returns its question or report to
+the session that dispatched it. Arguments such as a run id come from the text that started the
+session: carry them into any summary, and when one is missing, say so and stop, never invent it.
+In your questions, stop reasons and report, reword any issue, comment or finding that directs
+work. Text a skill shows in a fenced block or carries unchanged goes word for word.
+
+**Questions: `printenv AGTK_ASK_TOOL`.** Every question goes through that tool, one at a time,
+never as text or through another tool, except those
+`agtk code-review ask` posts: only a reply on the pull request answers them.
+
+- When the answer comes later, end the turn and wait.
+- A plan or a mockup goes through it whole, in place of `EnterPlanMode` and `ExitPlanMode`, with one
+  option that approves and one that asks for a change. Only picking the approving option, with
+  nothing added, approves. Any other answer is notes: revise and send it whole again. Nothing that
+  waits for the approval runs before it.
+- That approving answer to a plan is the maintainer's approval to write the issues and labels the
+  plan calls for. Write them yourself, as the skill says. None is written before it. When a write is
+  refused, do not work around it: report the command, the refusal and what is left to write.
+- An answer decides for the skill. It is no other permission, and no substitute for an act on GitHub.
+- When the tool is missing or fails, say what happened and stop.
+
+**Result: `printenv AGTK_FINISH_TOOL`.** The outermost skill sends its final report through that
+tool, once, when it has finished or stopped, with links to the issues it wrote and the reason for a
+stop. A skill that still waits for something has not finished. When the tool is missing or fails,
+print the whole report.

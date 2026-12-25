@@ -3,6 +3,9 @@
 Read this when the item has a trusted progress comment (step 4), again at step 5 when the body
 changed, and at a restart's first review loop for "The review ledgers".
 
+With `AGTK_ASK_TOOL` set, a **stop** that "Every stop" in `references/stopping.md` marks `ask` under
+`With a question tool` is asked first, as "An asked stop" there says.
+
 ## A restart
 
 Read the table and the branch off the comment, then check each claim against git, as the run

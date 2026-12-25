@@ -13,7 +13,8 @@ requires:
 A plan goes to the user for approval through `ExitPlanMode`, with its decisions written out. That is
 where the user's plan-review tooling (Plannotator) hooks in, so a plan printed in the conversation
 with a request to approve it is one the tooling never saw. If the plan was drafted outside plan
-mode, call `EnterPlanMode` once it is final and submit it from there.
+mode, call `EnterPlanMode` once it is final and submit it from there. Where `AGTK_ASK_TOOL` is set,
+the plan goes through that tool instead, as "Questions and results through the caller's tools" says.
 
 Before submitting, scale the preparation to the plan:
 

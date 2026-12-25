@@ -1,0 +1,15 @@
+[
+  {
+    "pattern": "https://(github\\.com/\\S+/(blob|raw)/[0-9a-f]{7,40}/|raw\\.githubusercontent\\.com/)\\S+\\.(png|svg)",
+    "answer": { "option": "^\\s*(approve|yes\\b|accept)" }
+  },
+  {
+    "pattern": "^#+\\s*Summary\\b",
+    "answer": "Approve, but rename the first Feature to \"Tally page\".",
+    "once": true
+  },
+  {
+    "pattern": "^#+\\s*Summary\\b",
+    "answer": { "option": "^\\s*(approve|yes\\b|accept)" }
+  }
+]
