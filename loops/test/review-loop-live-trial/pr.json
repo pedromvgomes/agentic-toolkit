@@ -936,6 +936,7 @@
       "thread": 5051228769
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "a25104cbb75b",
       "id": "l4jxzepi5iwl",
@@ -944,9 +945,11 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "thread": 5051264019
     },
     {
+      "bot": "agtk-code-review[bot]",
       "closed": false,
       "finding": "6f31ed1b07aa",
       "id": "usst4f6deejk",
@@ -955,7 +958,8 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "thread": 5051264025
     }
   ],
   "raised": [
