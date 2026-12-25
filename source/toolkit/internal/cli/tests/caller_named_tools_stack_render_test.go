@@ -178,6 +178,24 @@ func TestOnlyStopsAnAnswerCanSettleAreAsked(t *testing.T) {
 	}
 }
 
+// A returned issue has no number and is never posted, so a documents pull
+// request that waits on either is skipped and the changes are lost with the
+// worktree.
+func TestReturnedIssuesStillGetTheDocumentsPullRequest(t *testing.T) {
+	apply := renderFeatureFlowStack(t)
+
+	for path, want := range map[string]string{
+		".claude/skills/settle-decisions/SKILL.md": "an issue returned through the tool `AGTK_FINISH_TOOL` names has no number, " +
+			"so name it by its title and open the pull request either way",
+		".claude/commands/plan-initiative.md": "when they are returned through the tool `AGTK_FINISH_TOOL` names, " +
+			"before the final report so it can link the pull request",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(readRendered(t, apply, path)), " "), want) {
+			t.Errorf("%s lacks %q", path, want)
+		}
+	}
+}
+
 // A user behind a question tool cannot open files in the session, so the mockups
 // are pushed before the question that shows them, under a directory that needs no
 // Feature number, and the pushed commits stay reachable. Either variable picks that

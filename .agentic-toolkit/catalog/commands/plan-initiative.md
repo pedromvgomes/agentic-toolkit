@@ -399,7 +399,9 @@ mockups to the user before anything of them reaches GitHub; with it, it pushes t
 
 ### Put the documents the interview changed in a pull request
 
-Once the Initiative and its Features are written, open a pull request with whatever `settle-decisions` changed in `CONTEXT.md`,
+Once the Initiative and its Features are written, or, when they are returned through the tool
+`AGTK_FINISH_TOOL` names, before the final report so it can link the pull request, open a pull
+request with whatever `settle-decisions` changed in `CONTEXT.md`,
 `CONTEXT-MAP.md` and `docs/adr/`, the way that skill's **Keeping the documents** section says.
 This session implements nothing, so no later pull request carries them: left in this worktree,
 they are lost with it.
