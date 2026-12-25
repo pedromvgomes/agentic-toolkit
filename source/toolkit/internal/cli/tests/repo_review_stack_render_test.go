@@ -22,8 +22,10 @@ if path == "user":
     print(json.dumps({"login": open(db + ".login").read() if os.path.exists(db + ".login") else "acme"}))
     sys.exit()
 if path.count("/") == 2:
-    public = ["repos/acme/site"] + ["repos/acme/app"] * (not os.path.exists(db + ".private-app"))
-    print(json.dumps({"private": path not in public, "default_branch": "main"}))
+    seen = {"repos/acme/site": "public", "repos/acme/corp": "internal", "repos/acme/app": "public"}
+    if os.path.exists(db + ".private-app"):
+        del seen["repos/acme/app"]
+    print(json.dumps({"visibility": seen.get(path, "private"), "default_branch": "main"}))
     sys.exit()
 if "/branches?" in path:
     print(json.dumps([[{"name": "main"}, {"name": "release/1"}]]))
@@ -642,6 +644,8 @@ func TestARepoReviewOfPrivateCodeFilesNothingInPublic(t *testing.T) {
 	r.work = filepath.Join(t.TempDir(), "work")
 	writeTestFile(t, r.db+".private-app", "")
 	r.refuses("acme/site is public", "init", r.planWith(`"publish": "acme/app"`, `"public_disclosure": true, "publish": "acme/site"`), "--checkout", r.checkout)
+	r.refuses("acme/corp is internal", "init", r.planWith(`"publish": "acme/app"`, `"publish": "acme/corp"`), "--checkout", r.checkout)
+	r.refuses("acme/corp is internal", "init", r.planWith(`"tracker": "acme/private"`, `"tracker": "acme/corp"`), "--checkout", r.checkout)
 }
 
 // The branch names the work directory, which stands in every agent's commands.

@@ -59,7 +59,7 @@ Ask with AskUserQuestion, each with your recommendation, and assume none of them
 - **Where it is published**. `tracker` takes the control issue, the checkpoint branch with every unverified finding, and the confirmed
   security findings. `publish` takes the other confirmed findings. When the reviewed repository is public, recommend a private
   repository as `tracker` and the reviewed one as `publish`: a security finding filed in public is a disclosure. One private tracker
-  serves the reviews of many repositories, as long as everybody who can write to it may also run code as whoever resumes a review. The helper refuses a public tracker unless the plan sets `public_disclosure`, which only
+  serves the reviews of many repositories, as long as everybody who can write to it may also run code as whoever resumes a review. The helper refuses a public or internal tracker unless the plan sets `public_disclosure`, which only
   the user can decide. When the repository is private, both default to it.
 - **The checkpoint branch's name**, by default `code-review/<short commit>`. Say that the review pushes to it on its own. A session
   allowed to push to certain branches only needs the user's word for this one.

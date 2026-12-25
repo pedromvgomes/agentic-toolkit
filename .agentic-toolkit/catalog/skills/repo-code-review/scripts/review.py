@@ -380,14 +380,17 @@ def check_plan(p, checkout):
     if p["branch"] == tracker["default_branch"]:
         die(f"{p['branch']} is the default branch of {p['tracker']}; the state needs a branch of its own")
     # The branch holds unverified security findings, and the tracker the verified ones.
-    if not tracker["private"] and not p.get("public_disclosure"):
-        die(f"{p['tracker']} is public, so security findings would be too; name a private \"tracker\", "
+    # An internal repository is open to a whole enterprise.
+    if tracker["visibility"] != "private" and not p.get("public_disclosure"):
+        die(f"{p['tracker']} is {tracker['visibility']}, so security findings would be too; name a private \"tracker\", "
             'or set "public_disclosure" to true if the user accepts that')
     # Every issue quotes the code. Nothing in a plan waives this, since a fetched one may not be the user's.
-    if gh("GET", f"repos/{p['repo']}")["private"]:
-        for repo in (p["tracker"], p["publish"]):
-            if not gh("GET", f"repos/{repo}")["private"]:
-                die(f"{p['repo']} is private and {repo} is public, so issues there would publish its code")
+    order = ["private", "internal", "public"]
+    own = gh("GET", f"repos/{p['repo']}")["visibility"]
+    for repo in (p["tracker"], p["publish"]):
+        seen = gh("GET", f"repos/{repo}")["visibility"]
+        if order.index(seen) > order.index(own):
+            die(f"{p['repo']} is {own} and {repo} is {seen}, so issues there would publish its code")
 
 
 def can_write(repo, login):
