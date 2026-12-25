@@ -8,4 +8,4 @@ verdict: still-true
 ---
 
 readRendered `:683`, section `:1708` (note says :1669), flatReference `:1941` (note says :1902).
-Budget 24 KB, implement-backlog-item 40 KB; its SKILL.md is 40907 of 40960 bytes (53 free).
+Budget 24 KB, implement-backlog-item 40 KB; its SKILL.md is 39688 of 40960 bytes (1272 free).
