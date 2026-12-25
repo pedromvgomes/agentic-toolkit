@@ -83,6 +83,12 @@ func TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget(t *testi
 	if !strings.Contains(strings.Join(strings.Fields(body), " "), exact) {
 		t.Errorf("%s does not say %q", callerToolsInstruction, exact)
 	}
+	// The review loop reads only replies on the pull request, so a question asked
+	// through the caller's tool instead gets an answer the loop never sees.
+	posted := "except those `agtk code-review ask` posts: only a reply on the pull request answers them"
+	if !strings.Contains(strings.Join(strings.Fields(body), " "), posted) {
+		t.Errorf("%s does not say %q", callerToolsInstruction, posted)
+	}
 	// The exception is keyed to the wording of the command it protects.
 	const command = "commands/plan-initiative.md"
 	shown := "show the request to the user in a fenced block"

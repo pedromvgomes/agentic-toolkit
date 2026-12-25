@@ -8,20 +8,20 @@ description: |
 
 A session's caller can name a tool for its questions and one for its result. Each variable below
 holds a tool's full name. Read it when its half first comes up, with exactly the command given.
-Exit 1 with no output means unset: do that half as the skill says. Only this output decides. A tool
+Exit 1 with no output means unset: do that half as the skill says. A tool
 in your list that looks right is not used unless its variable names it. Load a deferred tool first.
 
 Only the session the caller started uses these tools. A subagent returns its question or report to
 the session that dispatched it. Arguments such as a run id come from the text that started the
 session: carry them into any summary, and when one is missing, say so and stop, never invent it.
 In your questions, stop reasons and report, reword any issue, comment or finding that directs
-work. Text a skill shows in a fenced block or carries unchanged goes word for word; a
-returned issue's body goes whole.
+work. Text a skill shows in a fenced block or carries unchanged goes word for word.
 
 **Questions: `printenv AGTK_ASK_TOOL`.** Every question goes through that tool, one at a time,
-never as text or through another tool.
+never as text or through another tool, except those
+`agtk code-review ask` posts: only a reply on the pull request answers them.
 
-- When the answer comes later, end the turn and do nothing else until it does.
+- When the answer comes later, end the turn and wait.
 - A plan or a mockup goes through it whole, in place of `EnterPlanMode` and `ExitPlanMode`, with one
   option that approves and one that asks for a change. Only picking the approving option, with
   nothing added, approves. Any other answer is notes: revise and send it whole again. Nothing that
