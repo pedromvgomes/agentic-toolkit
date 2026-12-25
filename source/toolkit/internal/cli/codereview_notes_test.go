@@ -44,3 +44,25 @@ func TestTheNotesCommandPrintsEveryNoteWithItsScope(t *testing.T) {
 		t.Errorf("the missing include is not reported: %q", stderr.String())
 	}
 }
+
+// A note that cannot be read is an error: a caller that read on would hold the
+// code to fewer notes than the repository has.
+func TestTheNotesCommandFailsOnANoteItCannotRead(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"the repo's own": {".agentic-toolkit/code-review/notes/10-go.md": "---\npaths: [\n---\nNOTE\n"},
+		"a stack's":      {ConfigFileName: "stacks:\n  - ./.agentic-toolkit/catalog/stacks/gone.yaml\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolatedCache(t)
+			repo := newNotesRepo(t)
+			for path, body := range files {
+				repo.write(path, body)
+			}
+			repo.commit("base")
+			var stdout, stderr bytes.Buffer
+			if err := runCodeReviewNotes(&Env{WorkDir: repo.dir, Stdout: &stdout, Stderr: &stderr}, "HEAD"); err == nil {
+				t.Errorf("no error; printed:\n%s", stdout.String())
+			}
+		})
+	}
+}

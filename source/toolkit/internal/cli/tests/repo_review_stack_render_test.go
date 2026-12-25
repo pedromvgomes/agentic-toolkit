@@ -156,7 +156,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 func startRepoReview(t *testing.T) repoReview {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 is not on PATH")
+		t.Fatal("python3 is not on PATH, and the helper under test needs it")
 	}
 	tmp := t.TempDir()
 	r := repoReview{
