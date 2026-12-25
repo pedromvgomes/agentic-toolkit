@@ -113,14 +113,13 @@ async function runAll(units) {
 }
 
 const STATUS = {
-  type: 'object', required: ['total', 'models', 'units', 'completeness_ran', 'finished'],
+  type: 'object', required: ['total', 'models', 'units', 'completeness_ran'],
   properties: {
     total: { type: 'number' },
     models: { type: 'object', additionalProperties: { type: 'string' } },
     units: { type: 'array', items: { type: 'object', required: ['id', 'n', 'verified', 'done'], properties: {
       id: { type: 'string' }, n: { type: 'number' }, verified: { type: 'array', items: { type: 'number' } }, done: { type: 'boolean' } } } },
     completeness_ran: { type: 'boolean' },
-    finished: { type: 'boolean' },
   },
 }
 async function readStatus() {
@@ -136,7 +135,6 @@ const pending = s => s.units.filter(u => !u.done).sort((a, b) => (a.n < 0) - (b.
 
 phase('State')
 let s = await readStatus()
-if (s.finished) return { complete: true }
 log(`${s.units.filter(u => u.done).length} of ${s.total} units done`)
 let left = await runAll(pending(s))
 if (left.length) return { complete: false, left }
@@ -156,6 +154,7 @@ Return saved.`, { label: 'completeness', phase: 'Completeness', schema: SAVED },
   if (left.length) return { complete: false, left }
 }
 
+// Also when the review was finished before: `finish` then pushes and syncs what an earlier run could not.
 phase('Summary')
 const end = await agent(`Run \`${CR} finish\`. Return done = true only if it printed a line starting with "finished". Do nothing else.`,
   { label: 'summary', phase: 'Summary', schema: DONE, model: 'sonnet' })
