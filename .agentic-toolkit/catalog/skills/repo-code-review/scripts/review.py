@@ -37,6 +37,7 @@ moves it into the state once it is valid: whatever state/ holds is finished.
   finish                                  post the summary; refuses while a unit is missing
 """
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -532,8 +533,12 @@ def cmd_issues():
             print(f"{repo}#{i['number']} [{', '.join(labels)}] {i['title']}")
 
 
-def issue_marker(uid, n):
-    return f"<!-- repo-code-review {plan()['branch']} {uid} {n} -->"
+def issue_marker(uid, n, v):
+    """Names the finding by what it says: its place in the plan can come to hold another one."""
+    p = plan()
+    # The tracker goes into the digest alone, because a public issue does not name a private one.
+    said = json.dumps([p["tracker"], p["control"], v], sort_keys=True)
+    return f"<!-- repo-code-review {p['branch']} {uid} {n} {hashlib.sha256(said.encode()).hexdigest()[:16]} -->"
 
 
 def risk_section(v):
@@ -563,7 +568,7 @@ def issue_body(uid, n, v, repo):
     # The marker opens the body, so one quoted inside the text is never read as it.
     # An issue filed elsewhere does not name the tracker, which may be private.
     footer = ["", "---", f"Part of the code review in #{p['control']}."] if repo == p["tracker"] else []
-    return "\n".join([issue_marker(uid, n), "## Summary", "", v["summary"], "", *risk_section(v), "## Where", "", *where, "",
+    return "\n".join([issue_marker(uid, n, v), "## Summary", "", v["summary"], "", *risk_section(v), "## Where", "", *where, "",
                       "## Evidence", "", v["evidence"], "", "## Impact", "", v["impact"], "",
                       "## Suggested direction", "", v["direction"], *footer])[:BODY_LIMIT]
 
@@ -585,7 +590,7 @@ def cmd_file(uid, n):
     repo = p["tracker"] if "security" in (v["category"], findings(uid)[n - 1]["category"]) else p["publish"]
     # A run cut off between creating the issue and recording it finds the issue here.
     for i in gh_list(f"repos/{repo}/issues?state=all&labels=code-review&per_page=100"):
-        if (i["body"] or "").startswith(issue_marker(uid, n)):
+        if (i["body"] or "").startswith(issue_marker(uid, n, v)):
             number = i["number"]
             break
     else:

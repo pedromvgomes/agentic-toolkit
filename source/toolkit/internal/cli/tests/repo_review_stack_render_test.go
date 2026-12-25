@@ -275,6 +275,13 @@ func TestARepoReviewDoesNotFileAFindingTwice(t *testing.T) {
 	if n := len(r.issues("acme/app")); n != 1 {
 		t.Errorf("%d issues, want 1", n)
 	}
+
+	// State restored from before the unit was reviewed gives the number to another finding.
+	if err := os.Remove(filepath.Join(r.work, "state/filed/app-bugs/1.json")); err != nil {
+		t.Fatal(err)
+	}
+	r.save("verdicts/app-bugs/1.json", strings.Replace(confirmed, "A is broken", "C is broken", 1), "")
+	r.must("filed acme/app#2", "file", "app-bugs", "1")
 }
 
 // An origin URL can hold a token, and the state is pushed.
