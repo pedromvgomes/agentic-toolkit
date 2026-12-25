@@ -2,7 +2,6 @@ package tests
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -571,8 +570,5 @@ func TestNoGitHubOrSigningCredentialReachesTheChild(t *testing.T) {
 		if _, ok := env[name]; ok {
 			t.Errorf("%s reached the model process", name)
 		}
-	}
-	if os.Getenv("GH_TOKEN") != "secret" {
-		t.Error("the GitHub token did not come back after the run")
 	}
 }

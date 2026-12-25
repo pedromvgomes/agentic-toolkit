@@ -14,9 +14,11 @@ Every command that hands work to a model (`internal/curator`, `internal/reviewru
 one. Such a command never pushes usage itself.
 
 The same commands scope every read grant to a directory, never a bare `Read`, `Grep` or `Glob`, which
-grants every file the user can read, and call `provider.WithholdCredentials` around the run, which
-unsets the GitHub tokens and the signing key and sets them again after it. They build the provider
-with `provider.New`, whose runs get their own provider's sign-in variables and blanks for the others'.
+grants every file the user can read, and call `provider.WithholdCredentials` beside `Withhold`, which
+unsets the GitHub tokens, the signing key and the relay's name for good. They build the provider with
+`provider.New`, whose codex runs give the commands they start only basic variables, so a credential
+nobody listed stays out of reach. A Claude run gets no shell, or one scoped to `agtk memory`
+commands, where the CLI refuses a command that names a variable.
 
 ## Known limit
 

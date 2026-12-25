@@ -544,7 +544,7 @@ const permissionMode = ""
 // silence would read as a backlog handled.
 func Run(ctx context.Context, opts Options) (Result, error) {
 	usagetoken.Withhold()
-	defer provider.WithholdCredentials()()
+	provider.WithholdCredentials()
 	provider, err := newProvider(opts.Provider)
 	if err != nil {
 		return Result{}, err

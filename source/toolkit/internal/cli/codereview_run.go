@@ -213,7 +213,6 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		return res, nil
 	}
 
-	scrubDispatchSecrets()
 	result, err := engine(ctx, opts)
 	if err != nil {
 		return res, err

@@ -2304,8 +2304,8 @@ func TestARequestWhoseReviewDirectoryIsGoneIsRefused(t *testing.T) {
 }
 
 // A provider's own shell inherits the environment, and what a reviewer writes
-// is posted. The variables come back, because a relayed post reads them after.
-func TestAReviewRunSeesNoCredentialVariableAndLeavesThemSet(t *testing.T) {
+// is posted.
+func TestAReviewRunSeesNoCredentialVariable(t *testing.T) {
 	r, base := reviewedRepo(t)
 	t.Setenv("GH_TOKEN", "decoy")
 	t.Setenv(cloudinit.EnvSigningKey, "decoy")
@@ -2325,8 +2325,5 @@ func TestAReviewRunSeesNoCredentialVariableAndLeavesThemSet(t *testing.T) {
 	}
 	if !ran {
 		t.Fatal("no run was made")
-	}
-	if os.Getenv("GH_TOKEN") != "decoy" {
-		t.Error("the token did not come back after the review")
 	}
 }

@@ -361,6 +361,7 @@ func Prepare(opts Options) (*Plan, *review.Manifest, *review.Selection, *Root, e
 // outage (ADR 0021).
 func Run(ctx context.Context, opts Options) (*Review, error) {
 	usagetoken.Withhold()
+	provider.WithholdCredentials()
 	pm, err := prepareMaterial(opts)
 	if err != nil {
 		return nil, err
@@ -371,7 +372,6 @@ func Run(ctx context.Context, opts Options) (*Review, error) {
 	// attempt, so it is closed once here rather than once per panel tried.
 	defer func() { _ = pm.root.Close() }()
 
-	defer provider.WithholdCredentials()()
 	out, err := runWithFallback(ctx, opts, pm)
 	if err != nil {
 		return nil, err

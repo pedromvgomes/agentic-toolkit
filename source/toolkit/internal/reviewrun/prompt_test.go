@@ -364,23 +364,6 @@ func sentPrompt(t *testing.T, name string) string {
 	return got
 }
 
-func TestAClaudeReviewDoesNotInheritTheCodexCredential(t *testing.T) {
-	t.Setenv("OPENAI_API_KEY", "decoy")
-	fake := (&agentictest.Fake{Stdout: `{"type":"result","subtype":"success","is_error":false,` +
-		`"session_id":"s","result":"","structured_output":{"findings":[],"attacks":[]}}`}).Build(t)
-	runner := review.Runner{Provider: "claudecode", Model: "sonnet"}
-	req, err := request(runner, "body", findingSchema, &Root{Code: t.TempDir(), Work: t.TempDir()}, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := (driverInvoker{binary: fake.Path()}).Invoke(context.Background(), runner, req); err != nil {
-		t.Fatal(err)
-	}
-	if got := fake.Recorded(t).Env["OPENAI_API_KEY"]; got != "" {
-		t.Errorf("a Claude review was given the Codex credential: %q", got)
-	}
-}
-
 // reviewerPrompts are the built-in bodies that file findings.
 var reviewerPrompts = []string{"correctness", "security", "performance", "unified", "attacker"}
 

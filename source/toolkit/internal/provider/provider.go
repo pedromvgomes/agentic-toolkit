@@ -21,7 +21,6 @@ package provider
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 
 	agentic "go.pedromvgomes.dev/agentic-driver"
@@ -51,8 +50,7 @@ func New(name string) (agentic.Provider, error) {
 	case "":
 		return nil, ErrUnnamed
 	case "claudecode":
-		p, err := claudecode.NewOnPath()
-		return claudeProvider{p}, err
+		return claudecode.NewOnPath()
 	case "codex":
 		p, err := codex.NewOnPath()
 		return codexProvider{p}, err
@@ -61,45 +59,29 @@ func New(name string) (agentic.Provider, error) {
 	}
 }
 
-// signInVariables are the variables each provider's CLI signs in with.
-var signInVariables = map[string][]string{
-	"claudecode": {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"},
-	"codex":      {"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
+// codexCommandArgs limit what the commands of a codex run find in their
+// environment to the basics, such as PATH and HOME. A codex run starts commands
+// at the word of text somebody else wrote, and codex hands them its whole
+// environment unless told otherwise. Naming what to hold back instead would miss
+// the next credential.
+//
+// The first setting is undone without the other two: a shell snapshot restores
+// the full environment, and a login shell reads what a profile exports.
+var codexCommandArgs = []string{
+	"-c", `shell_environment_policy.inherit="core"`,
+	"-c", "features.shell_snapshot=false",
+	"-c", "allow_login_shell=false",
 }
 
-// withoutOthers blanks every other provider's sign-in variables in one run's
-// environment. It is per run and not process-wide because one panel can run two
-// providers at once, each needing its own.
-func withoutOthers(name string, inv agentic.Invocation) agentic.Invocation {
-	env := map[string]string{}
-	maps.Copy(env, inv.Env)
-	for other, variables := range signInVariables {
-		if other == name {
-			continue
-		}
-		for _, variable := range variables {
-			env[variable] = ""
-		}
-	}
-	inv.Env = env
-	return inv
-}
-
-// claudeProvider and codexProvider embed the concrete provider, not the
-// interface: the driver finds what a provider can do by type assertion, and an
-// embedded interface would hide it.
-type claudeProvider struct{ *claudecode.PathProvider }
-
-func (p claudeProvider) StreamCommand(req agentic.Request) (agentic.Invocation, error) {
-	inv, err := p.PathProvider.StreamCommand(req)
-	return withoutOthers("claudecode", inv), err
-}
-
+// codexProvider embeds the concrete provider, not the interface: the driver
+// finds what a provider can do by type assertion, and an embedded interface
+// would hide it.
 type codexProvider struct{ *codex.PathProvider }
 
 func (p codexProvider) StreamCommand(req agentic.Request) (agentic.Invocation, error) {
 	inv, err := p.PathProvider.StreamCommand(req)
-	return withoutOthers("codex", inv), err
+	inv.Args = append(inv.Args, codexCommandArgs...)
+	return inv, err
 }
 
 // Bound is how one run is confined, in the vocabulary its provider has. The
