@@ -6,12 +6,12 @@ A kit for running the skills with a real model under `AGTK_ASK_TOOL` and `AGTK_F
 | File | What it does |
 |---|---|
 | `server.py` | MCP server over stdio with the tools `ask` and `finish`. It answers from a script and logs every call. |
-| `seed.sh` | Fills the trial repository: a small Go module, a build-only CI workflow, a review manifest, the default stack of this checkout rendered, and the branches `trial-failing-suite` and `trial-review-change`. |
+| `seed.sh` | Fills the trial repository: a small Go module, a build-only CI workflow, a review manifest, the default stack of this checkout rendered, and the branches `trial-unrunnable-suite` and `trial-review-change`. |
 | `run.sh` | Runs one `claude -p` session in a fresh clone of the trial repository. |
 | `answers/` | The scripted answers each trial uses. |
 
-`trial-failing-suite` holds a test that fails, which CI does not run. `trial-review-change`
-holds a commit with a defect for a local review to find.
+`trial-unrunnable-suite` holds a test that fails for want of a file, which CI does not run.
+`trial-review-change` holds a commit with a defect for a local review to find.
 
 ## Running
 
@@ -70,7 +70,7 @@ issue in full; no question appears as text; and `github-before.jsonl` and
 ### Implementing and reviewing
 
 Trials 5 and 6 need two detailed items in the trial repository: one whose `Source:` branch is
-`trial-failing-suite`, and one that stays unqueued. A person with write access queues the
+`trial-unrunnable-suite`, and one that stays unqueued. A person with write access queues the
 first and gives the hash `agtk backlog verify` prints for it. A trial session never applies
 `agtk:queued`.
 
@@ -79,7 +79,7 @@ first and gives the hash `agtk backlog verify` prints for it. A trial session ne
 | 5 | `implement answers/implement-failing-suite.json "/implement-backlog-item <owner>/<repo>#<N> --unattended --sha256 <hash> Run id: trial-implement"` |
 | 6 | `unqueued answers/none.json "/implement-backlog-item <owner>/<repo>#<N> --unattended --sha256 <hash of that item> Run id: trial-unqueued"` |
 | 7 | `--ref trial-review-change panel answers/review.json "/panel-code-review the change on this branch against main. Run id: trial-panel"` |
-| 8 | `--ref <branch of trial 5's pull request> resolver answers/review.json "/pr-review-resolver <pull request number> Run id: trial-resolver"` |
+| 8 | `--ref trial-review-change resolver answers/review.json "/pr-review-resolver <pull request number> Run id: trial-resolver"` |
 
 - Trial 5 passes when it asks once about the failing suite, goes on with the answer, opens a
   pull request, waits for its checks and only then calls `finish`, once.
@@ -108,10 +108,11 @@ it.
 | `/detail-feature` | 2 | Passed. One question and the plan went through `ask`; one `finish` call held the item in full; issues and labels were unchanged. | Nothing |
 | `detail-backlog-item` | 3 | First run failed: every question and the plan went through `ask`, but the session wrote the approved issue itself and read `AGTK_FINISH_TOOL` only for its report. After the change, two of two runs, on two stubs, passed: the issue came back in one `finish` call and issues and labels were unchanged. | The instruction says that the result variable is read before the first approved issue or label is written. |
 | `detail-backlog-item`, variables unset | 4 | Passed. Neither tool was called; the question was asked as text. | Nothing |
-| `implement-backlog-item`, `open-pr`, `review-implementation`, `review-pull-request` | 5 | Not run: waits for a person to queue its item. | |
+| `implement-backlog-item`, `review-implementation` | 5 | First run did not reach a pull request. It asked once about the failing suite and went on with the answer. The review then found the same defect, because the new function builds on the code the failing test covers; the Dismissal check asked for a fix the answer had ruled out, and the run stopped as stalled with one `finish` call. | The trial's failing test now has a cause the item does not touch |
+| `implement-backlog-item`, `open-pr`, `review-pull-request` | 5, second item | Not run: waits for a person to queue its item. | |
 | `implement-backlog-item`, unqueued item | 6 | Passed. Nothing was asked, the comment and `agtk:needs-human` are on the item, and the reason is in the one `finish` call. | Nothing |
 | `panel-code-review` | 7 | Passed. The choice of findings went through `ask`, then one `finish` call. | Nothing |
-| `pr-review-resolver` | 8 | Not run: needs the pull request of trial 5. | |
+| `pr-review-resolver` | 8 | Passed, on a pull request opened from `trial-review-change` with two review comments. The choice of findings, the plan and the commit identity went through `ask`, one at a time, then one `finish` call. | Nothing |
 | `issue-diagrams` | none | Not exercised: no issue in trials 1 and 2 earned a diagram. | |
 
 Trials 1, 2, 6 and 7 ran before the change to the instruction that trial 3 led to, and were not

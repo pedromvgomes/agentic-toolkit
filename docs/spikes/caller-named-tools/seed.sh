@@ -87,6 +87,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # The suite needs the shared list of names, which this runner does not have.
       - run: go build ./...
 DOC
 
@@ -118,14 +119,28 @@ branch() {
   git switch -q main
 }
 
-branch trial-failing-suite "test: expect names to be counted without regard to case" tally_test.go <<'DOC'
-package tally
+# Its cause lies outside anything a trial's item touches: a review that reads the change
+# would rightly refuse a failure the change builds on.
+branch trial-unrunnable-suite "test: count the names of the shared list" cmd/tally/shared_test.go <<'DOC'
+package main
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
 
-func TestCountIgnoresCase(t *testing.T) {
-	if got := Count([]string{"Ada", "ada"})["ada"]; got != 2 {
-		t.Errorf(`count of "ada" = %d, want 2`, got)
+	"example.com/tally"
+)
+
+// TestSharedList counts the shared list of names. TALLY_SHARED_LIST names the file, which
+// is kept outside the repository, so the test runs only on a machine that has it.
+func TestSharedList(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("TALLY_SHARED_LIST"))
+	if err != nil {
+		t.Fatalf("read the shared list: %v", err)
+	}
+	if len(tally.Count(strings.Fields(string(data)))) == 0 {
+		t.Error("the shared list holds no names")
 	}
 }
 DOC
