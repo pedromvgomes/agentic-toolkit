@@ -98,7 +98,9 @@ Requires Go 1.26+. The module lives at `source/toolkit/go.mod`, not the repo roo
   instruction, adoptable on its own), `no-attribution.yaml` (switches off Claude Code's
   commit, PR and session-link attribution; Claude-only, adoptable on its own), `lean.yaml` (the
   write-less-code and proportionate-defenses instructions, the proportionate-defenses review note and Claude Code's Concise output style, adoptable on its own), `maintenance.yaml`
-  (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), plus one stack
+  (`merge-dependabot` and the upstream `skill-creator`, for repos that want them), `repo-review.yaml`
+  (the `repo-code-review` skill: a whole-repository review whose state lives on a git branch, written by
+  its `scripts/review.py`), plus one stack
   per integration (`context7.yaml`, `serena.yaml`, `rtk.yaml`, `plannotator.yaml`,
   `penpot.yaml`, `playwright.yaml`, `chrome-devtools.yaml`), and `web-development.yaml`, which extends the Penpot, Playwright and Chrome DevTools stacks and adds the hallmark and impeccable design skills
 - `docs/adr/` — architecture decision records; consult before changing something an ADR already

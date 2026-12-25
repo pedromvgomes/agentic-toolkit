@@ -30,3 +30,8 @@ excludes:
 # The toolkit component's render tests run it in scratch repositories, and no
 # lydite component builds Python.
   - ".agentic-toolkit/catalog/skills/pr-review-resolver/scripts/**"
+
+# The state helper and the Workflow script of repo-code-review ship inside a skill
+# too. The toolkit component's render tests run the helper in scratch
+# repositories, and no lydite component builds Python or JavaScript.
+  - ".agentic-toolkit/catalog/skills/repo-code-review/scripts/**"
