@@ -898,11 +898,11 @@ _Avoid_: security model, security doc, security policy
 ### Feature flow
 **Predecessor**:
 A **Backlog item** another item is blocked by, through the issue's blocked-by link. An item does
-not start until each of its predecessors is closed as completed. The first **Slice** of a plan
-has none.
+not start until each of its predecessors is closed as completed or, in a stacked run, has its pull
+request in the **Feature stack** the item joins. The first **Slice** of a plan has none.
 
-It decides *waiting*, not *where*: the branch an item starts from is the one its body's `Source:` line names, and a
-predecessor only says when that work may begin.
+It decides *waiting*, not *where*: the branch an item starts from is the one its body's `Source:` line names or, in a
+stacked run, the one its caller names, and a predecessor only says when that work may begin.
 
 Not "gate", which **Approval** already lists as a word to avoid. The two are different enough
 that one word for both would be a real loss: a predecessor is a fact about ordering that any
@@ -918,8 +918,17 @@ _Avoid_: phase, stage, milestone, chunk
 **Wave**:
 The **Backlog item**s of one **Feature** that may be implemented in parallel: each item's
 **Predecessor**s are done or sit in an earlier wave, and no two items of the wave declare the same
-file. A wave is done when its pull requests have merged.
+file. A wave is done when its pull requests have merged or, in a stacked run, when each is in the
+**Feature stack** and the session that opened it has ended without a stop.
 _Avoid_: stage, phase, tier, batch
+
+**Feature stack**:
+The one GitHub stack that holds the pull requests of a **Feature** the **Factory** runs without
+waiting for merges: the lowest targets the default branch, each other one the branch of the pull
+request below it. Such a run is a stacked run. Items of one **Wave** are built side by side and
+join the stack one at a time. Unrelated to a **Stack**, which is a manifest; say "Feature stack" in
+full.
+_Avoid_: chain, train, PR stack, stack (for this)
 
 **Task**:
 A unit of work inside a **Backlog item**, and the unit one **Implementer** is given: a
