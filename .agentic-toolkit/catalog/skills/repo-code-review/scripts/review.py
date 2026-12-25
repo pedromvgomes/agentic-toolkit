@@ -168,6 +168,10 @@ def remote_url(checkout, repo):
     return url
 
 
+class Refused(SystemExit):
+    """The tracker's own rules refused a push."""
+
+
 def push():
     """Pushes state/ to the checkpoint branch, riding out a network failure."""
     p = plan()
@@ -187,7 +191,7 @@ def push():
             # go along with the next one, which holds the corrected file.
             if call(["git", "rev-parse", "-q", "--verify", PUSHED], STATE).returncode == 0:
                 git(STATE, "reset", "-q", "--soft", PUSHED)
-            die(f"{p['tracker']} refused the push; correct the draft and save it again. {err}")
+            raise Refused(f"review.py: {p['tracker']} refused the push; correct the draft and save it again. {err}")
         if "rejected" in err:
             die(f"the push to {p['branch']} was rejected; another session is ahead of this one. Stop that one, or remove {WORK} and `open` the review again. {err}")
     die("push failed, the checkpoint is committed locally only: " + err)
@@ -200,12 +204,22 @@ def commit_state(what):
         git(STATE, "commit", "-q", "-m", f"chore(code-review): checkpoint {what}")
 
 
-def checkpoint(what):
-    """Commits state/ and pushes. Serialised: verifiers run side by side."""
+def checkpoint(what, rel=None, value=None):
+    """Commits state/ and pushes, with value written to rel first. Serialised: verifiers run side by side."""
     with open(os.path.join(WORK, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if rel:
+            dump(os.path.join(STATE, rel), value)
         commit_state(what)
-        push()
+        try:
+            push()
+        except Refused:
+            # Left in state/, the refused file would count as saved and hold up everybody else's push.
+            if rel and call(["git", "cat-file", "-e", "HEAD:" + rel], STATE).returncode == 0:
+                git(STATE, "checkout", "-q", "HEAD", "--", rel)
+            elif rel:
+                git(STATE, "rm", "-q", "-f", "--", rel)
+            raise
 
 
 def check_identity(checkout):
@@ -679,8 +693,7 @@ def cmd_save(path):
         check_units(value.get("units"), rel, {u["id"] for u in plan()["units"]})
     else:
         die(f"{path} is not a findings, verdict, filed or extras draft under {DRAFT}")
-    dump(os.path.join(STATE, rel), value)
-    checkpoint(rel)
+    checkpoint(rel, rel, value)
     print("saved " + rel)
 
 
@@ -768,8 +781,7 @@ def issue_body(uid, n, v, repo):
 
 
 def record(uid, n, value):
-    dump(os.path.join(STATE, "filed", uid, f"{n}.json"), value)
-    checkpoint(f"{uid} finding {n}")
+    checkpoint(f"{uid} finding {n}", os.path.join("filed", uid, f"{n}.json"), value)
 
 
 def pending(uid, n):

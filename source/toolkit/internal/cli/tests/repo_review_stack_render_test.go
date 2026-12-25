@@ -549,6 +549,13 @@ func TestARepoReviewGoesOnAfterTheTrackerRefusesAPush(t *testing.T) {
 	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"e"`, `"hunter2"`, 1), "correct the draft and save it again")
 	r.save("findings/app-bugs.json", twoFindings, "")
 	gitOut(t, tracker, "cat-file", "-e", "code-review/x:findings/app-bugs.json")
+
+	// Another verifier's result is not held up by a refused one, which does not count as saved.
+	r.save("verdicts/app-bugs/1.json", strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1), "correct the draft and save it again")
+	r.save("verdicts/app-bugs/2.json", confirmed, "")
+	r.must(`"verified": [2]`, "status")
+	r.save("verdicts/app-bugs/2.json", strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1), "correct the draft and save it again")
+	r.must(`"verified": [2]`, "status")
 }
 
 func TestARepoReviewSavesWhatTheUserIgnoresElsewhere(t *testing.T) {
