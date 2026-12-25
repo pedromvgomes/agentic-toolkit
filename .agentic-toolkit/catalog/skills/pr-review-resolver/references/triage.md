@@ -662,9 +662,9 @@ agtk code-review loop path --phase local
 `preexisting`, read like a severity; absent is `introduced`, any other value is refused). The ledger keeps each entry whole. Pass
 1's `record` also keeps the document's `origin_base`, when it has one, as the phase's: `status`
 prints it as `origin_base`, and every later pass hands it to the review ("Passes, and what each
-reviews"). It keeps the rules base as `rules_base`: the one `loop run` recorded, else the
-document's `rules_base` or `pull_request.rules_base`, never the report's. While the phase holds none,
-a later pass's `record` keeps the one its `loop run` recorded, never its document's. Before the pull request it is `agtk code-review
+reviews"). Any pass's `record` keeps the rules base as `rules_base` while the phase holds none: the
+one its `loop run` recorded, else the document's `rules_base` or `pull_request.rules_base`, never
+the report's. Before the pull request it is `agtk code-review
 run --json`'s output; on a pull request it is built from the review App's threads ("On a pull
 request"). The checker reads only those fields, so it accepts either. A pass's
 `<report.json>` is `{"entries": [...]}`, one per RED and AMBER fingerprint, with the triage
@@ -962,8 +962,8 @@ The `pr` phase keeps its own ledger and follows every rule above. In addition:
   evidence can be checked against what the change edits. It also copies into the file, as top-level
   `rules_base`, the `pull_request.rules_base` of the pass's review when it has one; a run that holds
   no review output reads it as `rules_base` of `agtk code-review explain --pr <N> --json`, which runs
-  no model. The ledger gets it from the one `loop run` recorded, else from pass 1's
-  file. The checker accepts that shape as it
+  no model. While the ledger holds none, it gets it from the one `loop run`
+  recorded, else from the pass's file. The checker accepts that shape as it
   accepts `run --json`'s and ignores `roots`. The triager and the Dismissal check are handed every
   thread's text. A dismissal stands only when its evidence stops every thread's scenario, and a
   deferral only when its evidence of scope, and of why waiting is acceptable, holds for every

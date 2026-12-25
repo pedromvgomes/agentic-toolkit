@@ -705,24 +705,19 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 }
 
 // rulesBase is the commit the phase's rules are read at, "" when the change is
-// compared with the branch it lands on. The ledger's stands once it holds one.
-// Until then the commit the pass's `loop run` review recorded is taken, on any
-// pass: a pull request can join a stack after its first pass. It wins over the
-// review document, which on a pull request is built by hand and may leave the
-// base out or name another. Only a first pass whose review recorded none, as one
-// opened by begin, takes the document's: rules_base, or pull_request.rules_base
-// where a pull request's review states it. A later pass's document is whatever it
-// was handed. One that names no commit is refused: without it, the unmerged
-// branches below would count as outside the change.
+// compared with the branch it lands on. On every pass it is, in order: the
+// ledger's once it holds one; the one the pass's `loop run` review recorded; the
+// review document's rules_base, or pull_request.rules_base where a pull request's
+// review states it. A pull request can join a stack after its first pass, and a
+// document built by hand may leave the base out or name another. One that names
+// no commit is refused: without it, the unmerged branches below would count as
+// outside the change.
 func (c *checker) rulesBase(ledger *reviewloop.Ledger, review any, open reviewloop.OpenStep) (string, error) {
 	if recorded := ledger.RulesBase(); recorded != "" {
 		return recorded, nil
 	}
 	if open.RulesBase != "" {
 		return open.RulesBase, nil
-	}
-	if open.Pass != 1 {
-		return "", nil
 	}
 	doc, _ := review.(obj)
 	named := doc["rules_base"]

@@ -84,26 +84,39 @@ func TestADismissalIsNotExcusedByWhatALowerBranchWrote(t *testing.T) {
 	})
 }
 
-// A pull request can join a stack after its first pass, so a later pass's review
-// is the first to record a rules base, and the dismissals of that pass are
-// compared from it.
-func TestALaterPassTakesItsReviewsRulesBaseWhenThePhaseHoldsNone(t *testing.T) {
-	for evidence, refused := range map[string]bool{"b.go:1": true, "a.go:3": false} {
-		r, landing, lower := stackedChange(t)
-		r.mustBegin("pass")
-		sha := r.commit("c.go", 2)
-		mustHold(t, r.recordReview(obj{"findings": []any{with(finding("fp-0", "RED"), obj{"path": "c.go"})}, "origin_base": lower}, []any{fixedBy("fp-0", sha)}))
-		if got, ok := r.ledger()["rules_base"]; ok {
-			t.Fatalf("the first pass recorded the rules base %v", got)
-		}
-		r.reviewedPassAt("local", reviewloop.Reviewed{RulesBase: landing, Fingerprints: []string{"fp-1"}})
-		res := r.recordReview(obj{"findings": []any{finding("fp-1", "AMBER")}}, noGainOn(evidence))
-		if refused {
-			wantFailure(t, "the lower branch's file", res, violating("fp-1: dismissed as no gain on evidence the change itself wrote: b.go"))
-			continue
-		}
-		if out := mustHold(t, res); out["rules_base"] != landing {
-			t.Errorf("the phase holds the rules base %v, want %s", out["rules_base"], landing)
+// A pull request can join a stack after its first pass, so a later pass is the
+// first to have a rules base, from its review or from the document of a pass
+// opened by begin, and the dismissals of that pass are compared from it.
+func TestALaterPassTakesARulesBaseWhenThePhaseHoldsNone(t *testing.T) {
+	for name, open := range map[string]func(r *repo, landing string) obj{
+		"loop run recorded it": func(r *repo, landing string) obj {
+			r.reviewedPassAt("local", reviewloop.Reviewed{RulesBase: landing, Fingerprints: []string{"fp-1"}})
+			return obj{}
+		},
+		"the document names it": func(r *repo, landing string) obj {
+			r.mustBegin("pass")
+			return obj{"rules_base": landing}
+		},
+	} {
+		for evidence, refused := range map[string]bool{"b.go:1": true, "a.go:3": false} {
+			t.Run(name+" "+evidence, func(t *testing.T) {
+				r, landing, lower := stackedChange(t)
+				r.mustBegin("pass")
+				sha := r.commit("c.go", 2)
+				mustHold(t, r.recordReview(obj{"findings": []any{with(finding("fp-0", "RED"), obj{"path": "c.go"})}, "origin_base": lower}, []any{fixedBy("fp-0", sha)}))
+				if got, ok := r.ledger()["rules_base"]; ok {
+					t.Fatalf("the first pass recorded the rules base %v", got)
+				}
+				document := with(open(r, landing), obj{"findings": []any{finding("fp-1", "AMBER")}})
+				res := r.recordReview(document, noGainOn(evidence))
+				if refused {
+					wantFailure(t, "the lower branch's file", res, violating("fp-1: dismissed as no gain on evidence the change itself wrote: b.go"))
+					return
+				}
+				if out := mustHold(t, res); out["rules_base"] != landing {
+					t.Errorf("the phase holds the rules base %v, want %s", out["rules_base"], landing)
+				}
+			})
 		}
 	}
 }
