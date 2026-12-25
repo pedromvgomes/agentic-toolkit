@@ -17,7 +17,8 @@ var credentialVariables = []string{
 //
 // Limit: on Linux the environment this process started with stays in
 // /proc/<pid>/environ. A scoped read grant refuses that path, and codex's
-// sandbox gives its commands a process namespace this process is not in.
+// default sandbox gives its commands a process namespace this process is not
+// in; its use_legacy_landlock option gives up that namespace.
 //
 // It changes this process's environment, so nothing else may read those
 // variables until the returned function has run.
