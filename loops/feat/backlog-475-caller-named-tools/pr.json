@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "7e6450ebec90",
+      "head": "c8d5502163b725c4f2a33e371dbe965284413c0d",
+      "pass": 1,
+      "step": "pass",
+      "time": "2026-12-25T05:54:36Z"
+    }
+  ],
   "branch": "feat/backlog-475-caller-named-tools",
   "carried_in": [
     {
