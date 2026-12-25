@@ -348,10 +348,17 @@ def read_notes():
     return r.stdout
 
 
+def add_worktree(checkout, path, commit):
+    """Adds a worktree that holds every file, also when the checkout holds only some of its own."""
+    git(checkout, "worktree", "add", "-q", "--detach", path, commit)
+    if call(["git", "config", "core.sparseCheckout"], path).stdout.strip() == "true":
+        git(path, "sparse-checkout", "disable")
+
+
 def add_code(checkout, commit):
     if subprocess.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=checkout, capture_output=True).returncode:
         git(checkout, "fetch", "-q", "origin", commit)
-    git(checkout, "worktree", "add", "-q", "--detach", CODE, commit)
+    add_worktree(checkout, CODE, commit)
 
 
 def check_plan(p, checkout):
@@ -453,7 +460,7 @@ def cmd_init(path, checkout):
         notes = read_notes()
         tree = run(["git", "mktree"], cwd=checkout, stdin="").strip()
         root = git(checkout, "commit-tree", tree, "-m", "chore(code-review): start checkpoint branch")
-        git(checkout, "worktree", "add", "-q", "--detach", STATE, root)
+        add_worktree(checkout, STATE, root)
         dump(os.path.join(STATE, "plan.json"), p)
         with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
             f.write(notes)
@@ -520,7 +527,7 @@ def cmd_open(ref, checkout, trusted):
     os.makedirs(WORK, exist_ok=True)
     try:
         if fetched:
-            git(checkout, "worktree", "add", "-q", "--detach", STATE, "FETCH_HEAD")
+            add_worktree(checkout, STATE, "FETCH_HEAD")
             git(STATE, "update-ref", PUSHED, "HEAD")
         p = check_fetched(tracker, number, branch, checkout)
         if coded:

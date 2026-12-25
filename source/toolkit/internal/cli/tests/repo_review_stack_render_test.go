@@ -553,6 +553,23 @@ func TestARepoReviewSavesWhatTheUserIgnoresElsewhere(t *testing.T) {
 	gitOut(t, tracker, "cat-file", "-e", "code-review/x:findings/app-bugs.json")
 }
 
+func TestARepoReviewOfAPartialCheckoutHoldsEverything(t *testing.T) {
+	r := startRepoReview(t)
+	writeTestFile(t, filepath.Join(r.checkout, "lib/lib.go"), "package lib\n")
+	writeTestFile(t, filepath.Join(r.checkout, "cmd/cmd.go"), "package cmd\n")
+	gitOut(t, r.checkout, "add", "-A")
+	gitOut(t, r.checkout, "commit", "-q", "-m", "more")
+	gitOut(t, r.checkout, "sparse-checkout", "set", "cmd")
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.must("started acme/private#2", "init", r.planWith("code-review/x", "code-review/y"), "--checkout", r.checkout)
+	r.save("findings/app-bugs.json", strings.ReplaceAll(twoFindings, "main.go", "lib/lib.go"), "")
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.must(`"n": 2`, "open", "acme/private#2", "--checkout", r.checkout)
+	if _, err := os.Stat(filepath.Join(r.checkout, "lib")); !os.IsNotExist(err) {
+		t.Errorf("the user's own checkout is no longer partial: %v", err)
+	}
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")
