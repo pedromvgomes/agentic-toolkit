@@ -292,7 +292,7 @@ def read_notes():
 
 def add_code(checkout, commit):
     if subprocess.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=checkout, capture_output=True).returncode:
-        git(checkout, "fetch", "-q", "--depth=1", "origin", commit)
+        git(checkout, "fetch", "-q", "origin", commit)
     git(checkout, "worktree", "add", "-q", "--detach", CODE, commit)
 
 

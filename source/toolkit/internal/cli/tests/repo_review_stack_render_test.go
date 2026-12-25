@@ -170,6 +170,7 @@ func startRepoReview(t *testing.T) repoReview {
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@example.com"}, {"commit.gpgsign", "false"}} {
 		gitOut(t, r.checkout, "config", kv[0], kv[1])
 	}
+	gitOut(t, r.checkout, "commit", "-q", "--allow-empty", "-m", "root")
 	writeTestFile(t, filepath.Join(r.checkout, "main.go"), "package main\n")
 	gitOut(t, r.checkout, "add", "-A")
 	gitOut(t, r.checkout, "commit", "-q", "-m", "init")
@@ -279,6 +280,23 @@ func TestARepoReviewResumesFromItsControlIssueAlone(t *testing.T) {
 	r.must(`"done": true`, "open", "acme/private#1", "--checkout", r.checkout)
 	if gitOut(t, r.checkout, "ls-remote", origin, "refs/heads/code-review/x") == "" {
 		t.Error("the deleted checkpoint branch was not restored")
+	}
+}
+
+// The commit is fetched into the user's own clone, whose history has to survive it.
+func TestARepoReviewLeavesTheHistoryOfTheCheckoutWhole(t *testing.T) {
+	r := startRepoReview(t)
+	origin := gitOut(t, r.checkout, "remote", "get-url", "origin")
+	gitOut(t, origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitOut(t, r.checkout, "init", "-q", clone)
+	gitOut(t, clone, "remote", "add", "origin", "file://"+origin)
+	gitOut(t, clone, "config", "user.name", "t")
+	gitOut(t, clone, "config", "user.email", "t@example.com")
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.must(`"total": 1`, "open", "acme/private#1", "--checkout", clone)
+	if got := gitOut(t, clone, "rev-parse", "--is-shallow-repository"); got != "false" {
+		t.Error("opening a review made the checkout shallow")
 	}
 }
 
