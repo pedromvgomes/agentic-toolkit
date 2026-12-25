@@ -17,10 +17,14 @@ The same commands scope every read grant to a directory, never a bare `Read`, `G
 grants every file the user can read, and call `provider.WithholdCredentials` beside `Withhold`, which
 unsets the GitHub tokens, the signing key and the relay's name for good. They build the provider with
 `provider.New`, whose codex runs give the commands they start only basic variables, so a credential
-nobody listed stays out of reach. A Claude run gets no shell, or one scoped to `agtk memory`
-commands, where the CLI refuses a command that names a variable.
+nobody listed stays out of reach. A Claude review is granted no shell command. A curation run is
+granted `agtk memory` commands and, when it writes, `rm` inside the store's notes and candidates; the
+CLI also runs read-only commands inside the working directory unasked, and refuses a command that
+names a variable.
 
-## Known limit
+## Known limits
+
+A curation run works in the repository's own directory, so it can read the files git ignores there.
 
 A provider whose dialect cannot deny individual tools, such as codex, gets no `DenyTools` list. It
 is confined only by its sandbox mode, which blocks writes and allows reads anywhere, so the token
