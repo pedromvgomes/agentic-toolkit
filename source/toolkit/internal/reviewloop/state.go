@@ -490,9 +490,9 @@ func (l *Ledger) OriginBase() string {
 	return ledgerdoc.AsString(l.doc["origin_base"])
 }
 
-// RulesBase is the commit the phase's first pass recorded that its rules were
-// read at, or "" when it recorded none: the change is compared with the branch
-// it lands on.
+// RulesBase is the commit the first recorded pass that had one read its rules
+// at, or "" when no pass has: the change is compared with the branch it lands
+// on.
 func (l *Ledger) RulesBase() string {
 	return ledgerdoc.AsString(l.doc["rules_base"])
 }

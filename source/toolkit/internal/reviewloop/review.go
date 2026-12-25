@@ -22,8 +22,8 @@ type Pass struct {
 	// OriginBase is the base the first pass judged each finding's origin
 	// against, and is empty until a pass has recorded one.
 	OriginBase string
-	// RulesBase is the commit the first pass's rules were read at, and is empty
-	// until a pass has recorded one.
+	// RulesBase is the commit the phase's rules are read at, and is empty until a
+	// pass has recorded one.
 	RulesBase string
 	// Opened reports that the pass was opened for this review; false means an
 	// open pass that holds no review yet was continued.
