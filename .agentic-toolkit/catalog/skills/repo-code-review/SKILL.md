@@ -65,7 +65,15 @@ Ask with AskUserQuestion, each with your recommendation, and assume none of them
   allowed to push to certain branches only needs the user's word for this one.
 - **Models** for reviewing, verifying and filing. Recommend `opus` for the first two and `sonnet` for filing. A role
   left out uses the session's model.
-- **Labels** of the repository that a finding should carry, and when each applies.
+- **Labels**. Recommend the scheme below, naming each label and when it applies, so that every reviewed repository reads alike:
+  - `project:<name>` for each project the repository builds or ships on its own, which is usually a directory under `source/`, when
+    the finding is under that project's path.
+  - `project:repo` when the finding concerns the repository itself: CI, release tooling, configuration, or the documents outside the
+    projects.
+  - Another label only when the repository already uses it for a condition no other label states, `windows` for instance.
+
+  The helper adds `code-review`, `severity:<level>`, the category (`bug`, `security`, `docs` and so on), `risk:<score>` and, in a
+  separate tracker, `repo:<owner/name>` itself, so the plan names none of them. GitHub creates a label that does not exist yet.
 
 Then show the units and the size of the run (one reviewer per unit, one verifier per finding, typically 5 to 10 findings a unit, one
 filer per unit) and get a yes. That yes covers the issues, the comments and the pushes the run makes.
@@ -79,7 +87,8 @@ Write the plan to a file outside the checkout:
   "repo": "owner/name", "tracker": "owner/private", "publish": "owner/name", "commit": "<sha>", "branch": "code-review/<short sha>",
   "title": "Code review: <name> at <short sha>",
   "models": {"review": "...", "verify": "...", "file": "sonnet"},
-  "labels": [{"name": "project:cli", "when": "the code is under source/cli"}],
+  "labels": [{"name": "project:cli", "when": "the finding is under source/cli"},
+             {"name": "project:repo", "when": "the finding concerns the repository itself: CI, release tooling, configuration, or its documents"}],
   "decisions": ["Feature gaps are measured against ..."],
   "units": [{"id": "cli", "group": "Code", "paths": "source/cli", "lenses": ["bugs", "security", "performance"], "focus": "optional"}]
 }
