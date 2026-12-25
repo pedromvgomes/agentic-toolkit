@@ -34,6 +34,8 @@ One command listens on a network, and only on loopback: the usage collector (`in
   session included.
 - **The publisher of a stack a manifest names.** Naming a stack trusts it as a dependency is trusted.
 - **The owner's own release tools**, `gt` and `toleo`.
+- **A dependency, once added.** Adding one means vetting it. After that it is trusted in every job, its
+  install scripts included, and in jobs that sign or publish.
 
 ## Untrusted input
 
@@ -64,6 +66,9 @@ Never recorded: tokens, private keys and other credentials, prompts, tool inputs
 files. A review is the exception for content: it quotes the changed code it reports on, and its
 `--dry-run` prints the prompts it would send.
 
+A function or endpoint that takes an ID assumes the ID is opaque, and so safe to record. Passing an email
+address, a name or another contact detail as an ID is the caller's error.
+
 ## Mechanisms to reuse
 
 - **Credentials** each have one package that reads them: `internal/githubapp` for the App,
@@ -74,6 +79,10 @@ files. A review is the exception for content: it quotes the changed code it repo
   tools are granted for one directory, never for every file.
 - **A command that takes outside text** gets it in an argument list or on stdin, never in a shell string.
 - **A GitHub client holding the user's token** has no method that posts (ADR 0019).
+- **A stored secret in CI** is used only through a GitHub environment, and only one protected to the
+  `main` branch. The token GitHub gives each job is not a stored secret.
+- **A release** is made by merging the release pull request `toleo` opens on `main`, never by pushing a
+  tag (ADR 0059).
 
 ## Accepted risks
 
@@ -81,6 +90,8 @@ files. A review is the exception for content: it quotes the changed code it repo
 |---|---|---|
 | A remote stack's hooks, MCP servers and settings are written without asking, and a moving ref such as `@main` advances on `agtk sync` | a stack is a dependency the repository chose | the lockfile pins the commit, and `render` never moves the pin |
 | CI runs `gt` workflows by major version and installs the newest `toleo` | their owner is this repository's owner | the tool is the owner's; anything else is pinned to a commit or a checksum |
+| Dependabot's minor and patch updates merge without a person reading them | the waiting period gives a bad release time to be found | the waiting period and the passing checks stay, and a major update needs a person |
+| Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
 | Whoever can dispatch the relay can post any review as the App | they could already merge the change (ADR 0020) | the relay's collaborators are exactly the trusted reviewers |
 | The collector does not authenticate its callers | the machine has one user (ADR 0058) | it listens on loopback only |
 | A Codex run can read the ingest token file, because Codex has no per-tool deny list | the token only writes usage rows and can be revoked | the token gains no other power |
