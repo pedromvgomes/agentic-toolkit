@@ -25,8 +25,8 @@ file is readable to such a run. Reading it takes a model run steered by the text
 the Ingest token is write-only and revocable. Do not add a deny list to a provider that cannot apply
 one: the driver refuses it and the run never starts.
 
-Such a run also has no scoped read grant, so every other file the user can read is open to it. The
-owner accepts this until https://github.com/pedromvgomes/agentic-toolkit/issues/500 closes it.
+Such a run also has no scoped read grant, so every other file the user can read is open to it, and on
+Linux so is the environment `agtk` started with, through `/proc`. The owner accepts this until https://github.com/pedromvgomes/agentic-toolkit/issues/500 closes it.
 
 ## Example
 

@@ -15,6 +15,9 @@ var credentialVariables = []string{
 // wrote, and what it answers can be posted, so a credential it can print is one
 // that text can ask for.
 //
+// Limit: on Linux the environment this process started with stays readable at
+// /proc/<pid>/environ to a run whose reads are not scoped, which is codex.
+//
 // It changes this process's environment, so nothing else may read those
 // variables until the returned function has run.
 func WithholdCredentials() (restore func()) {
