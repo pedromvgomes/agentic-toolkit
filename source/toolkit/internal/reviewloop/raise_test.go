@@ -86,3 +86,58 @@ func TestALedgerWithNoRaiseAndAMaxOutsideTheCapIsUnreadable(t *testing.T) {
 		}
 	}
 }
+
+// status and begin print the phase's rules base when the ledger holds one, a
+// later pass is handed it, and a ledger without the key reads as one that never
+// recorded any.
+func TestThePhasePrintsAndHandsOnItsRulesBase(t *testing.T) {
+	for _, recorded := range []bool{true, false} {
+		r := newRepo(t)
+		base := r.head()
+		r.mustOpenReview()
+		r.recordPass([]string{r.commit("a.go", 1)}, base)
+		want := ""
+		if recorded {
+			want = base
+			ledger, _, err := Load(r.dir, "local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ledger.SetRulesBase(base)
+			err = ledger.Save()
+			ledger.Release()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for what, out := range map[string]map[string]any{"status": r.status(), "begin": r.mustBegin("pass")} {
+			if got, ok := out["rules_base"]; ok != recorded || (recorded && got != want) {
+				t.Errorf("recorded %v: %s prints the rules base %v", recorded, what, got)
+			}
+		}
+		if p := r.mustOpenReview(); p.RulesBase != want || p.OriginBase != base {
+			t.Errorf("recorded %v: the later pass is handed the rules base %q and origin base %q", recorded, p.RulesBase, p.OriginBase)
+		}
+	}
+}
+
+// A rules base decides which files may excuse a finding, so one that is not a
+// full commit id makes the ledger unreadable.
+func TestALedgerWhoseRulesBaseIsNotACommitIsUnreadable(t *testing.T) {
+	for value, want := range map[any]string{
+		someCommit: "", nil: "",
+		1:      "the ledger 'rules_base' is int",
+		"main": "the ledger 'rules_base' is 'main', not a full commit id",
+		"":     "the ledger 'rules_base' is '', not a full commit id",
+	} {
+		l := validLedger()
+		l["rules_base"] = value
+		got := ""
+		if err := checkShape(l); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("rules_base %v: checkShape = %q, want %q", value, got, want)
+		}
+	}
+}

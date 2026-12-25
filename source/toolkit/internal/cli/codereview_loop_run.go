@@ -26,10 +26,16 @@ const (
 		"--local reviews before the pull request. Its range comes from the ledger:\n" +
 		"the first pass reads the whole branch, and a later one reads from the\n" +
 		"pass's review base to the commit it began at, judging origin against the\n" +
-		"origin base the first pass recorded. --pr reviews the open pull request\n" +
-		"and posts to it, and is refused unless its head branch is the one\n" +
-		"checked out, which the ledger is kept for, and HEAD is that branch's head\n" +
-		"on GitHub: a commit only this clone holds is pushed before the pass\n" +
+		"origin base the first pass recorded. For a stacked branch, name the branch\n" +
+		"below with --base and the branch the stack lands on with --rules-base, as\n" +
+		"`code-review run` takes them. Name them on every run until the first pass is\n" +
+		"recorded: `triage record` then keeps the base from its review document and\n" +
+		"the rules base this command read the rules at, later passes take them from\n" +
+		"the ledger, and either flag is a usage error. They are refused with --pr.\n" +
+		"--pr reviews the open pull request and posts to it, and is refused\n" +
+		"unless its head branch is the one checked out, which the ledger is\n" +
+		"kept for, and HEAD is that branch's head on GitHub: a commit only this\n" +
+		"clone holds is pushed before the pass\n" +
 		"reviews, and one it lacks is pulled. The pass records\n" +
 		"the commit the review resolved and read. A head that has moved by the\n" +
 		"time the review resolves it is refused before a panel runs: nothing is\n" +
@@ -48,8 +54,8 @@ const (
 		"refused: it is triaged and recorded first. A run on a branch and phase\n" +
 		"whose review another run is still running is refused before it reviews.\n" +
 		"\n" +
-		"--base, --head, --origin-base, --force, --full, --dry-run and --no-post are\n" +
-		"not accepted. The range is the ledger's to choose, and the others review a\n" +
+		"--head, --origin-base, --force, --full, --dry-run and --no-post are not\n" +
+		"accepted. The range is the ledger's to choose, and the others review a\n" +
 		"head again or do not review at all, which is what the loop exists to stop.\n" +
 		"\n" +
 		"With --json, standard output carries the review's JSON and nothing else.\n" +
@@ -69,6 +75,11 @@ type loopRunArgs struct {
 	pr    int
 	panel string
 	json  bool
+	// base and rulesBase are the refs --base and --rules-base named for a phase
+	// whose ledger holds no origin base, and the Named fields say whether the
+	// command line named them at all.
+	base, rulesBase           string
+	baseNamed, rulesBaseNamed bool
 }
 
 func newCodeReviewLoopRunSpec() *spec.Command {
@@ -76,11 +87,13 @@ func newCodeReviewLoopRunSpec() *spec.Command {
 	pr := spec.IntFlag("pr", codeReviewLoopRunPRUsage)
 	panel := spec.StringFlag("panel", reviewPanelUsage)
 	jsonOut := spec.BoolFlag("json", codeReviewRunJSONUsage)
+	base := spec.StringFlag("base", reviewBaseUsage)
+	rulesBase := spec.StringFlag("rules-base", reviewRulesUsage)
 	return &spec.Command{
 		Name:        "run",
 		Summary:     codeReviewLoopRunSummary,
 		Description: codeReviewLoopRunSummary + ".\n\n" + codeReviewLoopRunLong,
-		Flags:       []spec.Flag{local, pr, panel, jsonOut},
+		Flags:       []spec.Flag{local, pr, panel, jsonOut, base, rulesBase},
 		FlagGroups:  []spec.FlagGroup{{Kind: spec.MutuallyExclusive, Flags: []string{"local", "pr"}}},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			if !local.Get(inv) && !pr.IsSet(inv) {
@@ -89,7 +102,12 @@ func newCodeReviewLoopRunSpec() *spec.Command {
 			if pr.IsSet(inv) && pr.Get(inv) < 1 {
 				return &flagUsageError{msg: fmt.Sprintf("--pr %d: name an open pull request by its number", pr.Get(inv))}
 			}
-			a := loopRunArgs{pr: pr.Get(inv), panel: panel.Get(inv), json: jsonOut.Get(inv)}
+			if pr.IsSet(inv) && (base.IsSet(inv) || rulesBase.IsSet(inv)) {
+				return &flagUsageError{msg: "--base and --rules-base name a local change's bases; a --pr review takes them from the pull request"}
+			}
+			a := loopRunArgs{pr: pr.Get(inv), panel: panel.Get(inv), json: jsonOut.Get(inv),
+				base: base.Get(inv), baseNamed: base.IsSet(inv),
+				rulesBase: rulesBase.Get(inv), rulesBaseNamed: rulesBase.IsSet(inv)}
 			return loopRun(ctx, invocationEnv(inv), a, clientSeam{}, reviewrun.Run)
 		},
 	}
@@ -116,6 +134,9 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		return spec.Coded(code, spec.Reported(errLedgerStatus))
 	}
 	defer func() { _ = lock.Release() }()
+	if err := refuseRecordedBases(env, a, phase); err != nil {
+		return err
+	}
 	p, err := openLoopPass(ctx, env, o, a, phase, seam)
 	if err != nil {
 		return err
@@ -125,6 +146,30 @@ func loopRun(ctx context.Context, env *Env, a loopRunArgs, seam clientSeam, engi
 		return err
 	}
 	return recordLoopPass(env, o, phase, p, res)
+}
+
+// refuseRecordedBases refuses --base and --rules-base once the ledger holds the
+// base each would name: every pass of a phase is judged against the same ones.
+// It runs before a pass is opened, so a refusal leaves the ledger as it was.
+func refuseRecordedBases(env *Env, a loopRunArgs, phase string) error {
+	if !a.baseNamed && !a.rulesBaseNamed {
+		return nil
+	}
+	ledger, _, err := reviewloop.Load(env.WorkDir, phase)
+	if err != nil {
+		if code, finishErr := ledgerdoc.Finish(env.Stderr, err); finishErr == nil && code != 0 {
+			return spec.Coded(code, spec.Reported(errLedgerStatus))
+		}
+		return err
+	}
+	if ledger == nil {
+		return nil
+	}
+	defer ledger.Release()
+	if ledger.OriginBase() != "" || (a.rulesBaseNamed && ledger.RulesBase() != "") {
+		return &flagUsageError{msg: "the ledger holds the phase's bases, which its first pass recorded: run a later pass without --base and --rules-base"}
+	}
+	return nil
 }
 
 // loopOptions is the ledger's options for a command run in env.
@@ -165,7 +210,7 @@ func openLoopPass(ctx context.Context, env *Env, o reviewloop.Options, a loopRun
 func reviewLoopPass(ctx context.Context, env *Env, a loopRunArgs, p reviewloop.Pass, phase string, seam clientSeam, engine reviewEngine) (reviewRunResult, error) {
 	target, flags := loopRunTarget(a, p)
 	if phase == "local" && p.ReviewBase != "" && !flags.originBaseNamed {
-		origin, err := wholeBranchOrigin(env.WorkDir, p.ReviewBase)
+		origin, err := wholeBranchOrigin(env.WorkDir, a.base, p.ReviewBase)
 		if err != nil {
 			return reviewRunResult{}, err
 		}
@@ -193,15 +238,17 @@ func reviewLoopPass(ctx context.Context, env *Env, a loopRunArgs, p reviewloop.P
 // whole branch's base anchors it instead. The default branch moves on and may
 // be merged into the branch between passes; its merge base with the head would
 // then be newer than the narrowed range's base, so the whole branch's base is
-// anchored to the pass's review base and stays an ancestor of it.
-func wholeBranchOrigin(dir, reviewBase string) (string, error) {
+// anchored to the pass's review base and stays an ancestor of it. whole is the
+// ref --base named, and empty for the default branch.
+func wholeBranchOrigin(dir, whole, reviewBase string) (string, error) {
 	root, err := review.RepoRoot(dir)
 	if err != nil {
 		return "", fmt.Errorf("locate the repository: %w", err)
 	}
-	whole, err := review.DetectBase(root)
-	if err != nil {
-		return "", fmt.Errorf("the ledger holds no origin base and the branch's own base is not found: %w", err)
+	if whole == "" {
+		if whole, err = review.DetectBase(root); err != nil {
+			return "", fmt.Errorf("the ledger holds no origin base and the branch's own base is not found: %w", err)
+		}
 	}
 	origin, err := review.MergeBase(root, whole, reviewBase)
 	if err != nil {
@@ -213,7 +260,7 @@ func wholeBranchOrigin(dir, reviewBase string) (string, error) {
 // recordLoopPass records res in pass p and says what was recorded.
 func recordLoopPass(env *Env, o reviewloop.Options, phase string, p reviewloop.Pass, res reviewRunResult) error {
 	code, err := reviewloop.RecordReview(o, phase, p, reviewloop.Reviewed{
-		Head: res.HeadSHA, DocsBase: res.DocsBase, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
+		Head: res.HeadSHA, DocsBase: res.DocsBase, RulesBase: res.RulesBase, Available: res.Available, AlreadyReviewed: res.AlreadyReviewed,
 		CostUSD: res.CostUSD, Scope: res.Scope, Fingerprints: res.Fingerprints, Findings: res.Findings,
 	})
 	if err != nil {
@@ -235,7 +282,8 @@ func recordLoopPass(env *Env, o reviewloop.Options, phase string, p reviewloop.P
 // branch on the first pass, and from the pass's review base to the commit it
 // began at on a later one, judged against the origin base the first pass
 // recorded. A ledger that holds none leaves the origin base unnamed here, and
-// loopRun names the whole branch's base.
+// loopRun names the whole branch's base. The rules base is the ledger's, or the
+// one the command line named while the ledger holds none.
 func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 	target := reviewTarget{context: string(review.ContextWorktree), panel: a.panel}
 	flags := runFlags{timeout: reviewrun.DefaultTimeout, maxParallel: reviewrun.DefaultParallel, json: a.json}
@@ -245,9 +293,14 @@ func loopRunTarget(a loopRunArgs, p reviewloop.Pass) (reviewTarget, runFlags) {
 		return target, flags
 	}
 	// The head is always the commit the pass began at, so an untracked file
-	// is no part of the review the pass records. The first pass leaves the
-	// base empty, which reviews from the default base's merge-base.
-	target.head = p.Head
+	// is no part of the review the pass records. The first pass takes the base
+	// the command line named, and an empty one reviews from the default base's
+	// merge-base.
+	target.head, target.base = p.Head, a.base
+	target.rulesBase, target.rulesBaseNamed = a.rulesBase, a.rulesBaseNamed
+	if p.RulesBase != "" {
+		target.rulesBase, target.rulesBaseNamed = p.RulesBase, true
+	}
 	if p.ReviewBase != "" {
 		target.base = p.ReviewBase
 		if p.OriginBase != "" {

@@ -67,7 +67,7 @@ func checkShape(doc any) error {
 			return err
 		}
 	}
-	if err := requireCommits(ledger, "the ledger", true, "origin_base"); err != nil {
+	if err := requireCommits(ledger, "the ledger", true, "origin_base", "rules_base"); err != nil {
 		return err
 	}
 	if err := checkRaisedShape(ledger); err != nil {
@@ -463,8 +463,9 @@ func checkReviewedShape(step obj, where string) error {
 	if err := requireCommits(reviewed, where, false, "head"); err != nil {
 		return err
 	}
-	// A local review records no docs_base.
-	if err := requireCommits(reviewed, where, true, "docs_base"); err != nil {
+	// A local review records no docs_base, and a review of a change that is not
+	// stacked no rules_base.
+	if err := requireCommits(reviewed, where, true, "docs_base", "rules_base"); err != nil {
 		return err
 	}
 	// A review none of whose findings lands on an earlier fix has no lands_on.

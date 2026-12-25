@@ -22,6 +22,9 @@ type Pass struct {
 	// OriginBase is the base the first pass judged each finding's origin
 	// against, and is empty until a pass has recorded one.
 	OriginBase string
+	// RulesBase is the commit the first pass's rules were read at, and is empty
+	// until a pass has recorded one.
+	RulesBase string
 	// Opened reports that the pass was opened for this review; false means an
 	// open pass that holds no review yet was continued.
 	Opened bool
@@ -35,6 +38,10 @@ type Reviewed struct {
 	// DocsBase is the commit the review read the repository's own documents at,
 	// and is empty on a local review.
 	DocsBase string
+	// RulesBase is the commit the change's rules are read at when it is stacked
+	// on an unmerged branch, and is empty otherwise. A head that already carried
+	// a review has one too.
+	RulesBase string
 	// Available reports that the review's own panel reached a verdict.
 	Available bool
 	// AlreadyReviewed reports that the head already carried a completed
@@ -244,7 +251,8 @@ func (l *Ledger) openPass(opened bool) Pass {
 		Max:        ledgerdoc.AsInt(l.doc["max"]),
 		Head:       ledgerdoc.AsString(open["head"]),
 		ReviewBase: ledgerdoc.AsString(open["review_base"]),
-		OriginBase: ledgerdoc.AsString(l.doc["origin_base"]),
+		OriginBase: l.OriginBase(),
+		RulesBase:  l.RulesBase(),
 		Opened:     opened,
 	}
 }
@@ -290,6 +298,9 @@ func (l *Ledger) setReviewed(p Pass, r Reviewed) error {
 		"already_reviewed": r.AlreadyReviewed, "cost_usd": r.CostUSD, "scope": r.Scope}
 	if r.DocsBase != "" {
 		reviewed["docs_base"] = r.DocsBase
+	}
+	if r.RulesBase != "" {
+		reviewed["rules_base"] = r.RulesBase
 	}
 	if r.Fingerprints != nil {
 		reviewed["fingerprints"] = ledgerdoc.StrsToAny(slices.Sorted(slices.Values(r.Fingerprints)))

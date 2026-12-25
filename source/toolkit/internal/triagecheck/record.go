@@ -633,6 +633,10 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	if err != nil {
 		return nil, err
 	}
+	rulesBase, err := c.rulesBase(ledger, review, open)
+	if err != nil {
+		return nil, err
+	}
 	rawEntries := report["entries"]
 	c.acceptances, c.open, c.answered = ledger.Acceptances(), open, ledger.DueAnswers()
 	c.locks = c.passLocks(rawFindings, rawEntries)
@@ -665,7 +669,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 			fixes = append(fixes, *f)
 		}
 	}
-	if err := c.checkOutsideEvidence(ledger, review, open, want, seen, &errs); err != nil {
+	if err := c.checkOutsideEvidence(ledger, review, rulesBase, open, want, seen, &errs); err != nil {
 		return nil, err
 	}
 
@@ -693,8 +697,43 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 	}
 	step.Fingerprints, step.Unfixed, step.Warnings = sortedOrder(want.order), unfixed, c.warnings
 	ledger.AppendPass(step, entriesOut, originBase)
+	if rulesBase != "" {
+		ledger.SetRulesBase(rulesBase)
+	}
 	supersede(ledger)
 	return nil, nil
+}
+
+// rulesBase is the commit the phase's rules are read at, "" when the change is
+// compared with the branch it lands on. Only the first pass sets it, and a later
+// pass's document cannot change it. The commit the pass's `loop run` review
+// recorded wins over the review document, which on a pull request is built by
+// hand and may leave the base out or name another. A pass whose review recorded
+// none, as one opened by begin, takes the document's: rules_base, or
+// pull_request.rules_base where a pull request's review states it. One that
+// names no commit is refused: without it, the unmerged branches below would
+// count as outside the change.
+func (c *checker) rulesBase(ledger *reviewloop.Ledger, review any, open reviewloop.OpenStep) (string, error) {
+	if open.Pass != 1 {
+		return ledger.RulesBase(), nil
+	}
+	if open.RulesBase != "" {
+		return open.RulesBase, nil
+	}
+	doc, _ := review.(obj)
+	named := doc["rules_base"]
+	if named == nil {
+		pr, _ := doc["pull_request"].(obj)
+		named = pr["rules_base"]
+	}
+	if named == nil {
+		return "", nil
+	}
+	base := c.git.ResolveCommit(strings.TrimSpace(ledgerdoc.AsString(named)))
+	if base == "" {
+		return "", ledgerdoc.Refuse("the review document's rules_base %s names no commit", ledgerdoc.Repr(named))
+	}
+	return base, nil
 }
 
 // landings is the earlier fix each finding of want lands on, by fingerprint:
@@ -1434,8 +1473,10 @@ func isSecurity(f obj) bool {
 // that is not security by category and whose harm is stated as none, such as one
 // about the document itself.
 //
-// The change is every file that differs between its origin base and HEAD; the
-// base is the one the phase's first pass recorded. Only the first pass, which
+// The change is every file that differs between its base and HEAD. The base is the
+// rules base when the phase has one: the origin base of a stacked branch is the
+// branch below, whose files are unmerged work too. Otherwise it is the origin
+// base the phase's first pass recorded. Only the first pass, which
 // records its document's origin_base, may take it from the review document: a
 // later pass's document is whatever it was handed, and a base at or after the
 // change would narrow the changed set to nothing. A dismissal of either kind
@@ -1445,7 +1486,7 @@ func isSecurity(f obj) bool {
 // may have stopped accepting a risk since the change branched off. A dismissal
 // that cites another copy is refused, and is no violation: nothing else tells
 // whoever wrote it that the document has moved on.
-func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, open reviewloop.OpenStep, want, seen orderedFindings, errs *[]string) error {
+func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, rulesBase string, open reviewloop.OpenStep, want, seen orderedFindings, errs *[]string) error {
 	type held struct {
 		fp, kind string
 		files    []string
@@ -1463,7 +1504,10 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, op
 	if len(all) == 0 {
 		return nil
 	}
-	base := ledger.OriginBase()
+	name, base := "origin_base", ledger.OriginBase()
+	if rulesBase != "" {
+		name, base = "rules_base", rulesBase
+	}
 	if m, ok := review.(obj); ok && base == "" && open.Pass == 1 {
 		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
 	}
@@ -1488,7 +1532,7 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, op
 	}
 	changed, err := c.git.ChangedSince(base)
 	if err != nil {
-		return ledgerdoc.Refuse("origin_base %s names no commit to compare a dismissal's evidence against: %v", ledgerdoc.Repr(base), err)
+		return ledgerdoc.Refuse("%s %s names no commit to compare a dismissal's evidence against: %v", name, ledgerdoc.Repr(base), err)
 	}
 	for _, h := range all {
 		for _, file := range h.files {

@@ -978,7 +978,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	if err != nil {
 		return res, err
 	}
-	res.HeadSHA, res.HeadRef = t.pr.HeadSHA, t.pr.HeadRef
+	res.HeadSHA, res.HeadRef, res.RulesBase = t.pr.HeadSHA, t.pr.HeadRef, t.rulesBase
 	if err := atExpectedHead(target, t.pr.HeadSHA, t.pr.HeadRef, t.pr.State); err != nil {
 		return res, err
 	}

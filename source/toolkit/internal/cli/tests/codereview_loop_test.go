@@ -31,6 +31,8 @@ func TestCodeReviewLoopReadsItsFlagsAsUsage(t *testing.T) {
 		{"run"},
 		{"run", "--local", "--pr", "7"},
 		{"run", "--pr", "0"},
+		{"run", "--pr", "7", "--base", "main"},
+		{"run", "--pr", "7", "--rules-base", "main"},
 	} {
 		_, stderr, err := runCLI(t, work, append([]string{"code-review", "loop"}, args...)...)
 		if code := exitCodeOf(t, err); code != usageErrorExit {
@@ -46,7 +48,7 @@ func TestCodeReviewLoopRunRefusesTheFlagsThatBypassTheLoop(t *testing.T) {
 	work := gitProject(t, nil)
 	for _, flag := range [][]string{
 		{"--force"}, {"--full"}, {"--dry-run"}, {"--no-post"},
-		{"--base", "main"}, {"--head", "HEAD"}, {"--origin-base", "main"},
+		{"--head", "HEAD"}, {"--origin-base", "main"},
 	} {
 		args := append([]string{"code-review", "loop", "run", "--local"}, flag...)
 		_, stderr, err := runCLI(t, work, args...)
@@ -224,6 +226,36 @@ func TestTheOwnersQuestionsTakeAPullRequestNumber(t *testing.T) {
 		_, stderr, err := runCLI(t, t.TempDir(), "code-review", command, "--pr", "0")
 		if err == nil || !strings.Contains(err.Error()+stderr, "0 is not a pull request number") {
 			t.Errorf("code-review %s --pr 0 gave %v\n%s", command, err, stderr)
+		}
+	}
+}
+
+// A pass begin opened records its document's rules base, status and begin print
+// it from then on, and loop run refuses the flags it settles.
+func TestCodeReviewLoopKeepsTheRulesBaseOfAPassBeginOpened(t *testing.T) {
+	r := newTriageRepo(t)
+	landing := r.git("rev-parse", "HEAD")
+	lower := r.commit("lower.go", 1)
+	r.commit("upper.go", 1)
+	if _, ok := r.begin("pass")["rules_base"]; ok {
+		t.Error("begin prints a rules base before any pass recorded one")
+	}
+	fix := r.commit("a.go", 1)
+	review := r.write("review.json", map[string]any{"origin_base": lower, "rules_base": landing,
+		"findings": []any{redFinding("fp-1", "correctness")}})
+	if _, stderr, code := r.run("record", "--phase", "local", "--findings", review,
+		"--report", r.write("report.json", map[string]any{"entries": []any{fixedBy("fp-1", fix)}})); code != 0 {
+		t.Fatalf("pass 1 did not record:\n%s", stderr)
+	}
+	for _, flag := range []string{"--base", "--rules-base"} {
+		if _, stderr, code := r.run("run", "--local", flag, landing); code != usageErrorExit ||
+			!strings.Contains(stderr, "the ledger holds the phase's bases") {
+			t.Errorf("loop run %s after pass 1 exited %d, want %d:\n%s", flag, code, usageErrorExit, stderr)
+		}
+	}
+	for what, out := range map[string]map[string]any{"status": r.status(), "begin": r.begin("pass")} {
+		if out["rules_base"] != landing || out["origin_base"] != lower {
+			t.Errorf("%s prints rules_base %v and origin_base %v, want %s and %s", what, out["rules_base"], out["origin_base"], landing, lower)
 		}
 	}
 }

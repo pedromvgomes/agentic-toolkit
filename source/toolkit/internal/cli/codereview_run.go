@@ -225,6 +225,7 @@ func reviewChange(ctx context.Context, env *Env, target reviewTarget, flags runF
 		MaxParallel: flags.maxParallel,
 		StackNotes:  stackNotes,
 	}
+	res.RulesBase = opts.RulesBase
 
 	if flags.dryRun {
 		opts.Preview = true
