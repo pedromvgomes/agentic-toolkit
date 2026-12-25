@@ -23,6 +23,8 @@ if path == "user":
 if path.count("/") == 2:
     print(json.dumps({"private": path != "repos/acme/app", "default_branch": "main"}))
     sys.exit()
+if "/commits/" in path:
+    sys.exit(os.path.exists(os.environ["FAKE_GH"] + ".unpushed"))
 if path.endswith("/permission"):
     writer = "/colleague/" in path
     print(json.dumps({"permission": "write" if writer else "read", "role_name": "write" if writer else "read"}))
@@ -330,6 +332,13 @@ func TestARepoReviewValidatesTheStateItFetches(t *testing.T) {
 			r.refuses(tc.why, "open", "acme/private#1", "--checkout", r.checkout)
 		})
 	}
+}
+
+func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
+	r := startRepoReview(t)
+	r.work = filepath.Join(t.TempDir(), "work")
+	writeTestFile(t, r.db+".unpushed", "")
+	r.refuses("push it first", "init", filepath.Join(filepath.Dir(r.db), "plan.json"), "--checkout", r.checkout)
 }
 
 func TestARepoReviewKeepsItsStateOffTheDefaultBranch(t *testing.T) {

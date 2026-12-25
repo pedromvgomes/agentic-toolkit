@@ -340,6 +340,9 @@ def cmd_init(path, checkout):
         die(f"{WORK} exists; use `open` to resume, or another directory")
     check_identity(checkout)
     p["commit"] = git(checkout, "rev-parse", "--verify", p["commit"] + "^{commit}")
+    # Every issue links to the commit there, and another checkout fetches it from there.
+    if subprocess.run(["gh", "api", f"repos/{p['repo']}/commits/{p['commit']}"], capture_output=True).returncode:
+        die(f"GitHub does not have {p['commit']} in {p['repo']}; push it first")
     url = remote_url(checkout, p["tracker"])
     if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
