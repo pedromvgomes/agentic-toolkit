@@ -170,10 +170,6 @@ def remote_url(checkout, repo):
     return url
 
 
-class Refused(SystemExit):
-    """The tracker's own rules refused a push."""
-
-
 def push():
     """Pushes state/ to the checkpoint branch, riding out a network failure."""
     p = plan()
@@ -189,11 +185,14 @@ def push():
             git(STATE, "update-ref", PUSHED, "HEAD")
             return
         if "[remote rejected]" in err:
-            # A rule of the repository, such as push protection against secrets. The refused commit must not
-            # go along with the next one, which holds the corrected file.
+            # A rule of the repository, such as push protection against secrets. State goes back to what the tracker
+            # holds, so nothing refused stays to count as saved or to hold up the next push, whoever wrote it.
+            lost = ""
             if call(["git", "rev-parse", "-q", "--verify", PUSHED], STATE).returncode == 0:
-                git(STATE, "reset", "-q", "--soft", PUSHED)
-            raise Refused(f"review.py: {p['tracker']} refused the push; correct the draft and save it again. {err}")
+                lost = ", ".join(git(STATE, "diff", "--name-only", PUSHED, "HEAD").split("\n"))
+                git(STATE, "reset", "-q", "--hard", PUSHED)
+            die(f"{p['tracker']} refused the push, so these are not saved: {lost}. Correct the draft it objects to, "
+                f"then save each again. {err}")
         if "rejected" in err:
             die(f"the push to {p['branch']} was rejected; another session is ahead of this one. Stop that one, or remove {WORK} and `open` the review again. {err}")
     die("push failed, the checkpoint is committed locally only: " + err)
@@ -213,15 +212,7 @@ def checkpoint(what, rel=None, value=None):
         if rel:
             dump(os.path.join(STATE, rel), value)
         commit_state(what)
-        try:
-            push()
-        except Refused:
-            # Left in state/, the refused file would count as saved and hold up everybody else's push.
-            if rel and call(["git", "cat-file", "-e", "HEAD:" + rel], STATE).returncode == 0:
-                git(STATE, "checkout", "-q", "HEAD", "--", rel)
-            elif rel:
-                git(STATE, "rm", "-q", "-f", "--", rel)
-            raise
+        push()
 
 
 def check_identity(checkout):

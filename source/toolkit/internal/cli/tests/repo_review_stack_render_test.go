@@ -588,16 +588,26 @@ func TestARepoReviewGoesOnAfterTheTrackerRefusesAPush(t *testing.T) {
 	if err := os.Chmod(hook, 0o700); err != nil { // #nosec G302 -- git runs the hook only when it is executable
 		t.Fatal(err)
 	}
-	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"e"`, `"hunter2"`, 1), "correct the draft and save it again")
+	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"e"`, `"hunter2"`, 1), "are not saved")
 	r.save("findings/app-bugs.json", twoFindings, "")
 	gitOut(t, tracker, "cat-file", "-e", "code-review/x:findings/app-bugs.json")
 
 	// Another verifier's result is not held up by a refused one, which does not count as saved.
-	r.save("verdicts/app-bugs/1.json", strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1), "correct the draft and save it again")
+	r.save("verdicts/app-bugs/1.json", strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1), "are not saved")
 	r.save("verdicts/app-bugs/2.json", confirmed, "")
 	r.must(`"verified": [2]`, "status")
-	r.save("verdicts/app-bugs/2.json", strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1), "correct the draft and save it again")
+	r.save("verdicts/app-bugs/2.json", strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1), "are not saved")
 	r.must(`"verified": [2]`, "status")
+
+	// Nor by one that an earlier save, cut off from the network, only committed here.
+	state := filepath.Join(r.work, "state")
+	writeTestFile(t, filepath.Join(state, "verdicts/app-bugs/1.json"), strings.Replace(confirmed, `"evidence": "e"`, `"evidence": "hunter2"`, 1))
+	gitOut(t, state, "add", "-A")
+	gitOut(t, state, "commit", "-q", "-m", "unpushed")
+	changed := strings.Replace(confirmed, "A is broken", "B is broken", 1)
+	r.save("verdicts/app-bugs/2.json", changed, "not saved: verdicts/app-bugs/1.json, verdicts/app-bugs/2.json")
+	r.must(`"verified": [2]`, "status")
+	r.save("verdicts/app-bugs/2.json", changed, "")
 }
 
 func TestARepoReviewSavesWhatTheUserIgnoresElsewhere(t *testing.T) {
