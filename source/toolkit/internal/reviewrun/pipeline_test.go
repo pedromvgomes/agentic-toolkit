@@ -2294,6 +2294,27 @@ func TestFinalSurvivorResolvesABrokenChainToNothing(t *testing.T) {
 	}
 }
 
+// The CLI reads a rule as a pattern, so a directory whose name holds a pattern
+// character matches nothing unless it is escaped, and the review posts a clean
+// result without having opened a file.
+func TestTheReadGrantEscapesADirectoryNamedLikeAPattern(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "t[ci] (x)")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	req, err := request(review.Runner{Provider: "claudecode"}, "body", findingSchema, &Root{Code: filepath.Join(dir, "root")}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Read(/" + base + `/t\[ci\] \(x\)/**)`; !slices.Contains(req.AllowedTools, want) {
+		t.Errorf("the grant is %v, want %s", req.AllowedTools, want)
+	}
+}
+
 // Without its directory a run has no grant to state, and a grant guessed at would
 // refuse every read of a review that then reports nothing wrong.
 func TestARequestWhoseReviewDirectoryIsGoneIsRefused(t *testing.T) {

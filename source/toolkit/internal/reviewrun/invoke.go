@@ -117,6 +117,10 @@ func (d driverInvoker) Invoke(ctx context.Context, r review.Runner, req agentic.
 	return drv.Run(ctx, req)
 }
 
+// ruleEscaper makes a path literal inside a permission rule, whose body the CLI
+// reads as a pattern in parentheses.
+var ruleEscaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`, "!", `\!`)
+
 // readGrant is review.ReadOnlyTools, each scoped to dir, the directory agtk
 // made for this review.
 //
@@ -139,7 +143,7 @@ func readGrant(dir string) ([]string, error) {
 	var grant []string
 	for _, d := range dirs {
 		for _, tool := range review.ReadOnlyTools {
-			grant = append(grant, tool+"(/"+filepath.ToSlash(d)+"/**)")
+			grant = append(grant, tool+"(/"+ruleEscaper.Replace(filepath.ToSlash(d))+"/**)")
 		}
 	}
 	return grant, nil
