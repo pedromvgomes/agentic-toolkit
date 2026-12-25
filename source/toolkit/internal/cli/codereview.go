@@ -219,7 +219,8 @@ const (
 		"the review that would tell you.\n" +
 		"\n" +
 		"--pr answers it for an open pull request, under the rules its base ref\n" +
-		"declares. That reads the pull request and fetches its head, so it needs the\n" +
+		"declares, or for one in a stack, those of the branch the stack lands on.\n" +
+		"That reads the pull request and fetches its head, so it needs the\n" +
 		"App registration `code-review register` writes or, on a machine holding\n" +
 		"none, a token that can read the repository, from GH_TOKEN, then\n" +
 		"GITHUB_TOKEN, then gh's login for github.com (`gh auth token`);\n" +
@@ -296,7 +297,7 @@ func explainPullRequest(ctx context.Context, env *Env, target reviewTarget, asJS
 		return err
 	}
 
-	m, label, err := governingManifest(root, t.mergeBase, review.ContextPR)
+	m, label, err := governingManifest(root, t.rulesRef(), review.ContextPR)
 	if err != nil {
 		return err
 	}
@@ -328,6 +329,7 @@ func explainPullRequest(ctx context.Context, env *Env, target reviewTarget, asJS
 	if asJSON {
 		out := explainJSON(label, rng, m, profile, sel)
 		out.Scope = scopeRow(t.scope)
+		out.RulesBase = t.rulesBase
 		return writeJSON(env, out)
 	}
 	fmt.Fprintf(env.Stdout, "scope:    %s\n", t.scope.describe())

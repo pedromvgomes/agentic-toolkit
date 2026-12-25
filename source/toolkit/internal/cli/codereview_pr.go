@@ -40,6 +40,14 @@ type pullRequestTarget struct {
 	// mergeBase is where the base and the head diverged, which is what the
 	// change is measured from.
 	mergeBase string
+	// landingTip is the commit the branch the pull request's stack lands on is
+	// at, and rulesBase where the head diverged from it. Both are empty when the
+	// pull request is compared with the branch it lands on: in no stack, or the
+	// lowest of one.
+	//
+	// Above the lowest, mergeBase is on the unmerged branch below, whose author
+	// would otherwise write the rules this change is judged by — ADR 0069.
+	landingTip, rulesBase string
 	// added is which lines of the diff a comment may be attached to.
 	//
 	// Always the whole change, however much of it a review reads: GitHub
@@ -96,7 +104,9 @@ func (s reviewScope) kind() string {
 //     and what it read is no longer part of the change;
 //   - the base must not have been merged in since, or Since..Head carries the
 //     base branch's commits and the review reads code nobody on this branch
-//     wrote.
+//     wrote;
+//   - the rules base must not have moved either, or the earlier review judged
+//     what it read by other rules than this one does.
 func chooseScope(root string, t *pullRequestTarget, reviews []githubapp.SubmittedReview, reviewsErr error, full bool) reviewScope {
 	if full {
 		return reviewScope{reason: "--full was passed"}
@@ -122,6 +132,12 @@ func chooseScope(root string, t *pullRequestTarget, reviews []githubapp.Submitte
 	if err != nil || mergeBase != t.mergeBase {
 		return reviewScope{reason: "the base branch was merged in since the last complete review"}
 	}
+	if t.rulesBase != "" {
+		rulesBase, err := review.MergeBase(root, t.landingTip, since)
+		if err != nil || rulesBase != t.rulesBase {
+			return reviewScope{reason: fmt.Sprintf("%s, the branch the stack lands on, was merged in since the last complete review", t.pr.StackBaseRef)}
+		}
+	}
 	return reviewScope{since: since}
 }
 
@@ -131,6 +147,24 @@ func (t *pullRequestTarget) diffBase() string {
 		return t.scope.since
 	}
 	return t.mergeBase
+}
+
+// rulesRef is the commit the manifest, the prompts and the Review notes that
+// judge this pull request are read at.
+func (t *pullRequestTarget) rulesRef() string {
+	if t.rulesBase != "" {
+		return t.rulesBase
+	}
+	return t.mergeBase
+}
+
+// docsBase is the commit the repository's own documents are read at: the tip of
+// the branch the change lands on.
+func (t *pullRequestTarget) docsBase(root string) (string, error) {
+	if t.landingTip != "" {
+		return t.landingTip, nil
+	}
+	return baseTip(root, t.pr.BaseRef)
 }
 
 // clientSeam is where the registration and the network come from.
@@ -675,6 +709,10 @@ func resolveToPost(ctx context.Context, root string, number int, flags runFlags,
 // A branch name is chosen by the change's author and can move between the read
 // and the review; a review is bound to a commit, so the commit is what the
 // whole run is anchored to.
+//
+// A pull request above the lowest of a stack is also anchored to the branch the
+// stack lands on. Failing to resolve it is fatal: the branch below is unmerged,
+// and a review that took its rules from there would look like any other.
 func anchorPullRequest(root string, number int, slug gitremote.Slug, pr githubapp.PullRequest) (*pullRequestTarget, error) {
 	if _, err := review.FetchPullRequest(root, number, pr.HeadSHA); err != nil {
 		return nil, err
@@ -690,11 +728,21 @@ func anchorPullRequest(root string, number int, slug gitremote.Slug, pr githubap
 	if err != nil {
 		return nil, fmt.Errorf("read the diff of pull request %d: %w", number, err)
 	}
-	return &pullRequestTarget{
+	t := &pullRequestTarget{
 		slug: slug, pr: pr,
 		mergeBase: mergeBase,
 		added:     added,
-	}, nil
+	}
+	if pr.StackBaseRef == "" || pr.StackBaseRef == pr.BaseRef {
+		return t, nil
+	}
+	if t.landingTip, err = baseTip(root, pr.StackBaseRef); err != nil {
+		return nil, fmt.Errorf("resolve %s, the branch the stack of pull request %d lands on: %w", pr.StackBaseRef, number, err)
+	}
+	if t.rulesBase, err = review.MergeBase(root, t.landingTip, pr.HeadSHA); err != nil {
+		return nil, fmt.Errorf("anchor pull request %d to %s, the branch its stack lands on: %w", number, pr.StackBaseRef, err)
+	}
+	return t, nil
 }
 
 // priorThreads reads the comment threads the pull request already carries.
@@ -762,7 +810,8 @@ func reportUnchangedHead(env *Env, t *pullRequestTarget, asJSON bool) error {
 //
 // The context is the posting one, which is what makes the manifest, the
 // prompts and the Review notes come from the base ref rather than from the
-// branch under review — the closure ADR 0007 makes structural.
+// branch under review — the closure ADR 0007 makes structural. The rules base
+// does the same where the base ref is itself another change's branch.
 func (t *pullRequestTarget) options(root string, target reviewTarget, flags runFlags, threads reviewrun.Threads) reviewrun.Options {
 	return reviewrun.Options{
 		Threads:     threads,
@@ -770,6 +819,7 @@ func (t *pullRequestTarget) options(root string, target reviewTarget, flags runF
 		Base:        t.mergeBase,
 		BaseLabel:   t.pr.BaseRef,
 		OriginBase:  t.mergeBase,
+		RulesBase:   t.rulesBase,
 		Head:        t.pr.HeadSHA,
 		Since:       t.scope.since,
 		Context:     review.ContextPR,
@@ -785,10 +835,10 @@ func (t *pullRequestTarget) options(root string, target reviewTarget, flags runF
 func baseTip(root, branch string) (string, error) {
 	tip, err := reviewgit.Repo{Dir: root}.RemoteHead(gitremote.DefaultRemote, branch)
 	if err != nil {
-		return "", fmt.Errorf("read where %s is, for the repository's own documents: %w", branch, err)
+		return "", fmt.Errorf("read where %s is, for the repository's own rules: %w", branch, err)
 	}
 	if tip == "" {
-		return "", fmt.Errorf("%s has no branch %s to read the repository's own documents from", gitremote.DefaultRemote, branch)
+		return "", fmt.Errorf("%s has no branch %s to read the repository's own rules from", gitremote.DefaultRemote, branch)
 	}
 	return tip, review.FetchCommit(root, tip)
 }
@@ -946,14 +996,14 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	t.scope = chooseScope(root, t, reviews, reviewsErr, flags.full)
 	res.Scope = t.scope.describe()
 	opts := t.options(root, target, flags, priorThreads(ctx, t, reviewsErr))
-	if opts.DocsBase, err = baseTip(root, t.pr.BaseRef); err != nil {
+	if opts.DocsBase, err = t.docsBase(root); err != nil {
 		return res, err
 	}
 	res.DocsBase = opts.DocsBase
-	// Read at the merge base, the origin base of the whole change, which is
-	// the base ref's side: a branch cannot choose the Stacks it is held to.
+	// Read where the rest of the rules are, never on the branch: a branch cannot
+	// choose the Stacks it is held to.
 	var warnings []string
-	if opts.StackNotes, warnings, err = stackNotesAndWarningsAtBase(root, t.mergeBase); err != nil {
+	if opts.StackNotes, warnings, err = stackNotesAndWarningsAtBase(root, t.rulesRef()); err != nil {
 		return res, err
 	}
 	printStackNoteWarnings(env, warnings)

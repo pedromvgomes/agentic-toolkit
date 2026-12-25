@@ -87,9 +87,15 @@ const (
 		"cached by `agtk fetch` on a checkout of the origin base. With no lockfile at\n" +
 		"the base, `agtk sync` here supplies what this machine's lockfile lacks.\n" +
 		"\n" +
+		"A --pr review above the lowest of a stack compares with the pull request\n" +
+		"below and takes its rules from the branch the stack lands on: the manifest,\n" +
+		"the prompts and the notes from where the head left that branch, the\n" +
+		"repository's documents from its tip.\n" +
+		"\n" +
 		"After a push, a --pr review reads only what changed since the last head a\n" +
 		"review by this installation reached a verdict on, when that head is still an\n" +
-		"ancestor and the base has not been merged in since. The panel is sized from\n" +
+		"ancestor and neither the base nor the branch a stack lands on has been\n" +
+		"merged in since. The panel is sized from\n" +
 		"that narrower diff. --full reads the whole change regardless."
 
 	codeReviewRunTimeoutUsage  = "how long one run may take"

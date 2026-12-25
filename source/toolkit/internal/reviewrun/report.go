@@ -110,6 +110,9 @@ type Review struct {
 	// OriginBase is the resolved commit each finding's origin was judged
 	// against.
 	OriginBase string
+	// RulesBase is the resolved commit the rules were read at on a change
+	// compared with an unmerged branch, and is empty otherwise.
+	RulesBase string
 	// Since is the head of the earlier complete review a pull request
 	// re-review read on from, and is empty when the review read the whole
 	// change. It is what the posted marker records, so approval can walk back
