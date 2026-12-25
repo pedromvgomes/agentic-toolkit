@@ -41,6 +41,10 @@ marked `stop` is never asked.
 - The run carries out an answer that goes on, and continues from the step that asked. Past a
   failing suite or check, the pull request's body or the report names it as failing, and step 10
   counts it as met.
+- An answer to wait again starts a new `agtk pr wait` with a new 2-hour cap, and step 10 measures
+  its 2 hours from that answer. An answer to go on past a check still pending is treated as for a
+  failing one: the pull request's body or the report names it as pending, never as passed, and
+  step 10 counts it as met.
 - The option that stops, and a question tool that is missing or fails, take the stop as the mode
   writes it: unattended, the comment and the label the table names.
 - An answer that would widen a task's files, change the item's scope or overwrite commits this run
