@@ -210,9 +210,9 @@ func assertTitleHeredocsQuoted(t *testing.T, name, flat string) {
 	}
 }
 
-// variableHeredocOpener matches the start of a heredoc written into a file named
-// by a shell variable, up to where its delimiter begins.
-var variableHeredocOpener = regexp.MustCompile(`cat > "\$[A-Za-z_][A-Za-z0-9_]*" <<`)
+// variableHeredocOpener matches the start of a heredoc written into a file whose
+// path starts with a shell variable, up to where its delimiter begins.
+var variableHeredocOpener = regexp.MustCompile(`cat > "\$[A-Za-z_][^"]*" <<`)
 
 // A review run cannot reach approval, and the skill that opens a pull request
 // is the last place that boundary should be soft.
@@ -1123,13 +1123,13 @@ func TestWriteFeatureCommitsTheMockupsSubjectFromAFile(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
 	flat := strings.Join(strings.Fields(readRendered(t, apply, ".claude/skills/write-feature/SKILL.md")), " ")
-	if !strings.Contains(flat, `git -C "$tmp" commit -F "$msg"`) {
+	if !strings.Contains(flat, `commit -q -F "$tmp/msg"`) {
 		t.Error("write-feature does not commit the mockups with a subject read from a file")
 	}
 	if strings.Contains(flat, `commit -m "docs(mockups):`) {
 		t.Error("write-feature writes the Feature's title into a commit subject on the command line, where the shell expands it")
 	}
-	for _, opener := range []string{`cat > "$msg" <<'MMD_<hex>'`, `cat > "$title" <<'MMD_<hex>'`} {
+	for _, opener := range []string{`cat > "$tmp/msg" <<'MMD_<hex>'`, `cat > "$title" <<'MMD_<hex>'`} {
 		if !strings.Contains(flat, opener) {
 			t.Errorf("write-feature does not write through a quoted, fresh heredoc delimiter: %s", opener)
 		}

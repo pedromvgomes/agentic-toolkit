@@ -2,6 +2,7 @@ package tests
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -66,12 +67,6 @@ func TestPlanInitiativeWritesAnInitiativeAndItsFeaturesThroughWriteFeature(t *te
 // A mockup is shown to the user before anything is pushed when no question tool
 // is named, lives on a branch nobody force-pushes, and is embedded by a
 // permalink pinned to a commit, so the body a run is verified against holds the picture itself.
-// The sha is printed only for a push that lands, and a refused push keeps the
-// worktree that holds the commit, so no permalink names a commit the remote lacks.
-// Each step exits on failure, because a step that runs after a failed orphan
-// checkout pushes the code history as `mockups`. `set -e` does not do this in a
-// shell that runs the block inside an `&&` list. The orphan branch's local name
-// is random, so a branch an earlier run left behind does not collide with it.
 func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -82,10 +77,6 @@ func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testi
 		"`<feature number>-<slug>/`",
 		"unprotected orphan branch, `mockups`",
 		"blob/<sha>/<dir>/<file>?raw=true",
-		`git -C "$tmp" checkout --orphan "mockups-$(openssl rand -hex 4)" || exit 1`,
-		`git -C "$tmp" add "$dir" || exit 1`,
-		`git -C "$tmp" commit -F "$msg" || exit 1`,
-		`if git -C "$tmp" push origin HEAD:refs/heads/mockups; then git -C "$tmp" rev-parse HEAD git worktree remove --force "$tmp" else echo "the push was refused; the commit is in $tmp" >&2 exit 1 fi`,
 		"Never force-push, never delete the branch and never rewrite its history",
 		"--label agtk:feature",
 	} {
@@ -95,6 +86,97 @@ func TestWriteFeaturePublishesMockupsPinnedToACommitAndNeverForcePushes(t *testi
 	}
 	if strings.Contains(skill, "push --force") || strings.Contains(skill, "push -f") {
 		t.Error("write-feature force-pushes the mockups branch, which breaks every permalink into it")
+	}
+}
+
+// The block runs inside an `&&` list, as an agent's shell runs it, where `set -e`
+// has no effect: a step that fails has to stop it by itself. The sha it prints goes
+// into permalinks, so it is printed only for a commit the remote holds, and the
+// branch never carries the code's history.
+func TestTheMockupBlockPrintsOnlyACommitThatIsPublished(t *testing.T) {
+	skill := readRendered(t, renderFeatureFlowStack(t), ".claude/skills/write-feature/SKILL.md")
+	_, block, ok := strings.Cut(skill, "```bash\n(\ntmp=\"$(mktemp -d)\"")
+	if !ok {
+		t.Fatal("write-feature has no publish block")
+	}
+	block, _, _ = strings.Cut("(\ntmp=\"$(mktemp -d)\""+block, "```")
+
+	root := t.TempDir()
+	remote, clone, pics := filepath.Join(root, "remote.git"), filepath.Join(root, "clone"), filepath.Join(root, "pics")
+	run := func(name string, args ...string) (string, error) {
+		cmd := exec.Command(name, args...)
+		cmd.Dir = root
+		if _, err := os.Stat(filepath.Join(clone, ".git")); err == nil {
+			cmd.Dir = clone
+		}
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull,
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+			"TMPDIR="+root, "BLOCK="+block, "scratch="+pics, "dir=7-page")
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := run("git", args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return out
+	}
+	publish := func() (string, error) { return run("bash", "-c", `eval "$BLOCK" && true`) }
+	write := func(path, content string, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	git("init", "-q", "--bare", remote)
+	git("init", "-q", "-b", "main", clone)
+	git("remote", "add", "origin", remote)
+	write(filepath.Join(clone, "code.go"), "package code\n", 0o644)
+	git("add", ".")
+	git("commit", "-q", "-m", "code")
+	if err := os.Mkdir(pics, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := publish(); err == nil || out != "" {
+		t.Errorf("with no pictures the block printed %q, error %v", out, err)
+	}
+
+	write(filepath.Join(pics, "list.svg"), "<svg/>", 0o644)
+	hook := filepath.Join(remote, "hooks", "pre-receive")
+	write(hook, "#!/bin/sh\nexit 1\n", 0o755)
+	if out, err := publish(); err == nil || out != "" {
+		t.Errorf("after a refused push the block printed %q, error %v", out, err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+
+	// The second run publishes the same pictures again.
+	for range 2 {
+		sha, err := publish()
+		if err != nil {
+			t.Fatalf("publish: %v", err)
+		}
+		if tip := git("ls-remote", "origin", "refs/heads/mockups"); sha == "" || !strings.HasPrefix(tip, sha) {
+			t.Errorf("the block printed %q, and the remote holds %q", sha, tip)
+		}
+		if files := git("ls-tree", "-r", "--name-only", sha); files != "7-page/list.svg" {
+			t.Errorf("the mockups branch holds %q", files)
+		}
+	}
+	if subjects := git("log", "--format=%s", "FETCH_HEAD"); strings.Contains(subjects, "code") {
+		t.Errorf("the mockups branch carries the code's history: %q", subjects)
+	}
+	if left := git("status", "--porcelain") + git("branch", "--list", "mockups*"); left != "" {
+		t.Errorf("the block left %q in the user's clone", left)
+	}
+	if trees := strings.Count(git("worktree", "list", "--porcelain"), "worktree "); trees != 1 {
+		t.Errorf("the clone has %d worktrees after the block, want its own only", trees)
 	}
 }
 

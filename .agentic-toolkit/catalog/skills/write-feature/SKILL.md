@@ -94,42 +94,35 @@ title is final and matching no line of it, as the `issue-diagrams` skill's title
 block below then runs as one Bash call. It stops at the first step that fails.
 
 ```bash
-tmp="$(mktemp -d)" || exit 1
+(
+tmp="$(mktemp -d)" && branch="mockups-$(openssl rand -hex 4)" || exit 1
+trap 'git worktree remove --force "$tmp/tree"; git branch -qD "$branch" 2>/dev/null; rm -rf "$tmp"' EXIT
 if git ls-remote --exit-code --heads origin mockups >/dev/null 2>&1; then
-  git fetch origin mockups || exit 1
-  git worktree add --detach "$tmp" origin/mockups || exit 1
+  git fetch origin mockups && git worktree add -q --detach "$tmp/tree" FETCH_HEAD || exit 1
 else
-  git worktree add --detach "$tmp" HEAD || exit 1
-  git -C "$tmp" checkout --orphan "mockups-$(openssl rand -hex 4)" || exit 1
-  git -C "$tmp" rm -rf -q . || exit 1
-  git -C "$tmp" clean -fdxq || exit 1
+  git worktree add -q --detach "$tmp/tree" HEAD &&
+    git -C "$tmp/tree" checkout --orphan "$branch" && git -C "$tmp/tree" rm -rfq . || exit 1
 fi
-mkdir -p "$tmp/$dir" || exit 1
+mkdir -p "$tmp/tree/$dir" || exit 1
 for f in "$scratch"/*; do
-  case "$f" in *.png|*.svg) cp "$f" "$tmp/$dir/" || exit 1 ;; esac
+  case "$f" in *.png|*.svg) cp "$f" "$tmp/tree/$dir/" || exit 1 ;; esac
 done
-git -C "$tmp" add "$dir" || exit 1
-msg="$(mktemp)" || exit 1
-cat > "$msg" <<'MMD_<hex>' || exit 1
+git -C "$tmp/tree" add "$dir" || exit 1
+cat > "$tmp/msg" <<'MMD_<hex>' || exit 1
 docs(mockups): <feature title>
 MMD_<hex>
-git -C "$tmp" commit -F "$msg" || exit 1
-rm -f "$msg"
-if git -C "$tmp" push origin HEAD:refs/heads/mockups; then
-  git -C "$tmp" rev-parse HEAD
-  git worktree remove --force "$tmp"
-else
-  echo "the push was refused; the commit is in $tmp" >&2
-  exit 1
-fi
+git -C "$tmp/tree" diff --cached --quiet || git -C "$tmp/tree" commit -q -F "$tmp/msg" || exit 1
+sha="$(git -C "$tmp/tree" rev-parse HEAD)" && git push origin "$sha:refs/heads/mockups" && echo "$sha"
+)
 ```
 
+The block removes its temporary worktree and branch however it ends. It prints the commit's sha only
+after a push that landed, also when the pictures are unchanged, and permalinks use that sha.
+
 Never force-push, never delete the branch and never rewrite its history: a permalink is valid only
-while its commit stays reachable from some ref. A push the remote refuses because the branch moved is
-retried from the kept worktree at the printed path: fetch, rebase, push again. A push refused for any
-other reason, such as a protected branch, is a **stop**: say so, and do not route the write through a
-pull request or any other branch. Permalinks use only the sha printed after the push that landed
-(`rev-parse HEAD`), and the worktree is removed after that push or when the run stops.
+while its commit stays reachable from some ref. When the remote refuses the push because the branch
+moved, run the block again. A push refused for any other reason, such as a protected branch, is a
+**stop**: say so, and do not route the write through a pull request or any other branch.
 
 The image URL for each screen is:
 
