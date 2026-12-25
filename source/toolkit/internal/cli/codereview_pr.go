@@ -962,7 +962,7 @@ func reviewPullRequest(ctx context.Context, env *Env, target reviewTarget, flags
 	if err != nil {
 		return res, err
 	}
-	scrubDispatchSecrets()
+	keepTokensForRemotes()
 	result, err := engine(ctx, opts)
 	if err != nil {
 		return res, err
@@ -1009,31 +1009,19 @@ func relaysReview(t *pullRequestTarget, result *reviewrun.Review, flags runFlags
 	return !flags.noPost && !result.Blocked && t.client == nil
 }
 
-// scrubDispatchSecrets removes every environment variable this process reads
-// to reach GitHub as this machine, before any reviewer is started.
+// keepTokensForRemotes hands the GitHub tokens to reviewgit before a panel
+// starts, which takes them out of this process's environment for good. A
+// reviewer's child process inherits that environment and reads a diff nobody has
+// judged yet, so nothing puts them back.
 //
-// A reviewer's own credential is unrelated to any of these — it authenticates
-// a coding-agent CLI, never this tool's own GitHub access — but agentic-driver's
-// Ambient credentials, the only mode this package asks for, hand a reviewer's
-// child process this process's entire environment. A reviewer reads the diff
-// under review before anything has judged whether to trust it, so an
-// instruction embedded in that diff has no legitimate way to reach the
-// caller's own token or the relay this machine would otherwise dispatch to;
-// removing them here is what makes that true regardless of the sandbox a
-// provider gives its own child. They are never put back, so that holds for a
-// reviewer whenever it is started.
-//
-// This process has read what it needs of them by the time a panel starts: a
-// pull request's target is resolved, its prior reviews and threads are read,
-// and a relay route, if there is one, holds its own token. What needs a token
-// after the panel is git, whose credential helper may read it from the
-// environment when the loop's state is saved: reviewgit keeps the tokens in
-// memory and hands them to each git call that talks to a remote.
-func scrubDispatchSecrets() {
-	reviewgit.KeepForRemotes("GH_TOKEN", "GITHUB_TOKEN")
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", relayVariable} {
-		_ = os.Unsetenv(name)
-	}
+// This process has read what else it needs of them by then: a pull request's
+// target is resolved, its prior reviews and threads are read, and a relay route,
+// if there is one, holds its own token. What needs a token after the panel is
+// git, whose credential helper may read it from the environment when the loop's
+// state is saved: reviewgit keeps the tokens in memory and hands them to each
+// git call that talks to a remote.
+func keepTokensForRemotes() {
+	reviewgit.KeepForRemotes("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
 }
 
 // deliverReview does what a finished review of a pull request calls for:

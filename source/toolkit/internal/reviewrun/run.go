@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/provider"
 	"github.com/pedromvgomes/agentic-toolkit/internal/review"
 	"github.com/pedromvgomes/agentic-toolkit/internal/usagetoken"
 )
@@ -360,6 +361,7 @@ func Prepare(opts Options) (*Plan, *review.Manifest, *review.Selection, *Root, e
 // outage (ADR 0021).
 func Run(ctx context.Context, opts Options) (*Review, error) {
 	usagetoken.Withhold()
+	provider.WithholdCredentials()
 	pm, err := prepareMaterial(opts)
 	if err != nil {
 		return nil, err

@@ -22,6 +22,7 @@ import (
 
 	"github.com/pedromvgomes/agentic-toolkit/internal/githubapp"
 	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
+	"github.com/pedromvgomes/agentic-toolkit/internal/reviewgit"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewpost"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewrun"
 )
@@ -1184,28 +1185,6 @@ func approvePR(t *testing.T, work string, seam clientSeam) (string, error) {
 	return out.String(), err
 }
 
-// AGTK_CODE_REVIEW_RELAY is read with surrounding whitespace dropped, and one
-// holding only whitespace names no relay.
-// A reviewer's own credential is Ambient — agentic-driver's default, and the
-// only mode this package asks for — so its child process inherits this
-// process's whole environment. Nothing a reviewer reads has a legitimate use
-// for this machine's own GitHub token or the relay it would otherwise
-// dispatch to, so both are gone from the process environment before any
-// reviewer could start.
-func TestScrubDispatchSecretsRemovesEveryDispatchVariable(t *testing.T) {
-	t.Setenv("GH_TOKEN", "ghp_secret")
-	t.Setenv("GITHUB_TOKEN", "ghp_also_secret")
-	t.Setenv("AGTK_CODE_REVIEW_RELAY", "acme/relay")
-
-	scrubDispatchSecrets()
-
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "AGTK_CODE_REVIEW_RELAY"} {
-		if v, ok := os.LookupEnv(name); ok {
-			t.Errorf("%s is still set to %q after scrubbing", name, v)
-		}
-	}
-}
-
 // A run that reaches the panel scrubs the dispatch variables first, on both
 // the path that can post and the path that never touches GitHub: a reviewer
 // that gets to run at all must never find one of them in its own
@@ -1246,6 +1225,38 @@ func TestALocalRunThatReachesThePanelScrubsDispatchSecretsFirst(t *testing.T) {
 	}
 }
 
+// The loop's state is saved through git after the panel, by when the environment
+// holds no token.
+func TestAGitCallToARemoteStillGetsTheTokenAfterAReview(t *testing.T) {
+	for name, runReview := range map[string]func(*testing.T){
+		"local": func(t *testing.T) {
+			work, _, _ := prRepo(t)
+			env := &Env{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, WorkDir: work}
+			_ = codeReviewRun(context.Background(), env, reviewTarget{context: "worktree"}, runFlags{})
+		},
+		"pull request": func(t *testing.T) {
+			work, baseSHA, headSHA := prRepo(t)
+			runPR(t, work, runFlags{}, prDoer(baseSHA, headSHA, reviewOf(headSHA, true, "looks good to me"), noThreads))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The kept value outlives a test, so each run looks for its own.
+			token := "after a " + name + " review"
+			t.Setenv("GH_TOKEN", token)
+			runReview(t)
+			if _, set := os.LookupEnv("GH_TOKEN"); set {
+				t.Fatal("the review left the token in the environment")
+			}
+			got, err := reviewgit.Repo{Dir: t.TempDir()}.Network("-c", "alias.show-token=!printenv GH_TOKEN", "show-token")
+			if err != nil || got != token {
+				t.Errorf("git was given %q, %v, want %q", got, err, token)
+			}
+		})
+	}
+}
+
+// AGTK_CODE_REVIEW_RELAY is read with surrounding whitespace dropped, and one
+// holding only whitespace names no relay.
 func TestTheRelayComesFromAgtkCodeReviewRelay(t *testing.T) {
 	for _, tc := range []struct {
 		vars           map[string]string
