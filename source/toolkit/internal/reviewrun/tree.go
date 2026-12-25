@@ -144,17 +144,17 @@ func buildRoot(dir, head string, materialise bool) (*Root, error) {
 	return root, nil
 }
 
-// addBaseDocs puts the Markdown documents originBase holds in the root, for a
+// addBaseDocs puts the Markdown documents base holds in the root, for a
 // Review note that points at a document of the repository instead of carrying it.
 //
 // Code holds the branch's copy of the same documents, and a branch must not
 // write the rules its own change is judged against (ADR 0045). Every document is
 // written rather than the ones a note names, so a note needs no key an older
 // agtk would refuse (ADR 0066).
-func (r *Root) addBaseDocs(dir, originBase string, materialise bool) error {
-	out, err := git(dir, "ls-tree", "-r", "-z", "--full-tree", originBase)
+func (r *Root) addBaseDocs(dir, base string, materialise bool) error {
+	out, err := git(dir, "ls-tree", "-r", "-z", "--full-tree", base)
 	if err != nil {
-		return fmt.Errorf("list the documents at the origin base: %w", err)
+		return fmt.Errorf("list the documents at the base: %w", err)
 	}
 	entries, _ := classifyEntries(parseLsTree(out))
 	var docs []treeEntry

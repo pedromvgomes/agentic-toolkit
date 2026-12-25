@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pedromvgomes/agentic-toolkit/internal/gitremote"
 	"github.com/pedromvgomes/agentic-toolkit/internal/ledgerdoc"
 	"github.com/pedromvgomes/agentic-toolkit/internal/reviewloop"
 )
@@ -664,7 +665,7 @@ func (c *checker) recordPass(ledger *reviewloop.Ledger, open reviewloop.OpenStep
 			fixes = append(fixes, *f)
 		}
 	}
-	if err := c.checkOutsideEvidence(ledger, review, open.Pass, want, seen, &errs); err != nil {
+	if err := c.checkOutsideEvidence(ledger, review, open, want, seen, &errs); err != nil {
 		return nil, err
 	}
 
@@ -1439,7 +1440,12 @@ func isSecurity(f obj) bool {
 // later pass's document is whatever it was handed, and a base at or after the
 // change would narrow the changed set to nothing. A dismissal of either kind
 // with no base to compare against is refused.
-func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, pass int64, want, seen orderedFindings, errs *[]string) error {
+//
+// The review read the threat model at the tip of the base branch, where the owner
+// may have stopped accepting a risk since the change branched off. A dismissal
+// that cites another copy is refused, and is no violation: nothing else tells
+// whoever wrote it that the document has moved on.
+func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, open reviewloop.OpenStep, want, seen orderedFindings, errs *[]string) error {
 	type held struct {
 		fp, kind string
 		files    []string
@@ -1458,7 +1464,7 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, pa
 		return nil
 	}
 	base := ledger.OriginBase()
-	if m, ok := review.(obj); ok && base == "" && pass == 1 {
+	if m, ok := review.(obj); ok && base == "" && open.Pass == 1 {
 		base = strings.TrimSpace(ledgerdoc.AsString(m["origin_base"]))
 	}
 	if base == "" {
@@ -1466,6 +1472,19 @@ func (c *checker) checkOutsideEvidence(ledger *reviewloop.Ledger, review any, pa
 			*errs = append(*errs, fmt.Sprintf("%s: dismissed %s with no origin_base to compare its evidence against; the phase recorded none", h.fp, h.kind))
 		}
 		return nil
+	}
+	if open.DocsBase != "" {
+		if err := c.git.FetchCommit(gitremote.DefaultRemote, open.DocsBase); err != nil {
+			return err
+		}
+		read, _ := c.git.FileAt(open.DocsBase, threatModel)
+		here, _ := c.git.FileAt("HEAD", threatModel)
+		for _, h := range all {
+			if slices.Contains(h.files, threatModel) && !bytes.Equal(read, here) {
+				c.form(errs, "%s: dismissed %s, and %s is not the one the review read, at %s on the base branch: decide the finding without it",
+					h.fp, h.kind, threatModel, ledgerdoc.Prefix(open.DocsBase, 12))
+			}
+		}
 	}
 	changed, err := c.git.ChangedSince(base)
 	if err != nil {

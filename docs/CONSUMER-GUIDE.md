@@ -586,8 +586,9 @@ Adding the file is all a repo does. The `repository-documents` instruction tells
 a session when to read each, and the review notes `threat-model`, `architecture`
 and `design` tell reviewers to. A document the repo lacks changes nothing.
 
-Every review writes the origin base's Markdown files to a directory beside the
-copy under review, and names it in the prompt under "Base documents", so a note
+Every review writes the base's Markdown files to a directory beside the copy
+under review, on a pull request as they stand at the tip of the branch it merges
+into, and names it in the prompt under "Base documents", so a note
 can point at a document by its path instead of including its text. Instruction
 files such as `CLAUDE.md` are left out, as they are from the copy. A document
 therefore governs reviews once it has merged, and a branch cannot excuse itself

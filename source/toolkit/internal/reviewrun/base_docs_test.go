@@ -52,6 +52,27 @@ func TestAReviewIsGivenTheDocumentsOfTheOriginBaseAndNotTheBranchs(t *testing.T)
 	}
 }
 
+func TestTheDocumentsComeFromTheirOwnBaseWhenOneIsNamed(t *testing.T) {
+	r := newGitRepo(t)
+	r.write(review.ManifestRelPath, testManifest)
+	r.write("docs/THREAT_MODEL.md", "the risk is accepted\n")
+	forked := r.commit("base")
+	r.write("docs/THREAT_MODEL.md", "the risk is not accepted\n")
+	tip := r.commit("the base moves on")
+	r.write("a.go", "package main\n")
+	r.commit("change")
+
+	_, _, _, root, err := Prepare(Options{Dir: r.dir, Base: forked, DocsBase: tip, Head: "HEAD", Context: review.ContextWorktree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	got, err := os.ReadFile(filepath.Join(root.BaseDocs, "docs", "THREAT_MODEL.md"))
+	if err != nil || string(got) != "the risk is not accepted\n" {
+		t.Errorf("the document = %q, %v", got, err)
+	}
+}
+
 func TestAReviewOfABaseWithNoDocumentsNamesNone(t *testing.T) {
 	r := newGitRepo(t)
 	r.write(review.ManifestRelPath, testManifest)

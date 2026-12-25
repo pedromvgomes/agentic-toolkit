@@ -66,6 +66,11 @@ type Options struct {
 	// narrowed pass is held to the notes the whole change is. The diff and
 	// the manifest are read as Base and Since say.
 	OriginBase string
+	// DocsBase is the commit the repository's own documents are read at, and
+	// empty means the origin base. On a pull request it is the tip of the branch
+	// the change merges into: the author picks the origin base by where they
+	// branch, so a rule the owner has since tightened would not bind them there.
+	DocsBase string
 	// Context is what the review runs against.
 	Context review.Context
 	// Panel overrides the panel the rules would choose.
@@ -187,7 +192,7 @@ func prepareMaterial(opts Options) (*preparedMaterial, error) {
 		return nil, err
 	}
 
-	if err := root.addBaseDocs(opts.Dir, opts.originBase(), !opts.Preview); err != nil {
+	if err := root.addBaseDocs(opts.Dir, opts.docsBase(), !opts.Preview); err != nil {
 		_ = root.Close()
 		return nil, err
 	}
@@ -1319,6 +1324,14 @@ func (o Options) originBase() string {
 		return o.OriginBase
 	}
 	return o.Base
+}
+
+// docsBase is the commit the repository's own documents are read at.
+func (o Options) docsBase() string {
+	if o.DocsBase != "" {
+		return o.DocsBase
+	}
+	return o.originBase()
 }
 
 // diffBase is the commit the diff is measured from.

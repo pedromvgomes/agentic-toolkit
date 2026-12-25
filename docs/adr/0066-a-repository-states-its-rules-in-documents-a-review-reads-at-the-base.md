@@ -20,7 +20,11 @@ changes nothing.
 `docs/` as the policy for reporting a vulnerability, so the document for agents has another name.
 `DESIGN.md` sits in the root because the format's own tools look for it there.
 
-**A review is given the origin base's Markdown documents beside the copy under review.** They are written
+**A review is given the base's Markdown documents beside the copy under review.** On a pull request the
+base is the tip of the branch it merges into, read from the remote. The merge base is the author's to
+pick, by where they branch, so a risk the owner has stopped accepting would still excuse a finding
+there. The base commit GitHub gives for a pull request stays where the branch was at the last push. A
+local review reads its origin base. The documents are written
 to a sibling directory that the prompt names, without the instruction files the copy withholds. A note
 points at a document by path and the reviewer opens the base's copy. A branch cannot excuse itself by
 editing the document it is judged against, which is what ADR 0045 requires of notes. The clause that has a
@@ -34,6 +38,9 @@ made the judgement, in a merged document, with its condition. A concern outside 
 **A trust, logging or risk decision is always the owner's.** The skill reads facts from the code and takes
 every decision to `settle-decisions`. With nobody to answer it stops, because reviews go quiet on whatever
 the document accepts.
+
+**A dismissal rests on the threat model the review read.** The loop records the commit, and a dismissal
+that cites a copy the base branch has moved past is refused.
 
 ## Considered options
 
