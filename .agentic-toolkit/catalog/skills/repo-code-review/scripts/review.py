@@ -71,6 +71,9 @@ BODY_LIMIT = 65000
 # Seconds a command may take. A large fetch needs minutes.
 CALL_LIMIT = float(os.environ.get("REPO_CODE_REVIEW_CALL_LIMIT", 900))
 
+# The last commit of state/ the tracker has, kept per worktree.
+PUSHED = "refs/worktree/pushed"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = CODE = STATE = DRAFT = ""
 
@@ -177,14 +180,22 @@ def push():
         r = call(["git", "-c", "core.hooksPath=/dev/null", "push", "-q", url, f"HEAD:refs/heads/{p['branch']}"], STATE, limit=60)
         err = r.stderr.strip()
         if r.returncode == 0:
+            git(STATE, "update-ref", PUSHED, "HEAD")
             return
+        if "[remote rejected]" in err:
+            # A rule of the repository, such as push protection against secrets. The refused commit must not
+            # go along with the next one, which holds the corrected file.
+            if call(["git", "rev-parse", "-q", "--verify", PUSHED], STATE).returncode == 0:
+                git(STATE, "reset", "-q", "--soft", PUSHED)
+            die(f"{p['tracker']} refused the push; correct the draft and save it again. {err}")
         if "rejected" in err:
             die(f"the push to {p['branch']} was rejected; another session is ahead of this one. Stop that one, or remove {WORK} and `open` the review again. {err}")
     die("push failed, the checkpoint is committed locally only: " + err)
 
 
 def commit_state(what):
-    git(STATE, "add", "-A")
+    # Forced: the user's own ignore rules do not apply to files the helper wrote.
+    git(STATE, "add", "-A", "-f")
     if git(STATE, "diff", "--cached", "--name-only"):
         git(STATE, "commit", "-q", "-m", f"chore(code-review): checkpoint {what}")
 
@@ -510,6 +521,7 @@ def cmd_open(ref, checkout, trusted):
     try:
         if fetched:
             git(checkout, "worktree", "add", "-q", "--detach", STATE, "FETCH_HEAD")
+            git(STATE, "update-ref", PUSHED, "HEAD")
         p = check_fetched(tracker, number, branch, checkout)
         if coded:
             add_code(checkout, p["commit"])

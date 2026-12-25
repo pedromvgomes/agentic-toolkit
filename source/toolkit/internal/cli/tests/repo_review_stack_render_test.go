@@ -530,6 +530,29 @@ func TestARepoReviewLeavesTheBranchOfAnotherReviewAlone(t *testing.T) {
 	}
 }
 
+// A finding may quote what the tracker refuses, a secret for instance. The
+// corrected one has to get through, without the refused commit behind it.
+func TestARepoReviewGoesOnAfterTheTrackerRefusesAPush(t *testing.T) {
+	r := startRepoReview(t)
+	tracker := filepath.Join(filepath.Dir(gitOut(t, r.checkout, "remote", "get-url", "origin")), "private.git")
+	hook := filepath.Join(tracker, "hooks/pre-receive")
+	writeTestFile(t, hook, "#!/bin/sh\nread old new ref\ngit log -p $new | grep -q hunter2 && echo 'holds a secret' && exit 1\nexit 0\n")
+	if err := os.Chmod(hook, 0o700); err != nil { // #nosec G302 -- git runs the hook only when it is executable
+		t.Fatal(err)
+	}
+	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"e"`, `"hunter2"`, 1), "correct the draft and save it again")
+	r.save("findings/app-bugs.json", twoFindings, "")
+	gitOut(t, tracker, "cat-file", "-e", "code-review/x:findings/app-bugs.json")
+}
+
+func TestARepoReviewSavesWhatTheUserIgnoresElsewhere(t *testing.T) {
+	r := startRepoReview(t)
+	writeTestFile(t, filepath.Join(r.checkout, ".git/info/exclude"), "findings/\n")
+	r.save("findings/app-bugs.json", twoFindings, "")
+	tracker := filepath.Join(filepath.Dir(gitOut(t, r.checkout, "remote", "get-url", "origin")), "private.git")
+	gitOut(t, tracker, "cat-file", "-e", "code-review/x:findings/app-bugs.json")
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")

@@ -118,7 +118,7 @@ trust everybody who can write to it with that, and add `--trust-tracker` only on
 The review stays on the commit it started on; when the default branch has moved far, say so, since a finding may already be fixed.
 Report how much is left, then launch the Workflow as in step 4. Finished reviews, verdicts and issues are not repeated.
 
-When the push is rejected, another session is running the same review. Say so and stop.
+When the helper says another session is ahead, that session is running the same review. Say so and stop.
 
 ## 6. When the Workflow ends
 
