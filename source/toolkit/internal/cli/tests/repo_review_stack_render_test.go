@@ -509,6 +509,27 @@ func TestARepoReviewGivesUpOnACommandThatDoesNotAnswer(t *testing.T) {
 	r.refuses("no answer within 0.2 seconds", "issues")
 }
 
+// Two people may start a review of one commit, and the default branch name is
+// the same for both.
+func TestARepoReviewLeavesTheBranchOfAnotherReviewAlone(t *testing.T) {
+	r := startRepoReview(t)
+	tracker := filepath.Join(filepath.Dir(gitOut(t, r.checkout, "remote", "get-url", "origin")), "private.git")
+	// The other review pushes while this one reads its notes.
+	agtk := filepath.Join(filepath.Dir(r.db), "bin", "agtk")
+	writeTestFile(t, agtk, "#!/bin/sh\ngit push -q "+tracker+" HEAD:refs/heads/code-review/y\n")
+	if err := os.Chmod(agtk, 0o700); err != nil { // #nosec G302 -- the stand-in has to be executable
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(r.checkout, ".agentic-toolkit/code-review/notes/10-go.md"), "n\n")
+	gitOut(t, r.checkout, "add", "-A")
+	gitOut(t, r.checkout, "commit", "-q", "-m", "notes")
+	r.work = filepath.Join(t.TempDir(), "work")
+	r.refuses("taken by another review", "init", r.planWith("code-review/x", "code-review/y"), "--checkout", r.checkout)
+	if got := gitOut(t, tracker, "rev-parse", "refs/heads/code-review/y"); got != gitOut(t, r.checkout, "rev-parse", "HEAD") {
+		t.Errorf("the other review's branch is at %s", got)
+	}
+}
+
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {
 	r := startRepoReview(t)
 	r.work = filepath.Join(t.TempDir(), "work")

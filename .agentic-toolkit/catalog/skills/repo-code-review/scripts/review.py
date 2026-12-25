@@ -183,13 +183,17 @@ def push():
     die("push failed, the checkpoint is committed locally only: " + err)
 
 
+def commit_state(what):
+    git(STATE, "add", "-A")
+    if git(STATE, "diff", "--cached", "--name-only"):
+        git(STATE, "commit", "-q", "-m", f"chore(code-review): checkpoint {what}")
+
+
 def checkpoint(what):
     """Commits state/ and pushes. Serialised: verifiers run side by side."""
     with open(os.path.join(WORK, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        git(STATE, "add", "-A")
-        if git(STATE, "diff", "--cached", "--name-only"):
-            git(STATE, "commit", "-q", "-m", f"chore(code-review): checkpoint {what}")
+        commit_state(what)
         push()
 
 
@@ -432,7 +436,7 @@ def cmd_init(path, checkout):
     if git(checkout, "ls-remote", url, "refs/heads/" + p["branch"]):
         die(f"the branch {p['branch']} exists on {p['tracker']}; use `open` to resume that review, or another name")
     os.makedirs(WORK)
-    pushing = False
+    mine = ""
     try:
         add_code(checkout, p["commit"])
         notes = read_notes()
@@ -443,7 +447,8 @@ def cmd_init(path, checkout):
         with open(os.path.join(STATE, "notes.md"), "w", encoding="utf-8") as f:
             f.write(notes)
         # The branch goes first: a control issue names a branch that exists.
-        pushing = True
+        commit_state("plan")
+        mine = git(STATE, "rev-parse", "HEAD")
         checkpoint("plan")
         issue = gh("POST", f"repos/{p['tracker']}/issues",
                    {"title": p["title"], "body": control_body(), "labels": ["code-review"]})
@@ -451,9 +456,11 @@ def cmd_init(path, checkout):
         # Without a control issue there is nothing to open, so a second init must find nothing in its way.
         shutil.rmtree(WORK)
         git(checkout, "worktree", "prune")
-        if pushing and subprocess.run(["git", "push", "-q", url, "--delete", "refs/heads/" + p["branch"]],
-                                      cwd=checkout, capture_output=True).returncode:
-            print(f"review.py: if {p['tracker']} has the branch {p['branch']}, delete it before trying again", file=sys.stderr)
+        # The lease: another review may have taken the name since, and its branch is not ours to delete.
+        ref = "refs/heads/" + p["branch"]
+        if mine and call(["git", "push", "-q", f"--force-with-lease={ref}:{mine}", url, ":" + ref], checkout).returncode:
+            print(f"review.py: {p['tracker']} may hold the branch {p['branch']}, left by this run or taken by another review; "
+                  "look for its control issue, or start again with another branch name", file=sys.stderr)
         raise
     p["control"] = issue["number"]
     dump(os.path.join(STATE, "plan.json"), p)
