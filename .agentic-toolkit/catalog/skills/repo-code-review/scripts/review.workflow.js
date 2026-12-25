@@ -41,7 +41,7 @@ Then run \`${CR} unit ${id}\`: it prints your scope and what to look for.
 
 Be exhaustive within the scope and report only what you can support. Every finding names repository-relative path:line locations and the concrete evidence: the code or text, and the input, sequence or comparison that shows the problem. Before reporting, check each suspicion against callers, tests and decision records: behaviour a record chose on purpose is not a defect. One finding per distinct problem. No style remarks and no "could be" items. When a finding breaks a review note, name the note.
 
-Write the result to ${DRAFT}/findings/${id}.json, then run \`${CR} save ${DRAFT}/findings/${id}.json\`. If it reports an error, correct the file and run it again.
+Write the result to ${DRAFT}/findings/${id}.json, then run \`${CR} save '${DRAFT}/findings/${id}.json'\`. If it reports an error, correct the file and run it again.
 {"findings": [{"title": "...", "category": "...", "severity": "critical|high|medium|low", "locations": ["path:line"], "description": "...", "evidence": "...", "suggestion": "..."}]}
 category is ${CATEGORY}. severity: ${SEVERITY}.
 An empty list is a valid result. Return saved, and count: the number of findings.`
@@ -56,7 +56,7 @@ Then run \`${CR} finding ${id} ${n}\`: it prints the finding. Read the code your
 - "uncertain": you could not establish it either way.
 When the evidence is not solid, it is not confirmed.
 
-Write ${DRAFT}/verdicts/${id}/${n}.json, then run \`${CR} save ${DRAFT}/verdicts/${id}/${n}.json\`. If it reports an error, correct the file and run it again. It holds "verdict" and "reason" (two or three sentences on what you checked). When confirmed it also holds the text of the issue, as you established it rather than as it was reported:
+Write ${DRAFT}/verdicts/${id}/${n}.json, then run \`${CR} save '${DRAFT}/verdicts/${id}/${n}.json'\`. If it reports an error, correct the file and run it again. It holds "verdict" and "reason" (two or three sentences on what you checked). When confirmed it also holds the text of the issue, as you established it rather than as it was reported:
 - "title": a plain sentence stating the problem, under 90 characters, no prefix
 - "summary", "evidence" (short quotes and the triggering input or sequence; for a feature gap, what exists today and which project offers the rest), "impact", "direction": GitHub Markdown without headings
 - "locations": repository-relative path:line or path:from-to
@@ -73,7 +73,7 @@ const filePrompt = id => `You file the confirmed findings of review unit "${id}"
 1. Run \`${CR} drafts ${id}\`: it prints the findings still to file. If the list is empty, go to step 4.
 2. Run \`${CR} issues\`: it prints the open issues.
 3. For each draft in turn, compare it with those issues and with the ones you have just filed. When one looks like the same problem, read it before deciding.
-   - The same problem in the same place, or work that already covers it: write {"existing": "owner/repo#N", "skipped": "the reason in a few words"} to ${DRAFT}/filed/${id}/<n>.json with the file-writing tool, then run \`${CR} save ${DRAFT}/filed/${id}/<n>.json\`
+   - The same problem in the same place, or work that already covers it: write {"existing": "owner/repo#N", "skipped": "the reason in a few words"} to ${DRAFT}/filed/${id}/<n>.json with the file-writing tool, then run \`${CR} save '${DRAFT}/filed/${id}/<n>.json'\`
    - Otherwise: \`${CR} file ${id} <n>\`
    A draft with "security": true is skipped only against an issue in the repository the first line of \`${CR} issues\` names as the tracker. When \`save\` refuses a skip, file the draft.
    Two drafts that describe one problem: file the first, skip the second against it.
@@ -147,7 +147,7 @@ if (!s.completeness_ran) {
 
 A review of this repository has run. ${STATE}/plan.json lists its units, ${STATE}/findings what each reported, and ${STATE}/verdicts how each finding was judged. Read them, then the repository, and decide what was not examined or was examined too thinly: files in no unit's scope, how parts of the repository use each other, a problem confirmed in one place that likely recurs elsewhere, a review note nobody held the code to, a lens not applied where it matters. Propose the further units the gaps justify, each narrow and concrete, or none.
 
-Write ${DRAFT}/extras.json, then run \`${CR} save ${DRAFT}/extras.json\`. If it reports an error, correct the file and run it again.
+Write ${DRAFT}/extras.json, then run \`${CR} save '${DRAFT}/extras.json'\`. If it reports an error, correct the file and run it again.
 {"units": [{"id": "extra-<kebab-case-name>", "group": "Completeness", "paths": "what to read", "focus": "what to look for, written to the reviewer"}]}
 Return saved.`, { label: 'completeness', phase: 'Completeness', schema: SAVED }, 'review')
   if (!c || !c.saved) return { complete: false, left: ['completeness'] }
