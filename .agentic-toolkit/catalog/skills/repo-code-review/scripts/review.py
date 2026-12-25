@@ -609,6 +609,7 @@ def cmd_save(path):
         # "created" is the helper's own word: it alone creates issues.
         if set(value) != {"existing", "skipped"} or not REF.fullmatch(value["existing"]):
             die(f'{rel}: holds only "existing", as owner/repo#N, and "skipped", the reason')
+        check_existing(value["existing"], is_private(parts[1], int(parts[2][:-5])), rel)
         if FOOTER.search(json.dumps(value)):
             die(f"{rel}: published text credits no tool and links no session")
     elif rel == "extras.json":
@@ -620,6 +621,27 @@ def cmd_save(path):
     print("saved " + rel)
 
 
+def is_private(uid, n):
+    """Whether either reviewer called finding n security: a finding cannot be unpublished."""
+    return "security" in (numbered("verdicts", uid)[n]["category"], findings(uid)[n - 1]["category"])
+
+
+def check_existing(ref, security, where):
+    """Refuses to drop a finding for an issue that does not cover it.
+
+    Anybody can open an issue on a public repository, and one that reads like a
+    weakness would keep it from being filed, so a security finding is only
+    covered by an issue of the tracker whose author can write there."""
+    p, m = plan(), REF.fullmatch(ref)
+    if m[1] not in (p["tracker"], p["publish"], p["repo"]):
+        die(f"{where}: {m[1]} is not a repository of this review")
+    issue = gh("GET", f"repos/{m[1]}/issues/{m[2]}")
+    if "pull_request" in issue or issue["state"] != "open":
+        die(f"{where}: {ref} is not an open issue")
+    if security and (m[1] != p["tracker"] or not can_write(m[1], issue["user"]["login"])):
+        die(f"{where}: a security finding is covered only by an issue in {p['tracker']} whose author can write there; file it")
+
+
 def to_file(uid):
     filed = numbered("filed", uid)
     return {n: v for n, v in sorted(numbered("verdicts", uid).items())
@@ -627,12 +649,13 @@ def to_file(uid):
 
 
 def cmd_drafts(uid):
-    print(json.dumps([{"n": n, "title": v["title"], "locations": v["locations"], "summary": v["summary"]}
+    print(json.dumps([{"n": n, "security": is_private(uid, n), "title": v["title"], "locations": v["locations"], "summary": v["summary"]}
                       for n, v in to_file(uid).items()], indent=1, ensure_ascii=False))
 
 
 def cmd_issues():
     p = plan()
+    print(f"tracker: {p['tracker']}")
     for repo in dict.fromkeys([p["tracker"], p["publish"], p["repo"]]):
         for i in gh_list(f"repos/{repo}/issues?state=open&per_page=100"):
             if "pull_request" in i or (repo == p["tracker"] and i["number"] == p["control"]):
@@ -694,14 +717,14 @@ def pending(uid, n):
 def cmd_file(uid, n):
     n = int(n)
     v, p = pending(uid, n), plan()
-    # Private when either reviewer called it security: a finding cannot be unpublished.
-    repo = p["tracker"] if "security" in (v["category"], findings(uid)[n - 1]["category"]) else p["publish"]
-    # A run cut off between creating the issue and recording it finds the issue here.
-    for i in gh_list(f"repos/{repo}/issues?state=all&labels=code-review&per_page=100"):
-        if (i["body"] or "").startswith(issue_marker(uid, n, v)):
-            number = i["number"]
-            break
-    else:
+    repo = p["tracker"] if is_private(uid, n) else p["publish"]
+    # A run cut off between creating the issue and recording it finds the issue here. GitHub drops the labels
+    # of an author who cannot write to the repository, so the user's own issues are searched as well.
+    mine = "creator=" + urllib.parse.quote(gh("GET", "user")["login"])
+    number = next((i["number"] for by in ("labels=code-review", mine)
+                   for i in gh_list(f"repos/{repo}/issues?state=all&{by}&per_page=100")
+                   if (i["body"] or "").startswith(issue_marker(uid, n, v))), None)
+    if number is None:
         labels = ["code-review", "severity:" + v["severity"], v["category"], *v.get("labels", [])]
         if v.get("risk"):
             labels.append(f"risk:{score(v):02}")

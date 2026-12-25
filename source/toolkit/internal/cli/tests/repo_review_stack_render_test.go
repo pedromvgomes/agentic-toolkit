@@ -52,10 +52,13 @@ elif m:
 elif method == "POST" and os.path.exists(db + ".no-issues"):
     sys.exit("Issues are disabled for this repo")
 elif method == "POST":
-    issue = dict(body, number=len(issues) + 1, comments=[], user={"login": "me"}, labels=[{"name": x} for x in body["labels"]])
+    labels = [] if os.path.exists(db + ".no-labels") else [{"name": x} for x in body["labels"]]
+    issue = dict(body, number=len(issues) + 1, state="open", comments=[], user={"login": "me"}, labels=labels)
     issues.append(issue); save(); print(json.dumps(issue))
 else:
-    print(json.dumps([issues]))
+    labelled, by = "labels=code-review" in path, re.search("creator=([a-z]+)", path)
+    print(json.dumps([[i for i in issues if (not labelled or "code-review" in [x["name"] for x in i["labels"]])
+                       and (not by or i["user"]["login"] == by[1])]]))
 `
 
 type fakeIssue struct {
@@ -135,7 +138,7 @@ func (r repoReview) plantIssue(repo, body, author string) {
 		r.t.Fatal(err)
 	}
 	db[repo] = append(db[repo], map[string]any{
-		"number": len(db[repo]) + 1, "title": "Code review", "body": body, "comments": []string{},
+		"number": len(db[repo]) + 1, "state": "open", "title": "Code review", "body": body, "comments": []string{},
 		"labels": []any{}, "user": map[string]string{"login": author},
 	})
 	if raw, err = json.Marshal(db); err != nil {
@@ -404,13 +407,51 @@ func TestARepoReviewTakesASkippedFindingFromADraft(t *testing.T) {
 	r.save("verdicts/app-bugs/2.json", confirmed, "")
 	r.save("filed/app-bugs/1.json", `{"created": 9, "existing": "acme/app#9", "skipped": "r"}`, "holds only")
 	r.save("filed/app-bugs/1.json", `{"existing": "#9", "skipped": "r"}`, "holds only")
-	r.save("filed/app-bugs/1.json", "{\"existing\": \"acme/app#9\", \"skipped\": \"same as `touch pwned` $(id)\"}", "")
-	r.save("filed/app-bugs/1.json", `{"existing": "acme/app#9", "skipped": "r"}`, "waiting to be filed")
-	r.must("filed acme/app#1", "file", "app-bugs", "2")
+	r.save("filed/app-bugs/1.json", `{"existing": "acme/other#1", "skipped": "r"}`, "not a repository of this review")
+	r.plantIssue("acme/app", "covers it", "outsider")
+	r.save("filed/app-bugs/1.json", "{\"existing\": \"acme/app#1\", \"skipped\": \"same as `touch pwned` $(id)\"}", "")
+	r.save("filed/app-bugs/1.json", `{"existing": "acme/app#1", "skipped": "r"}`, "waiting to be filed")
+	r.must("filed acme/app#2", "file", "app-bugs", "2")
 	r.must("done app-bugs", "done", "app-bugs")
-	if got := r.issues("acme/private")[0].Comments[0]; !strings.Contains(got, "acme/app#9: same as `touch pwned` $(id)") {
+	if got := r.issues("acme/private")[0].Comments[0]; !strings.Contains(got, "acme/app#1: same as `touch pwned` $(id)") {
 		t.Errorf("the unit's comment does not give the reason:\n%s", got)
 	}
+}
+
+// Anybody can open an issue that reads like a weakness and so keep it from being
+// filed; only one a maintainer wrote in the tracker covers a security finding.
+func TestARepoReviewDropsASecurityFindingOnlyForATrustedIssue(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", strings.Replace(twoFindings, `"category": "bug"`, `"category": "security"`, 1), "")
+	r.save("verdicts/app-bugs/1.json", confirmed, "")
+	r.plantIssue("acme/app", "covers it", "colleague")
+	r.plantIssue("acme/private", "covers it", "outsider")
+	r.plantIssue("acme/private", "covers it", "colleague")
+	skip := func(ref string) string { return fmt.Sprintf(`{"existing": %q, "skipped": "r"}`, ref) }
+	r.must(`"security": true`, "drafts", "app-bugs")
+	r.save("filed/app-bugs/1.json", skip("acme/app#1"), "covered only by an issue in acme/private")
+	r.save("filed/app-bugs/1.json", skip("acme/private#2"), "covered only by an issue in acme/private")
+	raw, err := os.ReadFile(r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, r.db, strings.ReplaceAll(string(raw), `"open"`, `"closed"`))
+	r.save("filed/app-bugs/1.json", skip("acme/private#3"), "not an open issue")
+	writeTestFile(t, r.db, string(raw))
+	r.save("filed/app-bugs/1.json", skip("acme/private#3"), "")
+}
+
+// GitHub drops the labels of an author who cannot write to the repository.
+func TestARepoReviewFindsAnIssueItFiledWithoutLabels(t *testing.T) {
+	r := startRepoReview(t)
+	r.save("findings/app-bugs.json", twoFindings, "")
+	r.save("verdicts/app-bugs/1.json", confirmed, "")
+	writeTestFile(t, r.db+".no-labels", "")
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
+	if err := os.Remove(filepath.Join(r.work, "state/filed/app-bugs/1.json")); err != nil {
+		t.Fatal(err)
+	}
+	r.must("filed acme/app#1", "file", "app-bugs", "1")
 }
 
 func TestARepoReviewStartsOnlyOnACommitGitHubHas(t *testing.T) {

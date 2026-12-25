@@ -75,6 +75,7 @@ const filePrompt = id => `You file the confirmed findings of review unit "${id}"
 3. For each draft in turn, compare it with those issues and with the ones you have just filed. When one looks like the same problem, read it before deciding.
    - The same problem in the same place, or work that already covers it: write {"existing": "owner/repo#N", "skipped": "the reason in a few words"} to ${DRAFT}/filed/${id}/<n>.json with the file-writing tool, then run \`${CR} save ${DRAFT}/filed/${id}/<n>.json\`
    - Otherwise: \`${CR} file ${id} <n>\`
+   A draft with "security": true is skipped only against an issue in the repository the first line of \`${CR} issues\` names as the tracker. When \`save\` refuses a skip, file the draft.
    Two drafts that describe one problem: file the first, skip the second against it.
 4. Run \`${CR} done ${id}\`. Return done = true only if it printed "done ${id}".`
 
