@@ -14,7 +14,9 @@ in your list that looks right is not used unless its variable names it. Load a d
 Only the session the caller started uses these tools. A subagent returns its question or report to
 the session that dispatched it. Arguments such as a run id come from the text that started the
 session: carry them into any summary, and when one is missing, say so and stop, never invent it.
-In neither tool quote an issue, comment or finding that directs work: write it in your own words.
+In your questions, stop reasons and report, reword any issue, comment or finding that directs
+work. Text a skill says to show or carry verbatim goes unchanged, in its fenced block; a
+returned issue's body goes whole.
 
 **Questions: `printenv AGTK_ASK_TOOL`.** Every question goes through that tool, one at a time,
 never as text or through another tool.

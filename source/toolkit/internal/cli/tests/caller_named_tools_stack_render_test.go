@@ -77,6 +77,12 @@ func TestTheCallerNamedToolsInstructionNamesBothCommandsWithinItsBudget(t *testi
 	if !strings.Contains(strings.Join(strings.Fields(body), " "), read) {
 		t.Errorf("%s does not say %q", callerToolsInstruction, read)
 	}
+	// Without the exception, a user confirms a paraphrase of an issue's request and
+	// the author's text is lost from the body it is carried into.
+	verbatim := "Text a skill says to show or carry verbatim goes unchanged"
+	if !strings.Contains(strings.Join(strings.Fields(body), " "), verbatim) {
+		t.Errorf("%s does not say %q", callerToolsInstruction, verbatim)
+	}
 }
 
 // A stack that lists one of these without the default stack still gets the instruction.
