@@ -166,7 +166,9 @@ func TestOnlyStopsAnAnswerCanSettleAreAsked(t *testing.T) {
 
 // A user behind a question tool cannot open files in the session, so the mockups
 // are pushed before the question that shows them, under a directory that needs no
-// Feature number, and the pushed commits stay reachable.
+// Feature number, and the pushed commits stay reachable. Either variable picks that
+// directory: with only the result tool named, the Feature is returned and never
+// gets a number.
 func TestWithAQuestionToolMockupsArePushedBeforeTheyAreAskedAbout(t *testing.T) {
 	apply := renderFeatureFlowStack(t)
 
@@ -174,7 +176,10 @@ func TestWithAQuestionToolMockupsArePushedBeforeTheyAreAskedAbout(t *testing.T) 
 		".claude/skills/write-feature/SKILL.md": {
 			"With `AGTK_ASK_TOOL` set, showing and publishing swap",
 			"Push the images first (step 3), then ask through that tool, giving each screen's permalink, what it shows",
-			"`<slug>-<8 random hex digits>/`",
+			"Read `printenv AGTK_FINISH_TOOL` before choosing it",
+			"With neither `AGTK_ASK_TOOL` nor `AGTK_FINISH_TOOL` set it is `<feature number>-<slug>/`",
+			"With either set, it is `<slug>-<8 random hex digits>/`",
+			"With either `AGTK_ASK_TOOL` or `AGTK_FINISH_TOOL` set, the body carries the approved permalinks from the start",
 			"The Feature's body holds the permalinks of the approved commit",
 			"pictures that were not approved stay in the branch",
 			"never rewrite its history",

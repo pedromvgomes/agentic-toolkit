@@ -81,12 +81,12 @@ The images live on an unprotected orphan branch, `mockups`, which this skill pus
 no pull request, since a specification session has no business opening a change to the code's
 history to record a picture. The Feature's body embeds each by a permalink pinned to a commit, so
 the picture a person verified is the picture the body keeps showing. The directory keeps Features
-from colliding:
+from colliding. Read `printenv AGTK_FINISH_TOOL` before choosing it:
 
-- Without `AGTK_ASK_TOOL` it is `<feature number>-<slug>/`; the Feature has to exist first (step 4,
-  created without screens) so that its number is known.
-- With it, it is `<slug>-<8 random hex digits>/`, since a new Feature has no number yet. The digits
-  come from `openssl rand -hex 4`, run once: a change request reuses the directory.
+- With neither `AGTK_ASK_TOOL` nor `AGTK_FINISH_TOOL` set it is `<feature number>-<slug>/`; the
+  Feature has to exist first (step 4, created without screens) so that its number is known.
+- With either set, it is `<slug>-<8 random hex digits>/`, since a new Feature has no number yet. The
+  digits come from `openssl rand -hex 4`, run once: a change request reuses the directory.
 
 The commit subject carries the Feature's title, so it reaches git through a file and never the
 command line: `MMD_<hex>` stands for a fresh delimiter generated in a Bash call of its own once the
@@ -166,7 +166,8 @@ unreviewed write even after the plan was approved. Change a body by editing its 
 tools, then write it; several issues are several calls. Where GraphQL is refused, the git
 instruction's REST forms stand in for `gh issue`.
 
-With `AGTK_ASK_TOOL` set, the body carries the approved permalinks from the start.
+With either `AGTK_ASK_TOOL` or `AGTK_FINISH_TOOL` set, the body carries the approved permalinks from
+the start.
 
 The title is what the product does after this Feature, written to a file under its own fresh
 delimiter and never on the command line, as the `issue-diagrams` skill's title rule says;
@@ -175,7 +176,7 @@ delimiter and never on the command line, as the `issue-diagrams` skill's title r
 ```bash
 body="$(mktemp)"
 # write the body into "$body", following the template
-# without AGTK_ASK_TOOL, screens carry no images yet on a first pass
+# with neither AGTK_ASK_TOOL nor AGTK_FINISH_TOOL, screens carry no images yet on a first pass
 title="$(mktemp)"
 cat > "$title" <<'MMD_<hex>'
 <what the product does after this Feature>
@@ -186,8 +187,8 @@ feature="${url##*/}"
 rm -f "$title"
 ```
 
-Without `AGTK_ASK_TOOL`, once the mockups are published, put each permalink and the Penpot link into
-the body and write it back:
+With neither set, once the mockups are published, put each permalink and the Penpot link into the
+body and write it back:
 
 ```bash
 gh issue edit "$feature" --repo "$repo" --body-file "$body"
