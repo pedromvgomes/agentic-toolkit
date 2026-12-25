@@ -1,4 +1,50 @@
 {
+  "answers": [
+    {
+      "applied": "2026-12-25T00:17:05Z",
+      "at": "2026-12-25T00:16:21Z",
+      "by": "pedromvgomes",
+      "finding": "7c6795d600a1",
+      "how": "do what the finding suggests",
+      "option": "direct",
+      "passes": 1,
+      "question": "6xcxd3ibmsbk",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/499#discussion_r5051212206"
+    },
+    {
+      "applied": "2026-12-25T00:17:05Z",
+      "at": "2026-12-25T00:16:24Z",
+      "by": "pedromvgomes",
+      "finding": "3bfeb452d32b",
+      "how": "do what the finding suggests",
+      "option": "direct",
+      "passes": 1,
+      "question": "f5iqlscbqmlr",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/499#discussion_r5051212454"
+    },
+    {
+      "applied": "2026-12-25T00:17:05Z",
+      "at": "2026-12-25T00:16:28Z",
+      "by": "pedromvgomes",
+      "finding": "98a4fcfdb033",
+      "how": "do what the finding suggests",
+      "option": "direct",
+      "passes": 1,
+      "question": "6sglmt2rsyit",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/499#discussion_r5051212757"
+    },
+    {
+      "applied": "2026-12-25T00:17:05Z",
+      "at": "2026-12-25T00:16:31Z",
+      "by": "pedromvgomes",
+      "finding": "b2ccb8d01114",
+      "how": "do what the finding suggests",
+      "option": "direct",
+      "passes": 1,
+      "question": "oyk6p4qhegex",
+      "url": "https://github.com/pedromvgomes/agentic-toolkit/pull/499#discussion_r5051212998"
+    }
+  ],
   "branch": "test/review-loop-live-trial",
   "created": "2026-12-25T00:12:42Z",
   "entries": [
@@ -203,14 +249,14 @@
       "tracked": null
     }
   ],
-  "max": 1,
+  "max": 3,
   "open": null,
   "origin_base": "da27c709fc4f5910ce5df09b11e8118b57811fb5",
   "phase": "pr",
   "questions": [
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "7c6795d600a1",
       "id": "6xcxd3ibmsbk",
       "options": [
@@ -223,7 +269,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "3bfeb452d32b",
       "id": "f5iqlscbqmlr",
       "options": [
@@ -236,7 +282,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "98a4fcfdb033",
       "id": "6sglmt2rsyit",
       "options": [
@@ -249,7 +295,7 @@
     },
     {
       "bot": "agtk-code-review[bot]",
-      "closed": false,
+      "closed": true,
       "finding": "b2ccb8d01114",
       "id": "oyk6p4qhegex",
       "options": [
@@ -259,6 +305,14 @@
       ],
       "pass": 1,
       "thread": 5051208776
+    }
+  ],
+  "raised": [
+    {
+      "answer": "6xcxd3ibmsbk",
+      "at": "2026-12-25T00:17:05Z",
+      "from": 1,
+      "to": 3
     }
   ],
   "steps": [
